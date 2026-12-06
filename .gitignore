@@ -58,3 +58,6 @@ Web/node_modules/
 
 # IDE
 .idea/
+
+# Local link lists (not for distribution)
+/links.txt
