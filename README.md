@@ -2,7 +2,7 @@
 
 Versión personalizada de [JiruHub](https://github.com/jephersonRD/JiruHub) para Linux x86-64, con el título サメeri, icono propio y portada corregida de Nagatoro.
 
-Cierra JiruHub y ejecuta estos comandos para instalarla en tu cuenta. El instalador actualiza los archivos de la aplicación y sus cuatro extensiones. Requiere Bash y xdg-user-dir.
+Cierra JiruHub y ejecuta estos comandos para instalarla en tu cuenta. El instalador actualiza los archivos de la aplicación y sus siete extensiones. Requiere Bash y xdg-user-dir.
 
 ```bash
 git clone https://github.com/SkContreras/eri.git
@@ -10,4 +10,19 @@ cd eri
 ./install.sh
 ```
 
-Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHub Latino](extensions/jiruhublatino.js) con la portada corregida. Para contenido de Terabox que requiera autenticación, usa tu propia sesión. También se instalan [AnimePahe](extensions/animepahe.ru.js), [MangaDex](extensions/mangadex.org.js) y [TioAnime](extensions/tioanime.js) desde este repositorio.
+Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHub Latino](extensions/jiruhublatino.js) con la portada corregida. Para contenido de Terabox que requiera autenticación, usa tu propia sesión. También se instalan AnimeFenix, HentaiLA, JKAnime, MangaDex, TioAnime y TioHentai.
+
+## Código fuente
+
+Abre esta carpeta en VS Code. El proyecto usa Flutter 3.19.6. El punto de entrada es [lib/main.dart](lib/main.dart), el selector de fuentes está en [unified_catalog.dart](lib/views/pages/search/unified_catalog.dart) y la integración nativa de Linux en [linux/](linux/). Los recursos y traducciones están en [assets/](assets/).
+
+Para compilar en Linux con Flutter 3.19.6 y las dependencias de desarrollo de GTK 3, Clang, CMake, Ninja y libmpv instaladas:
+
+```bash
+flutter pub get
+flutter build linux --release
+```
+
+El ejecutable compilado queda en `build/linux/x64/release/bundle/`. El instalador usa el paquete precompilado de `app/` y selecciona las siete extensiones de esta edición del catálogo incluido en `extensions/`.
+
+La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluyen los proyectos web, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.

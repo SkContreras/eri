@@ -1,0 +1,106 @@
+// ==JiruHubExtension==
+// @name         JKAnime
+// @package      jkanime.net
+// @version      v0.2.2
+// @author       サメeri
+// @lang         es
+// @type         bangumi
+// @license      MIT
+// @webSite      https://jkanime.net
+// @icon         https://jkanime.net/favicon.ico
+// ==/JiruHubExtension==
+
+const base = "https://jkanime.net";
+
+function clean(text) {
+  return text.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+}
+
+export default class extends Extension {
+  async html(url, referer = base + "/") {
+    return this.request("", { headers: { "Miru-Url": url, Referer: referer } });
+  }
+
+  async latest(page) {
+    const number = Math.max(1, Number(page) || 1);
+    const html = await this.html(base + "/directorio?p=" + number);
+    const match = html.match(/\bvar\s+animes\s*=\s*(\{[^\n]+\});/);
+    if (!match) throw new Error("No se pudo leer el directorio de JKAnime.");
+    const catalog = JSON.parse(match[1]);
+    if (Number(catalog.current_page) !== number) return [];
+    return catalog.data.map(item => ({
+      title: clean(item.title), url: item.url, cover: item.image
+    }));
+  }
+
+  async search(query, page) {
+    if (!query.trim() || Number(page) > 1) return [];
+    const html = await this.html(base + "/buscar/" + encodeURIComponent(query.trim()) + "/");
+    const items = [];
+    for (const card of html.split('class="anime__item"').slice(1)) {
+      const link = card.match(/<h5>\s*<a\s+href="(https:\/\/jkanime\.net\/[\w-]+\/)"[^>]*>([^<]+)</i);
+      const image = card.match(/data-setbg="([^"]+)"/);
+      if (link) items.push({ title: clean(link[2]), url: link[1], cover: image ? image[1] : "" });
+    }
+    return items;
+  }
+
+  async detail(url) {
+    const html = await this.html(url);
+    const meta = key => clean((html.match(new RegExp('(?:property|name)="' + key + '" content="([^"]*)"')) || [0, ""])[1]);
+    const last = html.match(/href="[^"]*\/(\d+)\/"\s+id="uep"/);
+    const finished = /class="[^"]*\bfinished\b[^"]*"[^>]*>\s*Concluido/i.test(html);
+    const count = finished && html.match(/<span>\s*Episodios:\s*<\/span>\s*(\d+)\s*<\/li>/i);
+    const numbered = last || count;
+    const urls = [];
+    for (let n = 1; numbered && n <= Number(numbered[1]); n++) {
+      urls.push({ name: "Episodio " + n, url: url + n + "/" });
+    }
+    if (!numbered) {
+      const endpoint = html.match(/https:\/\/jkanime\.net\/ajax\/episodes\/\d+\//);
+      const token = html.match(/name="csrf-token"\s+content="([^"]+)"/);
+      if (endpoint && token) {
+        let page = 1;
+        let lastPage;
+        do {
+          const raw = await this.request("", {
+            method: "POST",
+            headers: {
+              "Miru-Url": endpoint[0] + page,
+              "Content-Type": "application/x-www-form-urlencoded",
+              "X-Requested-With": "XMLHttpRequest",
+              Referer: url
+            },
+            body: "_token=" + encodeURIComponent(token[1])
+          });
+          const result = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (!Array.isArray(result.data) || Number(result.current_page) !== page) {
+            throw new Error("Respuesta inesperada al cargar los episodios de JKAnime.");
+          }
+          for (const item of result.data) {
+            urls.push({ name: "Episodio " + item.number, url: url + item.number + "/" });
+          }
+          lastPage = Number(result.last_page);
+          page++;
+        } while (page <= lastPage);
+      }
+    }
+    return { title: meta("og:title").split(" - anime ")[0], cover: meta("og:image"), desc: meta("description"),
+      episodes: [{ title: "Subtitulado", urls }] };
+  }
+
+  async watch(url) {
+    const html = await this.html(url);
+    const frames = /video\[\d+\]\s*=\s*'<iframe[^>]+src="(https:\/\/jkanime\.net\/jkplayer\/[^"]+)"/g;
+    let frame;
+    while ((frame = frames.exec(html))) {
+      try {
+        const player = clean(frame[1]);
+        const body = await this.html(player, url);
+        const stream = body.match(/(?:<source\s+src=|url:\s*)["'](https:\/\/[^"'\s]+\.m3u8[^"'\s]*)["']/i);
+        if (stream) return { type: "hls", url: clean(stream[1]), headers: { Referer: player, Origin: base }, subtitles: [] };
+      } catch (_) { /* Probar el siguiente reproductor de la página. */ }
+    }
+    throw new Error("JKAnime no devolvió un video para este episodio.");
+  }
+}

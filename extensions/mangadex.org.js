@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         MangaDex
-// @version      v0.0.3
+// @version      v0.0.4
 // @author       bethro
 // @lang         all
 // @license      MIT
@@ -9,6 +9,22 @@
 // @type         manga
 // @webSite      https://api.mangadex.org
 // ==/JiruHubExtension==
+
+function localized(values, language) {
+  if (!values) return "";
+  return [values[language], values.en, ...Object.values(values)]
+    .find(value => typeof value === "string" && value.trim()) || "";
+}
+
+function mangaCard(manga, language, thumbnail = true) {
+  const cover = manga.relationships.find(item => item.type === "cover_art");
+  const file = cover?.attributes?.fileName;
+  return {
+    title: localized(manga.attributes.title, language) || "Sin título",
+    url: manga.id,
+    cover: file ? `https://uploads.mangadex.org/covers/${manga.id}/${file}${thumbnail ? ".256.jpg" : ""}` : null
+  };
+}
 
 export default class extends Extension {
   async req(url) {
@@ -54,29 +70,8 @@ export default class extends Extension {
       `/manga?order[rating]=desc&limit=30&offset=${offset}&includes[]=cover_art`
     );
 
-    let data = await res.data.map((item) => {
-      const mangaId = item.id;
-      const coverArtObject = item.relationships.find(
-        (relationship) => relationship.type === "cover_art"
-      );
-      if (!coverArtObject) return;
-
-      const coverFilename = coverArtObject.attributes.fileName;
-      const coverImageURL = `https://uploads.mangadex.org/covers/${mangaId}/${coverFilename}.256.jpg`;
-
-      const title = (() => {
-        const altTitle = item.attributes?.title;
-        const key = Object.keys(altTitle)[0];
-        return altTitle[key] || "unknown title";
-      })();
-
-      return {
-        url: item.id,
-        title: title,
-        cover: coverImageURL,
-      };
-    });
-    return data;
+    const language = await this.getSetting("lang");
+    return res.data.map(item => mangaCard(item, language));
   }
 
   async search(keyword, page) {
@@ -84,44 +79,16 @@ export default class extends Extension {
     const offset = (page - 1) * limit;
 
     const response = await this.req(
-      `/manga?title=${keyword}&limit=${limit}&offset=${offset}&includes[]=cover_art`
+      `/manga?title=${encodeURIComponent(keyword)}&limit=${limit}&offset=${offset}&includes[]=cover_art`
     );
-    const mangaList = response.data.map((item) => {
-      const title = (() => {
-        const altTitle = item.attributes?.title;
-        const key = Object.keys(altTitle)[0];
-        return altTitle[key] || "unknown title";
-      })();
-
-      const mangaId = item.id;
-      const coverArtObject = item.relationships.find(
-        (relationship) => relationship.type === "cover_art"
-      );
-      const coverFilename = coverArtObject.attributes.fileName;
-      const coverImageURL = `https://uploads.mangadex.org/covers/${mangaId}/${coverFilename}.256.jpg`;
-
-      if (!coverArtObject) return;
-
-      return {
-        url: mangaId,
-        title,
-        cover: coverImageURL,
-      };
-    });
-
-    return mangaList;
+    const language = await this.getSetting("lang");
+    return response.data.map(item => mangaCard(item, language));
   }
 
 async detail(mangaId) {
   const mangaRes = await this.req(`/manga/${mangaId}?includes[]=cover_art`);
   const manga = mangaRes.data;
   const preferredLang = await this.getSetting("lang"); 
-
-  const coverArtObject = manga.relationships.find(
-    (relationship) => relationship.type === "cover_art"
-  );
-  const coverFilename = coverArtObject.attributes.fileName;
-  const coverImageURL = `https://uploads.mangadex.org/covers/${mangaId}/${coverFilename}`;
 
   const metadata = manga.attributes.tags
     .filter((tag) => tag.group === "genre")
@@ -165,9 +132,8 @@ async detail(mangaId) {
   }));
 
   return {
-    title: manga.attributes.title.en,
-    cover: coverImageURL,
-    desc: manga.attributes.description.en,
+    ...mangaCard(manga, preferredLang, false),
+    desc: localized(manga.attributes.description, preferredLang),
     metadata,
     episodes,
   };

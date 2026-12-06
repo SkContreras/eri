@@ -42,6 +42,12 @@
     "favorite-all": "Todos los {type}s favoritos"
   },
   "search": {
+    "discover": "Descubrir",
+    "by-source": "Por fuente",
+    "unified-hint": "Buscar en todas las fuentes",
+    "available": "Fuentes disponibles",
+    "unavailable": "Fuentes sin respuesta",
+    "sources": "fuentes",
     "hint-text": "¡Por favor, busca ampliamente!~",
     "all": "Todo",
     "filter": "Filtro"

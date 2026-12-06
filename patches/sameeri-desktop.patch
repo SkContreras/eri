@@ -1,0 +1,659 @@
+diff --git a/assets/i18n/en.json b/assets/i18n/en.json
+index 778fc1a..9aaaf8f 100644
+--- a/assets/i18n/en.json
++++ b/assets/i18n/en.json
+@@ -61,6 +61,12 @@
+     "favorite-all": "All {type} favorites"
+   },
+   "search": {
++    "discover": "Discover",
++    "by-source": "By source",
++    "unified-hint": "Search across sources",
++    "available": "Available sources",
++    "unavailable": "Unavailable sources",
++    "sources": "sources",
+     "hint-text": "Please use search wisely!~",
+     "all": "All",
+     "filter": "Filter"
+diff --git a/assets/i18n/es.json b/assets/i18n/es.json
+index e29f6b3..4d2a702 100644
+--- a/assets/i18n/es.json
++++ b/assets/i18n/es.json
+@@ -42,6 +42,12 @@
+     "favorite-all": "Todos los {type}s favoritos"
+   },
+   "search": {
++    "discover": "Descubrir",
++    "by-source": "Por fuente",
++    "unified-hint": "Buscar en todas las fuentes",
++    "available": "Fuentes disponibles",
++    "unavailable": "Fuentes sin respuesta",
++    "sources": "fuentes",
+     "hint-text": "¡Por favor, busca ampliamente!~",
+     "all": "Todo",
+     "filter": "Filtro"
+diff --git a/lib/controllers/search_controller.dart b/lib/controllers/search_controller.dart
+index faf27f0..bac5908 100644
+--- a/lib/controllers/search_controller.dart
++++ b/lib/controllers/search_controller.dart
+@@ -8,7 +8,7 @@ class SearchPageController extends GetxController {
+   Rx<ExtensionType?> cuurentExtensionType = Rx(null);
+   final search = ''.obs;
+   final searchResultList = <SearchResult>[].obs;
+-  String _randomKey = "";
++  int _generation = 0;
+   int get finishCount =>
+       searchResultList.where((element) => element.completed).length;
+   bool needRefresh = true;
+@@ -18,14 +18,12 @@ class SearchPageController extends GetxController {
+   @override
+   void onInit() {
+     ever(search, (callback) {
+-      _randomKey = DateTime.now().millisecondsSinceEpoch.toString();
+-      getResult(_randomKey);
++      getResult(++_generation);
+     });
+     super.onInit();
+   }
+ 
+   getRuntime({ExtensionType? type}) {
+-    _randomKey = DateTime.now().millisecondsSinceEpoch.toString();
+     cuurentExtensionType.value = type;
+     final exts = ExtensionUtils.runtimes.values.toList();
+     if (type != null) {
+@@ -38,54 +36,34 @@ class SearchPageController extends GetxController {
+     for (var element in exts) {
+       searchResultList.add(SearchResult(runitme: element));
+     }
+-    getResult(_randomKey);
++    getResult(++_generation);
+     needRefresh = false;
+   }
+ 
+-  Future<void> getResult(String key) async {
+-    final futures = <Future>[];
+-    // 最后一个有结果的搜索结果索引
+-    var lastResultIndex = -1;
+-    for (var i = 0; i < searchResultList.length; i++) {
+-      final element = searchResultList[i];
+-      element.completed = false;
+-      element.result = null;
+-      element.error = null;
+-      Future<List<ExtensionListItem>> resultFuture;
+-
+-      if (search.value.isEmpty) {
+-        resultFuture = element.runitme.latest(1);
+-      } else {
+-        resultFuture = element.runitme.search(search.value, 1);
+-      }
+-
+-      futures.add(
+-        resultFuture.then((result) {
+-          if (_randomKey != key) {
+-            return;
+-          }
+-          element.result = result;
+-          // 如果搜索结果不为空,
+-          if (result.isNotEmpty) {
+-            searchResultList.remove(element);
+-            // 判断是否是第一个,将第一个放到最前面
+-            if (lastResultIndex == -1) {
+-              searchResultList.insert(0, element);
+-              lastResultIndex = 0;
+-            } else {
+-              searchResultList.insert(lastResultIndex + 1, element);
+-              lastResultIndex++;
+-            }
+-          }
+-        }).catchError((e) {
+-          element.error = e.toString();
+-        }).whenComplete(() {
+-          element.completed = true;
+-        }),
+-      );
++  Future<void> getResult(int generation) async {
++    final query = search.value.trim();
++    final sources = searchResultList.toList();
++    for (final source in sources) {
++      source.completed = false;
++      source.error = null;
++      source.result = null;
+     }
+-
+-    await Future.wait(futures);
++    searchResultList.refresh();
++    await Future.wait(sources.map((source) async {
++      try {
++        final result = query.isEmpty
++            ? await source.runitme.latest(1)
++            : await source.runitme.search(query, 1);
++        if (generation == _generation) source.result = result;
++      } catch (error) {
++        if (generation == _generation) source.error = error.toString();
++      } finally {
++        if (generation == _generation) {
++          source.completed = true;
++          searchResultList.refresh();
++        }
++      }
++    }));
+   }
+ 
+   getPackgeByIndex(int index) {
+diff --git a/lib/controllers/settings_controller.dart b/lib/controllers/settings_controller.dart
+index d89ffc3..475b2b1 100644
+--- a/lib/controllers/settings_controller.dart
++++ b/lib/controllers/settings_controller.dart
+@@ -5,23 +5,15 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
+ import 'package:flutter_js/flutter_js.dart';
+ import 'package:get/get.dart';
+ import 'package:jiruhub/utils/extension.dart';
+-import 'package:jiruhub/utils/request.dart';
+ 
+ class SettingsController extends GetxController {
+-  final contributors = [].obs;
+-  final extensionLogWindowId = (-1).obs;
+-
+-  final links = {
+-    'Github': 'https://github.com/jephersonRD/JiruHub',
+-    'Youtube': 'https://www.youtube.com/@jephmd',
+-    'Website': 'https://jiruhub.js.org',
++  final contributors = const {
++    'SkContreras': 'https://github.com/SkContreras',
++    'jephersonRD': 'https://github.com/jephersonRD/JiruHub',
+   };
++  final extensionLogWindowId = (-1).obs;
+ 
+-  @override
+-  void onInit() {
+-    super.onInit();
+-    _getContributors();
+-  }
++  final links = const {'GitHub': 'https://github.com/SkContreras/eri'};
+ 
+   void toggleExtensionLogWindow(bool open) async {
+     if (open && extensionLogWindowId.value == -1) {
+@@ -122,12 +114,4 @@ class SettingsController extends GetxController {
+       }
+     }
+   }
+-
+-  _getContributors() async {
+-    final res = await dio
+-        .get("https://api.github.com/repos/jephersonRD/JiruHub/contributors");
+-    contributors.value = List.from(res.data)
+-        .where((element) => element["type"] == "User")
+-        .toList();
+-  }
+ }
+diff --git a/lib/main.dart b/lib/main.dart
+index e5fa5b8..b0092da 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -130,7 +130,7 @@ class _MainAppState extends State<MainApp> {
+       "Arial Unicode MS",
+     ];
+     return GetMaterialApp(
+-      title: "JiruHub",
++      title: "サメeri",
+       debugShowCheckedModeBanner: false,
+       themeMode: c.theme,
+       theme: _buildTheme(Brightness.light, cjkFontFallback),
+@@ -174,7 +174,7 @@ class _MainAppState extends State<MainApp> {
+ 
+   Widget _buildDesktopMain(BuildContext context) {
+     return fluent.FluentApp.router(
+-      title: 'JiruHub',
++      title: 'サメeri',
+       debugShowCheckedModeBanner: false,
+       routerConfig: router,
+       themeMode: c.theme,
+diff --git a/lib/views/pages/main_page.dart b/lib/views/pages/main_page.dart
+index 2ea34d8..dd975c6 100644
+--- a/lib/views/pages/main_page.dart
++++ b/lib/views/pages/main_page.dart
+@@ -54,7 +54,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
+       child: Align(
+         alignment: AlignmentDirectional.centerStart,
+         child: Text(
+-          'JiruHub',
++          'サメeri',
+           style: TextStyle(
+             fontSize: 20.0,
+             fontWeight: FontWeight.bold,
+diff --git a/lib/views/pages/search/search_page.dart b/lib/views/pages/search/search_page.dart
+index cb9ad99..c94a3a3 100644
+--- a/lib/views/pages/search/search_page.dart
++++ b/lib/views/pages/search/search_page.dart
+@@ -6,6 +6,7 @@ import 'package:jiruhub/controllers/search_controller.dart';
+ import 'package:jiruhub/views/pages/search/extension_searcher_page.dart';
+ import 'package:jiruhub/views/widgets/search/search_all_extension.dart';
+ import 'package:jiruhub/router/router.dart';
++import 'unified_catalog.dart';
+ import 'package:jiruhub/utils/i18n.dart';
+ import 'package:jiruhub/views/widgets/platform_widget.dart';
+ import 'package:jiruhub/views/widgets/search_appbar.dart';
+@@ -19,10 +20,13 @@ class SearchPage extends StatefulWidget {
+ 
+ class _SearchPageState extends State<SearchPage> {
+   late SearchPageController c;
++  late final TextEditingController _query;
++  bool _bySource = false;
+ 
+   @override
+   void initState() {
+     c = Get.put(SearchPageController());
++    _query = TextEditingController(text: c.search.value);
+     c.isPageOpen = true;
+     if (c.needRefresh) {
+       c.getRuntime();
+@@ -32,6 +36,7 @@ class _SearchPageState extends State<SearchPage> {
+ 
+   @override
+   void dispose() {
++    _query.dispose();
+     c.isPageOpen = false;
+     super.dispose();
+   }
+@@ -123,8 +128,8 @@ class _SearchPageState extends State<SearchPage> {
+         child: fluent.IconButton(
+           icon: const Icon(fluent.FluentIcons.chrome_close, size: 9.0),
+           onPressed: () {
++            _query.clear();
+             c.search.value = '';
+-            setState(() {});
+           },
+         ),
+       ),
+@@ -149,12 +154,18 @@ class _SearchPageState extends State<SearchPage> {
+                 Row(
+                   children: [
+                     Text(
+-                      'common.search'.i18n,
++                      (c.search.value.isEmpty ? 'search.discover' : 'common.search').i18n,
+                       style: const TextStyle(
+                         fontSize: 20,
+                         fontWeight: FontWeight.bold,
+                       ),
+                     ),
++                    const Spacer(),
++                    fluent.ToggleButton(
++                      checked: _bySource,
++                      onChanged: (value) => setState(() => _bySource = value),
++                      child: Text('search.by-source'.i18n),
++                    ),
+                   ],
+                 ),
+                 const SizedBox(height: 20),
+@@ -219,9 +230,8 @@ class _SearchPageState extends State<SearchPage> {
+                       SizedBox(
+                         width: 300,
+                         child: fluent.TextBox(
+-                          controller:
+-                              TextEditingController(text: c.search.value),
+-                          placeholder: "search.hint-text".i18n,
++                          controller: _query,
++                          placeholder: "search.unified-hint".i18n,
+                           suffix: suffix,
+                           suffixMode: fluent.OverlayVisibilityMode.editing,
+                           onChanged: (value) {
+@@ -230,7 +240,7 @@ class _SearchPageState extends State<SearchPage> {
+                             }
+                           },
+                           onSubmitted: (value) {
+-                            c.search.value = value;
++                            c.search.value = value.trim();
+                           },
+                         ),
+                       )
+@@ -241,7 +251,13 @@ class _SearchPageState extends State<SearchPage> {
+             ),
+           ),
+           Expanded(
+-            child: SearchAllExtSearch(
++            child: !_bySource && c.searchResultList.isNotEmpty
++                ? UnifiedCatalog(
++                    key: ValueKey((c.search.value, c.cuurentExtensionType.value)),
++                    sources: c.searchResultList.toList(),
++                    query: c.search.value,
++                  )
++                : SearchAllExtSearch(
+               key: ValueKey(
+                 c.search.value + c.cuurentExtensionType.value.toString(),
+               ),
+diff --git a/lib/views/pages/search/unified_catalog.dart b/lib/views/pages/search/unified_catalog.dart
+new file mode 100644
+index 0000000..daf14de
+--- /dev/null
++++ b/lib/views/pages/search/unified_catalog.dart
+@@ -0,0 +1,256 @@
++import 'dart:ui' show Brightness;
++import 'package:fluent_ui/fluent_ui.dart' as ui;
++import 'package:flutter/widgets.dart';
++import 'package:jiruhub/controllers/search_controller.dart';
++import 'package:jiruhub/models/extension.dart';
++import 'package:jiruhub/router/router.dart';
++import 'package:jiruhub/utils/i18n.dart';
++import 'package:jiruhub/views/widgets/grid_item_tile.dart';
++import 'package:jiruhub/views/widgets/cover.dart';
++
++typedef _Match = ({Extension source, ExtensionListItem item});
++
++String _normalize(String title) =>
++    title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
++
++class UnifiedCatalog extends StatelessWidget {
++  const UnifiedCatalog({super.key, required this.sources, required this.query});
++
++  final List<SearchResult> sources;
++  final String query;
++
++  List<List<_Match>> _titles() {
++    // Interleave by position so every source can appear in the first row.
++    final grouped = <(ExtensionType, String, bool), List<_Match>>{};
++    final count = sources.fold<int>(0, (max, source) {
++      final length = source.result?.length ?? 0;
++      return length > max ? length : max;
++    });
++    for (var i = 0; i < count; i++) {
++      for (final source in sources) {
++        final items = source.result;
++        if (items == null || i >= items.length) continue;
++        final item = items[i];
++        final ext = source.runitme.extension;
++        final key = (ext.type, _normalize(item.title), ext.nsfw);
++        final group = grouped.putIfAbsent(key, () => []);
++        if (!group.any(
++            (m) => m.source.package == ext.package && m.item.url == item.url)) {
++          group.add((source: ext, item: item));
++        }
++      }
++    }
++    final text = _normalize(query);
++    if (text.isEmpty) return grouped.values.toList();
++    int rank(String title) => title == text
++        ? 0
++        : title.startsWith(text)
++            ? 1
++            : 2;
++    final entries = grouped.entries.toList()
++      ..sort((a, b) {
++        final order = rank(a.key.$2).compareTo(rank(b.key.$2));
++        return order == 0 ? a.key.$2.compareTo(b.key.$2) : order;
++      });
++    return entries.map((entry) => entry.value).toList();
++  }
++
++  Future<void> _open(BuildContext context, List<_Match> group) async {
++    final match = group.length == 1
++        ? group.first
++        : await ui.showDialog<_Match>(
++            context: context,
++            barrierDismissible: true,
++            builder: (_) => _SourcePicker(group),
++          );
++    if (match == null || !context.mounted) return;
++    router.push(Uri(path: '/detail', queryParameters: {
++      'package': match.source.package,
++      'url': match.item.url,
++    }).toString());
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final titles = _titles();
++    final failed = sources
++        .where((s) => s.error != null)
++        .map((s) => s.runitme.extension.name);
++    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
++      if (failed.isNotEmpty)
++        Padding(
++            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
++            child: Text("${'search.unavailable'.i18n}: ${failed.join(', ')}")),
++      Expanded(
++          child: titles.isEmpty
++              ? Center(
++                  child: sources.any((s) => !s.completed)
++                      ? const ui.ProgressRing()
++                      : Text('common.no-result'.i18n))
++              : GridView.builder(
++                  padding: const EdgeInsets.all(16),
++                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
++                    maxCrossAxisExtent: 200,
++                    mainAxisExtent: 275,
++                    mainAxisSpacing: 16,
++                    crossAxisSpacing: 16,
++                  ),
++                  itemCount: titles.length,
++                  itemBuilder: (context, index) {
++                    final group = titles[index];
++                    final first = group.first;
++                    final providers = group.map((m) => m.source.name).toSet();
++                    return GridItemTile(
++                      title: first.item.title,
++                      cover: first.item.cover,
++                      headers: first.item.headers,
++                      subtitle: providers.length == 1
++                          ? first.source.name
++                          : "${providers.length} ${'search.sources'.i18n}",
++                      onTap: () => _open(context, group),
++                    );
++                  },
++                )),
++    ]);
++  }
++}
++
++class _SourcePicker extends StatelessWidget {
++  const _SourcePicker(this.group);
++  final List<_Match> group;
++
++  @override
++  Widget build(BuildContext context) {
++    final first = group.first.item;
++    final dark = ui.FluentTheme.of(context).brightness == Brightness.dark;
++    final ink = dark ? const Color(0xfff4f3fa) : const Color(0xff262333);
++    final muted = dark ? const Color(0xffc1bed0) : const Color(0xff605b71);
++    final accent = dark ? const Color(0xffcfc2ff) : const Color(0xff625299);
++    final surface = dark ? const Color(0xff25242c) : const Color(0xfffaf9fd);
++    final line = dark ? const Color(0xff484550) : const Color(0xffdcd8e5);
++    return Center(
++        child: Padding(
++      padding: const EdgeInsets.all(20),
++      child: ConstrainedBox(
++        constraints: const BoxConstraints(maxWidth: 424),
++        child: Semantics(
++            namesRoute: true,
++            label: first.title,
++            child: DecoratedBox(
++              decoration: BoxDecoration(
++                color: surface,
++                borderRadius: BorderRadius.circular(18),
++                border: Border.all(color: line),
++                boxShadow: const [
++                  BoxShadow(
++                      color: Color(0x36000000),
++                      blurRadius: 32,
++                      offset: Offset(0, 12))
++                ],
++              ),
++              child: SingleChildScrollView(
++                padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
++                child: Column(
++                    mainAxisSize: MainAxisSize.min,
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    children: [
++                      Row(
++                          crossAxisAlignment: CrossAxisAlignment.start,
++                          children: [
++                            if (first.cover?.isNotEmpty == true) ...[
++                              ClipRRect(
++                                  borderRadius: BorderRadius.circular(8),
++                                  child: SizedBox(
++                                    width: 64,
++                                    height: 88,
++                                    child: Cover(
++                                        alt: first.title,
++                                        url: first.cover,
++                                        headers: first.headers),
++                                  )),
++                              const SizedBox(width: 14),
++                            ],
++                            Expanded(
++                                child: ConstrainedBox(
++                              constraints: const BoxConstraints(minHeight: 76),
++                              child: Align(
++                                  alignment: Alignment.centerLeft,
++                                  child: Text(first.title,
++                                      maxLines: 3,
++                                      overflow: TextOverflow.ellipsis,
++                                      style: TextStyle(
++                                          fontSize: 22,
++                                          height: 1.12,
++                                          fontWeight: FontWeight.w600,
++                                          color: ink))),
++                            )),
++                            ui.Tooltip(
++                                message: 'common.close'.i18n,
++                                child: ui.IconButton(
++                                    icon: Icon(ui.FluentIcons.chrome_close,
++                                        size: 14, color: muted),
++                                    onPressed: () => Navigator.pop(context))),
++                          ]),
++                      const SizedBox(height: 20),
++                      Text('search.available'.i18n,
++                          style: TextStyle(
++                              color: muted,
++                              fontSize: 13,
++                              fontWeight: FontWeight.w600)),
++                      const SizedBox(height: 8),
++                      for (final entry in group)
++                        Padding(
++                          padding: const EdgeInsets.only(bottom: 4),
++                          child: ui.Button(
++                            onPressed: () => Navigator.pop(context, entry),
++                            style: ui.ButtonStyle(
++                              padding: ui.ButtonState.all(
++                                  const EdgeInsets.symmetric(
++                                      horizontal: 12, vertical: 9)),
++                              shape: ui.ButtonState.all(RoundedRectangleBorder(
++                                  borderRadius: BorderRadius.circular(9))),
++                              backgroundColor:
++                                  ui.ButtonState.resolveWith((states) {
++                                if (states.contains(ui.ButtonStates.pressing))
++                                  return accent.withOpacity(.22);
++                                if (states.contains(ui.ButtonStates.hovering) ||
++                                    states.contains(ui.ButtonStates.focused))
++                                  return accent.withOpacity(.14);
++                                return dark
++                                    ? const Color(0xff302f38)
++                                    : const Color(0xffefedf4);
++                              }),
++                            ),
++                            child: Row(children: [
++                              Container(
++                                  width: 30,
++                                  height: 30,
++                                  alignment: Alignment.center,
++                                  decoration: BoxDecoration(
++                                      color: accent.withOpacity(.14),
++                                      borderRadius: BorderRadius.circular(8)),
++                                  child: Text(
++                                      entry.source.name.characters.first
++                                          .toUpperCase(),
++                                      style: TextStyle(
++                                          color: accent,
++                                          fontWeight: FontWeight.w700))),
++                              const SizedBox(width: 12),
++                              Expanded(
++                                  child: Text(entry.source.name,
++                                      style: TextStyle(
++                                          fontSize: 15,
++                                          color: ink,
++                                          fontWeight: FontWeight.w500))),
++                              Icon(ui.FluentIcons.chevron_right,
++                                  size: 12, color: muted),
++                            ]),
++                          ),
++                        ),
++                    ]),
++              ),
++            )),
++      ),
++    ));
++  }
++}
+diff --git a/lib/views/pages/settings/settings_page.dart b/lib/views/pages/settings/settings_page.dart
+index 49547c0..075c9b8 100644
+--- a/lib/views/pages/settings/settings_page.dart
++++ b/lib/views/pages/settings/settings_page.dart
+@@ -591,7 +591,7 @@ class _SettingsPageState extends State<SettingsPage> {
+           width: 24,
+           height: 24,
+         ),
+-        title: "JiruHub",
++        title: "サメeri",
+         subTitle: "AGPL-3.0 License",
+         open: true,
+         noPage: true,
+@@ -599,7 +599,7 @@ class _SettingsPageState extends State<SettingsPage> {
+           crossAxisAlignment: CrossAxisAlignment.start,
+           children: [
+             const SelectableText(
+-              "🎉 JiruHub - A versatile application that is free, open-source, and supports extension sources for videos, comics, and novels, available on Android, Windows, Linux and Web platforms.",
++              "サメeri es una aplicación de código abierto para ver videos y leer cómics y novelas mediante extensiones.",
+             ),
+             const SizedBox(height: 20),
+             Text(
+@@ -636,33 +636,24 @@ class _SettingsPageState extends State<SettingsPage> {
+               'settings.contributors'.i18n,
+             ),
+             const SizedBox(height: 8),
+-            Obx(
+-              () => Wrap(
+-                children: [
+-                  if (c.contributors.isNotEmpty)
+-                    for (final contributor in c.contributors)
+-                      fluent.Padding(
+-                        padding: const EdgeInsets.only(right: 10),
+-                        child: MouseRegion(
+-                          cursor: SystemMouseCursors.click,
+-                          child: GestureDetector(
+-                            onTap: () async {
+-                              await launchUrl(
+-                                Uri.parse(contributor['html_url']),
+-                                mode: LaunchMode.externalApplication,
+-                              );
+-                            },
+-                            child: Text(
+-                              contributor['login'],
+-                              style: const TextStyle(
+-                                color: Colors.blue,
+-                              ),
+-                            ),
+-                          ),
+-                        ),
+-                      )
+-                ],
+-              ),
++            Wrap(
++              spacing: 10,
++              children: [
++                for (final contributor in c.contributors.entries)
++                  MouseRegion(
++                    cursor: SystemMouseCursors.click,
++                    child: GestureDetector(
++                      onTap: () => launchUrl(
++                        Uri.parse(contributor.value),
++                        mode: LaunchMode.externalApplication,
++                      ),
++                      child: Text(
++                        contributor.key,
++                        style: const TextStyle(color: Colors.blue),
++                      ),
++                    ),
++                  ),
++              ],
+             ),
+           ],
+         ),

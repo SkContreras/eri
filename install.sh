@@ -7,7 +7,10 @@ docs=$(xdg-user-dir DOCUMENTS)
 extdir=$docs/jiruhub/extensions
 mkdir -p "$appdir" "$extdir" "$share/applications"
 cp -a --remove-destination app/. "$appdir/"
-install -m644 extensions/*.js "$extdir/"
+active_extensions=(animefenix.vip hentaila.com jiruhublatino jkanime.net mangadex.org tioanime tiohentai)
+for extension in "${active_extensions[@]}"; do
+  install -m644 "extensions/$extension.js" "$extdir/"
+done
 cat > "$share/applications/jiruhub.desktop" <<DESKTOP
 [Desktop Entry]
 Name=サメeri
