@@ -8,7 +8,8 @@ extdir=$docs/jiruhub/extensions
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 base=https://raw.githubusercontent.com/jephersonRD/JiruHub/b0f8718c54e1e99694004c5391faaa86debc047f/extensions
-for name in animepahe.ru jiruhublatino mangadex.org tioanime; do
+cp extensions/jiruhublatino.js "$stage/"
+for name in animepahe.ru mangadex.org tioanime; do
   curl -fsSL "$base/$name.js" -o "$stage/$name.js"
   sed -i 's/\r$//' "$stage/$name.js"
   if [[ -f extensions/$name.js.patch ]]; then

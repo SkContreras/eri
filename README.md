@@ -10,4 +10,4 @@ cd eri
 ./install.sh
 ```
 
-Abre **サメeri** desde el menú de aplicaciones. Las extensiones se descargan de una revisión fija del proyecto original y se aplican los cambios locales incluidos en este repositorio.
+Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHub Latino](extensions/jiruhublatino.js) con la portada corregida. Para contenido de Terabox que requiera autenticación, usa tu propia sesión. Las otras tres extensiones se descargan de una revisión fija del proyecto original.

@@ -1,9 +1,0 @@
---- jiruhublatino.js
-+++ jiruhublatino.js
-@@ -95,2 +95,6 @@
-       this.animeList = (data && Array.isArray(data.animes)) ? data.animes : [];
-+      const nagatoro = this.animeList.find(a => a.title === "Ijiranaide, Nagatoro-san");
-+      if (nagatoro && nagatoro.cover === "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx132657-g5JvG13nLr6s.jpg") {
-+        nagatoro.cover = "https://cdn.myanimelist.net/images/anime/1900/110097.jpg";
-+      }
-       return this.animeList;
