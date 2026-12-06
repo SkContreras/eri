@@ -25,4 +25,16 @@ flutter build linux --release
 
 El ejecutable compilado queda en `build/linux/x64/release/bundle/`. El instalador usa el paquete precompilado de `app/` y selecciona las siete extensiones de esta edición del catálogo incluido en `extensions/`.
 
-La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluyen los proyectos web, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
+La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
+
+## Sitio web (Vite/React)
+
+El único proyecto web está en `Web/`. Desde la raíz del repositorio:
+
+```bash
+cd Web
+npm ci
+npm run dev
+```
+
+Para generar la versión de producción, ejecuta `npm run build` dentro de `Web/`. La salida queda en `Web/dist/`.
