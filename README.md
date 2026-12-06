@@ -38,3 +38,9 @@ npm run dev
 ```
 
 Para generar la versión de producción, ejecuta `npm run build` dentro de `Web/`. La salida queda en `Web/dist/`.
+
+## Catálogo de extensiones e Isar
+
+El repositorio conserva únicamente las siete extensiones instaladas por `install.sh`, más `extensions/anime_db.json`, recurso asociado a JiruHub Latino. El catálogo propio está en `index.json` y sus URL apuntan a esta versión. La configuración de repositorios externos de la aplicación no se modifica.
+
+Isar se obtiene mediante las dependencias de `pubspec.yaml` (`isar`, `isar_flutter_libs` e `isar_generator`). No se requiere un submódulo para la compilación Linux habitual. Se retiran los scripts obsoletos de descarga masiva de extensiones y compilación manual de Isar para F-Droid; este último flujo no está configurado en esta edición.
