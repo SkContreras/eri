@@ -151,3 +151,17 @@ Pendiente local: ejecutar `flutter analyze lib/theme/sameeri_palette.dart` y com
 Implementado en [`lib/controllers/palette_controller.dart`](lib/controllers/palette_controller.dart) y registrado permanentemente con GetX antes de `runApp(const MainApp())`. Mantiene una paleta reactiva, reutiliza resultados por clave y conserva el último color válido si falla la extracción.
 
 Pendiente local: `flutter analyze lib/controllers/palette_controller.dart lib/main.dart`. Al conectar las imágenes a la interfaz, verificar cambios reactivos, aciertos de caché y errores de carga. El controlador todavía no cambia los colores de los widgets; la caché vive en memoria durante la sesión.
+
+## Paso 3: Tema Fluent oscuro y transparente
+
+El tema de escritorio en `lib/main.dart` fuerza `ThemeMode.dark` y establece `scaffoldBackgroundColor` y `micaBackgroundColor` transparentes. El tema móvil permanece sin cambios. El fondo neón se incorporará en un paso posterior.
+
+Pendiente local: realizar una búsqueda completa de superficies opacas y validar los parámetros del tema con la versión instalada de Fluent UI:
+
+```bash
+ grep -rn 'ScaffoldPage\|Mica(' lib
+ flutter analyze lib/main.dart
+ flutter run -d linux
+```
+
+Revisar los resultados y también los fondos explícitos de los contenedores y NavigationView. Hacer transparentes únicamente las superficies estructurales que oculten el fondo, conservando la legibilidad de tarjetas, diálogos, reproductores y lectores. La revisión parcial de las páginas principales no encontró llamadas directas a ScaffoldPage o Mica; no equivale a una auditoría completa ni a una prueba visual.

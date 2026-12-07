@@ -179,10 +179,12 @@ class _MainAppState extends State<MainApp> {
       title: 'サメeri',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
-      themeMode: c.theme,
+      themeMode: ThemeMode.dark,
       darkTheme: fluent.FluentThemeData(
         brightness: Brightness.dark,
         visualDensity: VisualDensity.standard,
+        scaffoldBackgroundColor: Colors.transparent,
+        micaBackgroundColor: Colors.transparent,
       ),
       theme: fluent.FluentThemeData(
         visualDensity: VisualDensity.standard,
