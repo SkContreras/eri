@@ -41,7 +41,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     final source = next.backdrop.isNotEmpty ? next.backdrop : next.cover;
     final uri = Uri.tryParse(source ?? '');
     if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
-      precacheImage(ResizeImage(NetworkImage(source!), width: 1280),
+      precacheImage(NetworkImage(source!),
         context, onError: (_, __) {});
     }
   }
@@ -51,7 +51,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     super.didChangeDependencies();
     _routeVisible = ModalRoute.of(context)?.isCurrent ?? true;
     _controller.setActive(_routeVisible &&
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+        (WidgetsBinding.instance.lifecycleState == null ||
+         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _controller.active) _preload();
     });
