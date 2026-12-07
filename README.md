@@ -165,3 +165,9 @@ Pendiente local: realizar una búsqueda completa de superficies opacas y validar
 ```
 
 Revisar los resultados y también los fondos explícitos de los contenedores y NavigationView. Hacer transparentes únicamente las superficies estructurales que oculten el fondo, conservando la legibilidad de tarjetas, diálogos, reproductores y lectores. La revisión parcial de las páginas principales no encontró llamadas directas a ScaffoldPage o Mica; no equivale a una auditoría completa ni a una prueba visual.
+
+## Paso 4: Fondo neón
+
+Implementado en `lib/views/widgets/shell/neon_background.dart` e integrado en el constructor de escritorio de `lib/main.dart`. Incluye fondo base, tres resplandores radiales y dos franjas diagonales. Todas las capas interpolan sus colores en 800 ms; las capas decorativas ignoran eventos del puntero. El tema móvil no se modifica.
+
+Pendiente local: ejecutar `flutter analyze lib/views/widgets/shell/neon_background.dart lib/main.dart` y `flutter run -d linux`. Comparar con el mockup y ajustar alineaciones, radios y opacidades en distintos tamaños de ventana; comprobar que las superficies Fluent no oculten el fondo y que los controles sigan siendo interactivos. Los valores iniciales corresponden a la propuesta, sin validación visual. La actualización desde imágenes todavía requiere conectar las llamadas a `PaletteController.updateFrom`.

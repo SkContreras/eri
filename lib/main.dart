@@ -20,6 +20,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
+import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -212,7 +213,7 @@ class _MainAppState extends State<MainApp> {
                   "Arial Unicode MS",
                 ],
               ),
-              child: child ?? const SizedBox(),
+              child: NeonBackground(child: child ?? const SizedBox()),
             ),
           ),
         );
