@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
@@ -119,8 +121,9 @@ class AnimeDiscovery {
 
   static Future<Map?> _query(String query, Map<String, dynamic> variables, CancelToken token) async {
     if (token.isCancelled) return null;
-    final response = await _dio.post('https://graphql.anilist.co',
-        cancelToken: token, data: {'query': query, 'variables': variables});
+    final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.anilist,
+      () => _dio.post('https://graphql.anilist.co',
+        cancelToken: token, data: {'query': query, 'variables': variables}));
     final body = response.data;
     if (body is! Map || body['errors'] != null) throw StateError('AniList request failed');
     return body['data'] as Map?;
@@ -148,7 +151,8 @@ class AnimeDiscovery {
     if (mal is! int) return null;
     final value = await _cached('trailer.$mal', (token) async {
       if (!_allowed(recommendation) || token.isCancelled) return null;
-      final r = await _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: token);
+      final r = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.jikan,
+        () => _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: token));
       final id = r.data['data']?['trailer']?['youtube_id'];
       return id is String && _youtube.hasMatch(id) ? id : null;
     }, recommendation: recommendation);

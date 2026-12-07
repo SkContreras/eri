@@ -23,10 +23,15 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
         _emit(const PreviewEvent(PreviewEventType.completed));
       }
     }));
-    _subscriptions.add(_player.stream.error.listen((_) {
+    _subscriptions.add(_player.stream.error.listen((message) {
       if (_active) {
         _invalidate();
-        _emit(const PreviewEvent.failure(TrailerError(TrailerErrorKind.playback)));
+        // Only explicit renderer/device errors trigger the graphics breaker.
+        // Never log the native string, which may contain a media URL.
+        final text = message.toLowerCase();
+        final graphics = text.contains('device lost') || text.contains('device removed') ||
+          text.contains('failed to create opengl context') || text.contains('failed to initialize video output');
+        _emit(PreviewEvent.failure(TrailerError(graphics ? TrailerErrorKind.graphics : TrailerErrorKind.playback)));
       }
     }));
   }

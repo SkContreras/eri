@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -137,8 +139,8 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
     final query = searchTitles.first;
     Future<Map> get(String path, Map<String, dynamic> params) async {
       if (!allowed()) throw StateError('Trailer search cancelled');
-      final response = await _dio.get(path, cancelToken: token,
-        queryParameters: {'api_key': key, ...params});
+      final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.tmdb,
+        () => _dio.get(path, cancelToken: token, queryParameters: {'api_key': key, ...params}));
       if (!allowed() || response.data is! Map) throw StateError('Invalid or cancelled TMDB response');
       return response.data as Map;
     }

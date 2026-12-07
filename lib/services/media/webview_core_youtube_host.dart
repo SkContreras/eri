@@ -84,8 +84,8 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       await controller.loadHtmlString(html, baseUrl: '$origin/');
       return host;
     } catch (_) {
-      await host.dispose();
-      rethrow;
+      try { await host.dispose(); } catch (_) {}
+      throw const TrailerError(TrailerErrorKind.infrastructure);
     }
   }
 
@@ -101,7 +101,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     if (_disposed || !_trustedDocument) return;
     _trustedDocument = false;
     _active = null;
-    _emit(const PreviewEvent.failure(TrailerError(TrailerErrorKind.unavailable)));
+    _emit(const PreviewEvent.failure(TrailerError(TrailerErrorKind.infrastructure)));
     // No outbound JS is executed against a document we no longer trust.
     unawaited(dispose().catchError((Object _) {}));
   }
@@ -200,10 +200,13 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       });
     } on TimeoutException {
       if (_active == generation) await stop();
-      throw const TrailerError(TrailerErrorKind.loadTimeout);
-    } catch (_) {
+      throw TrailerError(_bridgeReady ? TrailerErrorKind.loadTimeout : TrailerErrorKind.infrastructure);
+    } on TrailerError {
       if (_active == generation) await stop();
       rethrow;
+    } catch (_) {
+      if (_active == generation) await stop();
+      throw const TrailerError(TrailerErrorKind.infrastructure);
     }
   }
 

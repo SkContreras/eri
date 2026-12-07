@@ -6,6 +6,7 @@ import 'package:jiruhub/models/trailer_candidate.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/services/media/trailer_cache.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'anilist_trailer_provider.dart';
 import 'jikan_trailer_provider.dart';
 import 'direct_trailer_provider.dart';
@@ -71,6 +72,7 @@ class TrailerResolver {
     int? seasonNumber,
     bool? hasPrequel,
     List<TrailerProvider>? providers,
+    bool embedding = false,
   }) {
     if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return Future.value([]);
     final local = direct(authorizedUrl);
@@ -96,7 +98,7 @@ class TrailerResolver {
     final found = <TrailerCandidate>[];
     bool completeSearch = true;
 
-    List<TrailerCandidate> ranked() => TrailerCandidate.rank(found, language, DateTime.now());
+    List<TrailerCandidate> ranked() => TrailerCandidate.rank(found.where((c) => !cache.isRejected(c.asset, embedding: embedding)), language, DateTime.now());
     void finish(List<TrailerCandidate> values) {
       if (!result.isCompleted) result.complete(values);
     }
@@ -124,9 +126,16 @@ class TrailerResolver {
       if (token.isCancelled || !allowed()) { finish([]); return; }
       try {
         final cached = providers == null ? cache.lookup(key) : null;
-        if (cached != null) { finish(cached); return; }
+        if (cached != null) {
+          final usable = cached.where((c) => !cache.isRejected(c.asset, embedding:embedding)).toList();
+          if (usable.isNotEmpty || cached.isEmpty) { finish(usable); return; }
+        }
         for (final provider in providers ?? _providers) {
           if (token.isCancelled || !allowed()) return;
+          final name = provider is AniListTrailerProvider ? PreviewDiagnosticProvider.anilist :
+            provider is TmdbTrailerProvider ? PreviewDiagnosticProvider.tmdb :
+            provider is JikanTrailerProvider ? PreviewDiagnosticProvider.jikan : null;
+          if (name != null) PreviewDiagnostics.record(PreviewDiagnosticEvent.providerQuery, provider:name);
           try {
             if (provider is MultiTrailerProvider) {
               final values = await provider.candidates(media, recommendation: recommendation);
@@ -146,11 +155,15 @@ class TrailerResolver {
             }
           } catch (_) {
             completeSearch = false;
+            if (name != null && !token.isCancelled) PreviewDiagnostics.record(PreviewDiagnosticEvent.providerFailed, provider:name);
           }
         }
         if (token.isCancelled || !allowed()) return;
         final values = ranked();
-        if (providers == null && completeSearch) cache.store(key, values);
+        if (providers == null && completeSearch && (found.isEmpty || found.any((c) => !cache.isRejected(c.asset)))) {
+          // Cache unfiltered embed-denied references for the explicit browser fallback.
+          cache.store(key, TrailerCandidate.rank(found.where((c) => !cache.isRejected(c.asset)), language, DateTime.now()));
+        }
         finish(values);
       } catch (_) {
         finish(allowed() && !token.isCancelled ? ranked() : []);

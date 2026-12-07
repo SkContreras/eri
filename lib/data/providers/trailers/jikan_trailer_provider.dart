@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'trailer_provider.dart';
@@ -14,7 +16,8 @@ class JikanTrailerProvider implements TrailerProvider {
     final id = media['idMal'];
     if (!allowed() || id is! int || id <= 0) return null;
     final token = media['cancelToken'] as CancelToken?;
-    final response = await _dio.get('https://api.jikan.moe/v4/anime/$id', cancelToken: token);
+    final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.jikan,
+      () => _dio.get('https://api.jikan.moe/v4/anime/$id', cancelToken: token));
     if (!allowed() || token?.isCancelled == true) return null;
     final body = response.data;
     if (body is! Map || body['data'] is! Map) throw StateError('Invalid Jikan response');
