@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:async';
 
 import 'package:dio/dio.dart';
 
@@ -8,7 +9,16 @@ class BTServerApi {
     baseUrl: baseApi,
   ));
   static Future<String> getVersion() async {
-    return (await dio.get<String>("/version")).data!;
+    final token = CancelToken();
+    final timeout = Timer(const Duration(seconds: 4), () => token.cancel());
+    try {
+      return (await dio.get<String>("/version", options: Options(
+      sendTimeout: const Duration(seconds: 3),
+      receiveTimeout: const Duration(seconds: 3),
+    ), cancelToken: token)).data!;
+    } finally {
+      timeout.cancel();
+    }
   }
 
   static Future<String> addTorrent(Uint8List torrent) async {
