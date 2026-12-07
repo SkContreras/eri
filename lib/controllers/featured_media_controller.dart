@@ -38,6 +38,7 @@ class FeaturedMediaController extends ChangeNotifier {
       return;
     }
     _state(FeaturedMediaState.waiting);
+    if (!_current(generation)) return;
     _timer = Timer(const Duration(seconds: 3), () {
       _queue = _queue.then((_) => _start(asset, generation));
     });
@@ -53,14 +54,23 @@ class FeaturedMediaController extends ChangeNotifier {
       final player = Player();
       _player = player;
       video = VideoController(player);
-      _subscriptions.add(player.stream.width.listen((width) {
-        if (!_current(generation) || (width ?? 0) <= 0 ||
-            state != FeaturedMediaState.loading) return;
+      void ready() {
+        if (!_current(generation) || (player.state.width ?? 0) <= 0 ||
+            !player.state.playing || state != FeaturedMediaState.loading) return;
         _timer?.cancel();
         playing = true;
         _state(FeaturedMediaState.playing);
         if (_current(generation)) {
           _timer = Timer(_limit, () => _finish(generation));
+        }
+      }
+      _subscriptions.add(player.stream.width.listen((_) => ready()));
+      _subscriptions.add(player.stream.playing.listen((isPlaying) {
+        if (!_current(generation)) return;
+        if (state == FeaturedMediaState.loading) { ready(); return; }
+        if (state == FeaturedMediaState.playing && playing != isPlaying) {
+          playing = isPlaying;
+          notifyListeners();
         }
       }));
       _subscriptions.add(player.stream.completed.listen((done) {
@@ -69,9 +79,10 @@ class FeaturedMediaController extends ChangeNotifier {
       _subscriptions.add(player.stream.error.listen((_) => _finish(generation, failed: true)));
       _timer = Timer(const Duration(seconds: 8), () => _finish(generation, failed: true));
       muted = !_initialSound;
-      await player.setVolume(muted ? 0 : 100);
+      await player.setVolume(muted ? 0 : 100).timeout(const Duration(seconds: 5));
       if (!_current(generation)) return;
       await player.open(Media(asset.reference)).timeout(const Duration(seconds: 8));
+      ready();
     } catch (_) {
       _finish(generation, failed: true);
     }
@@ -93,7 +104,7 @@ class FeaturedMediaController extends ChangeNotifier {
     if (player == null || state != FeaturedMediaState.playing) return;
     try {
       await player.playOrPause();
-      if (_current(generation)) { playing = !playing; notifyListeners(); }
+      if (_current(generation)) { playing = player.state.playing; notifyListeners(); }
     } catch (_) { _finish(generation, failed: true); }
   }
 
