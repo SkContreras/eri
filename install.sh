@@ -10,8 +10,10 @@ appdir=$share/sameeri
 profile=$share/sameeri-profile
 desktop=$share/applications/sameeri.desktop
 active_extensions=(animefenix.vip hentaila.com jiruhublatino jkanime.net mangadex.org tioanime tiohentai)
+bundle=${1:-app}
+[[ $# -le 1 ]] || { echo 'Usage: ./install.sh [bundle-directory]' >&2; exit 1; }
 
-[[ -f app/jiruhub && -f app/icon.png && -d app/lib && -d app/data ]] || { echo "Incomplete application bundle" >&2; exit 1; }
+[[ -f "$bundle/jiruhub" && -d "$bundle/lib" && -d "$bundle/data" ]] || { echo "Incomplete application bundle" >&2; exit 1; }
 for extension in "${active_extensions[@]}"; do
   [[ -f extensions/$extension.js ]] || { echo "Missing extension: $extension" >&2; exit 1; }
 done
@@ -21,7 +23,10 @@ done
 [[ ! -e "$appdir" || -f "$appdir/.sameeri-install" ]] || { echo "Refusing to overwrite unrecognized directory: $appdir" >&2; exit 1; }
 mkdir -p -- "$appdir" "$profile/config" "$profile/documents/jiruhub/extensions" "$profile/cache" "$profile/data" "$share/applications"
 touch "$appdir/.sameeri-install"
-cp -a --remove-destination app/. "$appdir/"
+cp -a --remove-destination "$bundle/." "$appdir/"
+if [[ ! -f "$bundle/icon.png" ]]; then
+  install -m644 assets/icon/logo.png "$appdir/icon.png"
+fi
 chmod 755 "$appdir/jiruhub"
 install -m755 launch-sameeri.sh "$appdir/launch-sameeri"
 install -m755 uninstall.sh "$appdir/uninstall.sh"

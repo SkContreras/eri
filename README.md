@@ -23,7 +23,7 @@ flutter pub get
 flutter build linux --release
 ```
 
-El ejecutable compilado queda en `build/linux/x64/release/bundle/`. El instalador usa el paquete precompilado de `app/` y selecciona las siete extensiones de esta edición del catálogo incluido en `extensions/`.
+El ejecutable compilado queda en `build/linux/x64/release/bundle/`. El instalador acepta un bundle compilado mediante `./install.sh build/linux/x64/release/bundle` o el paquete histórico de `app/` y selecciona las siete extensiones de esta edición del catálogo incluido en `extensions/`.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 
@@ -203,3 +203,52 @@ Pendiente local: `flutter analyze lib/views/widgets/home/continue_watching.dart 
 El escritorio aplana los favoritos reales de HomePageController y los ordena por fecha. MyLibrary muestra pósters de 132 px, proporción .72, radio 14, separación 22 y reflejo vertical del 28% con máscara de opacidad. Cada tarjeta abre su detalle; Ver todo abre /favorites sin filtro de tipo, conservando las rutas por categoría. La cabecera compartida usa etiqueta con espaciado 2, título 26 w800 y chevron del acento. Continuar viendo usa la misma cabecera y abre el historial completo de vídeo en un diálogo. Android conserva su interfaz anterior. La fila de inicio muestra los favoritos ya cargados (hasta 20 por categoría); la página completa consulta todos.
 
 Pendiente local: flutter analyze y flutter run -d linux. Validar reflejos, imágenes ausentes, scroll horizontal, favoritos de distintas categorías, navegación, diálogo de historial, cambio de paleta y tamaños de ventana. No se ha comprobado visualmente el resultado.
+
+## Paso 11: Compilar, probar y publicar (pendiente local)
+
+Trabaja desde la rama de corrección hasta que el PR se fusione. Completa primero las fuentes del Paso 0. En Linux x86-64, con Flutter 3.19.6 y sus dependencias nativas instaladas, ejecuta desde la raíz:
+
+```bash
+flutter --version
+flutter doctor -v
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d linux
+```
+
+Usa r para hot reload y R para hot restart. Comprueba el resultado antes de compilar release:
+
+```bash
+flutter build linux --release
+bash -n install.sh launch-sameeri.sh uninstall.sh
+./install.sh build/linux/x64/release/bundle
+```
+
+El instalador acepta directamente el bundle compilado (ejecutable jiruhub, lib/ y data/); si no trae icon.png, usa assets/icon/logo.png. No hace falta copiarlo encima del app/ histórico ni modificar archivos binarios rastreados. Cierra la aplicación anterior antes de instalar. Comprueba el perfil aislado y que la instalación original no se altere.
+
+### Checklist visual y funcional
+
+- [ ] El fondo cambia de color al cambiar el anime destacado y las transiciones son suaves; probar al menos dos backdrops distintos.
+- [ ] El acento aparece en el botón principal, indicador de sidebar, barras de progreso y borde izquierdo del Hero; rosa con la paleta fallback.
+- [ ] El acento alternativo aparece en la afinidad y el borde derecho; verde azulado con la paleta fallback. Los colores extraídos de imágenes pueden variar.
+- [ ] La sidebar es un panel flotante redondeado con margen visible y desenfoque; no una barra pegada al borde.
+- [ ] El Hero usa una imagen horizontal nítida, zoom suave y tráiler externo cuando existe; sin red o imagen no queda inutilizable.
+- [ ] Continuar viendo muestra progreso real, capturas y navegación correctos.
+- [ ] Mi biblioteca muestra reflejos, títulos, scroll horizontal y Ver todo funcional.
+- [ ] Comprobar navegación, arrastre, controles de ventana, ventanas estrechas, caracteres japoneses, errores de consola y consumo de recursos.
+- [ ] Comprobar perfil vacío, caché, privacidad de consultas externas y ausencia de regresiones en Android.
+
+### Distribución mediante GitHub Releases
+
+Tras validar el release y auditar derechos de distribución del bundle, extensiones y recursos, empaqueta el bundle completo (no solo jiruhub). Ejemplo desde la raíz, usando Bash:
+
+```bash
+mkdir -p dist
+tar -czf dist/sameeri-linux-x86_64.tar.gz -C build/linux/x64/release bundle
+(cd dist && sha256sum sameeri-linux-x86_64.tar.gz > sameeri-linux-x86_64.tar.gz.sha256)
+```
+
+Crea una Release en GitHub vinculada al commit probado y adjunta el tar.gz y su archivo SHA-256. No subas el bundle al historial Git. El directorio dist/ ya está ignorado. Para instalar desde un archivo descargado, verifica `sha256sum -c sameeri-linux-x86_64.tar.gz.sha256` desde la carpeta de descarga, extrae el archivo y ejecuta ./install.sh con la ruta absoluta del directorio bundle desde el checkout correspondiente de las fuentes. El instalador y los recursos auxiliares siguen en el repositorio.
+
+El app/ precompilado histórico continúa rastreado hasta validar la nueva distribución; no actualizarlo mediante commits. Retirarlo posteriormente en un commit separado y, si corresponde, incluirlo en la auditoría de historial. No se ha generado ni publicado un release nuevo en este paso.
