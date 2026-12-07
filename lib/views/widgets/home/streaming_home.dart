@@ -247,7 +247,8 @@ class _StreamingHomeState extends State<StreamingHome> {
         ],
         backdrop: alternative.backdrop,
         secondaryBackdrop: backdrop == null ? null : TmdbApi.getImageUrl(backdrop),
-        cover: cover, reason: reason, match: null, youtubeId: youtubeId);
+        cover: cover, reason: reason, match: null, youtubeId: youtubeId,
+        artworkYear: alternative.artworkYear, artworkFormat: alternative.artworkFormat, artworkAliases: alternative.artworkAliases);
     } catch (_) {
       return alternative;
     }
