@@ -137,6 +137,7 @@ class _StreamingHomeState extends State<StreamingHome> {
         anilistId: m['id'] as int, malId: m['idMal'] is int ? m['idMal'] as int : null, genres: AnimeDiscovery.genres(m),
         artworkYear: m['seasonYear'] is int ? m['seasonYear'] as int : null,
         artworkFormat: m['format'] as String?, artworkAliases: AnimeDiscovery.titles(m),
+        trailerAniListId: m['id'] as int, trailerHasPrequel: AnimeDiscovery.hasAnimePrequel(m),
         overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
         meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
           if (m['episodes'] != null) '${m['episodes']} episodios',
@@ -232,7 +233,9 @@ class _StreamingHomeState extends State<StreamingHome> {
       cover: cover, reason: reason, match: null, youtubeId: youtubeId,
       malId: anime?['idMal'] is int ? anime!['idMal'] as int : null,
       artworkYear: anime?['seasonYear'] is int ? anime!['seasonYear'] as int : null,
-      artworkFormat: anime?['format'] as String?, artworkAliases: anime == null ? [] : AnimeDiscovery.titles(anime));
+      artworkFormat: anime?['format'] as String?, artworkAliases: anime == null ? [] : AnimeDiscovery.titles(anime),
+       trailerAniListId: anime?['id'] is int ? anime!['id'] as int : null,
+       trailerHasPrequel: anime == null ? null : AnimeDiscovery.hasAnimePrequel(anime));
     try {
       final stored = await DatabaseService.getJiruHubDetail(package, url);
       final id = stored?.tmdbID;
@@ -249,7 +252,9 @@ class _StreamingHomeState extends State<StreamingHome> {
         backdrop: alternative.backdrop,
         secondaryBackdrop: backdrop == null ? null : TmdbApi.getImageUrl(backdrop),
         cover: cover, reason: reason, match: null, youtubeId: youtubeId,
-        malId: alternative.malId, artworkYear: alternative.artworkYear, artworkFormat: alternative.artworkFormat, artworkAliases: alternative.artworkAliases);
+        malId: alternative.malId, artworkYear: alternative.artworkYear, artworkFormat: alternative.artworkFormat, artworkAliases: alternative.artworkAliases,
+         trailerAniListId: alternative.trailerAniListId, trailerHasPrequel: alternative.trailerHasPrequel,
+         trailerSeasonNumber: alternative.trailerSeasonNumber);
     } catch (_) {
       return alternative;
     }

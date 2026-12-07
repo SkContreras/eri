@@ -79,6 +79,16 @@ class AnimeDiscovery {
   static List<String> genres(Map m) =>
       (m['genres'] as List? ?? []).whereType<String>().toSet().toList();
 
+  /// Null means the relations were not supplied; never assume first season.
+  static bool? hasAnimePrequel(Map m) {
+    final relations = m['relations'];
+    final edges = relations is Map ? relations['edges'] : null;
+    if (edges is! List) return null;
+    return edges.whereType<Map>().any((edge) =>
+      edge['relationType'] == 'PREQUEL' &&
+      edge['node'] is Map && edge['node']['type'] == 'ANIME');
+  }
+
   static String? trailer(Map m) {
     final t = m['trailer'];
     if (t is! Map || t['site'] != 'youtube') return null;

@@ -114,13 +114,23 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   Widget? get _video => _mediaController.surface;
   String? _previewKey;
   bool _openingTrailer = false;
+  int _trailerGeneration = 0;
+
+  void _invalidateTrailer() {
+    ++_trailerGeneration;
+    _openingTrailer = false;
+  }
   Future<void> _openTrailer(Featured item) async {
     if (_openingTrailer || !_visible) return;
     setState(() => _openingTrailer = true);
+    final generation = ++_trailerGeneration;
     final identity = item.identity;
-    bool current() => mounted && _visible && widget.item.identity == identity;
+    bool current() => mounted && _visible && generation == _trailerGeneration &&
+      widget.item.identity == identity;
     try {
       final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
+        anilistId: item.trailerAniListId ?? item.anilistId,
+        seasonNumber: item.trailerSeasonNumber, hasPrequel: item.trailerHasPrequel,
         recommendation: item.anilistId != null, stillCurrent: current,
         titles: item.artworkAliases.isEmpty ? [item.title] : item.artworkAliases,
         year: item.artworkYear, format: item.artworkFormat);
@@ -129,7 +139,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       final opened = await YouTubePreviewPlayer.openExternal(asset);
       if (!opened && current()) _trailerError();
     } catch (_) { if (current()) _trailerError(); }
-    finally { if (mounted) setState(() => _openingTrailer = false); }
+    finally { if (mounted && generation == _trailerGeneration) setState(() => _openingTrailer = false); }
   }
 
   void _mediaChanged() {
@@ -164,7 +174,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void didChangeDependencies() {
     super.didChangeDependencies();
     _systemReduceMotion = MediaQuery.of(context).disableAnimations;
+    final wasVisible = _visible;
     _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
+    if (wasVisible && !_visible) _invalidateTrailer();
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
     _resolveArtwork();
@@ -173,6 +185,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didUpdateWidget(covariant FeaturedHero oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.identity != widget.item.identity ||
+        oldWidget.item.youtubeId != widget.item.youtubeId ||
+        oldWidget.item.malId != widget.item.malId ||
+        oldWidget.item.trailerSeasonNumber != widget.item.trailerSeasonNumber ||
+        oldWidget.active != widget.active) _invalidateTrailer();
     if (oldWidget.item.identity != widget.item.identity && !_reduceMotion) {
       _entrance.forward(from: 0);
     }
@@ -207,7 +224,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
-    setState(() => _foreground = state == AppLifecycleState.resumed);
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      if (!_foreground) _invalidateTrailer();
+    });
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
     _resolveArtwork();

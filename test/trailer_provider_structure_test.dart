@@ -22,10 +22,9 @@ void main() {
     expect(cache.get('c'), isNull);
   });
 
-  test('TMDB only accepts valid official YouTube trailers', () {
+  test('TMDB rejects invalid references and preserves confirmed metadata', () {
     expect(TmdbTrailerProvider.chooseTrailer([
-      {'site': 'YouTube', 'type': 'Teaser', 'official': true, 'key': 'abcdefghijk'},
-      {'site': 'YouTube', 'type': 'Trailer', 'official': false, 'key': 'abcdefghijk'},
+      {'site': 'YouTube', 'type': 'Clip', 'official': true, 'key': 'abcdefghijk'},
       {'site': 'YouTube', 'type': 'Trailer', 'official': true, 'key': 'bad'},
       {'site': 'Vimeo', 'type': 'Trailer', 'official': true, 'key': 'abcdefghijk'},
     ]), isNull);

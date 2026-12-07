@@ -1,32 +1,52 @@
 import 'package:jiruhub/models/trailer_candidate.dart';
 
-/// Bounded in-memory metadata cache; never stores media bytes or failures.
+/// In-memory LRU of references, including confirmed empty searches.
 class TrailerCache {
-  TrailerCache({this.capacity = 64, this.ttl = const Duration(hours: 24),
-      DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
-    if (capacity <= 0 || ttl <= Duration.zero) {
+  TrailerCache({this.capacity = 100, this.ttl = const Duration(hours: 24),
+      this.negativeTtl = const Duration(hours: 1), DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now {
+    if (capacity <= 0 || ttl <= Duration.zero || negativeTtl <= Duration.zero) {
       throw ArgumentError('Cache capacity and TTL must be positive');
     }
   }
+  static final shared = TrailerCache();
   final int capacity;
-  final Duration ttl;
+  final Duration ttl, negativeTtl;
   final DateTime Function() _clock;
-  final _entries = <String, ({DateTime at, TrailerCandidate candidate})>{};
+  final _entries = <String, ({DateTime at, List<TrailerCandidate> candidates})>{};
+  int _size = 0;
 
-  TrailerCandidate? get(String key) {
+  List<TrailerCandidate>? lookup(String key) {
     final entry = _entries.remove(key);
-    if (entry == null || _clock().difference(entry.at) >= ttl) return null;
+    if (entry == null) return null;
+    final age = _clock().difference(entry.at);
+    final weight = entry.candidates.isEmpty ? 1 : entry.candidates.length;
+    if (age.isNegative || age >= (entry.candidates.isEmpty ? negativeTtl : ttl)) {
+      _size -= weight;
+      return null;
+    }
     _entries[key] = entry;
-    return entry.candidate;
+    return entry.candidates;
   }
 
-  void put(String key, TrailerCandidate candidate) {
-    _entries.remove(key);
-    _entries[key] = (at: _clock(), candidate: candidate);
-    while (_entries.length > capacity) {
-      _entries.remove(_entries.keys.first);
+  TrailerCandidate? get(String key) {
+    final values = lookup(key);
+    return values == null || values.isEmpty ? null : values.first;
+  }
+
+  void put(String key, TrailerCandidate candidate) => store(key, [candidate]);
+
+  void store(String key, List<TrailerCandidate> candidates) {
+    final old = _entries.remove(key);
+    if (old != null) _size -= old.candidates.isEmpty ? 1 : old.candidates.length;
+    final values = List<TrailerCandidate>.unmodifiable(candidates.take(3));
+    _entries[key] = (at: _clock(), candidates: values);
+    _size += values.isEmpty ? 1 : values.length;
+    while (_size > capacity) {
+      final removed = _entries.remove(_entries.keys.first)!;
+      _size -= removed.candidates.isEmpty ? 1 : removed.candidates.length;
     }
   }
 
-  void clear() => _entries.clear();
+  void clear() { _entries.clear(); _size = 0; }
 }
