@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:jiruhub/data/providers/imdb_rating_provider.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 
 import 'package:file_picker/file_picker.dart';
@@ -131,6 +132,44 @@ class _SettingsPageState extends State<SettingsPage> {
               buildGroupValue: () => [3,6,8].contains(JiruHubStorage.getSetting(SettingKey.homeRecommendationCount))
                 ? JiruHubStorage.getSetting(SettingKey.homeRecommendationCount) as int : 6,
               applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homeRecommendationCount, value),
+            ),
+            SettingsTile(
+              title: 'Importar valoraciones IMDb autorizadas',
+              buildSubtitle: () => 'Uso personal. Importa un JSON con correspondencias verificadas de AniList e IMDb. ${ImdbRatingProvider.attribution}',
+              trailing: const Icon(Icons.file_open),
+              onTap: () async {
+                try {
+                  final selected = await FilePicker.platform.pickFiles(
+                    type: FileType.custom, allowedExtensions: ['json']);
+                  final path = selected?.files.single.path;
+                  if (path == null) return;
+                  final file = File(path);
+                  if (await file.length() > 2 * 1024 * 1024) throw const FormatException('Archivo demasiado grande');
+                  final ratings = ImdbRatingProvider.parse(await file.readAsString());
+                  await JiruHubStorage.setSetting(SettingKey.homeImdbRatings, ratings);
+                  if (!mounted) return;
+                  setState(() {});
+                  await fluent.showDialog(context: context, builder: (context) => fluent.ContentDialog(
+                    title: const Text('IMDb'),
+                    content: Text('${ratings.length} valoraciones importadas.'),
+                    actions: [fluent.Button(child: const Text('Aceptar'), onPressed: () => Navigator.pop(context))]));
+                } catch (_) {
+                  if (!mounted) return;
+                  await fluent.showDialog(context: context, builder: (context) => fluent.ContentDialog(
+                    title: const Text('IMDb'),
+                    content: const Text('No se pudo importar el archivo. Revisa el formato y las correspondencias.'),
+                    actions: [fluent.Button(child: const Text('Aceptar'), onPressed: () => Navigator.pop(context))]));
+                }
+              },
+            ),
+            SettingsTile(
+              title: 'Eliminar valoraciones IMDb locales',
+              buildSubtitle: () => 'Vuelve a utilizar exclusivamente valoraciones de AniList.',
+              trailing: const Icon(Icons.delete_outline),
+              onTap: () async {
+                await JiruHubStorage.setSetting(SettingKey.homeImdbRatings, <int, double>{});
+                if (mounted) setState(() {});
+              },
             ),
             SettingsTile(
               title: 'Restablecer preferencias de recomendaciones',
