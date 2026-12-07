@@ -2,7 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
-for cmd in xdg-user-dir install cp chmod mkdir rm; do
+for cmd in xdg-user-dir install cp chmod mkdir rm flock; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "Missing dependency: $cmd" >&2; exit 1; }
 done
 share=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -30,6 +30,7 @@ install -m644 assets/icon/sameeri.png "$appdir/icon.png"
 chmod 755 "$appdir/jiruhub"
 install -m755 launch-sameeri.sh "$appdir/launch-sameeri"
 install -m755 uninstall.sh "$appdir/uninstall.sh"
+install -m755 update-sameeri.sh "$appdir/update-sameeri"
 
 # Isolate the legacy binary's XDG documents, configuration and cache.
 escaped=${profile//\\/\\\\}

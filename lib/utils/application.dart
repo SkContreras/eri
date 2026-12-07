@@ -7,6 +7,8 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/request.dart';
+import 'package:jiruhub/utils/linux_updater.dart';
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -82,8 +84,7 @@ class ApplicationUtils {
         return;
       }
 
-      // Never download, unpack, overwrite or restart the running application.
-      // The release installer preserves the isolated XDG profile.
+      final automatic = LinuxUpdater.supported && LinuxUpdater.hasAssets(data['assets']);
       final release = Uri(
         scheme: 'https',
         host: 'github.com',
@@ -110,6 +111,10 @@ class ApplicationUtils {
           Builder(builder: (dialogContext) => PlatformFilledButton(
             onPressed: () async {
               Navigator.of(dialogContext).pop();
+              if (automatic) {
+                await _installLinux(context, tag);
+                return;
+              }
               try {
                 if (await launchUrl(release, mode: LaunchMode.externalApplication)) {
                   return;
@@ -125,7 +130,7 @@ class ApplicationUtils {
                 );
               }
             },
-            child: Text('upgrade.download'.i18n),
+            child: Text(automatic ? 'Actualizar e instalar' : 'upgrade.download'.i18n),
           )),
         ],
       );
@@ -145,6 +150,44 @@ class ApplicationUtils {
         title: 'upgrade.check-update'.i18n,
         content: 'upgrade.error'.i18n,
       );
+    }
+  }
+  static Future<void> _installLinux(BuildContext context, String tag) async {
+    if (LinuxUpdater.busy || !context.mounted) return;
+    final progress = ValueNotifier<double?>(null);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final dialog = fluent.showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => fluent.ContentDialog(
+        title: const Text('Actualizando サメeri'),
+        content: ValueListenableBuilder<double?>(
+          valueListenable: progress,
+          builder: (_, value, __) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              fluent.ProgressBar(value: value == null ? null : value * 100),
+              const SizedBox(height: 12),
+              Text(value == null ? 'Preparando descarga…' : '${(value * 100).round()}%'),
+              const Text('Tu biblioteca y configuración permanecen en el perfil separado.'),
+            ],
+          ),
+        ),
+      ),
+    );
+    try {
+      await LinuxUpdater.install(tag, (received, total) {
+        progress.value = total > 0 ? (received / total).clamp(0.0, 1.0).toDouble() : null;
+      });
+    } catch (error) {
+      if (navigator.mounted) navigator.pop();
+      await dialog;
+      if (context.mounted) {
+        showPlatformSnackbar(context: context, title: 'Actualización fallida',
+          content: error.toString(), severity: fluent.InfoBarSeverity.error);
+      }
+    } finally {
+      progress.dispose();
     }
   }
 }
