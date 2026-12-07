@@ -16,6 +16,7 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _disposed = false;
   bool muted = true;
   bool playing = false;
+  bool _initialSound = false;
   Duration _limit = const Duration(seconds: 30);
   static Future<void> _queue = Future.value();
 
@@ -25,9 +26,10 @@ class FeaturedMediaController extends ChangeNotifier {
   }
 
   void select(TrailerAsset? asset, {required bool enabled,
-      Duration limit = const Duration(seconds: 30)}) {
+      Duration limit = const Duration(seconds: 30), bool initialSound = false}) {
     if (_disposed) return;
     _limit = limit;
+    _initialSound = initialSound;
     final generation = ++_generation;
     _timer?.cancel();
     _release();
@@ -66,7 +68,8 @@ class FeaturedMediaController extends ChangeNotifier {
       }));
       _subscriptions.add(player.stream.error.listen((_) => _finish(generation, failed: true)));
       _timer = Timer(const Duration(seconds: 8), () => _finish(generation, failed: true));
-      await player.setVolume(0);
+      muted = !_initialSound;
+      await player.setVolume(muted ? 0 : 100);
       if (!_current(generation)) return;
       await player.open(Media(asset.reference)).timeout(const Duration(seconds: 8));
     } catch (_) {
