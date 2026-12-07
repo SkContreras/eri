@@ -56,3 +56,86 @@ Para desinstalar conservando tus datos:
 ```
 
 Para eliminar también el perfil de サメeri, usa `./uninstall.sh --purge`. No se migra ni se elimina la instalación anterior de JiruHub. El aislamiento del paquete precompilado requiere una prueba de ejecución en Linux.
+
+## Paso 0: Preparación para el rediseño de escritorio (pendiente local)
+
+Usa Flutter 3.19.6 (consulta `.fvmrc`) y ejecuta desde la raíz:
+
+```bash
+flutter --version
+flutter pub get
+flutter run -d linux
+```
+
+Durante la iteración usa `r` para hot reload y `R` para hot restart. Reserva `flutter build linux --release` para empaquetar una versión final.
+
+### Tipografía
+
+1. Descarga [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) desde Google Fonts. Copia las variantes estáticas Regular, Bold y ExtraBold a `assets/fonts/` con los nombres indicados abajo. Conserva también su licencia OFL. Si la descarga incluye fuentes variables, usa las variantes estáticas o genera las instancias correspondientes.
+2. Agrega la familia a la sección `flutter:` existente de `pubspec.yaml`, sin duplicar esa sección ni eliminar `assets:`.
+
+```yaml
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/PlusJakartaSans-ExtraBold.ttf
+          weight: 800
+```
+
+3. En `lib/main.dart`, dentro de `_buildDesktopMain`, ajusta el `DefaultTextStyle`:
+
+```dart
+style: const TextStyle(
+  fontFamily: "PlusJakartaSans",
+  fontFamilyFallback: [
+    "Noto Sans CJK JP",
+    "Noto Sans CJK SC",
+    "Noto Sans CJK KR",
+    "Noto Sans CJK TC",
+    "Noto Sans CJK HK",
+    "Microsoft Yahei",
+    "SimSun",
+    "Arial Unicode MS",
+  ],
+),
+```
+
+En Arch Linux, instala las fuentes de respaldo si no existen: `sudo pacman -S noto-fonts-cjk`. Verifica que `サメeri` y textos japoneses se rendericen correctamente y que los controles de Fluent UI hereden la fuente; si no, configura también sus temas de escritorio. Mantén la tipografía móvil sin cambios. Después de incorporar los archivos ejecuta `flutter pub get` y reinicia completamente la aplicación.
+
+No se han declarado los archivos TTF en el código todavía: hacerlo sin los recursos reales rompería la compilación. El ZIP de Noto existente en el repositorio no se ha verificado como fuente utilizable.
+
+## Mantenimiento pendiente: limpieza del historial Git
+
+La eliminación de `links.txt` y las extensiones sobrantes en un commit no borra los objetos históricos. Antes de publicar, audita también las extensiones conservadas, los catálogos y el binario precompilado, y elimina todo material no autorizado. Integra las correcciones revisadas antes de iniciar la limpieza; coordina con colaboradores y guarda un respaldo privado y temporal si es necesario.
+
+En Arch Linux, instala `git-filter-repo` y crea un clon espejo nuevo:
+
+```bash
+sudo pacman -S git-filter-repo
+git clone --mirror https://github.com/SkContreras/eri.git eri-clean.git
+cd eri-clean.git
+```
+
+Genera una lista de rutas históricas a retirar, incluyendo `links.txt` y todas las extensiones descartadas en la versión final. Revisa la lista manualmente y añade otras rutas identificadas durante la auditoría. En Bash, desde el clon espejo (la rama main debe contener ya la limpieza):
+
+```bash
+git log --all --format= --name-only -- extensions/ | sort -u > /tmp/eri-historical-extensions.txt
+git ls-tree -r --name-only refs/heads/main -- extensions/ | sort -u > /tmp/eri-current-extensions.txt
+comm -23 /tmp/eri-historical-extensions.txt /tmp/eri-current-extensions.txt > ../eri-remove-paths.txt
+printf '%s\n' links.txt >> ../eri-remove-paths.txt
+cat ../eri-remove-paths.txt
+git filter-repo --paths-from-file ../eri-remove-paths.txt --invert-paths
+git log --all -- links.txt
+```
+
+Comprueba todas las rutas de la lista con `git log --all -- <ruta>`, revisa las ramas y etiquetas y prueba el código desde un clon de trabajo del historial limpio. Solo tras verificarlo, restablece el remoto si filter-repo lo retiró y coordina la sustitución de las ramas y etiquetas afectadas mediante force push; no uses `git push --mirror` indiscriminadamente. Los colaboradores deberán volver a clonar o realinear su trabajo sin reintroducir el historial antiguo. Las referencias de PR, cachés, forks y clones ajenos pueden conservar objetos; consulta la [documentación de GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) sobre los límites y vías de retirada. La reescritura no sustituye una revisión de derechos de autor.
+
+## Verificaciones locales antes de publicar
+
+- `bash -n install.sh launch-sameeri.sh uninstall.sh`; comprobar instalación, lanzamiento y desinstalación en un perfil de prueba y confirmar que JiruHub original no cambia.
+- `flutter analyze`, `flutter run -d linux` y `flutter build linux --release`; comprobar fuentes, perfil XDG y comportamiento del actualizador interno.
+- En `Web/`, ejecutar `npm ci` y `npm run build`.
+- Identificar el commit base exacto de JiruHub antes de reconstruir su relación histórica; no inventar commits originales.
