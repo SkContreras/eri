@@ -16,6 +16,7 @@ import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'hero_artwork.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 export 'package:jiruhub/models/featured.dart';
 
 /// Responsive geometry, independent of the media player.
@@ -43,9 +44,8 @@ class FeaturedHero extends StatefulWidget {
   State<FeaturedHero> createState() => _FeaturedHeroState();
 }
 
-class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMixin, WidgetsBindingObserver {
+class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _pc = Get.find<PaletteController>();
-  late final AnimationController _zoom;
   late final AnimationController _entrance;
   bool _systemReduceMotion = false;
   bool _foreground = true, _routeVisible = true;
@@ -58,19 +58,28 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   void _resolveArtwork() {
     final item = widget.item;
     final enabled = widget.tmdbArtwork && _visible;
-    final key = '$enabled|${item.identity}|${item.artworkYear}|${item.artworkFormat}';
+    final key = '$enabled|${item.identity}|${item.artworkYear}|${item.artworkFormat}|${JiruHubStorage.getSetting(SettingKey.language)}|${JiruHubStorage.getSetting(SettingKey.tmdbKey).hashCode}';
     if (_artworkRequest == key) return;
     _artworkRequest = key;
     final generation = ++_artworkGeneration;
     _tmdb = HeroTmdbArtwork.empty;
     _imageIndex = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && generation == _artworkGeneration) _updatePalette(); });
     if (!enabled) return;
     HeroTmdbArtwork.resolve(titles: item.artworkAliases.isEmpty ? [item.title] : item.artworkAliases,
       year: item.artworkYear, format: item.artworkFormat, recommendation: item.anilistId != null).then((value) {
       if (!mounted || generation != _artworkGeneration || !_visible || !widget.tmdbArtwork) return;
-      setState(() { _tmdb = value; _imageIndex = 0; });
+      final source = _imageIndex < _images.length ? _images[_imageIndex].source : null;
+      setState(() {
+        _tmdb = value;
+        final index = _images.indexWhere((image) => image.source == source);
+        _imageIndex = index < 0 ? 0 : index;
+        if (value.backdrop != null && (_imageIndex >= _images.length || _images[_imageIndex].poster)) {
+          final better = _images.indexWhere((image) => image.source == value.backdrop);
+          if (better >= 0) _imageIndex = better;
+        }
+      });
       _updatePalette();
-      _syncMotion();
     });
   }
   List<({String source, bool poster})> get _images => [
@@ -106,7 +115,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   void _mediaChanged() {
     if (!mounted) return;
     setState(() {});
-    _syncMotion();
     final callback = widget.onMediaState;
     final state = _mediaController.state;
     final key = _previewKey;
@@ -126,7 +134,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _mediaController.addListener(_mediaChanged);
-    _zoom = AnimationController(vsync: this, duration: const Duration(seconds: 14));
     _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updatePalette();
@@ -139,7 +146,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     _systemReduceMotion = MediaQuery.of(context).disableAnimations;
     _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
-    _syncMotion();
     _syncPreview();
     _resolveArtwork();
   }
@@ -168,15 +174,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
       _syncPreview();
     }
     _resolveArtwork();
-    _syncMotion();
-  }
-
-  void _syncMotion() {
-    if (!_reduceMotion && !_videoReady && _imageIndex < _images.length) {
-      if (!_zoom.isAnimating) _zoom.repeat(reverse: true);
-    } else {
-      _zoom.stop();
-    }
   }
 
   void _syncPreview() {
@@ -192,7 +189,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     if (!mounted) return;
     setState(() => _foreground = state == AppLifecycleState.resumed);
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
-    _syncMotion();
     _syncPreview();
     _resolveArtwork();
   }
@@ -203,7 +199,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     WidgetsBinding.instance.removeObserver(this);
     _mediaController.removeListener(_mediaChanged);
     _mediaController.dispose();
-    _zoom.dispose();
     _entrance.dispose();
     super.dispose();
   }
@@ -233,7 +228,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
           child: ClipRRect(
             borderRadius: BorderRadius.circular(18.6),
             child: Stack(fit: StackFit.expand, children: [
-              ColoredBox(color: c.background),
+              AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550), color: c.background),
               Align(
                 alignment: Alignment.centerRight,
                 child: FractionallySizedBox(
@@ -241,12 +236,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
                   child: FadeTransition(opacity: Tween<double>(begin: .2, end: 1).animate(_entrance), child: _media()),
                 ),
               ),
-              DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+              AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550), decoration: BoxDecoration(gradient: LinearGradient(
                 colors: [c.background.withOpacity(.98), c.background.withOpacity(.83),
                   c.background.withOpacity(.28), c.background.withOpacity(compact ? .30 : .03)],
                 stops: const [0, .32, .65, 1],
               ))),
-              DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+              AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550), decoration: BoxDecoration(gradient: LinearGradient(
                 begin: Alignment.topCenter, end: Alignment.bottomCenter,
                 colors: [Colors.transparent, Colors.transparent, c.background.withOpacity(.94)],
                 stops: const [0, .48, 1],
@@ -286,29 +281,24 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   Widget _media() {
     final images = _images;
     final current = _imageIndex < images.length ? images[_imageIndex] : null;
+    final identity = widget.item.identity;
+    final imageIndex = _imageIndex;
+    final image = current == null ? const SizedBox.expand() : HeroArtwork(
+      key: ValueKey('$identity|${current.source}'),
+      provider: _provider(current.source),
+      alignment: current.poster ? Alignment.center : Alignment.centerRight,
+      onFailure: () {
+        if (!mounted || identity != widget.item.identity || imageIndex != _imageIndex ||
+            imageIndex >= _images.length || _images[imageIndex].source != current.source) return;
+        setState(() => _imageIndex++);
+        _updatePalette();
+      },
+    );
     return Stack(fit: StackFit.expand, children: [
       if (current != null)
-        ClipRect(child: AnimatedBuilder(
-          animation: _zoom,
-          child: HeroArtwork(key: ValueKey('${widget.item.identity}|${current.source}'), provider: _provider(current.source),
-            alignment: current.poster ? Alignment.center : Alignment.centerRight,
-            onFailure: () {
-              final failed = _imageIndex;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted || failed != _imageIndex ||
-                    failed >= _images.length || _images[failed].source != current.source) return;
-                setState(() => _imageIndex++);
-                _updatePalette();
-                _syncMotion();
-              });
-            }),
-          builder: (_, child) => Transform.scale(
-            scale: _videoReady || _reduceMotion
-              ? 1 : 1.0,
-            child: current.poster && widget.profile.animations
-              ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: child!)
-              : child),
-        )),
+        current.poster && widget.profile.animations
+          ? ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: image))
+          : image,
       if (_video != null)
         AnimatedOpacity(
           opacity: _videoReady ? 1 : 0,
