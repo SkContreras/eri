@@ -39,3 +39,11 @@ The geometry uses available Hero width and window height, with 20 logical pixels
 This is a layout foundation only: the default session factory still rejects embedded YouTube. Before enabling it, verify viewport size and actual screen/scroll visibility prior to native allocation and autoplay, native stacking, navigation, focus and cleanup on real platforms. No native integration or autoplay is enabled by this change.
 
 Policy: https://developers.google.com/youtube/terms/required-minimum-functionality
+
+## D4.3 — HTML bridge
+
+The packaged document is now a dedicated player surface (no custom UI). Register the `SameeriPreview` channel before loading it. Wait for `bridgeReady` (generation -1), then invoke `window.SameeriPreviewBridge.command(...)` with a JSON-encoded object. Commands: load (generation, videoId, origin, limitMs), visibility (visible), play, pause, mute (muted), stop, dispose. Every session command carries the same nonnegative generation; new loads must use increasing generations. Flutter must confirm more than half the actual native view is visible, including route, scrolling and occlusion, before sending visibility:true. JavaScript also checks document visibility and minimum 200x200 CSS pixels. Initial play requires an explicit play command and starts muted. The host must handle loading, ready, stateChanged (numeric YouTube state), error (numeric or local string code), autoplayBlocked, ended and stopped (reason); ignore stale generations. The HTML has an 8s load watchdog and a 20s/30s profile limit supplied by Flutter. Stop destroys the iframe, not the native WebView; the host owns native disposal. The real origin and Referer must be validated on each OS; no spoofing or bypass of embedding restrictions.
+
+Run mock tests with `node --test tools/youtube_preview_probe/bridge.test.cjs`. The legacy isolated probes retain their own HTML and do not yet exercise this production bridge. The native host remains disabled until the next integration step.
+
+API reference: https://developers.google.com/youtube/iframe_api_reference
