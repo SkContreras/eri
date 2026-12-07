@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><title>Sameeri preview probe</title>
+<style>body{font:16px system-ui;background:#151722;color:white;margin:16px}#player{width:100%;min-width:200px;height:max(240px,56vw);max-height:540px}button{margin:8px 0}pre{white-space:pre-wrap}</style></head>
+<body><h1>Prueba de tráiler integrado</h1><div id="player"></div><button id="stop">Detener y liberar</button><pre id="status"></pre>
+<script>
+const id = new URLSearchParams(location.search).get('v');
+let player, timeout, limit, stopped=false;
+function report(event) {
+  document.getElementById('status').textContent += event+'\n';
+  if (window.SameeriPreview && typeof window.SameeriPreview.postMessage==='function') {
+    window.SameeriPreview.postMessage(event);
+  }
+}
+function stop(reason) {
+  if(stopped)return;
+  stopped=true;clearTimeout(timeout);clearTimeout(limit);
+  if(player)player.destroy();
+  report(reason);
+}
+document.getElementById('stop').onclick=()=>stop('skipped');
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('hidden')});
+window.addEventListener('pagehide',()=>stop('closed'));
+function onYouTubeIframeAPIReady() {
+  if(stopped)return;
+  player=new YT.Player('player',{videoId:id,playerVars:{autoplay:0,controls:1,playsinline:1,origin:location.origin},events:{
+    onReady:e=>{if(stopped)return;report('ready');e.target.mute();e.target.playVideo()},
+    onStateChange:e=>{if(stopped)return;if(e.data===YT.PlayerState.PLAYING){clearTimeout(timeout);report('playing');if(!limit)limit=setTimeout(()=>stop('durationLimit'),30000)}if(e.data===YT.PlayerState.ENDED)stop('ended')},
+    onAutoplayBlocked:()=>stop('autoplayBlocked'),
+    onError:e=>stop('error:'+e.data)
+  }});
+}
+if(/^[A-Za-z0-9_-]{11}$/.test(id||'')){
+  report('loading'); timeout=setTimeout(()=>stop('loadTimeout'),8000);
+  const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';script.onerror=()=>stop('apiError');document.head.appendChild(script);
+}else report('invalidVideoId');
+</script></body></html>
