@@ -145,3 +145,24 @@ test('reset acknowledges destruction and same document accepts next video', () =
   assert.equal(h.send('reset', 1), false);
   assert.equal(h.players[1].opts.videoId, 'abcdefghij2');
 });
+
+test('thirty carousel selections release each iframe and ignore late events', () => {
+  const h = harness();
+  for (let generation = 1; generation <= 30; generation++) {
+    assert.equal(h.load(generation), true);
+    h.show(generation);
+    h.send('play', generation);
+    const player = h.players.at(-1);
+    h.ready(player);
+    player.events.onStateChange({data: 1});
+    assert.equal(h.messages.at(-1).generation, generation);
+    assert.equal(h.send('reset', generation), true);
+    assert.equal(h.messages.at(-1).type, 'resetDone');
+    assert.equal(player.calls.filter(call => call === 'destroy').length, 1);
+    const count = h.messages.length;
+    player.events.onError({data: 153});
+    assert.equal(h.messages.length, count);
+    assert.equal(h.timers.size, 0);
+  }
+  assert.equal(h.players.length, 30);
+});
