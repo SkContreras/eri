@@ -1,15 +1,24 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:jiruhub/models/featured.dart';
 
 class FeaturedCarouselController extends ChangeNotifier {
   FeaturedCarouselController(this.count, {bool rotation = true,
-      Duration interval = const Duration(seconds: 12), int initialIndex = 0})
-      : _rotation = rotation, _interval = interval,
+      Duration interval = const Duration(seconds: 12), int initialIndex = 0,
+      List<Featured> items = const []})
+      : items = List.unmodifiable(items), _rotation = rotation, _interval = interval,
         _index = count > 0 ? initialIndex.clamp(0, count - 1).toInt() : 0 {
     _schedule();
   }
 
+  FeaturedCarouselController.forItems(List<Featured> items, {bool rotation = true,
+      Duration interval = const Duration(seconds: 12), int initialIndex = 0})
+      : this(items.length, items: items, rotation: rotation,
+          interval: interval, initialIndex: initialIndex);
+
+  final List<Featured> items;
   final int count;
+  Featured? get current => items.isEmpty ? null : items[_index];
   int _index;
   int get index => _index;
   int generation = 0;
