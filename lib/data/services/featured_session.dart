@@ -10,7 +10,7 @@ class FeaturedSession {
 
   List<Featured>? restore(String key, DateTime now) {
     if (_key != key || _created == null ||
-        now.difference(_created!) >= const Duration(minutes: 30)) return null;
+        now.difference(_created!) >= const Duration(hours: 24)) return null;
     return _items;
   }
 
