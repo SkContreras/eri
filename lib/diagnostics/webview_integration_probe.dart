@@ -1,10 +1,13 @@
 // Explicit standalone diagnostic entrypoint. Never imported by main.dart.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
+import 'package:flutter_js/javascriptcore/binding/jsc_ffi.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:webview_core/webview_core.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -44,11 +47,83 @@ class _Controller extends WebViewController {
 
 // Keep the selected engine alive for the entire isolated test process.
 JavascriptRuntime? _runtime;
+Process? _worker;
+
+void _initializeEngine({bool quick = false, bool direct41 = false}) {
+  if (_runtime != null) return;
+  final engine = quick ? 'QuickJS' : direct41 ? 'JavaScriptCore 4.1 direct' : 'JavaScriptCore';
+  print('[IntegrationProbe] initializing $engine');
+  if (direct41) {
+    // Set before the package's lazily initialized FFI function bindings run.
+    JscFfi.lib = DynamicLibrary.open('libjavascriptcoregtk-4.1.so.0');
+  }
+  _runtime = quick ? QuickJsRuntime2() : JavascriptCoreRuntime();
+  final result = _runtime!.evaluate('2+2');
+  final passed = !result.isError && result.stringResult.trim() == '4';
+  print('[IntegrationProbe] $engine arithmetic=$passed');
+  if (!passed) throw StateError('$engine failed arithmetic check');
+  print('[IntegrationProbe] $engine runtime initialized');
+}
+
+// Fixed diagnostic protocol only; no arbitrary JS, credentials or extension data.
+Future<void> _workerMain() async {
+  try {
+    _initializeEngine(direct41: true);
+    runApp(const MaterialApp(home: Scaffold(body: Center(
+      child: Text('ERI diagnostic worker — leave this window open')))));
+    print('ERI_WORKER_READY');
+    final deadline = Timer(const Duration(minutes: 3), () => exit(0));
+    await for (final line in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
+      if (line == 'ping') {
+        final r = _runtime!.evaluate('6*7');
+        print(!r.isError && r.stringResult.trim() == '42' ? 'ERI_WORKER_PONG' : 'ERI_WORKER_FAIL');
+      } else if (line == 'quit') {
+        break;
+      }
+    }
+    deadline.cancel();
+    exit(0);
+  } catch (e, stack) {
+    stderr.writeln('[IntegrationProbe worker] $e\n$stack');
+    exit(1);
+  }
+}
+
+Future<void> _startWorker() async {
+  final child = await Process.start(Platform.resolvedExecutable, const [],
+    environment: {'SAMEERI_PROBE_WORKER': '1'});
+  _worker = child;
+  final ready = Completer<void>();
+  child.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+    print('[Worker] $line');
+    if (line == 'ERI_WORKER_READY' && !ready.isCompleted) ready.complete();
+  });
+  child.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+    stderr.writeln('[Worker] $line');
+  });
+  unawaited(child.exitCode.then<void>((code) {
+    print('[IntegrationProbe] worker exit=$code');
+    if (!ready.isCompleted) ready.completeError(StateError('Worker exited before readiness: $code'));
+    if (identical(_worker, child)) _worker = null;
+  }));
+  try {
+    await ready.future.timeout(const Duration(seconds: 15));
+    print('[IntegrationProbe] isolated worker ready pid=${child.pid}');
+  } catch (_) {
+    child.kill();
+    rethrow;
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.environment['SAMEERI_PROBE_WORKER'] == '1') {
+    await _workerMain();
+    return;
+  }
   final stage = int.tryParse(Platform.environment['SAMEERI_PROBE_STAGE'] ?? '1');
-  if (stage == null || stage < 1 || stage > 7) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select SAMEERI_PROBE_STAGE=1..7')))));
+  if (stage == null || stage < 1 || stage > 11 || stage == 10) {
+    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select SAMEERI_PROBE_STAGE=1..9 or 11; stage 10 has its own project')))));
     return;
   }
   try {
@@ -56,16 +131,10 @@ void main() async {
       MediaKit.ensureInitialized();
       print('[IntegrationProbe] MediaKit initialized');
     }
-    if (stage == 6 || stage == 7) {
-      final engine = stage == 6 ? 'JavaScriptCore' : 'QuickJS';
-      print('[IntegrationProbe] initializing $engine');
-      _runtime = stage == 6 ? JavascriptCoreRuntime() : QuickJsRuntime2();
-      final result = _runtime!.evaluate('2+2');
-      final passed = !result.isError && result.stringResult.trim() == '4';
-      print('[IntegrationProbe] $engine arithmetic=$passed');
-      if (!passed) throw StateError('$engine failed arithmetic check');
-      print('[IntegrationProbe] $engine runtime initialized');
+    if (stage == 6 || stage == 7 || stage == 9) {
+      _initializeEngine(quick: stage == 7, direct41: stage == 9);
     }
+    if (stage == 11) await _startWorker();
     runApp(MaterialApp(home: _Probe(stage: stage)));
   } catch (e, stack) {
     // This entrypoint evaluates fixed local code, not extensions or user data.
@@ -213,6 +282,19 @@ class _ProbeState extends State<_Probe> with WidgetsBindingObserver {
         _subscription = host.events.listen((event) {
           if (!_current(generation)) return;
           _log('production event=${event.type.name}');
+          if (widget.stage == 11 && event.type == PreviewEventType.playing) {
+            final worker = _worker;
+            if (worker == null) {
+              _log('FAIL worker no longer running');
+            } else {
+              try {
+                worker.stdin.writeln('ping');
+                unawaited(worker.stdin.flush().catchError((Object e) {
+                  _log('FAIL worker IPC: ${e.runtimeType}');
+                }));
+              } catch (e) { _log('FAIL worker IPC: ${e.runtimeType}'); }
+            }
+          }
           if (event.type == PreviewEventType.error ||
               event.type == PreviewEventType.stopped ||
               event.type == PreviewEventType.completed) {
@@ -225,6 +307,12 @@ class _ProbeState extends State<_Probe> with WidgetsBindingObserver {
         await host.loadVideo(_video).timeout(const Duration(seconds: 10));
         if (!_current(generation)) return;
         _log('production load returned');
+        if (widget.stage == 8 && _runtime == null) {
+          _log('initializing JavaScriptCore after bridgeConnected');
+          _initializeEngine();
+          _log('late JavaScriptCore initialized');
+        }
+        if (!_current(generation)) return;
         await host.play().timeout(const Duration(seconds: 5));
         _log('production play requested');
       }
