@@ -43,7 +43,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     final value = JiruHubStorage.getSetting(SettingKey.homeRecommendationCount);
     return [3,6,8].contains(value) ? value as int : 6;
   }
-  Future<void> _recordFeedback(Featured item, String action, List<String> titles) async {
+  Future<void> _recordFeedback(Featured item, String action) async {
     if (!AnimeDiscovery.enabled || item.anilistId == null) return;
     final feedback = _feedback;
     final id = item.anilistId.toString();
@@ -51,7 +51,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     feedback[id] = {'action': action, 'at': DateTime.now().millisecondsSinceEpoch, 'genres': item.genres};
     while (feedback.length > 200) { feedback.remove(feedback.keys.first); }
     await JiruHubStorage.setSetting(SettingKey.homeFeedback, feedback);
-    if (mounted && AnimeDiscovery.enabled) setState(() { _recommendation = _recommend(titles); });
+
   }
 
   Future<List<Featured>> _recommend(List<String> titles) async {
@@ -234,7 +234,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final metadata = AnimeDiscovery.metadataEnabled;
@@ -266,7 +266,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) f.title,
       for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) h.title,
     }.where((t) => t.trim().isNotEmpty).toList();
-    final profileKey = '$online|$metadata|$_count|'+profile.join('|');
+    final profileKey = '$online|$metadata|$_count|${box.get(SettingKey.homeFeedback)}|'+profile.join('|');
     if (_profileKey != profileKey) {
       _profileKey = profileKey;
       _generation++;
@@ -291,7 +291,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     autoplay: autoplay,
                     profile: performance,
                     rotation: rotation, interval: interval, animations: animations, initialSound: sound,
-                    onFeedback: (item, action) => _recordFeedback(item, action, profile),
+                    onFeedback: (item, action) => _recordFeedback(item, action),
                     onView: _openRecommended,
                   );
                 }
