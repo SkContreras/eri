@@ -12,23 +12,26 @@ class FeaturedMediaController extends ChangeNotifier {
   VideoController? video;
   Timer? _timer;
   final _subscriptions = <StreamSubscription<dynamic>>[];
-  Future<void> _queue = Future.value();
   int _generation = 0;
   bool _disposed = false;
   bool muted = true;
   bool playing = false;
+  Duration _limit = const Duration(seconds: 30);
+  static Future<void> _queue = Future.value();
 
   void _state(FeaturedMediaState next) {
     state = next;
     if (!_disposed) notifyListeners();
   }
 
-  void select(TrailerAsset? asset, {required bool enabled}) {
+  void select(TrailerAsset? asset, {required bool enabled,
+      Duration limit = const Duration(seconds: 30)}) {
     if (_disposed) return;
+    _limit = limit;
     final generation = ++_generation;
     _timer?.cancel();
     _release();
-    if (!enabled || asset == null || asset.source != TrailerSource.directVideo) {
+    if (!enabled || limit <= Duration.zero || asset == null || asset.source != TrailerSource.directVideo) {
       _state(FeaturedMediaState.idle);
       return;
     }
@@ -54,7 +57,9 @@ class FeaturedMediaController extends ChangeNotifier {
         _timer?.cancel();
         playing = true;
         _state(FeaturedMediaState.playing);
-        _timer = Timer(const Duration(seconds: 30), () => _finish(generation));
+        if (_current(generation)) {
+          _timer = Timer(_limit, () => _finish(generation));
+        }
       }));
       _subscriptions.add(player.stream.completed.listen((done) {
         if (done) _finish(generation);
