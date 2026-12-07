@@ -45,25 +45,48 @@ class TasteSignalService {
     return coveredSeconds(clipped) >= duration * .90;
   }
 
+  static bool groupComplete(Map group, int count) {
+    if (count < 1 || group['count'] != count || group['episodes'] is! Map) return false;
+    final episodes = group['episodes'] as Map;
+    if (episodes.length < count) return false;
+    for (var i = 0; i < count; i++) {
+      final episode = episodes[i.toString()];
+      if (episode is! Map || episode['duration'] is! int ||
+          !episodeComplete(readRanges(episode['ranges']), episode['duration'] as int)) return false;
+    }
+    return true;
+  }
+
+  static ({int seconds, int days, DateTime? last}) activity(Iterable<Map> groups, DateTime now) {
+    final perDay = <String,int>{};
+    DateTime? last;
+    final cutoff = now.toUtc().subtract(const Duration(days:90)).toIso8601String().substring(0,10);
+    for (final group in groups) {
+      final at = group['at'];
+      if (at is int) {
+        final date = DateTime.fromMillisecondsSinceEpoch(at);
+        if (last == null || date.isAfter(last)) last = date;
+      }
+      final days = group['days'];
+      if (days is Map) {
+        for (final entry in days.entries) {
+          if (entry.key is! String || entry.value is! int) continue;
+          final day = entry.key as String;
+          if (day.compareTo(cutoff) < 0) continue;
+          final seconds = entry.value as int;
+          if (seconds > (perDay[day] ?? 0)) perDay[day] = seconds;
+        }
+      }
+    }
+    return (seconds: perDay.values.fold(0, (sum,v) => sum + v),
+      days: perDay.values.where((v) => v >= 60).length, last: last);
+  }
+
   /// Only a finished AniList work with a matching known episode count and
   /// coverage for every index in one source/group can count as completed.
   static bool seriesComplete(Map media, Iterable<Map> groups) {
     final count = media['episodes'];
     if (media['status'] != 'FINISHED' || count is! int || count < 1) return false;
-    for (final group in groups) {
-      if (group['count'] != count || group['episodes'] is! Map) continue;
-      final episodes = group['episodes'] as Map;
-      var all = true;
-      for (var i = 0; i < count; i++) {
-        final episode = episodes[i.toString()];
-        if (episode is! Map || episode['duration'] is! int ||
-            !episodeComplete(readRanges(episode['ranges']), episode['duration'] as int)) {
-          all = false;
-          break;
-        }
-      }
-      if (all) return true;
-    }
-    return false;
+    return groups.any((group) => groupComplete(group, count));
   }
 }
