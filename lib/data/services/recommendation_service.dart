@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/models/user_taste_profile.dart';
 
 /// Pure ranking logic; no network or persistence.
 class RecommendationService {
@@ -8,6 +9,8 @@ class RecommendationService {
     Set<String> knownTitles = const {},
     Set<int> recentlyShown = const {},
     int limit = 6,
+    UserTasteProfile? profile,
+    Map<int, double> imdbRatings = const {},
   }) {
     final ranked = <({Map media, int score})>[];
     final ids = <int>{};
@@ -22,8 +25,17 @@ class RecommendationService {
           AnimeDiscovery.genres(media), taste);
       if (affinity == 0 && taste.isNotEmpty) continue;
       final rating = media['averageScore'];
-      final quality = rating is num ? rating.clamp(0, 100) : 50;
-      final score = (affinity * .85 + quality * .15).round();
+      final imdb = imdbRatings[id];
+      final quality = imdb != null ? imdb * 10 : rating is num ? rating.clamp(0, 100) : 50;
+      final thematic = profile == null || profile.tags.isEmpty ? affinity :
+        AnimeDiscovery.matchPercent(UserTasteProfile.safeTags(media).toList(), profile.tags);
+      final format = media['format'];
+      final formats = profile?.formats ?? <String, int>{};
+      final peak = formats.values.fold<int>(0, (a,b) => a > b ? a : b);
+      final formatScore = peak == 0 ? 50.0 : 100 * (formats[format] ?? 0) / peak;
+      final novelty = recentlyShown.contains(id) ? 0 : 100;
+      final score = (affinity * .35 + thematic * .30 + quality * .15 +
+        formatScore * .10 + novelty * .10).round();
       ranked.add((media: media, score: score));
     }
     ranked.sort((a, b) {
@@ -36,6 +48,7 @@ class RecommendationService {
     });
     final result = <({Map media, int score})>[];
     final usedTitles = <String>{};
+    final usedFranchise = <int>{};
     while (ranked.isNotEmpty && result.length < limit) {
       // Prefer a different primary genre when comparable candidates exist.
       final first = ranked.first;
@@ -47,11 +60,23 @@ class RecommendationService {
           r.score >= first.score - 12 &&
           AnimeDiscovery.genres(r.media).any((g) => !previousGenres.contains(g)));
       final candidate = ranked.removeAt(index < 0 ? 0 : index);
+      final id = candidate.media['id'] as int;
+      if (usedFranchise.contains(id)) continue;
       final titles = AnimeDiscovery.titles(candidate.media)
           .map(AnimeDiscovery.normalize).toSet();
       if (titles.any(usedTitles.contains)) continue;
       usedTitles.addAll(titles);
       result.add(candidate);
+      final relations = candidate.media['relations'];
+      if (relations is Map && relations['edges'] is List) {
+        for (final edge in (relations['edges'] as List).whereType<Map>()) {
+          final node = edge['node'];
+          if (node is Map && node['type'] == 'ANIME' && node['id'] is int &&
+              ['SEQUEL','PREQUEL','PARENT','SIDE_STORY','ALTERNATIVE'].contains(edge['relationType'])) {
+            usedFranchise.add(node['id'] as int);
+          }
+        }
+      }
     }
     return result;
   }
