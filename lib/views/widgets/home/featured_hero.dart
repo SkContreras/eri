@@ -39,10 +39,11 @@ class FeaturedHero extends StatefulWidget {
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
+    this.animations = true, this.initialSound = false,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
-  final bool isFavorite, autoplay, active;
+  final bool isFavorite, autoplay, active, animations, initialSound;
   final HomePerformanceProfile profile;
 
   @override
@@ -56,7 +57,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   bool _systemReduceMotion = false;
   bool _foreground = true, _routeVisible = true;
   bool get _visible => widget.active && _foreground && _routeVisible;
-  bool get _reduceMotion => _systemReduceMotion || !widget.profile.animations || !_visible;
+  bool get _reduceMotion => _systemReduceMotion || !widget.profile.animations || !widget.animations || !_visible;
   int _imageIndex = 0;
   List<({String source, bool poster})> get _images => [
     if (widget.item.backdrop.trim().isNotEmpty) (source: widget.item.backdrop, poster: false),
@@ -130,11 +131,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
         if (mounted) _updatePalette();
       });
     }
-    if (oldWidget.profile != widget.profile || oldWidget.active != widget.active) {
+    if (oldWidget.profile != widget.profile || oldWidget.active != widget.active || oldWidget.animations != widget.animations) {
       if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
     }
-    if (oldWidget.autoplay != widget.autoplay || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
+    if (oldWidget.autoplay != widget.autoplay || oldWidget.initialSound != widget.initialSound || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
         oldWidget.item.previewUrl != widget.item.previewUrl ||
         oldWidget.item.title != widget.item.title) {
       _syncPreview();
@@ -151,11 +152,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   }
 
   void _syncPreview() {
-    final enabled = widget.autoplay && widget.profile.autoplay && !_reduceMotion;
-    final key = '$enabled|${widget.profile.name}|${widget.item.title}|${widget.item.previewUrl}';
+    final enabled = widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
+    final key = '$enabled|${widget.initialSound}|${widget.profile.name}|${widget.item.title}|${widget.item.previewUrl}';
     if (_previewKey == key) return;
     _previewKey = key;
-    _mediaController.select(TrailerAsset.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit);
+    _mediaController.select(TrailerAsset.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit, initialSound: widget.initialSound);
   }
 
   @override
