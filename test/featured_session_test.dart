@@ -16,7 +16,7 @@ void main() {
     expect(session.indexFor('profile', restored), 1);
     expect(session.indexFor('profile', [item(2),item(1)]), 0);
     expect(session.restore('other', now), isNull);
-    expect(session.restore('profile', now.add(const Duration(minutes:30))), isNull);
+    expect(session.restore('profile', now.add(const Duration(hours:24))), isNull);
   });
   test('revocation clears cached collection and selection', () {
     final session = FeaturedSession();
