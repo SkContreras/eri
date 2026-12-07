@@ -13,20 +13,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
-class Featured {
-  const Featured({
-    required this.title, required this.overview, required this.meta,
-    required this.backdrop, required this.reason, required this.match,
-    this.previewUrl, this.youtubeId, this.cover, this.secondaryBackdrop, this.titleLogo,
-    this.anilistId, this.genres = const [],
-  });
-  final String title, overview, reason, backdrop;
-  final List<String> meta;
-  final int? match, anilistId;
-  final List<String> genres;
-  final String? previewUrl;
-  final String? youtubeId, cover, secondaryBackdrop, titleLogo;
-}
+import 'package:jiruhub/models/featured.dart';
+export 'package:jiruhub/models/featured.dart';
 
 /// Responsive geometry, independent of the media player.
 double featuredHeroHeight(double width, double viewportHeight, double textScale) {
@@ -41,12 +29,13 @@ class FeaturedHero extends StatefulWidget {
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
-    this.animations = true, this.initialSound = false,
+    this.animations = true, this.initialSound = false, this.onMediaState,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
   final bool isFavorite, autoplay, active, animations, initialSound;
   final HomePerformanceProfile profile;
+  final ValueChanged<FeaturedMediaState>? onMediaState;
 
   @override
   State<FeaturedHero> createState() => _FeaturedHeroState();
@@ -93,6 +82,16 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     if (!mounted) return;
     setState(() {});
     _syncMotion();
+    final callback = widget.onMediaState;
+    final state = _mediaController.state;
+    final key = _previewKey;
+    if (callback != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && key == _previewKey && state == _mediaController.state) {
+          callback(state);
+        }
+      });
+    }
   }
 
   @override
@@ -122,7 +121,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   @override
   void didUpdateWidget(covariant FeaturedHero oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.title != widget.item.title && !_reduceMotion) {
+    if (oldWidget.item.identity != widget.item.identity && !_reduceMotion) {
       _entrance.forward(from: 0);
     }
     if (oldWidget.item.backdrop != widget.item.backdrop ||
@@ -139,7 +138,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     }
     if (oldWidget.autoplay != widget.autoplay || oldWidget.initialSound != widget.initialSound || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
         oldWidget.item.previewUrl != widget.item.previewUrl ||
-        oldWidget.item.title != widget.item.title) {
+        oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
     }
     _syncMotion();
@@ -155,7 +154,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
 
   void _syncPreview() {
     final enabled = widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
-    final key = '$enabled|${widget.initialSound}|${widget.profile.name}|${widget.item.title}|${widget.item.previewUrl}';
+    final key = '$enabled|${widget.initialSound}|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
     if (_previewKey == key) return;
     _previewKey = key;
     _mediaController.select(TrailerAsset.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit, initialSound: widget.initialSound);
