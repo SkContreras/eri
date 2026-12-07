@@ -58,6 +58,28 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!Platform.isAndroid) ...[
         SettingsSwitchTile(
           isCard: true,
+          title: 'Imágenes y metadatos del destacado',
+          buildSubtitle: () => 'Autoriza consultar el título destacado en AniList y su ID de tráiler en Jikan, sin analizar toda tu biblioteca.',
+          buildValue: () => AnimeDiscovery.metadataEnabled,
+          onChanged: (value) async {
+            await AnimeDiscovery.setMetadataEnabled(value);
+            if (mounted) setState(() {});
+          },
+        ),
+        const SizedBox(height: 10),
+        SettingsSwitchTile(
+          isCard: true,
+          title: 'Reproducción automática de avances',
+          buildSubtitle: () => 'Reproduce avances directos compatibles, sin sonido inicial. Los enlaces de YouTube se abren manualmente en el navegador.',
+          buildValue: () => AnimeDiscovery.autoplay,
+          onChanged: (value) async {
+            await JiruHubStorage.setSetting(SettingKey.homeAutoplay, value);
+            if (mounted) setState(() {});
+          },
+        ),
+        const SizedBox(height: 10),
+        SettingsSwitchTile(
+          isCard: true,
           title: 'Recomendaciones en línea',
           buildSubtitle: () => 'Permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Al desactivar se cancela la búsqueda y se borra su caché. No afecta la reproducción ni la sincronización configurada por separado.',
           buildValue: () => AnimeDiscovery.enabled,

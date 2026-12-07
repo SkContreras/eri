@@ -84,37 +84,44 @@ class _StreamingHomeState extends State<StreamingHome> {
     router.go(Uri(path: '/search', queryParameters: {'q': title}).toString());
   }
 
-  Future<Featured> _feature(String package, String url, String title, String reason) async {
-    final fallback = Featured(title: title, overview: 'Explora los detalles de este título.',
-      meta: const [], backdrop: '', reason: reason, match: null);
-    if (!AnimeDiscovery.enabled) return fallback;
-    final anime = await AnimeDiscovery.lookup(title);
-    if (!AnimeDiscovery.enabled) return fallback;
-    final youtubeId = anime == null ? null : await AnimeDiscovery.trailerFor(anime);
+  Future<Featured> _feature(String package, String url, String title,
+      String reason, String? cover) async {
+    final fallback = Featured(title: title,
+      overview: 'Explora los detalles de este título.', meta: const [],
+      backdrop: '', cover: cover, reason: reason, match: null);
+    Map<dynamic, dynamic>? anime;
+    String? youtubeId;
+    if (AnimeDiscovery.metadataEnabled) {
+      anime = await AnimeDiscovery.lookup(title, recommendation: false);
+      if (!AnimeDiscovery.metadataEnabled) return fallback;
+      if (anime != null) {
+        youtubeId = await AnimeDiscovery.trailerFor(anime, recommendation: false);
+      }
+      if (!AnimeDiscovery.metadataEnabled) return fallback;
+    }
+    final banner = anime?['bannerImage'];
+    final description = anime?['description'];
     final alternative = Featured(title: title,
-      overview: (anime?['description'] as String? ?? fallback.overview).replaceAll(RegExp(r'<[^>]+>'), ''),
-      meta: const [], backdrop: anime?['bannerImage'] as String? ?? '',
-      reason: reason, match: null, youtubeId: youtubeId);
+      overview: description is String
+          ? description.replaceAll(RegExp(r'<[^>]+>'), '') : fallback.overview,
+      meta: const [], backdrop: banner is String ? banner : '',
+      cover: cover, reason: reason, match: null, youtubeId: youtubeId);
     try {
-      if (!AnimeDiscovery.enabled) return fallback;
       final stored = await DatabaseService.getJiruHubDetail(package, url);
       final id = stored?.tmdbID;
-      final cached = id != null && id >= 0 ? await DatabaseService.getTMDBDetail(id) : null;
-      // No uncancellable title search from the home screen. Use cached TMDB metadata only.
-      if (!AnimeDiscovery.enabled) return fallback;
-      final tmdb = cached;
+      final tmdb = id != null && id >= 0
+          ? await DatabaseService.getTMDBDetail(id) : null;
       if (tmdb == null) return alternative;
       final backdrop = tmdb.backdrop ?? (tmdb.images.isEmpty ? null : tmdb.images.first);
-      return Featured(
-        title: title,
-        overview: tmdb.overview ?? fallback.overview,
+      return Featured(title: title,
+        overview: description is String ? alternative.overview : tmdb.overview ?? fallback.overview,
         meta: [
           if (tmdb.releaseDate.length >= 4) tmdb.releaseDate.substring(0, 4),
           if (tmdb.runtime > 0) '${tmdb.runtime} min',
         ],
-        backdrop: backdrop == null ? alternative.backdrop : TmdbApi.getImageUrl(backdrop) ?? alternative.backdrop,
-        reason: reason, match: null, youtubeId: youtubeId,
-      );
+        backdrop: alternative.backdrop,
+        secondaryBackdrop: backdrop == null ? null : TmdbApi.getImageUrl(backdrop),
+        cover: cover, reason: reason, match: null, youtubeId: youtubeId);
     } catch (_) {
       return alternative;
     }
@@ -143,9 +150,11 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
+    final metadata = AnimeDiscovery.metadataEnabled;
+    final autoplay = AnimeDiscovery.autoplay;
     final histories = _home.resents.toList();
     final favorites = <ExtensionType, List<Favorite>>{
       for (final entry in _home.favorites.entries) entry.key: List.of(entry.value),
@@ -167,7 +176,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) f.title,
       for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) h.title,
     }.where((t) => t.trim().isNotEmpty).toList();
-    final profileKey = '$online|'+profile.join('|');
+    final profileKey = '$online|$metadata|'+profile.join('|');
     if (_profileKey != profileKey) {
       _profileKey = profileKey;
       _features.clear();
@@ -188,19 +197,21 @@ class _StreamingHomeState extends State<StreamingHome> {
                   return FeaturedHero(
                     key: ValueKey('recommend|${recommended.title}|${recommended.backdrop}'),
                     item: recommended,
+                    autoplay: autoplay,
                     onView: () => _searchTitle(recommended.title),
                   );
                 }
                 if (hasItem) return FutureBuilder<Featured>(
-                key: ValueKey('$online|$key'),
-                future: online ? _features.putIfAbsent(key, () => _feature(package!, url!, title!, reason)) : null,
+                key: ValueKey('$metadata|$key'),
+                future: _features.putIfAbsent('$metadata|$key|$cover', () => _feature(package!, url!, title!, reason, cover)),
                 builder: (context, snapshot) {
-                  final item = (online ? snapshot.data : null) ?? Featured(
-                    title: title!, overview: online ? 'Cargando información del título.' : 'Explora los detalles de este título.',
-                    meta: const [], backdrop: '', reason: reason, match: null);
+                  final item = snapshot.data ?? Featured(
+                    title: title!, overview: metadata ? 'Cargando información del título.' : 'Explora los detalles de este título.',
+                    meta: const [], backdrop: '', cover: cover, reason: reason, match: null);
                   return FeaturedHero(
-                    key: ValueKey('$key|${item.backdrop}'),
+                    key: ValueKey('$metadata|$key|${item.backdrop}|${item.secondaryBackdrop}|${item.cover}|${item.youtubeId}'),
                     item: item,
+                    autoplay: autoplay,
                     isFavorite: isFavorite,
                     onView: () => router.push(Uri(path: '/detail', queryParameters: {
                       'package': package!, 'url': url!,
