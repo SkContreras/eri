@@ -34,7 +34,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   void initState() {
     super.initState();
-    _controller = FeaturedCarouselController(widget.items.length, rotation: widget.rotation, interval: widget.interval, initialIndex: widget.initialIndex);
+    _controller = FeaturedCarouselController.forItems(widget.items, rotation: widget.rotation, interval: widget.interval, initialIndex: widget.initialIndex);
     WidgetsBinding.instance.addObserver(this);
     _controller.addListener(_changed);
   }
@@ -43,7 +43,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     if (!mounted) return;
     if (_lastGeneration != _controller.generation) {
       _lastGeneration = _controller.generation;
-      if (widget.items.isNotEmpty) widget.onSelectionChanged?.call(widget.items[_controller.index]);
+      final item = _controller.current;
+      if (item != null) widget.onSelectionChanged?.call(item);
     }
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -56,7 +57,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   String? _lastPreload;
   Future<void> _preload() async {
     if (widget.items.length < 2 || widget.profile.preloadCount == 0 || _preloading || !_controller.active) return;
-    final next = widget.items[(_controller.index + 1) % widget.items.length];
+    final next = _controller.items[(_controller.index + 1) % _controller.count];
     final source = next.backdrop.isNotEmpty ? next.backdrop : next.cover;
     final uri = Uri.tryParse(source ?? '');
     if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
@@ -113,9 +114,10 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
-    final item = widget.items[_controller.index];
+    final item = _controller.current!;
     final selection = _controller.generation;
     return Focus(
+      autofocus: true,
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
@@ -132,7 +134,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
         onEnter: (_) => _controller.hover(true),
         onExit: (_) => _controller.hover(false),
         child: Column(children: [
-          FeaturedHero(
+          Stack(alignment: Alignment.center, children: [
+          Padding(padding: EdgeInsets.symmetric(horizontal: widget.items.length > 1 ? 36 : 0), child: FeaturedHero(
             key: const ValueKey('featured-hero'),
             item: item,
             profile: widget.profile,
@@ -144,7 +147,12 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             onMediaState: (state) => _controller.setMediaBusy(selection,
               state == FeaturedMediaState.waiting || state == FeaturedMediaState.loading ||
               state == FeaturedMediaState.playing),
-          ),
+          )),
+          if (widget.items.length > 1) ...[
+            Positioned(left: 0, child: IconButton(tooltip: 'Anterior', onPressed: _controller.previous, icon: const Icon(Icons.chevron_left))),
+            Positioned(right: 0, child: IconButton(tooltip: 'Siguiente', onPressed: _controller.next, icon: const Icon(Icons.chevron_right))),
+          ],
+          ]),
           if (widget.onFeedback != null)
             Wrap(alignment: WrapAlignment.center, children: [
               TextButton(onPressed: () => widget.onFeedback!(item, 'hide'), child: const Text('No me interesa')),
@@ -153,8 +161,6 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             ]),
           if (widget.items.length > 1)
             Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              IconButton(tooltip: 'Anterior', onPressed: _controller.previous,
-                icon: const Icon(Icons.chevron_left)),
               for (var i = 0; i < widget.items.length; i++)
                 IconButton(
                   tooltip: 'Destacado ${i + 1}',
@@ -163,8 +169,6 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
                     ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                     size: 16),
                 ),
-              IconButton(tooltip: 'Siguiente', onPressed: _controller.next,
-                icon: const Icon(Icons.chevron_right)),
               Text('${_controller.index + 1} / ${widget.items.length}'),
             ]),
         ]),
