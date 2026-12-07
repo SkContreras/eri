@@ -159,10 +159,4 @@ if(FLUTTER_TARGET_PLATFORM STREQUAL "linux-x64" OR CMAKE_SYSTEM_PROCESSOR MATCHE
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 endif()
 
-# flutter_js opens the 4.0 SONAME; this installation uses the 4.1 ABI on Arch.
-find_library(JSC_40 NAMES javascriptcoregtk-4.0 libjavascriptcoregtk-4.0.so.18)
-find_library(JSC_41 NAMES javascriptcoregtk-4.1 libjavascriptcoregtk-4.1.so.0)
-if(NOT JSC_40 AND JSC_41)
-  get_filename_component(JSC_41_REAL "${JSC_41}" REALPATH)
-  install(CODE "file(CREATE_LINK \"${JSC_41_REAL}\" \"${INSTALL_BUNDLE_LIB_DIR}/libjavascriptcoregtk-4.0.so.18\" SYMBOLIC)")
-endif()
+# QuickJS-NG branch: no JavaScriptCore 4.0 compatibility alias required.

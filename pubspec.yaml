@@ -21,7 +21,7 @@ dependencies:
   flutter_code_editor: ^0.3.0
   flutter_highlight: ^0.7.0
   flutter_i18n: ^0.37.0
-  flutter_js: ^0.8.0
+  quickjs_engine: 0.1.7
   flutter_markdown: ^0.6.17+1
   # GetX: controllers/reactivity and Android navigation; GoRouter: desktop.
   get: ^4.6.5

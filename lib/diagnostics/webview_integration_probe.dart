@@ -1,13 +1,18 @@
 // Explicit standalone diagnostic entrypoint. Never imported by main.dart.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_js/flutter_js.dart';
-import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
-import 'package:flutter_js/javascriptcore/binding/jsc_ffi.dart';
+import 'package:flutter/services.dart';
+import 'package:quickjs_engine/quickjs_engine.dart';
+import 'package:quickjs_engine/extensions/fetch.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/request.dart';
+import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:webview_core/webview_core.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -45,102 +50,119 @@ class _Controller extends WebViewController {
   }
 }
 
-// Keep the selected engine alive for the entire isolated test process.
+// This experimental branch replaces the old package, not adds a second engine.
 JavascriptRuntime? _runtime;
-Process? _worker;
+final _extensions = <ExtensionService>[];
 
-void _initializeEngine({bool quick = false, bool direct41 = false}) {
-  if (_runtime != null) return;
-  final engine = quick ? 'QuickJS' : direct41 ? 'JavaScriptCore 4.1 direct' : 'JavaScriptCore';
-  print('[IntegrationProbe] initializing $engine');
-  if (direct41) {
-    // Set before the package's lazily initialized FFI function bindings run.
-    JscFfi.lib = DynamicLibrary.open('libjavascriptcoregtk-4.1.so.0');
+Future<void> _checkEngine() async {
+  final runtime = QuickJsRuntime2();
+  _runtime = runtime;
+  await runtime.enableFetch();
+  runtime.enableHandlePromises();
+  void check(String name, JsEvalResult result, String expected) {
+    final pass = !result.isError && result.stringResult.trim() == expected;
+    print('[IntegrationProbe] $name=${pass ? 'PASS' : 'FAIL'}');
+    if (!pass) throw StateError('$name returned ${result.stringResult}');
   }
-  _runtime = quick ? QuickJsRuntime2() : JavascriptCoreRuntime();
-  final result = _runtime!.evaluate('2+2');
-  final passed = !result.isError && result.stringResult.trim() == '4';
-  print('[IntegrationProbe] $engine arithmetic=$passed');
-  if (!passed) throw StateError('$engine failed arithmetic check');
-  print('[IntegrationProbe] $engine runtime initialized');
+  check('arithmetic', runtime.evaluate('2+2'), '4');
+  runtime.onMessage('probeSync', (dynamic args) => (args as List<dynamic>).first as int);
+  runtime.onMessage('probeAsync', (dynamic args) async {
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    return (args as List<dynamic>).first as int;
+  });
+  check('syncBridge', runtime.evaluate("sendMessage('probeSync', '[42]')"), '42');
+  Future<JsEvalResult> resolved(String script) => runtime.handlePromise(
+    runtime.evaluate(script), timeout: const Duration(seconds: 5))
+    .timeout(const Duration(seconds: 7));
+  check('promise', await resolved('Promise.resolve(42)'), '42');
+  check('asyncBridge', await resolved("Promise.resolve(sendMessage('probeAsync', '[42]'))"), '42');
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  final sub = server.listen((request) async {
+    request.response.headers.contentType = ContentType.json;
+    request.response.write('{"value":42}');
+    await request.response.close();
+  });
+  try {
+    final url = 'http://127.0.0.1:${server.port}/probe';
+    runtime.onMessage('probeHttp', (dynamic args) async {
+      final client = HttpClient();
+      try {
+        final response = await (await client.getUrl(Uri.parse(url))).close();
+        return await response.transform(utf8.decoder).join();
+      } finally { client.close(force: true); }
+    });
+    check('httpBridge', await resolved(
+      "(async()=>JSON.parse(await sendMessage('probeHttp','[]')).value)()"), '42');
+  } finally {
+    await sub.cancel();
+    await server.close(force: true);
+  }
+  for (final asset in ['CryptoJS.min.js', 'jsencrypt.min.js', 'md5.min.js']) {
+    final script = await rootBundle.loadString('assets/js/$asset');
+    final result = runtime.evaluate('var window=globalThis; var global=globalThis;\n$script');
+    if (result.isError) throw StateError('Asset $asset: ${result.stringResult}');
+    print('[IntegrationProbe] asset $asset=PASS');
+  }
+  check('cryptoMd5', runtime.evaluate("CryptoJS.MD5('abc').toString()"), '900150983cd24fb0d6963f7d28e17f72');
 }
 
-// Fixed diagnostic protocol only; no arbitrary JS, credentials or extension data.
-Future<void> _workerMain() async {
-  try {
-    _initializeEngine(direct41: true);
-    runApp(const MaterialApp(home: Scaffold(body: Center(
-      child: Text('ERI diagnostic worker — leave this window open')))));
-    print('ERI_WORKER_READY');
-    final deadline = Timer(const Duration(minutes: 3), () => exit(0));
-    await for (final line in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
-      if (line == 'ping') {
-        final r = _runtime!.evaluate('6*7');
-        print(!r.isError && r.stringResult.trim() == '42' ? 'ERI_WORKER_PONG' : 'ERI_WORKER_FAIL');
-      } else if (line == 'quit') {
-        break;
+Future<void> _loadBundledExtensions() async {
+  // Only the repository copies; never read or write the installed user profile.
+  final root = await Directory.systemTemp.createTemp('eri-quickjs-ng-probe-');
+  print('[IntegrationProbe] isolated profile: ${root.path}');
+  await JiruHubDirectory.ensureInitialized(
+    documentsDirectory: Directory('${root.path}/documents'),
+    cacheDirectory: Directory('${root.path}/cache'));
+  await JiruHubStorage.ensureInitialized();
+  MiruLog.ensureInitialized();
+  await MiruRequest.ensureInitialized();
+  final source = Directory('extensions');
+  if (!source.existsSync()) throw StateError('Run from the repository root');
+  final target = Directory(ExtensionUtils.extensionsDir)..createSync(recursive: true);
+  final files = source.listSync().whereType<File>()
+      .where((f) => f.path.endsWith('.js')).toList()
+    ..sort((a,b) => a.path.compareTo(b.path));
+  if (files.length != 7) throw StateError('Expected 7 bundled extension scripts, found ${files.length}');
+  var passed = 0;
+  for (final file in files) {
+    final name = file.uri.pathSegments.last;
+    try {
+      final script = await file.readAsString();
+      final ext = ExtensionUtils.parseExtension(script);
+      await File('${target.path}/${ext.package}.js').writeAsString(script);
+      final service = ExtensionService();
+      await service.initRuntime(ext).timeout(const Duration(seconds: 15));
+      final check = service.runtime.evaluate('typeof ${service.className}Instance');
+      if (!service.isinit || check.isError || check.stringResult != 'object') {
+        throw StateError('Extension instance was not initialized');
       }
+      _extensions.add(service);
+      passed++;
+      print('[IntegrationProbe] extension $name=PASS');
+    } catch (e, stack) {
+      print('[IntegrationProbe] extension $name=FAIL $e\n$stack');
     }
-    deadline.cancel();
-    exit(0);
-  } catch (e, stack) {
-    stderr.writeln('[IntegrationProbe worker] $e\n$stack');
-    exit(1);
   }
-}
-
-Future<void> _startWorker() async {
-  final child = await Process.start(Platform.resolvedExecutable, const [],
-    environment: {'SAMEERI_PROBE_WORKER': '1'});
-  _worker = child;
-  final ready = Completer<void>();
-  child.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-    print('[Worker] $line');
-    if (line == 'ERI_WORKER_READY' && !ready.isCompleted) ready.complete();
-  });
-  child.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-    stderr.writeln('[Worker] $line');
-  });
-  unawaited(child.exitCode.then<void>((code) {
-    print('[IntegrationProbe] worker exit=$code');
-    if (!ready.isCompleted) ready.completeError(StateError('Worker exited before readiness: $code'));
-    if (identical(_worker, child)) _worker = null;
-  }));
-  try {
-    await ready.future.timeout(const Duration(seconds: 15));
-    print('[IntegrationProbe] isolated worker ready pid=${child.pid}');
-  } catch (_) {
-    child.kill();
-    rethrow;
-  }
+  print('[IntegrationProbe] extension initialization $passed/${files.length}');
+  // Continue to playback even if individual extensions fail.
 }
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.environment['SAMEERI_PROBE_WORKER'] == '1') {
-    await _workerMain();
-    return;
-  }
-  final stage = int.tryParse(Platform.environment['SAMEERI_PROBE_STAGE'] ?? '1');
-  if (stage == null || stage < 1 || stage > 11 || stage == 10) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select SAMEERI_PROBE_STAGE=1..9 or 11; stage 10 has its own project')))));
+  final stage = int.tryParse(Platform.environment['SAMEERI_PROBE_STAGE'] ?? '12');
+  if (stage != 12 && stage != 13 && stage != 5) {
+    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select stage 5, 12 or 13 on this experimental branch')))));
     return;
   }
   try {
-    if (stage >= 5) {
-      MediaKit.ensureInitialized();
-      print('[IntegrationProbe] MediaKit initialized');
-    }
-    if (stage == 6 || stage == 7 || stage == 9) {
-      _initializeEngine(quick: stage == 7, direct41: stage == 9);
-    }
-    if (stage == 11) await _startWorker();
-    runApp(MaterialApp(home: _Probe(stage: stage)));
+    MediaKit.ensureInitialized();
+    print('[IntegrationProbe] MediaKit initialized');
+    if (stage != 5) await _checkEngine();
+    if (stage == 13) await _loadBundledExtensions();
+    runApp(MaterialApp(home: _Probe(stage: stage!)));
   } catch (e, stack) {
-    // This entrypoint evaluates fixed local code, not extensions or user data.
-    print('[IntegrationProbe] initialization failed: $e');
-    print(stack);
-    runApp(MaterialApp(home: Scaffold(body: Center(child: Text('Initialization failed: ${e.runtimeType}')))));
+    print('[IntegrationProbe] initialization failed: $e\n$stack');
+    runApp(MaterialApp(home: Scaffold(body: Center(child: Text('Initialization failed: $e')))));
   }
 }
 
@@ -282,18 +304,9 @@ class _ProbeState extends State<_Probe> with WidgetsBindingObserver {
         _subscription = host.events.listen((event) {
           if (!_current(generation)) return;
           _log('production event=${event.type.name}');
-          if (widget.stage == 11 && event.type == PreviewEventType.playing) {
-            final worker = _worker;
-            if (worker == null) {
-              _log('FAIL worker no longer running');
-            } else {
-              try {
-                worker.stdin.writeln('ping');
-                unawaited(worker.stdin.flush().catchError((Object e) {
-                  _log('FAIL worker IPC: ${e.runtimeType}');
-                }));
-              } catch (e) { _log('FAIL worker IPC: ${e.runtimeType}'); }
-            }
+          if (widget.stage >= 12 && event.type == PreviewEventType.playing) {
+            final result = _runtime!.evaluate('6*7');
+            _log('concurrent arithmetic=${!result.isError && result.stringResult.trim() == '42'}');
           }
           if (event.type == PreviewEventType.error ||
               event.type == PreviewEventType.stopped ||
@@ -307,11 +320,6 @@ class _ProbeState extends State<_Probe> with WidgetsBindingObserver {
         await host.loadVideo(_video).timeout(const Duration(seconds: 10));
         if (!_current(generation)) return;
         _log('production load returned');
-        if (widget.stage == 8 && _runtime == null) {
-          _log('initializing JavaScriptCore after bridgeConnected');
-          _initializeEngine();
-          _log('late JavaScriptCore initialized');
-        }
         if (!_current(generation)) return;
         await host.play().timeout(const Duration(seconds: 5));
         _log('production play requested');
