@@ -1,3 +1,5 @@
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
+import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
@@ -111,8 +113,12 @@ class _StreamingHomeState extends State<StreamingHome> {
       await _home.onRefresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('No se pudo actualizar Mi lista.')));
+        showPlatformSnackbar(
+          context: context,
+          title: 'Mi biblioteca',
+          content: 'No se pudo actualizar Mi lista.',
+          severity: fluent.InfoBarSeverity.error,
+        );
         debugPrint('Favorite update failed: $e');
       }
     } finally {

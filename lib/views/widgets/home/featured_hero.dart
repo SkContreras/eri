@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
+import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
@@ -219,8 +221,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   );
 
   void _trailerError() {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(content: Text('No se pudo abrir el tráiler.')));
+    showPlatformSnackbar(
+      context: context,
+      title: 'Tráiler',
+      content: 'No se pudo abrir el tráiler.',
+      severity: fluent.InfoBarSeverity.error,
+    );
   }
 
   Widget _chip(SameeriPalette c, String text) => ClipRRect(

@@ -252,3 +252,7 @@ tar -czf dist/sameeri-linux-x86_64.tar.gz -C build/linux/x64/release bundle
 Crea una Release en GitHub vinculada al commit probado y adjunta el tar.gz y su archivo SHA-256. No subas el bundle al historial Git. El directorio dist/ ya está ignorado. Para instalar desde un archivo descargado, verifica `sha256sum -c sameeri-linux-x86_64.tar.gz.sha256` desde la carpeta de descarga, extrae el archivo y ejecuta ./install.sh con la ruta absoluta del directorio bundle desde el checkout correspondiente de las fuentes. El instalador y los recursos auxiliares siguen en el repositorio.
 
 El app/ precompilado histórico continúa rastreado hasta validar la nueva distribución; no actualizarlo mediante commits. Retirarlo posteriormente en un commit separado y, si corresponde, incluirlo en la auditoría de historial. No se ha generado ni publicado un release nuevo en este paso.
+
+### Corrección de avisos en escritorio
+
+Los errores al abrir un tráiler o actualizar favoritos utilizan `showPlatformSnackbar` del proyecto: Fluent InfoBar en escritorio y SnackBar en Android. Se evita depender de un ScaffoldMessenger sin Scaffold registrado, y se conserva el fondo transparente. Pendiente local: provocar ambos errores y verificar que el aviso sea visible y no genere excepciones.
