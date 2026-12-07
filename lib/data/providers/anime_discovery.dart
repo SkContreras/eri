@@ -41,7 +41,10 @@ class AnimeDiscovery {
       final keys = box.keys.whereType<String>().where((k) =>
           k.startsWith(prefix) || k.startsWith(prefix.replaceFirst('.v2.', '.v3.')) || k.startsWith('sameeri.discovery.v1.')).toList();
       await box.deleteAll(keys);
-      if (recommendation) await box.delete(SettingKey.homeLastRecommendation);
+      if (recommendation) {
+        await box.delete(SettingKey.homeLastRecommendation);
+        await box.delete(SettingKey.homeRecommendationHistory);
+      }
     }
     await write;
   }
@@ -114,11 +117,9 @@ class AnimeDiscovery {
         r'query($q:String){Page(page:1,perPage:8){media(search:$q,type:ANIME,isAdult:false){'
         + _fields + '}}}', {'q': title}, token);
       final list = r?['Page']?['media'] as List? ?? [];
-      for (final m in list.whereType<Map>()) {
-        if (m['isAdult'] != true &&
-            titles(m).any((t) => normalize(t) == normalize(title))) return m;
-      }
-      return null;
+      final matches = list.whereType<Map>().where((m) => m['isAdult'] == false &&
+          titles(m).any((t) => normalize(t) == normalize(title))).toList();
+      return matches.length == 1 ? matches.single : null;
     }, recommendation: recommendation);
     return data is Map ? data : null;
   }
@@ -145,11 +146,11 @@ class AnimeDiscovery {
         + _fields + '}}}', <String, dynamic>{}, token);
       return r?['Page']?['media'] ?? [];
     }, recommendation: true);
-    return data is List ? data.whereType<Map>().where((m) => m['isAdult'] != true).toList() : [];
+    return data is List ? data.whereType<Map>().where((m) => m['isAdult'] == false).toList() : [];
   }
 
   // Search several genre-specific pools, not just the global popularity chart.
-  static Future<List<Map>> candidates(Map<String, int> taste) async {
+  static Future<List<Map>> candidates(Map<String, int> taste, {Set<int> seedIds = const {}}) async {
     final ranked = taste.keys.toList()
       ..sort((a,b) => taste[b]!.compareTo(taste[a]!));
     final result = <int, Map>{};
@@ -165,6 +166,22 @@ class AnimeDiscovery {
         for (final m in data.whereType<Map>()) {
           final id = m['id'];
           if (id is int && m['isAdult'] != true) result[id] = m;
+        }
+      }
+    }
+    for (final id in seedIds.take(2)) {
+      if (!enabled) return [];
+      final data = await _cached('related.$id', (token) async {
+        final r = await _query(
+          r'query($id:Int){Media(id:$id,type:ANIME){recommendations(page:1,perPage:15,sort:RATING_DESC){nodes{mediaRecommendation{' +
+            _fields + '}}}}}', {'id': id}, token);
+        final nodes = r?['Media']?['recommendations']?['nodes'];
+        return nodes is List ? nodes.whereType<Map>().map((n) => n['mediaRecommendation']).whereType<Map>().toList() : [];
+      }, recommendation: true);
+      if (data is List) {
+        for (final m in data.whereType<Map>()) {
+          final id = m['id'];
+          if (id is int && m['isAdult'] == false) result[id] = m;
         }
       }
     }
