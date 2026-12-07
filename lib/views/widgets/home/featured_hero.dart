@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
@@ -12,12 +13,13 @@ class Featured {
   const Featured({
     required this.title, required this.overview, required this.meta,
     required this.backdrop, required this.reason, required this.match,
-    this.previewUrl,
+    this.previewUrl, this.youtubeId,
   });
   final String title, overview, reason, backdrop;
   final List<String> meta;
   final int? match;
   final String? previewUrl;
+  final String? youtubeId;
 }
 
 class FeaturedHero extends StatefulWidget {
@@ -33,8 +35,10 @@ class FeaturedHero extends StatefulWidget {
   State<FeaturedHero> createState() => _FeaturedHeroState();
 }
 
-class _FeaturedHeroState extends State<FeaturedHero> {
+class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderStateMixin {
   final _pc = Get.find<PaletteController>();
+  late final AnimationController _zoom = AnimationController(vsync: this,
+      duration: const Duration(seconds: 14))..repeat(reverse: true);
   Player? _player;
   VideoController? _video;
   Timer? _timer;
@@ -80,6 +84,7 @@ class _FeaturedHeroState extends State<FeaturedHero> {
 
   @override
   void dispose() {
+    _zoom.dispose();
     _timer?.cancel();
     _width?.cancel();
     _player?.dispose();
@@ -149,9 +154,16 @@ class _FeaturedHeroState extends State<FeaturedHero> {
 
   Widget _media() => Stack(fit: StackFit.expand, children: [
     if (widget.item.backdrop.isNotEmpty)
-      Image.network(widget.item.backdrop, fit: BoxFit.cover,
-        alignment: Alignment.centerRight,
-        errorBuilder: (_, __, ___) => const SizedBox()),
+      ClipRect(child: AnimatedBuilder(
+        animation: _zoom,
+        child: Image.network(widget.item.backdrop, fit: BoxFit.cover,
+          alignment: Alignment.centerRight,
+          errorBuilder: (_, __, ___) => const SizedBox()),
+        builder: (_, child) => Transform.scale(
+          scale: _videoReady || MediaQuery.of(context).disableAnimations
+            ? 1 : 1 + .08 * Curves.easeInOut.transform(_zoom.value),
+          child: child),
+      )),
     if (_video != null)
       AnimatedOpacity(
         opacity: _videoReady ? 1 : 0,
@@ -184,12 +196,32 @@ class _FeaturedHeroState extends State<FeaturedHero> {
           Text(it.overview, maxLines: 2, overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.35)),
           const SizedBox(height: 20),
-          Wrap(spacing: 14, runSpacing: 8, children: [_primary(c), _secondary()]),
+          Wrap(spacing: 14, runSpacing: 8, children: [
+            _primary(c),
+            if (widget.onFavorite != null || widget.isFavorite) _secondary(),
+            if (it.youtubeId != null)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final uri = Uri.https('www.youtube.com', '/watch', {'v': it.youtubeId!});
+                  try {
+                    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    if (!opened && mounted) _trailerError();
+                  } catch (_) { if (mounted) _trailerError(); }
+                },
+                icon: const Icon(Icons.ondemand_video_rounded, color: Colors.white),
+                label: const Text('Tráiler', style: TextStyle(color: Colors.white)),
+              ),
+          ]),
           if (_videoReady) const SizedBox(height: 48),
         ]),
       ),
     ),
   );
+
+  void _trailerError() {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('No se pudo abrir el tráiler.')));
+  }
 
   Widget _chip(SameeriPalette c, String text) => ClipRRect(
     borderRadius: BorderRadius.circular(20),
@@ -227,7 +259,7 @@ class _FeaturedHeroState extends State<FeaturedHero> {
         const SizedBox(width: 10),
         Column(mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('DETALLES', style: TextStyle(color: c.onAccent, fontSize: 10,
+          Text('EXPLORAR', style: TextStyle(color: c.onAccent, fontSize: 10,
             fontWeight: FontWeight.w700, letterSpacing: .8)),
           Text('Ver', style: TextStyle(color: c.onAccent, fontSize: 18,
             fontWeight: FontWeight.w800, height: 1.1)),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/models/index.dart';
@@ -21,16 +23,69 @@ class _StreamingHomeState extends State<StreamingHome> {
   final _home = Get.find<HomePageController>();
   final _features = <String, Future<Featured>>{};
   bool _saving = false;
+  Future<Featured?>? _recommendation;
+  String? _profileKey;
+
+  Future<Featured?> _recommend(List<String> titles) async {
+    if (titles.isEmpty) return null;
+    final taste = <String, int>{};
+    final seen = titles.map(AnimeDiscovery.normalize).toSet();
+    final ids = <int>{};
+    for (final title in titles.take(8)) {
+      final m = await AnimeDiscovery.lookup(title);
+      if (m == null) continue;
+      final id = m['id'];
+      if (id is int && !ids.add(id)) continue;
+      seen.addAll(AnimeDiscovery.titles(m).map(AnimeDiscovery.normalize));
+      for (final g in AnimeDiscovery.genres(m)) {
+        taste[g] = (taste[g] ?? 0) + 1;
+      }
+    }
+    if (taste.isEmpty) return null;
+    final candidates = await AnimeDiscovery.popular();
+    Map? best;
+    var score = 0;
+    for (final m in candidates) {
+      if (ids.contains(m['id']) || AnimeDiscovery.titles(m).any((t) =>
+          seen.contains(AnimeDiscovery.normalize(t)))) continue;
+      final banner = m['bannerImage'];
+      if (banner is! String || banner.isEmpty) continue;
+      final s = AnimeDiscovery.matchPercent(AnimeDiscovery.genres(m), taste);
+      if (s > score) { score = s; best = m; }
+    }
+    if (best == null) return null;
+    final m = best;
+    final title = AnimeDiscovery.titles(m).firstOrNull;
+    if (title == null) return null;
+    return Featured(title: title,
+      overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
+      meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
+        if (m['episodes'] != null) '${m['episodes']} episodios'],
+      backdrop: m['bannerImage'] as String,
+      reason: AnimeDiscovery.reasonFor(AnimeDiscovery.genres(m), taste),
+      match: score, youtubeId: await AnimeDiscovery.trailerFor(m));
+  }
+
+  void _searchTitle(String title) {
+    Get.find<MainController>().changeTab(1);
+    router.go(Uri(path: '/search', queryParameters: {'q': title}).toString());
+  }
 
   Future<Featured> _feature(String package, String url, String title, String reason) async {
     final fallback = Featured(title: title, overview: 'Explora los detalles de este título.',
       meta: const [], backdrop: '', reason: reason, match: null);
+    final anime = await AnimeDiscovery.lookup(title);
+    final youtubeId = anime == null ? null : await AnimeDiscovery.trailerFor(anime);
+    final alternative = Featured(title: title,
+      overview: (anime?['description'] as String? ?? fallback.overview).replaceAll(RegExp(r'<[^>]+>'), ''),
+      meta: const [], backdrop: anime?['bannerImage'] as String? ?? '',
+      reason: reason, match: null, youtubeId: youtubeId);
     try {
       final stored = await DatabaseService.getJiruHubDetail(package, url);
       final id = stored?.tmdbID;
       final tmdb = (id != null && id >= 0 ? await DatabaseService.getTMDBDetail(id) : null)
           ?? await TmdbApi.getDetailBySearch(title);
-      if (tmdb == null) return fallback;
+      if (tmdb == null) return alternative;
       final backdrop = tmdb.backdrop ?? (tmdb.images.isEmpty ? null : tmdb.images.first);
       return Featured(
         title: title,
@@ -39,11 +94,11 @@ class _StreamingHomeState extends State<StreamingHome> {
           if (tmdb.releaseDate.length >= 4) tmdb.releaseDate.substring(0, 4),
           if (tmdb.runtime > 0) '${tmdb.runtime} min',
         ],
-        backdrop: backdrop == null ? '' : TmdbApi.getImageUrl(backdrop) ?? '',
-        reason: reason, match: null,
+        backdrop: backdrop == null ? alternative.backdrop : TmdbApi.getImageUrl(backdrop) ?? alternative.backdrop,
+        reason: reason, match: null, youtubeId: youtubeId,
       );
     } catch (_) {
-      return fallback;
+      return alternative;
     }
   }
 
@@ -83,14 +138,33 @@ class _StreamingHomeState extends State<StreamingHome> {
     final key = '$package|$url|$reason';
     final isFavorite = favorites.values.expand((v) => v).any(
       (f) => f.package == package && f.url == url);
+    final profile = <String>{
+      for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) f.title,
+      for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) h.title,
+    }.where((t) => t.trim().isNotEmpty).toList();
+    final profileKey = profile.join('|');
+    if (_profileKey != profileKey) {
+      _profileKey = profileKey;
+      _recommendation = _recommend(profile);
+    }
     return LayoutBuilder(builder: (context, constraints) {
       final horizontalPadding = constraints.maxWidth < 1050 ? 20.0 : 34.0;
       return SingleChildScrollView(
         child: Padding(
           padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 30),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (hasItem)
-              FutureBuilder<Featured>(
+            FutureBuilder<Featured?>(
+              future: _recommendation,
+              builder: (context, recommendation) {
+                final recommended = recommendation.data;
+                if (recommended != null) {
+                  return FeaturedHero(
+                    key: ValueKey('recommend|${recommended.title}|${recommended.backdrop}'),
+                    item: recommended,
+                    onView: () => _searchTitle(recommended.title),
+                  );
+                }
+                if (hasItem) return FutureBuilder<Featured>(
                 key: ValueKey(key),
                 future: _features.putIfAbsent(key, () => _feature(package!, url!, title!, reason)),
                 builder: (context, snapshot) {
@@ -107,14 +181,15 @@ class _StreamingHomeState extends State<StreamingHome> {
                     onFavorite: _saving ? null : () => _toggle(package!, url!, title!, cover),
                   );
                 },
-              )
-            else
-              FeaturedHero(
+              );
+                return FeaturedHero(
                 item: const Featured(
                   title: 'サメeri', overview: 'Encuentra un título para comenzar tu biblioteca.',
                   meta: [], backdrop: '', reason: 'Tu espacio de entretenimiento', match: null),
-                onView: () => router.go('/search'),
-              ),
+                onView: () => _searchTitle(''),
+              );
+              },
+            ),
             const SizedBox(height: 23),
             if (histories.isNotEmpty) HomeRecent(data: histories),
             for (final entry in favorites.entries)

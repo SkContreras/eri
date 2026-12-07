@@ -58,7 +58,7 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/search',
-          builder: (context, state) => _animation(const SearchPage()),
+          builder: (context, state) => _animation(SearchPage(initialQuery: state.uri.queryParameters['q'])),
         ),
         GoRoute(
           path: '/search_extension',
