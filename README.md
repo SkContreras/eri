@@ -256,3 +256,7 @@ El app/ precompilado histórico continúa rastreado hasta validar la nueva distr
 ### Corrección de avisos en escritorio
 
 Los errores al abrir un tráiler o actualizar favoritos utilizan `showPlatformSnackbar` del proyecto: Fluent InfoBar en escritorio y SnackBar en Android. Se evita depender de un ScaffoldMessenger sin Scaffold registrado, y se conserva el fondo transparente. Pendiente local: provocar ambos errores y verificar que el aviso sea visible y no genere excepciones.
+
+### Corrección del actualizador
+
+La consulta de actualizaciones utiliza exclusivamente `https://api.github.com/repos/SkContreras/eri/releases/latest`. Solo se anuncian versiones estables numéricamente superiores (etiquetas `vX.Y.Z` o `X.Y.Z`; el número de build no cuenta). Un 404 no inicia ninguna instalación y la comprobación manual informa que no hay Release. El botón abre la página de la Release oficial del fork; se retira el actualizador heredado que descargaba y sobrescribía el directorio del ejecutable. Instalar manualmente mediante el procedimiento del Paso 11, verificando checksum y perfil aislado. No se modifica el repositorio de extensiones. Pendiente local: probar versiones iguales, anteriores y superiores, ausencia de Release, desconexión y apertura del navegador. No se publicó ninguna Release.
