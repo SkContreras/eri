@@ -52,7 +52,15 @@ class HeroTmdbArtwork {
     return 'https://image.tmdb.org/t/p/${logo ? 'w500' : 'w1280'}${accepted.first['file_path']}';
   }
 
-  static void clear() => _cache.clear();
+  static CancelToken _token = CancelToken();
+  static int _epoch = 0;
+  static void clear() {
+    ++_epoch;
+    _token.cancel('Artwork permissions or configuration changed');
+    _token = CancelToken();
+    _pending.clear();
+    _cache.clear();
+  }
 
   static Future<HeroTmdbImages> resolve({
     required List<String> titles, required int? year, required String? format,
@@ -64,16 +72,18 @@ class HeroTmdbArtwork {
     if (key is! String || key.trim().isEmpty) return empty;
     final lang = (JiruHubStorage.getSetting(SettingKey.language) as String? ?? 'en').split('-').first;
     final type = format == 'MOVIE' ? 'movie' : 'tv';
-    final cacheKey = '${recommendation ? 'rec' : 'meta'}|$type|$year|$lang|${titles.join('|')}';
+    final cacheKey = '${key.hashCode}|${recommendation ? 'rec' : 'meta'}|$type|$year|$lang|${titles.join('|')}';
     final cached = _cache[cacheKey];
     if (cached != null && DateTime.now().difference(cached.at) < const Duration(hours:24)) return cached.value;
+    final epoch = _epoch;
+    final token = _token;
     final work = _pending.putIfAbsent(cacheKey, () async {
       try {
-        final response = await _dio.get('search/$type', queryParameters: {
+        final response = await _dio.get('search/$type', cancelToken: token, queryParameters: {
           'api_key':key, 'query':titles.first, 'include_adult':false,
           if (type == 'movie') 'year':year else 'first_air_date_year':year,
         });
-        if (!_allowed(recommendation) || response.data is! Map) return empty;
+        if (epoch != _epoch || !_allowed(recommendation) || response.data is! Map) return empty;
         final rows = response.data['results'];
         if (rows is! List || (response.data['total_pages'] is num && response.data['total_pages'] > 1)) return empty;
         final id = exactMatch(rows, titles, year, type);
@@ -81,7 +91,7 @@ class HeroTmdbArtwork {
         final images = await _dio.get('$type/$id/images', queryParameters: {
           'api_key':key, 'include_image_language':'$lang,en,ja,null',
         });
-        if (!_allowed(recommendation) || images.data is! Map) return empty;
+        if (epoch != _epoch || !_allowed(recommendation) || images.data is! Map) return empty;
         final result = (backdrop: chooseImage(images.data['backdrops'],lang,logo:false),
           logo: chooseImage(images.data['logos'],lang,logo:true));
         _cache[cacheKey] = (at: DateTime.now(), value: result);
