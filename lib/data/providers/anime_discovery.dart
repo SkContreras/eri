@@ -44,6 +44,7 @@ class AnimeDiscovery {
       if (recommendation) {
         await box.delete(SettingKey.homeLastRecommendation);
         await box.delete(SettingKey.homeRecommendationHistory);
+        await box.delete(SettingKey.homePlaybackTaste);
       }
     }
     await write;
