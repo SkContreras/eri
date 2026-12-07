@@ -108,7 +108,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _pc.updateFrom(_provider(source), key: source);
   }
   final _mediaController = FeaturedMediaController();
-  bool get _videoReady => _mediaController.state == FeaturedMediaState.playing;
+  bool get _videoReady => _mediaController.videoVisible;
   bool get _playing => _mediaController.playing;
   bool get _muted => _mediaController.muted;
   Widget? get _video => _mediaController.surface;
@@ -333,10 +333,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           ? ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: image))
           : image,
       if (_video != null)
-        AnimatedOpacity(
-          opacity: _videoReady ? 1 : 0,
-          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
-          child: _video!,
+        IgnorePointer(
+          ignoring: !_videoReady,
+          child: AnimatedOpacity(
+            opacity: _videoReady ? 1 : 0,
+            duration: !_videoReady || _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
+            child: _video!,
+          ),
         ),
     ]);
   }

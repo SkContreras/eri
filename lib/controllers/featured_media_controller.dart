@@ -25,6 +25,8 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _disposed = false;
   bool muted = true;
   bool playing = false;
+  bool videoVisible = false;
+  Timer? _frameTimer;
   HomePerformanceProfile _profile = HomePerformanceProfile.balanced;
   bool _playbackChanging = false;
   bool _muteChanging = false;
@@ -90,6 +92,8 @@ class FeaturedMediaController extends ChangeNotifier {
       _timer = Timer(const Duration(seconds: 8), () => _finish(generation,
         error: const TrailerError(TrailerErrorKind.loadTimeout)));
       muted = _profile.previewStartsMuted;
+      if (_current(generation)) notifyListeners();
+      if (!_current(generation)) return;
       await player.setMuted(muted).timeout(const Duration(seconds: 5));
       if (!_current(generation)) return;
       await player.load(asset).timeout(const Duration(seconds: 8));
@@ -111,6 +115,8 @@ class FeaturedMediaController extends ChangeNotifier {
       case PreviewEventType.ready:
         break;
       case PreviewEventType.playing:
+        _frameTimer?.cancel();
+        videoVisible = true;
         playing = true;
         if (state == FeaturedMediaState.loading) {
           _timer?.cancel();
@@ -123,6 +129,16 @@ class FeaturedMediaController extends ChangeNotifier {
       case PreviewEventType.paused:
         if (state == FeaturedMediaState.playing) {
           playing = false;
+          notifyListeners();
+        }
+        break;
+      case PreviewEventType.frameUnavailable:
+        if (state == FeaturedMediaState.playing && videoVisible) {
+          videoVisible = false;
+          playing = false;
+          _frameTimer?.cancel();
+          _frameTimer = Timer(const Duration(seconds: 8), () => _finish(generation,
+            error: const TrailerError(TrailerErrorKind.loadTimeout)));
           notifyListeners();
         }
         break;
@@ -186,6 +202,9 @@ class FeaturedMediaController extends ChangeNotifier {
     _subscription = null;
     _player = null;
     surface = null;
+    _frameTimer?.cancel();
+    _frameTimer = null;
+    videoVisible = false;
     muted = true;
     playing = false;
     _playbackChanging = false;
@@ -194,8 +213,13 @@ class FeaturedMediaController extends ChangeNotifier {
       try { await subscription?.cancel(); } catch (_) {}
       try { await player?.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
       try {
-        await player?.dispose();
-        if (player != null && identical(_activePlayer, player)) _activePlayer = null;
+        if (player != null) {
+          // Bound queue wait, but only free the slot after actual disposal.
+          final disposal = player.dispose().then((_) {
+            if (identical(_activePlayer, player)) _activePlayer = null;
+          });
+          await disposal.timeout(const Duration(seconds: 5));
+        }
       } catch (_) {
         // Fail closed: do not create a second player if disposal failed.
       }

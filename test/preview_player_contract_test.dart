@@ -9,6 +9,8 @@ import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 
 class FakeHost implements YouTubePreviewHost {
+  FakeHost({this.autoConfirm = true});
+  final bool autoConfirm;
   final stream = StreamController<PreviewEvent>.broadcast();
   final calls = <String>[];
   @override
@@ -21,7 +23,7 @@ class FakeHost implements YouTubePreviewHost {
   @override
   Future<void> play() async {
     calls.add('play');
-    stream.add(const PreviewEvent(PreviewEventType.playing));
+    if (autoConfirm) stream.add(const PreviewEvent(PreviewEventType.playing));
   }
   @override
   Future<void> pause() async {
@@ -96,6 +98,70 @@ void main() {
     expect(host.calls, contains('dispose'));
     first.dispose();
     second.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('loading and ready cannot expose a video; only playing can', (tester) async {
+    final host = FakeHost(autoConfirm: false);
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(host.calls, containsAllInOrder(['muted:true', 'load:abcdefghijk', 'play']));
+    expect(controller.state, FeaturedMediaState.loading);
+    expect(controller.videoVisible, isFalse);
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    expect(controller.videoVisible, isTrue);
+    host.stream.add(const PreviewEvent(PreviewEventType.frameUnavailable));
+    await tester.pump();
+    expect(controller.videoVisible, isFalse);
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    expect(controller.videoVisible, isTrue);
+    host.stream.add(const PreviewEvent(PreviewEventType.completed));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.finished);
+    expect(controller.videoVisible, isFalse);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('missing playback confirmation times out and releases resources', (tester) async {
+    final host = FakeHost(autoConfirm: false);
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.loading);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.failed);
+    expect(controller.error?.kind, TrailerErrorKind.loadTimeout);
+    expect(controller.videoVisible, isFalse);
+    expect(controller.surface, isNull);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('changing anime rejects late playback events from old session', (tester) async {
+    final host = FakeHost(autoConfirm: false);
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    controller.select(null, enabled: false);
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.idle);
+    expect(controller.videoVisible, isFalse);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    controller.dispose();
     await tester.pump();
   });
 

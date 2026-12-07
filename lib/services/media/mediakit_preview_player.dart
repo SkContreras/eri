@@ -3,8 +3,9 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
-import 'preview_track_selector.dart';
 import 'package:jiruhub/models/trailer_error.dart';
+import 'preview_track_selector.dart';
+import 'preview_readiness.dart';
 import 'preview_player.dart';
 
 class MediaKitPreviewPlayer implements PreviewPlayer {
@@ -12,17 +13,18 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
       : _player = Player(configuration: const PlayerConfiguration(muted: true)) {
     video = VideoController(_player);
     _subscriptions.add(_player.stream.width.listen((_) => _sync()));
+    _subscriptions.add(_player.stream.height.listen((_) => _sync()));
     _subscriptions.add(_player.stream.tracks.listen((_) => _scheduleTrackSelection()));
     _subscriptions.add(_player.stream.playing.listen((_) => _sync()));
     _subscriptions.add(_player.stream.completed.listen((done) {
-      if (done && _active) {
-        _active = false;
+      if (done && _active && _readiness.playRequested) {
+        _invalidate();
         _emit(const PreviewEvent(PreviewEventType.completed));
       }
     }));
     _subscriptions.add(_player.stream.error.listen((_) {
       if (_active) {
-        _active = false;
+        _invalidate();
         _emit(const PreviewEvent.failure(TrailerError(TrailerErrorKind.playback)));
       }
     }));
@@ -33,28 +35,48 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
   late final VideoController video;
   final _events = StreamController<PreviewEvent>.broadcast();
   final _subscriptions = <StreamSubscription<dynamic>>[];
+  final _readiness = PreviewReadiness();
   bool _active = false;
   bool _disposed = false;
   bool _reportedPlaying = false;
-  bool _loaded = false;
+  bool _waitingForDimensions = false;
   int _generation = 0;
   String? _selectedTrack;
-  Future<void> _trackWork = Future.value();
+  Future<void> _nativeQueue = Future.value();
+  Future<void>? _stopWork;
+  Future<void>? _disposeWork;
+
+  /// Never overlap native commands, including track changes and teardown.
+  Future<void> _enqueue(Future<void> Function() action) {
+    final work = _nativeQueue.then((_) => action());
+    _nativeQueue = work.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return work;
+  }
+
+  bool _current(int generation) => _active && !_disposed && generation == _generation;
+
+  void _invalidate() {
+    ++_generation;
+    _active = false;
+    _readiness.reset();
+    _reportedPlaying = false;
+    _waitingForDimensions = false;
+  }
 
   void _scheduleTrackSelection() {
-    if (!_active || !_loaded || _disposed) return;
+    if (!_active || !_readiness.loaded || _disposed) return;
     final generation = _generation;
-    _trackWork = _trackWork.then((_) => _applyTrackSelection(generation));
+    unawaited(_enqueue(() => _applyTrackSelection(generation)));
   }
 
   Future<void> _applyTrackSelection(int generation) async {
-    if (!_active || !_loaded || _disposed || generation != _generation) return;
-    final track = selectPreviewTrack(_player.state.tracks.video, profile);
-    if (track == null || track.id == _selectedTrack) return;
-    // Remember the attempt to prevent repeated notifications from looping.
-    _selectedTrack = track.id;
-    try { await _player.setVideoTrack(track); }
-    catch (_) { /* Keep the source's available playback. */ }
+    if (!_current(generation) || !_readiness.loaded) return;
+    try {
+      final track = selectPreviewTrack(_player.state.tracks.video, profile);
+      if (track == null || track.id == _selectedTrack) return;
+      _selectedTrack = track.id;
+      await _player.setVideoTrack(track);
+    } catch (_) { /* Preserve the source's available playback. */ }
   }
 
   @override
@@ -65,11 +87,25 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
   }
 
   void _sync() {
-    if (!_active || _disposed) return;
-    final visiblePlaying = _player.state.playing && (_player.state.width ?? 0) > 0;
-    if (visiblePlaying == _reportedPlaying) return;
-    _reportedPlaying = visiblePlaying;
-    _emit(PreviewEvent(visiblePlaying ? PreviewEventType.playing : PreviewEventType.paused));
+    if (!_active || _disposed || !_readiness.loaded || !_readiness.playRequested) return;
+    final state = _player.state;
+    final hasDimensions = (state.width ?? 0) > 0 && (state.height ?? 0) > 0;
+    if (_readiness.update(playing: state.playing, width: state.width, height: state.height)) {
+      if (!_reportedPlaying || _waitingForDimensions) {
+        _reportedPlaying = true;
+        _waitingForDimensions = false;
+        _emit(const PreviewEvent(PreviewEventType.playing));
+      }
+    } else if (_readiness.confirmed && !hasDimensions) {
+      if (!_waitingForDimensions) {
+        _waitingForDimensions = true;
+        _reportedPlaying = false;
+        _emit(const PreviewEvent(PreviewEventType.frameUnavailable));
+      }
+    } else if (_readiness.confirmed && !state.playing && _reportedPlaying) {
+      _reportedPlaying = false;
+      _emit(const PreviewEvent(PreviewEventType.paused));
+    }
   }
 
   @override
@@ -77,71 +113,74 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
     if (_disposed || !profile.autoplay || asset.source != TrailerSource.directVideo) {
       throw const TrailerError(TrailerErrorKind.unsupported);
     }
-    if (_active) await stop();
+    if (_active || _stopWork != null) await stop();
+    if (_disposed) return;
+    _stopWork = null;
+    _invalidate();
+    final generation = _generation;
     _active = true;
-    _loaded = false;
     _selectedTrack = null;
-    final generation = ++_generation;
-    _reportedPlaying = false;
     _emit(const PreviewEvent(PreviewEventType.loading));
     try {
-      await _player.open(Media(asset.reference), play: false);
-      if (!_active || _disposed || generation != _generation) return;
-      _loaded = true;
-      _scheduleTrackSelection();
-      await _trackWork;
-      if (_active && !_disposed && generation == _generation) {
-        _emit(const PreviewEvent(PreviewEventType.ready));
-      }
+      await _enqueue(() async {
+        if (!_current(generation)) return;
+        await _player.open(Media(asset.reference), play: false);
+        if (!_current(generation)) return;
+        _readiness.loaded = true;
+        await _applyTrackSelection(generation);
+        if (_current(generation)) _emit(const PreviewEvent(PreviewEventType.ready));
+      });
     } catch (_) {
-      _active = false;
+      if (_current(generation)) _invalidate();
       rethrow;
     }
   }
 
   @override
-  Future<void> play() async {
-    if (!_active || _disposed) return;
+  Future<void> play() => _enqueue(() async {
+    if (!_active || _disposed || !_readiness.loaded) return;
+    _readiness.playRequested = true;
     await _player.play();
     _sync();
-  }
+  });
 
   @override
-  Future<void> pause() async {
-    if (!_active || _disposed) return;
+  Future<void> pause() => _enqueue(() async {
+    if (!_active || _disposed || !_readiness.loaded) return;
     await _player.pause();
     _sync();
+  });
+
+  @override
+  Future<void> stop() {
+    if (_disposed) return _disposeWork ?? Future.value();
+    if (_stopWork != null) return _stopWork!;
+    _invalidate();
+    return _stopWork = _enqueue(() async {
+      await _player.stop();
+      _emit(const PreviewEvent(PreviewEventType.stopped));
+    });
   }
 
   @override
-  Future<void> stop() async {
-    if (_disposed) return;
-    _active = false;
-    _loaded = false;
-    ++_generation;
-    _reportedPlaying = false;
-    await _trackWork;
-    await _player.stop();
-    _emit(const PreviewEvent(PreviewEventType.stopped));
-  }
+  Future<void> setMuted(bool muted) => _enqueue(() async {
+    if (!_disposed) await _player.setVolume(muted ? 0 : 100);
+  });
 
   @override
-  Future<void> setMuted(bool muted) => _player.setVolume(muted ? 0 : 100);
-
-  @override
-  Future<void> dispose() async {
-    if (_disposed) return;
+  Future<void> dispose() {
+    if (_disposeWork != null) return _disposeWork!;
     _disposed = true;
-    _active = false;
-    _loaded = false;
-    ++_generation;
-    try {
-      for (final sub in _subscriptions) {
-        await sub.cancel();
+    _invalidate();
+    return _disposeWork = _enqueue(() async {
+      try {
+        for (final sub in _subscriptions) {
+          try { await sub.cancel(); } catch (_) {}
+        }
+      } finally {
+        try { await _player.dispose(); }
+        finally { await _events.close(); }
       }
-    } finally {
-      try { await _trackWork; await _player.dispose(); }
-      finally { await _events.close(); }
-    }
+    });
   }
 }
