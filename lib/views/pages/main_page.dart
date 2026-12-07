@@ -95,7 +95,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
           children: [
             const SizedBox(width: 12),
             IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              tooltip: Localizations.of<MaterialLocalizations>(context, MaterialLocalizations)?.backButtonTooltip ?? 'Atrás',
               color: Colors.white,
               icon: const Icon(Icons.arrow_back_rounded, size: 22),
               onPressed: () {

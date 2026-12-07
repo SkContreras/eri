@@ -2,7 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
-for cmd in xdg-user-dir install cp chmod mkdir rm; do
+for cmd in xdg-user-dir install cp chmod mkdir rm flock; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "Missing dependency: $cmd" >&2; exit 1; }
 done
 share=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -14,7 +14,10 @@ active_extensions=(animefenix.vip hentaila.com jiruhublatino jkanime.net mangade
 bundle=${1:-app}
 [[ $# -le 1 ]] || { echo 'Usage: ./install.sh [bundle-directory]' >&2; exit 1; }
 
-[[ -f "$bundle/jiruhub" && -d "$bundle/lib" && -d "$bundle/data" ]] || { echo "Incomplete application bundle" >&2; exit 1; }
+[[ -f assets/icon/sameeri.png ]] || { echo "Missing Sameeri icon" >&2; exit 1; }
+binary=sameeri
+[[ -f "$bundle/$binary" ]] || binary=jiruhub
+[[ -f "$bundle/$binary" && -d "$bundle/lib" && -d "$bundle/data" ]] || { echo "Incomplete application bundle" >&2; exit 1; }
 for extension in "${active_extensions[@]}"; do
   [[ -f extensions/$extension.js ]] || { echo "Missing extension: $extension" >&2; exit 1; }
 done
@@ -25,12 +28,12 @@ done
 mkdir -p -- "$appdir" "$profile/config" "$profile/documents/jiruhub/extensions" "$profile/cache" "$profile/data" "$share/applications"
 touch "$appdir/.sameeri-install"
 cp -a --remove-destination "$bundle/." "$appdir/"
-if [[ ! -f "$bundle/icon.png" ]]; then
-  install -m644 assets/icon/logo.png "$appdir/icon.png"
-fi
-chmod 755 "$appdir/jiruhub"
+install -m644 assets/icon/sameeri.png "$appdir/icon.png"
+chmod 755 "$appdir/$binary"
+if [[ "$binary" == sameeri ]]; then rm -f -- "$appdir/jiruhub"; fi
 install -m755 launch-sameeri.sh "$appdir/launch-sameeri"
 install -m755 uninstall.sh "$appdir/uninstall.sh"
+install -m755 update-sameeri.sh "$appdir/update-sameeri"
 
 # Isolate the legacy binary's XDG documents, configuration and cache.
 escaped=${profile//\\/\\\\}
@@ -40,7 +43,7 @@ escaped=${escaped//\`/\\\`}
 printf 'XDG_DOCUMENTS_DIR="%s/documents"\n' "$escaped" > "$profile/config/user-dirs.dirs"
 [[ $(XDG_CONFIG_HOME="$profile/config" xdg-user-dir DOCUMENTS) == "$profile/documents" ]] || { echo "Unable to configure isolated documents directory" >&2; exit 1; }
 for extension in "${active_extensions[@]}"; do
-  install -m644 "extensions/$extension.js" "$profile/documents/jiruhub/extensions/"
+  [[ -e "$profile/documents/jiruhub/extensions/$extension.js" ]] || install -m644 "extensions/$extension.js" "$profile/documents/jiruhub/extensions/"
 done
 
 # Desktop entries have two distinct escaping layers: Exec argument quoting
@@ -71,7 +74,7 @@ Exec=$(desktop_exec "$appdir/launch-sameeri")
 Icon=$(desktop_string "$appdir/icon.png")
 Terminal=false
 Categories=AudioVideo;Player;Network;
-StartupWMClass=com.skcontreras.sameeri
+StartupWMClass=sameeri
 DESKTOP
 # Remove the previous shortcut only after writing the replacement.
 rm -f -- "$legacy_desktop"

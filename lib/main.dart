@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
@@ -28,7 +29,7 @@ void main(List<String> args) async {
   if (args.contains('-version') || args.contains('--version')) {
     WidgetsFlutterBinding.ensureInitialized();
     final info = await PackageInfo.fromPlatform();
-    print('JiruHub v${info.version}');
+    print('サメeri v${info.version}');
     exit(0);
   }
 
@@ -37,8 +38,17 @@ void main(List<String> args) async {
     MiruLog.ensureInitialized();
     FlutterError.onError = (FlutterErrorDetails details) {
       FlutterError.presentError(details);
+      stderr.writeln('サメeri: Flutter error: ${details.exception}\n${details.stack}');
       logger.severe('Flutter error', details.exception, details.stack);
     };
+
+    ErrorWidget.builder = (details) => ColoredBox(
+      color: const Color(0xff14172b),
+      child: Center(child: Padding(padding: const EdgeInsets.all(24),
+        child: Text('Error de interfaz: ${details.exception}',
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(color: Colors.white, fontSize: 14)))),
+    );
 
     // 多窗口
     if (args.firstOrNull == 'multi_window') {
@@ -56,13 +66,19 @@ void main(List<String> args) async {
       return;
     }
 
-    // 主窗口
+    // Paint a real first frame before potentially slow initialization.
+    runApp(const _StartupScreen());
+    try {
+    stderr.writeln('サメeri: initializing directories');
     await JiruHubDirectory.ensureInitialized();
+    stderr.writeln('サメeri: initializing storage');
     await JiruHubStorage.ensureInitialized();
     MiruLog.enableFileLogging();
+    stderr.writeln('サメeri: initializing application metadata');
     await ApplicationUtils.ensureInitialized();
+    stderr.writeln('サメeri: initializing network');
     await MiruRequest.ensureInitialized();
-    ExtensionUtils.ensureInitialized();
+    stderr.writeln('サメeri: initializing media');
     MediaKit.ensureInitialized();
 
     if (!Platform.isAndroid) {
@@ -101,7 +117,21 @@ void main(List<String> args) async {
     }
 
     Get.put(PaletteController(), permanent: true);
+    stderr.writeln('サメeri: starting interface');
     runApp(const MainApp());
+    unawaited(Future<void>(() async {
+      try {
+        await ExtensionUtils.ensureInitialized();
+      } catch (error, stack) {
+        logger.severe('Extension initialization failed', error, stack);
+        stderr.writeln('サメeri: extension initialization failed: $error');
+      }
+    }));
+    } catch (error, stack) {
+      logger.severe('Startup failed', error, stack);
+      stderr.writeln('サメeri: startup failed: $error\n$stack');
+      runApp(_StartupScreen(error: error.toString()));
+    }
   }, (error, stack) {
     logger.severe('Startup or unhandled error', error, stack);
     stderr.writeln('サメeri: $error\n$stack');
@@ -182,21 +212,24 @@ class _MainAppState extends State<MainApp> {
       title: 'サメeri',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
-      themeMode: ThemeMode.dark,
+      themeMode: fluent.ThemeMode.dark,
       darkTheme: fluent.FluentThemeData(
         brightness: Brightness.dark,
-        visualDensity: VisualDensity.standard,
+        visualDensity: fluent.VisualDensity.standard,
         scaffoldBackgroundColor: Colors.transparent,
         micaBackgroundColor: Colors.transparent,
       ),
       theme: fluent.FluentThemeData(
-        visualDensity: VisualDensity.standard,
+        visualDensity: fluent.VisualDensity.standard,
       ),
       localizationsDelegates: [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
         I18nUtils.flutterI18nDelegate,
       ],
       builder: (context, child) {
-        return Directionality(
+        return Theme(data: ThemeData.dark(), child: Directionality(
             textDirection: TextDirection.ltr,
             child: DefaultTextStyle(
               style: const TextStyle(
@@ -213,7 +246,7 @@ class _MainAppState extends State<MainApp> {
               ),
               child: NeonBackground(child: child ?? const SizedBox()),
             ),
-        );
+        ));
       },
     );
   }
@@ -225,4 +258,25 @@ class _MainAppState extends State<MainApp> {
       desktopBuilder: _buildDesktopMain,
     );
   }
+}
+
+class _StartupScreen extends StatelessWidget {
+  const _StartupScreen({this.error});
+  final String? error;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'サメeri', debugShowCheckedModeBanner: false,
+    theme: ThemeData.dark(),
+    home: Scaffold(backgroundColor: const Color(0xff14172b),
+      body: Center(child: Padding(padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Image.asset('assets/icon/sameeri.png', width: 96, height: 96),
+          const SizedBox(height: 16),
+          const Text('サメeri', style: TextStyle(fontSize: 26)),
+          const SizedBox(height: 16),
+          if (error == null) const CircularProgressIndicator()
+          else SelectableText('No se pudo iniciar: $error'),
+        ]))),
+    ),
+  );
 }

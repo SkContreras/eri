@@ -10,4 +10,9 @@ mkdir -p -- "$XDG_STATE_HOME"
 # Fail closed rather than falling back to the original Documents directory.
 command -v xdg-user-dir >/dev/null 2>&1 || { echo "Missing xdg-user-dir" >&2; exit 1; }
 [[ $(xdg-user-dir DOCUMENTS) == "$profile/documents" ]] || { echo "Invalid isolated documents directory" >&2; exit 1; }
-exec "$appdir/jiruhub" "$@"
+command -v flock >/dev/null 2>&1 || { echo "Missing flock" >&2; exit 1; }
+exec 8>"$(dirname -- "$appdir")/.sameeri-run.lock"
+flock -s 8
+binary=$appdir/sameeri
+[[ -x "$binary" ]] || binary=$appdir/jiruhub
+exec "$binary" "$@"

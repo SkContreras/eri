@@ -121,7 +121,7 @@ class _ContinueCard extends StatelessWidget {
         }).toString()),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 700),
-          height: 124,
+          height: 124 + (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0.0, 48.0).toDouble() * 4,
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: p.surface.withOpacity(.6),
@@ -129,7 +129,7 @@ class _ContinueCard extends StatelessWidget {
             border: Border.all(color: Color.lerp(p.accent, p.accentAlt, .5)!.withOpacity(.35)),
           ),
           child: LayoutBuilder(builder: (context, constraints) {
-            final imageWidth = (constraints.maxWidth * .38).clamp(0.0, 142.0).toDouble();
+            final imageWidth = (constraints.maxWidth * .32).clamp(0.0, 142.0).toDouble();
             return Row(children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
@@ -139,7 +139,7 @@ class _ContinueCard extends StatelessWidget {
                     errorBuilder: (_, __, ___) => _placeholder(),
                   )),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 8),
               Expanded(child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -155,8 +155,8 @@ class _ContinueCard extends StatelessWidget {
                       style: const TextStyle(fontSize: 12, color: Colors.white70))),
                     if (valid) ...[
                       const SizedBox(width: 4),
-                      Text('${(fraction * 100).round()}%',
-                        style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                      Flexible(child: Text('${(fraction * 100).round()}%', maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: Colors.white70))),
                     ],
                   ]),
                   const SizedBox(height: 6),

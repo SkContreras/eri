@@ -6,25 +6,49 @@ class AnimeDiscovery {
     connectTimeout: const Duration(seconds: 5),
     receiveTimeout: const Duration(seconds: 8),
   ));
-  static CancelToken _token = CancelToken();
+  static CancelToken _recommendToken = CancelToken();
+  static CancelToken _metadataToken = CancelToken();
   static bool get enabled =>
       JiruHubStorage.getSetting(SettingKey.homeOnlineDiscovery) == true;
+  static bool get metadataEnabled =>
+      JiruHubStorage.getSetting(SettingKey.homeMetadata) == true;
+  static bool get autoplay =>
+      JiruHubStorage.getSetting(SettingKey.homeAutoplay) == true;
 
-  static Future<void> setEnabled(bool value) async {
-    final write = JiruHubStorage.setSetting(SettingKey.homeOnlineDiscovery, value);
+  static bool _allowed(bool recommendation) =>
+      recommendation ? enabled : metadataEnabled;
+  static CancelToken _token(bool recommendation) =>
+      recommendation ? _recommendToken : _metadataToken;
+
+  static Future<void> setEnabled(bool value) =>
+      _setPermission(value, recommendation: true);
+  static Future<void> setMetadataEnabled(bool value) =>
+      _setPermission(value, recommendation: false);
+
+  static Future<void> _setPermission(bool value,
+      {required bool recommendation}) async {
+    final key = recommendation ? SettingKey.homeOnlineDiscovery : SettingKey.homeMetadata;
+    final write = JiruHubStorage.setSetting(key, value);
     if (!value) {
-      _token.cancel('Online discovery disabled');
-      _token = CancelToken();
+      _token(recommendation).cancel('Permission disabled');
+      if (recommendation) {
+        _recommendToken = CancelToken();
+      } else {
+        _metadataToken = CancelToken();
+      }
       final box = JiruHubStorage.settings;
-      final keys = box.keys.whereType<String>()
-          .where((k) => k.startsWith('sameeri.discovery.v1.')).toList();
+      final prefix = recommendation ? 'sameeri.discovery.v2.rec.' : 'sameeri.discovery.v2.meta.';
+      final keys = box.keys.whereType<String>().where((k) =>
+          k.startsWith(prefix) || k.startsWith('sameeri.discovery.v1.')).toList();
       await box.deleteAll(keys);
+      if (recommendation) await box.delete(SettingKey.homeLastRecommendation);
     }
     await write;
   }
 
   static const _fields = r'''
     id idMal isAdult genres bannerImage episodes seasonYear description(asHtml: false)
+    coverImage { large }
     title { romaji english native userPreferred }
     trailer { id site }
   ''';
@@ -48,11 +72,11 @@ class AnimeDiscovery {
     return id is String && _youtube.hasMatch(id) ? id : null;
   }
 
-  static Future<dynamic> _cached(String key, Future<dynamic> Function() load) async {
-    if (!enabled) return null;
-    final token = _token;
+  static Future<dynamic> _cached(String key, Future<dynamic> Function(CancelToken) load, {required bool recommendation}) async {
+    if (!_allowed(recommendation)) return null;
+    final token = _token(recommendation);
     final box = JiruHubStorage.settings;
-    final k = 'sameeri.discovery.v1.$key';
+    final k = 'sameeri.discovery.v2.${recommendation ? 'rec' : 'meta'}.$key';
     final saved = box.get(k);
     if (saved is Map && saved['at'] is int &&
         DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
@@ -60,73 +84,103 @@ class AnimeDiscovery {
       return saved['data'];
     }
     try {
-      final data = await load();
-      if (!enabled || token.isCancelled) return null;
+      final data = await load(token);
+      if (!_allowed(recommendation) || token.isCancelled) return null;
       await box.put(k, {'at': DateTime.now().millisecondsSinceEpoch, 'data': data});
       return data;
     } catch (_) {
-      return enabled && !token.isCancelled && saved is Map ? saved['data'] : null;
+      return _allowed(recommendation) && !token.isCancelled && saved is Map ? saved['data'] : null;
     }
   }
 
-  static Future<Map?> _query(String query, Map<String, dynamic> variables) async {
-    if (!enabled) return null;
+  static Future<Map?> _query(String query, Map<String, dynamic> variables, CancelToken token) async {
+    if (token.isCancelled) return null;
     final response = await _dio.post('https://graphql.anilist.co',
-        cancelToken: _token, data: {'query': query, 'variables': variables});
+        cancelToken: token, data: {'query': query, 'variables': variables});
     final body = response.data;
     if (body is! Map || body['errors'] != null) throw StateError('AniList request failed');
     return body['data'] as Map?;
   }
 
   // Only exact normalized title matches are accepted to avoid unrelated metadata.
-  static Future<Map?> lookup(String title) async {
-    final data = await _cached('title.${normalize(title)}', () async {
+  static Future<Map?> lookup(String title, {bool recommendation = true}) async {
+    final data = await _cached('title.${normalize(title)}', (token) async {
       final r = await _query(
         r'query($q:String){Page(page:1,perPage:8){media(search:$q,type:ANIME,isAdult:false){'
-        + _fields + '}}}', {'q': title});
+        + _fields + '}}}', {'q': title}, token);
       final list = r?['Page']?['media'] as List? ?? [];
       for (final m in list.whereType<Map>()) {
         if (m['isAdult'] != true &&
             titles(m).any((t) => normalize(t) == normalize(title))) return m;
       }
       return null;
-    });
+    }, recommendation: recommendation);
     return data is Map ? data : null;
   }
 
-  static Future<String?> trailerFor(Map m) async {
-    if (!enabled) return null;
+  static Future<String?> trailerFor(Map m, {bool recommendation = true}) async {
+    if (!_allowed(recommendation)) return null;
     final direct = trailer(m);
     if (direct != null) return direct;
     final mal = m['idMal'];
     if (mal is! int) return null;
-    final value = await _cached('trailer.$mal', () async {
-      if (!enabled) return null;
-      final r = await _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: _token);
+    final value = await _cached('trailer.$mal', (token) async {
+      if (!_allowed(recommendation) || token.isCancelled) return null;
+      final r = await _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: token);
       final id = r.data['data']?['trailer']?['youtube_id'];
       return id is String && _youtube.hasMatch(id) ? id : null;
-    });
+    }, recommendation: recommendation);
     return value is String && _youtube.hasMatch(value) ? value : null;
   }
 
   static Future<List<Map>> popular() async {
-    final data = await _cached('popular', () async {
+    final data = await _cached('popular', (token) async {
       final r = await _query(
         '{Page(page:1,perPage:35){media(type:ANIME,isAdult:false,sort:POPULARITY_DESC){'
-        + _fields + '}}}', {});
+        + _fields + '}}}', <String, dynamic>{}, token);
       return r?['Page']?['media'] ?? [];
-    });
+    }, recommendation: true);
     return data is List ? data.whereType<Map>().where((m) => m['isAdult'] != true).toList() : [];
   }
 
+  // Search several genre-specific pools, not just the global popularity chart.
+  static Future<List<Map>> candidates(Map<String, int> taste) async {
+    final ranked = taste.keys.toList()
+      ..sort((a,b) => taste[b]!.compareTo(taste[a]!));
+    final result = <int, Map>{};
+    for (final genre in ranked.take(3)) {
+      if (!enabled) return [];
+      final data = await _cached('genre.v1.$genre', (token) async {
+        final r = await _query(
+          r'query($g:String){Page(page:1,perPage:35){media(type:ANIME,isAdult:false,genre:$g,sort:SCORE_DESC){'
+          + _fields + '}}}', {'g': genre}, token);
+        return r?['Page']?['media'] ?? [];
+      }, recommendation: true);
+      if (data is List) {
+        for (final m in data.whereType<Map>()) {
+          final id = m['id'];
+          if (id is int && m['isAdult'] != true) result[id] = m;
+        }
+      }
+    }
+    if (result.isEmpty && enabled) {
+      for (final m in await popular()) {
+        final id = m['id'];
+        if (id is int) result[id] = m;
+      }
+    }
+    return result.values.toList();
+  }
+
+  // Weighted Dice similarity penalizes both missing interests and unrelated genres.
   static int matchPercent(List<String> gs, Map<String, int> taste) {
     final unique = gs.toSet();
     if (unique.isEmpty || taste.isEmpty) return 0;
-    final top = taste.values.toList()..sort((a,b) => b.compareTo(a));
-    final best = top.take(unique.length).fold<int>(0, (a,b) => a+b);
-    final hit = unique.fold<int>(0, (a,g) => a+(taste[g] ?? 0));
-    if (best == 0 || hit == 0) return 0;
-    return (100 * hit / best).round().clamp(0, 99).toInt();
+    final peak = taste.values.reduce((a,b) => a > b ? a : b);
+    if (peak <= 0) return 0;
+    final total = taste.values.fold<double>(0, (a,b) => a + b / peak);
+    final hit = unique.fold<double>(0, (a,g) => a + (taste[g] ?? 0) / peak);
+    return (200 * hit / (total + unique.length)).round().clamp(0, 99).toInt();
   }
 
   static String reasonFor(List<String> gs, Map<String, int> taste) {

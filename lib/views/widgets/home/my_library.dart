@@ -29,7 +29,7 @@ class MyLibrary extends StatelessWidget {
               style: TextStyle(color: Colors.white60)))
         else
           SizedBox(
-            height: 292,
+            height: 292 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0.0, 42.0).toDouble() * 2,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),

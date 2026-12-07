@@ -128,6 +128,8 @@ class JiruHubStorage {
     await _initSetting(SettingKey.aniListUserId, '');
     await _initSetting(SettingKey.autoTracking, true);
     await _initSetting(SettingKey.homeOnlineDiscovery, false);
+    await _initSetting(SettingKey.homeMetadata, false);
+    await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.windowSize, "1280,720");
     await _initSetting(SettingKey.androidWebviewUA,
         "Mozilla/5.0 (Linux; Android 13; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.43 Mobile Safari/537.36");
@@ -194,6 +196,9 @@ class SettingKey {
   static const aniListUserId = 'AniListUserId';
   static const autoTracking = 'AutoTracking';
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
+  static const homeMetadata = 'SameeriHomeMetadata';
+  static const homeAutoplay = 'SameeriHomeAutoplay';
+  static const homeLastRecommendation = 'SameeriHomeLastRecommendation';
   static const windowSize = 'WindowsSize';
   static const windowPosition = 'WindowsPosition';
   static const androidWebviewUA = "AndroidWebviewUA";
