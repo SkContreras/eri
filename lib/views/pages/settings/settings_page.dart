@@ -86,7 +86,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 10),
         SettingsSwitchTile(
           title: 'Recomendaciones en línea',
-          buildSubtitle: () => 'Permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Al desactivar se cancela la búsqueda y se borra su caché. No afecta la reproducción ni la sincronización configurada por separado.',
+          buildSubtitle: () => 'Permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Registra localmente intervalos de reproducción para estimar tus gustos. Al desactivar se cancela la búsqueda y se borran su caché y los datos adicionales de reproducción. No afecta la reproducción ni la sincronización configurada por separado.',
           buildValue: () => AnimeDiscovery.enabled,
           onChanged: (value) async {
             await AnimeDiscovery.setEnabled(value);
@@ -173,10 +173,11 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             SettingsTile(
               title: 'Restablecer preferencias de recomendaciones',
-              buildSubtitle: () => 'Elimina los votos y títulos ocultos locales; no modifica biblioteca ni historial.',
+              buildSubtitle: () => 'Elimina los votos, títulos ocultos y datos adicionales de actividad; no modifica biblioteca ni historial.',
               trailing: const Icon(Icons.refresh),
               onTap: () async {
                 await JiruHubStorage.setSetting(SettingKey.homeFeedback, <String, dynamic>{});
+                await JiruHubStorage.settings.delete(SettingKey.homePlaybackTaste);
                 if (mounted) setState(() {});
               },
             ),
