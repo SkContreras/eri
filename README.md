@@ -139,3 +139,9 @@ Comprueba todas las rutas de la lista con `git log --all -- <ruta>`, revisa las 
 - `flutter analyze`, `flutter run -d linux` y `flutter build linux --release`; comprobar fuentes, perfil XDG y comportamiento del actualizador interno.
 - En `Web/`, ejecutar `npm ci` y `npm run build`.
 - Identificar el commit base exacto de JiruHub antes de reconstruir su relación histórica; no inventar commits originales.
+
+## Paso 1: Modelo de paleta dinámica
+
+Implementado en [`lib/theme/sameeri_palette.dart`](lib/theme/sameeri_palette.dart). Usa la dependencia `palette_generator` ya declarada para calcular fondo, superficie, acento, acento suave y acento alternativo a partir de una imagen. Incluye una paleta de respaldo y `onAccent` para seleccionar el color de texto.
+
+Pendiente local: ejecutar `flutter analyze lib/theme/sameeri_palette.dart` y comprobar visualmente el contraste con distintas imágenes cuando se conecte el modelo a la interfaz. Este paso no modifica todavía los widgets ni la selección de imágenes.
