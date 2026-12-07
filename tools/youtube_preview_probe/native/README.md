@@ -1,6 +1,6 @@
 # Native validation (D5)
 
-This deliberately isolated Flutter app uses webview_core 1.1.0. It does not change the production pubspec or existing WebView plugins. The test is not compiled or executed yet.
+This deliberately isolated Flutter app uses webview_core 1.1.0. D4.1 now also pins the library in the production pubspec, without activating the embedded player. Existing WebView plugins are retained. Native playback is not validated yet.
 
 From the repository root on a machine with Flutter, create a temporary project:
 ```sh
@@ -17,6 +17,6 @@ Linux requires WebKitGTK 4.1 (Arch package webkit2gtk-4.1), plus a working Flutt
 
 Enter an embeddable trailer ID, then Start. Expected: ready, playing, ended/limit or explicit fallback. Stop releases the controller; lifecycle loss and undersized windows remove it. No overlays appear on the iframe. No external-browser launch.
 
-Acceptance before main-app dependency: test on real Hyprland/Wayland and Windows; check Referer, controls, muted autoplay, codecs, resize, focus, scrolling and native stacking in a representative Hero layout, repeat 30 selection cycles, verify no remaining audio or WebView. The isolated probe does not validate scrolling or coexistence with production plugins. Do not ship the integration until those gates pass.
+Acceptance before enabling the production YouTube host: test on real Hyprland/Wayland and Windows; check Referer, controls, muted autoplay, codecs, resize, focus, scrolling and native stacking in a representative Hero layout, repeat 30 selection cycles, verify no remaining audio or WebView. The isolated probe does not validate scrolling or coexistence with production plugins. Do not ship the integration until those gates pass.
 
 YouTube requires an unobstructed player and more than half visible before automatic playback. The production design should reserve a separate 480x270 or larger region and stop playback offscreen. No ad removal or media extraction.
