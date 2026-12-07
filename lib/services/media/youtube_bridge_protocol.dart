@@ -40,6 +40,7 @@ class YouTubeBridgeMessage {
         case 'ready':
         case 'autoplayBlocked':
         case 'ended':
+        case 'resetDone':
           break;
         case 'stateChanged':
           field = 'state';
@@ -94,6 +95,7 @@ class YouTubeBridgeCommand {
   static YouTubeBridgeCommand pause(int generation) => _make('pause', generation);
   static YouTubeBridgeCommand mute(int generation, bool muted) =>
       _make('mute', generation, {'muted': muted});
+  static YouTubeBridgeCommand reset(int generation) => _make('reset', generation);
   static YouTubeBridgeCommand stop(int generation) => _make('stop', generation);
   static YouTubeBridgeCommand dispose(int generation) => _make('dispose', generation);
 

@@ -16,11 +16,33 @@ abstract class YouTubePreviewHost {
   Future<void> dispose();
 }
 
-class YouTubePreviewPlayer implements PreviewPlayer {
+abstract class ReusableYouTubePreviewHost implements YouTubePreviewHost {
+  bool get supportsReuse;
+  Future<void> resetForReuse();
+}
+
+class YouTubePreviewPlayer implements ReusablePreviewPlayer {
   YouTubePreviewPlayer(this._host);
   final YouTubePreviewHost _host;
   bool _disposed = false;
   bool _loaded = false;
+
+  @override
+  bool get supportsReuse {
+    final host = _host;
+    return !_disposed && host is ReusableYouTubePreviewHost && host.supportsReuse;
+  }
+
+  @override
+  Future<void> resetForReuse() async {
+    _ensureActive();
+    final host = _host;
+    if (host is! ReusableYouTubePreviewHost || !host.supportsReuse) {
+      throw const TrailerError(TrailerErrorKind.unsupported);
+    }
+    _loaded = false;
+    await host.resetForReuse();
+  }
 
   static const htmlAsset = 'assets/html/youtube_preview.html';
 

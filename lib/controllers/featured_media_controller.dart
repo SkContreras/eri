@@ -10,13 +10,16 @@ import 'package:jiruhub/services/media/preview_session.dart';
 export 'package:jiruhub/models/featured_media_state.dart';
 
 class FeaturedMediaController extends ChangeNotifier {
-  FeaturedMediaController({PreviewSessionFactory? createSession, PlaybackIsolation? isolation})
+  FeaturedMediaController({PreviewSessionFactory? createSession, PlaybackIsolation? isolation,
+      this.reuseYouTubeBetweenSelections = false})
       : _createSession = createSession ?? createPreviewSession,
         _isolation = isolation ?? PlaybackIsolation.shared {
     _isolation.addListener(_onEpisodeReservation);
   }
 
   final PlaybackIsolation _isolation;
+  final bool reuseYouTubeBetweenSelections;
+  bool _reuseDisabled = false;
   PreviewPlaybackLease? _lease;
 
   void _onEpisodeReservation() {
@@ -67,19 +70,56 @@ class FeaturedMediaController extends ChangeNotifier {
     if (_disposed) return;
     // The existing initialSound argument is retained for source compatibility.
     // All home previews start muted under D3.1.
+    final previousProfile = _profile;
     _profile = profile;
     final requested = limit ?? profile.previewLimit;
     _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
     final generation = ++_generation;
     _timer?.cancel();
-    _release();
     error = null;
     if (!enabled || _isolation.episodeReserved || !profile.autoplay || _limit <= Duration.zero || asset == null) {
+      _release();
       _state(FeaturedMediaState.idle);
       return;
     }
+    final player = _player;
+    if (reuseYouTubeBetweenSelections && !_reuseDisabled &&
+        previousProfile == profile && asset.source == TrailerSource.youtube &&
+        _surfaceSource == TrailerSource.youtube && surface != null &&
+        player is ReusablePreviewPlayer && player.supportsReuse) {
+      final subscription = _subscription;
+      _subscription = null;
+      _frameTimer?.cancel();
+      videoVisible = false;
+      playing = false;
+      muted = true;
+      _playbackChanging = false;
+      _muteChanging = false;
+      // Keep the mounted surface and exclusive lease. Old events are already
+      // invalidated by the controller generation; reset must acknowledge.
+      _queue = _queue.then((_) async {
+        try {
+          await subscription?.cancel();
+          if (!_current(generation)) return;
+          if (_reuseDisabled || !player.supportsReuse) {
+            throw const TrailerError(TrailerErrorKind.unavailable);
+          }
+          await player.resetForReuse().timeout(const Duration(seconds: 5));
+        } catch (_) {
+          _reuseDisabled = true;
+          if (_current(generation)) _release();
+        }
+        if (_current(generation)) _scheduleStart(asset, generation);
+      });
+      _state(FeaturedMediaState.waiting);
+      return;
+    }
+    _release();
     _state(FeaturedMediaState.waiting);
-    if (!_current(generation)) return;
+    if (_current(generation)) _scheduleStart(asset, generation);
+  }
+
+  void _scheduleStart(TrailerAsset asset, int generation) {
     _timer = Timer(const Duration(seconds: 3), () {
       _queue = _queue.then((_) => _start(asset, generation));
     });
@@ -92,21 +132,24 @@ class FeaturedMediaController extends ChangeNotifier {
     _state(FeaturedMediaState.loading);
     if (!_current(generation)) return;
     try {
-      final lease = _isolation.tryAcquirePreview();
-      if (lease == null) {
-        _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
-        return;
+      if (_player == null) {
+        final lease = _isolation.tryAcquirePreview();
+        if (lease == null) {
+          _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
+          return;
+        }
+        _lease = lease;
+        final session = _createSession(asset.source, _profile);
+        if (session == null) {
+          _finish(generation, error: const TrailerError(TrailerErrorKind.unsupported));
+          return;
+        }
+        final player = session.player;
+        _player = player;
+        surface = session.surface;
+        _surfaceSource = asset.source;
       }
-      _lease = lease;
-      final session = _createSession(asset.source, _profile);
-      if (session == null) {
-        _finish(generation, error: const TrailerError(TrailerErrorKind.unsupported));
-        return;
-      }
-      final player = session.player;
-      _player = player;
-      surface = session.surface;
-      _surfaceSource = asset.source;
+      final player = _player!;
       _subscription = player.events.listen((event) => _onEvent(event, generation),
         onError: (Object _) => _finish(generation,
           error: const TrailerError(TrailerErrorKind.playback)),

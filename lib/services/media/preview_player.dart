@@ -13,3 +13,11 @@ abstract class PreviewPlayer {
   Future<void> setMuted(bool muted);
   Future<void> dispose();
 }
+
+
+/// An optional capability; only use it when the native surface can remain
+/// mounted and the backend confirms that its previous video is destroyed.
+abstract class ReusablePreviewPlayer implements PreviewPlayer {
+  bool get supportsReuse;
+  Future<void> resetForReuse();
+}

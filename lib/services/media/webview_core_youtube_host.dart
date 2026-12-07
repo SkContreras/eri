@@ -11,7 +11,7 @@ import 'youtube_bridge_protocol.dart';
 
 /// Experimental native host. Only a dedicated trusted asset and one channel
 /// are registered. It is intentionally not selected by the default factory.
-class WebViewCoreYouTubeHost implements YouTubePreviewHost {
+class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost {
   WebViewCoreYouTubeHost._(this._controller, this.origin, this.limitMs, this._nonce);
   final WebViewController _controller;
   final String origin;
@@ -29,6 +29,12 @@ class WebViewCoreYouTubeHost implements YouTubePreviewHost {
   bool _started = false;
   bool _muted = true;
   bool _bridgeReady = false;
+  Completer<void>? _resetAck;
+  int? _resetGeneration;
+  bool _reuseFailed = false;
+
+  @override
+  bool get supportsReuse => !_disposed && _trustedDocument && _bridgeReady && !_reuseFailed;
   Future<void> _queue = Future.value();
   Future<void>? _disposeWork;
   static const _channel = 'SameeriPreview';
@@ -111,6 +117,11 @@ class WebViewCoreYouTubeHost implements YouTubePreviewHost {
       }
       return;
     }
+    if (msg.type == 'resetDone') {
+      final ack = _resetAck;
+      if (msg.generation == _resetGeneration && ack != null && !ack.isCompleted) ack.complete();
+      return;
+    }
     if (!_bridgeReady || msg.generation != _active) return;
     switch (msg.type) {
       case 'loading':
@@ -165,7 +176,7 @@ class WebViewCoreYouTubeHost implements YouTubePreviewHost {
 
   @override
   Future<void> loadVideo(String videoId) async {
-    if (_disposed || !_trustedDocument || _active != null) {
+    if (_disposed || !_trustedDocument || _reuseFailed || _active != null) {
       throw const TrailerError(TrailerErrorKind.unavailable);
     }
     final generation = ++_generation;
@@ -240,6 +251,42 @@ class WebViewCoreYouTubeHost implements YouTubePreviewHost {
     });
   }
 
+  /// A generation-specific acknowledgement proves the iframe was removed.
+  /// A lost acknowledgement makes this document permanently non-reusable.
+  @override
+  Future<void> resetForReuse() {
+    if (!supportsReuse || _generation == 0) {
+      return Future.error(const TrailerError(TrailerErrorKind.unavailable));
+    }
+    final generation = _generation;
+    _active = null;
+    _ready = false;
+    _started = false;
+    _playRequested = false;
+    _muted = true;
+    return _enqueue(() async {
+      if (!supportsReuse || generation != _generation) {
+        throw const TrailerError(TrailerErrorKind.unavailable);
+      }
+      final ack = Completer<void>();
+      _resetAck = ack;
+      _resetGeneration = generation;
+      try {
+        await _send(YouTubeBridgeCommand.reset(generation));
+        await ack.future.timeout(const Duration(seconds: 2));
+        if (_disposed || !_trustedDocument) {
+          throw const TrailerError(TrailerErrorKind.unavailable);
+        }
+      } catch (_) {
+        _reuseFailed = true;
+        rethrow;
+      } finally {
+        _resetAck = null;
+        _resetGeneration = null;
+      }
+    });
+  }
+
   @override
   Future<void> stop() {
     final generation = _active;
@@ -258,6 +305,8 @@ class WebViewCoreYouTubeHost implements YouTubePreviewHost {
     _active = null;
     _visible = false;
     if (!_bridge.isCompleted) _bridge.complete();
+    final ack = _resetAck;
+    if (ack != null && !ack.isCompleted) ack.complete();
     return _disposeWork = _enqueue(() async {
       try {
         if (_bridgeReady && _trustedDocument && _generation > 0) {

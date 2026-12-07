@@ -196,6 +196,12 @@
     }
     if (!message || typeof message !== 'object' || disposed) return false;
     if (message.type === 'load') return load(message);
+    if (message.type === 'reset' && message.generation === lastGeneration && lastGeneration >= 0) {
+      if (active) finish(active, 'stopped', {reason: 'replaced'});
+      viewport.replaceChildren();
+      notifyFlutter('resetDone', lastGeneration);
+      return true;
+    }
     if (message.type === 'dispose' && message.generation === lastGeneration && lastGeneration >= 0) {
       disposeDocument();
       return true;

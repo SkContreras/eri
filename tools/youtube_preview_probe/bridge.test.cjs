@@ -127,3 +127,21 @@ test('official pause does not restart on resize; disposal after stop is final', 
   assert.equal(h.send('dispose'), true);
   assert.equal(h.load(2), false);
 });
+
+test('reset acknowledges destruction and same document accepts next video', () => {
+  const h = harness(); h.load(); h.show(); h.send('play');
+  const first = h.players[0]; h.ready(first);
+  assert.equal(h.send('reset'), true);
+  assert.equal(first.calls.at(-1), 'destroy');
+  assert.equal(h.messages.at(-1).type, 'resetDone');
+  assert.equal(h.messages.at(-1).generation, 1);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.load(2, {videoId:'abcdefghij2'}), true);
+  h.show(2); h.send('play', 2);
+  assert.equal(h.players.length, 2);
+  const count = h.messages.length;
+  first.events.onStateChange({data:1});
+  assert.equal(h.messages.length, count);
+  assert.equal(h.send('reset', 1), false);
+  assert.equal(h.players[1].opts.videoId, 'abcdefghij2');
+});

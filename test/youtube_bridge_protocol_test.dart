@@ -7,6 +7,7 @@ void main() {
     for (final value in [
       {'type':'bridgeReady','generation':-1},
       {'type':'ready','generation':0},
+      {'type':'resetDone','generation':2},
       {'type':'stateChanged','generation':2,'state':1},
       {'type':'error','generation':2,'code':153},
       {'type':'error','generation':2,'code':'apiLoad'},
