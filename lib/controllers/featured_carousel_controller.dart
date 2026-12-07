@@ -18,7 +18,7 @@ class FeaturedCarouselController extends ChangeNotifier {
 
   final List<Featured> items;
   final int count;
-  Featured? get current => items.isEmpty ? null : items[_index];
+  Featured? get current => _index < items.length ? items[_index] : null;
   int _index;
   int get index => _index;
   int generation = 0;
