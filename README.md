@@ -171,3 +171,9 @@ Revisar los resultados y también los fondos explícitos de los contenedores y N
 Implementado en `lib/views/widgets/shell/neon_background.dart` e integrado en el constructor de escritorio de `lib/main.dart`. Incluye fondo base, tres resplandores radiales y dos franjas diagonales. Todas las capas interpolan sus colores en 800 ms; las capas decorativas ignoran eventos del puntero. El tema móvil no se modifica.
 
 Pendiente local: ejecutar `flutter analyze lib/views/widgets/shell/neon_background.dart lib/main.dart` y `flutter run -d linux`. Comparar con el mockup y ajustar alineaciones, radios y opacidades en distintos tamaños de ventana; comprobar que las superficies Fluent no oculten el fondo y que los controles sigan siendo interactivos. Los valores iniciales corresponden a la propuesta, sin validación visual. La actualización desde imágenes todavía requiere conectar las llamadas a `PaletteController.updateFrom`.
+
+## Paso 5: Cascarón de escritorio
+
+Se reemplaza NavigationView en `lib/views/pages/main_page.dart` por una barra de título de 56 px y una sidebar flotante de 64 px, con blur de 18, botones reactivos y acento de la paleta. Las cinco rutas e índices originales, acciones de página, controles de ventana y persistencia de tamaño y posición se conservan. El fondo NeonBackground sigue en el builder de escritorio de main.dart para evitar dibujar dos fondos. Android queda sin cambios. El icono de menú es decorativo por ahora.
+
+Pendiente local: `flutter analyze lib/views/pages/main_page.dart` y `flutter run -d linux`. Validar navegación de los cinco destinos, retroceso, acciones, tooltips, arrastre, minimizar/maximizar/cerrar, tamaños de ventana pequeños, contraste y cambios de paleta. Revisar posibles dependencias de NavigationView en los widgets hijos.
