@@ -8,6 +8,7 @@ import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 import 'preview_player_contract_test.dart' show FakeHost;
+import 'youtube_preview_reuse_test.dart' show ReusableFake;
 import 'package:jiruhub/services/media/preview_player.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 
@@ -61,6 +62,20 @@ void main() {
     await tester.pump(const Duration(seconds:10)); await tester.pump();
     expect(media.state, FeaturedMediaState.finished);
     expect(gate.previewReserved, isFalse);
+    media.dispose(); await tester.pump(); gate.dispose();
+  });
+  testWidgets('direct sound opt-in and shorter duration do not affect YouTube', (tester) async {
+    final gate = PlaybackIsolation();
+    final player = ReusableFake();
+    final media = FeaturedMediaController(isolation:gate,
+      createSession: (_, __) => PreviewSession(player));
+    media.select(TrailerAsset.direct('https://example.org/a.mp4'), enabled:true,
+      initialSound:true, limit:const Duration(seconds:10));
+    await tester.pump(const Duration(seconds:3)); await tester.pump();
+    expect(media.muted, isFalse);
+    expect(player.calls, contains('mute:false'));
+    await tester.pump(const Duration(seconds:10)); await tester.pump();
+    expect(media.state, FeaturedMediaState.finished);
     media.dispose(); await tester.pump(); gate.dispose();
   });
   test('carousel busy states cover all active phases', () {

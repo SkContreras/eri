@@ -11,7 +11,7 @@ import 'youtube_bridge_protocol.dart';
 
 /// Experimental native host. Only a dedicated trusted asset and one channel
 /// are registered. It is intentionally not selected by the default factory.
-class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost {
+class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAwareYouTubeHost {
   WebViewCoreYouTubeHost._(this._controller, this.origin, this.limitMs, this._nonce);
   final WebViewController _controller;
   final String origin;
@@ -209,6 +209,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost {
 
   /// Only trusted Flutter layout/lifecycle code may call this. Never accept
   /// a visibility assertion from the web channel.
+  @override
   Future<void> setVisible(bool visible) {
     _visible = visible;
     final generation = _active;

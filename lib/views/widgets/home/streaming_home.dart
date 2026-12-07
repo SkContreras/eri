@@ -4,6 +4,7 @@ import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -283,12 +284,15 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homeSound, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
     final metadata = AnimeDiscovery.metadataEnabled;
     final autoplay = AnimeDiscovery.autoplay;
+    final youtubeAllowed = box.get(SettingKey.homeYouTubePreview) == true;
+    final initialSound = box.get(SettingKey.homeSound) == true;
+    final previewSeconds = HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds));
     final rotation = box.get(SettingKey.homeRotation) != false;
     final animations = box.get(SettingKey.homeAnimations) != false;
     final seconds = box.get(SettingKey.homeRotationSeconds);
@@ -397,6 +401,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     initialIndex: FeaturedSession.shared.indexFor(profileKey, recommended),
                     onSelectionChanged: (item) => FeaturedSession.shared.select(profileKey, item),
                     autoplay: autoplay,
+                    youtubeAllowed: youtubeAllowed, initialSound: initialSound, previewSeconds: previewSeconds,
                     profile: performance,
                     rotation: rotation, interval: interval, animations: animations,
                     onFeedback: (item, action) => _recordFeedback(item, action),
@@ -415,6 +420,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     item: item,
                     tmdbArtwork: artwork && metadata,
                     autoplay: autoplay,
+                    youtubeAllowed: youtubeAllowed, initialSound: initialSound, previewSeconds: previewSeconds,
                     profile: performance, animations: animations,
                     isFavorite: isFavorite,
                     onView: () => router.push(Uri(path: '/detail', queryParameters: {

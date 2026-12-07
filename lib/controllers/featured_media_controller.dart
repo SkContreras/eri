@@ -25,6 +25,21 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _reuseDisabled = false;
   CancelToken? _resolution;
   bool _started = false;
+  bool _directSound = false;
+  bool _surfaceConfirmedVisible = false;
+
+  /// Only the trusted Flutter geometry observer can confirm the native viewport.
+  void setSurfaceVisible(bool visible) {
+    if (_surfaceConfirmedVisible == visible) return;
+    _surfaceConfirmedVisible = visible;
+    final player = _player;
+    if (player is VisibilityAwarePreviewPlayer) {
+      final generation = _generation;
+      unawaited(player.setVisible(visible).catchError((Object _) {
+        _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
+      }));
+    }
+  }
   void _cancelResolution() { _resolution?.cancel('Selection changed'); _resolution = null; }
   void suspend() {
     if (_disposed || (state == FeaturedMediaState.suspended && _player == null && _resolution == null)) return;
@@ -76,8 +91,8 @@ class FeaturedMediaController extends ChangeNotifier {
       HomePerformanceProfile profile = HomePerformanceProfile.balanced,
       Duration? limit, bool initialSound = false}) {
     if (_disposed) return;
-    // The existing initialSound argument is retained for source compatibility.
-    // All home previews start muted under D3.1.
+    // D7 allows explicit sound opt-in for direct sources only.
+    _directSound = initialSound && asset?.source == TrailerSource.directVideo;
     final previousProfile = _profile;
     _profile = profile;
     final requested = limit ?? profile.previewLimit;
@@ -139,11 +154,12 @@ class FeaturedMediaController extends ChangeNotifier {
   /// enabled by a validated host; the production Hero does not enable it.
   void selectAnime(Featured anime, {required bool enabled,
       required HomePerformanceProfile profile, bool allowYouTube = false,
+      Duration? limit, bool initialSound = false,
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve}) {
     final direct = TrailerResolver.direct(anime.previewUrl);
     if (!enabled || !profile.autoplay || _isolation.episodeReserved ||
         direct != null || (!allowYouTube && resolve == null)) {
-      select(direct, enabled: enabled, profile: profile);
+      select(direct, enabled: enabled, profile: profile, limit: limit, initialSound: initialSound);
       return;
     }
     if (_disposed) return;
@@ -153,7 +169,10 @@ class FeaturedMediaController extends ChangeNotifier {
     _release();
     _started = false;
     _profile = profile;
-    _limit = profile.previewLimit;
+    _directSound = false;
+    final requested = limit ?? profile.previewLimit;
+    _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
+    if (_limit <= Duration.zero) { _state(FeaturedMediaState.idle); return; }
     error = null;
     _state(FeaturedMediaState.waiting);
     if (!_current(generation)) return;
@@ -224,7 +243,7 @@ class FeaturedMediaController extends ChangeNotifier {
           error: const TrailerError(TrailerErrorKind.unavailable)));
       _timer = Timer(_profile.previewLoadTimeout, () => _finish(generation,
         error: const TrailerError(TrailerErrorKind.loadTimeout)));
-      muted = _profile.previewStartsMuted;
+      muted = !_directSound || asset.source != TrailerSource.directVideo;
       if (_current(generation)) notifyListeners();
       if (!_current(generation)) return;
       await player.setMuted(muted).timeout(const Duration(seconds: 5));
@@ -344,6 +363,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _player = null;
     surface = null;
     _surfaceSource = null;
+    _surfaceConfirmedVisible = false;
     _frameTimer?.cancel();
     _frameTimer = null;
     videoVisible = false;

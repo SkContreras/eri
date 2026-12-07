@@ -7,10 +7,10 @@ class YouTubePreviewView extends StatelessWidget {
   final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
+  Widget build(BuildContext context) => TextButton.icon(
     onPressed: opening ? null : onOpen,
-    icon: const Icon(Icons.ondemand_video_rounded, color: Colors.white),
-    label: Text(opening ? 'Buscando avance…' : 'Tráiler',
+    icon: const Icon(Icons.open_in_new, color: Colors.white),
+    label: Text(opening ? 'Buscando avance…' : 'Abrir en YouTube (navegador)',
       style: const TextStyle(color: Colors.white)),
   );
 }

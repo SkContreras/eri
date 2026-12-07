@@ -14,6 +14,9 @@ class PreviewSession {
 
 typedef PreviewSessionFactory = PreviewSession? Function(TrailerSource source, HomePerformanceProfile profile);
 
+/// Safety gate: user permission alone must not enable an unvalidated native host.
+const embeddedYouTubeAvailable = false;
+
 /// No embedded YouTube host has been validated yet; keep external fallback.
 PreviewSession? createPreviewSession(TrailerSource source, HomePerformanceProfile profile) {
   if (!profile.autoplay || source != TrailerSource.directVideo) return null;

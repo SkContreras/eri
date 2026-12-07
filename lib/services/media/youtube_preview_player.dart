@@ -21,7 +21,11 @@ abstract class ReusableYouTubePreviewHost implements YouTubePreviewHost {
   Future<void> resetForReuse();
 }
 
-class YouTubePreviewPlayer implements ReusablePreviewPlayer {
+abstract class VisibilityAwareYouTubeHost implements YouTubePreviewHost {
+  Future<void> setVisible(bool visible);
+}
+
+class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePreviewPlayer {
   YouTubePreviewPlayer(this._host);
   final YouTubePreviewHost _host;
   bool _disposed = false;
@@ -42,6 +46,13 @@ class YouTubePreviewPlayer implements ReusablePreviewPlayer {
     }
     _loaded = false;
     await host.resetForReuse();
+  }
+
+  @override
+  Future<void> setVisible(bool visible) async {
+    if (_disposed) return;
+    final host = _host;
+    if (host is VisibilityAwareYouTubeHost) await host.setVisible(visible);
   }
 
   static const htmlAsset = 'assets/html/youtube_preview.html';

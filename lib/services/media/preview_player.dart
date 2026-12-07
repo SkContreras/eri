@@ -21,3 +21,7 @@ abstract class ReusablePreviewPlayer implements PreviewPlayer {
   bool get supportsReuse;
   Future<void> resetForReuse();
 }
+
+abstract class VisibilityAwarePreviewPlayer implements PreviewPlayer {
+  Future<void> setVisible(bool visible);
+}
