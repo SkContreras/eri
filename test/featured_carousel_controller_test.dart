@@ -1,7 +1,21 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
+import 'package:jiruhub/models/featured.dart';
 
 void main() {
+  test('current is null for a position without an item', () {
+    const item = Featured(title: 'Anime', overview: '', meta: [], backdrop: '',
+        reason: '', match: null);
+    final carousel = FeaturedCarouselController(2, items: [item],
+        initialIndex: 1, rotation: false);
+    addTearDown(carousel.dispose);
+    expect(carousel.current, isNull);
+    carousel.next();
+    expect(carousel.current, same(item));
+    carousel.next();
+    expect(carousel.current, isNull);
+  });
+
   testWidgets('wraps and rotates every twelve seconds', (tester) async {
     final c = FeaturedCarouselController(6);
     c.previous();
