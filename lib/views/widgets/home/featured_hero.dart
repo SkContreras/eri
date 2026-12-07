@@ -6,7 +6,8 @@ import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
-import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -111,6 +112,23 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   bool get _muted => _mediaController.muted;
   VideoController? get _video => _mediaController.video;
   String? _previewKey;
+  bool _openingTrailer = false;
+  Future<void> _openTrailer(Featured item) async {
+    if (_openingTrailer || !_visible) return;
+    setState(() => _openingTrailer = true);
+    final identity = item.identity;
+    bool current() => mounted && _visible && widget.item.identity == identity;
+    try {
+      final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
+        recommendation: item.anilistId != null, stillCurrent: current);
+      if (!current()) return;
+      if (asset == null) { _trailerError(); return; }
+      final uri = Uri.https('www.youtube.com', '/watch', {'v': asset.reference});
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && current()) _trailerError();
+    } catch (_) { if (current()) _trailerError(); }
+    finally { if (mounted) setState(() => _openingTrailer = false); }
+  }
 
   void _mediaChanged() {
     if (!mounted) return;
@@ -181,7 +199,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final key = '$enabled|${widget.initialSound}|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
     if (_previewKey == key) return;
     _previewKey = key;
-    _mediaController.select(TrailerAsset.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit, initialSound: widget.initialSound);
+    _mediaController.select(TrailerResolver.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit, initialSound: widget.initialSound);
   }
 
   @override
@@ -334,17 +352,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),
-            if (it.youtubeId != null)
+            if ((it.youtubeId != null || it.malId != null) &&
+                (it.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled))
               OutlinedButton.icon(
-                onPressed: () async {
-                  final uri = Uri.https('www.youtube.com', '/watch', {'v': it.youtubeId!});
-                  try {
-                    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-                    if (!opened && mounted) _trailerError();
-                  } catch (_) { if (mounted) _trailerError(); }
-                },
+                onPressed: _openingTrailer ? null : () => _openTrailer(it),
                 icon: const Icon(Icons.ondemand_video_rounded, color: Colors.white),
-                label: const Text('Tráiler', style: TextStyle(color: Colors.white)),
+                label: Text(_openingTrailer ? 'Buscando avance…' : 'Tráiler',
+                  style: const TextStyle(color: Colors.white)),
               ),
           ]),
 
