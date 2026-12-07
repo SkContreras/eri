@@ -82,13 +82,15 @@ class _SettingsIntpuTileState extends fluent.State<SettingsIntpuTile> {
       icon: widget.icon,
       title: widget.title,
       buildSubtitle: widget.buildSubtitle,
-      trailing: Expanded(
-          child: fluent.TextBox(
-        controller: _controller,
-        onChanged: (value) {
-          widget.onChanged(value);
-        },
-      )),
+      trailing: SizedBox(
+        width: 300,
+        child: fluent.TextBox(
+          controller: _controller,
+          onChanged: (value) {
+            widget.onChanged(value);
+          },
+        ),
+      ),
     );
   }
 

@@ -37,27 +37,57 @@ class _SettingsTileState extends State<SettingsTile> {
   }
 
   Widget _buildDesktop(BuildContext context) {
-    Widget content = Row(
+    final subtitle = widget.buildSubtitle?.call();
+    final description = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (widget.icon != null) ...[
-          widget.icon!,
-          const SizedBox(width: 16),
+        Text(widget.title, softWrap: true),
+        if (subtitle != null) ...[
+          const SizedBox(height: 4),
+          Text(subtitle, softWrap: true, style: const TextStyle(fontSize: 12)),
         ],
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(widget.title),
-            if (widget.buildSubtitle != null)
-              Text(
-                widget.buildSubtitle!.call(),
-                style: const TextStyle(fontSize: 12),
-              )
-          ],
-        ),
-        const Spacer(),
-        widget.trailing ?? const SizedBox(),
       ],
+    );
+    Widget content = LayoutBuilder(
+      builder: (context, constraints) {
+        final trailing = widget.trailing;
+        // Keep controls inside the available width, including nested expanders.
+        // At narrow widths use a second line rather than hiding consent text.
+        final stacked = constraints.maxWidth < 420;
+        final label = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.icon != null) ...[
+              widget.icon!,
+              const SizedBox(width: 12),
+            ],
+            Expanded(child: description),
+          ],
+        );
+        if (trailing == null) return label;
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              label,
+              const SizedBox(height: 10),
+              Align(alignment: AlignmentDirectional.centerEnd, child: trailing),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: label),
+            const SizedBox(width: 16),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.44),
+              child: trailing,
+            ),
+          ],
+        );
+      },
     );
 
     if (widget.onTap != null) {
