@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 class AnimeDiscovery {
@@ -32,6 +33,7 @@ class AnimeDiscovery {
     if (!value) {
       _token(recommendation).cancel('Permission disabled');
       if (recommendation) {
+        FeaturedSession.shared.clear();
         _recommendToken = CancelToken();
       } else {
         _metadataToken = CancelToken();
