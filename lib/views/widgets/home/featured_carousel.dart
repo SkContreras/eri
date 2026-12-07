@@ -93,13 +93,13 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
         onExit: (_) => _controller.hover(false),
         child: Column(children: [
           FeaturedHero(
-            key: ValueKey(item.title),
+            key: const ValueKey('featured-hero'),
             item: item,
             autoplay: widget.autoplay && _controller.active,
             onView: () => widget.onView(item.title),
           ),
           if (widget.items.length > 1)
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
               IconButton(tooltip: 'Anterior', onPressed: _controller.previous,
                 icon: const Icon(Icons.chevron_left)),
               for (var i = 0; i < widget.items.length; i++)
