@@ -11,12 +11,13 @@ class FeaturedCarousel extends StatefulWidget {
     this.profile = HomePerformanceProfile.balanced, this.rotation = true,
     this.interval = const Duration(seconds: 12), this.animations = true,
     this.initialSound = false, this.onFeedback,
-    this.initialIndex = 0, this.onSelectionChanged});
+    this.initialIndex = 0, this.onSelectionChanged, this.tmdbArtwork = false});
   final List<Featured> items;
   final ValueChanged<String> onView;
   final bool autoplay, rotation, animations, initialSound;
   final Duration interval;
   final int initialIndex;
+  final bool tmdbArtwork;
   final ValueChanged<Featured>? onSelectionChanged;
   final void Function(Featured, String)? onFeedback;
   final HomePerformanceProfile profile;
@@ -141,6 +142,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
           Padding(padding: EdgeInsets.symmetric(horizontal: widget.items.length > 1 ? 36 : 0), child: FeaturedHero(
             key: const ValueKey('featured-hero'),
             item: item,
+            tmdbArtwork: widget.tmdbArtwork,
             profile: widget.profile,
             animations: widget.animations,
             initialSound: widget.initialSound,
