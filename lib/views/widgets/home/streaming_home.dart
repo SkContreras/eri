@@ -101,7 +101,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       }
     }
     if (taste.isEmpty || !AnimeDiscovery.enabled || generation != _generation) return [];
-    final candidates = await AnimeDiscovery.candidates(taste);
+    final candidates = await AnimeDiscovery.candidates(taste, seedIds: ids);
     if (!mounted || !AnimeDiscovery.enabled || generation != _generation) return [];
     final previous = JiruHubStorage.getSetting(SettingKey.homeLastRecommendation);
     final history = JiruHubStorage.getSetting(SettingKey.homeRecommendationHistory);
