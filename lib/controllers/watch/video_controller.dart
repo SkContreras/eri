@@ -65,7 +65,26 @@ class VideoPlayerController extends GetxController {
 
   // 播放器
   final player = Player();
-  late final videoController = VideoController(player);
+  // Diagnostic only: isolate the Linux texture renderer from MPV decoding.
+  // Default behavior is unchanged unless explicitly opted in.
+  late final videoController = _createVideoController();
+
+  VideoController _createVideoController() {
+    final software = Platform.isLinux &&
+        Platform.environment['SAMEERI_EPISODE_SOFTWARE_RENDER'] == '1';
+    if (software) {
+      logger.info('[EpisodeProbe] render=software hwdec=no');
+      return VideoController(
+        player,
+        configuration: const VideoControllerConfiguration(
+          enableHardwareAcceleration: false,
+          hwdec: 'no',
+        ),
+      );
+    }
+    logger.info('[EpisodeProbe] render=default');
+    return VideoController(player);
+  }
 
   final showSidebar = false.obs;
   final isOpenSidebar = false.obs;
