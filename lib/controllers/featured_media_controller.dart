@@ -43,6 +43,7 @@ class FeaturedMediaController extends ChangeNotifier {
   Future<void> _start(TrailerAsset asset, int generation) async {
     if (!_current(generation)) return;
     _state(FeaturedMediaState.loading);
+    if (!_current(generation)) return;
     try {
       final player = Player();
       _player = player;
