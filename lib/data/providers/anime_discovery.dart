@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 class AnimeDiscovery {
@@ -32,6 +33,7 @@ class AnimeDiscovery {
     if (!value) {
       _token(recommendation).cancel('Permission disabled');
       if (recommendation) {
+        FeaturedSession.shared.clear();
         _recommendToken = CancelToken();
       } else {
         _metadataToken = CancelToken();
@@ -39,15 +41,22 @@ class AnimeDiscovery {
       final box = JiruHubStorage.settings;
       final prefix = recommendation ? 'sameeri.discovery.v2.rec.' : 'sameeri.discovery.v2.meta.';
       final keys = box.keys.whereType<String>().where((k) =>
-          k.startsWith(prefix) || k.startsWith('sameeri.discovery.v1.')).toList();
+          k.startsWith(prefix) || k.startsWith(prefix.replaceFirst('.v2.', '.v3.')) || k.startsWith('sameeri.discovery.v1.')).toList();
       await box.deleteAll(keys);
-      if (recommendation) await box.delete(SettingKey.homeLastRecommendation);
+      if (recommendation) {
+        await box.delete(SettingKey.homeLastRecommendation);
+        await box.delete(SettingKey.homeRecommendationHistory);
+        await box.delete(SettingKey.homePlaybackTaste);
+      }
     }
     await write;
   }
 
   static const _fields = r'''
     id idMal isAdult genres bannerImage episodes seasonYear description(asHtml: false)
+    averageScore format status duration popularity synonyms
+    tags { name rank isAdult isMediaSpoiler }
+    relations { edges { relationType node { id type } } }
     coverImage { large }
     title { romaji english native userPreferred }
     trailer { id site }
@@ -59,7 +68,9 @@ class AnimeDiscovery {
 
   static List<String> titles(Map m) {
     final t = m['title'];
-    return t is Map ? t.values.whereType<String>().toList() : [];
+    return <String>{if (t is Map) ...t.values.whereType<String>(),
+      ...(m['synonyms'] is List ? (m['synonyms'] as List).whereType<String>() : <String>[])}
+      .where((title) => title.trim().isNotEmpty).toList();
   }
 
   static List<String> genres(Map m) =>
@@ -76,7 +87,7 @@ class AnimeDiscovery {
     if (!_allowed(recommendation)) return null;
     final token = _token(recommendation);
     final box = JiruHubStorage.settings;
-    final k = 'sameeri.discovery.v2.${recommendation ? 'rec' : 'meta'}.$key';
+    final k = 'sameeri.discovery.v3.${recommendation ? 'rec' : 'meta'}.$key';
     final saved = box.get(k);
     if (saved is Map && saved['at'] is int &&
         DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
@@ -109,11 +120,9 @@ class AnimeDiscovery {
         r'query($q:String){Page(page:1,perPage:8){media(search:$q,type:ANIME,isAdult:false){'
         + _fields + '}}}', {'q': title}, token);
       final list = r?['Page']?['media'] as List? ?? [];
-      for (final m in list.whereType<Map>()) {
-        if (m['isAdult'] != true &&
-            titles(m).any((t) => normalize(t) == normalize(title))) return m;
-      }
-      return null;
+      final matches = list.whereType<Map>().where((m) => m['isAdult'] == false &&
+          titles(m).any((t) => normalize(t) == normalize(title))).toList();
+      return matches.length == 1 ? matches.single : null;
     }, recommendation: recommendation);
     return data is Map ? data : null;
   }
@@ -140,11 +149,11 @@ class AnimeDiscovery {
         + _fields + '}}}', <String, dynamic>{}, token);
       return r?['Page']?['media'] ?? [];
     }, recommendation: true);
-    return data is List ? data.whereType<Map>().where((m) => m['isAdult'] != true).toList() : [];
+    return data is List ? data.whereType<Map>().where((m) => m['isAdult'] == false).toList() : [];
   }
 
   // Search several genre-specific pools, not just the global popularity chart.
-  static Future<List<Map>> candidates(Map<String, int> taste) async {
+  static Future<List<Map>> candidates(Map<String, int> taste, {Set<int> seedIds = const {}}) async {
     final ranked = taste.keys.toList()
       ..sort((a,b) => taste[b]!.compareTo(taste[a]!));
     final result = <int, Map>{};
@@ -160,6 +169,40 @@ class AnimeDiscovery {
         for (final m in data.whereType<Map>()) {
           final id = m['id'];
           if (id is int && m['isAdult'] != true) result[id] = m;
+        }
+      }
+    }
+    for (final id in seedIds.take(2)) {
+      if (!enabled) return [];
+      final data = await _cached('related.$id', (token) async {
+        final r = await _query(
+          r'query($id:Int){Media(id:$id,type:ANIME){recommendations(page:1,perPage:15,sort:RATING_DESC){nodes{mediaRecommendation{' +
+            _fields + '}}}}}', {'id': id}, token);
+        final nodes = r?['Media']?['recommendations']?['nodes'];
+        return nodes is List ? nodes.whereType<Map>().map((n) => n['mediaRecommendation']).whereType<Map>().toList() : [];
+      }, recommendation: true);
+      if (data is List) {
+        for (final m in data.whereType<Map>()) {
+          final id = m['id'];
+          if (id is int && m['isAdult'] == false) result[id] = m;
+        }
+      }
+    }
+    if (enabled && ranked.isNotEmpty) {
+      final genre = ranked.first;
+      for (final sort in ['TRENDING_DESC', 'START_DATE_DESC', 'POPULARITY']) {
+        if (!enabled) return [];
+        final data = await _cached('pool.$genre.$sort', (token) async {
+          final query = r'query($g:String){Page(page:1,perPage:20){media(type:ANIME,isAdult:false,genre:$g,sort:' +
+            sort + '){' + _fields + '}}}';
+          final r = await _query(query, {'g': genre}, token);
+          return r?['Page']?['media'] ?? [];
+        }, recommendation: true);
+        if (data is List) {
+          for (final m in data.whereType<Map>()) {
+            final id = m['id'];
+            if (id is int && m['isAdult'] != true) result[id] = m;
+          }
         }
       }
     }

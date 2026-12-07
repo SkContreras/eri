@@ -1,0 +1,39 @@
+import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'anilist_trailer_provider.dart';
+import 'jikan_trailer_provider.dart';
+import 'direct_trailer_provider.dart';
+import 'trailer_provider.dart';
+
+class TrailerResolver {
+  static TrailerAsset? direct(String? authorizedUrl) =>
+      DirectTrailerProvider().resolveAuthorized(authorizedUrl);
+
+  static Future<TrailerAsset?> youtube({
+    required String? id,
+    required int? malId,
+    required bool recommendation,
+    bool Function()? stillCurrent,
+    List<TrailerProvider>? providers,
+  }) async {
+    bool allowed() => (stillCurrent?.call() ?? true) &&
+        (recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled);
+    if (!allowed()) return null;
+    final media = <String, dynamic>{
+      'trailer': {'site': 'youtube', 'id': id},
+      'idMal': malId,
+    };
+    for (final provider in providers ??
+        [AniListTrailerProvider(), JikanTrailerProvider()]) {
+      if (!allowed()) return null;
+      try {
+        final asset = await provider.resolve(media, recommendation: recommendation);
+        if (!allowed()) return null;
+        if (asset != null && asset.source == TrailerSource.youtube) return asset;
+      } catch (_) {
+        if (!allowed()) return null;
+      }
+    }
+    return null;
+  }
+}

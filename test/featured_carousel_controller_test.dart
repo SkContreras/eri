@@ -1,0 +1,90 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/controllers/featured_carousel_controller.dart';
+
+void main() {
+  testWidgets('wraps and rotates every twelve seconds', (tester) async {
+    final c = FeaturedCarouselController(6);
+    c.previous();
+    expect(c.index, 5);
+    c.next();
+    expect(c.index, 0);
+    await tester.pump(const Duration(seconds: 12));
+    expect(c.index, 1);
+    c.dispose();
+  });
+  testWidgets('hover and inactive state suspend rotation', (tester) async {
+    final c = FeaturedCarouselController(3);
+    c.hover(true);
+    await tester.pump(const Duration(seconds: 24));
+    expect(c.index, 0);
+    c.hover(false);
+    c.setActive(false);
+    await tester.pump(const Duration(seconds: 24));
+    expect(c.index, 0);
+    c.setActive(true);
+    await tester.pump(const Duration(seconds: 12));
+    expect(c.index, 1);
+    c.dispose();
+  });
+  testWidgets('rapid manual changes reset timer', (tester) async {
+    final c = FeaturedCarouselController(6);
+    for (var i = 0; i < 30; i++) {
+      c.next();
+    }
+    expect(c.index, 0);
+    expect(c.generation, 30);
+    await tester.pump(const Duration(seconds: 11));
+    expect(c.index, 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(c.index, 1);
+    c.dispose();
+  });
+  testWidgets('active trailer prevents premature rotation and restarts image interval', (tester) async {
+    final c = FeaturedCarouselController(3);
+    c.setMediaBusy(c.generation, true);
+    await tester.pump(const Duration(seconds: 20));
+    expect(c.index, 0);
+    c.setMediaBusy(c.generation, false);
+    await tester.pump(const Duration(seconds: 11));
+    expect(c.index, 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(c.index, 1);
+    c.dispose();
+  });
+  testWidgets('stale media events cannot change current selection timer', (tester) async {
+    final c = FeaturedCarouselController(3);
+    final old = c.generation;
+    c.next();
+    c.setMediaBusy(old, true);
+    expect(c.mediaBusy, isFalse);
+    await tester.pump(const Duration(seconds: 12));
+    expect(c.index, 2);
+    c.dispose();
+  });
+  testWidgets('watchdog advances stalled previews and respects hover', (tester) async {
+    final c = FeaturedCarouselController(3);
+    c.setMediaBusy(c.generation, true);
+    c.hover(true);
+    await tester.pump(const Duration(seconds: 60));
+    expect(c.index, 0);
+    c.hover(false);
+    await tester.pump(const Duration(seconds: 45));
+    expect(c.index, 1);
+    expect(c.mediaBusy, isFalse);
+    c.dispose();
+  });
+  testWidgets('initial index, same selection and singleton are safe', (tester) async {
+    final c = FeaturedCarouselController(3, initialIndex: 2);
+    expect(c.index, 2);
+    c.select(2);
+    expect(c.generation, 0);
+    c.next();
+    expect(c.index, 0);
+    c.dispose();
+    final single = FeaturedCarouselController(1, initialIndex: 7);
+    single.previous();
+    expect(single.index, 0);
+    expect(single.generation, 0);
+    single.dispose();
+  });
+}

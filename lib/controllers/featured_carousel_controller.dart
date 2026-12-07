@@ -1,0 +1,82 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:jiruhub/models/featured.dart';
+
+class FeaturedCarouselController extends ChangeNotifier {
+  FeaturedCarouselController(this.count, {bool rotation = true,
+      Duration interval = const Duration(seconds: 12), int initialIndex = 0,
+      List<Featured> items = const []})
+      : items = List.unmodifiable(items), _rotation = rotation, _interval = interval,
+        _index = count > 0 ? initialIndex.clamp(0, count - 1).toInt() : 0 {
+    _schedule();
+  }
+
+  FeaturedCarouselController.forItems(List<Featured> items, {bool rotation = true,
+      Duration interval = const Duration(seconds: 12), int initialIndex = 0})
+      : this(items.length, items: items, rotation: rotation,
+          interval: interval, initialIndex: initialIndex);
+
+  final List<Featured> items;
+  final int count;
+  Featured? get current => items.isEmpty ? null : items[_index];
+  int _index;
+  int get index => _index;
+  int generation = 0;
+  bool _rotation, _hover = false, _active = true, _mediaBusy = false;
+  Duration _interval;
+  Timer? _timer;
+
+  bool get active => _active;
+  bool get mediaBusy => _mediaBusy;
+
+  void configure({required bool rotation, required Duration interval}) {
+    if (_rotation == rotation && _interval == interval) return;
+    _rotation = rotation;
+    _interval = interval;
+    _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    if (!_active || !_rotation || _hover || count <= 1) return;
+    final captured = generation;
+    // A bounded watchdog prevents a stalled preview from freezing the carousel.
+    _timer = Timer(_mediaBusy ? const Duration(seconds: 45) : _interval, () {
+      if (captured == generation && _active && _rotation && !_hover) next();
+    });
+  }
+
+  void select(int index) {
+    if (count <= 1) return;
+    final target = (index % count + count) % count;
+    if (target == _index) { _schedule(); return; }
+    _index = target;
+    generation++;
+    _mediaBusy = false;
+    _schedule();
+    notifyListeners();
+  }
+  void next() => select(_index + 1);
+  void previous() => select(_index - 1);
+
+  void setMediaBusy(int selection, bool busy) {
+    if (selection != generation || !_active || busy == _mediaBusy) return;
+    _mediaBusy = busy;
+    _schedule();
+  }
+
+  void hover(bool value) {
+    if (_hover == value) return;
+    _hover = value;
+    _schedule();
+  }
+  void setActive(bool value) {
+    if (_active == value) return;
+    _active = value;
+    _mediaBusy = false;
+    _schedule();
+    notifyListeners();
+  }
+  @override
+  void dispose() { _timer?.cancel(); super.dispose(); }
+}

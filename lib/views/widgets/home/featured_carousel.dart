@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jiruhub/controllers/featured_carousel_controller.dart';
+import 'package:jiruhub/controllers/featured_media_controller.dart';
+import 'featured_hero.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+
+class FeaturedCarousel extends StatefulWidget {
+  const FeaturedCarousel({super.key, required this.items,
+    required this.onView, required this.autoplay,
+    this.profile = HomePerformanceProfile.balanced, this.rotation = true,
+    this.interval = const Duration(seconds: 12), this.animations = true,
+    this.initialSound = false, this.onFeedback,
+    this.initialIndex = 0, this.onSelectionChanged, this.tmdbArtwork = false});
+  final List<Featured> items;
+  final ValueChanged<String> onView;
+  final bool autoplay, rotation, animations, initialSound;
+  final Duration interval;
+  final int initialIndex;
+  final bool tmdbArtwork;
+  final ValueChanged<Featured>? onSelectionChanged;
+  final void Function(Featured, String)? onFeedback;
+  final HomePerformanceProfile profile;
+
+  @override
+  State<FeaturedCarousel> createState() => _FeaturedCarouselState();
+}
+
+class _FeaturedCarouselState extends State<FeaturedCarousel>
+    with WidgetsBindingObserver {
+  late FeaturedCarouselController _controller;
+  bool _routeVisible = true;
+  int _lastGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = FeaturedCarouselController.forItems(widget.items, rotation: widget.rotation, interval: widget.interval, initialIndex: widget.initialIndex);
+    WidgetsBinding.instance.addObserver(this);
+    _controller.addListener(_changed);
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    if (_lastGeneration != _controller.generation) {
+      _lastGeneration = _controller.generation;
+      final item = _controller.current;
+      if (item != null) widget.onSelectionChanged?.call(item);
+    }
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.active) return;
+      _preload();
+    });
+  }
+
+  bool _preloading = false;
+  String? _lastPreload;
+  Future<void> _preload() async {
+    if (widget.items.length < 2 || widget.profile.preloadCount == 0 || _preloading || !_controller.active) return;
+    final next = _controller.items[(_controller.index + 1) % _controller.count];
+    final source = next.backdrop.isNotEmpty ? next.backdrop : next.cover;
+    final uri = Uri.tryParse(source ?? '');
+    if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
+      final key = '${widget.profile.name}|$source';
+      if (_lastPreload == key) return;
+      _lastPreload = key;
+      _preloading = true;
+      final generation = _controller.generation;
+      final profile = widget.profile;
+      try {
+        await precacheImage(ResizeImage(NetworkImage(source!), width: widget.profile.imageWidth, allowUpscaling: false),
+          context, onError: (_, __) { _lastPreload = null; });
+      } finally {
+        _preloading = false;
+        if (mounted && _controller.active &&
+            (generation != _controller.generation || profile != widget.profile)) {
+          _preload();
+        }
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
+    _controller.setActive(_routeVisible &&
+        (WidgetsBinding.instance.lifecycleState == null ||
+         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _controller.active) _preload();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _controller.setActive(_routeVisible && state == AppLifecycleState.resumed);
+  }
+
+  @override
+  void didUpdateWidget(covariant FeaturedCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controller.configure(rotation: widget.rotation, interval: widget.interval);
+    if (oldWidget.profile != widget.profile) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _preload(); });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.removeListener(_changed);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    final item = _controller.current!;
+    final selection = _controller.generation;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          _controller.previous();
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          _controller.next();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: MouseRegion(
+        onEnter: (_) => _controller.hover(true),
+        onExit: (_) => _controller.hover(false),
+        child: Column(children: [
+          Stack(alignment: Alignment.center, children: [
+          Padding(padding: EdgeInsets.symmetric(horizontal: widget.items.length > 1 ? 36 : 0), child: FeaturedHero(
+            key: const ValueKey('featured-hero'),
+            item: item,
+            tmdbArtwork: widget.tmdbArtwork,
+            profile: widget.profile,
+            animations: widget.animations,
+            initialSound: widget.initialSound,
+            active: _controller.active,
+            autoplay: widget.autoplay && _controller.active,
+            onView: () => widget.onView(item.title),
+            onMediaState: (state) => _controller.setMediaBusy(selection,
+              state == FeaturedMediaState.waiting || state == FeaturedMediaState.loading ||
+              state == FeaturedMediaState.playing),
+          )),
+          if (widget.items.length > 1) ...[
+            Positioned(left: 0, child: IconButton(tooltip: 'Anterior', onPressed: _controller.previous, icon: const Icon(Icons.chevron_left))),
+            Positioned(right: 0, child: IconButton(tooltip: 'Siguiente', onPressed: _controller.next, icon: const Icon(Icons.chevron_right))),
+          ],
+          ]),
+          if (widget.onFeedback != null)
+            Wrap(alignment: WrapAlignment.center, children: [
+              TextButton(onPressed: () => widget.onFeedback!(item, 'hide'), child: const Text('No me interesa')),
+              TextButton(onPressed: () => widget.onFeedback!(item, 'later'), child: const Text('Ocultar temporalmente')),
+              TextButton(onPressed: () => widget.onFeedback!(item, 'similar'), child: const Text('Más como este')),
+            ]),
+          if (widget.items.length > 1)
+            Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              for (var i = 0; i < widget.items.length; i++)
+                IconButton(
+                  tooltip: 'Destacado ${i + 1}',
+                  onPressed: () => _controller.select(i),
+                  icon: Icon(i == _controller.index
+                    ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                    size: 16),
+                ),
+              Text('${_controller.index + 1} / ${widget.items.length}'),
+            ]),
+        ]),
+      ),
+    );
+  }
+}

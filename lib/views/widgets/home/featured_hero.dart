@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
@@ -6,74 +5,154 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:jiruhub/controllers/featured_media_controller.dart';
+import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
-class Featured {
-  const Featured({
-    required this.title, required this.overview, required this.meta,
-    required this.backdrop, required this.reason, required this.match,
-    this.previewUrl, this.youtubeId, this.cover, this.secondaryBackdrop,
-  });
-  final String title, overview, reason, backdrop;
-  final List<String> meta;
-  final int? match;
-  final String? previewUrl;
-  final String? youtubeId, cover, secondaryBackdrop;
+import 'package:jiruhub/models/featured.dart';
+import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
+import 'hero_artwork.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+export 'package:jiruhub/models/featured.dart';
+
+/// Responsive geometry, independent of the media player.
+double featuredHeroHeight(double width, double viewportHeight, double textScale) {
+  final preferred = (width * .32 + 168).clamp(360.0, 680.0).toDouble();
+  final ceiling = (viewportHeight * .82).clamp(360.0, 680.0).toDouble();
+  final base = preferred < ceiling ? preferred : ceiling;
+  return base + (textScale.clamp(1.0, 3.0) - 1) * 190;
 }
 
 class FeaturedHero extends StatefulWidget {
   const FeaturedHero({
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
+    this.profile = HomePerformanceProfile.balanced, this.active = true,
+    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
-  final bool isFavorite, autoplay;
+  final bool isFavorite, autoplay, active, animations, initialSound, tmdbArtwork;
+  final HomePerformanceProfile profile;
+  final ValueChanged<FeaturedMediaState>? onMediaState;
 
   @override
   State<FeaturedHero> createState() => _FeaturedHeroState();
 }
 
-class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderStateMixin {
+class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _pc = Get.find<PaletteController>();
-  late final AnimationController _zoom;
-  bool _reduceMotion = false;
-  int _videoGeneration = 0;
+  late final AnimationController _entrance;
+  bool _systemReduceMotion = false;
+  bool _foreground = true, _routeVisible = true;
+  bool get _visible => widget.active && _foreground && _routeVisible;
+  bool get _reduceMotion => _systemReduceMotion || !widget.profile.animations || !widget.animations || !_visible;
   int _imageIndex = 0;
+  int _artworkGeneration = 0;
+  HeroTmdbImages _tmdb = HeroTmdbArtwork.empty;
+  String? _artworkRequest;
+  void _resolveArtwork() {
+    final item = widget.item;
+    final enabled = widget.tmdbArtwork && _visible;
+    final key = '$enabled|${item.identity}|${item.artworkYear}|${item.artworkFormat}|${JiruHubStorage.getSetting(SettingKey.language)}|${JiruHubStorage.getSetting(SettingKey.tmdbKey).hashCode}';
+    if (_artworkRequest == key) return;
+    _artworkRequest = key;
+    final generation = ++_artworkGeneration;
+    _tmdb = HeroTmdbArtwork.empty;
+    _imageIndex = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && generation == _artworkGeneration) _updatePalette(); });
+    if (!enabled) return;
+    HeroTmdbArtwork.resolve(titles: item.artworkAliases.isEmpty ? [item.title] : item.artworkAliases,
+      year: item.artworkYear, format: item.artworkFormat, recommendation: item.anilistId != null).then((value) {
+      if (!mounted || generation != _artworkGeneration || !_visible || !widget.tmdbArtwork) return;
+      final source = _imageIndex < _images.length ? _images[_imageIndex].source : null;
+      setState(() {
+        _tmdb = value;
+        final index = _images.indexWhere((image) => image.source == source);
+        _imageIndex = index < 0 ? 0 : index;
+        if (value.backdrop != null && (_imageIndex >= _images.length || _images[_imageIndex].poster)) {
+          final better = _images.indexWhere((image) => image.source == value.backdrop);
+          if (better >= 0) _imageIndex = better;
+        }
+      });
+      _updatePalette();
+    });
+  }
   List<({String source, bool poster})> get _images => [
     if (widget.item.backdrop.trim().isNotEmpty) (source: widget.item.backdrop, poster: false),
     if (widget.item.secondaryBackdrop?.trim().isNotEmpty == true && widget.item.secondaryBackdrop != widget.item.backdrop)
       (source: widget.item.secondaryBackdrop!, poster: false),
+    if (_tmdb.backdrop != null && _tmdb.backdrop != widget.item.backdrop && _tmdb.backdrop != widget.item.secondaryBackdrop)
+      (source: _tmdb.backdrop!, poster: false),
     if (widget.item.cover?.trim().isNotEmpty == true) (source: widget.item.cover!, poster: true),
   ];
 
   ImageProvider<Object> _provider(String source) {
     final uri = Uri.tryParse(source);
-    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) return NetworkImage(source);
+    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) return ResizeImage(NetworkImage(source), width: widget.profile.imageWidth, allowUpscaling: false);
     if (uri != null && uri.scheme == 'file') return FileImage(File.fromUri(uri));
     return FileImage(File(source));
   }
 
   void _updatePalette() {
+    if (!_visible) return;
     final images = _images;
     if (_imageIndex >= images.length) { _pc.reset(); return; }
     final source = images[_imageIndex].source;
     _pc.updateFrom(_provider(source), key: source);
   }
-  Player? _player;
-  VideoController? _video;
-  Timer? _timer;
-  StreamSubscription<int?>? _width;
-  bool _videoReady = false, _playing = true, _muted = true;
+  final _mediaController = FeaturedMediaController();
+  bool get _videoReady => _mediaController.state == FeaturedMediaState.playing;
+  bool get _playing => _mediaController.playing;
+  bool get _muted => _mediaController.muted;
+  VideoController? get _video => _mediaController.video;
+  String? _previewKey;
+  bool _openingTrailer = false;
+  Future<void> _openTrailer(Featured item) async {
+    if (_openingTrailer || !_visible) return;
+    setState(() => _openingTrailer = true);
+    final identity = item.identity;
+    bool current() => mounted && _visible && widget.item.identity == identity;
+    try {
+      final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
+        recommendation: item.anilistId != null, stillCurrent: current);
+      if (!current()) return;
+      if (asset == null) { _trailerError(); return; }
+      final uri = Uri.https('www.youtube.com', '/watch', {'v': asset.reference});
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && current()) _trailerError();
+    } catch (_) { if (current()) _trailerError(); }
+    finally { if (mounted) setState(() => _openingTrailer = false); }
+  }
+
+  void _mediaChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final callback = widget.onMediaState;
+    final state = _mediaController.state;
+    final key = _previewKey;
+    if (callback != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && key == _previewKey && state == _mediaController.state) {
+          callback(state);
+        }
+      });
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _zoom = AnimationController(vsync: this, duration: const Duration(seconds: 14));
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _mediaController.addListener(_mediaChanged);
+    _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updatePalette();
     });
@@ -82,15 +161,19 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduced = MediaQuery.of(context).disableAnimations;
-    _reduceMotion = reduced;
-    _syncMotion();
+    _systemReduceMotion = MediaQuery.of(context).disableAnimations;
+    _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
+    if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
+    _resolveArtwork();
   }
 
   @override
   void didUpdateWidget(covariant FeaturedHero oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.identity != widget.item.identity && !_reduceMotion) {
+      _entrance.forward(from: 0);
+    }
     if (oldWidget.item.backdrop != widget.item.backdrop ||
         oldWidget.item.secondaryBackdrop != widget.item.secondaryBackdrop ||
         oldWidget.item.cover != widget.item.cover) {
@@ -99,81 +182,42 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         if (mounted) _updatePalette();
       });
     }
-    if (oldWidget.autoplay != widget.autoplay ||
-        oldWidget.item.previewUrl != widget.item.previewUrl) {
-      _stopPreview();
+    if (oldWidget.profile != widget.profile || oldWidget.active != widget.active || oldWidget.animations != widget.animations) {
+      if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
+    }
+    if (oldWidget.autoplay != widget.autoplay || oldWidget.initialSound != widget.initialSound || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
+        oldWidget.item.previewUrl != widget.item.previewUrl ||
+        oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
     }
-    _syncMotion();
-  }
-
-  void _syncMotion() {
-    if (!_reduceMotion && !_videoReady && _imageIndex < _images.length) {
-      if (!_zoom.isAnimating) _zoom.repeat(reverse: true);
-    } else {
-      _zoom.stop();
-    }
+    _resolveArtwork();
   }
 
   void _syncPreview() {
-    final url = widget.item.previewUrl;
-    final uri = url == null ? null : Uri.tryParse(url);
-    if (!widget.autoplay || _reduceMotion || uri == null ||
-        uri.scheme != 'https' || uri.host.isEmpty) {
-      _stopPreview();
-      return;
-    }
-    if (_player != null || _timer?.isActive == true) return;
-    _timer = Timer(const Duration(seconds: 5), () => _start(uri.toString()));
+    final enabled = widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
+    final key = '$enabled|${widget.initialSound}|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
+    if (_previewKey == key) return;
+    _previewKey = key;
+    _mediaController.select(TrailerResolver.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit, initialSound: widget.initialSound);
   }
 
-  void _stopPreview() {
-    _videoGeneration++;
-    _timer?.cancel();
-    _timer = null;
-    _width?.cancel();
-    _width = null;
-    final player = _player;
-    _player = null;
-    _video = null;
-    _videoReady = false;
-    _playing = true;
-    _muted = true;
-    player?.dispose();
-  }
-
-  Future<void> _start(String url) async {
-    if (!mounted || !widget.autoplay || _reduceMotion) return;
-    final generation = ++_videoGeneration;
-    final player = Player();
-    _player = player;
-    bool active() => mounted && generation == _videoGeneration;
-    try {
-      final video = VideoController(player);
-      setState(() => _video = video);
-      _width = player.stream.width.listen((w) {
-        if (active() && (w ?? 0) > 0 && !_videoReady) {
-          setState(() => _videoReady = true);
-          _syncMotion();
-        }
-      });
-      await player.setVolume(0);
-      if (!active()) return;
-      await player.setPlaylistMode(PlaylistMode.loop);
-      if (!active()) return;
-      await player.open(Media(url));
-    } catch (_) {
-      if (active()) {
-        setState(_stopPreview);
-        _syncMotion();
-      }
-    }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    setState(() => _foreground = state == AppLifecycleState.resumed);
+    if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
+    _syncPreview();
+    _resolveArtwork();
   }
 
   @override
   void dispose() {
-    _stopPreview();
-    _zoom.dispose();
+    ++_artworkGeneration;
+    WidgetsBinding.instance.removeObserver(this);
+    _mediaController.removeListener(_mediaChanged);
+    _mediaController.dispose();
+    _entrance.dispose();
     super.dispose();
   }
 
@@ -185,53 +229,65 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       return LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 650;
         final scale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 3.0).toDouble();
-        final heroHeight = (compact ? 390.0 : 350.0) + (scale - 1) * 190;
+        final heroHeight = featuredHeroHeight(constraints.maxWidth, MediaQuery.sizeOf(context).height, scale);
         return AnimatedContainer(
-          duration: const Duration(milliseconds: 700),
+          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
           height: heroHeight,
           padding: const EdgeInsets.all(1.4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(20),
             gradient: LinearGradient(colors: [
-              c.accent.withOpacity(.8), Colors.white.withOpacity(.1),
-              c.accentAlt.withOpacity(.8),
+              c.accent.withOpacity(.30), Colors.white.withOpacity(.12),
+              c.accentAlt.withOpacity(.18),
             ]),
             boxShadow: [BoxShadow(color: c.accent.withOpacity(.22),
-                blurRadius: 40, spreadRadius: -4)],
+                blurRadius: 24, spreadRadius: -8)],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(22.6),
+            borderRadius: BorderRadius.circular(18.6),
             child: Stack(fit: StackFit.expand, children: [
-              ColoredBox(color: c.background),
+              AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550), color: c.background),
               Align(
                 alignment: Alignment.centerRight,
                 child: FractionallySizedBox(
-                  widthFactor: compact ? 1 : .66, heightFactor: 1,
-                  child: _media(),
+                  widthFactor: 1, heightFactor: 1,
+                  child: FadeTransition(opacity: Tween<double>(begin: .2, end: 1).animate(_entrance), child: _media()),
                 ),
               ),
-              DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-                colors: [c.background, c.background.withOpacity(.92),
-                  c.background.withOpacity(.55), c.background.withOpacity(compact ? .25 : 0)],
-                stops: const [0, .36, .6, 1],
+              AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550), decoration: BoxDecoration(gradient: LinearGradient(
+                colors: [c.background.withOpacity(.98), c.background.withOpacity(.83),
+                  c.background.withOpacity(.28), c.background.withOpacity(compact ? .30 : .03)],
+                stops: const [0, .32, .65, 1],
               ))),
+              AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550), decoration: BoxDecoration(gradient: LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.transparent, c.background.withOpacity(.94)],
+                stops: const [0, .48, 1],
+              ))),
+              if (!_videoReady && _imageIndex < _images.length &&
+                  _images[_imageIndex].poster && !compact && constraints.maxWidth >= 900 && scale <= 1.3)
+                Positioned(right: 46, top: 42, bottom: 42,
+                  width: (constraints.maxWidth * .23).clamp(130.0, 280.0).toDouble(),
+                  child: HeroArtwork(provider: _provider(_images[_imageIndex].source),
+                    cover: false, alignment: Alignment.center, onFailure: () {})),
+
               Padding(
-                padding: EdgeInsets.fromLTRB(compact ? 12 : 44, 22, compact ? 12 : 20, _videoReady ? 76 : 26),
-                child: _info(c, it, compact),
+                padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, _videoReady ? 76 : 36),
+                child: FadeTransition(opacity: _entrance, child: _info(c, it, compact)),
               ),
               if (_videoReady)
                 Positioned(right: 12, bottom: 12, child: Row(children: [
                   _round(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                     _playing ? 'Pausar' : 'Reproducir', () async {
-                      await _player?.playOrPause();
-                      if (mounted) setState(() => _playing = !_playing);
+                      await _mediaController.togglePlayback();
                     }),
                   const SizedBox(width: 10),
                   _round(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                     _muted ? 'Activar sonido' : 'Silenciar', () async {
-                      await _player?.setVolume(_muted ? 100 : 0);
-                      if (mounted) setState(() => _muted = !_muted);
+                      await _mediaController.toggleMute();
                     }),
+                  const SizedBox(width: 10),
+                  _round(Icons.skip_next_rounded, 'Omitir avance', _mediaController.skip),
                 ])),
             ]),
           ),
@@ -243,52 +299,44 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   Widget _media() {
     final images = _images;
     final current = _imageIndex < images.length ? images[_imageIndex] : null;
+    final identity = widget.item.identity;
+    final imageIndex = _imageIndex;
+    final image = current == null ? const SizedBox.expand() : HeroArtwork(
+      key: ValueKey('$identity|${current.source}'),
+      provider: _provider(current.source),
+      alignment: current.poster ? Alignment.center : Alignment.centerRight,
+      onFailure: () {
+        if (!mounted || identity != widget.item.identity || imageIndex != _imageIndex ||
+            imageIndex >= _images.length || _images[imageIndex].source != current.source) return;
+        setState(() => _imageIndex++);
+        _updatePalette();
+      },
+    );
     return Stack(fit: StackFit.expand, children: [
       if (current != null)
-        ClipRect(child: AnimatedBuilder(
-          animation: _zoom,
-          child: Image(image: _provider(current.source), fit: BoxFit.cover,
-            alignment: current.poster ? Alignment.center : Alignment.centerRight,
-            errorBuilder: (_, __, ___) {
-              final failed = _imageIndex;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted || failed != _imageIndex ||
-                    failed >= _images.length || _images[failed].source != current.source) return;
-                setState(() => _imageIndex++);
-                _updatePalette();
-                _syncMotion();
-              });
-              return const SizedBox.shrink();
-            }),
-          builder: (_, child) => Transform.scale(
-            scale: _videoReady || _reduceMotion
-              ? 1 : 1 + .08 * Curves.easeInOut.transform(_zoom.value),
-            child: current.poster
-              ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: child!)
-              : child),
-        )),
+        current.poster && widget.profile.animations
+          ? ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: image))
+          : image,
       if (_video != null)
         AnimatedOpacity(
           opacity: _videoReady ? 1 : 0,
-          duration: const Duration(milliseconds: 900),
+          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
           child: Video(controller: _video!, controls: NoVideoControls, fit: BoxFit.cover),
         ),
     ]);
   }
 
   Widget _info(SameeriPalette c, Featured it, bool compact) => Align(
-    alignment: Alignment.centerLeft,
+    alignment: Alignment.bottomLeft,
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 540),
+      constraints: const BoxConstraints(maxWidth: 620),
       child: SingleChildScrollView(
         primary: false,
         child: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start, children: [
           _chip(c, it.reason),
           const SizedBox(height: 16),
-          Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.white, fontSize: compact ? 34 : 46,
-                height: 1.02, fontWeight: FontWeight.w800, letterSpacing: -1)),
+          _title(it, compact),
           const SizedBox(height: 14),
           Wrap(spacing: 14, runSpacing: 5, children: [
             if (it.match != null)
@@ -298,23 +346,19 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
               Text(m, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           ]),
           const SizedBox(height: 12),
-          Text(it.overview, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.35)),
+          Text(it.overview, maxLines: compact ? 3 : 4, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.5)),
           const SizedBox(height: 20),
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),
-            if (it.youtubeId != null)
+            if ((it.youtubeId != null || it.malId != null) &&
+                (it.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled))
               OutlinedButton.icon(
-                onPressed: () async {
-                  final uri = Uri.https('www.youtube.com', '/watch', {'v': it.youtubeId!});
-                  try {
-                    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-                    if (!opened && mounted) _trailerError();
-                  } catch (_) { if (mounted) _trailerError(); }
-                },
+                onPressed: _openingTrailer ? null : () => _openTrailer(it),
                 icon: const Icon(Icons.ondemand_video_rounded, color: Colors.white),
-                label: const Text('Tráiler', style: TextStyle(color: Colors.white)),
+                label: Text(_openingTrailer ? 'Buscando avance…' : 'Tráiler',
+                  style: const TextStyle(color: Colors.white)),
               ),
           ]),
 
@@ -322,6 +366,19 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       ),
     ),
   );
+
+  Widget _title(Featured item, bool compact) {
+    final text = Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: Colors.white, fontSize: compact ? 34 : 52,
+        height: 1.04, fontWeight: FontWeight.w800, letterSpacing: -1));
+    final logo = Uri.tryParse(item.titleLogo ?? _tmdb.logo ?? '');
+    if (logo == null || logo.scheme != 'https' || logo.host.isEmpty) return text;
+    return Semantics(label: item.title, image: true, child: Image.network(
+      logo.toString(), cacheWidth: 500, height: compact ? 70 : 110, fit: BoxFit.contain,
+      alignment: Alignment.centerLeft,
+      frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : text,
+      errorBuilder: (_, __, ___) => text));
+  }
 
   void _trailerError() {
     showPlatformSnackbar(
@@ -335,7 +392,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   Widget _chip(SameeriPalette c, String text) => ClipRRect(
     borderRadius: BorderRadius.circular(20),
     child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      filter: ImageFilter.blur(sigmaX: widget.profile.animations ? 12 : 0, sigmaY: widget.profile.animations ? 12 : 0),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(

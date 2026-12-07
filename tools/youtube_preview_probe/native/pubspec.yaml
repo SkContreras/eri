@@ -1,0 +1,12 @@
+name: sameeri_preview_probe
+description: Isolated native YouTube preview validation
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  webview_core: 1.1.0
+flutter:
+  uses-material-design: true
