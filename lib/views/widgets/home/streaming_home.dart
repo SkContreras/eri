@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/recommendation_service.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -151,11 +152,12 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final metadata = AnimeDiscovery.metadataEnabled;
     final autoplay = AnimeDiscovery.autoplay;
+    final performance = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
     final histories = _home.resents.toList();
     final favorites = <ExtensionType, List<Favorite>>{
       for (final entry in _home.favorites.entries) entry.key: List.of(entry.value),
@@ -199,6 +201,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     key: ObjectKey(recommended),
                     items: recommended,
                     autoplay: autoplay,
+                    profile: performance,
                     onView: _searchTitle,
                   );
                 }
@@ -213,6 +216,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     key: ValueKey('$metadata|$key|${item.backdrop}|${item.secondaryBackdrop}|${item.cover}|${item.youtubeId}'),
                     item: item,
                     autoplay: autoplay,
+                    profile: performance,
                     isFavorite: isFavorite,
                     onView: () => router.push(Uri(path: '/detail', queryParameters: {
                       'package': package!, 'url': url!,
@@ -222,6 +226,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                 },
               );
                 return FeaturedHero(
+                profile: performance,
                 item: const Featured(
                   title: 'サメeri', overview: 'Encuentra un título para comenzar tu biblioteca.',
                   meta: [], backdrop: '', reason: 'Tu espacio de entretenimiento', match: null),
