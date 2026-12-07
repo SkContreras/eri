@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'package:jiruhub/services/media/preview_player.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
@@ -53,17 +54,63 @@ void main() {
     expect(host.calls, ['muted:true', 'load:abcdefghijk', 'play', 'pause', 'stop', 'dispose']);
   });
 
+  testWidgets('economy does not create a player', (tester) async {
+    var calls = 0;
+    final controller = FeaturedMediaController(createSession: (_, __) {
+      calls++;
+      return null;
+    });
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true,
+      profile: HomePerformanceProfile.economy);
+    await tester.pump(const Duration(seconds: 4));
+    expect(controller.state, FeaturedMediaState.idle);
+    expect(calls, 0);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('global preview slot and profile limit are enforced', (tester) async {
+    final host = FakeHost();
+    final first = FeaturedMediaController(createSession: (_, profile) {
+      expect(profile, HomePerformanceProfile.balanced);
+      return PreviewSession(YouTubePreviewPlayer(host));
+    });
+    var secondCalls = 0;
+    final second = FeaturedMediaController(createSession: (_, __) {
+      secondCalls++;
+      return null;
+    });
+    final asset = TrailerAsset.youtube('abcdefghijk');
+    first.select(asset, enabled: true, limit: const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(first.state, FeaturedMediaState.playing);
+    second.select(asset, enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(secondCalls, 0);
+    expect(second.state, FeaturedMediaState.failed);
+    await tester.pump(const Duration(seconds: 17));
+    await tester.pump();
+    expect(first.state, FeaturedMediaState.finished);
+    expect(host.calls, contains('dispose'));
+    first.dispose();
+    second.dispose();
+    await tester.pump();
+  });
+
   testWidgets('controller uses only the common events and commands', (tester) async {
     final host = FakeHost();
     final controller = FeaturedMediaController(
-      createSession: (_) => PreviewSession(YouTubePreviewPlayer(host)));
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
     controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true,
-      limit: const Duration(seconds: 20));
+      limit: const Duration(seconds: 20), initialSound: true);
     expect(controller.state, FeaturedMediaState.waiting);
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(controller.state, FeaturedMediaState.playing);
     expect(controller.playing, isTrue);
+    expect(controller.muted, isTrue);
     await controller.togglePlayback();
     await tester.pump();
     expect(controller.playing, isFalse);

@@ -205,7 +205,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
     }
-    if (oldWidget.autoplay != widget.autoplay || oldWidget.initialSound != widget.initialSound || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
+    if (oldWidget.autoplay != widget.autoplay || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
         oldWidget.item.previewUrl != widget.item.previewUrl ||
         oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
@@ -215,10 +215,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
 
   void _syncPreview() {
     final enabled = widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
-    final key = '$enabled|${widget.initialSound}|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
+    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
     if (_previewKey == key) return;
     _previewKey = key;
-    _mediaController.select(TrailerResolver.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit, initialSound: widget.initialSound);
+    _mediaController.select(TrailerResolver.direct(widget.item.previewUrl), enabled: enabled, profile: widget.profile);
   }
 
   @override

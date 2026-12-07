@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'package:jiruhub/models/featured_media_state.dart';
 import 'package:jiruhub/services/media/preview_player.dart';
@@ -24,11 +25,12 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _disposed = false;
   bool muted = true;
   bool playing = false;
-  bool _initialSound = false;
+  HomePerformanceProfile _profile = HomePerformanceProfile.balanced;
   bool _playbackChanging = false;
   bool _muteChanging = false;
   Duration _limit = const Duration(seconds: 30);
   static Future<void> _queue = Future.value();
+  static PreviewPlayer? _activePlayer;
 
   void _state(FeaturedMediaState next) {
     state = next;
@@ -36,15 +38,19 @@ class FeaturedMediaController extends ChangeNotifier {
   }
 
   void select(TrailerAsset? asset, {required bool enabled,
-      Duration limit = const Duration(seconds: 30), bool initialSound = false}) {
+      HomePerformanceProfile profile = HomePerformanceProfile.balanced,
+      Duration? limit, bool initialSound = false}) {
     if (_disposed) return;
-    _limit = limit;
-    _initialSound = initialSound;
+    // The existing initialSound argument is retained for source compatibility.
+    // All home previews start muted under D3.1.
+    _profile = profile;
+    final requested = limit ?? profile.previewLimit;
+    _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
     final generation = ++_generation;
     _timer?.cancel();
     _release();
     error = null;
-    if (!enabled || limit <= Duration.zero || asset == null) {
+    if (!enabled || !profile.autoplay || _limit <= Duration.zero || asset == null) {
       _state(FeaturedMediaState.idle);
       return;
     }
@@ -62,13 +68,19 @@ class FeaturedMediaController extends ChangeNotifier {
     _state(FeaturedMediaState.loading);
     if (!_current(generation)) return;
     try {
-      final session = _createSession(asset.source);
+      // A second hero must not allocate another native player while one is live.
+      if (_activePlayer != null) {
+        _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
+        return;
+      }
+      final session = _createSession(asset.source, _profile);
       if (session == null) {
         _finish(generation, error: const TrailerError(TrailerErrorKind.unsupported));
         return;
       }
       final player = session.player;
       _player = player;
+      _activePlayer = player;
       surface = session.surface;
       _subscription = player.events.listen((event) => _onEvent(event, generation),
         onError: (Object _) => _finish(generation,
@@ -77,7 +89,7 @@ class FeaturedMediaController extends ChangeNotifier {
           error: const TrailerError(TrailerErrorKind.unavailable)));
       _timer = Timer(const Duration(seconds: 8), () => _finish(generation,
         error: const TrailerError(TrailerErrorKind.loadTimeout)));
-      muted = !_initialSound;
+      muted = _profile.previewStartsMuted;
       await player.setMuted(muted).timeout(const Duration(seconds: 5));
       if (!_current(generation)) return;
       await player.load(asset).timeout(const Duration(seconds: 8));
@@ -181,7 +193,12 @@ class FeaturedMediaController extends ChangeNotifier {
     _queue = _queue.then((_) async {
       try { await subscription?.cancel(); } catch (_) {}
       try { await player?.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
-      try { await player?.dispose(); } catch (_) {}
+      try {
+        await player?.dispose();
+        if (player != null && identical(_activePlayer, player)) _activePlayer = null;
+      } catch (_) {
+        // Fail closed: do not create a second player if disposal failed.
+      }
     });
   }
 

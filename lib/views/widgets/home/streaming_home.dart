@@ -283,7 +283,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
@@ -291,7 +291,6 @@ class _StreamingHomeState extends State<StreamingHome> {
     final autoplay = AnimeDiscovery.autoplay;
     final rotation = box.get(SettingKey.homeRotation) != false;
     final animations = box.get(SettingKey.homeAnimations) != false;
-    final sound = box.get(SettingKey.homeSound) == true;
     final seconds = box.get(SettingKey.homeRotationSeconds);
     final interval = Duration(seconds: [8,12,20].contains(seconds) ? seconds as int : 12);
     final performance = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
@@ -399,7 +398,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     onSelectionChanged: (item) => FeaturedSession.shared.select(profileKey, item),
                     autoplay: autoplay,
                     profile: performance,
-                    rotation: rotation, interval: interval, animations: animations, initialSound: sound,
+                    rotation: rotation, interval: interval, animations: animations,
                     onFeedback: (item, action) => _recordFeedback(item, action),
                     onView: _openRecommended,
                   );
@@ -416,7 +415,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     item: item,
                     tmdbArtwork: artwork && metadata,
                     autoplay: autoplay,
-                    profile: performance, animations: animations, initialSound: sound,
+                    profile: performance, animations: animations,
                     isFavorite: isFavorite,
                     onView: () => router.push(Uri(path: '/detail', queryParameters: {
                       'package': package!, 'url': url!,

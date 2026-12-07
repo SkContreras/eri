@@ -129,15 +129,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (mounted) setState(() {});
               },
             ),
-            SettingsSwitchTile(
-              title: 'Sonido automático',
-              buildSubtitle: () => 'Solo para avances directos cuando la reproducción automática está permitida.',
-              buildValue: () => JiruHubStorage.getSetting(SettingKey.homeSound) == true,
-              onChanged: (value) async {
-                await JiruHubStorage.setSetting(SettingKey.homeSound, value);
-                if (mounted) setState(() {});
-              },
-            ),
             SettingsRadiosTile<String>(
               title: 'Perfil de rendimiento',
               itemNameValue: const {'Ahorro de recursos':'economy','Equilibrado':'balanced','Calidad cinematográfica':'cinematic'},
