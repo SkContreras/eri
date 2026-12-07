@@ -14,6 +14,15 @@ class ExternalBrowserService {
   /// Preserve the distinction between unset variables and empty values.
   static Map<String, String> desktopEnvironment(Map<String, String> source) {
     final result = Map<String, String>.of(source);
+    if (result.remove('SAMEERI_GRAPHICS_ISOLATED') == '1') {
+      final original = result.remove('SAMEERI_ORIGINAL_GDK_BACKEND');
+      if (original == null) {
+        result.remove('GDK_BACKEND');
+      } else {
+        result['GDK_BACKEND'] = original;
+      }
+      result.remove('SAMEERI_GRAPHICS_BACKEND');
+    }
     if (source['SAMEERI_XDG_ISOLATED'] != '1') return result;
     for (final key in _xdgKeys) {
       final original = result.remove('SAMEERI_ORIGINAL_$key');

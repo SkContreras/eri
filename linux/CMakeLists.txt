@@ -95,6 +95,12 @@ if(SYSTEM_MIMALLOC)
   set(MIMALLOC_USE_STATIC_LIBS OFF CACHE BOOL "Use system mimalloc")
 endif()
 include(flutter/generated_plugins.cmake)
+# Plugins are copied, not installed as targets, so use the relocatable RPATH
+# at link time for WebView Core rather than retaining the build directory.
+if(TARGET webview_core_plugin)
+  set_target_properties(webview_core_plugin PROPERTIES
+    BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
+endif()
 target_link_libraries(${BINARY_NAME} PRIVATE ${MIMALLOC_LIB})
 
 # === Installation ===

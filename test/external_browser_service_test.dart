@@ -20,6 +20,17 @@ void main() {
     });
   });
 
+  test('restores desktop graphics backend independently of XDG', () {
+    expect(ExternalBrowserService.desktopEnvironment({
+      'SAMEERI_GRAPHICS_ISOLATED': '1', 'GDK_BACKEND': 'x11',
+      'SAMEERI_GRAPHICS_BACKEND': 'auto',
+    }), isEmpty);
+    expect(ExternalBrowserService.desktopEnvironment({
+      'SAMEERI_GRAPHICS_ISOLATED': '1', 'GDK_BACKEND': 'x11',
+      'SAMEERI_ORIGINAL_GDK_BACKEND': 'wayland',
+    }), {'GDK_BACKEND': 'wayland'});
+  });
+
   test('leaves a normal environment unchanged', () {
     final input = {'XDG_CONFIG_HOME': '/desktop/config'};
     expect(ExternalBrowserService.desktopEnvironment(input), input);

@@ -10,6 +10,23 @@ for variable in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME; do
     export "$original=${!variable}"
   fi
 done
+# X11 is the validated native WebView backend on affected Wayland desktops.
+# Respect an explicitly supplied GDK_BACKEND; allow opting out of auto selection.
+if [[ -v GDK_BACKEND ]]; then
+  export SAMEERI_ORIGINAL_GDK_BACKEND="$GDK_BACKEND"
+else
+  unset SAMEERI_ORIGINAL_GDK_BACKEND
+fi
+export SAMEERI_GRAPHICS_ISOLATED=1
+case "${SAMEERI_GRAPHICS_BACKEND:-auto}" in
+  auto)
+    if [[ ! -v GDK_BACKEND && -n "${DISPLAY:-}" ]]; then
+      export GDK_BACKEND=x11
+    fi ;;
+  x11|wayland) export GDK_BACKEND="$SAMEERI_GRAPHICS_BACKEND" ;;
+  native) ;;
+  *) echo "Invalid SAMEERI_GRAPHICS_BACKEND (auto, native, x11, wayland)" >&2; exit 1 ;;
+esac
 export SAMEERI_XDG_ISOLATED=1
 export XDG_CONFIG_HOME="$profile/config"
 export XDG_CACHE_HOME="$profile/cache"

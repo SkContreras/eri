@@ -115,6 +115,12 @@ class YouTubePreviewNavigation {
   const YouTubePreviewNavigation(this.origin);
   final String origin;
 
+  bool allowsActiveEmbed(String url, String videoId) {
+    if (TrailerAsset.youtube(videoId) == null ||
+        !allows(url, mainFrame: false, initial: false)) return false;
+    return Uri.parse(url).path == '/embed/$videoId';
+  }
+
   bool allows(String url, {required bool mainFrame, required bool initial}) {
     if (mainFrame) return initial && (url == 'about:blank' || url == '$origin/');
     final uri = Uri.tryParse(url);

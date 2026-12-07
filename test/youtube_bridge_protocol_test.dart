@@ -51,6 +51,13 @@ void main() {
       'file:///etc/passwd', 20000), throwsArgumentError);
     expect(() => YouTubeBridgeCommand.play(-1), throwsArgumentError);
   });
+  test('Linux ambiguous frame exception permits only the active embed', () {
+    const policy = YouTubePreviewNavigation('https://example.org');
+    expect(policy.allowsActiveEmbed('https://www.youtube.com/embed/abcdefghijk?autoplay=0', 'abcdefghijk'), isTrue);
+    expect(policy.allowsActiveEmbed('https://www.youtube.com/embed/abcdefghij2', 'abcdefghijk'), isFalse);
+    expect(policy.allowsActiveEmbed('https://evil.example/embed/abcdefghijk', 'abcdefghijk'), isFalse);
+    expect(policy.allows('https://www.youtube.com/embed/abcdefghijk', mainFrame:true, initial:false), isFalse);
+  });
   test('navigation blocks local files, deceptive hosts and external pages', () {
     const policy = YouTubePreviewNavigation('https://example.org');
     expect(policy.allows('https://example.org/', mainFrame:true, initial:true), isTrue);

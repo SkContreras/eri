@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,13 +8,25 @@ import 'package:webview_core/webview_core.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'preview_player.dart';
+import 'linux_release_webview_events.dart';
 import 'preview_diagnostics.dart';
 import 'youtube_preview_player.dart';
 import 'youtube_bridge_protocol.dart';
 
 /// The upstream 1.1.0 controller invokes this only after native creation.
 class _PreviewWebViewController extends WebViewController {
+  _PreviewWebViewController() {
+    if (!kDebugMode && Platform.isLinux) {
+      LinuxReleaseWebViewEvents.register(this);
+    }
+  }
   final nativeCreated = Completer<void>();
+
+  @override
+  Future<void> dispose() async {
+    LinuxReleaseWebViewEvents.unregister(controllerId);
+    await super.dispose();
+  }
 
   @override
   void handleViewCreated(int id) {
@@ -36,6 +50,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   final _bridge = Completer<void>();
   int _generation = 0;
   int? _active;
+  String? _expectedVideoId;
   bool _disposed = false;
   bool _trustedDocument = true;
   bool _visible = false;
@@ -83,8 +98,14 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     try {
       await controller.setNavigationDelegate(NavigationDelegate(
         onNavigationRequest: (request) {
+          // WebView Core 1.1.0 Linux reports iframe navigation actions as
+          // main-frame actions. Permit only the exact active embed URL;
+          // actual top-level load callbacks still invalidate the document.
           final allowed = policy.allows(request.url,
-            mainFrame: request.isMainFrame, initial: !host._bridgeReady);
+            mainFrame: request.isMainFrame, initial: !host._bridgeReady) ||
+            (Platform.isLinux && host._handshakeConfirmed &&
+              host._expectedVideoId != null &&
+              policy.allowsActiveEmbed(request.url, host._expectedVideoId!));
           PreviewDiagnostics.trace(PreviewTraceStage.navigationDecision, allowed: allowed, mainFrame: request.isMainFrame);
           return allowed ? NavigationDecision.navigate : NavigationDecision.prevent;
         },
@@ -184,7 +205,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       if (msg.generation == _resetGeneration && ack != null && !ack.isCompleted) ack.complete();
       return;
     }
-    if (!_bridgeReady || msg.generation != _active) return;
+    if (!_handshakeConfirmed || msg.generation != _active) return;
     switch (msg.type) {
       case 'loading':
         _emit(const PreviewEvent(PreviewEventType.loading));
@@ -249,6 +270,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     final generation = ++_generation;
     final command = YouTubeBridgeCommand.load(generation, videoId, origin, limitMs);
     _active = generation;
+    _expectedVideoId = videoId;
     _ready = false;
     _started = false;
     _playRequested = false;
@@ -334,6 +356,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       return Future.error(const TrailerError(TrailerErrorKind.unavailable));
     }
     final generation = _generation;
+    _expectedVideoId = null;
     _active = null;
     _ready = false;
     _started = false;
@@ -365,6 +388,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   @override
   Future<void> stop() {
     final generation = _active;
+    _expectedVideoId = null;
     _active = null; // Synchronous invalidation before asynchronous teardown.
     _visible = false;
     _playRequested = false;
@@ -377,6 +401,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   Future<void> dispose() {
     if (_disposeWork != null) return _disposeWork!;
     _disposed = true;
+    _expectedVideoId = null;
     _active = null;
     _visible = false;
     if (!_controller.nativeCreated.isCompleted) _controller.nativeCreated.complete();
