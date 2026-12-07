@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:jiruhub/controllers/application_controller.dart';
+import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -97,6 +98,7 @@ void main(List<String> args) async {
       SystemChrome.setSystemUIOverlayStyle(style);
     }
 
+    Get.put(PaletteController(), permanent: true);
     runApp(const MainApp());
   }, (error, stack) {
     logger.severe("", error, stack);

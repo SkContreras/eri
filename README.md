@@ -145,3 +145,9 @@ Comprueba todas las rutas de la lista con `git log --all -- <ruta>`, revisa las 
 Implementado en [`lib/theme/sameeri_palette.dart`](lib/theme/sameeri_palette.dart). Usa la dependencia `palette_generator` ya declarada para calcular fondo, superficie, acento, acento suave y acento alternativo a partir de una imagen. Incluye una paleta de respaldo y `onAccent` para seleccionar el color de texto.
 
 Pendiente local: ejecutar `flutter analyze lib/theme/sameeri_palette.dart` y comprobar visualmente el contraste con distintas imágenes cuando se conecte el modelo a la interfaz. Este paso no modifica todavía los widgets ni la selección de imágenes.
+
+## Paso 2: Controlador de paleta
+
+Implementado en [`lib/controllers/palette_controller.dart`](lib/controllers/palette_controller.dart) y registrado permanentemente con GetX antes de `runApp(const MainApp())`. Mantiene una paleta reactiva, reutiliza resultados por clave y conserva el último color válido si falla la extracción.
+
+Pendiente local: `flutter analyze lib/controllers/palette_controller.dart lib/main.dart`. Al conectar las imágenes a la interfaz, verificar cambios reactivos, aciertos de caché y errores de carga. El controlador todavía no cambia los colores de los widgets; la caché vive en memoria durante la sesión.
