@@ -30,9 +30,7 @@ VideoTrack? selectPreviewTrack(Iterable<VideoTrack> tracks,
       ? a.fps!.compareTo(b.fps!)
       : (b.fps ?? 0).compareTo(a.fps ?? 0);
     if (rate != 0) return rate;
-    final preferred = (b.isDefault == true ? 1 : 0)
-        .compareTo(a.isDefault == true ? 1 : 0);
-    return preferred != 0 ? preferred : a.id.compareTo(b.id);
+    return a.id.compareTo(b.id);
   });
   return eligible.first;
 }
