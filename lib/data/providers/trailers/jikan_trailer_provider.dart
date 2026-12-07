@@ -11,20 +11,20 @@ class JikanTrailerProvider implements TrailerProvider {
   final Dio _dio;
 
   @override
-  Future<TrailerAsset?> resolve(Map media, {required bool recommendation}) async {
+  Future<TrailerAsset?> resolve(Map<dynamic, dynamic> media, {required bool recommendation}) async {
     bool allowed() => recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled;
     final id = media['idMal'];
     if (!allowed() || id is! int || id <= 0) return null;
     final token = media['cancelToken'] as CancelToken?;
-    final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.jikan,
-      () => _dio.get('https://api.jikan.moe/v4/anime/$id', cancelToken: token));
+    final response = await TrailerProviderBackoff.shared.request<Response<dynamic>>(PreviewDiagnosticProvider.jikan,
+      () => _dio.get<dynamic>('https://api.jikan.moe/v4/anime/$id', cancelToken: token));
     if (!allowed() || token?.isCancelled == true) return null;
     final body = response.data;
-    if (body is! Map || body['data'] is! Map) throw StateError('Invalid Jikan response');
-    final row = body['data'] as Map;
+    if (body is! Map<dynamic, dynamic> || body['data'] is! Map<dynamic, dynamic>) throw StateError('Invalid Jikan response');
+    final row = body['data'] as Map<dynamic, dynamic>;
     if (row['mal_id'] != id) return null;
     final trailer = row['trailer'];
-    return TrailerAsset.youtube(trailer is Map && trailer['youtube_id'] is String
+    return TrailerAsset.youtube(trailer is Map<dynamic, dynamic> && trailer['youtube_id'] is String
       ? trailer['youtube_id'] as String : null, provider: 'jikan');
   }
 }

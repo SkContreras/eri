@@ -45,12 +45,12 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
   ].map((title) => title.replaceFirst(_seasonSuffix, '').trim())
       .where((title) => title.isNotEmpty).toSet().toList();
 
-  static int? matchSeries(Iterable rows, List<String> titles) {
+  static int? matchSeries(Iterable<dynamic> rows, List<String> titles) {
     final names = seriesTitles(titles).map(AnimeDiscovery.normalize).toSet();
     final ids = <int>{};
-    for (final row in rows.whereType<Map>()) {
+    for (final row in rows.whereType<Map<dynamic, dynamic>>()) {
       if (row['original_language'] != 'ja' || row['adult'] == true ||
-          row['genre_ids'] is! List || !(row['genre_ids'] as List).contains(16)) continue;
+          row['genre_ids'] is! List<dynamic> || !(row['genre_ids'] as List<dynamic>).contains(16)) continue;
       if ([row['name'], row['original_name']].whereType<String>()
           .any((name) => names.contains(AnimeDiscovery.normalize(name))) &&
           row['id'] is int && (row['id'] as int) > 0) ids.add(row['id'] as int);
@@ -61,14 +61,14 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
   /// Year alone cannot identify a later season or a split cour.
   static int? matchSeason(Object? rows, List<String> titles, int year,
       {int? seasonNumber, bool? hasPrequel}) {
-    if (rows is! List) return null;
+    if (rows is! List<dynamic>) return null;
     final explicit = explicitSeason(titles);
     if (seasonNumber != null && explicit != null && seasonNumber != explicit) return null;
     final number = seasonNumber ?? explicit;
     final split = titles.any(_part.hasMatch);
     if (explicit == null && titles.any(_seasonSuffix.hasMatch)) return null;
     final names = titles.map(AnimeDiscovery.normalize).toSet();
-    final seasons = rows.whereType<Map>().where((row) =>
+    final seasons = rows.whereType<Map<dynamic, dynamic>>().where((row) =>
       row['season_number'] is int && (row['season_number'] as int) > 0).toList();
     final matches = <int>{};
     final sameYear = seasons.where((row) =>
@@ -87,9 +87,9 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
 
   static List<TrailerCandidate> parseVideos(Object? rows,
       {required bool seasonConfirmed}) {
-    if (rows is! List) throw StateError('Invalid TMDB video response');
+    if (rows is! List<dynamic>) throw StateError('Invalid TMDB video response');
     final candidates = <TrailerCandidate>[];
-    for (final row in rows.whereType<Map>()) {
+    for (final row in rows.whereType<Map<dynamic, dynamic>>()) {
       if (row['site'] != 'YouTube' || !['Trailer', 'Teaser'].contains(row['type']) ||
           row['key'] is! String) continue;
       final asset = TrailerAsset.youtube(row['key'] as String, provider: 'tmdb',
@@ -112,13 +112,13 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
   }
 
   @override
-  Future<TrailerAsset?> resolve(Map media, {required bool recommendation}) async {
+  Future<TrailerAsset?> resolve(Map<dynamic, dynamic> media, {required bool recommendation}) async {
     final values = await candidates(media, recommendation: recommendation);
     return values.isEmpty ? null : values.first.asset;
   }
 
   @override
-  Future<List<TrailerCandidate>> candidates(Map media, {required bool recommendation}) async {
+  Future<List<TrailerCandidate>> candidates(Map<dynamic, dynamic> media, {required bool recommendation}) async {
     final key = JiruHubStorage.getSetting(SettingKey.tmdbKey);
     final epoch = generation;
     final token = media['cancelToken'] as CancelToken?;
@@ -137,18 +137,18 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
     final searchTitles = type == 'movie' ? titles : seriesTitles(titles);
     if (searchTitles.isEmpty) return [];
     final query = searchTitles.first;
-    Future<Map> get(String path, Map<String, dynamic> params) async {
+    Future<Map<dynamic, dynamic>> get(String path, Map<String, dynamic> params) async {
       if (!allowed()) throw StateError('Trailer search cancelled');
-      final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.tmdb,
-        () => _dio.get(path, cancelToken: token, queryParameters: {'api_key': key, ...params}));
-      if (!allowed() || response.data is! Map) throw StateError('Invalid or cancelled TMDB response');
-      return response.data as Map;
+      final response = await TrailerProviderBackoff.shared.request<Response<dynamic>>(PreviewDiagnosticProvider.tmdb,
+        () => _dio.get<dynamic>(path, cancelToken: token, queryParameters: {'api_key': key, ...params}));
+      if (!allowed() || response.data is! Map<dynamic, dynamic>) throw StateError('Invalid or cancelled TMDB response');
+      return response.data as Map<dynamic, dynamic>;
     }
     final search = await get('search/$type', {
       'query': query, 'include_adult': false, if (type == 'movie') 'year': year,
     });
     final rows = search['results'];
-    if (rows is! List || search['total_pages'] is! int) throw StateError('Invalid TMDB search response');
+    if (rows is! List<dynamic> || search['total_pages'] is! int) throw StateError('Invalid TMDB search response');
     if (search['total_pages'] != 1) return [];
     final id = type == 'movie'
       ? HeroTmdbArtwork.exactMatch(rows, titles, year, type) : matchSeries(rows, titles);
@@ -164,7 +164,7 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
       if (season == null) return [];
       path = 'tv/$id/season/$season/videos';
       seasonConfirmed = true;
-      final seasons = detail['seasons'] as List;
+      final seasons = detail['seasons'] as List<dynamic>;
       allowSeriesFallback = season == 1 && seasons.length == 1;
     }
     Future<List<TrailerCandidate>> videos(String endpoint, String locale) async {

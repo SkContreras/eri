@@ -4,7 +4,7 @@ import 'trailer_provider.dart';
 
 class AniListTrailerProvider implements TrailerProvider {
   @override
-  Future<TrailerAsset?> resolve(Map media, {required bool recommendation}) async {
+  Future<TrailerAsset?> resolve(Map<dynamic, dynamic> media, {required bool recommendation}) async {
     if (!(recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled)) return null;
     final anilistId = media['anilistId'];
     final malId = media['idMal'];
