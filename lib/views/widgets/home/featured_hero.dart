@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -37,20 +38,25 @@ class FeaturedHero extends StatefulWidget {
   const FeaturedHero({
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
+    this.profile = HomePerformanceProfile.balanced, this.active = true,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
-  final bool isFavorite, autoplay;
+  final bool isFavorite, autoplay, active;
+  final HomePerformanceProfile profile;
 
   @override
   State<FeaturedHero> createState() => _FeaturedHeroState();
 }
 
-class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMixin {
+class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMixin, WidgetsBindingObserver {
   final _pc = Get.find<PaletteController>();
   late final AnimationController _zoom;
   late final AnimationController _entrance;
-  bool _reduceMotion = false;
+  bool _systemReduceMotion = false;
+  bool _foreground = true, _routeVisible = true;
+  bool get _visible => widget.active && _foreground && _routeVisible;
+  bool get _reduceMotion => _systemReduceMotion || !widget.profile.animations || !_visible;
   int _imageIndex = 0;
   List<({String source, bool poster})> get _images => [
     if (widget.item.backdrop.trim().isNotEmpty) (source: widget.item.backdrop, poster: false),
@@ -61,12 +67,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
 
   ImageProvider<Object> _provider(String source) {
     final uri = Uri.tryParse(source);
-    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) return NetworkImage(source);
+    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) return ResizeImage(NetworkImage(source), width: widget.profile.imageWidth, allowUpscaling: false);
     if (uri != null && uri.scheme == 'file') return FileImage(File.fromUri(uri));
     return FileImage(File(source));
   }
 
   void _updatePalette() {
+    if (!_visible) return;
     final images = _images;
     if (_imageIndex >= images.length) { _pc.reset(); return; }
     final source = images[_imageIndex].source;
@@ -88,6 +95,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _mediaController.addListener(_mediaChanged);
     _zoom = AnimationController(vsync: this, duration: const Duration(seconds: 14));
     _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
@@ -99,9 +109,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduced = MediaQuery.of(context).disableAnimations;
-    _reduceMotion = reduced;
-    if (reduced) { _entrance.stop(); _entrance.value = 1; }
+    _systemReduceMotion = MediaQuery.of(context).disableAnimations;
+    _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
+    if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncMotion();
     _syncPreview();
   }
@@ -120,7 +130,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
         if (mounted) _updatePalette();
       });
     }
-    if (oldWidget.autoplay != widget.autoplay ||
+    if (oldWidget.profile != widget.profile || oldWidget.active != widget.active) {
+      if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
+    }
+    if (oldWidget.autoplay != widget.autoplay || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
         oldWidget.item.previewUrl != widget.item.previewUrl ||
         oldWidget.item.title != widget.item.title) {
       _syncPreview();
@@ -137,15 +151,25 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   }
 
   void _syncPreview() {
-    final enabled = widget.autoplay && !_reduceMotion;
-    final key = '$enabled|${widget.item.title}|${widget.item.previewUrl}';
+    final enabled = widget.autoplay && widget.profile.autoplay && !_reduceMotion;
+    final key = '$enabled|${widget.profile.name}|${widget.item.title}|${widget.item.previewUrl}';
     if (_previewKey == key) return;
     _previewKey = key;
-    _mediaController.select(TrailerAsset.direct(widget.item.previewUrl), enabled: enabled);
+    _mediaController.select(TrailerAsset.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    setState(() => _foreground = state == AppLifecycleState.resumed);
+    if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
+    _syncMotion();
+    _syncPreview();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _mediaController.removeListener(_mediaChanged);
     _mediaController.dispose();
     _zoom.dispose();
@@ -251,7 +275,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
           builder: (_, child) => Transform.scale(
             scale: _videoReady || _reduceMotion
               ? 1 : 1 + .08 * Curves.easeInOut.transform(_zoom.value),
-            child: current.poster
+            child: current.poster && widget.profile.animations
               ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: child!)
               : child),
         )),
@@ -316,7 +340,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     final logo = Uri.tryParse(item.titleLogo ?? '');
     if (logo == null || logo.scheme != 'https' || logo.host.isEmpty) return text;
     return Semantics(label: item.title, image: true, child: Image.network(
-      logo.toString(), height: compact ? 70 : 110, fit: BoxFit.contain,
+      logo.toString(), cacheWidth: widget.profile.imageWidth, height: compact ? 70 : 110, fit: BoxFit.contain,
       alignment: Alignment.centerLeft,
       frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : text,
       errorBuilder: (_, __, ___) => text));
@@ -334,7 +358,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   Widget _chip(SameeriPalette c, String text) => ClipRRect(
     borderRadius: BorderRadius.circular(20),
     child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      filter: ImageFilter.blur(sigmaX: widget.profile.animations ? 12 : 0, sigmaY: widget.profile.animations ? 12 : 0),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
