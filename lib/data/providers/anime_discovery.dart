@@ -39,7 +39,7 @@ class AnimeDiscovery {
       final box = JiruHubStorage.settings;
       final prefix = recommendation ? 'sameeri.discovery.v2.rec.' : 'sameeri.discovery.v2.meta.';
       final keys = box.keys.whereType<String>().where((k) =>
-          k.startsWith(prefix) || k.startsWith('sameeri.discovery.v1.')).toList();
+          k.startsWith(prefix) || k.startsWith(prefix.replaceFirst('.v2.', '.v3.')) || k.startsWith('sameeri.discovery.v1.')).toList();
       await box.deleteAll(keys);
       if (recommendation) await box.delete(SettingKey.homeLastRecommendation);
     }
@@ -48,6 +48,9 @@ class AnimeDiscovery {
 
   static const _fields = r'''
     id idMal isAdult genres bannerImage episodes seasonYear description(asHtml: false)
+    averageScore format status duration popularity synonyms
+    tags { name rank isAdult isMediaSpoiler }
+    relations { edges { relationType node { id type } } }
     coverImage { large }
     title { romaji english native userPreferred }
     trailer { id site }
@@ -59,7 +62,9 @@ class AnimeDiscovery {
 
   static List<String> titles(Map m) {
     final t = m['title'];
-    return t is Map ? t.values.whereType<String>().toList() : [];
+    return <String>{if (t is Map) ...t.values.whereType<String>(),
+      ...(m['synonyms'] is List ? (m['synonyms'] as List).whereType<String>() : <String>[])}
+      .where((title) => title.trim().isNotEmpty).toList();
   }
 
   static List<String> genres(Map m) =>
@@ -76,7 +81,7 @@ class AnimeDiscovery {
     if (!_allowed(recommendation)) return null;
     final token = _token(recommendation);
     final box = JiruHubStorage.settings;
-    final k = 'sameeri.discovery.v2.${recommendation ? 'rec' : 'meta'}.$key';
+    final k = 'sameeri.discovery.v3.${recommendation ? 'rec' : 'meta'}.$key';
     final saved = box.get(k);
     if (saved is Map && saved['at'] is int &&
         DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
@@ -160,6 +165,24 @@ class AnimeDiscovery {
         for (final m in data.whereType<Map>()) {
           final id = m['id'];
           if (id is int && m['isAdult'] != true) result[id] = m;
+        }
+      }
+    }
+    if (enabled && ranked.isNotEmpty) {
+      final genre = ranked.first;
+      for (final sort in ['TRENDING_DESC', 'START_DATE_DESC', 'POPULARITY']) {
+        if (!enabled) return [];
+        final data = await _cached('pool.$genre.$sort', (token) async {
+          final query = r'query($g:String){Page(page:1,perPage:20){media(type:ANIME,isAdult:false,genre:$g,sort:' +
+            sort + '){' + _fields + '}}}';
+          final r = await _query(query, {'g': genre}, token);
+          return r?['Page']?['media'] ?? [];
+        }, recommendation: true);
+        if (data is List) {
+          for (final m in data.whereType<Map>()) {
+            final id = m['id'];
+            if (id is int && m['isAdult'] != true) result[id] = m;
+          }
         }
       }
     }
