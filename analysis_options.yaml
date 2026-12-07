@@ -7,3 +7,4 @@ analyzer:
     strict-raw-types: true
   exclude:
     - '**/*.g.dart'
+    - 'tools/youtube_preview_probe/native/**'
