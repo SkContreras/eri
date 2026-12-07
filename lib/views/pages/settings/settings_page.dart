@@ -71,6 +71,7 @@ class _SettingsPageState extends State<SettingsPage> {
           buildValue: () => AnimeDiscovery.metadataEnabled,
           onChanged: (value) async {
             await AnimeDiscovery.setMetadataEnabled(value);
+            if (!value) HeroTmdbArtwork.clear();
             if (mounted) setState(() {});
           },
         ),
@@ -91,6 +92,7 @@ class _SettingsPageState extends State<SettingsPage> {
           buildValue: () => AnimeDiscovery.enabled,
           onChanged: (value) async {
             await AnimeDiscovery.setEnabled(value);
+            if (!value) HeroTmdbArtwork.clear();
             if (mounted) setState(() {});
           },
         ),
@@ -232,6 +234,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 return key.replaceAll(RegExp(r"."), '*');
               },
               onChanged: (value) {
+                HeroTmdbArtwork.clear();
                 JiruHubStorage.setSetting(SettingKey.tmdbKey, value);
                 TmdbApi.tmdb = TMDB(
                   ApiKeys(value, ''),
