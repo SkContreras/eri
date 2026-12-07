@@ -9,7 +9,7 @@ import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/views/widgets/home/featured_hero.dart';
-import 'package:jiruhub/views/widgets/home/home_favorites.dart';
+import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 
@@ -197,11 +197,8 @@ class _StreamingHomeState extends State<StreamingHome> {
               const SizedBox(height: 22),
               HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
             ],
-            for (final entry in favorites.entries)
-              if (entry.value.isNotEmpty) ...[
-                const SizedBox(height: 22),
-                HomeFavorites(type: entry.key, data: entry.value),
-              ],
+            const SizedBox(height: 22),
+            MyLibrary(favorites: favorites.values.expand((v) => v).toList()),
           ]),
         ),
       );

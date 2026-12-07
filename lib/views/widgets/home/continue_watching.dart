@@ -7,6 +7,8 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
+import 'package:jiruhub/views/widgets/home/home_section_header.dart';
+import 'package:jiruhub/views/widgets/home/home_recent.dart';
 
 /// VideoController stores integer seconds; also accept legacy clock strings.
 Duration? parseVideoProgress(String value) {
@@ -40,12 +42,15 @@ class ContinueWatching extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('TU SESIÓN', style: TextStyle(
-            color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w700,
-            letterSpacing: 1.2)),
-          const SizedBox(height: 4),
-          const Text('Continuar viendo', style: TextStyle(
-            color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          HomeSectionHeader(label: 'TU SESIÓN', title: 'Continuar viendo',
+            accent: p.accent, onMore: () => showDialog<void>(
+              context: context,
+              builder: (context) => Dialog(
+                child: SizedBox(width: 850, height: 300,
+                  child: Padding(padding: const EdgeInsets.all(20),
+                    child: HomeRecent(data: items))),
+              ),
+            )),
           const SizedBox(height: 14),
           LayoutBuilder(builder: (context, constraints) {
             if (constraints.maxWidth < 960 && visible.length > 1) {

@@ -10,8 +10,8 @@ import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
 
 class FavoritesPage extends fluent.StatefulWidget {
-  const FavoritesPage({super.key, required this.type});
-  final ExtensionType type;
+  const FavoritesPage({super.key, this.type});
+  final ExtensionType? type;
 
   @override
   fluent.State<FavoritesPage> createState() => _FavoritesPageState();
@@ -22,11 +22,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          FlutterI18n.translate(
+          widget.type == null ? 'Mi biblioteca' : FlutterI18n.translate(
             context,
             "home.favorite-all",
             translationParams: {
-              "type": ExtensionUtils.typeToString(widget.type).toLowerCase(),
+              "type": ExtensionUtils.typeToString(widget.type!).toLowerCase(),
             },
           ),
         ),
@@ -59,7 +59,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
             builder: (context, constraints) => GridView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: constraints.maxWidth ~/ 120,
+                crossAxisCount: (constraints.maxWidth ~/ 120).clamp(1, 100).toInt(),
                 childAspectRatio: 0.7,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
@@ -92,11 +92,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
               Expanded(
                 flex: 2,
                 child: Text(
-                  FlutterI18n.translate(
+                  widget.type == null ? 'Mi biblioteca' : FlutterI18n.translate(
                     context,
                     "home.favorite-all",
                     translationParams: {
-                      "type": ExtensionUtils.typeToString(widget.type)
+                      "type": ExtensionUtils.typeToString(widget.type!)
                           .toLowerCase(),
                     },
                   ),
@@ -138,7 +138,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
                         padding:
                             const EdgeInsets.only(right: 8, bottom: 8, top: 8),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: constraints.maxWidth ~/ 160,
+                          crossAxisCount: (constraints.maxWidth ~/ 160).clamp(1, 100).toInt(),
                           childAspectRatio: 0.6,
                           crossAxisSpacing: 16,
                           mainAxisSpacing: 16,

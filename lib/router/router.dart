@@ -50,9 +50,9 @@ final router = GoRouter(
           path: '/favorites',
           builder: (context, state) => _animation(
             FavoritesPage(
-              type: ExtensionType.values[int.parse(
-                state.uri.queryParameters['type']!,
-              )],
+              type: state.uri.queryParameters['type'] == null
+                  ? null
+                  : ExtensionType.values[int.parse(state.uri.queryParameters['type']!)],
             ),
           ),
         ),
