@@ -7,10 +7,14 @@ import 'package:jiruhub/models/home_performance_profile.dart';
 class FeaturedCarousel extends StatefulWidget {
   const FeaturedCarousel({super.key, required this.items,
     required this.onView, required this.autoplay,
-    this.profile = HomePerformanceProfile.balanced});
+    this.profile = HomePerformanceProfile.balanced, this.rotation = true,
+    this.interval = const Duration(seconds: 12), this.animations = true,
+    this.initialSound = false, this.onFeedback});
   final List<Featured> items;
   final ValueChanged<String> onView;
-  final bool autoplay;
+  final bool autoplay, rotation, animations, initialSound;
+  final Duration interval;
+  final void Function(Featured, String)? onFeedback;
   final HomePerformanceProfile profile;
 
   @override
@@ -25,7 +29,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   void initState() {
     super.initState();
-    _controller = FeaturedCarouselController(widget.items.length);
+    _controller = FeaturedCarouselController(widget.items.length, rotation: widget.rotation, interval: widget.interval);
     WidgetsBinding.instance.addObserver(this);
     _controller.addListener(_changed);
   }
@@ -76,6 +80,12 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   }
 
   @override
+  void didUpdateWidget(covariant FeaturedCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controller.configure(rotation: widget.rotation, interval: widget.interval);
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_changed);
@@ -108,10 +118,18 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             key: const ValueKey('featured-hero'),
             item: item,
             profile: widget.profile,
+            animations: widget.animations,
+            initialSound: widget.initialSound,
             active: _controller.active,
             autoplay: widget.autoplay && _controller.active,
             onView: () => widget.onView(item.title),
           ),
+          if (widget.onFeedback != null)
+            Wrap(alignment: WrapAlignment.center, children: [
+              TextButton(onPressed: () => widget.onFeedback!(item, 'hide'), child: const Text('No me interesa')),
+              TextButton(onPressed: () => widget.onFeedback!(item, 'later'), child: const Text('Ocultar temporalmente')),
+              TextButton(onPressed: () => widget.onFeedback!(item, 'similar'), child: const Text('Más como este')),
+            ]),
           if (widget.items.length > 1)
             Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
               IconButton(tooltip: 'Anterior', onPressed: _controller.previous,
