@@ -21,7 +21,7 @@ import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/detail/detail_tracking_button.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 
 class DetailPage extends StatefulWidget {
   const DetailPage({
@@ -206,7 +206,7 @@ class _DetailPageState extends State<DetailPage> {
                               title: Text(cast.name),
                               subtitle: Text(cast.character),
                               onTap: () {
-                                launchUrl(
+                                ExternalBrowserService.open(
                                   Uri.parse(
                                     "https://www.themoviedb.org/person/${cast.id}",
                                   ),
@@ -345,7 +345,7 @@ class _DetailPageState extends State<DetailPage> {
                                         ),
                                       ),
                                       onPressed: () {
-                                        launchUrl(
+                                        ExternalBrowserService.open(
                                           Uri.parse(
                                             "https://www.themoviedb.org/${c.tmdbDetail!.mediaType}/${c.tmdbDetail!.id}",
                                           ),
@@ -431,9 +431,9 @@ class _DetailPageState extends State<DetailPage> {
                                     cursor: SystemMouseCursors.click,
                                     child: GestureDetector(
                                       onTap: () {
-                                        launchUrl(
+                                        ExternalBrowserService.open(
                                           Uri.parse(
-                                            "https://www.themoviedb.org/person/${cast.id}}",
+                                            "https://www.themoviedb.org/person/${cast.id}",
                                           ),
                                         );
                                       },

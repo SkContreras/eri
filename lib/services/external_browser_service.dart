@@ -1,0 +1,52 @@
+import 'dart:io';
+
+import 'package:url_launcher/url_launcher.dart';
+
+/// Opens external URIs using the user's desktop environment, not ERI's profile.
+class ExternalBrowserService {
+  static const _xdgKeys = [
+    'XDG_CONFIG_HOME',
+    'XDG_CACHE_HOME',
+    'XDG_DATA_HOME',
+    'XDG_STATE_HOME',
+  ];
+
+  /// Preserve the distinction between unset variables and empty values.
+  static Map<String, String> desktopEnvironment(Map<String, String> source) {
+    final result = Map<String, String>.of(source);
+    if (source['SAMEERI_XDG_ISOLATED'] != '1') return result;
+    for (final key in _xdgKeys) {
+      final original = result.remove('SAMEERI_ORIGINAL_$key');
+      if (original == null) {
+        result.remove(key);
+      } else {
+        result[key] = original;
+      }
+    }
+    result.remove('SAMEERI_XDG_ISOLATED');
+    return result;
+  }
+
+  static Future<bool> open(Uri uri) async {
+    // HTTP(S) links and local file/directory actions use the desktop handler.
+    if (!const {'http', 'https', 'file'}.contains(uri.scheme)) return false;
+    if ((uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isEmpty) {
+      return false;
+    }
+    try {
+      if (Platform.isLinux) {
+        final result = await Process.run(
+          'xdg-open',
+          [uri.toString()],
+          environment: desktopEnvironment(Platform.environment),
+          includeParentEnvironment: false,
+          runInShell: false,
+        );
+        return result.exitCode == 0;
+      }
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } on Exception {
+      return false;
+    }
+  }
+}

@@ -2,6 +2,15 @@
 set -euo pipefail
 appdir=$(cd -- "$(dirname -- "$0")" && pwd)
 profile=$(dirname -- "$appdir")/sameeri-profile
+# Preserve the desktop environment for external applications only.
+for variable in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME; do
+  original="SAMEERI_ORIGINAL_${variable}"
+  unset "$original"
+  if [[ -v "$variable" ]]; then
+    export "$original=${!variable}"
+  fi
+done
+export SAMEERI_XDG_ISOLATED=1
 export XDG_CONFIG_HOME="$profile/config"
 export XDG_CACHE_HOME="$profile/cache"
 export XDG_DATA_HOME="$profile/data"

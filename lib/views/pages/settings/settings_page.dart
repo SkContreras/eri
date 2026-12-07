@@ -34,7 +34,7 @@ import 'package:jiruhub/views/widgets/list_title.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:tmdb_api/tmdb_api.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -153,7 +153,7 @@ class _SettingsPageState extends State<SettingsPage> {
             SettingsTile(
               title: 'Créditos de TMDB',
               buildSubtitle: () => 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
-              onTap: () => launchUrl(Uri.parse('https://www.themoviedb.org'), mode: LaunchMode.externalApplication),
+              onTap: () => ExternalBrowserService.open(Uri.parse('https://www.themoviedb.org')),
             ),
             SettingsSwitchTile(
               title: 'Rotación automática',
@@ -799,9 +799,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       cursor: SystemMouseCursors.click,
                       child: GestureDetector(
                         onTap: () async {
-                          await launchUrl(
+                          await ExternalBrowserService.open(
                             Uri.parse(link.value),
-                            mode: LaunchMode.externalApplication,
                           );
                         },
                         child: Text(
@@ -827,9 +826,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   MouseRegion(
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
-                      onTap: () => launchUrl(
+                      onTap: () => ExternalBrowserService.open(
                         Uri.parse(contributor.value),
-                        mode: LaunchMode.externalApplication,
                       ),
                       child: Text(
                         contributor.key,

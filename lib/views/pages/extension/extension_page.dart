@@ -14,7 +14,7 @@ import 'package:jiruhub/utils/router.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 
 class ExtensionPage extends StatefulWidget {
   const ExtensionPage({super.key});
@@ -82,7 +82,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
                       // 定位目录
                       final dir = ExtensionUtils.extensionsDir;
                       final uri = Uri.directory(dir);
-                      await launchUrl(uri);
+                      await ExternalBrowserService.open(uri);
                     },
                   ),
                 )

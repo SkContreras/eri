@@ -11,7 +11,7 @@ import 'package:jiruhub/utils/linux_updater.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 
@@ -116,7 +116,7 @@ class ApplicationUtils {
                 return;
               }
               try {
-                if (await launchUrl(release, mode: LaunchMode.externalApplication)) {
+                if (await ExternalBrowserService.open(release)) {
                   return;
                 }
               } catch (_) {

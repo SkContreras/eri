@@ -9,7 +9,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:path/path.dart' as path;
 
 class ExtensionTile extends StatefulWidget {
@@ -164,7 +164,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
                           text: Text('extension.edit-code'.i18n),
                           onPressed: () async {
                             fluent.Flyout.of(context).close();
-                            launchUrl(path.toUri(
+                            ExternalBrowserService.open(path.toUri(
                               '${ExtensionUtils.extensionsDir}/${widget.extension.package}.js',
                             ));
                           },
