@@ -19,12 +19,15 @@ class _ProbeState extends State<Probe> with WidgetsBindingObserver {
   int _generation = 0;
   Timer? _deadline;
   bool _busy = false;
+  bool _foreground = true;
   Future<void> _queue = Future.value();
   bool get _validIdentity => RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9.-]+$').hasMatch(identity);
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
   }
 
   void _log(String event) {
@@ -49,16 +52,18 @@ class _ProbeState extends State<Probe> with WidgetsBindingObserver {
   }
 
   Future<void> _start() async {
-    if (_busy || !_validIdentity || !RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id.text.trim())) return;
-    await _stop();
-    if (!mounted || _busy) return;
+    if (!_foreground || _busy || !_validIdentity || !RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id.text.trim())) return;
+    final pendingStop = _stop();
+    final requested = _generation;
+    await pendingStop;
+    if (!mounted || !_foreground || _busy || requested != _generation) return;
     final generation = ++_generation;
     setState(() { _busy = true; events.clear(); });
     _deadline = Timer(const Duration(seconds: 45), () { _log('watchdog'); unawaited(_stop()); });
     try {
       final controller = WebViewController();
       setState(() => _controller = controller);
-      bool current() => mounted && generation == _generation;
+      bool current() => mounted && _foreground && generation == _generation;
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       if (!current()) return;
       await controller.addJavaScriptChannel('SameeriPreview', onMessageReceived: (message) {
@@ -81,7 +86,8 @@ class _ProbeState extends State<Probe> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) unawaited(_stop());
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) unawaited(_stop());
   }
 
   @override
