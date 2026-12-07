@@ -326,3 +326,7 @@ Objetivo de pruebas locales: Flutter 3.50.1 / Dart 3.14.0. Se actualizan fluent_
 ### Identidad Linux y diagnóstico de arranque
 
 El ejecutable compilado pasa a llamarse sameeri; el instalador, launcher y actualizador aceptan también el nombre histórico jiruhub. Se establece el nombre del proceso GTK antes de crear la ventana. Se conservan el identificador GTK, los nombres de paquetes Dart y las rutas internas del perfil para evitar migraciones de datos. Se mantiene la atribución al proyecto original. Se añade pantalla de carga y errores visibles, trazas de arranque a stderr, contexto de traducción dinámico y tema Material explícito para componentes mixtos de escritorio. La causa exacta de la ventana gris aún no está confirmada. La instalación manual ya no sobrescribe extensiones existentes. Validar con perfil respaldado y ejecutar launch-sameeri desde terminal; no se ejecutaron pruebas. El nuevo binario se genera en build/linux/x64/release/bundle/sameeri.
+
+### Corrección de pantalla gris (localizaciones)
+
+La traza aportada por el usuario confirma el fallo en MaterialLocalizations.of desde DesktopMainPage._titleBar. Se declara flutter_localizations como dependencia directa del SDK y se registran los delegados Material, Widgets y Cupertino en FluentApp.router. El botón de retroceso tiene además un texto alternativo si no existe localización Material. Validar arranque y navegación, diálogos y controles Material; no se modifican datos del perfil. Compilación y ejecución pendientes de validación local.
