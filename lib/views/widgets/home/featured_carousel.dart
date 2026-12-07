@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
 import 'featured_hero.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 
 class FeaturedCarousel extends StatefulWidget {
   const FeaturedCarousel({super.key, required this.items,
-    required this.onView, required this.autoplay});
+    required this.onView, required this.autoplay,
+    this.profile = HomePerformanceProfile.balanced});
   final List<Featured> items;
   final ValueChanged<String> onView;
   final bool autoplay;
+  final HomePerformanceProfile profile;
+
   @override
   State<FeaturedCarousel> createState() => _FeaturedCarouselState();
 }
@@ -35,21 +39,29 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     });
   }
 
-  void _preload() {
-    if (widget.items.length < 2) return;
+  bool _preloading = false;
+  String? _lastPreload;
+  Future<void> _preload() async {
+    if (widget.items.length < 2 || widget.profile.preloadCount == 0 || _preloading || !_controller.active) return;
     final next = widget.items[(_controller.index + 1) % widget.items.length];
     final source = next.backdrop.isNotEmpty ? next.backdrop : next.cover;
     final uri = Uri.tryParse(source ?? '');
     if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
-      precacheImage(NetworkImage(source!),
-        context, onError: (_, __) {});
+      final key = '${widget.profile.name}|$source';
+      if (_lastPreload == key) return;
+      _lastPreload = key;
+      _preloading = true;
+      try {
+        await precacheImage(ResizeImage(NetworkImage(source!), width: widget.profile.imageWidth, allowUpscaling: false),
+          context, onError: (_, __) { _lastPreload = null; });
+      } finally { _preloading = false; }
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _routeVisible = ModalRoute.of(context)?.isCurrent ?? true;
+    _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
     _controller.setActive(_routeVisible &&
         (WidgetsBinding.instance.lifecycleState == null ||
          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed));
@@ -95,6 +107,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
           FeaturedHero(
             key: const ValueKey('featured-hero'),
             item: item,
+            profile: widget.profile,
+            active: _controller.active,
             autoplay: widget.autoplay && _controller.active,
             onView: () => widget.onView(item.title),
           ),
