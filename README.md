@@ -284,3 +284,17 @@ Se fija flutter_windows_webview al commit `096d24d88454819b9f8a94af14a130cb372fa
 No se eliminan Hive/Isar ni GetX/GoRouter: Hive contiene ajustes y caché, Isar contiene favoritos, historial y otros registros estructurados; GetX mantiene controladores y reactividad y navegación Android, GoRouter mantiene rutas de escritorio. Eliminar cualquiera requiere migración probada. Se confirmaron usos de android_intent_plus en external_player.dart, auto_orientation en video_controller.dart y screen_brightness/volume_controller en video_player_mobile_controls.dart. Flutter resuelve el pubspec completo, pero registra plugins nativos según plataforma; no equivale a incluir todos los binarios móviles en Linux. La dependencia Git de Windows se conserva hasta verificar sus usos y la compatibilidad de todas las plataformas; la búsqueda de código remota no devolvió coincidencias fiables, por lo que no se presume que esté sin uso.
 
 Para una futura variante exclusivamente Linux: inventariar imports y plugins, aislar implementaciones por plataforma (los imports condicionales por dart.library.io no distinguen Android, Windows y Linux), decidir si se mantienen los destinos móviles y Windows, migrar ajustes con respaldo si se unifica persistencia, y verificar pub get, analyze, test y builds por destino antes de eliminar dependencias. No se ha ejecutado ninguna prueba ni resuelto el lockfile con Flutter en esta revisión.
+
+### Análisis estático estricto
+
+Se mantiene flutter_lints y se habilitan strict-casts, strict-inference y strict-raw-types en analysis_options.yaml. Se excluyen únicamente los archivos Dart generados que terminan en .g.dart (Isar y serialización JSON); las fuentes de los modelos y las pruebas siguen sujetas al análisis. La exclusión evita diagnósticos directos sobre código generado, no garantiza que dicho código compile ni evita errores de tipos en sus consumidores.
+
+Validación local con el SDK fijado:
+
+```bash
+flutter pub get --enforce-lockfile
+flutter analyze
+flutter test
+```
+
+Es previsible que el código heredado y las integraciones JSON/Hive presenten nuevos diagnósticos. Corregirlos de forma incremental con tipos genéricos explícitos, comprobaciones de tipos y nullabilidad, sin desactivar globalmente las reglas ni añadir conversiones inseguras para silenciar errores. No se modifican los modelos generados manualmente; si corresponde, regenerarlos con el generador fijado en el proyecto. No se ha ejecutado el analizador ni se conoce todavía el número de diagnósticos nuevos. Esta configuración no certifica una compilación limpia.
