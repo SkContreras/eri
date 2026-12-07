@@ -134,7 +134,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       final m = entry.media;
       items.add(Featured(
         title: AnimeDiscovery.titles(m).first,
-        anilistId: m['id'] as int, genres: AnimeDiscovery.genres(m),
+        anilistId: m['id'] as int, malId: m['idMal'] is int ? m['idMal'] as int : null, genres: AnimeDiscovery.genres(m),
         artworkYear: m['seasonYear'] is int ? m['seasonYear'] as int : null,
         artworkFormat: m['format'] as String?, artworkAliases: AnimeDiscovery.titles(m),
         overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
@@ -219,7 +219,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       anime = await AnimeDiscovery.lookup(title, recommendation: false);
       if (!AnimeDiscovery.metadataEnabled) return fallback;
       if (anime != null) {
-        youtubeId = await AnimeDiscovery.trailerFor(anime, recommendation: false);
+        youtubeId = AnimeDiscovery.trailer(anime);
       }
       if (!AnimeDiscovery.metadataEnabled) return fallback;
     }
@@ -230,6 +230,7 @@ class _StreamingHomeState extends State<StreamingHome> {
           ? description.replaceAll(RegExp(r'<[^>]+>'), '') : fallback.overview,
       meta: const [], backdrop: banner is String ? banner : '',
       cover: cover, reason: reason, match: null, youtubeId: youtubeId,
+      malId: anime?['idMal'] is int ? anime!['idMal'] as int : null,
       artworkYear: anime?['seasonYear'] is int ? anime!['seasonYear'] as int : null,
       artworkFormat: anime?['format'] as String?, artworkAliases: anime == null ? [] : AnimeDiscovery.titles(anime));
     try {
@@ -248,7 +249,7 @@ class _StreamingHomeState extends State<StreamingHome> {
         backdrop: alternative.backdrop,
         secondaryBackdrop: backdrop == null ? null : TmdbApi.getImageUrl(backdrop),
         cover: cover, reason: reason, match: null, youtubeId: youtubeId,
-        artworkYear: alternative.artworkYear, artworkFormat: alternative.artworkFormat, artworkAliases: alternative.artworkAliases);
+        malId: alternative.malId, artworkYear: alternative.artworkYear, artworkFormat: alternative.artworkFormat, artworkAliases: alternative.artworkAliases);
     } catch (_) {
       return alternative;
     }
