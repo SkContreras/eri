@@ -129,6 +129,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.autoTracking, true);
     await _initSetting(SettingKey.homeOnlineDiscovery, false);
     await _initSetting(SettingKey.homeMetadata, false);
+    await _initSetting(SettingKey.homeTmdbArtwork, false);
     await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.homePerformanceProfile, 'balanced');
     await _initSetting(SettingKey.homeRotation, true);
@@ -202,6 +203,7 @@ class SettingKey {
   static const aniListUserId = 'AniListUserId';
   static const autoTracking = 'AutoTracking';
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
+  static const homeTmdbArtwork = 'SameeriHomeTmdbArtwork';
   static const homeMetadata = 'SameeriHomeMetadata';
   static const homeRotation = 'SameeriHomeRotation';
   static const homeAnimations = 'SameeriHomeAnimations';
