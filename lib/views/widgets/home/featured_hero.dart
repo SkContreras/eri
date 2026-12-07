@@ -16,13 +16,21 @@ class Featured {
   const Featured({
     required this.title, required this.overview, required this.meta,
     required this.backdrop, required this.reason, required this.match,
-    this.previewUrl, this.youtubeId, this.cover, this.secondaryBackdrop,
+    this.previewUrl, this.youtubeId, this.cover, this.secondaryBackdrop, this.titleLogo,
   });
   final String title, overview, reason, backdrop;
   final List<String> meta;
   final int? match;
   final String? previewUrl;
-  final String? youtubeId, cover, secondaryBackdrop;
+  final String? youtubeId, cover, secondaryBackdrop, titleLogo;
+}
+
+/// Responsive geometry, independent of the media player.
+double featuredHeroHeight(double width, double viewportHeight, double textScale) {
+  final preferred = (width * .32 + 168).clamp(360.0, 680.0).toDouble();
+  final ceiling = (viewportHeight * .82).clamp(360.0, 680.0).toDouble();
+  final base = preferred < ceiling ? preferred : ceiling;
+  return base + (textScale.clamp(1.0, 3.0) - 1) * 190;
 }
 
 class FeaturedHero extends StatefulWidget {
@@ -38,9 +46,10 @@ class FeaturedHero extends StatefulWidget {
   State<FeaturedHero> createState() => _FeaturedHeroState();
 }
 
-class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderStateMixin {
+class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMixin {
   final _pc = Get.find<PaletteController>();
   late final AnimationController _zoom;
+  late final AnimationController _entrance;
   bool _reduceMotion = false;
   int _videoGeneration = 0;
   int _imageIndex = 0;
@@ -74,6 +83,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void initState() {
     super.initState();
     _zoom = AnimationController(vsync: this, duration: const Duration(seconds: 14));
+    _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updatePalette();
     });
@@ -84,6 +94,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     super.didChangeDependencies();
     final reduced = MediaQuery.of(context).disableAnimations;
     _reduceMotion = reduced;
+    if (reduced) { _entrance.stop(); _entrance.value = 1; }
     _syncMotion();
     _syncPreview();
   }
@@ -91,6 +102,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didUpdateWidget(covariant FeaturedHero oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.title != widget.item.title && !_reduceMotion) {
+      _entrance.forward(from: 0);
+    }
     if (oldWidget.item.backdrop != widget.item.backdrop ||
         oldWidget.item.secondaryBackdrop != widget.item.secondaryBackdrop ||
         oldWidget.item.cover != widget.item.cover) {
@@ -100,7 +114,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       });
     }
     if (oldWidget.autoplay != widget.autoplay ||
-        oldWidget.item.previewUrl != widget.item.previewUrl) {
+        oldWidget.item.previewUrl != widget.item.previewUrl ||
+        oldWidget.item.title != widget.item.title) {
       _stopPreview();
       _syncPreview();
     }
@@ -174,6 +189,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void dispose() {
     _stopPreview();
     _zoom.dispose();
+    _entrance.dispose();
     super.dispose();
   }
 
@@ -185,39 +201,51 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       return LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 650;
         final scale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 3.0).toDouble();
-        final heroHeight = (compact ? 390.0 : 350.0) + (scale - 1) * 190;
+        final heroHeight = featuredHeroHeight(constraints.maxWidth, MediaQuery.sizeOf(context).height, scale);
         return AnimatedContainer(
-          duration: const Duration(milliseconds: 700),
+          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
           height: heroHeight,
           padding: const EdgeInsets.all(1.4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(20),
             gradient: LinearGradient(colors: [
-              c.accent.withOpacity(.8), Colors.white.withOpacity(.1),
-              c.accentAlt.withOpacity(.8),
+              c.accent.withOpacity(.30), Colors.white.withOpacity(.12),
+              c.accentAlt.withOpacity(.18),
             ]),
             boxShadow: [BoxShadow(color: c.accent.withOpacity(.22),
-                blurRadius: 40, spreadRadius: -4)],
+                blurRadius: 24, spreadRadius: -8)],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(22.6),
+            borderRadius: BorderRadius.circular(18.6),
             child: Stack(fit: StackFit.expand, children: [
               ColoredBox(color: c.background),
               Align(
                 alignment: Alignment.centerRight,
                 child: FractionallySizedBox(
-                  widthFactor: compact ? 1 : .66, heightFactor: 1,
-                  child: _media(),
+                  widthFactor: 1, heightFactor: 1,
+                  child: FadeTransition(opacity: Tween<double>(begin: .2, end: 1).animate(_entrance), child: _media()),
                 ),
               ),
               DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-                colors: [c.background, c.background.withOpacity(.92),
-                  c.background.withOpacity(.55), c.background.withOpacity(compact ? .25 : 0)],
-                stops: const [0, .36, .6, 1],
+                colors: [c.background.withOpacity(.98), c.background.withOpacity(.83),
+                  c.background.withOpacity(.28), c.background.withOpacity(compact ? .30 : .03)],
+                stops: const [0, .32, .65, 1],
               ))),
+              DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.transparent, c.background.withOpacity(.94)],
+                stops: const [0, .48, 1],
+              ))),
+              if (!_videoReady && _imageIndex < _images.length &&
+                  _images[_imageIndex].poster && !compact && constraints.maxWidth >= 900 && scale <= 1.3)
+                Positioned(right: 46, top: 42, bottom: 42,
+                  width: (constraints.maxWidth * .23).clamp(130.0, 280.0).toDouble(),
+                  child: Image(image: _provider(_images[_imageIndex].source),
+                    fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+
               Padding(
-                padding: EdgeInsets.fromLTRB(compact ? 12 : 44, 22, compact ? 12 : 20, _videoReady ? 76 : 26),
-                child: _info(c, it, compact),
+                padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, _videoReady ? 76 : 36),
+                child: FadeTransition(opacity: _entrance, child: _info(c, it, compact)),
               ),
               if (_videoReady)
                 Positioned(right: 12, bottom: 12, child: Row(children: [
@@ -247,7 +275,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       if (current != null)
         ClipRect(child: AnimatedBuilder(
           animation: _zoom,
-          child: Image(image: _provider(current.source), fit: BoxFit.cover,
+          child: Image(key: ValueKey(current.source), image: _provider(current.source), fit: BoxFit.cover,
             alignment: current.poster ? Alignment.center : Alignment.centerRight,
             errorBuilder: (_, __, ___) {
               final failed = _imageIndex;
@@ -270,25 +298,23 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       if (_video != null)
         AnimatedOpacity(
           opacity: _videoReady ? 1 : 0,
-          duration: const Duration(milliseconds: 900),
+          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
           child: Video(controller: _video!, controls: NoVideoControls, fit: BoxFit.cover),
         ),
     ]);
   }
 
   Widget _info(SameeriPalette c, Featured it, bool compact) => Align(
-    alignment: Alignment.centerLeft,
+    alignment: Alignment.bottomLeft,
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 540),
+      constraints: const BoxConstraints(maxWidth: 620),
       child: SingleChildScrollView(
         primary: false,
         child: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start, children: [
           _chip(c, it.reason),
           const SizedBox(height: 16),
-          Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.white, fontSize: compact ? 34 : 46,
-                height: 1.02, fontWeight: FontWeight.w800, letterSpacing: -1)),
+          _title(it, compact),
           const SizedBox(height: 14),
           Wrap(spacing: 14, runSpacing: 5, children: [
             if (it.match != null)
@@ -298,8 +324,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
               Text(m, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           ]),
           const SizedBox(height: 12),
-          Text(it.overview, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.35)),
+          Text(it.overview, maxLines: compact ? 3 : 4, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.5)),
           const SizedBox(height: 20),
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
@@ -322,6 +348,19 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       ),
     ),
   );
+
+  Widget _title(Featured item, bool compact) {
+    final text = Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: Colors.white, fontSize: compact ? 34 : 52,
+        height: 1.04, fontWeight: FontWeight.w800, letterSpacing: -1));
+    final logo = Uri.tryParse(item.titleLogo ?? '');
+    if (logo == null || logo.scheme != 'https' || logo.host.isEmpty) return text;
+    return Semantics(label: item.title, image: true, child: Image.network(
+      logo.toString(), height: compact ? 70 : 110, fit: BoxFit.contain,
+      alignment: Alignment.centerLeft,
+      frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : text,
+      errorBuilder: (_, __, ___) => text));
+  }
 
   void _trailerError() {
     showPlatformSnackbar(
