@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
@@ -272,6 +273,12 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _current(int generation) => !_disposed && generation == _generation;
 
   Future<void> _start(TrailerAsset asset, int generation) async {
+    // Explicit opt-in for a known-good video, never enabled in normal use.
+    if (PreviewDiagnostics.terminalEnabled && asset.source == TrailerSource.youtube &&
+        Platform.environment['SAMEERI_TRAILER_TEST_VIDEO'] == '1') {
+      asset = TrailerAsset.youtube('_D0hm_akpFw')!;
+      PreviewDiagnostics.trace(PreviewTraceStage.probeVideoOverride);
+    }
     if (!_current(generation) || _isolation.episodeReserved) return;
     _activeAsset = asset;
     if (!_circuit.allows(asset.source)) {

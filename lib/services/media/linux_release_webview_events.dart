@@ -33,7 +33,8 @@ class LinuxReleaseWebViewEvents {
     if (controller == null || controller.isDisposed) {
       return navigation ? false : null;
     }
-    PreviewDiagnostics.trace(PreviewTraceStage.nativeEventReceived);
+    PreviewDiagnostics.trace(PreviewTraceStage.nativeEventReceived,
+      nativeMethod: call.method, progress: args['progress'] is int ? args['progress'] as int : null);
     switch (call.method) {
       case 'onViewCreated':
         controller.handleViewCreated(id);

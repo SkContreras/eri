@@ -16,7 +16,7 @@ enum PreviewDiagnosticProvider { anilist, tmdb, jikan }
 /// or credentials are accepted. Existing log sink retains its opt-in policy.
 enum PreviewTraceStage {
   manualRequested, visibility, windowCheck, geometryRejected,
-  releaseEventHandler, nativeEventReceived,
+  releaseEventHandler, nativeEventReceived, pageFinished, documentProbe, probeChannelReceived, probeVideoOverride,
   nativeWait, nativeCreated, handshakeConfirmed,
   nativePrepare, assetLoaded, navigationDecision, pageStarted, resourceError,
   channelRegistered, htmlLoadStart, htmlLoadReturned, nativePrepareFailed,
@@ -36,7 +36,9 @@ class PreviewDiagnostics {
     bool? visible, bool? nativeVisible, bool? active, bool? focused,
     bool? mainFrame, bool? allowed, bool? ready, bool? hasSurface,
     bool? blocked, int? generation, int? width, int? height,
-    int? code, String? bridgeType,
+    int? code, String? bridgeType, String? nativeMethod, int? progress,
+    bool? arithmetic, bool? titleMatches, bool? channelPresent, bool? scriptPresent,
+    bool? probeSent, String? documentState, int? attempt,
   }) {
     if (!terminalEnabled) return;
     stdout.writeln('[TrailerDebug] ${jsonEncode(<String, Object>{
@@ -53,6 +55,15 @@ class PreviewDiagnostics {
       if (generation != null) 'generation': generation,
       if (width != null) 'width': width,
       if (height != null) 'height': height,
+      if (nativeMethod != null && const {'onViewCreated','onPageStarted','onPageFinished','onUrlChange','onProgress','onNavigationRequest','onWebResourceError','onJavaScriptMessage'}.contains(nativeMethod)) 'nativeMethod': nativeMethod,
+      if (progress != null && progress >= 0 && progress <= 100) 'progress': progress,
+      if (arithmetic != null) 'arithmetic': arithmetic,
+      if (titleMatches != null) 'titleMatches': titleMatches,
+      if (channelPresent != null) 'channelPresent': channelPresent,
+      if (scriptPresent != null) 'scriptPresent': scriptPresent,
+      if (probeSent != null) 'probeSent': probeSent,
+      if (documentState != null && const {'loading','interactive','complete','unavailable'}.contains(documentState)) 'documentState': documentState,
+      if (attempt != null) 'attempt': attempt,
       if (code != null && const {-1,0,1,2,3,5,100,101,150,153,429}.contains(code)) 'code': code,
       if (bridgeType != null && const {'bridgeReady','resetDone','loading','ready','stateChanged','ended','stopped','error','autoplayBlocked'}.contains(bridgeType)) 'bridgeType': bridgeType,
     })}');

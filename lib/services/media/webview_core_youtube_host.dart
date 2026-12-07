@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'dart:math';
@@ -115,6 +116,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
             host._rejectDocument();
           }
         },
+        onPageFinished: (url) {
+          PreviewDiagnostics.trace(PreviewTraceStage.pageFinished);
+        },
         onWebResourceError: (error) {
           PreviewDiagnostics.trace(PreviewTraceStage.resourceError, mainFrame: error.isForMainFrame);
           if (error.isForMainFrame == true) host._rejectDocument();
@@ -152,6 +156,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       PreviewDiagnostics.trace(PreviewTraceStage.htmlLoadReturned);
     }
     PreviewDiagnostics.trace(PreviewTraceStage.bridgeWait, generation: _active, ready: _bridgeReady);
+    if (PreviewDiagnostics.terminalEnabled) unawaited(_probeDocument());
     await _bridge.future.timeout(const Duration(seconds: 5));
     if (_disposed || !_trustedDocument || !_bridgeReady) {
       throw const TrailerError(TrailerErrorKind.infrastructure);
@@ -166,6 +171,58 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _handshakeConfirmed = true;
     PreviewDiagnostics.trace(PreviewTraceStage.handshakeConfirmed);
   }
+  // Observational only: no navigation, no player commands and no raw values
+  // printed. Run alongside the existing handshake deadline.
+  Future<void> _probeDocument() async {
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      if (_disposed || !_trustedDocument || _bridgeReady) return;
+      await Future<void>.delayed(Duration(milliseconds: attempt == 1 ? 150 : 700));
+      if (_disposed || !_trustedDocument || _bridgeReady) return;
+      try {
+        final arithmetic = await _controller.evaluateJavaScript('2 + 2')
+            .timeout(const Duration(milliseconds: 500));
+        if (_disposed || !_trustedDocument || _bridgeReady) return;
+        final title = await _controller.getTitle()
+            .timeout(const Duration(milliseconds: 500));
+        if (_disposed || !_trustedDocument || _bridgeReady) return;
+        final result = await _controller.evaluateJavaScript("""
+          (() => {
+            const channel = window.SameeriPreview;
+            const present = !!channel && typeof channel.postMessage === 'function';
+            let sent = false;
+            if (present && document.title === 'Sameeri — YouTube preview') {
+              try {
+                channel.postMessage(JSON.stringify({type:'diagnosticProbe',nonce:'$_nonce'}));
+                sent = true;
+              } catch (_) {}
+            }
+            return JSON.stringify({
+              state: document.readyState,
+              channel: present,
+              script: typeof window.SameeriPreviewBridge === 'object',
+              sent: sent,
+              width: document.documentElement.clientWidth,
+              height: document.documentElement.clientHeight
+            });
+          })()
+        """).timeout(const Duration(milliseconds: 600));
+        if (_disposed || !_trustedDocument) return;
+        final decoded = jsonDecode(result ?? 'null');
+        final data = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+        PreviewDiagnostics.trace(PreviewTraceStage.documentProbe, attempt: attempt,
+          arithmetic: arithmetic == '4', titleMatches: title == 'Sameeri — YouTube preview',
+          documentState: data['state'] is String ? data['state'] as String : 'unavailable',
+          channelPresent: data['channel'] == true, scriptPresent: data['script'] == true,
+          probeSent: data['sent'] == true,
+          width: data['width'] is int ? data['width'] as int : null,
+          height: data['height'] is int ? data['height'] as int : null);
+      } catch (_) {
+        PreviewDiagnostics.trace(PreviewTraceStage.documentProbe, attempt: attempt,
+          documentState: 'unavailable');
+      }
+    }
+  }
+
   @override
   Stream<PreviewEvent> get events => _events.stream;
 
@@ -185,6 +242,11 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
 
   void _receive(String raw) {
     if (_disposed || !_trustedDocument) return;
+    if (PreviewDiagnostics.terminalEnabled && _htmlRequested &&
+        raw == jsonEncode({'type':'diagnosticProbe','nonce':_nonce})) {
+      PreviewDiagnostics.trace(PreviewTraceStage.probeChannelReceived);
+      return;
+    }
     final msg = YouTubeBridgeMessage.decode(raw, expectedNonce: _nonce);
     if (msg == null) {
       PreviewDiagnostics.trace(PreviewTraceStage.bridgeRejected);
