@@ -135,6 +135,8 @@ class _StreamingHomeState extends State<StreamingHome> {
       items.add(Featured(
         title: AnimeDiscovery.titles(m).first,
         anilistId: m['id'] as int, genres: AnimeDiscovery.genres(m),
+        artworkYear: m['seasonYear'] is int ? m['seasonYear'] as int : null,
+        artworkFormat: m['format'] as String?, artworkAliases: AnimeDiscovery.titles(m),
         overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
         meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
           if (m['episodes'] != null) '${m['episodes']} episodios',
@@ -227,7 +229,9 @@ class _StreamingHomeState extends State<StreamingHome> {
       overview: description is String
           ? description.replaceAll(RegExp(r'<[^>]+>'), '') : fallback.overview,
       meta: const [], backdrop: banner is String ? banner : '',
-      cover: cover, reason: reason, match: null, youtubeId: youtubeId);
+      cover: cover, reason: reason, match: null, youtubeId: youtubeId,
+      artworkYear: anime?['seasonYear'] is int ? anime!['seasonYear'] as int : null,
+      artworkFormat: anime?['format'] as String?, artworkAliases: anime == null ? [] : AnimeDiscovery.titles(anime));
     try {
       final stored = await DatabaseService.getJiruHubDetail(package, url);
       final id = stored?.tmdbID;
@@ -272,9 +276,10 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
+    final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
     final metadata = AnimeDiscovery.metadataEnabled;
     final autoplay = AnimeDiscovery.autoplay;
     final rotation = box.get(SettingKey.homeRotation) != false;
@@ -382,6 +387,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                   return FeaturedCarousel(
                     key: ObjectKey(recommended),
                     items: recommended,
+                    tmdbArtwork: artwork && online,
                     initialIndex: FeaturedSession.shared.indexFor(profileKey, recommended),
                     onSelectionChanged: (item) => FeaturedSession.shared.select(profileKey, item),
                     autoplay: autoplay,
@@ -401,6 +407,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                   return FeaturedHero(
                     key: ValueKey('$metadata|$key|${item.backdrop}|${item.secondaryBackdrop}|${item.cover}|${item.youtubeId}'),
                     item: item,
+                    tmdbArtwork: artwork && metadata,
                     autoplay: autoplay,
                     profile: performance, animations: animations, initialSound: sound,
                     isFavorite: isFavorite,
