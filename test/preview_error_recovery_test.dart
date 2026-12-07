@@ -129,6 +129,26 @@ void main() {
     expect(circuit.failures(yt),0);
     media.dispose(); await tester.pump(); isolation.dispose();
   });
+  testWidgets('an open YouTube circuit still admits resolved direct media', (tester) async {
+    final isolation = PlaybackIsolation();
+    final circuit = PreviewCircuitBreaker()..failure(yt, code(153));
+    final allocated = <TrailerSource>[];
+    final media = FeaturedMediaController(isolation:isolation, circuit:circuit,
+      createSession: (source, _) { allocated.add(source); return null; });
+    const anime = Featured(title:'Anime',overview:'',meta:[],backdrop:'',reason:'',match:null);
+    final youtube = TrailerAsset.youtube('abcdefghijk')!;
+    final direct = TrailerAsset.direct('https://example.org/trailer.mp4')!;
+    media.selectAnime(anime, enabled:true, profile:HomePerformanceProfile.balanced,
+      resolveAlternatives:(_,__) async => [youtube, direct]);
+    await tester.pump(const Duration(seconds:3)); await tester.pump();
+    expect(allocated, [TrailerSource.directVideo]);
+    media.selectAnime(anime, enabled:true, profile:HomePerformanceProfile.balanced,
+      resolve:(_,__) async => youtube);
+    await tester.pump(const Duration(seconds:3)); await tester.pump();
+    expect(media.error?.kind, TrailerErrorKind.circuitOpen);
+    expect(allocated, [TrailerSource.directVideo]);
+    media.dispose(); await tester.pump(); isolation.dispose();
+  });
   testWidgets('three initialization failures prevent fourth native allocation', (tester) async {
     final isolation = PlaybackIsolation();
     final circuit = PreviewCircuitBreaker();

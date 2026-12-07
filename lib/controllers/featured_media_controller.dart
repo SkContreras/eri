@@ -185,11 +185,6 @@ class FeaturedMediaController extends ChangeNotifier {
       return;
     }
     if (_disposed) return;
-    if (!_circuit.allows(TrailerSource.youtube)) {
-      select(null, enabled:false, profile:profile);
-      _log(PreviewDiagnosticEvent.circuitBlocked);
-      return;
-    }
     final generation = ++_generation;
     _alternatives.clear();
     _activeAsset = null;
@@ -240,9 +235,21 @@ class FeaturedMediaController extends ChangeNotifier {
       }
       if (!_current(generation)) return;
       final seen = <String>{};
-      final usable = assets.where((asset) => !_cache.isRejected(asset, embedding:true) &&
-          seen.add(asset.reference)).take(3).toList();
-      if (usable.isEmpty) { _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable)); return; }
+      var blocked = false;
+      final usable = assets.where((asset) {
+        if (_cache.isRejected(asset, embedding:true)) return false;
+        if (!_circuit.allows(asset.source)) {
+          blocked = true;
+          return false;
+        }
+        return seen.add(asset.reference);
+      }).take(3).toList();
+      if (blocked) _log(PreviewDiagnosticEvent.circuitBlocked);
+      if (usable.isEmpty) {
+        _finish(generation, error: TrailerError(blocked
+            ? TrailerErrorKind.circuitOpen : TrailerErrorKind.unavailable));
+        return;
+      }
       _alternatives.addAll(usable.skip(1));
       _queue = _queue.then((_) => _start(usable.first, generation));
     } on TimeoutException {
