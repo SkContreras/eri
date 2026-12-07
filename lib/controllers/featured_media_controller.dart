@@ -17,9 +17,9 @@ export 'package:jiruhub/models/featured_media_state.dart';
 
 class FeaturedMediaController extends ChangeNotifier {
   FeaturedMediaController({PreviewSessionFactory? createSession, PlaybackIsolation? isolation,
-      this.reuseYouTubeBetweenSelections = false, PreviewCircuitBreaker? circuit,
+      this.reuseYouTubeBetweenSelections = true, PreviewCircuitBreaker? circuit,
       TrailerCache? cache})
-      : _createSession = createSession ?? createPreviewSession,
+      : _createSession = createSession ?? createDesktopPreviewSession,
         _isolation = isolation ?? PlaybackIsolation.shared,
         _circuit = circuit ?? PreviewCircuitBreaker.shared,
         _cache = cache ?? TrailerCache.shared {
@@ -280,10 +280,20 @@ class FeaturedMediaController extends ChangeNotifier {
           _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
           return;
         }
-        _lease = lease;
         final PreviewSession? session;
-        try { session = _createSession(asset.source, _profile); }
-        catch (_) { throw const TrailerError(TrailerErrorKind.infrastructure); }
+        try {
+          session = await _createSession(asset.source, _profile);
+        } catch (_) {
+          lease.release();
+          throw const TrailerError(TrailerErrorKind.infrastructure);
+        }
+        if (!_current(generation) || _isolation.episodeReserved) {
+          // Keep the exclusive lease until native teardown has completed.
+          await session?.player.dispose();
+          lease.release();
+          return;
+        }
+        _lease = lease;
         if (session == null) {
           _finish(generation, error: const TrailerError(TrailerErrorKind.unsupported));
           return;
