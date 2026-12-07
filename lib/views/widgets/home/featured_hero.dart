@@ -10,6 +10,7 @@ import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'featured_media_controls.dart';
 import 'youtube_preview_view.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -121,11 +122,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _openingTrailer = false;
   }
   Future<void> _openTrailer(Featured item) async {
-    if (_openingTrailer || !_visible) return;
+    if (_openingTrailer || !_visible || PlaybackIsolation.shared.episodeReserved) return;
     setState(() => _openingTrailer = true);
     final generation = ++_trailerGeneration;
     final identity = item.identity;
-    bool current() => mounted && _visible && generation == _trailerGeneration &&
+    bool current() => mounted && _visible && !PlaybackIsolation.shared.episodeReserved && generation == _trailerGeneration &&
       widget.item.identity == identity;
     try {
       final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
@@ -164,6 +165,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _mediaController.addListener(_mediaChanged);
+    PlaybackIsolation.shared.addListener(_episodeReservationChanged);
     _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updatePalette();
@@ -213,8 +215,22 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _resolveArtwork();
   }
 
+  void _episodeReservationChanged() {
+    if (PlaybackIsolation.shared.episodeReserved) {
+      _invalidateTrailer();
+      _previewKey = null;
+      return;
+    }
+    // The home route may become visible while the episode is still disposing.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_visible || PlaybackIsolation.shared.episodeReserved) return;
+      _syncPreview();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _syncPreview() {
-    final enabled = widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
+    final enabled = !PlaybackIsolation.shared.episodeReserved && widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
     final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
     if (_previewKey == key) return;
     _previewKey = key;
@@ -237,6 +253,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void dispose() {
     ++_artworkGeneration;
     WidgetsBinding.instance.removeObserver(this);
+    PlaybackIsolation.shared.removeListener(_episodeReservationChanged);
     _mediaController.removeListener(_mediaChanged);
     _mediaController.dispose();
     _entrance.dispose();

@@ -7,6 +7,7 @@ import 'package:jiruhub/views/pages/watch/video/video_player_sidebar.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_content.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 
 class VideoPlayer extends StatefulWidget {
   const VideoPlayer({
@@ -34,31 +35,76 @@ class VideoPlayer extends StatefulWidget {
 
 class _VideoPlayerState extends State<VideoPlayer> {
   late VideoPlayerController _c;
+  late final EpisodePlaybackLease _lease;
+  bool _initialized = false;
+  bool _opening = false;
+  String? _openingError;
 
   @override
   void initState() {
-    _c = Get.put(
-      VideoPlayerController(
-        title: widget.title,
-        playList: widget.playList,
-        detailUrl: widget.detailUrl,
-        playIndex: widget.playerIndex,
-        episodeGroupId: widget.episodeGroupId,
-        runtime: widget.runtime,
-        anilistID: widget.anilistID,
-      ),
-      tag: widget.title,
-    );
     super.initState();
+    _lease = PlaybackIsolation.shared.reserveEpisode();
+    _openWhenExclusive();
+  }
+
+  Future<void> _openWhenExclusive() async {
+    if (_opening || _initialized) return;
+    _opening = true;
+    try {
+      await _lease.ready.timeout(const Duration(seconds: 12));
+      if (!mounted || !_lease.isActive) return;
+      if (Get.isRegistered<VideoPlayerController>(tag: widget.title)) {
+        throw StateError('Ya existe un reproductor para este título.');
+      }
+      _c = Get.put(
+        VideoPlayerController(
+          title: widget.title,
+          playList: widget.playList,
+          detailUrl: widget.detailUrl,
+          playIndex: widget.playerIndex,
+          episodeGroupId: widget.episodeGroupId,
+          runtime: widget.runtime,
+          anilistID: widget.anilistID,
+          playbackLease: _lease,
+        ),
+        tag: widget.title,
+      );
+      _initialized = true;
+      setState(() => _openingError = null);
+    } catch (_) {
+      if (mounted) setState(() => _openingError =
+        'No se pudo iniciar el episodio de forma exclusiva. Intenta de nuevo.');
+    } finally {
+      _opening = false;
+    }
   }
 
   @override
   void dispose() {
-    Get.delete<VideoPlayerController>(tag: widget.title);
+    if (_initialized) {
+      Get.delete<VideoPlayerController>(tag: widget.title);
+    } else {
+      _lease.release();
+    }
     super.dispose();
   }
 
   _buildContent() {
+    if (!_initialized) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_openingError == null) ...[
+          const CircularProgressIndicator(),
+          const SizedBox(height: 12),
+          const Text('Liberando reproductor de avances…'),
+        ] else ...[
+          Text(_openingError!),
+          TextButton(onPressed: () {
+            setState(() => _openingError = null);
+            _openWhenExclusive();
+          }, child: const Text('Reintentar')),
+        ],
+      ]));
+    }
     return Obx(() {
       final maxWidth = MediaQuery.of(context).size.width;
       return Row(

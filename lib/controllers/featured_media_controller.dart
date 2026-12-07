@@ -5,12 +5,33 @@ import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'package:jiruhub/models/featured_media_state.dart';
 import 'package:jiruhub/services/media/preview_player.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 export 'package:jiruhub/models/featured_media_state.dart';
 
 class FeaturedMediaController extends ChangeNotifier {
-  FeaturedMediaController({PreviewSessionFactory? createSession})
-      : _createSession = createSession ?? createPreviewSession;
+  FeaturedMediaController({PreviewSessionFactory? createSession, PlaybackIsolation? isolation})
+      : _createSession = createSession ?? createPreviewSession,
+        _isolation = isolation ?? PlaybackIsolation.shared {
+    _isolation.addListener(_onEpisodeReservation);
+  }
+
+  final PlaybackIsolation _isolation;
+  PreviewPlaybackLease? _lease;
+
+  void _onEpisodeReservation() {
+    if (_disposed || !_isolation.episodeReserved) return;
+    if (state == FeaturedMediaState.idle && _player == null) return;
+    final generation = ++_generation;
+    _timer?.cancel();
+    _release();
+    error = null;
+    state = FeaturedMediaState.idle;
+    // Reservation may happen during construction of a new route.
+    scheduleMicrotask(() {
+      if (!_disposed && generation == _generation) notifyListeners();
+    });
+  }
 
   final PreviewSessionFactory _createSession;
   FeaturedMediaState state = FeaturedMediaState.idle;
@@ -32,7 +53,6 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _muteChanging = false;
   Duration _limit = const Duration(seconds: 30);
   static Future<void> _queue = Future.value();
-  static PreviewPlayer? _activePlayer;
 
   void _state(FeaturedMediaState next) {
     state = next;
@@ -52,7 +72,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _timer?.cancel();
     _release();
     error = null;
-    if (!enabled || !profile.autoplay || _limit <= Duration.zero || asset == null) {
+    if (!enabled || _isolation.episodeReserved || !profile.autoplay || _limit <= Duration.zero || asset == null) {
       _state(FeaturedMediaState.idle);
       return;
     }
@@ -66,15 +86,16 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _current(int generation) => !_disposed && generation == _generation;
 
   Future<void> _start(TrailerAsset asset, int generation) async {
-    if (!_current(generation)) return;
+    if (!_current(generation) || _isolation.episodeReserved) return;
     _state(FeaturedMediaState.loading);
     if (!_current(generation)) return;
     try {
-      // A second hero must not allocate another native player while one is live.
-      if (_activePlayer != null) {
+      final lease = _isolation.tryAcquirePreview();
+      if (lease == null) {
         _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
         return;
       }
+      _lease = lease;
       final session = _createSession(asset.source, _profile);
       if (session == null) {
         _finish(generation, error: const TrailerError(TrailerErrorKind.unsupported));
@@ -82,7 +103,6 @@ class FeaturedMediaController extends ChangeNotifier {
       }
       final player = session.player;
       _player = player;
-      _activePlayer = player;
       surface = session.surface;
       _subscription = player.events.listen((event) => _onEvent(event, generation),
         onError: (Object _) => _finish(generation,
@@ -198,6 +218,8 @@ class FeaturedMediaController extends ChangeNotifier {
 
   void _release() {
     final player = _player;
+    final lease = _lease;
+    _lease = null;
     final subscription = _subscription;
     _subscription = null;
     _player = null;
@@ -211,15 +233,11 @@ class FeaturedMediaController extends ChangeNotifier {
     _muteChanging = false;
     _queue = _queue.then((_) async {
       try { await subscription?.cancel(); } catch (_) {}
-      try { await player?.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
+      if (player == null) { lease?.release(); return; }
+      try { await player.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
       try {
-        if (player != null) {
-          // Bound queue wait, but only free the slot after actual disposal.
-          final disposal = player.dispose().then((_) {
-            if (identical(_activePlayer, player)) _activePlayer = null;
-          });
-          await disposal.timeout(const Duration(seconds: 5));
-        }
+        // A timeout must not release the lease: the native player may still exist.
+        await player.dispose().then<void>((_) { lease?.release(); }).timeout(const Duration(seconds: 5));
       } catch (_) {
         // Fail closed: do not create a second player if disposal failed.
       }
@@ -229,6 +247,7 @@ class FeaturedMediaController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _isolation.removeListener(_onEpisodeReservation);
     ++_generation;
     _timer?.cancel();
     _release();
