@@ -2,16 +2,19 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
-for cmd in xdg-user-dir install cp chmod mkdir; do
+for cmd in xdg-user-dir install cp chmod mkdir rm; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "Missing dependency: $cmd" >&2; exit 1; }
 done
 share=${XDG_DATA_HOME:-$HOME/.local/share}
 appdir=$share/sameeri
 profile=$share/sameeri-profile
-desktop=$share/applications/sameeri.desktop
+desktop=$share/applications/com.skcontreras.sameeri.desktop
+legacy_desktop=$share/applications/sameeri.desktop
 active_extensions=(animefenix.vip hentaila.com jiruhublatino jkanime.net mangadex.org tioanime tiohentai)
+bundle=${1:-app}
+[[ $# -le 1 ]] || { echo 'Usage: ./install.sh [bundle-directory]' >&2; exit 1; }
 
-[[ -f app/jiruhub && -f app/icon.png && -d app/lib && -d app/data ]] || { echo "Incomplete application bundle" >&2; exit 1; }
+[[ -f "$bundle/jiruhub" && -d "$bundle/lib" && -d "$bundle/data" ]] || { echo "Incomplete application bundle" >&2; exit 1; }
 for extension in "${active_extensions[@]}"; do
   [[ -f extensions/$extension.js ]] || { echo "Missing extension: $extension" >&2; exit 1; }
 done
@@ -21,7 +24,10 @@ done
 [[ ! -e "$appdir" || -f "$appdir/.sameeri-install" ]] || { echo "Refusing to overwrite unrecognized directory: $appdir" >&2; exit 1; }
 mkdir -p -- "$appdir" "$profile/config" "$profile/documents/jiruhub/extensions" "$profile/cache" "$profile/data" "$share/applications"
 touch "$appdir/.sameeri-install"
-cp -a --remove-destination app/. "$appdir/"
+cp -a --remove-destination "$bundle/." "$appdir/"
+if [[ ! -f "$bundle/icon.png" ]]; then
+  install -m644 assets/icon/logo.png "$appdir/icon.png"
+fi
 chmod 755 "$appdir/jiruhub"
 install -m755 launch-sameeri.sh "$appdir/launch-sameeri"
 install -m755 uninstall.sh "$appdir/uninstall.sh"
@@ -37,24 +43,38 @@ for extension in "${active_extensions[@]}"; do
   install -m644 "extensions/$extension.js" "$profile/documents/jiruhub/extensions/"
 done
 
-# Desktop entry Exec uses its own quoting and percent escaping.
-execpath=$appdir/launch-sameeri
-execpath=${execpath//\\/\\\\}
-execpath=${execpath//\"/\\\"}
-execpath=${execpath//\$/\\\$}
-execpath=${execpath//\`/\\\`}
-execpath=${execpath//%/%%}
-execpath=${execpath//\\/\\\\}
+# Desktop entries have two distinct escaping layers: Exec argument quoting
+# followed by the general desktop-entry string encoding.
+desktop_string() {
+  local value=$1
+  value=${value//\\/\\\\}
+  value=${value//$'\n'/\\n}
+  value=${value//$'\r'/\\r}
+  value=${value//$'\t'/\\t}
+  printf '%s' "$value"
+}
+desktop_exec() {
+  local value=$1
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  value=${value//\$/\\\$}
+  value=${value//\`/\\\`}
+  value=${value//%/%%}
+  desktop_string "\"$value\""
+}
+mkdir -p -- "$share/applications"
 cat > "$desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=サメeri
-Exec="$execpath"
-Icon=$appdir/icon.png
+Exec=$(desktop_exec "$appdir/launch-sameeri")
+Icon=$(desktop_string "$appdir/icon.png")
 Terminal=false
 Categories=AudioVideo;Player;Network;
-StartupWMClass=jiruhub
+StartupWMClass=com.skcontreras.sameeri
 DESKTOP
+# Remove the previous shortcut only after writing the replacement.
+rm -f -- "$legacy_desktop"
 echo "Installed サメeri in $appdir"
 echo "Original JiruHub paths were not modified."
 echo "Uninstall: $appdir/uninstall.sh"

@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jiruhub/views/pages/extension/extension_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/views/pages/settings/settings_page.dart';
 import 'package:jiruhub/router/router.dart';
@@ -49,111 +52,84 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
     super.dispose();
   }
 
-  Widget _title() {
-    return const DragToMoveArea(
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Text(
-          'サメeri',
-          style: TextStyle(
-            fontSize: 20.0,
-            fontWeight: FontWeight.bold,
-          ),
+  static const _routes = [
+    '/', '/search', '/extension', '/extension_repo', '/settings',
+  ];
+
+  void _go(int i) {
+    c.changeTab(i);
+    router.go(_routes[i]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The shell inherits the single NeonBackground from the app builder.
+    return Material(
+      type: MaterialType.transparency,
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(color: Colors.white),
+        child: Column(
+          children: [
+            _titleBar(context),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Obx(() => _SideRail(
+                        selected: c.selectedTab.value,
+                        onSelect: _go,
+                      )),
+                  Expanded(child: widget.child),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return fluent.NavigationView(
-      appBar: fluent.NavigationAppBar(
-        leading: () {
-          return fluent.IconButton(
-            icon: const Icon(fluent.FluentIcons.back, size: 12.0),
-            onPressed: () {
-              if (router.canPop()) {
-                context.pop();
-                setState(() {});
-              }
-            },
-          );
-        }(),
-        title: _title(),
-        actions: Obx(
-          () => Row(
-            children: [
-              const Spacer(),
-              ...c.actions,
-              SizedBox(
-                width: 138,
-                height: 50,
-                child: WindowCaption(
-                  backgroundColor: Colors.transparent,
-                  brightness: fluent.FluentTheme.of(context).brightness,
+  Widget _titleBar(BuildContext context) => SizedBox(
+        height: 56,
+        child: Row(
+          children: [
+            const SizedBox(width: 12),
+            IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              color: Colors.white,
+              icon: const Icon(Icons.arrow_back_rounded, size: 22),
+              onPressed: () {
+                if (router.canPop()) context.pop();
+              },
+            ),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: DragToMoveArea(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'サメeri',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -.5,
+                    ),
+                  ),
                 ),
-              )
-            ],
-          ),
+              ),
+            ),
+            Obx(() => Row(children: [...c.actions])),
+            const SizedBox(
+              width: 138,
+              height: 56,
+              child: WindowCaption(
+                brightness: Brightness.dark,
+                backgroundColor: Colors.transparent,
+              ),
+            ),
+          ],
         ),
-        automaticallyImplyLeading: false,
-      ),
-      paneBodyBuilder: (item, body) {
-        return widget.child;
-      },
-      pane: fluent.NavigationPane(
-        size: const fluent.NavigationPaneSize(openMaxWidth: 200),
-        selected: c.selectedTab.value,
-        onChanged: c.changeTab,
-        displayMode: fluent.PaneDisplayMode.compact,
-        footerItems: [
-          fluent.PaneItemSeparator(),
-          fluent.PaneItem(
-            icon: const Icon(fluent.FluentIcons.repo),
-            title: Text('common.extension-repo'.i18n),
-            body: const ExtensionPage(),
-            onTap: () {
-              router.go('/extension_repo');
-            },
-          ),
-          fluent.PaneItem(
-            icon: const Icon(fluent.FluentIcons.settings),
-            title: Text('common.settings'.i18n),
-            body: const SettingsPage(),
-            onTap: () {
-              router.go('/settings');
-            },
-          ),
-        ],
-        items: [
-          fluent.PaneItem(
-            icon: const Icon(fluent.FluentIcons.home),
-            title: Text('common.home'.i18n),
-            body: const HomePage(),
-            onTap: () {
-              router.go('/');
-            },
-          ),
-          fluent.PaneItem(
-            icon: const Icon(fluent.FluentIcons.search),
-            title: Text('common.search'.i18n),
-            body: const SearchPage(),
-            onTap: () {
-              router.go('/search');
-            },
-          ),
-          fluent.PaneItem(
-            icon: const Icon(fluent.FluentIcons.add_in),
-            title: Text('common.extension'.i18n),
-            body: const ExtensionPage(),
-            onTap: () {
-              router.go('/extension');
-            },
-          ),
-        ],
-      ),
-    );
-  }
+      );
 
   @override
   void onWindowResize() {
@@ -174,6 +150,149 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
       );
     });
   }
+}
+
+class _SideRail extends StatelessWidget {
+  const _SideRail({required this.selected, required this.onSelect});
+
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final pc = Get.find<PaletteController>();
+    return Container(
+      width: 64,
+      margin: const EdgeInsets.fromLTRB(10, 4, 0, 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Obx(() {
+            final p = pc.palette.value;
+            Widget item(IconData icon, int i, String label) => _RailButton(
+                  icon: icon,
+                  label: label,
+                  active: selected == i,
+                  accent: p.accent,
+                  onTap: () => onSelect(i),
+                );
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: p.surface.withOpacity(.55),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Colors.white.withOpacity(.08)),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxHeight < 340;
+                  return Column(
+                    children: [
+                      if (!compact) ...[
+                        const SizedBox(height: 14),
+                        const Icon(Icons.menu_rounded,
+                            size: 22, color: Colors.white70),
+                        const SizedBox(height: 18),
+                      ],
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              item(Icons.home_outlined, 0, 'common.home'.i18n),
+                              item(Icons.search_rounded, 1, 'common.search'.i18n),
+                              item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(
+                        height: 1,
+                        width: 28,
+                        color: Colors.white.withOpacity(.12),
+                      ),
+                      const SizedBox(height: 8),
+                      item(Icons.inventory_2_outlined, 3, 'common.extension-repo'.i18n),
+                      item(Icons.settings_outlined, 4, 'common.settings'.i18n),
+                      const SizedBox(height: 10),
+                    ],
+                  );
+                },
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+class _RailButton extends StatelessWidget {
+  const _RailButton({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 64,
+        height: 50,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (active)
+              Positioned(
+                left: 0,
+                child: Container(
+                  width: 3,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(3),
+                    boxShadow: [
+                      BoxShadow(color: accent.withOpacity(.8), blurRadius: 10),
+                    ],
+                  ),
+                ),
+              ),
+            Semantics(
+              selected: active,
+              child: Tooltip(
+                message: label,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: active ? accent.withOpacity(.16) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: active ? accent.withOpacity(.55) : Colors.transparent,
+                    ),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: onTap,
+                      child: Icon(icon, size: 22,
+                          color: active ? Colors.white : Colors.white70),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class AndroidMainPage extends fluent.StatefulWidget {

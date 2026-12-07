@@ -3,7 +3,8 @@ set -euo pipefail
 share=${XDG_DATA_HOME:-$HOME/.local/share}
 appdir=$share/sameeri
 profile=$share/sameeri-profile
-desktop=$share/applications/sameeri.desktop
+desktop=$share/applications/com.skcontreras.sameeri.desktop
+legacy_desktop=$share/applications/sameeri.desktop
 case "${1:-}" in
   "") purge=false ;;
   --purge) purge=true ;;
@@ -16,7 +17,7 @@ fi
 if [[ -f "$appdir/.sameeri-install" ]]; then
   rm -rf -- "$appdir"
 fi
-rm -f -- "$desktop"
+rm -f -- "$desktop" "$legacy_desktop"
 if $purge; then
   rm -rf -- "$profile"
 else

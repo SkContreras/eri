@@ -12,7 +12,8 @@ import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/search_appbar.dart';
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.initialQuery});
+  final String? initialQuery;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -26,7 +27,9 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     c = Get.put(SearchPageController());
-    _query = TextEditingController(text: c.search.value);
+    final initial = widget.initialQuery;
+    _query = TextEditingController(text: initial ?? c.search.value);
+    if (initial != null) c.search.value = initial;
     c.isPageOpen = true;
     if (c.needRefresh) {
       c.getRuntime();

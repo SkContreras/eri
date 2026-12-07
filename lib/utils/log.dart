@@ -11,14 +11,26 @@ final logger = Logger('Miru');
 class MiruLog {
   static final logFilePath = path.join(JiruHubDirectory.getDirectory, 'jiruhub.log');
 
+  static bool _initialized = false;
+  static bool _storageReady = false;
+
+  static void enableFileLogging() => _storageReady = true;
+
   static void ensureInitialized() {
+    if (_initialized) return;
+    _initialized = true;
     Logger.root.level = Level.ALL;
     Logger.root.onRecord.listen((record) {
       final log =
           '${record.loggerName} ${record.level.name} ${record.time}: ${record.message} ${record.error ?? ''} ${record.stackTrace ?? ''}';
       // 如果是开发环境则打印到控制台
-      if (kReleaseMode) {
-        writeLogToFile(log);
+      if (kReleaseMode && _storageReady) {
+        try {
+          writeLogToFile(log);
+        } catch (error) {
+          debugPrint('Unable to write log: $error');
+          debugPrint(log);
+        }
         return;
       }
 
@@ -28,7 +40,7 @@ class MiruLog {
 
   // 写入日志到文件
   static void writeLogToFile(String log) {
-    if (!JiruHubStorage.getSetting(SettingKey.saveLog)) {
+    if (!_storageReady || JiruHubStorage.getSetting(SettingKey.saveLog) != true) {
       return;
     }
     final file = File(logFilePath);

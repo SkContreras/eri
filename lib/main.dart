@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -8,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:jiruhub/controllers/application_controller.dart';
+import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/utils/log.dart';
+import 'package:jiruhub/utils/startup_options.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/views/pages/debug_page.dart';
@@ -19,6 +20,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
+import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -31,32 +33,33 @@ void main(List<String> args) async {
   }
 
   runZonedGuarded(() async {
-    FlutterError.onError = (FlutterErrorDetails details) {
-      logger.severe("", details.exception, details.stack);
-    };
-
     WidgetsFlutterBinding.ensureInitialized();
+    MiruLog.ensureInitialized();
+    FlutterError.onError = (FlutterErrorDetails details) {
+      FlutterError.presentError(details);
+      logger.severe('Flutter error', details.exception, details.stack);
+    };
 
     // 多窗口
     if (args.firstOrNull == 'multi_window') {
-      final windowId = int.parse(args[1]);
-      final arguments = args[2].isEmpty
-          ? const {}
-          : jsonDecode(args[2]) as Map<String, dynamic>;
-
-      Map windows = {
-        "debug": ExtensionDebugWindow(
-          windowController: WindowController.fromWindowId(windowId),
-        ),
-      };
-      runApp(windows[arguments["name"]]);
+      final windowId = StartupOptions.debugWindowId(args);
+      if (windowId == null) {
+        logger.warning('Invalid multi_window arguments');
+        runApp(const MaterialApp(home: Scaffold(
+          body: Center(child: Text('No se pudo abrir la ventana auxiliar.')),
+        )));
+        return;
+      }
+      runApp(ExtensionDebugWindow(
+        windowController: WindowController.fromWindowId(windowId),
+      ));
       return;
     }
 
     // 主窗口
     await JiruHubDirectory.ensureInitialized();
     await JiruHubStorage.ensureInitialized();
-    MiruLog.ensureInitialized();
+    MiruLog.enableFileLogging();
     await ApplicationUtils.ensureInitialized();
     await MiruRequest.ensureInitialized();
     ExtensionUtils.ensureInitialized();
@@ -64,8 +67,9 @@ void main(List<String> args) async {
 
     if (!Platform.isAndroid) {
       await windowManager.ensureInitialized();
-      final sizeArr = JiruHubStorage.getSetting(SettingKey.windowSize).split(",");
-      final size = Size(double.parse(sizeArr[0]), double.parse(sizeArr[1]));
+      final size = StartupOptions.windowSize(
+        JiruHubStorage.getSetting(SettingKey.windowSize),
+      );
       WindowOptions windowOptions = WindowOptions(
         size: size,
         center: true,
@@ -73,16 +77,15 @@ void main(List<String> args) async {
         titleBarStyle: TitleBarStyle.hidden,
       );
       windowManager.waitUntilReadyToShow(windowOptions, () async {
-        final position = JiruHubStorage.getSetting(SettingKey.windowPosition);
-        if (position != null) {
-          final offsetArr = position.split(",");
-          final offset = Offset(
-            double.parse(offsetArr[0]),
-            double.parse(offsetArr[1]),
-          );
-          await windowManager.setPosition(
-            offset,
-          );
+        final offset = StartupOptions.windowPosition(
+          JiruHubStorage.getSetting(SettingKey.windowPosition),
+        );
+        if (offset != null) {
+          try {
+            await windowManager.setPosition(offset);
+          } catch (error, stack) {
+            logger.warning('Unable to restore window position', error, stack);
+          }
         }
         await windowManager.show();
         await windowManager.focus();
@@ -97,9 +100,11 @@ void main(List<String> args) async {
       SystemChrome.setSystemUIOverlayStyle(style);
     }
 
+    Get.put(PaletteController(), permanent: true);
     runApp(const MainApp());
   }, (error, stack) {
-    logger.severe("", error, stack);
+    logger.severe('Startup or unhandled error', error, stack);
+    stderr.writeln('サメeri: $error\n$stack');
   });
 }
 
@@ -177,10 +182,12 @@ class _MainAppState extends State<MainApp> {
       title: 'サメeri',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
-      themeMode: c.theme,
+      themeMode: ThemeMode.dark,
       darkTheme: fluent.FluentThemeData(
         brightness: Brightness.dark,
         visualDensity: VisualDensity.standard,
+        scaffoldBackgroundColor: Colors.transparent,
+        micaBackgroundColor: Colors.transparent,
       ),
       theme: fluent.FluentThemeData(
         visualDensity: VisualDensity.standard,
@@ -189,11 +196,7 @@ class _MainAppState extends State<MainApp> {
         I18nUtils.flutterI18nDelegate,
       ],
       builder: (context, child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.noScaling,
-          ),
-          child: Directionality(
+        return Directionality(
             textDirection: TextDirection.ltr,
             child: DefaultTextStyle(
               style: const TextStyle(
@@ -208,9 +211,8 @@ class _MainAppState extends State<MainApp> {
                   "Arial Unicode MS",
                 ],
               ),
-              child: child ?? const SizedBox(),
+              child: NeonBackground(child: child ?? const SizedBox()),
             ),
-          ),
         );
       },
     );

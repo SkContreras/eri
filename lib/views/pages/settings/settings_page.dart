@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/controllers/application_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/log.dart';
@@ -53,6 +54,19 @@ class _SettingsPageState extends State<SettingsPage> {
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 16),
+      ],
+      if (!Platform.isAndroid) ...[
+        SettingsSwitchTile(
+          isCard: true,
+          title: 'Recomendaciones en línea',
+          buildSubtitle: () => 'Permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Al desactivar se cancela la búsqueda y se borra su caché. No afecta la reproducción ni la sincronización configurada por separado.',
+          buildValue: () => AnimeDiscovery.enabled,
+          onChanged: (value) async {
+            await AnimeDiscovery.setEnabled(value);
+            if (mounted) setState(() {});
+          },
+        ),
+        const SizedBox(height: 10),
       ],
       // 常规设置
       SettingsExpanderTile(

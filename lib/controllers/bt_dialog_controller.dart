@@ -54,5 +54,6 @@ class BTDialogController extends GetxController {
       isDownloading.value = false;
     }
     isInstalled.value = await BTServerUtils.isInstalled();
+    await BTServerUtils.checkServer();
   }
 }
