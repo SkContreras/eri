@@ -204,17 +204,17 @@ class _SourcePicker extends StatelessWidget {
                           child: ui.Button(
                             onPressed: () => Navigator.pop(context, entry),
                             style: ui.ButtonStyle(
-                              padding: ui.ButtonState.all(
+                              padding: WidgetStateProperty.all(
                                   const EdgeInsets.symmetric(
                                       horizontal: 12, vertical: 9)),
-                              shape: ui.ButtonState.all(RoundedRectangleBorder(
+                              shape: WidgetStateProperty.all(RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(9))),
                               backgroundColor:
-                                  ui.ButtonState.resolveWith((states) {
-                                if (states.contains(ui.ButtonStates.pressing))
+                                  WidgetStateProperty.resolveWith((states) {
+                                if (states.contains(WidgetState.pressed))
                                   return accent.withOpacity(.22);
-                                if (states.contains(ui.ButtonStates.hovering) ||
-                                    states.contains(ui.ButtonStates.focused))
+                                if (states.contains(WidgetState.hovered) ||
+                                    states.contains(WidgetState.focused))
                                   return accent.withOpacity(.14);
                                 return dark
                                     ? const Color(0xff302f38)

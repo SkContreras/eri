@@ -182,15 +182,15 @@ class _MainAppState extends State<MainApp> {
       title: 'サメeri',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
-      themeMode: ThemeMode.dark,
+      themeMode: fluent.ThemeMode.dark,
       darkTheme: fluent.FluentThemeData(
         brightness: Brightness.dark,
-        visualDensity: VisualDensity.standard,
+        visualDensity: fluent.VisualDensity.standard,
         scaffoldBackgroundColor: Colors.transparent,
         micaBackgroundColor: Colors.transparent,
       ),
       theme: fluent.FluentThemeData(
-        visualDensity: VisualDensity.standard,
+        visualDensity: fluent.VisualDensity.standard,
       ),
       localizationsDelegates: [
         I18nUtils.flutterI18nDelegate,
