@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
+import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'featured_hero.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 
@@ -9,11 +10,14 @@ class FeaturedCarousel extends StatefulWidget {
     required this.onView, required this.autoplay,
     this.profile = HomePerformanceProfile.balanced, this.rotation = true,
     this.interval = const Duration(seconds: 12), this.animations = true,
-    this.initialSound = false, this.onFeedback});
+    this.initialSound = false, this.onFeedback,
+    this.initialIndex = 0, this.onSelectionChanged});
   final List<Featured> items;
   final ValueChanged<String> onView;
   final bool autoplay, rotation, animations, initialSound;
   final Duration interval;
+  final int initialIndex;
+  final ValueChanged<Featured>? onSelectionChanged;
   final void Function(Featured, String)? onFeedback;
   final HomePerformanceProfile profile;
 
@@ -25,17 +29,22 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     with WidgetsBindingObserver {
   late FeaturedCarouselController _controller;
   bool _routeVisible = true;
+  int _lastGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    _controller = FeaturedCarouselController(widget.items.length, rotation: widget.rotation, interval: widget.interval);
+    _controller = FeaturedCarouselController(widget.items.length, rotation: widget.rotation, interval: widget.interval, initialIndex: widget.initialIndex);
     WidgetsBinding.instance.addObserver(this);
     _controller.addListener(_changed);
   }
 
   void _changed() {
     if (!mounted) return;
+    if (_lastGeneration != _controller.generation) {
+      _lastGeneration = _controller.generation;
+      if (widget.items.isNotEmpty) widget.onSelectionChanged?.call(widget.items[_controller.index]);
+    }
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_controller.active) return;
@@ -55,10 +64,18 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
       if (_lastPreload == key) return;
       _lastPreload = key;
       _preloading = true;
+      final generation = _controller.generation;
+      final profile = widget.profile;
       try {
         await precacheImage(ResizeImage(NetworkImage(source!), width: widget.profile.imageWidth, allowUpscaling: false),
           context, onError: (_, __) { _lastPreload = null; });
-      } finally { _preloading = false; }
+      } finally {
+        _preloading = false;
+        if (mounted && _controller.active &&
+            (generation != _controller.generation || profile != widget.profile)) {
+          _preload();
+        }
+      }
     }
   }
 
@@ -97,6 +114,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final item = widget.items[_controller.index];
+    final selection = _controller.generation;
     return Focus(
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -123,6 +141,9 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             active: _controller.active,
             autoplay: widget.autoplay && _controller.active,
             onView: () => widget.onView(item.title),
+            onMediaState: (state) => _controller.setMediaBusy(selection,
+              state == FeaturedMediaState.waiting || state == FeaturedMediaState.loading ||
+              state == FeaturedMediaState.playing),
           ),
           if (widget.onFeedback != null)
             Wrap(alignment: WrapAlignment.center, children: [
