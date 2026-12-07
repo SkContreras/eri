@@ -29,6 +29,7 @@ class FeaturedCarousel extends StatefulWidget {
 class _FeaturedCarouselState extends State<FeaturedCarousel>
     with WidgetsBindingObserver {
   late FeaturedCarouselController _controller;
+  final _mediaController = FeaturedMediaController();
   bool _routeVisible = true;
   int _lastGeneration = 0;
 
@@ -37,6 +38,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     super.initState();
     _controller = FeaturedCarouselController.forItems(widget.items, rotation: widget.rotation, interval: widget.interval, initialIndex: widget.initialIndex);
     WidgetsBinding.instance.addObserver(this);
+    _controller.beforeSelectionChange = _mediaController.suspend;
+    _controller.mediaWatchdog = widget.profile.previewWatchdog;
     _controller.addListener(_changed);
   }
 
@@ -101,6 +104,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   void didUpdateWidget(covariant FeaturedCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _controller.mediaWatchdog = widget.profile.previewWatchdog;
     _controller.configure(rotation: widget.rotation, interval: widget.interval);
     if (oldWidget.profile != widget.profile) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _preload(); });
@@ -112,6 +116,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_changed);
     _controller.dispose();
+    _mediaController.dispose();
     super.dispose();
   }
 
@@ -146,6 +151,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
           Expanded(child: FeaturedHero(
             key: const ValueKey('featured-hero'),
             item: item,
+            mediaController: _mediaController,
             tmdbArtwork: widget.tmdbArtwork,
             profile: widget.profile,
             animations: widget.animations,
@@ -154,8 +160,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             autoplay: widget.autoplay && _controller.active,
             onView: () => widget.onView(item.title),
             onMediaState: (state) => _controller.setMediaBusy(selection,
-              state == FeaturedMediaState.waiting || state == FeaturedMediaState.loading ||
-              state == FeaturedMediaState.playing),
+              state.holdsCarousel),
           )),
           if (widget.items.length > 1)
             SizedBox(width: 36, child: IconButton(

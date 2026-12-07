@@ -66,7 +66,7 @@ void main() {
     unawaited(episode.ready.then<void>((_) { ready = true; }));
     await tester.pump();
     expect(controller.videoVisible, isFalse);
-    expect(controller.state, FeaturedMediaState.idle);
+    expect(controller.state, FeaturedMediaState.suspended);
     expect(player.calls, containsAllInOrder(['stop', 'dispose']));
     expect(ready, isFalse);
     controller.select(asset, enabled: true);
@@ -96,7 +96,7 @@ void main() {
     final episode = gate.reserveEpisode();
     await tester.pump(const Duration(seconds: 4));
     expect(created, 0);
-    expect(controller.state, FeaturedMediaState.idle);
+    expect(controller.state, FeaturedMediaState.suspended);
     await episode.ready;
     episode.release();
     controller.dispose();

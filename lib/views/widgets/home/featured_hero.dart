@@ -37,13 +37,14 @@ class FeaturedHero extends StatefulWidget {
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
-    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false,
+    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false, this.mediaController,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
   final bool isFavorite, autoplay, active, animations, initialSound, tmdbArtwork;
   final HomePerformanceProfile profile;
   final ValueChanged<FeaturedMediaState>? onMediaState;
+  final FeaturedMediaController? mediaController;
 
   @override
   State<FeaturedHero> createState() => _FeaturedHeroState();
@@ -110,7 +111,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final source = images[_imageIndex].source;
     _pc.updateFrom(_provider(source), key: source);
   }
-  final _mediaController = FeaturedMediaController();
+  late final _mediaController = widget.mediaController ?? FeaturedMediaController();
   bool get _youtubeSurface => _mediaController.surfaceSource == TrailerSource.youtube;
   bool get _videoReady => !_youtubeSurface && _mediaController.videoVisible;
   bool get _playing => _mediaController.playing;
@@ -235,9 +236,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _syncPreview() {
     final enabled = !PlaybackIsolation.shared.episodeReserved && widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
     final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
-    if (_previewKey == key) return;
+    if (_previewKey == key && _mediaController.state != FeaturedMediaState.suspended) return;
     _previewKey = key;
-    _mediaController.select(TrailerResolver.direct(widget.item.previewUrl), enabled: enabled, profile: widget.profile);
+    if (!_visible || PlaybackIsolation.shared.episodeReserved) {
+      _mediaController.suspend();
+    } else {
+      _mediaController.selectAnime(widget.item, enabled: enabled, profile: widget.profile);
+    }
   }
 
   @override
@@ -258,7 +263,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     WidgetsBinding.instance.removeObserver(this);
     PlaybackIsolation.shared.removeListener(_episodeReservationChanged);
     _mediaController.removeListener(_mediaChanged);
-    _mediaController.dispose();
+    if (widget.mediaController == null) _mediaController.dispose();
     _entrance.dispose();
     super.dispose();
   }

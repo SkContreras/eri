@@ -19,6 +19,12 @@ enum HomePerformanceProfile {
     economy => 768, balanced => 1280, cinematic => 1920,
   };
   int get preloadCount => this == economy ? 0 : 1;
+  Duration get previewDelay => const Duration(seconds: 3);
+  Duration get previewLoadTimeout => const Duration(seconds: 8);
+  Duration get previewBufferTimeout => const Duration(seconds: 8);
+  Duration get previewResolveTimeout => const Duration(seconds: 8);
+  Duration get previewWatchdog => previewDelay + previewResolveTimeout +
+      previewLoadTimeout + previewLimit + const Duration(seconds: 10);
   Duration get previewLimit => switch (this) {
     economy => Duration.zero,
     balanced => const Duration(seconds: 20),

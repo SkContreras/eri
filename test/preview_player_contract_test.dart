@@ -117,6 +117,7 @@ void main() {
     host.stream.add(const PreviewEvent(PreviewEventType.frameUnavailable));
     await tester.pump();
     expect(controller.videoVisible, isFalse);
+    expect(controller.state, FeaturedMediaState.buffering);
     host.stream.add(const PreviewEvent(PreviewEventType.playing));
     await tester.pump();
     expect(controller.videoVisible, isTrue);
@@ -180,6 +181,7 @@ void main() {
     await controller.togglePlayback();
     await tester.pump();
     expect(controller.playing, isFalse);
+    expect(controller.state, FeaturedMediaState.paused);
     await controller.toggleMute();
     expect(controller.muted, isFalse);
     controller.skip();

@@ -16,6 +16,7 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
     _subscriptions.add(_player.stream.height.listen((_) => _sync()));
     _subscriptions.add(_player.stream.tracks.listen((_) => _scheduleTrackSelection()));
     _subscriptions.add(_player.stream.playing.listen((_) => _sync()));
+    _subscriptions.add(_player.stream.buffering.listen((_) => _sync()));
     _subscriptions.add(_player.stream.completed.listen((done) {
       if (done && _active && _readiness.playRequested) {
         _invalidate();
@@ -39,6 +40,7 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
   bool _active = false;
   bool _disposed = false;
   bool _reportedPlaying = false;
+  bool _reportedBuffering = false;
   bool _waitingForDimensions = false;
   int _generation = 0;
   String? _selectedTrack;
@@ -60,6 +62,7 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
     _active = false;
     _readiness.reset();
     _reportedPlaying = false;
+    _reportedBuffering = false;
     _waitingForDimensions = false;
   }
 
@@ -89,6 +92,16 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
   void _sync() {
     if (!_active || _disposed || !_readiness.loaded || !_readiness.playRequested) return;
     final state = _player.state;
+    if (state.buffering) {
+      if (!_reportedBuffering) {
+        _reportedBuffering = true;
+        _reportedPlaying = false;
+        _emit(const PreviewEvent(PreviewEventType.buffering));
+      }
+      return;
+    }
+    final wasBuffering = _reportedBuffering;
+    _reportedBuffering = false;
     final hasDimensions = (state.width ?? 0) > 0 && (state.height ?? 0) > 0;
     if (_readiness.update(playing: state.playing, width: state.width, height: state.height)) {
       if (!_reportedPlaying || _waitingForDimensions) {
@@ -102,7 +115,7 @@ class MediaKitPreviewPlayer implements PreviewPlayer {
         _reportedPlaying = false;
         _emit(const PreviewEvent(PreviewEventType.frameUnavailable));
       }
-    } else if (_readiness.confirmed && !state.playing && _reportedPlaying) {
+    } else if (_readiness.confirmed && !state.playing && (_reportedPlaying || wasBuffering)) {
       _reportedPlaying = false;
       _emit(const PreviewEvent(PreviewEventType.paused));
     }

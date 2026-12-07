@@ -72,6 +72,7 @@ void main() {
     await episode.ready;
     expect(player.calls, containsAllInOrder(['stop','dispose']));
     expect(controller.surface, isNull);
+    expect(controller.state, FeaturedMediaState.suspended);
     expect(gate.tryAcquirePreview(), isNull);
     episode.release();
     controller.dispose();

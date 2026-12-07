@@ -37,6 +37,7 @@ class TrailerResolver {
     required int? malId,
     required bool recommendation,
     bool Function()? stillCurrent,
+    CancelToken? cancelToken,
     List<String> titles = const [],
     int? year,
     String? format,
@@ -46,7 +47,7 @@ class TrailerResolver {
     List<TrailerProvider>? providers,
   }) async {
     final values = await resolveCandidates(id: id, malId: malId,
-      recommendation: recommendation, stillCurrent: stillCurrent, titles: titles,
+      recommendation: recommendation, stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
       year: year, format: format, anilistId: anilistId, seasonNumber: seasonNumber,
       hasPrequel: hasPrequel, providers: providers);
     final youtube = values.where((c) => c.asset.source == TrailerSource.youtube);
@@ -62,6 +63,7 @@ class TrailerResolver {
     required int? malId,
     required bool recommendation,
     bool Function()? stillCurrent,
+    CancelToken? cancelToken,
     List<String> titles = const [],
     int? year,
     String? format,
@@ -70,7 +72,7 @@ class TrailerResolver {
     bool? hasPrequel,
     List<TrailerProvider>? providers,
   }) {
-    if (!(stillCurrent?.call() ?? true)) return Future.value([]);
+    if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return Future.value([]);
     final local = direct(authorizedUrl);
     if (local != null) return Future.value([TrailerCandidate(asset: local)]);
     final epoch = TmdbTrailerProvider.generation;
@@ -79,7 +81,7 @@ class TrailerResolver {
     final languageSetting = JiruHubStorage.getSetting(SettingKey.language);
     final language = languageSetting is String && languageSetting.trim().isNotEmpty
       ? languageSetting.trim().replaceAll('_', '-') : 'ja';
-    bool allowed() => (stillCurrent?.call() ?? true) &&
+    bool allowed() => cancelToken?.isCancelled != true && (stillCurrent?.call() ?? true) &&
       epoch == TmdbTrailerProvider.generation &&
       JiruHubStorage.getSetting(SettingKey.tmdbKey) == keySetting &&
       JiruHubStorage.getSetting(SettingKey.homeTmdbArtwork) == artwork &&
@@ -90,7 +92,7 @@ class TrailerResolver {
       format, seasonNumber, hasPrequel, language, keySetting.hashCode, artwork]);
     final cache = TrailerCache.shared;
     final result = Completer<List<TrailerCandidate>>();
-    final token = CancelToken();
+    final token = cancelToken ?? CancelToken();
     final found = <TrailerCandidate>[];
     bool completeSearch = true;
 
@@ -98,9 +100,11 @@ class TrailerResolver {
     void finish(List<TrailerCandidate> values) {
       if (!result.isCompleted) result.complete(values);
     }
+    token.whenCancel.then((_) { if (!allowed()) finish([]); });
     final deadline = Timer(resolutionLimit, () {
+      final partial = allowed() ? ranked() : <TrailerCandidate>[];
+      finish(partial);
       token.cancel('Trailer deadline');
-      finish(allowed() ? ranked() : []);
     });
     final watcher = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (!allowed()) {

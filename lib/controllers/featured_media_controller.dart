@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
+import 'package:jiruhub/models/featured.dart';
+import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -20,20 +23,25 @@ class FeaturedMediaController extends ChangeNotifier {
   final PlaybackIsolation _isolation;
   final bool reuseYouTubeBetweenSelections;
   bool _reuseDisabled = false;
+  CancelToken? _resolution;
+  bool _started = false;
+  void _cancelResolution() { _resolution?.cancel('Selection changed'); _resolution = null; }
+  void suspend() {
+    if (_disposed || (state == FeaturedMediaState.suspended && _player == null && _resolution == null)) return;
+    ++_generation;
+    _cancelResolution();
+    _timer?.cancel();
+    _release();
+    error = null;
+    state = FeaturedMediaState.suspended;
+    final generation = _generation;
+    scheduleMicrotask(() { if (_current(generation)) notifyListeners(); });
+  }
   PreviewPlaybackLease? _lease;
 
   void _onEpisodeReservation() {
     if (_disposed || !_isolation.episodeReserved) return;
-    if (state == FeaturedMediaState.idle && _player == null) return;
-    final generation = ++_generation;
-    _timer?.cancel();
-    _release();
-    error = null;
-    state = FeaturedMediaState.idle;
-    // Reservation may happen during construction of a new route.
-    scheduleMicrotask(() {
-      if (!_disposed && generation == _generation) notifyListeners();
-    });
+    suspend();
   }
 
   final PreviewSessionFactory _createSession;
@@ -75,6 +83,8 @@ class FeaturedMediaController extends ChangeNotifier {
     final requested = limit ?? profile.previewLimit;
     _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
     final generation = ++_generation;
+    _cancelResolution();
+    _started = false;
     _timer?.cancel();
     error = null;
     if (!enabled || _isolation.episodeReserved || !profile.autoplay || _limit <= Duration.zero || asset == null) {
@@ -120,9 +130,66 @@ class FeaturedMediaController extends ChangeNotifier {
   }
 
   void _scheduleStart(TrailerAsset asset, int generation) {
-    _timer = Timer(const Duration(seconds: 3), () {
+    _timer = Timer(_profile.previewDelay, () {
       _queue = _queue.then((_) => _start(asset, generation));
     });
+  }
+
+  /// Resolves only the active selection. Embedded YouTube must be explicitly
+  /// enabled by a validated host; the production Hero does not enable it.
+  void selectAnime(Featured anime, {required bool enabled,
+      required HomePerformanceProfile profile, bool allowYouTube = false,
+      Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve}) {
+    final direct = TrailerResolver.direct(anime.previewUrl);
+    if (!enabled || !profile.autoplay || _isolation.episodeReserved ||
+        direct != null || (!allowYouTube && resolve == null)) {
+      select(direct, enabled: enabled, profile: profile);
+      return;
+    }
+    if (_disposed) return;
+    final generation = ++_generation;
+    _cancelResolution();
+    _timer?.cancel();
+    _release();
+    _started = false;
+    _profile = profile;
+    _limit = profile.previewLimit;
+    error = null;
+    _state(FeaturedMediaState.waiting);
+    if (!_current(generation)) return;
+    _timer = Timer(profile.previewDelay, () {
+      unawaited(_resolveAnime(anime, generation, resolve));
+    });
+  }
+
+  Future<void> _resolveAnime(Featured anime, int generation,
+      Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve) async {
+    if (!_current(generation)) return;
+    final token = CancelToken();
+    _resolution = token;
+    bool current() => _current(generation) && !token.isCancelled && !_isolation.episodeReserved;
+    _state(FeaturedMediaState.resolving);
+    if (!current()) return;
+    try {
+      final asset = await (resolve?.call(token, current) ?? TrailerResolver.youtube(
+        id: anime.youtubeId, malId: anime.malId, recommendation: anime.anilistId != null,
+        anilistId: anime.trailerAniListId ?? anime.anilistId,
+        titles: anime.artworkAliases.isEmpty ? [anime.title] : anime.artworkAliases,
+        year: anime.artworkYear, format: anime.artworkFormat,
+        seasonNumber: anime.trailerSeasonNumber, hasPrequel: anime.trailerHasPrequel,
+        stillCurrent: current, cancelToken: token,
+      )).timeout(_profile.previewResolveTimeout);
+      if (!_current(generation)) return;
+      if (asset == null) { _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable)); return; }
+      _queue = _queue.then((_) => _start(asset, generation));
+    } on TimeoutException {
+      _finish(generation, error: const TrailerError(TrailerErrorKind.loadTimeout));
+    } catch (_) {
+      _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
+    } finally {
+      if (identical(_resolution, token)) _resolution = null;
+      if (!token.isCancelled) token.cancel('Resolution ended');
+    }
   }
 
   bool _current(int generation) => !_disposed && generation == _generation;
@@ -155,7 +222,7 @@ class FeaturedMediaController extends ChangeNotifier {
           error: const TrailerError(TrailerErrorKind.playback)),
         onDone: () => _finish(generation,
           error: const TrailerError(TrailerErrorKind.unavailable)));
-      _timer = Timer(const Duration(seconds: 8), () => _finish(generation,
+      _timer = Timer(_profile.previewLoadTimeout, () => _finish(generation,
         error: const TrailerError(TrailerErrorKind.loadTimeout)));
       muted = _profile.previewStartsMuted;
       if (_current(generation)) notifyListeners();
@@ -181,31 +248,36 @@ class FeaturedMediaController extends ChangeNotifier {
       case PreviewEventType.ready:
         break;
       case PreviewEventType.playing:
+        if (!{FeaturedMediaState.loading, FeaturedMediaState.buffering, FeaturedMediaState.paused, FeaturedMediaState.playing}.contains(state)) return;
         _frameTimer?.cancel();
         videoVisible = true;
         playing = true;
-        if (state == FeaturedMediaState.loading) {
+        if (!_started) {
+          _started = true;
           _timer?.cancel();
-          _state(FeaturedMediaState.playing);
-          if (_current(generation)) _timer = Timer(_limit, () => _finish(generation));
-        } else {
-          notifyListeners();
+          _timer = Timer(_limit, () => _finish(generation));
         }
+        _state(FeaturedMediaState.playing);
         break;
       case PreviewEventType.paused:
-        if (state == FeaturedMediaState.playing) {
+        if (_started && state != FeaturedMediaState.waiting) {
+          _frameTimer?.cancel();
           playing = false;
-          notifyListeners();
+          _state(FeaturedMediaState.paused);
         }
         break;
+      case PreviewEventType.buffering:
       case PreviewEventType.frameUnavailable:
-        if (state == FeaturedMediaState.playing && videoVisible) {
+        if ({FeaturedMediaState.loading, FeaturedMediaState.playing,
+            FeaturedMediaState.paused, FeaturedMediaState.buffering}.contains(state)) {
           videoVisible = false;
           playing = false;
-          _frameTimer?.cancel();
-          _frameTimer = Timer(const Duration(seconds: 8), () => _finish(generation,
-            error: const TrailerError(TrailerErrorKind.loadTimeout)));
-          notifyListeners();
+          if (_started && state != FeaturedMediaState.buffering) {
+            _frameTimer?.cancel();
+            _frameTimer = Timer(_profile.previewBufferTimeout, () => _finish(generation,
+              error: const TrailerError(TrailerErrorKind.loadTimeout)));
+          }
+          _state(FeaturedMediaState.buffering);
         }
         break;
       case PreviewEventType.stopped:
@@ -221,6 +293,7 @@ class FeaturedMediaController extends ChangeNotifier {
   void _finish(int generation, {TrailerError? error}) {
     if (!_current(generation)) return;
     ++_generation;
+    _cancelResolution();
     _timer?.cancel();
     _release();
     this.error = error;
@@ -232,7 +305,7 @@ class FeaturedMediaController extends ChangeNotifier {
   Future<void> togglePlayback() async {
     final player = _player;
     final generation = _generation;
-    if (player == null || state != FeaturedMediaState.playing || _playbackChanging) return;
+    if (player == null || (state != FeaturedMediaState.playing && state != FeaturedMediaState.paused) || _playbackChanging) return;
     _playbackChanging = true;
     try {
       if (playing) {
@@ -296,6 +369,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _disposed = true;
     _isolation.removeListener(_onEpisodeReservation);
     ++_generation;
+    _cancelResolution();
     _timer?.cancel();
     _release();
     super.dispose();

@@ -141,7 +141,10 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost {
           _playRequested = false;
           _emit(const PreviewEvent(PreviewEventType.paused));
         }
-        // The HTML emits a separate ended event. Buffering does not imply pause.
+        else if (msg.value == 3 && _ready && _visible && (_playRequested || _started)) {
+          _emit(const PreviewEvent(PreviewEventType.buffering));
+        }
+        // The HTML emits a separate ended event.
         break;
       case 'ended':
         _active = null;
