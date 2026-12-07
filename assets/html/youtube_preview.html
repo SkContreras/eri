@@ -19,6 +19,7 @@
 'use strict';
 (() => {
   const viewport = document.getElementById('viewport');
+  const documentNonce = '__SAMEERI_DOCUMENT_NONCE__';
   const validId = /^[A-Za-z0-9_-]{11}$/;
   let active = null;
   let lastGeneration = -1;
@@ -29,7 +30,8 @@
   function notifyFlutter(type, generation, data = {}) {
     const bridge = window.SameeriPreview;
     if (bridge && typeof bridge.postMessage === 'function') {
-      bridge.postMessage(JSON.stringify({type, generation, ...data}));
+      bridge.postMessage(JSON.stringify({type, generation, ...data,
+        ...(documentNonce.length === 64 ? {nonce: documentNonce} : {})}));
     }
   }
 
