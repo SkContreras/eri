@@ -622,7 +622,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       const SizedBox(height: 10),
       SettingsExpanderTile(
-        leading: const Image(
+        leading: Image(
           image: AssetImage(Platform.isLinux ? 'assets/icon/sameeri.png' : 'assets/icon/logo.png'),
           width: 24,
           height: 24,
