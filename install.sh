@@ -14,6 +14,7 @@ active_extensions=(animefenix.vip hentaila.com jiruhublatino jkanime.net mangade
 bundle=${1:-app}
 [[ $# -le 1 ]] || { echo 'Usage: ./install.sh [bundle-directory]' >&2; exit 1; }
 
+[[ -f assets/icon/sameeri.png ]] || { echo "Missing Sameeri icon" >&2; exit 1; }
 [[ -f "$bundle/jiruhub" && -d "$bundle/lib" && -d "$bundle/data" ]] || { echo "Incomplete application bundle" >&2; exit 1; }
 for extension in "${active_extensions[@]}"; do
   [[ -f extensions/$extension.js ]] || { echo "Missing extension: $extension" >&2; exit 1; }
@@ -25,9 +26,7 @@ done
 mkdir -p -- "$appdir" "$profile/config" "$profile/documents/jiruhub/extensions" "$profile/cache" "$profile/data" "$share/applications"
 touch "$appdir/.sameeri-install"
 cp -a --remove-destination "$bundle/." "$appdir/"
-if [[ ! -f "$bundle/icon.png" ]]; then
-  install -m644 assets/icon/logo.png "$appdir/icon.png"
-fi
+install -m644 assets/icon/sameeri.png "$appdir/icon.png"
 chmod 755 "$appdir/jiruhub"
 install -m755 launch-sameeri.sh "$appdir/launch-sameeri"
 install -m755 uninstall.sh "$appdir/uninstall.sh"
