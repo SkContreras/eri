@@ -1,5 +1,7 @@
 import 'package:jiruhub/data/services/recommendation_service.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
+import 'package:jiruhub/data/services/taste_signal_service.dart';
+import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -37,6 +39,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   String? _profileKey;
   int _generation = 0;
   Map<String, int> _weights = {};
+  Map<String,List<Map>> _playbackGroups = {};
   Map<int,double> get _imdbRatings {
     final data = JiruHubStorage.getSetting(SettingKey.homeImdbRatings);
     if (data is! Map) return {};
@@ -67,6 +70,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     final profile = UserTasteProfile();
     final taste = profile.genres;
     final weights = Map<String,int>.of(_weights);
+    final evidence = Map<String,List<Map>>.of(_playbackGroups);
     final seen = titles.map(AnimeDiscovery.normalize).toSet();
     final ids = <int>{};
     final selected = titles.take(8).toList();
@@ -81,7 +85,12 @@ class _StreamingHomeState extends State<StreamingHome> {
         final id = m['id'];
         if (id is int && !ids.add(id)) continue;
         seen.addAll(AnimeDiscovery.titles(m).map(AnimeDiscovery.normalize));
-        profile.add(m, weights[AnimeDiscovery.normalize(batch[j])] ?? 1);
+        final key = AnimeDiscovery.normalize(batch[j]);
+        final groups = evidence[key] ?? <Map>[];
+        final activity = TasteSignalService.activity(groups, DateTime.now());
+        final completion = TasteSignalService.seriesComplete(m, groups)
+          ? TasteSignalService.recency(5, activity.last ?? DateTime.now(), DateTime.now()) : 0;
+        profile.add(m, (weights[key] ?? 1) + completion);
       }
     }
     final feedback = _feedback;
@@ -94,12 +103,14 @@ class _StreamingHomeState extends State<StreamingHome> {
       final action = value['action'];
       final at = value['at'];
       if (action == 'hide' || (action == 'later' && at is int && now - at < const Duration(days: 7).inMilliseconds)) hidden.add(id);
-      if (action == 'similar' && value['genres'] is List) {
+      if ((action == 'similar' || action == 'hide') && value['genres'] is List) {
         for (final genre in (value['genres'] as List).whereType<String>()) {
-          taste[genre] = (taste[genre] ?? 0) + 2;
+          final date = at is int ? DateTime.fromMillisecondsSinceEpoch(at) : DateTime.now();
+          taste[genre] = (taste[genre] ?? 0) + TasteSignalService.recency(action == 'hide' ? -5 : 2, date, DateTime.now());
         }
       }
     }
+    taste.removeWhere((_, weight) => weight <= 0);
     if (taste.isEmpty || !AnimeDiscovery.enabled || generation != _generation) return [];
     final candidates = await AnimeDiscovery.candidates(taste, seedIds: ids);
     if (!mounted || !AnimeDiscovery.enabled || generation != _generation) return [];
@@ -257,7 +268,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final metadata = AnimeDiscovery.metadataEnabled;
@@ -285,20 +296,61 @@ class _StreamingHomeState extends State<StreamingHome> {
     final key = '$package|$url|$reason';
     final isFavorite = favorites.values.expand((v) => v).any(
       (f) => f.package == package && f.url == url);
+    final now = DateTime.now();
     final signals = <String, ({String title, int weight})>{};
-    void addSignal(String title, int weight, DateTime date) {
-      final key = AnimeDiscovery.normalize(title);
-      if (key.isEmpty) return;
-      final age = DateTime.now().difference(date).inDays;
-      final adjusted = weight * (age <= 30 ? 3 : age <= 180 ? 2 : 1);
-      signals[key] = (title: title, weight: (signals[key]?.weight ?? 0) + adjusted);
+    final favoriteWeights = <String,int>{};
+    final historyWeights = <String,int>{};
+    final groups = <String,List<Map>>{};
+    final labels = <String,String>{};
+    for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) {
+      final key = AnimeDiscovery.normalize(f.title);
+      if (key.isEmpty) continue;
+      labels[key] = f.title;
+      final weight = TasteSignalService.recency(4, f.date, now);
+      if (weight > (favoriteWeights[key] ?? 0)) favoriteWeights[key] = weight;
     }
-    for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) { addSignal(f.title, 4, f.date); }
-    for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) { addSignal(h.title, 2, h.date); }
+    for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) {
+      final key = AnimeDiscovery.normalize(h.title);
+      if (key.isEmpty) continue;
+      labels[key] = h.title;
+      // Legacy progress is only a weak signal; a seek does not establish viewing.
+      final weight = TasteSignalService.recency(1, h.date, now);
+      if (weight > (historyWeights[key] ?? 0)) historyWeights[key] = weight;
+    }
+    for (final row in PlaybackTasteStore.read().values.whereType<Map>()) {
+      final title = row['title'];
+      if (title is! String) continue;
+      final key = AnimeDiscovery.normalize(title);
+      if (key.isEmpty) continue;
+      labels[key] = title;
+      (groups[key] ??= []).add(row);
+    }
+    final completedGroups = <String>[];
+    for (final entry in groups.entries) {
+      final activity = TasteSignalService.activity(entry.value, now);
+      final last = activity.last;
+      if (last != null) {
+        final weight = TasteSignalService.recency(TasteSignalService.activityWeight(
+          watchedSeconds: activity.seconds, activeDays: activity.days, last: last, now: now), last, now);
+        if (weight > (historyWeights[entry.key] ?? 0)) historyWeights[entry.key] = weight;
+      }
+      for (final group in entry.value) {
+        final count = group['count'];
+        if (count is int && TasteSignalService.groupComplete(group, count)) {
+          completedGroups.add('${entry.key}:$count');
+        }
+      }
+    }
+    for (final entry in labels.entries) {
+      final weight = (favoriteWeights[entry.key] ?? 0) + (historyWeights[entry.key] ?? 0);
+      if (weight > 0) signals[entry.key] = (title: entry.value, weight: weight);
+    }
     final ordered = signals.values.toList()..sort((a,b) => b.weight.compareTo(a.weight));
     final profile = ordered.map((e) => e.title).toList();
     _weights = {for (final e in signals.entries) e.key: e.value.weight};
-    final profileKey = '$online|$metadata|$_count|${box.get(SettingKey.homeFeedback)}|${box.get(SettingKey.homeImdbRatings)}|' + ordered.map((e) => '${e.title}:${e.weight}').join('|');
+    _playbackGroups = groups;
+    completedGroups.sort();
+    final profileKey = '$online|$metadata|$_count|${box.get(SettingKey.homeFeedback)}|${box.get(SettingKey.homeImdbRatings)}|${completedGroups.join(",")}|' + ordered.map((e) => '${e.title}:${e.weight}').join('|');
     if (_profileKey != profileKey) {
       _profileKey = profileKey;
       _generation++;
