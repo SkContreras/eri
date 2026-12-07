@@ -11,6 +11,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/views/widgets/home/featured_hero.dart';
 import 'package:jiruhub/views/widgets/home/home_favorites.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
+import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 
 class StreamingHome extends StatefulWidget {
   const StreamingHome({super.key});
@@ -191,7 +192,11 @@ class _StreamingHomeState extends State<StreamingHome> {
               },
             ),
             const SizedBox(height: 23),
-            if (histories.isNotEmpty) HomeRecent(data: histories),
+            ContinueWatching(histories: histories),
+            if (histories.any((h) => h.type != ExtensionType.bangumi)) ...[
+              const SizedBox(height: 22),
+              HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
+            ],
             for (final entry in favorites.entries)
               if (entry.value.isNotEmpty) ...[
                 const SizedBox(height: 22),
