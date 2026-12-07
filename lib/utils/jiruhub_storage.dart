@@ -131,6 +131,11 @@ class JiruHubStorage {
     await _initSetting(SettingKey.homeMetadata, false);
     await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.homePerformanceProfile, 'balanced');
+    await _initSetting(SettingKey.homeRotation, true);
+    await _initSetting(SettingKey.homeAnimations, true);
+    await _initSetting(SettingKey.homeSound, false);
+    await _initSetting(SettingKey.homeRecommendationCount, 6);
+    await _initSetting(SettingKey.homeRotationSeconds, 12);
     await _initSetting(SettingKey.windowSize, "1280,720");
     await _initSetting(SettingKey.androidWebviewUA,
         "Mozilla/5.0 (Linux; Android 13; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.43 Mobile Safari/537.36");
@@ -198,6 +203,12 @@ class SettingKey {
   static const autoTracking = 'AutoTracking';
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
   static const homeMetadata = 'SameeriHomeMetadata';
+  static const homeRotation = 'SameeriHomeRotation';
+  static const homeAnimations = 'SameeriHomeAnimations';
+  static const homeSound = 'SameeriHomeSound';
+  static const homeRecommendationCount = 'SameeriHomeRecommendationCount';
+  static const homeRotationSeconds = 'SameeriHomeRotationSeconds';
+  static const homeFeedback = 'SameeriHomeFeedback';
   static const homePerformanceProfile = 'SameeriHomePerformanceProfile';
   static const homeAutoplay = 'SameeriHomeAutoplay';
   static const homeLastRecommendation = 'SameeriHomeLastRecommendation';
