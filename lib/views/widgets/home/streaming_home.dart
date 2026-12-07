@@ -1,4 +1,5 @@
-import 'dart:math';
+import 'package:jiruhub/data/services/recommendation_service.dart';
+import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
@@ -29,68 +30,54 @@ class _StreamingHomeState extends State<StreamingHome> {
   final _home = Get.find<HomePageController>();
   final _features = <String, Future<Featured>>{};
   bool _saving = false;
-  Future<Featured?>? _recommendation;
+  Future<List<Featured>>? _recommendation;
   String? _profileKey;
 
-  Future<Featured?> _recommend(List<String> titles) async {
-    if (titles.isEmpty || !AnimeDiscovery.enabled) return null;
+  Future<List<Featured>> _recommend(List<String> titles) async {
+    if (titles.isEmpty || !AnimeDiscovery.enabled) return [];
     final taste = <String, int>{};
     final seen = titles.map(AnimeDiscovery.normalize).toSet();
     final ids = <int>{};
     final selected = titles.take(8).toList();
-    final matches = <Map?>[];
-    for (var i = 0; i < selected.length; i += 3) {
-      if (!AnimeDiscovery.enabled) return null;
-      matches.addAll(await Future.wait(
-        selected.skip(i).take(3).map(AnimeDiscovery.lookup),
-      ));
-    }
-    if (!AnimeDiscovery.enabled) return null;
-    for (final m in matches) {
-      if (m == null) continue;
-      final id = m['id'];
-      if (id is int && !ids.add(id)) continue;
-      seen.addAll(AnimeDiscovery.titles(m).map(AnimeDiscovery.normalize));
-      for (final g in AnimeDiscovery.genres(m)) {
-        taste[g] = (taste[g] ?? 0) + 1;
+    for (var i = 0; i < selected.length; i += 2) {
+      if (!AnimeDiscovery.enabled) return [];
+      final matches = await Future.wait(
+        selected.skip(i).take(2).map(AnimeDiscovery.lookup));
+      for (final m in matches) {
+        if (m == null) continue;
+        final id = m['id'];
+        if (id is int && !ids.add(id)) continue;
+        seen.addAll(AnimeDiscovery.titles(m).map(AnimeDiscovery.normalize));
+        for (final g in AnimeDiscovery.genres(m)) {
+          taste[g] = (taste[g] ?? 0) + 1;
+        }
       }
     }
-    if (taste.isEmpty || !AnimeDiscovery.enabled) return null;
+    if (taste.isEmpty || !AnimeDiscovery.enabled) return [];
     final candidates = await AnimeDiscovery.candidates(taste);
-    final ranked = <({Map media, int score})>[];
-    for (final m in candidates) {
-      if (ids.contains(m['id']) || AnimeDiscovery.titles(m).any((t) =>
-          seen.contains(AnimeDiscovery.normalize(t)))) continue;
-      final banner = m['bannerImage'];
-      final cover = m['coverImage'];
-      if ((banner is! String || banner.isEmpty) &&
-          (cover is! Map || cover['large'] is! String)) continue;
-      final score = AnimeDiscovery.matchPercent(AnimeDiscovery.genres(m), taste);
-      if (score > 0) ranked.add((media: m, score: score));
-    }
-    if (ranked.isEmpty || !AnimeDiscovery.enabled) return null;
-    ranked.sort((a,b) => b.score.compareTo(a.score));
-    // Keep selection among relevant candidates, rotate on each explicit refresh.
-    final pool = ranked.where((r) => r.score >= ranked.first.score - 12).take(12).toList();
+    if (!mounted || !AnimeDiscovery.enabled) return [];
     final previous = JiruHubStorage.getSetting(SettingKey.homeLastRecommendation);
-    final fresh = pool.where((r) => r.media['id'] != previous).toList();
-    final choices = fresh.isEmpty ? pool : fresh;
-    final chosen = choices[Random().nextInt(choices.length)];
-    final m = chosen.media;
-    final score = chosen.score;
-    if (!AnimeDiscovery.enabled || !mounted) return null;
-    await JiruHubStorage.setSetting(SettingKey.homeLastRecommendation, m['id']);
-    if (!AnimeDiscovery.enabled || !mounted) return null;
-    final title = AnimeDiscovery.titles(m).firstOrNull;
-    if (title == null) return null;
-    return Featured(title: title,
-      overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
-      meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
-        if (m['episodes'] != null) '${m['episodes']} episodios'],
-      backdrop: m['bannerImage'] as String? ?? '',
-      cover: (m['coverImage'] as Map?)?['large'] as String?,
-      reason: AnimeDiscovery.reasonFor(AnimeDiscovery.genres(m), taste),
-      match: score, youtubeId: await AnimeDiscovery.trailerFor(m));
+    final ranked = RecommendationService.rank(candidates, taste,
+      knownIds: ids, knownTitles: seen,
+      recentlyShown: {if (previous is int) previous});
+    final items = <Featured>[];
+    for (final entry in ranked) {
+      final m = entry.media;
+      items.add(Featured(
+        title: AnimeDiscovery.titles(m).first,
+        overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
+        meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
+          if (m['episodes'] != null) '${m['episodes']} episodios'],
+        backdrop: m['bannerImage'] as String? ?? '',
+        cover: (m['coverImage'] as Map?)?['large'] as String?,
+        reason: AnimeDiscovery.reasonFor(AnimeDiscovery.genres(m), taste),
+        match: entry.score, youtubeId: AnimeDiscovery.trailer(m)));
+    }
+    if (ranked.isNotEmpty && AnimeDiscovery.enabled && mounted) {
+      await JiruHubStorage.setSetting(SettingKey.homeLastRecommendation,
+        ranked.first.media['id']);
+    }
+    return mounted && AnimeDiscovery.enabled ? items : [];
   }
 
   void _searchTitle(String title) {
@@ -202,17 +189,17 @@ class _StreamingHomeState extends State<StreamingHome> {
         child: Padding(
           padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 30),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            FutureBuilder<Featured?>(
+            FutureBuilder<List<Featured>>(
               key: ValueKey(profileKey),
               future: _recommendation,
               builder: (context, recommendation) {
                 final recommended = online ? recommendation.data : null;
-                if (recommended != null) {
-                  return FeaturedHero(
-                    key: ValueKey('recommend|${recommended.title}|${recommended.backdrop}'),
-                    item: recommended,
+                if (recommended != null && recommended.isNotEmpty) {
+                  return FeaturedCarousel(
+                    key: ObjectKey(recommended),
+                    items: recommended,
                     autoplay: autoplay,
-                    onView: () => _searchTitle(recommended.title),
+                    onView: _searchTitle,
                   );
                 }
                 if (hasItem) return FutureBuilder<Featured>(
@@ -249,7 +236,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     _recommendation = _recommend(profile);
                   }),
                   icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Otra recomendación'),
+                  label: const Text('Renovar recomendaciones'),
                 )),
             if (!online)
               Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
