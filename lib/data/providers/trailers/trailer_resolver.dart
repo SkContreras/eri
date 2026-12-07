@@ -7,8 +7,17 @@ import 'trailer_provider.dart';
 import 'tmdb_trailer_provider.dart';
 
 class TrailerResolver {
-  static TrailerAsset? direct(String? authorizedUrl) =>
-      DirectTrailerProvider().resolveAuthorized(authorizedUrl);
+  static TrailerAsset? direct(
+    String? authorizedUrl, {
+    String provider = 'direct',
+    String? language,
+    bool official = false,
+    Duration? duration,
+    int? resolution,
+  }) => DirectTrailerProvider().resolveAuthorized(
+    authorizedUrl, provider: provider, language: language, official: official,
+    duration: duration, resolution: resolution,
+  );
 
   static Future<TrailerAsset?> youtube({
     required String? id,

@@ -9,8 +9,8 @@ void main() {
     var now = DateTime(2026);
     final cache = TrailerCache(capacity: 2, ttl: const Duration(minutes: 1),
       clock: () => now);
-    final candidate = TrailerCandidate(asset: TrailerAsset.youtube('abcdefghijk')!,
-      provider: TrailerProviderKind.anilist);
+    final candidate = TrailerCandidate(asset: TrailerAsset.youtube('abcdefghijk', provider: 'anilist')!);
+    expect(candidate.provider, TrailerProviderKind.anilist);
     cache.put('a', candidate);
     cache.put('b', candidate);
     expect(cache.get('a'), same(candidate));
@@ -29,8 +29,15 @@ void main() {
       {'site': 'YouTube', 'type': 'Trailer', 'official': true, 'key': 'bad'},
       {'site': 'Vimeo', 'type': 'Trailer', 'official': true, 'key': 'abcdefghijk'},
     ]), isNull);
-    expect(TmdbTrailerProvider.chooseTrailer([
-      {'site': 'YouTube', 'type': 'Trailer', 'official': true, 'key': 'abcdefghijk'},
-    ])?.reference, 'abcdefghijk');
+    final asset = TmdbTrailerProvider.chooseTrailer([
+      {'site': 'YouTube', 'type': 'Trailer', 'official': true,
+       'key': 'abcdefghijk', 'iso_639_1': 'ja', 'size': 1080},
+    ])!;
+    expect(asset.reference, 'abcdefghijk');
+    expect(asset.provider, 'tmdb');
+    expect(asset.official, isTrue);
+    expect(asset.language, 'ja');
+    expect(asset.resolution, 1080);
+    expect(asset.duration, isNull);
   });
 }

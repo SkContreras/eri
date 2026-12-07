@@ -31,7 +31,13 @@ class TmdbTrailerProvider implements TrailerProvider {
     for (final row in rows.whereType<Map>()) {
       if (row['site'] != 'YouTube' || row['type'] != 'Trailer' ||
           row['official'] != true || row['key'] is! String) continue;
-      final asset = TrailerAsset.youtube(row['key'] as String);
+      final asset = TrailerAsset.youtube(
+        row['key'] as String,
+        provider: 'tmdb',
+        language: row['iso_639_1'] is String ? row['iso_639_1'] as String : null,
+        official: row['official'] == true,
+        resolution: row['size'] is int ? row['size'] as int : null,
+      );
       if (asset != null) return asset;
     }
     return null;
@@ -71,7 +77,7 @@ class TmdbTrailerProvider implements TrailerProvider {
       if (!allowed() || videos.data is! Map) return null;
       final asset = chooseTrailer(videos.data['results']);
       if (asset != null) _cache.put(cacheKey,
-        TrailerCandidate(asset: asset, provider: TrailerProviderKind.tmdb));
+        TrailerCandidate(asset: asset));
       return asset;
     } catch (_) {
       return null;
