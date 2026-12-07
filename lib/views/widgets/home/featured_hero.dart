@@ -9,7 +9,6 @@ import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'featured_media_controls.dart';
 import 'youtube_preview_view.dart';
@@ -112,7 +111,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   bool get _videoReady => _mediaController.state == FeaturedMediaState.playing;
   bool get _playing => _mediaController.playing;
   bool get _muted => _mediaController.muted;
-  VideoController? get _video => _mediaController.video;
+  Widget? get _video => _mediaController.surface;
   String? _previewKey;
   bool _openingTrailer = false;
   Future<void> _openTrailer(Featured item) async {
@@ -127,7 +126,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         year: item.artworkYear, format: item.artworkFormat);
       if (!current()) return;
       if (asset == null) { _trailerError(); return; }
-      final opened = await const YouTubePreviewPlayer().openExternal(asset);
+      final opened = await YouTubePreviewPlayer.openExternal(asset);
       if (!opened && current()) _trailerError();
     } catch (_) { if (current()) _trailerError(); }
     finally { if (mounted) setState(() => _openingTrailer = false); }
@@ -317,7 +316,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         AnimatedOpacity(
           opacity: _videoReady ? 1 : 0,
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
-          child: Video(controller: _video!, controls: NoVideoControls, fit: BoxFit.cover),
+          child: _video!,
         ),
     ]);
   }

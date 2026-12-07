@@ -1,15 +1,82 @@
+import 'dart:async';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'preview_player.dart';
 
-/// External fallback. No stream extraction or embedded playback is enabled
-/// until a platform-specific host passes the preview probe.
-class YouTubePreviewPlayer {
-  const YouTubePreviewPlayer();
+/// Platform bridge contract. A WebKitGTK or WebView2 host implements this
+/// using the official iframe player API, not extracted media URLs.
+abstract class YouTubePreviewHost {
+  Stream<PreviewEvent> get events;
+  Future<void> loadVideo(String videoId);
+  Future<void> play();
+  Future<void> pause();
+  Future<void> stop();
+  Future<void> setMuted(bool muted);
+  Future<void> dispose();
+}
+
+class YouTubePreviewPlayer implements PreviewPlayer {
+  YouTubePreviewPlayer(this._host);
+  final YouTubePreviewHost _host;
+  bool _disposed = false;
+  bool _loaded = false;
 
   static const htmlAsset = 'assets/html/youtube_preview.html';
 
-  Future<bool> openExternal(TrailerAsset asset) {
+  @override
+  Stream<PreviewEvent> get events => _host.events;
+
+  void _ensureActive() {
+    if (_disposed) throw const TrailerError(TrailerErrorKind.unavailable);
+  }
+
+  @override
+  Future<void> load(TrailerAsset asset) async {
+    _ensureActive();
+    if (asset.source != TrailerSource.youtube) {
+      throw const TrailerError(TrailerErrorKind.unsupported);
+    }
+    if (_loaded) await stop();
+    await _host.loadVideo(asset.reference);
+    _loaded = true;
+  }
+
+  @override
+  Future<void> play() async {
+    _ensureActive();
+    if (_loaded) await _host.play();
+  }
+
+  @override
+  Future<void> pause() async {
+    _ensureActive();
+    if (_loaded) await _host.pause();
+  }
+
+  @override
+  Future<void> stop() async {
+    if (_disposed) return;
+    _loaded = false;
+    await _host.stop();
+  }
+
+  @override
+  Future<void> setMuted(bool muted) async {
+    _ensureActive();
+    await _host.setMuted(muted);
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _loaded = false;
+    await _host.dispose();
+  }
+
+  /// The browser fallback cannot provide embedded playback events.
+  static Future<bool> openExternal(TrailerAsset asset) {
     if (asset.source != TrailerSource.youtube) {
       throw const TrailerError(TrailerErrorKind.unsupported);
     }
