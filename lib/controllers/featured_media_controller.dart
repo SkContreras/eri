@@ -128,9 +128,16 @@ class FeaturedMediaController extends ChangeNotifier {
       _state(FeaturedMediaState.idle);
       return;
     }
+    _state(FeaturedMediaState.waiting);
+    if (!_current(generation)) return;
+    _prepareSelection(generation, previousProfile == profile && asset.source == TrailerSource.youtube,
+        () => _scheduleStart(asset, generation));
+  }
+
+  void _prepareSelection(int generation, bool sameProfile, void Function() start) {
     final player = _player;
     if (reuseYouTubeBetweenSelections && !_reuseDisabled &&
-        previousProfile == profile && asset.source == TrailerSource.youtube &&
+        sameProfile &&
         _surfaceSource == TrailerSource.youtube && surface != null &&
         player is ReusablePreviewPlayer && player.supportsReuse) {
       final subscription = _subscription;
@@ -155,14 +162,12 @@ class FeaturedMediaController extends ChangeNotifier {
           _reuseDisabled = true;
           if (_current(generation)) _release();
         }
-        if (_current(generation)) _scheduleStart(asset, generation);
+        if (_current(generation)) start();
       });
-      _state(FeaturedMediaState.waiting);
       return;
     }
     _release();
-    _state(FeaturedMediaState.waiting);
-    if (_current(generation)) _scheduleStart(asset, generation);
+    if (_current(generation)) start();
   }
 
   void _scheduleStart(TrailerAsset asset, int generation) {
@@ -196,18 +201,20 @@ class FeaturedMediaController extends ChangeNotifier {
     _log(PreviewDiagnosticEvent.selection);
     _cancelResolution();
     _timer?.cancel();
-    _release();
+    final sameProfile = _profile == profile;
     _started = false;
     _profile = profile;
     _directSound = false;
     final requested = limit ?? profile.previewLimit;
     _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
-    if (_limit <= Duration.zero) { _state(FeaturedMediaState.idle); return; }
+    if (_limit <= Duration.zero) { _release(); _state(FeaturedMediaState.idle); return; }
     error = null;
     _state(FeaturedMediaState.waiting);
     if (!_current(generation)) return;
-    _timer = Timer(profile.previewDelay, () {
-      unawaited(_resolveAnime(anime, generation, resolve, resolveAlternatives));
+    _prepareSelection(generation, sameProfile, () {
+      _timer = Timer(profile.previewDelay, () {
+        unawaited(_resolveAnime(anime, generation, resolve, resolveAlternatives));
+      });
     });
   }
 
