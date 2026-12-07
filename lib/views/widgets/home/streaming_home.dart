@@ -33,8 +33,28 @@ class _StreamingHomeState extends State<StreamingHome> {
   bool _saving = false;
   Future<List<Featured>>? _recommendation;
   String? _profileKey;
+  int _generation = 0;
+  Map get _feedback {
+    final value = JiruHubStorage.getSetting(SettingKey.homeFeedback);
+    return value is Map ? Map.of(value) : {};
+  }
+  int get _count {
+    final value = JiruHubStorage.getSetting(SettingKey.homeRecommendationCount);
+    return [3,6,8].contains(value) ? value as int : 6;
+  }
+  Future<void> _recordFeedback(Featured item, String action, List<String> titles) async {
+    if (!AnimeDiscovery.enabled || item.anilistId == null) return;
+    final feedback = _feedback;
+    final id = item.anilistId.toString();
+    feedback.remove(id);
+    feedback[id] = {'action': action, 'at': DateTime.now().millisecondsSinceEpoch, 'genres': item.genres};
+    while (feedback.length > 200) { feedback.remove(feedback.keys.first); }
+    await JiruHubStorage.setSetting(SettingKey.homeFeedback, feedback);
+    if (mounted && AnimeDiscovery.enabled) setState(() { _recommendation = _recommend(titles); });
+  }
 
   Future<List<Featured>> _recommend(List<String> titles) async {
+    final generation = ++_generation;
     if (titles.isEmpty || !AnimeDiscovery.enabled) return [];
     final taste = <String, int>{};
     final seen = titles.map(AnimeDiscovery.normalize).toSet();
@@ -54,18 +74,35 @@ class _StreamingHomeState extends State<StreamingHome> {
         }
       }
     }
-    if (taste.isEmpty || !AnimeDiscovery.enabled) return [];
+    final feedback = _feedback;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final hidden = <int>{};
+    for (final entry in feedback.entries) {
+      final id = int.tryParse(entry.key.toString());
+      final value = entry.value;
+      if (id == null || value is! Map) continue;
+      final action = value['action'];
+      final at = value['at'];
+      if (action == 'hide' || (action == 'later' && at is int && now - at < const Duration(days: 7).inMilliseconds)) hidden.add(id);
+      if (action == 'similar' && value['genres'] is List) {
+        for (final genre in (value['genres'] as List).whereType<String>()) {
+          taste[genre] = (taste[genre] ?? 0) + 2;
+        }
+      }
+    }
+    if (taste.isEmpty || !AnimeDiscovery.enabled || generation != _generation) return [];
     final candidates = await AnimeDiscovery.candidates(taste);
-    if (!mounted || !AnimeDiscovery.enabled) return [];
+    if (!mounted || !AnimeDiscovery.enabled || generation != _generation) return [];
     final previous = JiruHubStorage.getSetting(SettingKey.homeLastRecommendation);
     final ranked = RecommendationService.rank(candidates, taste,
-      knownIds: ids, knownTitles: seen,
+      knownIds: {...ids, ...hidden}, knownTitles: seen, limit: _count,
       recentlyShown: {if (previous is int) previous});
     final items = <Featured>[];
     for (final entry in ranked) {
       final m = entry.media;
       items.add(Featured(
         title: AnimeDiscovery.titles(m).first,
+        anilistId: m['id'] as int, genres: AnimeDiscovery.genres(m),
         overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
         meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
           if (m['episodes'] != null) '${m['episodes']} episodios'],
@@ -78,7 +115,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       await JiruHubStorage.setSetting(SettingKey.homeLastRecommendation,
         ranked.first.media['id']);
     }
-    return mounted && AnimeDiscovery.enabled ? items : [];
+    return mounted && AnimeDiscovery.enabled && generation == _generation ? items : [];
   }
 
   void _searchTitle(String title) {
@@ -152,11 +189,16 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final metadata = AnimeDiscovery.metadataEnabled;
     final autoplay = AnimeDiscovery.autoplay;
+    final rotation = box.get(SettingKey.homeRotation) != false;
+    final animations = box.get(SettingKey.homeAnimations) != false;
+    final sound = box.get(SettingKey.homeSound) == true;
+    final seconds = box.get(SettingKey.homeRotationSeconds);
+    final interval = Duration(seconds: [8,12,20].contains(seconds) ? seconds as int : 12);
     final performance = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
     final histories = _home.resents.toList();
     final favorites = <ExtensionType, List<Favorite>>{
@@ -179,9 +221,10 @@ class _StreamingHomeState extends State<StreamingHome> {
       for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) f.title,
       for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) h.title,
     }.where((t) => t.trim().isNotEmpty).toList();
-    final profileKey = '$online|$metadata|'+profile.join('|');
+    final profileKey = '$online|$metadata|$_count|'+profile.join('|');
     if (_profileKey != profileKey) {
       _profileKey = profileKey;
+      _generation++;
       _features.clear();
       _recommendation = online ? _recommend(profile) : null;
     }
@@ -195,13 +238,15 @@ class _StreamingHomeState extends State<StreamingHome> {
               key: ValueKey(profileKey),
               future: _recommendation,
               builder: (context, recommendation) {
-                final recommended = online ? recommendation.data : null;
+                final recommended = online && recommendation.connectionState == ConnectionState.done ? recommendation.data : null;
                 if (recommended != null && recommended.isNotEmpty) {
                   return FeaturedCarousel(
                     key: ObjectKey(recommended),
                     items: recommended,
                     autoplay: autoplay,
                     profile: performance,
+                    rotation: rotation, interval: interval, animations: animations, initialSound: sound,
+                    onFeedback: (item, action) => _recordFeedback(item, action, profile),
                     onView: _searchTitle,
                   );
                 }
@@ -216,7 +261,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     key: ValueKey('$metadata|$key|${item.backdrop}|${item.secondaryBackdrop}|${item.cover}|${item.youtubeId}'),
                     item: item,
                     autoplay: autoplay,
-                    profile: performance,
+                    profile: performance, animations: animations, initialSound: sound,
                     isFavorite: isFavorite,
                     onView: () => router.push(Uri(path: '/detail', queryParameters: {
                       'package': package!, 'url': url!,
@@ -226,7 +271,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                 },
               );
                 return FeaturedHero(
-                profile: performance,
+                profile: performance, animations: animations,
                 item: const Featured(
                   title: 'サメeri', overview: 'Encuentra un título para comenzar tu biblioteca.',
                   meta: [], backdrop: '', reason: 'Tu espacio de entretenimiento', match: null),
