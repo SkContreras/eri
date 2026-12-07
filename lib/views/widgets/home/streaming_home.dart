@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/recommendation_service.dart';
+import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
@@ -65,6 +66,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   }
 
   Future<List<Featured>> _recommend(List<String> titles) async {
+    final sessionKey = _profileKey;
     final generation = ++_generation;
     if (titles.isEmpty || !AnimeDiscovery.enabled) return [];
     final profile = UserTasteProfile();
@@ -150,7 +152,9 @@ class _StreamingHomeState extends State<StreamingHome> {
       await JiruHubStorage.setSetting(SettingKey.homeRecommendationHistory, updated);
       if (generation == _generation && AnimeDiscovery.enabled) await JiruHubStorage.setSetting(SettingKey.homeLastRecommendation, ranked.first.media['id']);
     }
-    return mounted && AnimeDiscovery.enabled && generation == _generation ? items : [];
+    if (!mounted || !AnimeDiscovery.enabled || generation != _generation || sessionKey != _profileKey) return [];
+    if (sessionKey != null) FeaturedSession.shared.remember(sessionKey, items, DateTime.now());
+    return items;
   }
 
   Future<void> _openRecommended(String title) async {
@@ -355,7 +359,13 @@ class _StreamingHomeState extends State<StreamingHome> {
       _profileKey = profileKey;
       _generation++;
       _features.clear();
-      _recommendation = online ? _recommend(profile) : null;
+      if (!online) {
+        FeaturedSession.shared.clear();
+        _recommendation = null;
+      } else {
+        final restored = FeaturedSession.shared.restore(profileKey, now);
+        _recommendation = restored == null ? _recommend(profile) : Future.value(restored);
+      }
     }
     return LayoutBuilder(builder: (context, constraints) {
       final horizontalPadding = constraints.maxWidth < 1050 ? 20.0 : 34.0;
@@ -372,6 +382,8 @@ class _StreamingHomeState extends State<StreamingHome> {
                   return FeaturedCarousel(
                     key: ObjectKey(recommended),
                     items: recommended,
+                    initialIndex: FeaturedSession.shared.indexFor(profileKey, recommended),
+                    onSelectionChanged: (item) => FeaturedSession.shared.select(profileKey, item),
                     autoplay: autoplay,
                     profile: performance,
                     rotation: rotation, interval: interval, animations: animations, initialSound: sound,
@@ -412,6 +424,7 @@ class _StreamingHomeState extends State<StreamingHome> {
               Align(alignment: Alignment.centerRight,
                 child: TextButton.icon(
                   onPressed: () => setState(() {
+                    FeaturedSession.shared.clear();
                     _recommendation = _recommend(profile);
                   }),
                   icon: const Icon(Icons.refresh_rounded),
