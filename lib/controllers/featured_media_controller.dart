@@ -38,6 +38,8 @@ class FeaturedMediaController extends ChangeNotifier {
   TrailerError? error;
   PreviewPlayer? _player;
   Widget? surface;
+  TrailerSource? _surfaceSource;
+  TrailerSource? get surfaceSource => _surfaceSource;
   // Compatibility for callers checking whether a preview exists.
   Widget? get video => surface;
   Timer? _timer;
@@ -104,6 +106,7 @@ class FeaturedMediaController extends ChangeNotifier {
       final player = session.player;
       _player = player;
       surface = session.surface;
+      _surfaceSource = asset.source;
       _subscription = player.events.listen((event) => _onEvent(event, generation),
         onError: (Object _) => _finish(generation,
           error: const TrailerError(TrailerErrorKind.playback)),
@@ -224,6 +227,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _subscription = null;
     _player = null;
     surface = null;
+    _surfaceSource = null;
     _frameTimer?.cancel();
     _frameTimer = null;
     videoVisible = false;

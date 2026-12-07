@@ -138,8 +138,12 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
         onEnter: (_) => _controller.hover(true),
         onExit: (_) => _controller.hover(false),
         child: Column(children: [
-          Stack(alignment: Alignment.center, children: [
-          Padding(padding: EdgeInsets.symmetric(horizontal: widget.items.length > 1 ? 36 : 0), child: FeaturedHero(
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          if (widget.items.length > 1)
+            SizedBox(width: 36, child: IconButton(
+              padding: EdgeInsets.zero, tooltip: 'Anterior',
+              onPressed: _controller.previous, icon: const Icon(Icons.chevron_left))),
+          Expanded(child: FeaturedHero(
             key: const ValueKey('featured-hero'),
             item: item,
             tmdbArtwork: widget.tmdbArtwork,
@@ -153,10 +157,10 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
               state == FeaturedMediaState.waiting || state == FeaturedMediaState.loading ||
               state == FeaturedMediaState.playing),
           )),
-          if (widget.items.length > 1) ...[
-            Positioned(left: 0, child: IconButton(tooltip: 'Anterior', onPressed: _controller.previous, icon: const Icon(Icons.chevron_left))),
-            Positioned(right: 0, child: IconButton(tooltip: 'Siguiente', onPressed: _controller.next, icon: const Icon(Icons.chevron_right))),
-          ],
+          if (widget.items.length > 1)
+            SizedBox(width: 36, child: IconButton(
+              padding: EdgeInsets.zero, tooltip: 'Siguiente',
+              onPressed: _controller.next, icon: const Icon(Icons.chevron_right))),
           ]),
           if (widget.onFeedback != null)
             Wrap(alignment: WrapAlignment.center, children: [

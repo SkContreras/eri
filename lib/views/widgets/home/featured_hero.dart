@@ -13,6 +13,8 @@ import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'featured_media_controls.dart';
 import 'youtube_preview_view.dart';
+import 'youtube_preview_layout.dart';
+import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
@@ -109,10 +111,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _pc.updateFrom(_provider(source), key: source);
   }
   final _mediaController = FeaturedMediaController();
-  bool get _videoReady => _mediaController.videoVisible;
+  bool get _youtubeSurface => _mediaController.surfaceSource == TrailerSource.youtube;
+  bool get _videoReady => !_youtubeSurface && _mediaController.videoVisible;
   bool get _playing => _mediaController.playing;
   bool get _muted => _mediaController.muted;
-  Widget? get _video => _mediaController.surface;
+  Widget? get _video => _youtubeSurface ? null : _mediaController.surface;
   String? _previewKey;
   bool _openingTrailer = false;
   int _trailerGeneration = 0;
@@ -269,6 +272,27 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         final compact = constraints.maxWidth < 650;
         final scale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 3.0).toDouble();
         final heroHeight = featuredHeroHeight(constraints.maxWidth, MediaQuery.sizeOf(context).height, scale);
+        final youtube = _youtubeSurface ? _mediaController.surface : null;
+        if (youtube != null && _visible) {
+          final geometry = YouTubePreviewGeometry.calculate(
+            constraints.maxWidth, MediaQuery.sizeOf(context).height);
+          if (geometry.fits) {
+            return YouTubePreviewLayout(
+              geometry: geometry, surface: youtube,
+              information: _info(c, it, !geometry.sideBySide),
+              fallback: const SizedBox.shrink(),
+              background: c.background,
+              onClose: _mediaController.skip,
+            );
+          }
+          // Never mount an undersized native surface. Return the original
+          // artwork immediately and release this exact session after build.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && identical(_mediaController.surface, youtube)) {
+              _mediaController.skip();
+            }
+          });
+        }
         return AnimatedContainer(
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
           height: heroHeight,
