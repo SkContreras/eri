@@ -101,6 +101,9 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   void didUpdateWidget(covariant FeaturedCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
     _controller.configure(rotation: widget.rotation, interval: widget.interval);
+    if (oldWidget.profile != widget.profile) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _preload(); });
+    }
   }
 
   @override
