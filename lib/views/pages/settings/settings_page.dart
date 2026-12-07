@@ -132,6 +132,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 ? JiruHubStorage.getSetting(SettingKey.homeRecommendationCount) as int : 6,
               applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homeRecommendationCount, value),
             ),
+            SettingsTile(
+              title: 'Restablecer preferencias de recomendaciones',
+              buildSubtitle: () => 'Elimina los votos y títulos ocultos locales; no modifica biblioteca ni historial.',
+              trailing: const Icon(Icons.refresh),
+              onTap: () async {
+                await JiruHubStorage.setSetting(SettingKey.homeFeedback, <String, dynamic>{});
+                if (mounted) setState(() {});
+              },
+            ),
             SettingsRadiosTile<int>(
               title: 'Tiempo entre imágenes',
               itemNameValue: const {'8 segundos':8,'12 segundos':12,'20 segundos':20},
