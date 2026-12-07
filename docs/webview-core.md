@@ -87,3 +87,10 @@ Comprueba que los controles oficiales respondan y que se vea vídeo durante el d
 ## Linux release compatibility (December 2026)
 The pinned 1.1.0 IO bridge uses debugBindingType to guard handler registration, which skips registration in release/profile builds. ERI installs a dedicated Linux non-debug callback adapter for its preview controllers only. The strict document nonce, generation and navigation guards remain. Linux 1.1.0 mislabels iframe actions as main frame; only the exact active embed path is additionally permitted, and unexpected top-level load events still terminate the host. Validate native security and playback before claiming production readiness.
 The launcher defaults to X11 when DISPLAY is available and GDK_BACKEND is unset. SAMEERI_GRAPHICS_BACKEND=auto|native|x11|wayland selects the backend; native preserves the incoming GTK setting. Impeller remains unchanged. External browser launches restore the original backend. The WebView plugin uses a relative $ORIGIN RPATH. Validate with readelf, release logs and real video playback. No sandbox bypass or software rendering is forced.
+
+## Staged integration probe
+Run from the main Flutter project (not the standalone probe project):
+```sh
+env GDK_BACKEND=x11 SAMEERI_TRAILER_DEBUG=1 SAMEERI_PROBE_STAGE=1 flutter run -d linux --debug --target=lib/diagnostics/webview_integration_probe.dart
+```
+Repeat in a fresh process for each stage 1–6: early offline HTML load; late offline load; late offline load with navigation and zoom settings; real production host; production host after MediaKit initialization; production host after MediaKit and a standalone JavaScriptCore runtime. Stages 1–3 expect a green document, offlineReady, arithmetic=true and titleMatches=true. Stages 4–6 expect visible official YouTube playback and production event=playing. Keep focus and window size stable. No user storage, extension scripts or main UI services are initialized by this probe. Stop at the first failing stage and save logs. Native execution remains to be validated.
