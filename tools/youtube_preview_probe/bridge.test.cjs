@@ -7,7 +7,7 @@ const path = require('node:path');
 const html = fs.readFileSync(path.resolve(__dirname, '../../assets/html/youtube_preview.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-function harness() {
+function harness({lateChannel = false, autoAck = true} = {}) {
   const messages = [], players = [], timers = new Map(), listeners = {};
   let next = 0;
   const viewport = {clientWidth: 480, clientHeight: 270, replaceChildren() {}};
@@ -28,7 +28,10 @@ function harness() {
     clearTimeout: id => timers.delete(id),
     addEventListener: (name, fn) => {listeners[name] = fn;}, removeEventListener() {}};
   ctx.window = ctx;
+  const channel = ctx.SameeriPreview;
+  if (lateChannel) delete ctx.SameeriPreview;
   vm.runInNewContext(script, ctx);
+  if (autoAck) ctx.SameeriPreviewBridge.acknowledge('__SAMEERI_DOCUMENT_NONCE__');
   const send = (type, generation = 1, data = {}) =>
     ctx.SameeriPreviewBridge.command({type, generation, ...data});
   const load = (generation = 1, data = {}) => send('load', generation,
@@ -39,7 +42,7 @@ function harness() {
     const entry = [...timers].find(([, v]) => v.delay === delay);
     assert.ok(entry); timers.delete(entry[0]); entry[1].fn();
   };
-  return {ctx, messages, players, timers, listeners, viewport, send, load, ready, show, tick};
+  return {ctx, channel, messages, players, timers, listeners, viewport, send, load, ready, show, tick};
 }
 
 test('bridge waits for visibility, readiness and play, and starts muted', () => {
@@ -165,4 +168,28 @@ test('thirty carousel selections release each iframe and ignore late events', ()
     assert.equal(h.timers.size, 0);
   }
   assert.equal(h.players.length, 30);
+});
+
+
+test('offline handshake retries a late channel and requires matching acknowledgement', () => {
+  const h = harness({lateChannel: true, autoAck: false});
+  assert.equal(h.messages.length, 0);
+  assert.equal(h.load(), false);
+  h.ctx.SameeriPreview = h.channel;
+  h.tick(200);
+  assert.equal(h.messages[0].type, 'bridgeReady');
+  assert.equal(h.ctx.SameeriPreviewBridge.acknowledge('wrong'), false);
+  h.tick(200);
+  assert.equal(h.messages.length, 2);
+  assert.equal(h.ctx.SameeriPreviewBridge.acknowledge('__SAMEERI_DOCUMENT_NONCE__'), true);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.players.length, 0);
+  assert.equal(h.load(), true);
+});
+
+test('offline handshake retries are bounded', () => {
+  const h = harness({lateChannel: true, autoAck: false});
+  for (let i = 0; i < 20; i++) h.tick(200);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.players.length, 0);
 });

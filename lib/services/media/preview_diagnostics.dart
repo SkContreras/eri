@@ -16,6 +16,7 @@ enum PreviewDiagnosticProvider { anilist, tmdb, jikan }
 /// or credentials are accepted. Existing log sink retains its opt-in policy.
 enum PreviewTraceStage {
   manualRequested, visibility, windowCheck, geometryRejected,
+  nativeWait, nativeCreated, handshakeConfirmed,
   nativePrepare, assetLoaded, navigationDecision, pageStarted, resourceError,
   channelRegistered, htmlLoadStart, htmlLoadReturned, nativePrepareFailed,
   documentRejected, bridgeRejected, bridgeMessage, bridgeWait, bridgeConnected,

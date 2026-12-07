@@ -26,6 +26,9 @@
   let disposed = false;
   let apiScript = null;
   let apiReady = false;
+  let handshakeTimer = null;
+  let handshakeConfirmed = false;
+  let handshakeAttempts = 0;
 
   function notifyFlutter(type, generation, data = {}) {
     const bridge = window.SameeriPreview;
@@ -194,7 +197,7 @@
     if (typeof message === 'string') {
       try { message = JSON.parse(message); } catch (_) { return false; }
     }
-    if (!message || typeof message !== 'object' || disposed) return false;
+    if (!message || typeof message !== 'object' || disposed || !handshakeConfirmed) return false;
     if (message.type === 'load') return load(message);
     if (message.type === 'reset' && message.generation === lastGeneration && lastGeneration >= 0) {
       if (active) finish(active, 'stopped', {reason: 'replaced'});
@@ -239,6 +242,7 @@
 
   function disposeDocument() {
     if (disposed) return;
+    clearTimeout(handshakeTimer);
     if (active) finish(active, 'stopped', {reason: 'disposed'});
     disposed = true;
     observer?.disconnect();
@@ -255,8 +259,22 @@
   document.addEventListener('visibilitychange', checkVisibility);
   window.addEventListener('resize', checkVisibility);
   window.addEventListener('pagehide', disposeDocument);
-  window.SameeriPreviewBridge = Object.freeze({command});
-  notifyFlutter('bridgeReady', -1);
+  function announceBridge() {
+    if (disposed || handshakeConfirmed || handshakeAttempts >= 20) return;
+    handshakeAttempts++;
+    try { notifyFlutter('bridgeReady', -1); } catch (_) {}
+    if (!handshakeConfirmed) handshakeTimer = setTimeout(announceBridge, 200);
+  }
+
+  function acknowledge(nonce) {
+    if (disposed || nonce !== documentNonce) return false;
+    handshakeConfirmed = true;
+    clearTimeout(handshakeTimer);
+    return true;
+  }
+
+  window.SameeriPreviewBridge = Object.freeze({command, acknowledge});
+  announceBridge();
 })();
 </script>
 </body>
