@@ -26,6 +26,8 @@ import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/bt_server.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/playback_taste_store.dart';
+import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/layout.dart';
@@ -185,6 +187,69 @@ class VideoPlayerController extends GetxController {
 
   // 定时器
   Timer? _dlnaTimer;
+  Timer? _tasteTimer;
+  StreamSubscription<dynamic>? _tastePermission;
+  int? _tasteEpisode, _tasteLastPosition;
+  int _tasteDuration = 0, _tasteSeconds = 0;
+  List<List<int>> _tasteRanges = [];
+  final _tasteClock = Stopwatch();
+  int _tasteLastTick = 0;
+
+  void _resetTaste() {
+    _tasteEpisode = null;
+    _tasteLastPosition = null;
+    _tasteDuration = 0;
+    _tasteSeconds = 0;
+    _tasteRanges = [];
+  }
+
+  void _flushTaste() {
+    final episode = _tasteEpisode;
+    final ranges = _tasteRanges;
+    final seconds = _tasteSeconds;
+    _tasteRanges = [];
+    _tasteSeconds = 0;
+    if (episode == null || !PlaybackTasteStore.enabled || ranges.isEmpty) return;
+    unawaited(PlaybackTasteStore.record(
+      package: runtime.extension.package, url: detailUrl, title: title,
+      group: episodeGroupId, count: playList.length, episode: episode,
+      duration: _tasteDuration, ranges: ranges, watchedSeconds: seconds,
+      now: DateTime.now(),
+    ).catchError((Object error) { logger.warning('Taste checkpoint failed: $error'); }));
+  }
+
+  void _sampleTaste() {
+    final elapsed = (_tasteClock.elapsedMilliseconds - _tasteLastTick) / 1000;
+    _tasteLastTick = _tasteClock.elapsedMilliseconds;
+    if (!PlaybackTasteStore.enabled || runtime.extension.type != ExtensionType.bangumi) {
+      _resetTaste();
+      return;
+    }
+    if (isGettingWatchData.value || dlnaDevice.value != null ||
+        !player.state.playing || player.state.buffering ||
+        elapsed <= 0 || elapsed > 5 || player.state.duration.inSeconds <= 0) {
+      _tasteLastPosition = null;
+      return;
+    }
+    final episode = index.value;
+    final duration = player.state.duration.inSeconds;
+    final pos = player.state.position.inSeconds.clamp(0, duration).toInt();
+    if (_tasteEpisode != episode || (_tasteDuration - duration).abs() > 5) {
+      _flushTaste();
+      _tasteEpisode = episode;
+      _tasteDuration = duration;
+      _tasteLastPosition = null;
+    }
+    final last = _tasteLastPosition;
+    _tasteLastPosition = pos;
+    if (last == null) return;
+    final delta = pos - last;
+    if (delta <= 0 || delta > elapsed * currentSpeed.value + 2) return;
+    _tasteRanges = TasteSignalService.mergeRanges([..._tasteRanges, [last,pos]]);
+    _tasteSeconds += delta;
+    if (_tasteSeconds >= 30) _flushTaste();
+  }
+
 
   @override
   void onInit() async {
@@ -198,6 +263,9 @@ class VideoPlayerController extends GetxController {
     }
     _initSettings();
     _initPlayer();
+    _tasteClock.start();
+    _tastePermission = JiruHubStorage.settings.watch(key: SettingKey.homeOnlineDiscovery).listen((_) { _resetTaste(); });
+    _tasteTimer = Timer.periodic(const Duration(seconds: 2), (_) => _sampleTaste());
     // Configurar libmpv para evitar crashes en Linux:
     // - hwdec=no: evita error vaapi not supported by libswscale
     // - reconnect=0: evita SIGSEGV ~16s post-EHOSTUNREACH cuando
@@ -292,6 +360,7 @@ class VideoPlayerController extends GetxController {
 
     // 自动切换下一集
     player.stream.completed.listen((event) {
+      if (event) _flushTaste();
       if (!event || playMode.value == PlaylistMode.single) {
         return;
       }
@@ -420,6 +489,8 @@ class VideoPlayerController extends GetxController {
 
   // 播放
   play() async {
+    _flushTaste();
+    _resetTaste();
     // 如果已经 delete 当前 controller
     if (!Get.isRegistered<VideoPlayerController>(tag: title)) {
       return;
@@ -1119,6 +1190,10 @@ class VideoPlayerController extends GetxController {
 
   @override
   void onClose() async {
+    _tasteTimer?.cancel();
+    await _tastePermission?.cancel();
+    _flushTaste();
+    _resetTaste();
     if (JiruHubStorage.getSetting(SettingKey.autoTracking) && anilistID != "") {
       AniListProvider.editList(
         status: AnilistMediaListStatus.current,
