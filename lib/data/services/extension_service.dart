@@ -45,9 +45,8 @@ class ExtensionService {
 
     // 初始化runtime
     // Experimental branch: use the same QuickJS-NG engine and direct bridge.
-    runtime = QuickJsRuntime2();
+    runtime = getJavascriptRuntime(xhr: false);
     await runtime.enableFetch();
-    runtime.enableHandlePromises();
 
     jsLog(dynamic args) {
       logger.info(args[0]);
@@ -144,7 +143,7 @@ class ExtensionService {
     jsGetMessage(dynamic args) async {
       final setting =
           await DatabaseService.getExtensionSetting(extension.package, args[0]);
-      return setting!.value ?? setting.defaultValue;
+      return setting?.value ?? setting?.defaultValue;
     }
 
     jsCleanSettings(dynamic args) async {
@@ -606,7 +605,10 @@ async function stringify(callback) {
             async registerSetting(settings) {
               console.log(JSON.stringify([settings]));
               this.settingKeys.push(settings.key);
-              const pending = sendMessage("registerSetting", JSON.stringify([settings]));
+              // Serialize writes: several extensions call registerSetting without await.
+              const previous = this.pendingSettings[this.pendingSettings.length - 1];
+              const pending = Promise.resolve(previous).then(() =>
+                sendMessage("registerSetting", JSON.stringify([settings])));
               this.pendingSettings.push(pending);
               return pending;
             }
@@ -751,7 +753,7 @@ async function stringify(callback) {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.detail("$url")'
-            : 'stringify(()=>${className}Instance.detail("$url"))'),
+            : 'stringify(()=>${className}Instance.detail(${jsonEncode(url)}))'),
       );
       final result =
           ExtensionDetail.fromJson(jsonDecode(jsResult.stringResult));
@@ -765,7 +767,7 @@ async function stringify(callback) {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.watch("$url")'
-            : 'stringify(()=>${className}Instance.watch("$url"))'),
+            : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
       );
       final data = jsonDecode(jsResult.stringResult);
 
@@ -788,7 +790,7 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(
-            'stringify(()=>${className}Instance.checkUpdate("$url"))'),
+            'stringify(()=>${className}Instance.checkUpdate(${jsonEncode(url)}))'),
       );
       return jsResult.stringResult;
     });

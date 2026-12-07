@@ -54,28 +54,39 @@ class _Controller extends WebViewController {
 JavascriptRuntime? _runtime;
 final _extensions = <ExtensionService>[];
 
-Future<void> _checkEngine() async {
-  final runtime = QuickJsRuntime2();
+Future<void> _checkEngine({required bool minimal}) async {
+  print('[IntegrationProbe] engineFactory:start');
+  await stdout.flush();
+  // Same factory and options as the successful standalone stage 10.
+  final runtime = getJavascriptRuntime(xhr: false);
   _runtime = runtime;
-  await runtime.enableFetch();
-  runtime.enableHandlePromises();
+  print('[IntegrationProbe] engineFactory:returned');
+  
   void check(String name, JsEvalResult result, String expected) {
     final pass = !result.isError && result.stringResult.trim() == expected;
     print('[IntegrationProbe] $name=${pass ? 'PASS' : 'FAIL'}');
     if (!pass) throw StateError('$name returned ${result.stringResult}');
   }
+  print('[IntegrationProbe] arithmetic:start');
   check('arithmetic', runtime.evaluate('2+2'), '4');
+  if (minimal) return;
+  print('[IntegrationProbe] fetchInit:start');
+  await runtime.enableFetch().timeout(const Duration(seconds: 5));
+  print('[IntegrationProbe] fetchInit:returned');
   runtime.onMessage('probeSync', (dynamic args) => (args as List<dynamic>).first as int);
   runtime.onMessage('probeAsync', (dynamic args) async {
     await Future<void>.delayed(const Duration(milliseconds: 30));
     return (args as List<dynamic>).first as int;
   });
   check('syncBridge', runtime.evaluate("sendMessage('probeSync', '[42]')"), '42');
-  Future<JsEvalResult> resolved(String script) => runtime.handlePromise(
-    runtime.evaluate(script), timeout: const Duration(seconds: 5))
-    .timeout(const Duration(seconds: 7));
-  check('promise', await resolved('Promise.resolve(42)'), '42');
-  check('asyncBridge', await resolved("Promise.resolve(sendMessage('probeAsync', '[42]'))"), '42');
+  Future<JsEvalResult> resolved(String name, String script) async {
+    print('[IntegrationProbe] $name:start');
+    return runtime.handlePromise(
+      runtime.evaluate(script), timeout: const Duration(seconds: 5))
+      .timeout(const Duration(seconds: 7));
+  }
+  check('promise', await resolved('promise', 'Promise.resolve(42)'), '42');
+  check('asyncBridge', await resolved('asyncBridge', "Promise.resolve(sendMessage('probeAsync', '[42]'))"), '42');
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final sub = server.listen((request) async {
     request.response.headers.contentType = ContentType.json;
@@ -91,13 +102,14 @@ Future<void> _checkEngine() async {
         return await response.transform(utf8.decoder).join();
       } finally { client.close(force: true); }
     });
-    check('httpBridge', await resolved(
+    check('httpBridge', await resolved('httpBridge',
       "(async()=>JSON.parse(await sendMessage('probeHttp','[]')).value)()"), '42');
   } finally {
     await sub.cancel();
     await server.close(force: true);
   }
   for (final asset in ['CryptoJS.min.js', 'jsencrypt.min.js', 'md5.min.js']) {
+    print('[IntegrationProbe] asset $asset:start');
     final script = await rootBundle.loadString('assets/js/$asset');
     final result = runtime.evaluate('var window=globalThis; var global=globalThis;\n$script');
     if (result.isError) throw StateError('Asset $asset: ${result.stringResult}');
@@ -113,9 +125,13 @@ Future<void> _loadBundledExtensions() async {
   await JiruHubDirectory.ensureInitialized(
     documentsDirectory: Directory('${root.path}/documents'),
     cacheDirectory: Directory('${root.path}/cache'));
+  print('[IntegrationProbe] profileStorage:start');
   await JiruHubStorage.ensureInitialized();
+  print('[IntegrationProbe] profileStorage:ready');
   MiruLog.ensureInitialized();
+  print('[IntegrationProbe] profileNetwork:start');
   await MiruRequest.ensureInitialized();
+  print('[IntegrationProbe] profileNetwork:ready');
   final source = Directory('extensions');
   if (!source.existsSync()) throw StateError('Run from the repository root');
   final target = Directory(ExtensionUtils.extensionsDir)..createSync(recursive: true);
@@ -131,6 +147,7 @@ Future<void> _loadBundledExtensions() async {
       final ext = ExtensionUtils.parseExtension(script);
       await File('${target.path}/${ext.package}.js').writeAsString(script);
       final service = ExtensionService();
+      print('[IntegrationProbe] extension $name:start');
       await service.initRuntime(ext).timeout(const Duration(seconds: 15));
       final check = service.runtime.evaluate('typeof ${service.className}Instance');
       if (!service.isinit || check.isError || check.stringResult != 'object') {
@@ -150,16 +167,23 @@ Future<void> _loadBundledExtensions() async {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final stage = int.tryParse(Platform.environment['SAMEERI_PROBE_STAGE'] ?? '12');
-  if (stage != 12 && stage != 13 && stage != 5) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select stage 5, 12 or 13 on this experimental branch')))));
+  if (stage == null || !const {5, 12, 13, 14, 15}.contains(stage)) {
+    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select stage 5, 12, 13, 14 or 15 on this experimental branch')))));
     return;
   }
   try {
-    MediaKit.ensureInitialized();
-    print('[IntegrationProbe] MediaKit initialized');
-    if (stage != 5) await _checkEngine();
+    print('[IntegrationProbe] stage=$stage pid=$pid');
+    print('[IntegrationProbe] tempDirectory=${Directory.systemTemp.path}');
+    print('[IntegrationProbe] explicitQuickJsLibrary=${Platform.environment['LIBQUICKJSC_PATH'] ?? '(default loader)'}');
+    if (stage != 14) {
+      print('[IntegrationProbe] MediaKit:start');
+      MediaKit.ensureInitialized();
+      print('[IntegrationProbe] MediaKit initialized');
+    }
+    if (stage != 5) await _checkEngine(minimal: stage == 14 || stage == 15);
     if (stage == 13) await _loadBundledExtensions();
-    runApp(MaterialApp(home: _Probe(stage: stage!)));
+    print('[IntegrationProbe] startup:ready');
+    runApp(MaterialApp(home: _Probe(stage: stage)));
   } catch (e, stack) {
     print('[IntegrationProbe] initialization failed: $e\n$stack');
     runApp(MaterialApp(home: Scaffold(body: Center(child: Text('Initialization failed: $e')))));
@@ -326,7 +350,7 @@ class _ProbeState extends State<_Probe> with WidgetsBindingObserver {
       }
     } catch (e) {
       if (_current(generation)) {
-        _log('FAIL ${e.runtimeType}');
+        _log('FAIL ${e.runtimeType}: $e');
         await _stop('failed');
       }
     }

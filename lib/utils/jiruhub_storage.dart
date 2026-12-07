@@ -17,7 +17,8 @@ class JiruHubStorage {
   static ensureInitialized() async {
     _path = JiruHubDirectory.getDirectory;
     // 初始化设置
-    await Hive.initFlutter(_path);
+    // The path is already resolved by JiruHubDirectory, including probe overrides.
+    Hive.init(_path);
     settings = await Hive.openBox("settings");
     await _initSettings();
 
