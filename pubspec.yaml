@@ -33,9 +33,10 @@ dependencies:
   isar: ^3.1.0+1
   isar_flutter_libs: ^3.1.0+1
   json_annotation: ^4.8.1
-  media_kit: ^1.1.10+1
-  media_kit_video: ^1.2.4
-  media_kit_libs_video: ^1.0.4
+  # Matched upstream release set; validate the Linux EGLImage path before merging.
+  media_kit: 1.2.6
+  media_kit_video: 2.0.1
+  media_kit_libs_video: 1.0.7
   package_info_plus: ^8.3.1
   palette_generator: ^0.3.3+2
   path: ^1.8.3

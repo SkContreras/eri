@@ -71,6 +71,15 @@ add_executable(${BINARY_NAME}
 apply_standard_settings(${BINARY_NAME})
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# Flutter 3.50's Linux engine may export _Unwind_* symbols. LuaJIT/libmpv
+# must resolve its GCC unwinder from libgcc_s, not the engine's unwinder.
+# Keep this direct DT_NEEDED entry ahead of Flutter and plugins, even with
+# --as-needed. Unlike a launcher LD_PRELOAD, this also covers direct runs.
+# Verify the resulting order and actual symbol bindings in the Linux bundle.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_libraries(${BINARY_NAME} PRIVATE
+    "-Wl,--push-state,--no-as-needed" gcc_s "-Wl,--pop-state")
+endif()
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
@@ -165,12 +174,7 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
     COMPONENT Runtime)
 endif()
 
-# The Linux x64 distribution includes media_kit's native event loop.
-if(FLUTTER_TARGET_PLATFORM STREQUAL "linux-x64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
-  set(ERI_RUNTIME_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/../app/lib")
-  install(FILES "${ERI_RUNTIME_LIBS}/libmedia_kit_native_event_loop.so"
-    "${ERI_RUNTIME_LIBS}/media_kit_native_event_loop.LICENSE"
-    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
-endif()
+# media_kit 1.2.6 uses Dart NativeCallable/isolate initialization.
+# Do not copy the obsolete prebuilt event-loop library from the old app bundle.
 
 # QuickJS-NG branch: no JavaScriptCore 4.0 compatibility alias required.

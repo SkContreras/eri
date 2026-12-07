@@ -119,6 +119,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.theme, 'system');
     await _initSetting(SettingKey.enableNSFW, false);
     await _initSetting(SettingKey.videoPlayer, 'built-in');
+    await _initSetting(SettingKey.episodeRenderMode, 'auto');
     await _initSetting(SettingKey.listMode, "grid");
     await _initSetting(SettingKey.keyI, 10.0);
     await _initSetting(SettingKey.keyJ, -10.0);
@@ -195,6 +196,7 @@ class SettingKey {
   static const novelFontSize = 'NovelFontSize';
   static const enableNSFW = 'EnableNSFW';
   static const videoPlayer = 'VideoPlayer';
+  static const episodeRenderMode = 'SameeriEpisodeRenderMode';
   static const databaseVersion = 'DatabaseVersion';
   static const listMode = 'ListMode';
   static const keyI = 'KeyI';

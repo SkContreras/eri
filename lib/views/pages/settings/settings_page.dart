@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'package:jiruhub/data/providers/imdb_rating_provider.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -446,6 +447,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 return JiruHubStorage.getSetting(SettingKey.videoPlayer);
               },
             ),
+            if (Platform.isLinux)
+              SettingsRadiosTile<String>(
+                title: 'settings.episode-render-mode'.i18n,
+                buildSubtitle: () => 'settings.episode-render-mode-subtitle'.i18n,
+                itemNameValue: {
+                  'settings.episode-render-auto'.i18n: EpisodeRenderMode.auto.name,
+                  'settings.episode-render-hardware'.i18n: EpisodeRenderMode.hardware.name,
+                  'settings.episode-render-software'.i18n: EpisodeRenderMode.software.name,
+                },
+                buildGroupValue: () => EpisodeRenderMode.fromSetting(
+                  JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
+                ).name,
+                applyValue: (value) => JiruHubStorage.setSetting(
+                  SettingKey.episodeRenderMode, value,
+                ),
+              ),
             const SizedBox(height: 10),
             if (!Platform.isAndroid) ...[
               Text("settings.skip-interval".i18n),
