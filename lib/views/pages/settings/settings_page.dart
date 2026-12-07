@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:jiruhub/models/home_performance_profile.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -56,8 +57,13 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 16),
       ],
       if (!Platform.isAndroid) ...[
+        SettingsExpanderTile(
+          icon: Icons.home_outlined,
+          title: 'Página de inicio',
+          subTitle: 'Recomendaciones, privacidad y experiencia multimedia',
+          open: true,
+          content: Column(children: [
         SettingsSwitchTile(
-          isCard: true,
           title: 'Imágenes y metadatos del destacado',
           buildSubtitle: () => 'Autoriza consultar el título destacado en AniList y su ID de tráiler en Jikan, sin analizar toda tu biblioteca.',
           buildValue: () => AnimeDiscovery.metadataEnabled,
@@ -68,9 +74,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 10),
         SettingsSwitchTile(
-          isCard: true,
           title: 'Reproducción automática de avances',
-          buildSubtitle: () => 'Reproduce avances directos compatibles, sin sonido inicial. Los enlaces de YouTube se abren manualmente en el navegador.',
+          buildSubtitle: () => 'Reproduce avances directos compatibles, con sonido opcional. Los enlaces de YouTube se abren manualmente en el navegador.',
           buildValue: () => AnimeDiscovery.autoplay,
           onChanged: (value) async {
             await JiruHubStorage.setSetting(SettingKey.homeAutoplay, value);
@@ -79,7 +84,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 10),
         SettingsSwitchTile(
-          isCard: true,
           title: 'Recomendaciones en línea',
           buildSubtitle: () => 'Permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Al desactivar se cancela la búsqueda y se borra su caché. No afecta la reproducción ni la sincronización configurada por separado.',
           buildValue: () => AnimeDiscovery.enabled,
@@ -87,6 +91,55 @@ class _SettingsPageState extends State<SettingsPage> {
             await AnimeDiscovery.setEnabled(value);
             if (mounted) setState(() {});
           },
+        ),
+        const SizedBox(height: 10),
+
+            SettingsSwitchTile(
+              title: 'Rotación automática',
+              buildValue: () => JiruHubStorage.getSetting(SettingKey.homeRotation) == true,
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.homeRotation, value);
+                if (mounted) setState(() {});
+              },
+            ),
+            SettingsSwitchTile(
+              title: 'Animaciones cinematográficas',
+              buildValue: () => JiruHubStorage.getSetting(SettingKey.homeAnimations) == true,
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.homeAnimations, value);
+                if (mounted) setState(() {});
+              },
+            ),
+            SettingsSwitchTile(
+              title: 'Sonido automático',
+              buildSubtitle: () => 'Solo para avances directos cuando la reproducción automática está permitida.',
+              buildValue: () => JiruHubStorage.getSetting(SettingKey.homeSound) == true,
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.homeSound, value);
+                if (mounted) setState(() {});
+              },
+            ),
+            SettingsRadiosTile<String>(
+              title: 'Perfil de rendimiento',
+              itemNameValue: const {'Ahorro de recursos':'economy','Equilibrado':'balanced','Calidad cinematográfica':'cinematic'},
+              buildGroupValue: () => HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)).name,
+              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homePerformanceProfile, value),
+            ),
+            SettingsRadiosTile<int>(
+              title: 'Cantidad de recomendaciones',
+              itemNameValue: const {'3':3,'6':6,'8':8},
+              buildGroupValue: () => [3,6,8].contains(JiruHubStorage.getSetting(SettingKey.homeRecommendationCount))
+                ? JiruHubStorage.getSetting(SettingKey.homeRecommendationCount) as int : 6,
+              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homeRecommendationCount, value),
+            ),
+            SettingsRadiosTile<int>(
+              title: 'Tiempo entre imágenes',
+              itemNameValue: const {'8 segundos':8,'12 segundos':12,'20 segundos':20},
+              buildGroupValue: () => [8,12,20].contains(JiruHubStorage.getSetting(SettingKey.homeRotationSeconds))
+                ? JiruHubStorage.getSetting(SettingKey.homeRotationSeconds) as int : 12,
+              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homeRotationSeconds, value),
+            ),
+          ]),
         ),
         const SizedBox(height: 10),
       ],
