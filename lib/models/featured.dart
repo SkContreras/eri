@@ -6,6 +6,7 @@ class Featured {
     this.anilistId, this.genres = const [],
   });
   final String title, overview, reason, backdrop;
+  String get identity => anilistId == null ? 'title:$title' : 'anilist:$anilistId';
   final List<String> meta;
   final int? match, anilistId;
   final List<String> genres;
