@@ -95,6 +95,20 @@ if(SYSTEM_MIMALLOC)
   set(MIMALLOC_USE_STATIC_LIBS OFF CACHE BOOL "Use system mimalloc")
 endif()
 include(flutter/generated_plugins.cmake)
+# QuickJS-NG and libmpv's MuJS export incompatible js_malloc/js_realloc
+# (also js_free/js_strdup). ELF interposition resolved the QuickJS calls
+# to libmujs.so and crashed in JS_NewContext. Bind functions defined by
+# the FFI bridge to their own implementation without changing its exports.
+# Apply only to the experimental engine, never to the application or mpv.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(NOT TARGET quickjs_c_bridge_plugin)
+    message(FATAL_ERROR "Expected QuickJS-NG bridge target is missing")
+  endif()
+  # LINK_FLAGS supports this project's CMake 3.10 minimum.
+  set_property(TARGET quickjs_c_bridge_plugin APPEND_STRING PROPERTY
+    LINK_FLAGS " -Wl,-Bsymbolic-functions")
+  message(STATUS "ERI: QuickJS bridge internal function binding enabled")
+endif()
 # Plugins are copied, not installed as targets, so use the relocatable RPATH
 # at link time for WebView Core rather than retaining the build directory.
 if(TARGET webview_core_plugin)
