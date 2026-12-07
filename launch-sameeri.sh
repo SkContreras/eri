@@ -13,4 +13,6 @@ command -v xdg-user-dir >/dev/null 2>&1 || { echo "Missing xdg-user-dir" >&2; ex
 command -v flock >/dev/null 2>&1 || { echo "Missing flock" >&2; exit 1; }
 exec 8>"$(dirname -- "$appdir")/.sameeri-run.lock"
 flock -s 8
-exec "$appdir/jiruhub" "$@"
+binary=$appdir/sameeri
+[[ -x "$binary" ]] || binary=$appdir/jiruhub
+exec "$binary" "$@"

@@ -52,14 +52,16 @@ with tarfile.open(sys.argv[1], "r:gz") as tar:
     tar.extractall(sys.argv[2], members=members, filter="data")
 PY
 bundle=$stage/bundle
-[[ -f "$bundle/jiruhub" && -f "$bundle/lib/libapp.so" && -d "$bundle/data/flutter_assets" && -f "$bundle/icon.png" ]] || exit 1
+binary=sameeri
+[[ -f "$bundle/$binary" ]] || binary=jiruhub
+[[ -f "$bundle/$binary" && -f "$bundle/lib/libapp.so" && -d "$bundle/data/flutter_assets" && -f "$bundle/icon.png" ]] || exit 1
 # Preserve only trusted local launcher/control scripts, never profile contents.
 for file in launch-sameeri uninstall.sh update-sameeri; do
   [[ -f "$appdir/$file" && ! -L "$appdir/$file" ]] || exit 1
   install -m755 "$appdir/$file" "$bundle/$file"
 done
 touch "$bundle/.sameeri-install"
-chmod 755 "$bundle/jiruhub"
+chmod 755 "$bundle/$binary"
 # Wait for the caller and any other launcher-owned process to exit.
 for ((i=0; i<300; i++)); do
   kill -0 "$oldpid" 2>/dev/null || break

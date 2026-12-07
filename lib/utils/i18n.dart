@@ -7,8 +7,8 @@ import 'package:get/get.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
-final _context =
-    Platform.isAndroid ? Get.context! : rootNavigatorKey.currentContext!;
+BuildContext? get _context =>
+    Platform.isAndroid ? Get.context : rootNavigatorKey.currentContext;
 
 class I18nUtils {
   static final flutterI18nDelegate = FlutterI18nDelegate(
@@ -22,15 +22,24 @@ class I18nUtils {
   );
 
 // 获取当前语言
-  static Locale? get currentLanguage => FlutterI18n.currentLocale(_context);
+  static Locale? get currentLanguage {
+    final context = _context;
+    return context == null ? null : FlutterI18n.currentLocale(context);
+  }
 
 // 切换语言
   static Future changeLanguage(String locale) async {
-    await FlutterI18n.refresh(_context, Locale(locale));
+    final context = _context;
+    if (context == null) return;
+    await FlutterI18n.refresh(context, Locale(locale));
     await Get.forceAppUpdate();
   }
 }
 
 extension I18nString on String {
-  String get i18n => FlutterI18n.translate(_context, this);
+  String get i18n {
+    final context = _context;
+    if (context == null) return this;
+    return FlutterI18n.translate(context, this);
+  }
 }
