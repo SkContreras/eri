@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_js/flutter_js.dart';
 import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:webview_core/webview_core.dart';
@@ -41,12 +42,13 @@ class _Controller extends WebViewController {
   }
 }
 
-JavascriptCoreRuntime? _runtime;
+// Keep the selected engine alive for the entire isolated test process.
+JavascriptRuntime? _runtime;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final stage = int.tryParse(Platform.environment['SAMEERI_PROBE_STAGE'] ?? '1');
-  if (stage == null || stage < 1 || stage > 6) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select SAMEERI_PROBE_STAGE=1..6')))));
+  if (stage == null || stage < 1 || stage > 7) {
+    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Select SAMEERI_PROBE_STAGE=1..7')))));
     return;
   }
   try {
@@ -54,14 +56,21 @@ void main() async {
       MediaKit.ensureInitialized();
       print('[IntegrationProbe] MediaKit initialized');
     }
-    if (stage >= 6) {
-      _runtime = JavascriptCoreRuntime();
-      _runtime!.evaluate('2+2');
-      print('[IntegrationProbe] JavaScriptCore runtime initialized');
+    if (stage == 6 || stage == 7) {
+      final engine = stage == 6 ? 'JavaScriptCore' : 'QuickJS';
+      print('[IntegrationProbe] initializing $engine');
+      _runtime = stage == 6 ? JavascriptCoreRuntime() : QuickJsRuntime2();
+      final result = _runtime!.evaluate('2+2');
+      final passed = !result.isError && result.stringResult.trim() == '4';
+      print('[IntegrationProbe] $engine arithmetic=$passed');
+      if (!passed) throw StateError('$engine failed arithmetic check');
+      print('[IntegrationProbe] $engine runtime initialized');
     }
     runApp(MaterialApp(home: _Probe(stage: stage)));
-  } catch (e) {
-    print('[IntegrationProbe] initialization failed: ${e.runtimeType}');
+  } catch (e, stack) {
+    // This entrypoint evaluates fixed local code, not extensions or user data.
+    print('[IntegrationProbe] initialization failed: $e');
+    print(stack);
     runApp(MaterialApp(home: Scaffold(body: Center(child: Text('Initialization failed: ${e.runtimeType}')))));
   }
 }
