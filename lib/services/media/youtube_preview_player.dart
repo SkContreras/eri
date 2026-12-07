@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/trailer_error.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 import 'preview_player.dart';
 
 /// Platform bridge contract. A WebKitGTK or WebView2 host implements this
@@ -113,7 +113,8 @@ class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePrev
     if (asset.source != TrailerSource.youtube) {
       throw const TrailerError(TrailerErrorKind.unsupported);
     }
-    return launchUrl(Uri.https('www.youtube.com', '/watch', {'v': asset.reference}),
-      mode: LaunchMode.externalApplication);
+    return ExternalBrowserService.open(
+      Uri.https('www.youtube.com', '/watch', {'v': asset.reference}),
+    );
   }
 }

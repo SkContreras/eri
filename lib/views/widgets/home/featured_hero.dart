@@ -20,6 +20,7 @@ import 'featured_media_controls.dart';
 import 'youtube_preview_view.dart';
 import 'youtube_preview_layout.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/models/trailer_error.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
@@ -85,7 +86,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _mediaController.setSurfaceVisible(native);
     }
     if (visible != _heroVisible) {
-      _heroVisible = visible;
+      setState(() => _heroVisible = visible);
       if (!visible) { _manualPreview = false; _invalidateTrailer(); }
       _syncPreview();
     }
@@ -98,8 +99,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
 
   void _windowUnavailable() {
     ++_windowEpoch;
-    _windowVisible = false;
-    _heroVisible = false;
+    if (mounted && (_windowVisible || _heroVisible)) {
+      setState(() { _windowVisible = false; _heroVisible = false; });
+    } else {
+      _windowVisible = false;
+      _heroVisible = false;
+    }
     _nativeVisible = false;
     _manualPreview = false;
     _invalidateTrailer();
@@ -119,7 +124,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     }
     if (!mounted || epoch != _windowEpoch) return;
     if (!visible) { _windowUnavailable(); return; }
-    _windowVisible = true;
+    if (!_windowVisible) setState(() => _windowVisible = true);
     _checkVisibility();
   }
 
@@ -353,8 +358,39 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     }
   }
 
+  String? _previewUnavailable(Featured item) {
+    if (!widget.profile.autoplay) return 'El perfil de rendimiento desactiva los avances.';
+    if (PlaybackIsolation.shared.episodeReserved) return 'Hay otra reproducción activa.';
+    if (!_visible) return 'El avance no está en la pantalla activa.';
+    if (!_windowVisible) return 'Activa la ventana de Sameeri para reproducir.';
+    if (!_heroVisible) return 'Muestra más de la mitad del área destacada.';
+    if (TrailerResolver.direct(item.previewUrl) != null) return null;
+    if (!_hasYouTube(item)) return 'No hay una fuente de avance disponible.';
+    if (!widget.youtubeAllowed) return 'Activa los avances de YouTube en Ajustes.';
+    if (!embeddedYouTubeAvailable) return 'Esta compilación no admite YouTube integrado.';
+    return null;
+  }
+
+  String? get _previewFailure {
+    final reason = _mediaController.error?.reason;
+    if (reason == null) return null;
+    return switch (reason) {
+      PreviewFailureReason.embeddingDenied => 'YouTube no permite reproducir este avance dentro de la aplicación.',
+      PreviewFailureReason.clientIdentity => 'YouTube no reconoció la identidad del reproductor.',
+      PreviewFailureReason.nativeInfrastructure => 'No se pudo iniciar el reproductor integrado.',
+      PreviewFailureReason.graphics => 'El reproductor encontró un problema gráfico.',
+      PreviewFailureReason.timeout => 'El avance tardó demasiado en cargar.',
+      PreviewFailureReason.autoplayBlocked => 'YouTube bloqueó el inicio de la reproducción.',
+      PreviewFailureReason.rateLimited => 'El proveedor limitó temporalmente las consultas.',
+      PreviewFailureReason.circuitOpen => 'Reproducción suspendida temporalmente por fallos repetidos.',
+      PreviewFailureReason.unsupported => 'La fuente no es compatible con el reproductor integrado.',
+      PreviewFailureReason.invalidReference || PreviewFailureReason.unavailableReference || PreviewFailureReason.unavailable => 'No se encontró un avance disponible.',
+      _ => 'No se pudo reproducir el avance.',
+    };
+  }
+
   void _manualPlay() {
-    if (!_previewVisible || !widget.profile.autoplay || PlaybackIsolation.shared.episodeReserved) return;
+    if (_previewUnavailable(widget.item) != null) return;
     _manualPreview = true;
     _blockedUntilSelection = false;
     _previewKey = null;
@@ -546,12 +582,15 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),
-            if (!_mediaController.state.holdsCarousel && widget.profile.autoplay &&
-                (TrailerResolver.direct(it.previewUrl) != null ||
-                 (_canEmbed && _hasYouTube(it))))
-              TextButton.icon(onPressed: _previewVisible ? _manualPlay : null,
-                icon: const Icon(Icons.play_circle_outline),
-                label: const Text('Reproducir avance')),
+            if (!_mediaController.state.holdsCarousel)
+              Tooltip(
+                message: _previewUnavailable(it) ?? 'Reproducir dentro de Sameeri',
+                child: TextButton.icon(
+                  onPressed: _previewUnavailable(it) == null ? _manualPlay : null,
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: const Text('Reproducir avance'),
+                ),
+              ),
             if ((it.youtubeId != null || it.malId != null ||
                 (widget.tmdbArtwork && it.artworkYear != null &&
                   ['TV', 'MOVIE'].contains(it.artworkFormat))) &&
@@ -559,6 +598,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
               YouTubePreviewView(opening: _openingTrailer,
                 onOpen: () => _openTrailer(it)),
           ]),
+          if (!_mediaController.state.holdsCarousel && (_previewFailure ?? _previewUnavailable(it)) != null)
+            Text((_previewFailure ?? _previewUnavailable(it))!,
+              style: const TextStyle(color: Colors.white70, fontSize: 12)),
 
         ]),
       ),
