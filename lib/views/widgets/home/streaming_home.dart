@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/recommendation_service.dart';
+import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -35,6 +36,12 @@ class _StreamingHomeState extends State<StreamingHome> {
   Future<List<Featured>>? _recommendation;
   String? _profileKey;
   int _generation = 0;
+  Map<String, int> _weights = {};
+  Map<int,double> get _imdbRatings {
+    final data = JiruHubStorage.getSetting(SettingKey.homeImdbRatings);
+    if (data is! Map) return {};
+    return {for (final e in data.entries) if (e.key is int && e.value is num && (e.value as num).isFinite && (e.value as num) >= 1 && (e.value as num) <= 10) e.key as int: (e.value as num).toDouble()};
+  }
   Map get _feedback {
     final value = JiruHubStorage.getSetting(SettingKey.homeFeedback);
     return value is Map ? Map.of(value) : {};
@@ -57,22 +64,24 @@ class _StreamingHomeState extends State<StreamingHome> {
   Future<List<Featured>> _recommend(List<String> titles) async {
     final generation = ++_generation;
     if (titles.isEmpty || !AnimeDiscovery.enabled) return [];
-    final taste = <String, int>{};
+    final profile = UserTasteProfile();
+    final taste = profile.genres;
+    final weights = Map<String,int>.of(_weights);
     final seen = titles.map(AnimeDiscovery.normalize).toSet();
     final ids = <int>{};
     final selected = titles.take(8).toList();
     for (var i = 0; i < selected.length; i += 2) {
-      if (!AnimeDiscovery.enabled) return [];
+      if (!AnimeDiscovery.enabled || generation != _generation) return [];
+      final batch = selected.skip(i).take(2).toList();
       final matches = await Future.wait(
-        selected.skip(i).take(2).map(AnimeDiscovery.lookup));
-      for (final m in matches) {
+        batch.map(AnimeDiscovery.lookup));
+      for (var j = 0; j < matches.length; j++) {
+        final m = matches[j];
         if (m == null) continue;
         final id = m['id'];
         if (id is int && !ids.add(id)) continue;
         seen.addAll(AnimeDiscovery.titles(m).map(AnimeDiscovery.normalize));
-        for (final g in AnimeDiscovery.genres(m)) {
-          taste[g] = (taste[g] ?? 0) + 1;
-        }
+        profile.add(m, weights[AnimeDiscovery.normalize(batch[j])] ?? 1);
       }
     }
     final feedback = _feedback;
@@ -95,9 +104,18 @@ class _StreamingHomeState extends State<StreamingHome> {
     final candidates = await AnimeDiscovery.candidates(taste);
     if (!mounted || !AnimeDiscovery.enabled || generation != _generation) return [];
     final previous = JiruHubStorage.getSetting(SettingKey.homeLastRecommendation);
+    final history = JiruHubStorage.getSetting(SettingKey.homeRecommendationHistory);
+    final recent = <int>{if (previous is int) previous};
+    if (history is Map) {
+      for (final entry in history.entries) {
+        if (entry.key is int && entry.value is int && now - (entry.value as int) < const Duration(days: 2).inMilliseconds) recent.add(entry.key as int);
+      }
+    }
+    final ratings = _imdbRatings;
     final ranked = RecommendationService.rank(candidates, taste,
+      profile: profile, imdbRatings: ratings,
       knownIds: {...ids, ...hidden}, knownTitles: seen, limit: _count,
-      recentlyShown: {if (previous is int) previous});
+      recentlyShown: recent);
     final items = <Featured>[];
     for (final entry in ranked) {
       final m = entry.media;
@@ -106,15 +124,20 @@ class _StreamingHomeState extends State<StreamingHome> {
         anilistId: m['id'] as int, genres: AnimeDiscovery.genres(m),
         overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
         meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
-          if (m['episodes'] != null) '${m['episodes']} episodios'],
+          if (m['episodes'] != null) '${m['episodes']} episodios',
+          if (ratings.containsKey(m['id'])) 'IMDb ${ratings[m['id']]!.toStringAsFixed(1)}/10'
+          else if (m['averageScore'] is num) 'AniList ${m['averageScore']}/100'],
         backdrop: m['bannerImage'] as String? ?? '',
         cover: (m['coverImage'] as Map?)?['large'] as String?,
         reason: AnimeDiscovery.reasonFor(AnimeDiscovery.genres(m), taste),
         match: entry.score, youtubeId: AnimeDiscovery.trailer(m)));
     }
     if (ranked.isNotEmpty && AnimeDiscovery.enabled && mounted) {
-      await JiruHubStorage.setSetting(SettingKey.homeLastRecommendation,
-        ranked.first.media['id']);
+      final updated = <int,int>{if (history is Map) for (final e in history.entries) if (e.key is int && e.value is int && now - (e.value as int) < const Duration(days: 2).inMilliseconds) e.key as int: e.value as int};
+      for (final entry in ranked) { updated.remove(entry.media['id']); updated[entry.media['id'] as int] = now; }
+      while (updated.length > 100) { updated.remove(updated.keys.first); }
+      await JiruHubStorage.setSetting(SettingKey.homeRecommendationHistory, updated);
+      if (generation == _generation && AnimeDiscovery.enabled) await JiruHubStorage.setSetting(SettingKey.homeLastRecommendation, ranked.first.media['id']);
     }
     return mounted && AnimeDiscovery.enabled && generation == _generation ? items : [];
   }
@@ -234,7 +257,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final metadata = AnimeDiscovery.metadataEnabled;
@@ -262,11 +285,20 @@ class _StreamingHomeState extends State<StreamingHome> {
     final key = '$package|$url|$reason';
     final isFavorite = favorites.values.expand((v) => v).any(
       (f) => f.package == package && f.url == url);
-    final profile = <String>{
-      for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) f.title,
-      for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) h.title,
-    }.where((t) => t.trim().isNotEmpty).toList();
-    final profileKey = '$online|$metadata|$_count|${box.get(SettingKey.homeFeedback)}|'+profile.join('|');
+    final signals = <String, ({String title, int weight})>{};
+    void addSignal(String title, int weight, DateTime date) {
+      final key = AnimeDiscovery.normalize(title);
+      if (key.isEmpty) return;
+      final age = DateTime.now().difference(date).inDays;
+      final adjusted = weight * (age <= 30 ? 3 : age <= 180 ? 2 : 1);
+      signals[key] = (title: title, weight: (signals[key]?.weight ?? 0) + adjusted);
+    }
+    for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) { addSignal(f.title, 4, f.date); }
+    for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) { addSignal(h.title, 2, h.date); }
+    final ordered = signals.values.toList()..sort((a,b) => b.weight.compareTo(a.weight));
+    final profile = ordered.map((e) => e.title).toList();
+    _weights = {for (final e in signals.entries) e.key: e.value.weight};
+    final profileKey = '$online|$metadata|$_count|${box.get(SettingKey.homeFeedback)}|${box.get(SettingKey.homeImdbRatings)}|' + ordered.map((e) => '${e.title}:${e.weight}').join('|');
     if (_profileKey != profileKey) {
       _profileKey = profileKey;
       _generation++;
