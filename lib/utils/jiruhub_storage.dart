@@ -198,6 +198,7 @@ class SettingKey {
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
   static const homeMetadata = 'SameeriHomeMetadata';
   static const homeAutoplay = 'SameeriHomeAutoplay';
+  static const homeLastRecommendation = 'SameeriHomeLastRecommendation';
   static const windowSize = 'WindowsSize';
   static const windowPosition = 'WindowsPosition';
   static const androidWebviewUA = "AndroidWebviewUA";

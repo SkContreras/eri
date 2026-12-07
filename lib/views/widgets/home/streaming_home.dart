@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
@@ -55,26 +56,39 @@ class _StreamingHomeState extends State<StreamingHome> {
       }
     }
     if (taste.isEmpty || !AnimeDiscovery.enabled) return null;
-    final candidates = await AnimeDiscovery.popular();
-    Map? best;
-    var score = 0;
+    final candidates = await AnimeDiscovery.candidates(taste);
+    final ranked = <({Map media, int score})>[];
     for (final m in candidates) {
       if (ids.contains(m['id']) || AnimeDiscovery.titles(m).any((t) =>
           seen.contains(AnimeDiscovery.normalize(t)))) continue;
       final banner = m['bannerImage'];
-      if (banner is! String || banner.isEmpty) continue;
-      final s = AnimeDiscovery.matchPercent(AnimeDiscovery.genres(m), taste);
-      if (s > score) { score = s; best = m; }
+      final cover = m['coverImage'];
+      if ((banner is! String || banner.isEmpty) &&
+          (cover is! Map || cover['large'] is! String)) continue;
+      final score = AnimeDiscovery.matchPercent(AnimeDiscovery.genres(m), taste);
+      if (score > 0) ranked.add((media: m, score: score));
     }
-    if (best == null || !AnimeDiscovery.enabled) return null;
-    final m = best;
+    if (ranked.isEmpty || !AnimeDiscovery.enabled) return null;
+    ranked.sort((a,b) => b.score.compareTo(a.score));
+    // Keep selection among relevant candidates, rotate on each explicit refresh.
+    final pool = ranked.where((r) => r.score >= ranked.first.score - 12).take(12).toList();
+    final previous = JiruHubStorage.getSetting(SettingKey.homeLastRecommendation);
+    final fresh = pool.where((r) => r.media['id'] != previous).toList();
+    final choices = fresh.isEmpty ? pool : fresh;
+    final chosen = choices[Random().nextInt(choices.length)];
+    final m = chosen.media;
+    final score = chosen.score;
+    if (!AnimeDiscovery.enabled || !mounted) return null;
+    await JiruHubStorage.setSetting(SettingKey.homeLastRecommendation, m['id']);
+    if (!AnimeDiscovery.enabled || !mounted) return null;
     final title = AnimeDiscovery.titles(m).firstOrNull;
     if (title == null) return null;
     return Featured(title: title,
       overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
       meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
         if (m['episodes'] != null) '${m['episodes']} episodios'],
-      backdrop: m['bannerImage'] as String,
+      backdrop: m['bannerImage'] as String? ?? '',
+      cover: (m['coverImage'] as Map?)?['large'] as String?,
       reason: AnimeDiscovery.reasonFor(AnimeDiscovery.genres(m), taste),
       match: score, youtubeId: await AnimeDiscovery.trailerFor(m));
   }
@@ -228,6 +242,15 @@ class _StreamingHomeState extends State<StreamingHome> {
               );
               },
             ),
+            if (online && profile.isNotEmpty)
+              Align(alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _recommendation = _recommend(profile);
+                  }),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Otra recomendación'),
+                )),
             if (!online)
               Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
                 const Expanded(child: Text('Recomendaciones en línea desactivadas.', style: TextStyle(color: Colors.white60))),

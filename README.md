@@ -330,3 +330,7 @@ El ejecutable compilado pasa a llamarse sameeri; el instalador, launcher y actua
 ### Corrección de pantalla gris (localizaciones)
 
 La traza aportada por el usuario confirma el fallo en MaterialLocalizations.of desde DesktopMainPage._titleBar. Se declara flutter_localizations como dependencia directa del SDK y se registran los delegados Material, Widgets y Cupertino en FluentApp.router. El botón de retroceso tiene además un texto alternativo si no existe localización Material. Validar arranque y navegación, diálogos y controles Material; no se modifican datos del perfil. Compilación y ejecución pendientes de validación local.
+
+### Variedad de recomendaciones
+
+Se consultan hasta tres géneros frecuentes (35 resultados por género), con respaldo al catálogo popular si no hay resultados. La similitud ponderada penaliza géneros ajenos y gustos omitidos; el porcentaje es una heurística, no una probabilidad. Se selecciona entre hasta 12 títulos cercanos al mejor resultado y se evita repetir el último si existe alternativa. El botón Otra recomendación permite rotar sin reiniciar. Se mantiene el consentimiento previo, caché de 24 horas y exclusión de títulos conocidos. La última recomendación se elimina al desactivar el permiso. Validar con varias bibliotecas y sin red. No se ejecutaron pruebas.

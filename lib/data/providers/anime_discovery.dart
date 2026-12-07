@@ -41,12 +41,14 @@ class AnimeDiscovery {
       final keys = box.keys.whereType<String>().where((k) =>
           k.startsWith(prefix) || k.startsWith('sameeri.discovery.v1.')).toList();
       await box.deleteAll(keys);
+      if (recommendation) await box.delete(SettingKey.homeLastRecommendation);
     }
     await write;
   }
 
   static const _fields = r'''
     id idMal isAdult genres bannerImage episodes seasonYear description(asHtml: false)
+    coverImage { large }
     title { romaji english native userPreferred }
     trailer { id site }
   ''';
@@ -141,14 +143,44 @@ class AnimeDiscovery {
     return data is List ? data.whereType<Map>().where((m) => m['isAdult'] != true).toList() : [];
   }
 
+  // Search several genre-specific pools, not just the global popularity chart.
+  static Future<List<Map>> candidates(Map<String, int> taste) async {
+    final ranked = taste.keys.toList()
+      ..sort((a,b) => taste[b]!.compareTo(taste[a]!));
+    final result = <int, Map>{};
+    for (final genre in ranked.take(3)) {
+      if (!enabled) return [];
+      final data = await _cached('genre.v1.$genre', (token) async {
+        final r = await _query(
+          r'query($g:String){Page(page:1,perPage:35){media(type:ANIME,isAdult:false,genre:$g,sort:SCORE_DESC){'
+          + _fields + '}}}', {'g': genre}, token);
+        return r?['Page']?['media'] ?? [];
+      }, recommendation: true);
+      if (data is List) {
+        for (final m in data.whereType<Map>()) {
+          final id = m['id'];
+          if (id is int && m['isAdult'] != true) result[id] = m;
+        }
+      }
+    }
+    if (result.isEmpty && enabled) {
+      for (final m in await popular()) {
+        final id = m['id'];
+        if (id is int) result[id] = m;
+      }
+    }
+    return result.values.toList();
+  }
+
+  // Weighted Dice similarity penalizes both missing interests and unrelated genres.
   static int matchPercent(List<String> gs, Map<String, int> taste) {
     final unique = gs.toSet();
     if (unique.isEmpty || taste.isEmpty) return 0;
-    final top = taste.values.toList()..sort((a,b) => b.compareTo(a));
-    final best = top.take(unique.length).fold<int>(0, (a,b) => a+b);
-    final hit = unique.fold<int>(0, (a,g) => a+(taste[g] ?? 0));
-    if (best == 0 || hit == 0) return 0;
-    return (100 * hit / best).round().clamp(0, 99).toInt();
+    final peak = taste.values.reduce((a,b) => a > b ? a : b);
+    if (peak <= 0) return 0;
+    final total = taste.values.fold<double>(0, (a,b) => a + b / peak);
+    final hit = unique.fold<double>(0, (a,g) => a + (taste[g] ?? 0) / peak);
+    return (200 * hit / (total + unique.length)).round().clamp(0, 99).toInt();
   }
 
   static String reasonFor(List<String> gs, Map<String, int> taste) {
