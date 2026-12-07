@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'dart:convert';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -102,18 +103,20 @@ class DatabaseService {
   // 删除历史
   static Future<void> deleteHistoryByPackageAndUrl(
       String package, String url) async {
-    return db.writeTxn(
+    await db.writeTxn(
       () => db.historys
           .filter()
           .packageEqualTo(package)
           .urlEqualTo(url)
           .deleteAll(),
     );
+    await PlaybackTasteStore.remove(package, url);
   }
 
   // 删除全部历史
   static Future<void> deleteAllHistory() async {
-    return db.writeTxn(() => db.historys.where().deleteAll());
+    await db.writeTxn(() => db.historys.where().deleteAll());
+    await PlaybackTasteStore.clear();
   }
 
   // 扩展设置
