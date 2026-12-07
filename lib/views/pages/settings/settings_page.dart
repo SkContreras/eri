@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'package:jiruhub/data/providers/imdb_rating_provider.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 
@@ -95,6 +96,21 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 10),
 
+            SettingsSwitchTile(
+              title: 'Imágenes y logotipos de TMDB',
+              buildSubtitle: () => 'Consulta el título y año del destacado en TMDB cuando su permiso de metadatos esté activo. Requiere tu propia clave API y uso autorizado.',
+              buildValue: () => HeroTmdbArtwork.enabled,
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.homeTmdbArtwork, value);
+                HeroTmdbArtwork.clear();
+                if (mounted) setState(() {});
+              },
+            ),
+            SettingsTile(
+              title: 'Créditos de TMDB',
+              buildSubtitle: () => 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+              onTap: () => launchUrl(Uri.parse('https://www.themoviedb.org'), mode: LaunchMode.externalApplication),
+            ),
             SettingsSwitchTile(
               title: 'Rotación automática',
               buildValue: () => JiruHubStorage.getSetting(SettingKey.homeRotation) == true,
