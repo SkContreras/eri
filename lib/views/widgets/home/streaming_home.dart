@@ -31,6 +31,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   final _home = Get.find<HomePageController>();
   final _features = <String, Future<Featured>>{};
   bool _saving = false;
+  bool _resolving = false;
   Future<List<Featured>>? _recommendation;
   String? _profileKey;
   int _generation = 0;
@@ -116,6 +117,50 @@ class _StreamingHomeState extends State<StreamingHome> {
         ranked.first.media['id']);
     }
     return mounted && AnimeDiscovery.enabled && generation == _generation ? items : [];
+  }
+
+  Future<void> _openRecommended(String title) async {
+    if (_resolving) return;
+    _resolving = true;
+    final generation = _generation;
+    final matches = <({String package, String url})>{};
+    var incomplete = false;
+    final sources = ExtensionUtils.runtimes.values.where((source) =>
+      source.extension.type == ExtensionType.bangumi &&
+      (JiruHubStorage.getSetting(SettingKey.enableNSFW) == true || !source.extension.nsfw)).toList();
+    try {
+      for (var i = 0; i < sources.length; i += 2) {
+        await Future.wait(sources.skip(i).take(2).map((source) async {
+          try {
+            final results = await source.search(title, 1).timeout(const Duration(seconds: 8));
+            for (final result in results) {
+              if (AnimeDiscovery.normalize(result.title) == AnimeDiscovery.normalize(title)) {
+                matches.add((package: source.extension.package, url: result.url));
+              }
+            }
+          } catch (_) { incomplete = true; }
+        }));
+        if (!mounted || generation != _generation ||
+            Get.find<MainController>().selectedTab.value != 0) return;
+      }
+      if (!mounted || generation != _generation ||
+          Get.find<MainController>().selectedTab.value != 0 ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (matches.length == 1 && !incomplete) {
+        final match = matches.single;
+        router.push(Uri(path: '/detail', queryParameters: {
+          'package': match.package, 'url': match.url,
+        }).toString());
+      } else {
+        if (matches.isEmpty) {
+          showPlatformSnackbar(context: context, title: 'Disponibilidad',
+            content: incomplete ? 'No se pudieron verificar todas las fuentes.' :
+              'No se encontró una coincidencia exacta. Puedes explorar las fuentes manualmente.',
+            severity: fluent.InfoBarSeverity.warning);
+        }
+        _searchTitle(title);
+      }
+    } finally { _resolving = false; }
   }
 
   void _searchTitle(String title) {
@@ -247,7 +292,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     profile: performance,
                     rotation: rotation, interval: interval, animations: animations, initialSound: sound,
                     onFeedback: (item, action) => _recordFeedback(item, action, profile),
-                    onView: _searchTitle,
+                    onView: _openRecommended,
                   );
                 }
                 if (hasItem) return FutureBuilder<Featured>(
