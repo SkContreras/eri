@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
@@ -6,7 +5,8 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:jiruhub/controllers/featured_media_controller.dart';
+import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -51,7 +51,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   late final AnimationController _zoom;
   late final AnimationController _entrance;
   bool _reduceMotion = false;
-  int _videoGeneration = 0;
   int _imageIndex = 0;
   List<({String source, bool poster})> get _images => [
     if (widget.item.backdrop.trim().isNotEmpty) (source: widget.item.backdrop, poster: false),
@@ -73,15 +72,23 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     final source = images[_imageIndex].source;
     _pc.updateFrom(_provider(source), key: source);
   }
-  Player? _player;
-  VideoController? _video;
-  Timer? _timer;
-  StreamSubscription<int?>? _width;
-  bool _videoReady = false, _playing = true, _muted = true;
+  final _mediaController = FeaturedMediaController();
+  bool get _videoReady => _mediaController.state == FeaturedMediaState.playing;
+  bool get _playing => _mediaController.playing;
+  bool get _muted => _mediaController.muted;
+  VideoController? get _video => _mediaController.video;
+  String? _previewKey;
+
+  void _mediaChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _syncMotion();
+  }
 
   @override
   void initState() {
     super.initState();
+    _mediaController.addListener(_mediaChanged);
     _zoom = AnimationController(vsync: this, duration: const Duration(seconds: 14));
     _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -116,7 +123,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     if (oldWidget.autoplay != widget.autoplay ||
         oldWidget.item.previewUrl != widget.item.previewUrl ||
         oldWidget.item.title != widget.item.title) {
-      _stopPreview();
       _syncPreview();
     }
     _syncMotion();
@@ -131,63 +137,17 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   }
 
   void _syncPreview() {
-    final url = widget.item.previewUrl;
-    final uri = url == null ? null : Uri.tryParse(url);
-    if (!widget.autoplay || _reduceMotion || uri == null ||
-        uri.scheme != 'https' || uri.host.isEmpty) {
-      _stopPreview();
-      return;
-    }
-    if (_player != null || _timer?.isActive == true) return;
-    _timer = Timer(const Duration(seconds: 5), () => _start(uri.toString()));
-  }
-
-  void _stopPreview() {
-    _videoGeneration++;
-    _timer?.cancel();
-    _timer = null;
-    _width?.cancel();
-    _width = null;
-    final player = _player;
-    _player = null;
-    _video = null;
-    _videoReady = false;
-    _playing = true;
-    _muted = true;
-    player?.dispose();
-  }
-
-  Future<void> _start(String url) async {
-    if (!mounted || !widget.autoplay || _reduceMotion) return;
-    final generation = ++_videoGeneration;
-    final player = Player();
-    _player = player;
-    bool active() => mounted && generation == _videoGeneration;
-    try {
-      final video = VideoController(player);
-      setState(() => _video = video);
-      _width = player.stream.width.listen((w) {
-        if (active() && (w ?? 0) > 0 && !_videoReady) {
-          setState(() => _videoReady = true);
-          _syncMotion();
-        }
-      });
-      await player.setVolume(0);
-      if (!active()) return;
-      await player.setPlaylistMode(PlaylistMode.loop);
-      if (!active()) return;
-      await player.open(Media(url));
-    } catch (_) {
-      if (active()) {
-        setState(_stopPreview);
-        _syncMotion();
-      }
-    }
+    final enabled = widget.autoplay && !_reduceMotion;
+    final key = '$enabled|${widget.item.title}|${widget.item.previewUrl}';
+    if (_previewKey == key) return;
+    _previewKey = key;
+    _mediaController.select(TrailerAsset.direct(widget.item.previewUrl), enabled: enabled);
   }
 
   @override
   void dispose() {
-    _stopPreview();
+    _mediaController.removeListener(_mediaChanged);
+    _mediaController.dispose();
     _zoom.dispose();
     _entrance.dispose();
     super.dispose();
@@ -251,15 +211,15 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
                 Positioned(right: 12, bottom: 12, child: Row(children: [
                   _round(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                     _playing ? 'Pausar' : 'Reproducir', () async {
-                      await _player?.playOrPause();
-                      if (mounted) setState(() => _playing = !_playing);
+                      await _mediaController.togglePlayback();
                     }),
                   const SizedBox(width: 10),
                   _round(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                     _muted ? 'Activar sonido' : 'Silenciar', () async {
-                      await _player?.setVolume(_muted ? 100 : 0);
-                      if (mounted) setState(() => _muted = !_muted);
+                      await _mediaController.toggleMute();
                     }),
+                  const SizedBox(width: 10),
+                  _round(Icons.skip_next_rounded, 'Omitir avance', _mediaController.skip),
                 ])),
             ]),
           ),
