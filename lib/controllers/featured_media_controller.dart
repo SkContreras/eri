@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 
-enum FeaturedMediaState { idle, waiting, loading, playing, finished, failed }
+import 'package:jiruhub/models/featured_media_state.dart';
+import 'package:jiruhub/services/media/mediakit_preview_player.dart';
+import 'package:jiruhub/services/media/preview_player.dart';
+export 'package:jiruhub/models/featured_media_state.dart';
 
 class FeaturedMediaController extends ChangeNotifier {
   FeaturedMediaState state = FeaturedMediaState.idle;
-  Player? _player;
+  PreviewPlayer? _player;
   VideoController? video;
   Timer? _timer;
   final _subscriptions = <StreamSubscription<dynamic>>[];
@@ -51,12 +53,12 @@ class FeaturedMediaController extends ChangeNotifier {
     _state(FeaturedMediaState.loading);
     if (!_current(generation)) return;
     try {
-      final player = Player();
+      final player = MediaKitPreviewPlayer();
       _player = player;
-      video = VideoController(player);
+      video = player.video;
       void ready() {
-        if (!_current(generation) || (player.state.width ?? 0) <= 0 ||
-            !player.state.playing || state != FeaturedMediaState.loading) return;
+        if (!_current(generation) || !player.hasFrame ||
+            !player.playing || state != FeaturedMediaState.loading) return;
         _timer?.cancel();
         playing = true;
         _state(FeaturedMediaState.playing);
@@ -64,8 +66,8 @@ class FeaturedMediaController extends ChangeNotifier {
           _timer = Timer(_limit, () => _finish(generation));
         }
       }
-      _subscriptions.add(player.stream.width.listen((_) => ready()));
-      _subscriptions.add(player.stream.playing.listen((isPlaying) {
+      _subscriptions.add(player.widthChanges.listen((_) => ready()));
+      _subscriptions.add(player.playingChanges.listen((isPlaying) {
         if (!_current(generation)) return;
         if (state == FeaturedMediaState.loading) { ready(); return; }
         if (state == FeaturedMediaState.playing && playing != isPlaying) {
@@ -73,15 +75,15 @@ class FeaturedMediaController extends ChangeNotifier {
           notifyListeners();
         }
       }));
-      _subscriptions.add(player.stream.completed.listen((done) {
+      _subscriptions.add(player.completedChanges.listen((done) {
         if (done) _finish(generation);
       }));
-      _subscriptions.add(player.stream.error.listen((_) => _finish(generation, failed: true)));
+      _subscriptions.add(player.errors.listen((_) => _finish(generation, failed: true)));
       _timer = Timer(const Duration(seconds: 8), () => _finish(generation, failed: true));
       muted = !_initialSound;
-      await player.setVolume(muted ? 0 : 100).timeout(const Duration(seconds: 5));
+      await player.setMuted(muted).timeout(const Duration(seconds: 5));
       if (!_current(generation)) return;
-      await player.open(Media(asset.reference)).timeout(const Duration(seconds: 8));
+      await player.open(asset).timeout(const Duration(seconds: 8));
       ready();
     } catch (_) {
       _finish(generation, failed: true);
@@ -103,8 +105,8 @@ class FeaturedMediaController extends ChangeNotifier {
     final generation = _generation;
     if (player == null || state != FeaturedMediaState.playing) return;
     try {
-      await player.playOrPause();
-      if (_current(generation)) { playing = player.state.playing; notifyListeners(); }
+      await player.togglePlayback();
+      if (_current(generation)) { playing = player.playing; notifyListeners(); }
     } catch (_) { _finish(generation, failed: true); }
   }
 
@@ -113,7 +115,7 @@ class FeaturedMediaController extends ChangeNotifier {
     final generation = _generation;
     if (player == null) return;
     try {
-      await player.setVolume(muted ? 100 : 0);
+      await player.setMuted(!muted);
       if (_current(generation)) { muted = !muted; notifyListeners(); }
     } catch (_) { _finish(generation, failed: true); }
   }

@@ -4,6 +4,7 @@ import 'anilist_trailer_provider.dart';
 import 'jikan_trailer_provider.dart';
 import 'direct_trailer_provider.dart';
 import 'trailer_provider.dart';
+import 'tmdb_trailer_provider.dart';
 
 class TrailerResolver {
   static TrailerAsset? direct(String? authorizedUrl) =>
@@ -14,6 +15,9 @@ class TrailerResolver {
     required int? malId,
     required bool recommendation,
     bool Function()? stillCurrent,
+    List<String> titles = const [],
+    int? year,
+    String? format,
     List<TrailerProvider>? providers,
   }) async {
     bool allowed() => (stillCurrent?.call() ?? true) &&
@@ -22,9 +26,12 @@ class TrailerResolver {
     final media = <String, dynamic>{
       'trailer': {'site': 'youtube', 'id': id},
       'idMal': malId,
+      'titles': titles,
+      'year': year,
+      'format': format,
     };
     for (final provider in providers ??
-        [AniListTrailerProvider(), JikanTrailerProvider()]) {
+        [AniListTrailerProvider(), JikanTrailerProvider(), TmdbTrailerProvider()]) {
       if (!allowed()) return null;
       try {
         final asset = await provider.resolve(media, recommendation: recommendation);

@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 
+import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
+
 typedef HeroTmdbImages = ({String? backdrop, String? logo});
 
 class HeroTmdbArtwork {
@@ -55,6 +57,7 @@ class HeroTmdbArtwork {
   static CancelToken _token = CancelToken();
   static int _epoch = 0;
   static void clear() {
+    TmdbTrailerProvider.clear();
     ++_epoch;
     _token.cancel('Artwork permissions or configuration changed');
     _token = CancelToken();

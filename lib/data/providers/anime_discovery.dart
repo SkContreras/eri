@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
+import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
+
 class AnimeDiscovery {
   static final _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 5),
@@ -31,6 +33,7 @@ class AnimeDiscovery {
     final key = recommendation ? SettingKey.homeOnlineDiscovery : SettingKey.homeMetadata;
     final write = JiruHubStorage.setSetting(key, value);
     if (!value) {
+      TmdbTrailerProvider.clear();
       _token(recommendation).cancel('Permission disabled');
       if (recommendation) {
         FeaturedSession.shared.clear();

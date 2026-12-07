@@ -10,7 +10,9 @@ import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/media/youtube_preview_player.dart';
+import 'featured_media_controls.dart';
+import 'youtube_preview_view.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
@@ -120,11 +122,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     bool current() => mounted && _visible && widget.item.identity == identity;
     try {
       final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
-        recommendation: item.anilistId != null, stillCurrent: current);
+        recommendation: item.anilistId != null, stillCurrent: current,
+        titles: item.artworkAliases.isEmpty ? [item.title] : item.artworkAliases,
+        year: item.artworkYear, format: item.artworkFormat);
       if (!current()) return;
       if (asset == null) { _trailerError(); return; }
-      final uri = Uri.https('www.youtube.com', '/watch', {'v': asset.reference});
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final opened = await const YouTubePreviewPlayer().openExternal(asset);
       if (!opened && current()) _trailerError();
     } catch (_) { if (current()) _trailerError(); }
     finally { if (mounted) setState(() => _openingTrailer = false); }
@@ -276,19 +279,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
                 child: FadeTransition(opacity: _entrance, child: _info(c, it, compact)),
               ),
               if (_videoReady)
-                Positioned(right: 12, bottom: 12, child: Row(children: [
-                  _round(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    _playing ? 'Pausar' : 'Reproducir', () async {
-                      await _mediaController.togglePlayback();
-                    }),
-                  const SizedBox(width: 10),
-                  _round(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    _muted ? 'Activar sonido' : 'Silenciar', () async {
-                      await _mediaController.toggleMute();
-                    }),
-                  const SizedBox(width: 10),
-                  _round(Icons.skip_next_rounded, 'Omitir avance', _mediaController.skip),
-                ])),
+                Positioned(right: 12, bottom: 12, child: FeaturedMediaControls(
+                  playing: _playing, muted: _muted,
+                  onPlayback: () async { await _mediaController.togglePlayback(); },
+                  onMute: () async { await _mediaController.toggleMute(); },
+                  onSkip: _mediaController.skip,
+                )),
             ]),
           ),
         );
@@ -352,14 +348,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),
-            if ((it.youtubeId != null || it.malId != null) &&
+            if ((it.youtubeId != null || it.malId != null ||
+                (widget.tmdbArtwork && it.artworkYear != null &&
+                  ['TV', 'MOVIE'].contains(it.artworkFormat))) &&
                 (it.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled))
-              OutlinedButton.icon(
-                onPressed: _openingTrailer ? null : () => _openTrailer(it),
-                icon: const Icon(Icons.ondemand_video_rounded, color: Colors.white),
-                label: Text(_openingTrailer ? 'Buscando avance…' : 'Tráiler',
-                  style: const TextStyle(color: Colors.white)),
-              ),
+              YouTubePreviewView(opening: _openingTrailer,
+                onOpen: () => _openTrailer(it)),
           ]),
 
         ]),
@@ -463,15 +457,4 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       ),
     );
 
-  Widget _round(IconData i, String label, VoidCallback f) => Tooltip(
-    message: label,
-    child: _action(onTap: f, radius: 23, child: Container(
-      width: 46, height: 46,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle, color: Colors.black.withOpacity(.45),
-        border: Border.all(color: Colors.white.withOpacity(.25)),
-      ),
-      child: Icon(i, size: 22, color: Colors.white),
-    )),
-  );
 }
