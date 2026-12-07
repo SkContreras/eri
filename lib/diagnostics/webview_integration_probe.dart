@@ -62,13 +62,21 @@ Future<void> _checkEngine({required bool minimal}) async {
   _runtime = runtime;
   print('[IntegrationProbe] engineFactory:returned');
   
-  void check(String name, JsEvalResult result, String expected) {
-    final pass = !result.isError && result.stringResult.trim() == expected;
+  void check(String name, JsEvalResult result, Object expected) {
+    // The FFI bridge may represent the same JS number as 42 or 42.0.
+    // Only numeric assertions use numeric comparison; strings stay exact.
+    final actual = result.stringResult.trim();
+    final matches = expected is num
+        ? num.tryParse(actual) == expected
+        : actual == expected;
+    final pass = !result.isError && matches;
     print('[IntegrationProbe] $name=${pass ? 'PASS' : 'FAIL'}');
-    if (!pass) throw StateError('$name returned ${result.stringResult}');
+    if (!pass) {
+      throw StateError('$name expected $expected, returned $actual (isError=${result.isError})');
+    }
   }
   print('[IntegrationProbe] arithmetic:start');
-  check('arithmetic', runtime.evaluate('2+2'), '4');
+  check('arithmetic', runtime.evaluate('2+2'), 4);
   if (minimal) return;
   print('[IntegrationProbe] fetchInit:start');
   await runtime.enableFetch().timeout(const Duration(seconds: 5));
@@ -78,17 +86,24 @@ Future<void> _checkEngine({required bool minimal}) async {
     await Future<void>.delayed(const Duration(milliseconds: 30));
     return (args as List<dynamic>).first as int;
   });
-  check('syncBridge', runtime.evaluate("sendMessage('probeSync', '[42]')"), '42');
+  check('syncBridge', runtime.evaluate("sendMessage('probeSync', '[42]')"), 42);
   Future<JsEvalResult> resolved(String name, String script) async {
     print('[IntegrationProbe] $name:start');
     return runtime.handlePromise(
       runtime.evaluate(script), timeout: const Duration(seconds: 5))
       .timeout(const Duration(seconds: 7));
   }
-  check('promise', await resolved('promise', 'Promise.resolve(42)'), '42');
-  check('asyncBridge', await resolved('asyncBridge', "Promise.resolve(sendMessage('probeAsync', '[42]'))"), '42');
+  check('promise', await resolved('promise', 'Promise.resolve(42)'), 42);
+  check('asyncBridge', await resolved('asyncBridge', "Promise.resolve(sendMessage('probeAsync', '[42]'))"), 42);
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  var httpRequests = 0;
   final sub = server.listen((request) async {
+    if (request.method != 'GET' || request.uri.path != '/probe') {
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+      return;
+    }
+    httpRequests++;
     request.response.headers.contentType = ContentType.json;
     request.response.write('{"value":42}');
     await request.response.close();
@@ -99,11 +114,16 @@ Future<void> _checkEngine({required bool minimal}) async {
       final client = HttpClient();
       try {
         final response = await (await client.getUrl(Uri.parse(url))).close();
+        if (response.statusCode != HttpStatus.ok) {
+          throw StateError('Loopback HTTP status ${response.statusCode}');
+        }
         return await response.transform(utf8.decoder).join();
       } finally { client.close(force: true); }
     });
     check('httpBridge', await resolved('httpBridge',
-      "(async()=>JSON.parse(await sendMessage('probeHttp','[]')).value)()"), '42');
+      "(async()=>{const value=JSON.parse(await sendMessage('probeHttp','[]')).value; if(typeof value!=='number') throw new Error('expected number'); return value;})()"), 42);
+    if (httpRequests != 1) throw StateError('Expected one loopback request, got $httpRequests');
+    print('[IntegrationProbe] httpRequestCount=PASS');
   } finally {
     await sub.cancel();
     await server.close(force: true);
@@ -116,6 +136,8 @@ Future<void> _checkEngine({required bool minimal}) async {
     print('[IntegrationProbe] asset $asset=PASS');
   }
   check('cryptoMd5', runtime.evaluate("CryptoJS.MD5('abc').toString()"), '900150983cd24fb0d6963f7d28e17f72');
+  check('md5Digest', runtime.evaluate("md5('abc')"), '900150983cd24fb0d6963f7d28e17f72');
+  check('jsencryptConstructor', runtime.evaluate("typeof JSEncrypt"), 'function');
 }
 
 Future<void> _loadBundledExtensions() async {
@@ -330,7 +352,7 @@ class _ProbeState extends State<_Probe> with WidgetsBindingObserver {
           _log('production event=${event.type.name}');
           if (widget.stage >= 12 && event.type == PreviewEventType.playing) {
             final result = _runtime!.evaluate('6*7');
-            _log('concurrent arithmetic=${!result.isError && result.stringResult.trim() == '42'}');
+            _log('concurrent arithmetic=${!result.isError && num.tryParse(result.stringResult.trim()) == 42}');
           }
           if (event.type == PreviewEventType.error ||
               event.type == PreviewEventType.stopped ||
