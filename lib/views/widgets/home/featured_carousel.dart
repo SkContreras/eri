@@ -10,12 +10,14 @@ class FeaturedCarousel extends StatefulWidget {
     required this.onView, required this.autoplay,
     this.profile = HomePerformanceProfile.balanced, this.rotation = true,
     this.interval = const Duration(seconds: 12), this.animations = true,
-    this.initialSound = false, this.onFeedback,
+    this.initialSound = false, this.youtubeAllowed = false, this.previewSeconds = 0, this.onFeedback,
     this.initialIndex = 0, this.onSelectionChanged, this.tmdbArtwork = false});
   final List<Featured> items;
   final ValueChanged<String> onView;
   final bool autoplay, rotation, animations, initialSound;
   final Duration interval;
+  final bool youtubeAllowed;
+  final int previewSeconds;
   final int initialIndex;
   final bool tmdbArtwork;
   final ValueChanged<Featured>? onSelectionChanged;
@@ -29,6 +31,7 @@ class FeaturedCarousel extends StatefulWidget {
 class _FeaturedCarouselState extends State<FeaturedCarousel>
     with WidgetsBindingObserver {
   late FeaturedCarouselController _controller;
+  final _mediaController = FeaturedMediaController();
   bool _routeVisible = true;
   int _lastGeneration = 0;
 
@@ -37,6 +40,8 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     super.initState();
     _controller = FeaturedCarouselController.forItems(widget.items, rotation: widget.rotation, interval: widget.interval, initialIndex: widget.initialIndex);
     WidgetsBinding.instance.addObserver(this);
+    _controller.beforeSelectionChange = _mediaController.suspend;
+    _controller.mediaWatchdog = widget.profile.previewWatchdog;
     _controller.addListener(_changed);
   }
 
@@ -101,6 +106,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   void didUpdateWidget(covariant FeaturedCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _controller.mediaWatchdog = widget.profile.previewWatchdog;
     _controller.configure(rotation: widget.rotation, interval: widget.interval);
     if (oldWidget.profile != widget.profile) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _preload(); });
@@ -112,6 +118,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_changed);
     _controller.dispose();
+    _mediaController.dispose();
     super.dispose();
   }
 
@@ -138,25 +145,30 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
         onEnter: (_) => _controller.hover(true),
         onExit: (_) => _controller.hover(false),
         child: Column(children: [
-          Stack(alignment: Alignment.center, children: [
-          Padding(padding: EdgeInsets.symmetric(horizontal: widget.items.length > 1 ? 36 : 0), child: FeaturedHero(
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          if (widget.items.length > 1)
+            SizedBox(width: 36, child: IconButton(
+              padding: EdgeInsets.zero, tooltip: 'Anterior',
+              onPressed: _controller.previous, icon: const Icon(Icons.chevron_left))),
+          Expanded(child: FeaturedHero(
             key: const ValueKey('featured-hero'),
             item: item,
+            mediaController: _mediaController,
             tmdbArtwork: widget.tmdbArtwork,
             profile: widget.profile,
             animations: widget.animations,
             initialSound: widget.initialSound,
+            youtubeAllowed: widget.youtubeAllowed, previewSeconds: widget.previewSeconds,
             active: _controller.active,
             autoplay: widget.autoplay && _controller.active,
             onView: () => widget.onView(item.title),
             onMediaState: (state) => _controller.setMediaBusy(selection,
-              state == FeaturedMediaState.waiting || state == FeaturedMediaState.loading ||
-              state == FeaturedMediaState.playing),
+              state.holdsCarousel),
           )),
-          if (widget.items.length > 1) ...[
-            Positioned(left: 0, child: IconButton(tooltip: 'Anterior', onPressed: _controller.previous, icon: const Icon(Icons.chevron_left))),
-            Positioned(right: 0, child: IconButton(tooltip: 'Siguiente', onPressed: _controller.next, icon: const Icon(Icons.chevron_right))),
-          ],
+          if (widget.items.length > 1)
+            SizedBox(width: 36, child: IconButton(
+              padding: EdgeInsets.zero, tooltip: 'Siguiente',
+              onPressed: _controller.next, icon: const Icon(Icons.chevron_right))),
           ]),
           if (widget.onFeedback != null)
             Wrap(alignment: WrapAlignment.center, children: [

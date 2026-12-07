@@ -4,6 +4,7 @@ import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -137,6 +138,7 @@ class _StreamingHomeState extends State<StreamingHome> {
         anilistId: m['id'] as int, malId: m['idMal'] is int ? m['idMal'] as int : null, genres: AnimeDiscovery.genres(m),
         artworkYear: m['seasonYear'] is int ? m['seasonYear'] as int : null,
         artworkFormat: m['format'] as String?, artworkAliases: AnimeDiscovery.titles(m),
+        trailerAniListId: m['id'] as int, trailerHasPrequel: AnimeDiscovery.hasAnimePrequel(m),
         overview: (m['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
         meta: [if (m['seasonYear'] != null) '${m['seasonYear']}',
           if (m['episodes'] != null) '${m['episodes']} episodios',
@@ -232,7 +234,9 @@ class _StreamingHomeState extends State<StreamingHome> {
       cover: cover, reason: reason, match: null, youtubeId: youtubeId,
       malId: anime?['idMal'] is int ? anime!['idMal'] as int : null,
       artworkYear: anime?['seasonYear'] is int ? anime!['seasonYear'] as int : null,
-      artworkFormat: anime?['format'] as String?, artworkAliases: anime == null ? [] : AnimeDiscovery.titles(anime));
+      artworkFormat: anime?['format'] as String?, artworkAliases: anime == null ? [] : AnimeDiscovery.titles(anime),
+       trailerAniListId: anime?['id'] is int ? anime!['id'] as int : null,
+       trailerHasPrequel: anime == null ? null : AnimeDiscovery.hasAnimePrequel(anime));
     try {
       final stored = await DatabaseService.getJiruHubDetail(package, url);
       final id = stored?.tmdbID;
@@ -249,7 +253,9 @@ class _StreamingHomeState extends State<StreamingHome> {
         backdrop: alternative.backdrop,
         secondaryBackdrop: backdrop == null ? null : TmdbApi.getImageUrl(backdrop),
         cover: cover, reason: reason, match: null, youtubeId: youtubeId,
-        malId: alternative.malId, artworkYear: alternative.artworkYear, artworkFormat: alternative.artworkFormat, artworkAliases: alternative.artworkAliases);
+        malId: alternative.malId, artworkYear: alternative.artworkYear, artworkFormat: alternative.artworkFormat, artworkAliases: alternative.artworkAliases,
+         trailerAniListId: alternative.trailerAniListId, trailerHasPrequel: alternative.trailerHasPrequel,
+         trailerSeasonNumber: alternative.trailerSeasonNumber);
     } catch (_) {
       return alternative;
     }
@@ -278,15 +284,17 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeSound, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homeSound, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
     final metadata = AnimeDiscovery.metadataEnabled;
     final autoplay = AnimeDiscovery.autoplay;
+    final youtubeAllowed = box.get(SettingKey.homeYouTubePreview) == true;
+    final initialSound = box.get(SettingKey.homeSound) == true;
+    final previewSeconds = HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds));
     final rotation = box.get(SettingKey.homeRotation) != false;
     final animations = box.get(SettingKey.homeAnimations) != false;
-    final sound = box.get(SettingKey.homeSound) == true;
     final seconds = box.get(SettingKey.homeRotationSeconds);
     final interval = Duration(seconds: [8,12,20].contains(seconds) ? seconds as int : 12);
     final performance = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
@@ -393,8 +401,9 @@ class _StreamingHomeState extends State<StreamingHome> {
                     initialIndex: FeaturedSession.shared.indexFor(profileKey, recommended),
                     onSelectionChanged: (item) => FeaturedSession.shared.select(profileKey, item),
                     autoplay: autoplay,
+                    youtubeAllowed: youtubeAllowed, initialSound: initialSound, previewSeconds: previewSeconds,
                     profile: performance,
-                    rotation: rotation, interval: interval, animations: animations, initialSound: sound,
+                    rotation: rotation, interval: interval, animations: animations,
                     onFeedback: (item, action) => _recordFeedback(item, action),
                     onView: _openRecommended,
                   );
@@ -411,7 +420,8 @@ class _StreamingHomeState extends State<StreamingHome> {
                     item: item,
                     tmdbArtwork: artwork && metadata,
                     autoplay: autoplay,
-                    profile: performance, animations: animations, initialSound: sound,
+                    youtubeAllowed: youtubeAllowed, initialSound: initialSound, previewSeconds: previewSeconds,
+                    profile: performance, animations: animations,
                     isFavorite: isFavorite,
                     onView: () => router.push(Uri(path: '/detail', queryParameters: {
                       'package': package!, 'url': url!,

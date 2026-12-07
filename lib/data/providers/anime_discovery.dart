@@ -1,6 +1,10 @@
 import 'package:dio/dio.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+
+import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
 class AnimeDiscovery {
   static final _dio = Dio(BaseOptions(
@@ -31,6 +35,7 @@ class AnimeDiscovery {
     final key = recommendation ? SettingKey.homeOnlineDiscovery : SettingKey.homeMetadata;
     final write = JiruHubStorage.setSetting(key, value);
     if (!value) {
+      TmdbTrailerProvider.clear();
       _token(recommendation).cancel('Permission disabled');
       if (recommendation) {
         FeaturedSession.shared.clear();
@@ -76,6 +81,16 @@ class AnimeDiscovery {
   static List<String> genres(Map m) =>
       (m['genres'] as List? ?? []).whereType<String>().toSet().toList();
 
+  /// Null means the relations were not supplied; never assume first season.
+  static bool? hasAnimePrequel(Map m) {
+    final relations = m['relations'];
+    final edges = relations is Map ? relations['edges'] : null;
+    if (edges is! List) return null;
+    return edges.whereType<Map>().any((edge) =>
+      edge['relationType'] == 'PREQUEL' &&
+      edge['node'] is Map && edge['node']['type'] == 'ANIME');
+  }
+
   static String? trailer(Map m) {
     final t = m['trailer'];
     if (t is! Map || t['site'] != 'youtube') return null;
@@ -106,8 +121,9 @@ class AnimeDiscovery {
 
   static Future<Map?> _query(String query, Map<String, dynamic> variables, CancelToken token) async {
     if (token.isCancelled) return null;
-    final response = await _dio.post('https://graphql.anilist.co',
-        cancelToken: token, data: {'query': query, 'variables': variables});
+    final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.anilist,
+      () => _dio.post('https://graphql.anilist.co',
+        cancelToken: token, data: {'query': query, 'variables': variables}));
     final body = response.data;
     if (body is! Map || body['errors'] != null) throw StateError('AniList request failed');
     return body['data'] as Map?;
@@ -135,7 +151,8 @@ class AnimeDiscovery {
     if (mal is! int) return null;
     final value = await _cached('trailer.$mal', (token) async {
       if (!_allowed(recommendation) || token.isCancelled) return null;
-      final r = await _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: token);
+      final r = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.jikan,
+        () => _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: token));
       final id = r.data['data']?['trailer']?['youtube_id'];
       return id is String && _youtube.hasMatch(id) ? id : null;
     }, recommendation: recommendation);

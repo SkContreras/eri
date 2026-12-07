@@ -1,4 +1,9 @@
 import 'dart:io';
+import 'dart:async';
+import 'package:window_manager/window_manager.dart';
+import 'package:jiruhub/models/home_media_preferences.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
+import 'preview_visibility.dart';
 import 'dart:ui' show ImageFilter;
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -9,8 +14,12 @@ import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
-import 'package:media_kit_video/media_kit_video.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:jiruhub/services/media/youtube_preview_player.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'featured_media_controls.dart';
+import 'youtube_preview_view.dart';
+import 'youtube_preview_layout.dart';
+import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
@@ -33,24 +42,99 @@ class FeaturedHero extends StatefulWidget {
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
-    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false,
+    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
   final bool isFavorite, autoplay, active, animations, initialSound, tmdbArtwork;
   final HomePerformanceProfile profile;
   final ValueChanged<FeaturedMediaState>? onMediaState;
+  final FeaturedMediaController? mediaController;
+  final bool youtubeAllowed;
+  final int previewSeconds;
 
   @override
   State<FeaturedHero> createState() => _FeaturedHeroState();
 }
 
-class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderStateMixin, WidgetsBindingObserver, WindowListener {
   final _pc = Get.find<PaletteController>();
   late final AnimationController _entrance;
   bool _systemReduceMotion = false;
   bool _foreground = true, _routeVisible = true;
   bool get _visible => widget.active && _foreground && _routeVisible;
+  bool _windowVisible = false, _heroVisible = false;
+  bool _nativeVisible = false;
+  bool get _desktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  bool get _previewVisible => _visible && _windowVisible && _heroVisible;
+  final _heroBounds = GlobalKey();
+  final _youtubeBounds = GlobalKey();
+  Timer? _visibilityTimer;
+  int _windowEpoch = 0;
+  bool _manualPreview = false;
+  bool _blockedUntilSelection = false;
+  bool get _canEmbed => embeddedYouTubeAvailable && widget.youtubeAllowed;
+  Duration get _previewLimit => HomeMediaPreferences.effectiveLimit(widget.profile, widget.previewSeconds);
+
+  void _checkVisibility() {
+    if (!mounted) return;
+    final visible = _visible && _windowVisible && PreviewVisibility.check(_heroBounds.currentContext);
+    final native = visible && _youtubeSurface && PreviewVisibility.check(_youtubeBounds.currentContext, youtube: true);
+    if (native != _nativeVisible) {
+      _nativeVisible = native;
+      _mediaController.setSurfaceVisible(native);
+    }
+    if (visible != _heroVisible) {
+      _heroVisible = visible;
+      if (!visible) { _manualPreview = false; _invalidateTrailer(); }
+      _syncPreview();
+    }
+    if (visible && _youtubeSurface && _youtubeBounds.currentContext != null && !native) {
+      _manualPreview = false;
+      _blockedUntilSelection = true;
+      _mediaController.suspend();
+    }
+  }
+
+  void _windowUnavailable() {
+    ++_windowEpoch;
+    _windowVisible = false;
+    _heroVisible = false;
+    _nativeVisible = false;
+    _manualPreview = false;
+    _invalidateTrailer();
+    _mediaController.setSurfaceVisible(false);
+    _mediaController.suspend();
+    _previewKey = null;
+  }
+
+  Future<void> _refreshWindow() async {
+    final epoch = ++_windowEpoch;
+    bool visible = !_desktop;
+    if (_desktop) {
+      try {
+        visible = (await windowManager.isVisible()) &&
+            !(await windowManager.isMinimized()) && (await windowManager.isFocused());
+      } catch (_) { visible = false; }
+    }
+    if (!mounted || epoch != _windowEpoch) return;
+    if (!visible) { _windowUnavailable(); return; }
+    _windowVisible = true;
+    _checkVisibility();
+  }
+
+  @override
+  void onWindowMinimize() => _windowUnavailable();
+  @override
+  void onWindowBlur() => _windowUnavailable();
+  @override
+  void onWindowClose() => _windowUnavailable();
+  @override
+  void onWindowRestore() { unawaited(_refreshWindow()); }
+  @override
+  void onWindowFocus() { unawaited(_refreshWindow()); }
+  @override
+  void onWindowResize() { WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisibility()); }
   bool get _reduceMotion => _systemReduceMotion || !widget.profile.animations || !widget.animations || !_visible;
   int _imageIndex = 0;
   int _artworkGeneration = 0;
@@ -106,28 +190,43 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final source = images[_imageIndex].source;
     _pc.updateFrom(_provider(source), key: source);
   }
-  final _mediaController = FeaturedMediaController();
-  bool get _videoReady => _mediaController.state == FeaturedMediaState.playing;
+  late final _mediaController = widget.mediaController ?? FeaturedMediaController();
+  bool get _youtubeSurface => _mediaController.surfaceSource == TrailerSource.youtube;
+  bool get _videoReady => !_youtubeSurface && _mediaController.videoVisible;
   bool get _playing => _mediaController.playing;
   bool get _muted => _mediaController.muted;
-  VideoController? get _video => _mediaController.video;
+  Widget? get _video => _youtubeSurface ? null : _mediaController.surface;
   String? _previewKey;
   bool _openingTrailer = false;
+  int _trailerGeneration = 0;
+
+  void _invalidateTrailer() {
+    ++_trailerGeneration;
+    _openingTrailer = false;
+  }
   Future<void> _openTrailer(Featured item) async {
-    if (_openingTrailer || !_visible) return;
+    if (_openingTrailer || !_previewVisible || PlaybackIsolation.shared.episodeReserved) return;
     setState(() => _openingTrailer = true);
+    final generation = ++_trailerGeneration;
     final identity = item.identity;
-    bool current() => mounted && _visible && widget.item.identity == identity;
+    bool current() => mounted && _previewVisible && !PlaybackIsolation.shared.episodeReserved && generation == _trailerGeneration &&
+      widget.item.identity == identity;
     try {
       final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
-        recommendation: item.anilistId != null, stillCurrent: current);
+        anilistId: item.trailerAniListId ?? item.anilistId,
+        seasonNumber: item.trailerSeasonNumber, hasPrequel: item.trailerHasPrequel,
+        recommendation: item.anilistId != null, stillCurrent: current,
+        titles: item.artworkAliases.isEmpty ? [item.title] : item.artworkAliases,
+        year: item.artworkYear, format: item.artworkFormat);
       if (!current()) return;
       if (asset == null) { _trailerError(); return; }
-      final uri = Uri.https('www.youtube.com', '/watch', {'v': asset.reference});
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      _blockedUntilSelection = true;
+      _manualPreview = false;
+      _mediaController.suspend();
+      final opened = await YouTubePreviewPlayer.openExternal(asset);
       if (!opened && current()) _trailerError();
     } catch (_) { if (current()) _trailerError(); }
-    finally { if (mounted) setState(() => _openingTrailer = false); }
+    finally { if (mounted && generation == _trailerGeneration) setState(() => _openingTrailer = false); }
   }
 
   void _mediaChanged() {
@@ -149,9 +248,14 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (_desktop) windowManager.addListener(this);
+    _windowVisible = !_desktop;
+    _visibilityTimer = Timer.periodic(const Duration(milliseconds: 150), (_) => _checkVisibility());
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_refreshWindow()); });
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _mediaController.addListener(_mediaChanged);
+    PlaybackIsolation.shared.addListener(_episodeReservationChanged);
     _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updatePalette();
@@ -162,7 +266,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void didChangeDependencies() {
     super.didChangeDependencies();
     _systemReduceMotion = MediaQuery.of(context).disableAnimations;
+    final wasVisible = _visible;
     _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
+    if (wasVisible && !_visible) {
+      _invalidateTrailer(); _manualPreview = false; _heroVisible = false;
+      _mediaController.setSurfaceVisible(false);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisibility());
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
     _resolveArtwork();
@@ -171,6 +281,19 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didUpdateWidget(covariant FeaturedHero oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.identity != widget.item.identity || oldWidget.autoplay != widget.autoplay ||
+        oldWidget.profile != widget.profile || oldWidget.youtubeAllowed != widget.youtubeAllowed ||
+        oldWidget.previewSeconds != widget.previewSeconds || oldWidget.initialSound != widget.initialSound ||
+        oldWidget.active != widget.active) {
+      _manualPreview = false;
+      _blockedUntilSelection = false;
+      _invalidateTrailer();
+    }
+    if (oldWidget.item.identity != widget.item.identity ||
+        oldWidget.item.youtubeId != widget.item.youtubeId ||
+        oldWidget.item.malId != widget.item.malId ||
+        oldWidget.item.trailerSeasonNumber != widget.item.trailerSeasonNumber ||
+        oldWidget.active != widget.active) _invalidateTrailer();
     if (oldWidget.item.identity != widget.item.identity && !_reduceMotion) {
       _entrance.forward(from: 0);
     }
@@ -186,7 +309,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
     }
-    if (oldWidget.autoplay != widget.autoplay || oldWidget.initialSound != widget.initialSound || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
+    if (oldWidget.autoplay != widget.autoplay || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
+        oldWidget.youtubeAllowed != widget.youtubeAllowed || oldWidget.initialSound != widget.initialSound ||
+        oldWidget.previewSeconds != widget.previewSeconds || oldWidget.item.youtubeId != widget.item.youtubeId ||
+        oldWidget.item.malId != widget.item.malId ||
         oldWidget.item.previewUrl != widget.item.previewUrl ||
         oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
@@ -194,18 +320,64 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _resolveArtwork();
   }
 
+  void _episodeReservationChanged() {
+    if (PlaybackIsolation.shared.episodeReserved) {
+      _invalidateTrailer();
+      _manualPreview = false;
+      _nativeVisible = false;
+      _mediaController.setSurfaceVisible(false);
+      _previewKey = null;
+      return;
+    }
+    // The home route may become visible while the episode is still disposing.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_visible || PlaybackIsolation.shared.episodeReserved) return;
+      _syncPreview();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _syncPreview() {
-    final enabled = widget.autoplay && widget.profile.autoplay && !_systemReduceMotion && _visible;
-    final key = '$enabled|${widget.initialSound}|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}';
-    if (_previewKey == key) return;
+    final enabled = !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
+        (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) && _previewVisible;
+    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}|${widget.item.youtubeId}|${widget.item.malId}|${widget.youtubeAllowed}|${widget.initialSound}|${widget.previewSeconds}';
+    if (_previewKey == key && _mediaController.state != FeaturedMediaState.suspended) return;
     _previewKey = key;
-    _mediaController.select(TrailerResolver.direct(widget.item.previewUrl), enabled: enabled, limit: widget.profile.previewLimit, initialSound: widget.initialSound);
+    _nativeVisible = false;
+    _mediaController.setSurfaceVisible(false);
+    if (!_previewVisible || PlaybackIsolation.shared.episodeReserved) {
+      _mediaController.suspend();
+    } else {
+      _mediaController.selectAnime(widget.item, enabled: enabled, profile: widget.profile,
+        allowYouTube: _canEmbed, initialSound: widget.initialSound, limit: _previewLimit);
+    }
+  }
+
+  void _manualPlay() {
+    if (!_previewVisible || !widget.profile.autoplay || PlaybackIsolation.shared.episodeReserved) return;
+    _manualPreview = true;
+    _blockedUntilSelection = false;
+    _previewKey = null;
+    _syncPreview();
+  }
+
+  void _openDetails() {
+    _blockedUntilSelection = true;
+    _manualPreview = false;
+    _invalidateTrailer();
+    _mediaController.setSurfaceVisible(false);
+    _mediaController.suspend();
+    widget.onView?.call();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
-    setState(() => _foreground = state == AppLifecycleState.resumed);
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      if (!_foreground) _invalidateTrailer();
+    });
+    if (!_foreground) { _windowUnavailable(); } else { unawaited(_refreshWindow()); }
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
     _resolveArtwork();
@@ -214,9 +386,14 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void dispose() {
     ++_artworkGeneration;
+    ++_windowEpoch;
+    _visibilityTimer?.cancel();
+    if (_desktop) windowManager.removeListener(this);
     WidgetsBinding.instance.removeObserver(this);
+    PlaybackIsolation.shared.removeListener(_episodeReservationChanged);
     _mediaController.removeListener(_mediaChanged);
-    _mediaController.dispose();
+    if (widget.mediaController == null) _mediaController.dispose();
+    else _mediaController.suspend();
     _entrance.dispose();
     super.dispose();
   }
@@ -224,12 +401,33 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final it = widget.item;
-    return Obx(() {
+    return KeyedSubtree(key: _heroBounds, child: Obx(() {
       final c = _pc.palette.value;
       return LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 650;
         final scale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 3.0).toDouble();
         final heroHeight = featuredHeroHeight(constraints.maxWidth, MediaQuery.sizeOf(context).height, scale);
+        final youtube = _youtubeSurface ? _mediaController.surface : null;
+        if (youtube != null && _previewVisible) {
+          final geometry = YouTubePreviewGeometry.calculate(
+            constraints.maxWidth, MediaQuery.sizeOf(context).height);
+          if (geometry.fits) {
+            return YouTubePreviewLayout(
+              geometry: geometry, surface: KeyedSubtree(key: _youtubeBounds, child: youtube),
+              information: _info(c, it, !geometry.sideBySide),
+              fallback: const SizedBox.shrink(),
+              background: c.background,
+              onClose: _mediaController.skip,
+            );
+          }
+          // Never mount an undersized native surface. Return the original
+          // artwork immediately and release this exact session after build.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && identical(_mediaController.surface, youtube)) {
+              _mediaController.skip();
+            }
+          });
+        }
         return AnimatedContainer(
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
           height: heroHeight,
@@ -276,24 +474,17 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
                 child: FadeTransition(opacity: _entrance, child: _info(c, it, compact)),
               ),
               if (_videoReady)
-                Positioned(right: 12, bottom: 12, child: Row(children: [
-                  _round(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    _playing ? 'Pausar' : 'Reproducir', () async {
-                      await _mediaController.togglePlayback();
-                    }),
-                  const SizedBox(width: 10),
-                  _round(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    _muted ? 'Activar sonido' : 'Silenciar', () async {
-                      await _mediaController.toggleMute();
-                    }),
-                  const SizedBox(width: 10),
-                  _round(Icons.skip_next_rounded, 'Omitir avance', _mediaController.skip),
-                ])),
+                Positioned(right: 12, bottom: 12, child: FeaturedMediaControls(
+                  playing: _playing, muted: _muted,
+                  onPlayback: () async { await _mediaController.togglePlayback(); },
+                  onMute: () async { await _mediaController.toggleMute(); },
+                  onSkip: _mediaController.skip,
+                )),
             ]),
           ),
         );
       });
-    });
+    }));
   }
 
   Widget _media() {
@@ -318,10 +509,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           ? ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: image))
           : image,
       if (_video != null)
-        AnimatedOpacity(
-          opacity: _videoReady ? 1 : 0,
-          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
-          child: Video(controller: _video!, controls: NoVideoControls, fit: BoxFit.cover),
+        IgnorePointer(
+          ignoring: !_videoReady,
+          child: AnimatedOpacity(
+            opacity: _videoReady ? 1 : 0,
+            duration: !_videoReady || _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
+            child: _video!,
+          ),
         ),
     ]);
   }
@@ -352,20 +546,28 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),
-            if ((it.youtubeId != null || it.malId != null) &&
+            if (!_mediaController.state.holdsCarousel && widget.profile.autoplay &&
+                (TrailerResolver.direct(it.previewUrl) != null ||
+                 (_canEmbed && _hasYouTube(it))))
+              TextButton.icon(onPressed: _previewVisible ? _manualPlay : null,
+                icon: const Icon(Icons.play_circle_outline),
+                label: const Text('Reproducir avance')),
+            if ((it.youtubeId != null || it.malId != null ||
+                (widget.tmdbArtwork && it.artworkYear != null &&
+                  ['TV', 'MOVIE'].contains(it.artworkFormat))) &&
                 (it.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled))
-              OutlinedButton.icon(
-                onPressed: _openingTrailer ? null : () => _openTrailer(it),
-                icon: const Icon(Icons.ondemand_video_rounded, color: Colors.white),
-                label: Text(_openingTrailer ? 'Buscando avance…' : 'Tráiler',
-                  style: const TextStyle(color: Colors.white)),
-              ),
+              YouTubePreviewView(opening: _openingTrailer,
+                onOpen: () => _openTrailer(it)),
           ]),
 
         ]),
       ),
     ),
   );
+
+  bool _hasYouTube(Featured it) => (it.youtubeId != null || it.malId != null ||
+      (widget.tmdbArtwork && it.artworkYear != null && ['TV','MOVIE'].contains(it.artworkFormat))) &&
+      (it.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled);
 
   Widget _title(Featured item, bool compact) {
     final text = Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,
@@ -411,7 +613,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   );
 
   Widget _primary(SameeriPalette c) => _action(
-    onTap: widget.onView, radius: 26,
+    onTap: widget.onView == null ? null : _openDetails, radius: 26,
     child: Container(
       constraints: const BoxConstraints(minHeight: 52), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       decoration: BoxDecoration(
@@ -463,15 +665,4 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       ),
     );
 
-  Widget _round(IconData i, String label, VoidCallback f) => Tooltip(
-    message: label,
-    child: _action(onTap: f, radius: 23, child: Container(
-      width: 46, height: 46,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle, color: Colors.black.withOpacity(.45),
-        border: Border.all(color: Colors.white.withOpacity(.25)),
-      ),
-      child: Icon(i, size: 22, color: Colors.white),
-    )),
-  );
 }

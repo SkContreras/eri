@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:jiruhub/models/home_media_preferences.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'package:jiruhub/data/providers/imdb_rating_provider.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -76,13 +79,52 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         ),
         const SizedBox(height: 10),
-        SettingsSwitchTile(
-          title: 'Reproducción automática de avances',
-          buildSubtitle: () => 'Reproduce avances directos compatibles, con sonido opcional. Los enlaces de YouTube se abren manualmente en el navegador.',
-          buildValue: () => AnimeDiscovery.autoplay,
-          onChanged: (value) async {
-            await JiruHubStorage.setSetting(SettingKey.homeAutoplay, value);
-            if (mounted) setState(() {});
+        ValueListenableBuilder(
+          valueListenable: JiruHubStorage.settings.listenable(keys: [
+            SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homeSound,
+            SettingKey.homePerformanceProfile, SettingKey.homePreviewSeconds,
+          ]),
+          builder: (context, box, _) {
+            final prefs = HomeMediaPreferences(
+              autoplay: box.get(SettingKey.homeAutoplay) == true,
+              youtube: box.get(SettingKey.homeYouTubePreview) == true,
+              directSound: box.get(SettingKey.homeSound) == true,
+              profile: HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
+              seconds: HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds)),
+            );
+            return SettingsExpanderTile(
+              icon: Icons.ondemand_video, title: 'Reproducción de avances',
+              subTitle: 'Preferencias de reproducción y privacidad', open: true,
+              content: Column(children: [
+                SettingsSwitchTile(title: 'Reproducción automática',
+                  buildSubtitle: () => 'Mostrar avances al explorar el inicio.',
+                  buildValue: () => prefs.autoplay,
+                  onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeAutoplay, v)),
+                SettingsSwitchTile(title: 'Reproductor integrado de YouTube',
+                  buildSubtitle: () => embeddedYouTubeAvailable
+                    ? 'Permitir conexiones con YouTube para avances integrados.'
+                    : 'Guardar permiso; integración aún pendiente de validación nativa.',
+                  buildValue: () => prefs.youtube,
+                  onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeYouTubePreview, v)),
+                SettingsSwitchTile(title: 'Sonido automático',
+                  buildSubtitle: () => 'Solo fuentes directas compatibles. YouTube siempre inicia silenciado.',
+                  buildValue: () => prefs.directSound,
+                  onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeSound, v)),
+                SettingsRadiosTile<String>(title: 'Perfil de rendimiento',
+                  itemNameValue: const {'Económico':'economy','Equilibrado':'balanced','Cinematográfico':'cinematic'},
+                  buildGroupValue: () => prefs.profile.name,
+                  applyValue: (v) => JiruHubStorage.setSetting(SettingKey.homePerformanceProfile, v)),
+                SettingsRadiosTile<int>(title: 'Duración máxima del avance',
+                  itemNameValue: const {'Según perfil':0,'10 segundos':10,'15 segundos':15,'20 segundos':20,'30 segundos':30},
+                  buildGroupValue: () => prefs.seconds,
+                  applyValue: (v) => JiruHubStorage.setSetting(SettingKey.homePreviewSeconds, v)),
+                Padding(padding: const EdgeInsets.all(12), child: Text(
+                  !prefs.profile.autoplay ? 'Perfil económico: sin reproductores integrados.'
+                  : '${prefs.automatic ? "Autoplay activo" : "Solo reproducción manual"} · Hasta ${prefs.limit.inSeconds} s · '
+                    '${prefs.youtube && embeddedYouTubeAvailable ? "YouTube permitido" : prefs.youtube ? "YouTube pendiente de validación" : "YouTube integrado desactivado"} · '
+                    '${prefs.directSound ? "Sonido inicial en fuentes directas" : "Inicio silenciado"}')),
+              ]),
+            );
           },
         ),
         const SizedBox(height: 10),
@@ -128,21 +170,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 await JiruHubStorage.setSetting(SettingKey.homeAnimations, value);
                 if (mounted) setState(() {});
               },
-            ),
-            SettingsSwitchTile(
-              title: 'Sonido automático',
-              buildSubtitle: () => 'Solo para avances directos cuando la reproducción automática está permitida.',
-              buildValue: () => JiruHubStorage.getSetting(SettingKey.homeSound) == true,
-              onChanged: (value) async {
-                await JiruHubStorage.setSetting(SettingKey.homeSound, value);
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsRadiosTile<String>(
-              title: 'Perfil de rendimiento',
-              itemNameValue: const {'Ahorro de recursos':'economy','Equilibrado':'balanced','Calidad cinematográfica':'cinematic'},
-              buildGroupValue: () => HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)).name,
-              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homePerformanceProfile, value),
             ),
             SettingsRadiosTile<int>(
               title: 'Cantidad de recomendaciones',

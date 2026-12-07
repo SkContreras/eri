@@ -25,6 +25,8 @@ class FeaturedCarouselController extends ChangeNotifier {
   bool _rotation, _hover = false, _active = true, _mediaBusy = false;
   Duration _interval;
   Timer? _timer;
+  VoidCallback? beforeSelectionChange;
+  Duration mediaWatchdog = const Duration(seconds: 45);
 
   bool get active => _active;
   bool get mediaBusy => _mediaBusy;
@@ -41,7 +43,7 @@ class FeaturedCarouselController extends ChangeNotifier {
     if (!_active || !_rotation || _hover || count <= 1) return;
     final captured = generation;
     // A bounded watchdog prevents a stalled preview from freezing the carousel.
-    _timer = Timer(_mediaBusy ? const Duration(seconds: 45) : _interval, () {
+    _timer = Timer(_mediaBusy ? mediaWatchdog : _interval, () {
       if (captured == generation && _active && _rotation && !_hover) next();
     });
   }
@@ -50,6 +52,7 @@ class FeaturedCarouselController extends ChangeNotifier {
     if (count <= 1) return;
     final target = (index % count + count) % count;
     if (target == _index) { _schedule(); return; }
+    beforeSelectionChange?.call();
     _index = target;
     generation++;
     _mediaBusy = false;
@@ -72,6 +75,7 @@ class FeaturedCarouselController extends ChangeNotifier {
   }
   void setActive(bool value) {
     if (_active == value) return;
+    if (!value) beforeSelectionChange?.call();
     _active = value;
     _mediaBusy = false;
     _schedule();

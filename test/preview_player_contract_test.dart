@@ -1,0 +1,193 @@
+import 'dart:async';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/controllers/featured_media_controller.dart';
+import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/models/trailer_error.dart';
+import 'package:jiruhub/services/media/preview_player.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/media/youtube_preview_player.dart';
+
+class FakeHost implements YouTubePreviewHost {
+  FakeHost({this.autoConfirm = true});
+  final bool autoConfirm;
+  final stream = StreamController<PreviewEvent>.broadcast();
+  final calls = <String>[];
+  @override
+  Stream<PreviewEvent> get events => stream.stream;
+  @override
+  Future<void> loadVideo(String id) async {
+    calls.add('load:$id');
+    stream.add(const PreviewEvent(PreviewEventType.ready));
+  }
+  @override
+  Future<void> play() async {
+    calls.add('play');
+    if (autoConfirm) stream.add(const PreviewEvent(PreviewEventType.playing));
+  }
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    stream.add(const PreviewEvent(PreviewEventType.paused));
+  }
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    stream.add(const PreviewEvent(PreviewEventType.stopped));
+  }
+  @override
+  Future<void> setMuted(bool muted) async { calls.add('muted:$muted'); }
+  @override
+  Future<void> dispose() async { calls.add('dispose'); await stream.close(); }
+}
+
+void main() {
+  test('YouTube adapter rejects direct media and forwards commands', () async {
+    final host = FakeHost();
+    final player = YouTubePreviewPlayer(host);
+    await expectLater(player.load(TrailerAsset.direct('https://example.org/a.mp4')!),
+      throwsA(isA<TrailerError>()));
+    await player.setMuted(true);
+    await player.load(TrailerAsset.youtube('abcdefghijk')!);
+    await player.play();
+    await player.pause();
+    await player.stop();
+    await player.dispose();
+    expect(host.calls, ['muted:true', 'load:abcdefghijk', 'play', 'pause', 'stop', 'dispose']);
+  });
+
+  testWidgets('economy does not create a player', (tester) async {
+    var calls = 0;
+    final controller = FeaturedMediaController(createSession: (_, __) {
+      calls++;
+      return null;
+    });
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true,
+      profile: HomePerformanceProfile.economy);
+    await tester.pump(const Duration(seconds: 4));
+    expect(controller.state, FeaturedMediaState.idle);
+    expect(calls, 0);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('global preview slot and profile limit are enforced', (tester) async {
+    final host = FakeHost();
+    final first = FeaturedMediaController(createSession: (_, profile) {
+      expect(profile, HomePerformanceProfile.balanced);
+      return PreviewSession(YouTubePreviewPlayer(host));
+    });
+    var secondCalls = 0;
+    final second = FeaturedMediaController(createSession: (_, __) {
+      secondCalls++;
+      return null;
+    });
+    final asset = TrailerAsset.youtube('abcdefghijk');
+    first.select(asset, enabled: true, limit: const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(first.state, FeaturedMediaState.playing);
+    second.select(asset, enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(secondCalls, 0);
+    expect(second.state, FeaturedMediaState.failed);
+    await tester.pump(const Duration(seconds: 17));
+    await tester.pump();
+    expect(first.state, FeaturedMediaState.finished);
+    expect(host.calls, contains('dispose'));
+    first.dispose();
+    second.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('loading and ready cannot expose a video; only playing can', (tester) async {
+    final host = FakeHost(autoConfirm: false);
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(host.calls, containsAllInOrder(['muted:true', 'load:abcdefghijk', 'play']));
+    expect(controller.state, FeaturedMediaState.loading);
+    expect(controller.videoVisible, isFalse);
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    expect(controller.videoVisible, isTrue);
+    host.stream.add(const PreviewEvent(PreviewEventType.frameUnavailable));
+    await tester.pump();
+    expect(controller.videoVisible, isFalse);
+    expect(controller.state, FeaturedMediaState.buffering);
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    expect(controller.videoVisible, isTrue);
+    host.stream.add(const PreviewEvent(PreviewEventType.completed));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.finished);
+    expect(controller.videoVisible, isFalse);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('missing playback confirmation times out and releases resources', (tester) async {
+    final host = FakeHost(autoConfirm: false);
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.loading);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.failed);
+    expect(controller.error?.kind, TrailerErrorKind.loadTimeout);
+    expect(controller.videoVisible, isFalse);
+    expect(controller.surface, isNull);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('changing anime rejects late playback events from old session', (tester) async {
+    final host = FakeHost(autoConfirm: false);
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    controller.select(null, enabled: false);
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.idle);
+    expect(controller.videoVisible, isFalse);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('controller uses only the common events and commands', (tester) async {
+    final host = FakeHost();
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true,
+      limit: const Duration(seconds: 20), initialSound: true);
+    expect(controller.state, FeaturedMediaState.waiting);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.playing);
+    expect(controller.playing, isTrue);
+    expect(controller.muted, isTrue);
+    await controller.togglePlayback();
+    await tester.pump();
+    expect(controller.playing, isFalse);
+    expect(controller.state, FeaturedMediaState.paused);
+    await controller.toggleMute();
+    expect(controller.muted, isFalse);
+    controller.skip();
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.finished);
+    expect(host.calls, containsAllInOrder(['muted:true', 'load:abcdefghijk', 'play', 'pause', 'muted:false', 'stop', 'dispose']));
+    controller.dispose();
+  });
+}

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Sameeri — YouTube preview</title>
+  <style>
+    html, body, #viewport, #player, iframe {
+      margin: 0; padding: 0; width: 100%; height: 100%; border: 0;
+    }
+    html, body { background: #111; overflow: hidden; }
+    iframe { display: block; }
+  </style>
+</head>
+<body>
+<div id="viewport"></div>
+<script>
+'use strict';
+(() => {
+  const viewport = document.getElementById('viewport');
+  const documentNonce = '__SAMEERI_DOCUMENT_NONCE__';
+  const validId = /^[A-Za-z0-9_-]{11}$/;
+  let active = null;
+  let lastGeneration = -1;
+  let disposed = false;
+  let apiScript = null;
+  let apiReady = false;
+
+  function notifyFlutter(type, generation, data = {}) {
+    const bridge = window.SameeriPreview;
+    if (bridge && typeof bridge.postMessage === 'function') {
+      bridge.postMessage(JSON.stringify({type, generation, ...data,
+        ...(documentNonce.length === 64 ? {nonce: documentNonce} : {})}));
+    }
+  }
+
+  const current = session => active === session && !session.ended && !disposed;
+  const sized = () => viewport.clientWidth >= 200 && viewport.clientHeight >= 200;
+  const visible = session => session.visible && !document.hidden && sized();
+
+  function finish(session, type, data = {}) {
+    if (!current(session)) return;
+    session.ended = true;
+    active = null;
+    clearTimeout(session.deadline);
+    clearTimeout(session.limit);
+    try { session.player?.destroy(); } catch (_) {}
+    session.player = null;
+    viewport.replaceChildren();
+    notifyFlutter(type, session.generation, data);
+  }
+
+  function invoke(session, operation) {
+    if (!current(session)) return false;
+    try { operation(); return true; }
+    catch (_) { finish(session, 'error', {code: 'playerCommand'}); return false; }
+  }
+
+  function attemptAutoplay(session) {
+    if (!current(session) || !session.ready || !session.playRequested ||
+        !visible(session) || session.playIssued) return;
+    session.playIssued = true;
+    invoke(session, () => {
+      if (!session.started) session.player.mute();
+      session.player.playVideo();
+    });
+  }
+
+  function createPlayer(session) {
+    if (!current(session) || session.player || !apiReady || !visible(session)) return;
+    const mount = document.createElement('div');
+    mount.id = 'player';
+    viewport.replaceChildren(mount);
+    invoke(session, () => {
+      session.player = new YT.Player(mount, {
+        width: '100%', height: '100%', videoId: session.videoId,
+        playerVars: {autoplay: 0, controls: 1, playsinline: 1, origin: session.origin},
+        events: {
+          onReady(event) {
+            if (!current(session)) return;
+            session.player = event.target;
+            session.ready = true;
+            if (!invoke(session, () => event.target.mute())) return;
+            notifyFlutter('ready', session.generation);
+            attemptAutoplay(session);
+          },
+          onStateChange(event) {
+            if (!current(session)) return;
+            const state = event.data;
+            if (state === 1 && !visible(session)) {
+              finish(session, 'stopped', {reason: 'hidden'});
+              return;
+            }
+            if (state === 1 && !session.started) {
+              session.started = true;
+              clearTimeout(session.deadline);
+              session.limit = setTimeout(() =>
+                finish(session, 'stopped', {reason: 'durationLimit'}), session.limitMs);
+            }
+            if (state === 2 && session.started) {
+              session.playIssued = false;
+              session.playRequested = false;
+            }
+            notifyFlutter('stateChanged', session.generation, {state});
+            if (state === 0) finish(session, 'ended');
+          },
+          onError(event) {
+            if (current(session)) finish(session, 'error', {code: event.data});
+          },
+          onAutoplayBlocked() {
+            if (current(session)) finish(session, 'autoplayBlocked');
+          }
+        }
+      });
+    });
+  }
+
+  function ensureApi() {
+    if (window.YT && typeof window.YT.Player === 'function') {
+      apiReady = true;
+      if (active) createPlayer(active);
+      return;
+    }
+    if (apiScript) return;
+    apiScript = document.createElement('script');
+    apiScript.src = 'https://www.youtube.com/iframe_api';
+    apiScript.onerror = () => {
+      apiScript.remove();
+      apiScript = null;
+      if (active) finish(active, 'error', {code: 'apiLoad'});
+    };
+    document.head.appendChild(apiScript);
+  }
+
+  window.onYouTubeIframeAPIReady = () => {
+    if (disposed) return;
+    apiReady = !!window.YT && typeof window.YT.Player === 'function';
+    if (active && apiReady) createPlayer(active);
+  };
+
+  function checkVisibility() {
+    const session = active;
+    if (!session) return;
+    if (!visible(session)) {
+      // Once mounted, never keep a hidden/undersized native player alive.
+      if (session.player) finish(session, 'stopped', {reason: 'hidden'});
+      return;
+    }
+    ensureApi();
+    attemptAutoplay(session);
+  }
+
+  function load(command) {
+    const generation = command.generation;
+    if (disposed || !Number.isSafeInteger(generation) ||
+        generation < 0 || generation <= lastGeneration) return false;
+    if (active) finish(active, 'stopped', {reason: 'replaced'});
+    lastGeneration = generation;
+    let origin;
+    try {
+      const parsed = new URL(command.origin);
+      if (!['https:', 'http:'].includes(parsed.protocol) ||
+          parsed.username || parsed.password || parsed.origin !== command.origin) throw Error();
+      origin = parsed.origin;
+    } catch (_) {
+      notifyFlutter('error', generation, {code: 'invalidOrigin'});
+      return false;
+    }
+    if (typeof command.videoId !== 'string' || command.videoId.length !== 11 || !validId.test(command.videoId)) {
+      notifyFlutter('error', generation, {code: 'invalidVideoId'});
+      return false;
+    }
+    const limitMs = command.limitMs;
+    if (!Number.isSafeInteger(limitMs) || limitMs <= 0 || limitMs > 30000) {
+      notifyFlutter('error', generation, {code: 'invalidLimit'});
+      return false;
+    }
+    const session = {
+      generation, videoId: command.videoId, origin, limitMs,
+      visible: false, ready: false, started: false, ended: false,
+      playRequested: false, playIssued: false, player: null, limit: null
+    };
+    active = session;
+    session.deadline = setTimeout(() =>
+      finish(session, 'error', {code: 'loadTimeout'}), 8000);
+    notifyFlutter('loading', generation);
+    return true;
+  }
+
+  // Only the native host invokes this entry point. It must supply JSON-safe
+  // values and the real embedding origin/identity, not an arbitrary page.
+  function command(message) {
+    if (typeof message === 'string') {
+      try { message = JSON.parse(message); } catch (_) { return false; }
+    }
+    if (!message || typeof message !== 'object' || disposed) return false;
+    if (message.type === 'load') return load(message);
+    if (message.type === 'reset' && message.generation === lastGeneration && lastGeneration >= 0) {
+      if (active) finish(active, 'stopped', {reason: 'replaced'});
+      viewport.replaceChildren();
+      notifyFlutter('resetDone', lastGeneration);
+      return true;
+    }
+    if (message.type === 'dispose' && message.generation === lastGeneration && lastGeneration >= 0) {
+      disposeDocument();
+      return true;
+    }
+    const session = active;
+    if (!session || message.generation !== session.generation) return false;
+    switch (message.type) {
+      case 'visibility':
+        if (typeof message.visible !== 'boolean') return false;
+        session.visible = message.visible;
+        checkVisibility();
+        return true;
+      case 'play':
+        session.playRequested = true;
+        attemptAutoplay(session);
+        return true;
+      case 'pause':
+        session.playRequested = false;
+        session.playIssued = false;
+        if (session.ready) invoke(session, () => session.player.pauseVideo());
+        return true;
+      case 'mute':
+        if (typeof message.muted !== 'boolean') return false;
+        // Initial automatic playback is always silent.
+        if (session.ready && (message.muted || session.started)) {
+          invoke(session, () => message.muted ? session.player.mute() : session.player.unMute());
+        }
+        return true;
+      case 'stop':
+        finish(session, 'stopped', {reason: 'requested'});
+        return true;
+      default: return false;
+    }
+  }
+
+  function disposeDocument() {
+    if (disposed) return;
+    if (active) finish(active, 'stopped', {reason: 'disposed'});
+    disposed = true;
+    observer?.disconnect();
+    document.removeEventListener('visibilitychange', checkVisibility);
+    window.removeEventListener('resize', checkVisibility);
+    window.removeEventListener('pagehide', disposeDocument);
+    apiScript?.remove();
+    apiScript = null;
+  }
+
+  const observer = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(checkVisibility) : null;
+  observer?.observe(viewport);
+  document.addEventListener('visibilitychange', checkVisibility);
+  window.addEventListener('resize', checkVisibility);
+  window.addEventListener('pagehide', disposeDocument);
+  window.SameeriPreviewBridge = Object.freeze({command});
+  notifyFlutter('bridgeReady', -1);
+})();
+</script>
+</body>
+</html>

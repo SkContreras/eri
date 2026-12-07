@@ -1,0 +1,147 @@
+// Run: node --test tools/youtube_preview_probe/bridge.test.cjs
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const html = fs.readFileSync(path.resolve(__dirname, '../../assets/html/youtube_preview.html'), 'utf8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+function harness() {
+  const messages = [], players = [], timers = new Map(), listeners = {};
+  let next = 0;
+  const viewport = {clientWidth: 480, clientHeight: 270, replaceChildren() {}};
+  const document = {hidden: false, getElementById: () => viewport,
+    createElement: () => ({remove() {}}), head: {appendChild() {}},
+    addEventListener: (name, fn) => {listeners[name] = fn;},
+    removeEventListener() {}};
+  function Player(_, opts) {
+    this.events = opts.events; this.calls = []; this.opts = opts;
+    for (const name of ['mute','unMute','playVideo','pauseVideo','destroy']) {
+      this[name] = () => this.calls.push(name);
+    }
+    players.push(this);
+  }
+  const ctx = {document, URL, YT: {Player}, SameeriPreview: {
+    postMessage: m => messages.push(JSON.parse(m))},
+    setTimeout: (fn, delay) => {timers.set(++next, {fn, delay}); return next;},
+    clearTimeout: id => timers.delete(id),
+    addEventListener: (name, fn) => {listeners[name] = fn;}, removeEventListener() {}};
+  ctx.window = ctx;
+  vm.runInNewContext(script, ctx);
+  const send = (type, generation = 1, data = {}) =>
+    ctx.SameeriPreviewBridge.command({type, generation, ...data});
+  const load = (generation = 1, data = {}) => send('load', generation,
+    {videoId: 'abcdefghijk', origin: 'https://example.org', limitMs: 20000, ...data});
+  const ready = player => player.events.onReady({target: player});
+  const show = (generation = 1) => send('visibility', generation, {visible: true});
+  const tick = delay => {
+    const entry = [...timers].find(([, v]) => v.delay === delay);
+    assert.ok(entry); timers.delete(entry[0]); entry[1].fn();
+  };
+  return {ctx, messages, players, timers, listeners, viewport, send, load, ready, show, tick};
+}
+
+test('bridge waits for visibility, readiness and play, and starts muted', () => {
+  const h = harness();
+  assert.equal(h.messages[0].type, 'bridgeReady');
+  assert.equal(h.load(), true);
+  h.send('play');
+  assert.equal(h.players.length, 0);
+  h.show();
+  const p = h.players[0];
+  assert.equal(p.opts.playerVars.controls, 1);
+  assert.equal(p.opts.playerVars.autoplay, 0);
+  assert.deepEqual(p.calls, []);
+  h.ready(p);
+  assert.deepEqual(p.calls, ['mute','mute','playVideo']);
+  h.show();
+  assert.equal(p.calls.filter(c => c === 'playVideo').length, 1);
+  p.events.onStateChange({data: 1});
+  assert.equal(h.messages.at(-1).state, 1);
+  h.tick(20000);
+  assert.equal(h.messages.at(-1).reason, 'durationLimit');
+  assert.equal(p.calls.at(-1), 'destroy');
+});
+
+test('ready alone never autoplays; pause and resume are explicit', () => {
+  const h = harness(); h.load(); h.show();
+  const p = h.players[0]; h.ready(p);
+  assert.deepEqual(p.calls, ['mute']);
+  h.send('play'); p.events.onStateChange({data: 1});
+  h.send('pause'); h.send('mute', 1, {muted:false}); h.send('play');
+  assert.deepEqual(p.calls, ['mute','mute','playVideo','pauseVideo','unMute','playVideo']);
+});
+
+test('invalid id, origin and limits are rejected; stale events cannot cross generations', () => {
+  const h = harness();
+  assert.equal(h.load(1, {videoId:'bad'}), false);
+  assert.equal(h.load(2, {origin:'file:///tmp'}), false);
+  assert.equal(h.load(3, {limitMs:31000}), false);
+  h.load(4); h.show(4);
+  const old = h.players[0];
+  h.load(5); h.show(5);
+  const count = h.messages.length;
+  h.ready(old); old.events.onStateChange({data:1}); old.events.onError({data:153});
+  assert.equal(h.messages.length, count);
+  assert.equal(h.send('play', 4), false);
+  assert.equal(h.load(4), false);
+  assert.equal(old.calls.at(-1), 'destroy');
+});
+
+test('hidden or undersized surface never starts and visibility loss destroys it', () => {
+  const h = harness(); h.viewport.clientHeight = 199;
+  h.load(); h.show(); h.send('play');
+  assert.equal(h.players.length, 0);
+  h.viewport.clientHeight = 270; h.listeners.resize();
+  const p = h.players[0]; h.ready(p);
+  h.send('visibility', 1, {visible:false});
+  assert.equal(h.messages.at(-1).reason, 'hidden');
+  assert.equal(p.calls.at(-1), 'destroy');
+  assert.equal(h.timers.size, 0);
+});
+
+test('timeout, error 153, autoplay blocked and pagehide destroy the session', () => {
+  for (const kind of ['timeout','error','blocked','pagehide']) {
+    const h = harness(); h.load(); h.show();
+    const p = h.players[0];
+    if (kind === 'timeout') h.tick(8000);
+    if (kind === 'error') p.events.onError({data:153});
+    if (kind === 'blocked') p.events.onAutoplayBlocked();
+    if (kind === 'pagehide') h.listeners.pagehide();
+    assert.equal(p.calls.at(-1), 'destroy');
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.messages.at(-1).type, ({timeout:'error',error:'error',blocked:'autoplayBlocked',pagehide:'stopped'})[kind]);
+    if (kind === 'error') assert.equal(h.messages.at(-1).code, 153);
+  }
+});
+
+test('official pause does not restart on resize; disposal after stop is final', () => {
+  const h = harness(); h.load(); h.show(); h.send('play');
+  const p = h.players[0]; h.ready(p); p.events.onStateChange({data:1});
+  p.events.onStateChange({data:2}); h.listeners.resize();
+  assert.equal(p.calls.filter(c => c === 'playVideo').length, 1);
+  h.send('play');
+  assert.equal(p.calls.filter(c => c === 'playVideo').length, 2);
+  h.send('stop');
+  assert.equal(h.send('dispose'), true);
+  assert.equal(h.load(2), false);
+});
+
+test('reset acknowledges destruction and same document accepts next video', () => {
+  const h = harness(); h.load(); h.show(); h.send('play');
+  const first = h.players[0]; h.ready(first);
+  assert.equal(h.send('reset'), true);
+  assert.equal(first.calls.at(-1), 'destroy');
+  assert.equal(h.messages.at(-1).type, 'resetDone');
+  assert.equal(h.messages.at(-1).generation, 1);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.load(2, {videoId:'abcdefghij2'}), true);
+  h.show(2); h.send('play', 2);
+  assert.equal(h.players.length, 2);
+  const count = h.messages.length;
+  first.events.onStateChange({data:1});
+  assert.equal(h.messages.length, count);
+  assert.equal(h.send('reset', 1), false);
+  assert.equal(h.players[1].opts.videoId, 'abcdefghij2');
+});

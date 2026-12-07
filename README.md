@@ -14,9 +14,9 @@ Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHu
 
 ## Código fuente
 
-Abre esta carpeta en VS Code. El proyecto usa Flutter 3.19.6. El punto de entrada es [lib/main.dart](lib/main.dart), el selector de fuentes está en [unified_catalog.dart](lib/views/pages/search/unified_catalog.dart) y la integración nativa de Linux en [linux/](linux/). Los recursos y traducciones están en [assets/](assets/).
+Abre esta carpeta en VS Code. El proyecto usa Flutter 3.35.7. El punto de entrada es [lib/main.dart](lib/main.dart), el selector de fuentes está en [unified_catalog.dart](lib/views/pages/search/unified_catalog.dart) y la integración nativa de Linux en [linux/](linux/). Los recursos y traducciones están en [assets/](assets/).
 
-Para compilar en Linux con Flutter 3.19.6 y las dependencias de desarrollo de GTK 3, Clang, CMake, Ninja y libmpv instaladas:
+Para compilar en Linux con Flutter 3.35.7 y las dependencias de desarrollo de GTK 3, Clang, CMake, Ninja, libmpv y WebKitGTK 4.1 instaladas:
 
 ```bash
 flutter pub get
@@ -26,6 +26,8 @@ flutter build linux --release
 El ejecutable compilado queda en `build/linux/x64/release/bundle/`. El instalador acepta un bundle compilado mediante `./install.sh build/linux/x64/release/bundle` o el paquete histórico de `app/` y selecciona las siete extensiones de esta edición del catálogo incluido en `extensions/`.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
+
+La dependencia de avances de YouTube está fijada a `webview_core: 1.1.0`. Consulta [D4.1: requisitos y validación](docs/webview-core.md) antes de compilar. El reproductor integrado no se activa hasta validar el host nativo.
 
 ## Sitio web (Vite/React)
 
@@ -59,7 +61,7 @@ Para eliminar también el perfil de サメeri, usa `./uninstall.sh --purge`. No 
 
 ## Paso 0: Preparación para el rediseño de escritorio (pendiente local)
 
-Usa Flutter 3.19.6 (consulta `.fvmrc`) y ejecuta desde la raíz:
+Usa Flutter 3.35.7 (consulta `.fvmrc`) y ejecuta desde la raíz:
 
 ```bash
 flutter --version
@@ -206,7 +208,7 @@ Pendiente local: flutter analyze y flutter run -d linux. Validar reflejos, imág
 
 ## Paso 11: Compilar, probar y publicar (pendiente local)
 
-Trabaja desde la rama de corrección hasta que el PR se fusione. Completa primero las fuentes del Paso 0. En Linux x86-64, con Flutter 3.19.6 y sus dependencias nativas instaladas, ejecuta desde la raíz:
+Trabaja desde la rama de corrección hasta que el PR se fusione. Completa primero las fuentes del Paso 0. En Linux x86-64, con Flutter 3.35.7 y sus dependencias nativas instaladas, ejecuta desde la raíz:
 
 ```bash
 flutter --version
@@ -279,7 +281,7 @@ El runner Linux establece el título y `gtk_window_set_decorated(window, FALSE)`
 
 ### Dependencias y compilaciones reproducibles
 
-Se fija flutter_windows_webview al commit `096d24d88454819b9f8a94af14a130cb372fa5ae`, ya registrado como resolved-ref en pubspec.lock; no se cambia el código de terceros ni se actualizan versiones. Se sincroniza el campo ref del lockfile. Mantener .fvmrc y pubspec.lock versionados y usar Flutter 3.19.6. Desde un checkout limpio: `flutter pub get --enforce-lockfile`; revisar `git diff --exit-code -- pubspec.lock` y luego analizar y compilar. Si el comando falla, revisar la resolución con el SDK fijado y no regenerar el lockfile sin revisar el diff. El pin no garantiza disponibilidad futura del repositorio remoto ni reproducibilidad binaria total.
+Se fija flutter_windows_webview al commit `096d24d88454819b9f8a94af14a130cb372fa5ae`, ya registrado como resolved-ref en pubspec.lock; no se cambia el código de terceros ni se actualizan versiones. Se sincroniza el campo ref del lockfile. Mantener .fvmrc y pubspec.lock versionados y usar Flutter 3.35.7. Desde un checkout limpio: `flutter pub get --enforce-lockfile`; revisar `git diff --exit-code -- pubspec.lock` y luego analizar y compilar. Si el comando falla, revisar la resolución con el SDK fijado y no regenerar el lockfile sin revisar el diff. El pin no garantiza disponibilidad futura del repositorio remoto ni reproducibilidad binaria total.
 
 No se eliminan Hive/Isar ni GetX/GoRouter: Hive contiene ajustes y caché, Isar contiene favoritos, historial y otros registros estructurados; GetX mantiene controladores y reactividad y navegación Android, GoRouter mantiene rutas de escritorio. Eliminar cualquiera requiere migración probada. Se confirmaron usos de android_intent_plus en external_player.dart, auto_orientation en video_controller.dart y screen_brightness/volume_controller en video_player_mobile_controls.dart. Flutter resuelve el pubspec completo, pero registra plugins nativos según plataforma; no equivale a incluir todos los binarios móviles en Linux. La dependencia Git de Windows se conserva hasta verificar sus usos y la compatibilidad de todas las plataformas; la búsqueda de código remota no devolvió coincidencias fiables, por lo que no se presume que esté sin uso.
 

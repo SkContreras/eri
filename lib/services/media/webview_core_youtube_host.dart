@@ -1,0 +1,332 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:webview_core/webview_core.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/models/trailer_error.dart';
+import 'preview_player.dart';
+import 'youtube_preview_player.dart';
+import 'youtube_bridge_protocol.dart';
+
+/// Experimental native host. Only a dedicated trusted asset and one channel
+/// are registered. It is intentionally not selected by the default factory.
+class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAwareYouTubeHost {
+  WebViewCoreYouTubeHost._(this._controller, this.origin, this.limitMs, this._nonce);
+  final WebViewController _controller;
+  final String origin;
+  final int limitMs;
+  final String _nonce;
+  final _events = StreamController<PreviewEvent>.broadcast();
+  final _bridge = Completer<void>();
+  int _generation = 0;
+  int? _active;
+  bool _disposed = false;
+  bool _trustedDocument = true;
+  bool _visible = false;
+  bool _ready = false;
+  bool _playRequested = false;
+  bool _started = false;
+  bool _muted = true;
+  bool _bridgeReady = false;
+  Completer<void>? _resetAck;
+  int? _resetGeneration;
+  bool _reuseFailed = false;
+
+  @override
+  bool get supportsReuse => !_disposed && _trustedDocument && _bridgeReady && !_reuseFailed;
+  Future<void> _queue = Future.value();
+  Future<void>? _disposeWork;
+  static const _channel = 'SameeriPreview';
+
+  /// Configure before mounting the widget so no untrusted navigation or
+  /// channel registration races the initial native document.
+  static Future<WebViewCoreYouTubeHost> prepare({
+    required String origin, required HomePerformanceProfile profile,
+  }) async {
+    if (!YouTubeBridgeCommand.validOrigin(origin) || !profile.autoplay ||
+        profile.previewLimit <= Duration.zero ||
+        profile.previewLimit > const Duration(seconds: 30)) {
+      throw const TrailerError(TrailerErrorKind.unsupported);
+    }
+    final random = Random.secure();
+    final nonce = List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    final template = await rootBundle.loadString(YouTubePreviewPlayer.htmlAsset);
+    const marker = '__SAMEERI_DOCUMENT_NONCE__';
+    if (marker.allMatches(template).length != 1) {
+      throw const TrailerError(TrailerErrorKind.unavailable);
+    }
+    final html = template.replaceFirst(marker, nonce);
+    final controller = WebViewController();
+    final host = WebViewCoreYouTubeHost._(controller, origin,
+      profile.previewLimit.inMilliseconds, nonce);
+    final policy = YouTubePreviewNavigation(origin);
+    try {
+      await controller.setNavigationDelegate(NavigationDelegate(
+        onNavigationRequest: (request) {
+          final allowed = policy.allows(request.url,
+            mainFrame: request.isMainFrame, initial: !host._bridgeReady);
+          return allowed ? NavigationDecision.navigate : NavigationDecision.prevent;
+        },
+        onPageStarted: (url) {
+          if (!policy.allows(url, mainFrame: true, initial: !host._bridgeReady)) {
+            host._rejectDocument();
+          }
+        },
+        onWebResourceError: (error) {
+          if (error.isForMainFrame == true) host._rejectDocument();
+        },
+      ));
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.enableZoom(false);
+      await controller.addJavaScriptChannel(_channel,
+        onMessageReceived: (message) => host._receive(message.message));
+      await controller.loadHtmlString(html, baseUrl: '$origin/');
+      return host;
+    } catch (_) {
+      try { await host.dispose(); } catch (_) {}
+      throw const TrailerError(TrailerErrorKind.infrastructure);
+    }
+  }
+
+  Widget get surface => WebViewWidget(controller: _controller);
+  @override
+  Stream<PreviewEvent> get events => _events.stream;
+
+  void _emit(PreviewEvent event) {
+    if (!_disposed) _events.add(event);
+  }
+
+  void _rejectDocument() {
+    if (_disposed || !_trustedDocument) return;
+    _trustedDocument = false;
+    _active = null;
+    _emit(const PreviewEvent.failure(TrailerError(TrailerErrorKind.infrastructure)));
+    // No outbound JS is executed against a document we no longer trust.
+    unawaited(dispose().catchError((Object _) {}));
+  }
+
+  void _receive(String raw) {
+    if (_disposed || !_trustedDocument) return;
+    final msg = YouTubeBridgeMessage.decode(raw, expectedNonce: _nonce);
+    if (msg == null) return;
+    if (msg.type == 'bridgeReady') {
+      if (!_bridgeReady && !_bridge.isCompleted) {
+        _bridgeReady = true;
+        _bridge.complete();
+      }
+      return;
+    }
+    if (msg.type == 'resetDone') {
+      final ack = _resetAck;
+      if (msg.generation == _resetGeneration && ack != null && !ack.isCompleted) ack.complete();
+      return;
+    }
+    if (!_bridgeReady || msg.generation != _active) return;
+    switch (msg.type) {
+      case 'loading':
+        _emit(const PreviewEvent(PreviewEventType.loading));
+        break;
+      case 'ready':
+        if (_ready) return;
+        _ready = true;
+        _emit(const PreviewEvent(PreviewEventType.ready));
+        break;
+      case 'stateChanged':
+        if (msg.value == 1) {
+          if (!_ready || !_visible || (!_playRequested && !_started)) return;
+          _started = true;
+          _emit(const PreviewEvent(PreviewEventType.playing));
+        } else if (msg.value == 2 && _started) {
+          _playRequested = false;
+          _emit(const PreviewEvent(PreviewEventType.paused));
+        }
+        else if (msg.value == 3 && _ready && _visible && (_playRequested || _started)) {
+          _emit(const PreviewEvent(PreviewEventType.buffering));
+        }
+        // The HTML emits a separate ended event.
+        break;
+      case 'ended':
+        _active = null;
+        _emit(const PreviewEvent(PreviewEventType.completed));
+        break;
+      case 'stopped':
+        _active = null;
+        _emit(const PreviewEvent(PreviewEventType.stopped));
+        break;
+      case 'error':
+      case 'autoplayBlocked':
+        _active = null;
+        final code = msg.type == 'autoplayBlocked' ? 'autoplayBlocked' : msg.value;
+        final kind = code == 'loadTimeout' ? TrailerErrorKind.loadTimeout :
+          (code == 101 || code == 150 || code == 153 || code == 100 ||
+           code == 'autoplayBlocked') ? TrailerErrorKind.unavailable : TrailerErrorKind.playback;
+        _emit(PreviewEvent.failure(TrailerError(kind, code: code)));
+        break;
+    }
+  }
+
+  Future<void> _enqueue(Future<void> Function() action) {
+    final work = _queue.then((_) => action());
+    _queue = work.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return work;
+  }
+
+  Future<void> _send(YouTubeBridgeCommand command) async {
+    if (_disposed || !_trustedDocument || !_bridgeReady) return;
+    await _controller.runJavaScript(command.javascript).timeout(const Duration(seconds: 2));
+  }
+
+  @override
+  Future<void> loadVideo(String videoId) async {
+    if (_disposed || !_trustedDocument || _reuseFailed || _active != null) {
+      throw const TrailerError(TrailerErrorKind.unavailable);
+    }
+    final generation = ++_generation;
+    final command = YouTubeBridgeCommand.load(generation, videoId, origin, limitMs);
+    _active = generation;
+    _ready = false;
+    _started = false;
+    _playRequested = false;
+    _muted = true;
+    try {
+      await _bridge.future.timeout(const Duration(seconds: 5));
+      await _enqueue(() async {
+        if (_active != generation || _disposed) return;
+        await _send(command);
+        if (_active == generation) {
+          await _send(YouTubeBridgeCommand.visibility(generation, _visible));
+        }
+      });
+    } on TimeoutException {
+      if (_active == generation) await stop();
+      throw TrailerError(_bridgeReady ? TrailerErrorKind.loadTimeout : TrailerErrorKind.infrastructure);
+    } on TrailerError {
+      if (_active == generation) await stop();
+      rethrow;
+    } catch (_) {
+      if (_active == generation) await stop();
+      throw const TrailerError(TrailerErrorKind.infrastructure);
+    }
+  }
+
+  /// Only trusted Flutter layout/lifecycle code may call this. Never accept
+  /// a visibility assertion from the web channel.
+  @override
+  Future<void> setVisible(bool visible) {
+    _visible = visible;
+    final generation = _active;
+    if (generation == null || !_bridgeReady) return Future.value();
+    return _enqueue(() async {
+      if (_active == generation) {
+        await _send(YouTubeBridgeCommand.visibility(generation, _visible));
+      }
+    });
+  }
+
+  @override
+  Future<void> play() {
+    final generation = _active;
+    if (generation == null) return Future.value();
+    _playRequested = true;
+    return _enqueue(() async {
+      if (_active == generation && _playRequested) {
+        await _send(YouTubeBridgeCommand.play(generation));
+      }
+    });
+  }
+
+  @override
+  Future<void> pause() {
+    _playRequested = false;
+    final generation = _active;
+    return _enqueue(() async {
+      if (generation != null && _active == generation) {
+        await _send(YouTubeBridgeCommand.pause(generation));
+      }
+    });
+  }
+
+  @override
+  Future<void> setMuted(bool muted) {
+    _muted = muted;
+    final generation = _active;
+    return _enqueue(() async {
+      if (generation != null && _active == generation && _ready) {
+        await _send(YouTubeBridgeCommand.mute(generation, _muted));
+      }
+    });
+  }
+
+  /// A generation-specific acknowledgement proves the iframe was removed.
+  /// A lost acknowledgement makes this document permanently non-reusable.
+  @override
+  Future<void> resetForReuse() {
+    if (!supportsReuse || _generation == 0) {
+      return Future.error(const TrailerError(TrailerErrorKind.unavailable));
+    }
+    final generation = _generation;
+    _active = null;
+    _ready = false;
+    _started = false;
+    _playRequested = false;
+    _muted = true;
+    return _enqueue(() async {
+      if (!supportsReuse || generation != _generation) {
+        throw const TrailerError(TrailerErrorKind.unavailable);
+      }
+      final ack = Completer<void>();
+      _resetAck = ack;
+      _resetGeneration = generation;
+      try {
+        await _send(YouTubeBridgeCommand.reset(generation));
+        await ack.future.timeout(const Duration(seconds: 2));
+        if (_disposed || !_trustedDocument) {
+          throw const TrailerError(TrailerErrorKind.unavailable);
+        }
+      } catch (_) {
+        _reuseFailed = true;
+        rethrow;
+      } finally {
+        _resetAck = null;
+        _resetGeneration = null;
+      }
+    });
+  }
+
+  @override
+  Future<void> stop() {
+    final generation = _active;
+    _active = null; // Synchronous invalidation before asynchronous teardown.
+    _visible = false;
+    _playRequested = false;
+    return _enqueue(() async {
+      if (generation != null) await _send(YouTubeBridgeCommand.stop(generation));
+    });
+  }
+
+  @override
+  Future<void> dispose() {
+    if (_disposeWork != null) return _disposeWork!;
+    _disposed = true;
+    _active = null;
+    _visible = false;
+    if (!_bridge.isCompleted) _bridge.complete();
+    final ack = _resetAck;
+    if (ack != null && !ack.isCompleted) ack.complete();
+    return _disposeWork = _enqueue(() async {
+      try {
+        if (_bridgeReady && _trustedDocument && _generation > 0) {
+          await _controller.runJavaScript(YouTubeBridgeCommand.dispose(_generation).javascript)
+            .timeout(const Duration(seconds: 2));
+        }
+      } catch (_) {} finally {
+        try {
+          await _controller.removeJavaScriptChannel(_channel).timeout(const Duration(seconds: 2));
+        } catch (_) {}
+        try { await _controller.dispose(); }
+        finally { await _events.close(); }
+      }
+    });
+  }
+}

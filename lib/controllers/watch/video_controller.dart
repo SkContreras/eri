@@ -27,6 +27,7 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/bt_server.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -48,6 +49,8 @@ class VideoPlayerController extends GetxController {
   final int episodeGroupId;
   final ExtensionService runtime;
   final String anilistID;
+  final EpisodePlaybackLease playbackLease;
+  bool _closing = false;
 
   VideoPlayerController({
     required this.title,
@@ -57,6 +60,7 @@ class VideoPlayerController extends GetxController {
     required this.episodeGroupId,
     required this.runtime,
     required this.anilistID,
+    required this.playbackLease,
   });
 
   // 播放器
@@ -261,6 +265,7 @@ class VideoPlayerController extends GetxController {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await AutoOrientation.landscapeAutoMode(forceSensor: true);
     }
+    if (_closing || !playbackLease.isActive) return;
     _initSettings();
     _initPlayer();
     _tasteClock.start();
@@ -273,12 +278,15 @@ class VideoPlayerController extends GetxController {
     // - network-timeout=5: fallo rápido
     if (player.platform is NativePlayer) {
       final np = player.platform as NativePlayer;
+      if (_closing) return;
       await np.setProperty('hwdec', 'no');
+      if (_closing) return;
       await np.setProperty('network-timeout', '5');
+      if (_closing) return;
       await np.setProperty(
           'demuxer-lavf-o', 'reconnect=0,reconnect_delay_max=0');
     }
-    play();
+    if (!_closing) play();
 
     super.onInit();
   }
@@ -360,6 +368,7 @@ class VideoPlayerController extends GetxController {
 
     // 自动切换下一集
     player.stream.completed.listen((event) {
+      if (_closing) return;
       if (event) _flushTaste();
       if (!event || playMode.value == PlaylistMode.single) {
         return;
@@ -389,7 +398,7 @@ class VideoPlayerController extends GetxController {
 
     // 自动恢复上次播放进度
     player.stream.duration.listen((event) async {
-      if (_isAutoSeekPosition || event.inSeconds == 0) {
+      if (_closing || _isAutoSeekPosition || event.inSeconds == 0) {
         return;
       }
 
@@ -399,7 +408,7 @@ class VideoPlayerController extends GetxController {
         detailUrl,
       );
 
-      if (history != null &&
+      if (!_closing && history != null &&
           history.progress.isNotEmpty &&
           history.episodeId == index.value &&
           history.episodeGroupId == episodeGroupId) {
@@ -489,6 +498,7 @@ class VideoPlayerController extends GetxController {
 
   // 播放
   play() async {
+    if (_closing || !playbackLease.isActive) return;
     _flushTaste();
     _resetTaste();
     // 如果已经 delete 当前 controller
@@ -499,6 +509,7 @@ class VideoPlayerController extends GetxController {
     isGettingWatchData.value = true;
     try {
       await getWatchData();
+      if (_closing) return;
     } catch (e) {
       logger.severe(e);
       error.value = e.toString();
@@ -515,10 +526,13 @@ class VideoPlayerController extends GetxController {
           return;
         }
 
+        if (_closing) return;
         playTorrentFile(torrentMediaFileList.first);
       } else {
         if (dlnaDevice.value != null) {
+          if (_closing) return;
           await dlnaDevice.value!.setUrl(watchData!.url);
+          if (_closing) return;
           await dlnaDevice.value!.play();
         } else {
           final primaryUrl = watchData!.url;
@@ -720,7 +734,7 @@ class VideoPlayerController extends GetxController {
 
   // Cambia al servidor — extrae su stream URL on-demand llamando watch(embedUrl)
   switchServer(String name) async {
-    if (!availableServers.containsKey(name)) return;
+    if (_closing || !availableServers.containsKey(name)) return;
     serverFailedMessage.value = '';
     isGettingWatchData.value = true;
 
@@ -757,6 +771,7 @@ class VideoPlayerController extends GetxController {
     );
     _isAutoSeekPosition = true;
     isGettingWatchData.value = false;
+    if (_closing) return;
     await player.open(
       Media(newWatch.url, httpHeaders: watchData!.headers),
     );
@@ -901,6 +916,7 @@ class VideoPlayerController extends GetxController {
 
   // 播放 torrent 媒体文件
   playTorrentFile(String file) {
+    if (_closing) return;
     currentTorrentFile.value = file;
     (player.platform as NativePlayer).setProperty("network-timeout", "60");
     player.open(Media('${BTServerApi.baseApi}/torrent/$_torrenHash/$file'));
@@ -914,6 +930,7 @@ class VideoPlayerController extends GetxController {
 
   // 切换画质
   switchQuality(String qualityUrl) async {
+    if (_closing) return;
     final currentSecond = player.state.position.inSeconds;
     final headers = watchData!.headers;
     await player.open(
@@ -1132,6 +1149,7 @@ class VideoPlayerController extends GetxController {
     if (!await _isHostReachable(url)) {
       return false;
     }
+    if (_closing || !playbackLease.isActive) return false;
     await player.open(Media(url, httpHeaders: headers));
     return true;
   }
@@ -1141,6 +1159,7 @@ class VideoPlayerController extends GetxController {
   // nunca fue llamado: sin esto, mpv_render_context_free (video_output_dispose)
   // crashea con SIGSEGV porque el pipeline de render nunca procesó frames.
   Future<void> _safePlayerInit() async {
+    if (_closing) return;
     try {
       // av://lavfi:color genera frames localmente sin red — siempre disponible
       // play:false evita que mpv empiece a reproducir (wakelock=1)
@@ -1167,6 +1186,7 @@ class VideoPlayerController extends GetxController {
 
   // 播放器相关操作
   playOrPause() async {
+    if (_closing) return;
     if (dlnaDevice.value == null) {
       player.playOrPause();
       return;
@@ -1190,6 +1210,9 @@ class VideoPlayerController extends GetxController {
 
   @override
   void onClose() async {
+    if (_closing) return;
+    _closing = true;
+    try {
     _tasteTimer?.cancel();
     await _tastePermission?.cancel();
     _flushTaste();
@@ -1215,7 +1238,12 @@ class VideoPlayerController extends GetxController {
       }
     }
     _dlnaTimer?.cancel();
-    try { player.pause(); } catch (_) {}
+    final remote = dlnaDevice.value;
+    if (remote != null) {
+      try { await remote.stop(); } catch (_) {}
+      dlnaDevice.value = null;
+    }
+    try { await player.pause(); } catch (_) {}
     try {
       await player.stop();
       // Dar tiempo a libmpv para liquidar su estado antes de dispose
@@ -1224,13 +1252,17 @@ class VideoPlayerController extends GetxController {
     try {
       await _saveHistory();
     } catch (_) {}
-    try {
-      player.dispose();
-    } catch (e) {
-      logger.severe('player.dispose error: $e');
+    } finally {
+      try {
+        await player.dispose();
+        playbackLease.release();
+      } catch (e) {
+        // Keep previews blocked if actual episode teardown fails.
+        logger.severe('player.dispose error: $e');
+      }
+      logger.info('dispose video controller');
+      super.onClose();
     }
-    logger.info('dispose video controller');
-    super.onClose();
   }
 }
 
