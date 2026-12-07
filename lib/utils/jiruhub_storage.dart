@@ -210,6 +210,7 @@ class SettingKey {
   static const homeRotationSeconds = 'SameeriHomeRotationSeconds';
   static const homeImdbRatings = 'SameeriHomeImdbRatings';
   static const homeRecommendationHistory = 'SameeriHomeRecommendationHistory';
+  static const homePlaybackTaste = 'SameeriHomePlaybackTaste';
   static const homeFeedback = 'SameeriHomeFeedback';
   static const homePerformanceProfile = 'SameeriHomePerformanceProfile';
   static const homeAutoplay = 'SameeriHomeAutoplay';
