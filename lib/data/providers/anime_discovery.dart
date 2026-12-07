@@ -6,6 +6,23 @@ class AnimeDiscovery {
     connectTimeout: const Duration(seconds: 5),
     receiveTimeout: const Duration(seconds: 8),
   ));
+  static CancelToken _token = CancelToken();
+  static bool get enabled =>
+      JiruHubStorage.getSetting(SettingKey.homeOnlineDiscovery) == true;
+
+  static Future<void> setEnabled(bool value) async {
+    final write = JiruHubStorage.setSetting(SettingKey.homeOnlineDiscovery, value);
+    if (!value) {
+      _token.cancel('Online discovery disabled');
+      _token = CancelToken();
+      final box = JiruHubStorage.settings;
+      final keys = box.keys.whereType<String>()
+          .where((k) => k.startsWith('sameeri.discovery.v1.')).toList();
+      await box.deleteAll(keys);
+    }
+    await write;
+  }
+
   static const _fields = r'''
     id idMal isAdult genres bannerImage episodes seasonYear description(asHtml: false)
     title { romaji english native userPreferred }
@@ -32,6 +49,8 @@ class AnimeDiscovery {
   }
 
   static Future<dynamic> _cached(String key, Future<dynamic> Function() load) async {
+    if (!enabled) return null;
+    final token = _token;
     final box = JiruHubStorage.settings;
     final k = 'sameeri.discovery.v1.$key';
     final saved = box.get(k);
@@ -42,16 +61,18 @@ class AnimeDiscovery {
     }
     try {
       final data = await load();
+      if (!enabled || token.isCancelled) return null;
       await box.put(k, {'at': DateTime.now().millisecondsSinceEpoch, 'data': data});
       return data;
     } catch (_) {
-      return saved is Map ? saved['data'] : null;
+      return enabled && !token.isCancelled && saved is Map ? saved['data'] : null;
     }
   }
 
   static Future<Map?> _query(String query, Map<String, dynamic> variables) async {
+    if (!enabled) return null;
     final response = await _dio.post('https://graphql.anilist.co',
-        data: {'query': query, 'variables': variables});
+        cancelToken: _token, data: {'query': query, 'variables': variables});
     final body = response.data;
     if (body is! Map || body['errors'] != null) throw StateError('AniList request failed');
     return body['data'] as Map?;
@@ -74,12 +95,14 @@ class AnimeDiscovery {
   }
 
   static Future<String?> trailerFor(Map m) async {
+    if (!enabled) return null;
     final direct = trailer(m);
     if (direct != null) return direct;
     final mal = m['idMal'];
     if (mal is! int) return null;
     final value = await _cached('trailer.$mal', () async {
-      final r = await _dio.get('https://api.jikan.moe/v4/anime/$mal');
+      if (!enabled) return null;
+      final r = await _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: _token);
       final id = r.data['data']?['trailer']?['youtube_id'];
       return id is String && _youtube.hasMatch(id) ? id : null;
     });

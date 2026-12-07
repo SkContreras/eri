@@ -10,6 +10,8 @@ import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/views/widgets/home/featured_hero.dart';
 import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
@@ -30,12 +32,20 @@ class _StreamingHomeState extends State<StreamingHome> {
   String? _profileKey;
 
   Future<Featured?> _recommend(List<String> titles) async {
-    if (titles.isEmpty) return null;
+    if (titles.isEmpty || !AnimeDiscovery.enabled) return null;
     final taste = <String, int>{};
     final seen = titles.map(AnimeDiscovery.normalize).toSet();
     final ids = <int>{};
-    for (final title in titles.take(8)) {
-      final m = await AnimeDiscovery.lookup(title);
+    final selected = titles.take(8).toList();
+    final matches = <Map?>[];
+    for (var i = 0; i < selected.length; i += 3) {
+      if (!AnimeDiscovery.enabled) return null;
+      matches.addAll(await Future.wait(
+        selected.skip(i).take(3).map(AnimeDiscovery.lookup),
+      ));
+    }
+    if (!AnimeDiscovery.enabled) return null;
+    for (final m in matches) {
       if (m == null) continue;
       final id = m['id'];
       if (id is int && !ids.add(id)) continue;
@@ -44,7 +54,7 @@ class _StreamingHomeState extends State<StreamingHome> {
         taste[g] = (taste[g] ?? 0) + 1;
       }
     }
-    if (taste.isEmpty) return null;
+    if (taste.isEmpty || !AnimeDiscovery.enabled) return null;
     final candidates = await AnimeDiscovery.popular();
     Map? best;
     var score = 0;
@@ -56,7 +66,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       final s = AnimeDiscovery.matchPercent(AnimeDiscovery.genres(m), taste);
       if (s > score) { score = s; best = m; }
     }
-    if (best == null) return null;
+    if (best == null || !AnimeDiscovery.enabled) return null;
     final m = best;
     final title = AnimeDiscovery.titles(m).firstOrNull;
     if (title == null) return null;
@@ -77,17 +87,22 @@ class _StreamingHomeState extends State<StreamingHome> {
   Future<Featured> _feature(String package, String url, String title, String reason) async {
     final fallback = Featured(title: title, overview: 'Explora los detalles de este título.',
       meta: const [], backdrop: '', reason: reason, match: null);
+    if (!AnimeDiscovery.enabled) return fallback;
     final anime = await AnimeDiscovery.lookup(title);
+    if (!AnimeDiscovery.enabled) return fallback;
     final youtubeId = anime == null ? null : await AnimeDiscovery.trailerFor(anime);
     final alternative = Featured(title: title,
       overview: (anime?['description'] as String? ?? fallback.overview).replaceAll(RegExp(r'<[^>]+>'), ''),
       meta: const [], backdrop: anime?['bannerImage'] as String? ?? '',
       reason: reason, match: null, youtubeId: youtubeId);
     try {
+      if (!AnimeDiscovery.enabled) return fallback;
       final stored = await DatabaseService.getJiruHubDetail(package, url);
       final id = stored?.tmdbID;
-      final tmdb = (id != null && id >= 0 ? await DatabaseService.getTMDBDetail(id) : null)
-          ?? await TmdbApi.getDetailBySearch(title);
+      final cached = id != null && id >= 0 ? await DatabaseService.getTMDBDetail(id) : null;
+      // No uncancellable title search from the home screen. Use cached TMDB metadata only.
+      if (!AnimeDiscovery.enabled) return fallback;
+      final tmdb = cached;
       if (tmdb == null) return alternative;
       final backdrop = tmdb.backdrop ?? (tmdb.images.isEmpty ? null : tmdb.images.first);
       return Featured(
@@ -127,7 +142,10 @@ class _StreamingHomeState extends State<StreamingHome> {
   }
 
   @override
-  Widget build(BuildContext context) => Obx(() {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery]),
+    builder: (context, box, _) => Obx(() {
+    final online = AnimeDiscovery.enabled;
     final histories = _home.resents.toList();
     final favorites = <ExtensionType, List<Favorite>>{
       for (final entry in _home.favorites.entries) entry.key: List.of(entry.value),
@@ -149,10 +167,11 @@ class _StreamingHomeState extends State<StreamingHome> {
       for (final f in favorites[ExtensionType.bangumi] ?? <Favorite>[]) f.title,
       for (final h in histories.where((h) => h.type == ExtensionType.bangumi)) h.title,
     }.where((t) => t.trim().isNotEmpty).toList();
-    final profileKey = profile.join('|');
+    final profileKey = '$online|'+profile.join('|');
     if (_profileKey != profileKey) {
       _profileKey = profileKey;
-      _recommendation = _recommend(profile);
+      _features.clear();
+      _recommendation = online ? _recommend(profile) : null;
     }
     return LayoutBuilder(builder: (context, constraints) {
       final horizontalPadding = constraints.maxWidth < 1050 ? 20.0 : 34.0;
@@ -161,9 +180,10 @@ class _StreamingHomeState extends State<StreamingHome> {
           padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 30),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             FutureBuilder<Featured?>(
+              key: ValueKey(profileKey),
               future: _recommendation,
               builder: (context, recommendation) {
-                final recommended = recommendation.data;
+                final recommended = online ? recommendation.data : null;
                 if (recommended != null) {
                   return FeaturedHero(
                     key: ValueKey('recommend|${recommended.title}|${recommended.backdrop}'),
@@ -172,11 +192,11 @@ class _StreamingHomeState extends State<StreamingHome> {
                   );
                 }
                 if (hasItem) return FutureBuilder<Featured>(
-                key: ValueKey(key),
-                future: _features.putIfAbsent(key, () => _feature(package!, url!, title!, reason)),
+                key: ValueKey('$online|$key'),
+                future: online ? _features.putIfAbsent(key, () => _feature(package!, url!, title!, reason)) : null,
                 builder: (context, snapshot) {
-                  final item = snapshot.data ?? Featured(
-                    title: title!, overview: 'Cargando información del título.',
+                  final item = (online ? snapshot.data : null) ?? Featured(
+                    title: title!, overview: online ? 'Cargando información del título.' : 'Explora los detalles de este título.',
                     meta: const [], backdrop: '', reason: reason, match: null);
                   return FeaturedHero(
                     key: ValueKey('$key|${item.backdrop}'),
@@ -197,6 +217,14 @@ class _StreamingHomeState extends State<StreamingHome> {
               );
               },
             ),
+            if (!online)
+              Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+                const Expanded(child: Text('Recomendaciones en línea desactivadas.', style: TextStyle(color: Colors.white60))),
+                TextButton(onPressed: () {
+                  Get.find<MainController>().changeTab(4);
+                  router.go('/settings');
+                }, child: const Text('Privacidad')),
+              ])),
             const SizedBox(height: 23),
             ContinueWatching(histories: histories),
             if (histories.any((h) => h.type != ExtensionType.bangumi)) ...[
@@ -209,5 +237,6 @@ class _StreamingHomeState extends State<StreamingHome> {
         ),
       );
     });
-  });
+  }),
+  );
 }
