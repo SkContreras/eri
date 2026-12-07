@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 import 'preview_visibility.dart';
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'dart:ui' show ImageFilter;
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -81,6 +82,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (!mounted) return;
     final visible = _visible && _windowVisible && PreviewVisibility.check(_heroBounds.currentContext);
     final native = visible && _youtubeSurface && PreviewVisibility.check(_youtubeBounds.currentContext, youtube: true);
+    if (native != _nativeVisible || visible != _heroVisible) {
+      PreviewDiagnostics.trace(PreviewTraceStage.visibility, visible: visible,
+        nativeVisible: native, active: _visible, focused: _windowVisible);
+    }
     if (native != _nativeVisible) {
       _nativeVisible = native;
       _mediaController.setSurfaceVisible(native);
@@ -123,6 +128,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       } catch (_) { visible = false; }
     }
     if (!mounted || epoch != _windowEpoch) return;
+    PreviewDiagnostics.trace(PreviewTraceStage.windowCheck, focused: visible, active: _visible);
     if (!visible) { _windowUnavailable(); return; }
     if (!_windowVisible) setState(() => _windowVisible = true);
     _checkVisibility();
@@ -390,7 +396,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   }
 
   void _manualPlay() {
-    if (_previewUnavailable(widget.item) != null) return;
+    final blocked = _previewUnavailable(widget.item) != null;
+    PreviewDiagnostics.trace(PreviewTraceStage.manualRequested, blocked: blocked,
+      visible: _previewVisible, focused: _windowVisible, active: _visible);
+    if (blocked) return;
     _manualPreview = true;
     _blockedUntilSelection = false;
     _previewKey = null;
@@ -460,6 +469,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           // artwork immediately and release this exact session after build.
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && identical(_mediaController.surface, youtube)) {
+              PreviewDiagnostics.trace(PreviewTraceStage.geometryRejected);
               _mediaController.skip();
             }
           });

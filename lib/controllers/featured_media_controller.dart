@@ -296,7 +296,9 @@ class FeaturedMediaController extends ChangeNotifier {
         }
         final PreviewSession? session;
         try {
+          PreviewDiagnostics.trace(PreviewTraceStage.sessionCreate, generation: generation);
           session = await _createSession(asset.source, _profile);
+          PreviewDiagnostics.trace(PreviewTraceStage.sessionCreated, generation: generation, hasSurface: session?.surface != null);
         } catch (_) {
           lease.release();
           throw const TrailerError(TrailerErrorKind.infrastructure);
@@ -316,6 +318,7 @@ class FeaturedMediaController extends ChangeNotifier {
         _player = player;
         surface = session.surface;
         _surfaceSource = asset.source;
+        PreviewDiagnostics.trace(PreviewTraceStage.surfaceAttached, generation: generation, hasSurface: surface != null);
       }
       final player = _player!;
       _subscription = player.events.listen((event) => _onEvent(event, generation),
@@ -328,11 +331,16 @@ class FeaturedMediaController extends ChangeNotifier {
       muted = !_directSound || asset.source != TrailerSource.directVideo;
       if (_current(generation)) notifyListeners();
       if (!_current(generation)) return;
+      PreviewDiagnostics.trace(PreviewTraceStage.muteStart, generation: generation);
       await player.setMuted(muted).timeout(const Duration(seconds: 5));
       if (!_current(generation)) return;
+      PreviewDiagnostics.trace(PreviewTraceStage.loadStart, generation: generation);
       await player.load(asset).timeout(const Duration(seconds: 8));
       if (!_current(generation)) return;
+      PreviewDiagnostics.trace(PreviewTraceStage.loadDone, generation: generation);
+      PreviewDiagnostics.trace(PreviewTraceStage.playStart, generation: generation);
       await player.play().timeout(const Duration(seconds: 5));
+      PreviewDiagnostics.trace(PreviewTraceStage.playDone, generation: generation);
     } on TimeoutException {
       _finish(generation, error: const TrailerError(TrailerErrorKind.loadTimeout));
     } on TrailerError catch (failure) {

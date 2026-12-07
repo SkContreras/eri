@@ -6,6 +6,7 @@ import 'package:webview_core/webview_core.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'preview_player.dart';
+import 'preview_diagnostics.dart';
 import 'youtube_preview_player.dart';
 import 'youtube_bridge_protocol.dart';
 
@@ -49,9 +50,11 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         profile.previewLimit > const Duration(seconds: 30)) {
       throw const TrailerError(TrailerErrorKind.unsupported);
     }
+    PreviewDiagnostics.trace(PreviewTraceStage.nativePrepare);
     final random = Random.secure();
     final nonce = List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
     final template = await rootBundle.loadString(YouTubePreviewPlayer.htmlAsset);
+    PreviewDiagnostics.trace(PreviewTraceStage.assetLoaded);
     const marker = '__SAMEERI_DOCUMENT_NONCE__';
     if (marker.allMatches(template).length != 1) {
       throw const TrailerError(TrailerErrorKind.unavailable);
@@ -66,14 +69,17 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         onNavigationRequest: (request) {
           final allowed = policy.allows(request.url,
             mainFrame: request.isMainFrame, initial: !host._bridgeReady);
+          PreviewDiagnostics.trace(PreviewTraceStage.navigationDecision, allowed: allowed, mainFrame: request.isMainFrame);
           return allowed ? NavigationDecision.navigate : NavigationDecision.prevent;
         },
         onPageStarted: (url) {
+          PreviewDiagnostics.trace(PreviewTraceStage.pageStarted);
           if (!policy.allows(url, mainFrame: true, initial: !host._bridgeReady)) {
             host._rejectDocument();
           }
         },
         onWebResourceError: (error) {
+          PreviewDiagnostics.trace(PreviewTraceStage.resourceError, mainFrame: error.isForMainFrame);
           if (error.isForMainFrame == true) host._rejectDocument();
         },
       ));
@@ -81,9 +87,13 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       await controller.enableZoom(false);
       await controller.addJavaScriptChannel(_channel,
         onMessageReceived: (message) => host._receive(message.message));
+      PreviewDiagnostics.trace(PreviewTraceStage.channelRegistered);
+      PreviewDiagnostics.trace(PreviewTraceStage.htmlLoadStart);
       await controller.loadHtmlString(html, baseUrl: '$origin/');
+      PreviewDiagnostics.trace(PreviewTraceStage.htmlLoadReturned);
       return host;
     } catch (_) {
+      PreviewDiagnostics.trace(PreviewTraceStage.nativePrepareFailed);
       try { await host.dispose(); } catch (_) {}
       throw const TrailerError(TrailerErrorKind.infrastructure);
     }
@@ -99,6 +109,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
 
   void _rejectDocument() {
     if (_disposed || !_trustedDocument) return;
+    PreviewDiagnostics.trace(PreviewTraceStage.documentRejected);
     _trustedDocument = false;
     _active = null;
     _emit(const PreviewEvent.failure(TrailerError(TrailerErrorKind.infrastructure)));
@@ -109,7 +120,12 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   void _receive(String raw) {
     if (_disposed || !_trustedDocument) return;
     final msg = YouTubeBridgeMessage.decode(raw, expectedNonce: _nonce);
-    if (msg == null) return;
+    if (msg == null) {
+      PreviewDiagnostics.trace(PreviewTraceStage.bridgeRejected);
+      return;
+    }
+    PreviewDiagnostics.trace(PreviewTraceStage.bridgeMessage, generation: msg.generation,
+      bridgeType: msg.type, code: msg.value is int ? msg.value as int : null);
     if (msg.type == 'bridgeReady') {
       if (!_bridgeReady && !_bridge.isCompleted) {
         _bridgeReady = true;
@@ -174,7 +190,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
 
   Future<void> _send(YouTubeBridgeCommand command) async {
     if (_disposed || !_trustedDocument || !_bridgeReady) return;
+    PreviewDiagnostics.trace(PreviewTraceStage.commandStart, generation: _active);
     await _controller.runJavaScript(command.javascript).timeout(const Duration(seconds: 2));
+    PreviewDiagnostics.trace(PreviewTraceStage.commandDone, generation: _active);
   }
 
   @override
@@ -190,7 +208,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _playRequested = false;
     _muted = true;
     try {
+      PreviewDiagnostics.trace(PreviewTraceStage.bridgeWait, generation: generation, ready: _bridgeReady);
       await _bridge.future.timeout(const Duration(seconds: 5));
+      PreviewDiagnostics.trace(PreviewTraceStage.bridgeConnected, generation: generation, ready: _bridgeReady);
       await _enqueue(() async {
         if (_active != generation || _disposed) return;
         await _send(command);
@@ -199,6 +219,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         }
       });
     } on TimeoutException {
+      PreviewDiagnostics.trace(PreviewTraceStage.bridgeTimeout, generation: generation, ready: _bridgeReady);
       if (_active == generation) await stop();
       throw TrailerError(_bridgeReady ? TrailerErrorKind.loadTimeout : TrailerErrorKind.infrastructure);
     } on TrailerError {
@@ -214,6 +235,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   /// a visibility assertion from the web channel.
   @override
   Future<void> setVisible(bool visible) {
+    PreviewDiagnostics.trace(PreviewTraceStage.hostVisibility, visible: visible, generation: _active);
     _visible = visible;
     final generation = _active;
     if (generation == null || !_bridgeReady) return Future.value();
@@ -228,6 +250,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   Future<void> play() {
     final generation = _active;
     if (generation == null) return Future.value();
+    PreviewDiagnostics.trace(PreviewTraceStage.hostPlay, generation: generation, visible: _visible, ready: _ready);
     _playRequested = true;
     return _enqueue(() async {
       if (_active == generation && _playRequested) {
