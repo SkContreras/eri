@@ -14,6 +14,8 @@ import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
 import 'package:jiruhub/models/featured.dart';
+import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
+import 'hero_artwork.dart';
 export 'package:jiruhub/models/featured.dart';
 
 /// Responsive geometry, independent of the media player.
@@ -29,11 +31,11 @@ class FeaturedHero extends StatefulWidget {
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
-    this.animations = true, this.initialSound = false, this.onMediaState,
+    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
-  final bool isFavorite, autoplay, active, animations, initialSound;
+  final bool isFavorite, autoplay, active, animations, initialSound, tmdbArtwork;
   final HomePerformanceProfile profile;
   final ValueChanged<FeaturedMediaState>? onMediaState;
 
@@ -50,10 +52,33 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
   bool get _visible => widget.active && _foreground && _routeVisible;
   bool get _reduceMotion => _systemReduceMotion || !widget.profile.animations || !widget.animations || !_visible;
   int _imageIndex = 0;
+  int _artworkGeneration = 0;
+  HeroTmdbImages _tmdb = HeroTmdbArtwork.empty;
+  String? _artworkRequest;
+  void _resolveArtwork() {
+    final item = widget.item;
+    final enabled = widget.tmdbArtwork && _visible;
+    final key = '$enabled|${item.identity}|${item.artworkYear}|${item.artworkFormat}';
+    if (_artworkRequest == key) return;
+    _artworkRequest = key;
+    final generation = ++_artworkGeneration;
+    _tmdb = HeroTmdbArtwork.empty;
+    _imageIndex = 0;
+    if (!enabled) return;
+    HeroTmdbArtwork.resolve(titles: item.artworkAliases.isEmpty ? [item.title] : item.artworkAliases,
+      year: item.artworkYear, format: item.artworkFormat, recommendation: item.anilistId != null).then((value) {
+      if (!mounted || generation != _artworkGeneration || !_visible || !widget.tmdbArtwork) return;
+      setState(() { _tmdb = value; _imageIndex = 0; });
+      _updatePalette();
+      _syncMotion();
+    });
+  }
   List<({String source, bool poster})> get _images => [
     if (widget.item.backdrop.trim().isNotEmpty) (source: widget.item.backdrop, poster: false),
     if (widget.item.secondaryBackdrop?.trim().isNotEmpty == true && widget.item.secondaryBackdrop != widget.item.backdrop)
       (source: widget.item.secondaryBackdrop!, poster: false),
+    if (_tmdb.backdrop != null && _tmdb.backdrop != widget.item.backdrop && _tmdb.backdrop != widget.item.secondaryBackdrop)
+      (source: _tmdb.backdrop!, poster: false),
     if (widget.item.cover?.trim().isNotEmpty == true) (source: widget.item.cover!, poster: true),
   ];
 
@@ -116,6 +141,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncMotion();
     _syncPreview();
+    _resolveArtwork();
   }
 
   @override
@@ -141,6 +167,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
         oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
     }
+    _resolveArtwork();
     _syncMotion();
   }
 
@@ -167,10 +194,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncMotion();
     _syncPreview();
+    _resolveArtwork();
   }
 
   @override
   void dispose() {
+    ++_artworkGeneration;
     WidgetsBinding.instance.removeObserver(this);
     _mediaController.removeListener(_mediaChanged);
     _mediaController.dispose();
@@ -226,8 +255,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
                   _images[_imageIndex].poster && !compact && constraints.maxWidth >= 900 && scale <= 1.3)
                 Positioned(right: 46, top: 42, bottom: 42,
                   width: (constraints.maxWidth * .23).clamp(130.0, 280.0).toDouble(),
-                  child: Image(image: _provider(_images[_imageIndex].source),
-                    fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+                  child: HeroArtwork(provider: _provider(_images[_imageIndex].source),
+                    cover: false, alignment: Alignment.center, onFailure: () {})),
 
               Padding(
                 padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, _videoReady ? 76 : 36),
@@ -261,9 +290,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
       if (current != null)
         ClipRect(child: AnimatedBuilder(
           animation: _zoom,
-          child: Image(key: ValueKey(current.source), image: _provider(current.source), fit: BoxFit.cover,
+          child: HeroArtwork(key: ValueKey('${widget.item.identity}|${current.source}'), provider: _provider(current.source),
             alignment: current.poster ? Alignment.center : Alignment.centerRight,
-            errorBuilder: (_, __, ___) {
+            onFailure: () {
               final failed = _imageIndex;
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (!mounted || failed != _imageIndex ||
@@ -272,11 +301,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
                 _updatePalette();
                 _syncMotion();
               });
-              return const SizedBox.shrink();
             }),
           builder: (_, child) => Transform.scale(
             scale: _videoReady || _reduceMotion
-              ? 1 : 1 + .08 * Curves.easeInOut.transform(_zoom.value),
+              ? 1 : 1.0,
             child: current.poster && widget.profile.animations
               ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: child!)
               : child),
@@ -339,10 +367,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with TickerProviderStateMix
     final text = Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,
       style: TextStyle(color: Colors.white, fontSize: compact ? 34 : 52,
         height: 1.04, fontWeight: FontWeight.w800, letterSpacing: -1));
-    final logo = Uri.tryParse(item.titleLogo ?? '');
+    final logo = Uri.tryParse(item.titleLogo ?? _tmdb.logo ?? '');
     if (logo == null || logo.scheme != 'https' || logo.host.isEmpty) return text;
     return Semantics(label: item.title, image: true, child: Image.network(
-      logo.toString(), cacheWidth: widget.profile.imageWidth, height: compact ? 70 : 110, fit: BoxFit.contain,
+      logo.toString(), cacheWidth: 500, height: compact ? 70 : 110, fit: BoxFit.contain,
       alignment: Alignment.centerLeft,
       frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : text,
       errorBuilder: (_, __, ___) => text));
