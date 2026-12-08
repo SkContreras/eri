@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
@@ -29,6 +30,7 @@ import 'package:jiruhub/theme/sameeri_palette.dart';
 
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
+import 'package:jiruhub/data/providers/hero_tmdb_synopsis.dart';
 import 'hero_artwork.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 export 'package:jiruhub/models/featured.dart';
@@ -154,7 +156,46 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   int _artworkGeneration = 0;
   HeroTmdbImages _tmdb = HeroTmdbArtwork.empty;
   String? _artworkRequest;
+  String? _synopsisRequest;
+  String? _spanishSynopsis;
+  CancelToken? _synopsisToken;
+
+  void _resolveSynopsis() {
+    final item = widget.item;
+    final locale = JiruHubStorage.getSetting(SettingKey.language);
+    final enabled = _visible && widget.showPreviewActions && widget.tmdbArtwork &&
+        HeroTmdbSynopsis.usesSpanish(locale);
+    final key = enabled
+        ? '${item.identity}|${item.artworkYear}|${item.artworkFormat}|${item.trailerSeasonNumber}|'
+          '${item.trailerHasPrequel}|${item.artworkAliases.join('|')}|$locale|'
+          '${JiruHubStorage.getSetting(SettingKey.tmdbKey).hashCode}'
+        : null;
+    if (_synopsisRequest == key) return;
+    _synopsisRequest = key;
+    _spanishSynopsis = null;
+    _synopsisToken?.cancel('Featured title or permissions changed');
+    _synopsisToken = null;
+    if (key == null || locale is! String) return;
+    final token = CancelToken();
+    _synopsisToken = token;
+    unawaited(HeroTmdbSynopsis.resolve(item, locale: locale, token: token).then((overview) {
+      if (mounted && identical(_synopsisToken, token) && !token.isCancelled &&
+          _visible && widget.tmdbArtwork && overview != null) {
+        setState(() => _spanishSynopsis = overview);
+      }
+    }));
+  }
+
+  String _displayOverview(Featured item) {
+    if (widget.showPreviewActions &&
+        HeroTmdbSynopsis.usesSpanish(JiruHubStorage.getSetting(SettingKey.language))) {
+      return _spanishSynopsis ?? 'Sinopsis en español no disponible.';
+    }
+    return item.overview;
+  }
+
   void _resolveArtwork() {
+    _resolveSynopsis();
     final item = widget.item;
     final enabled = widget.tmdbArtwork && _visible;
     final key = '$enabled|${item.identity}|${item.artworkYear}|${item.artworkFormat}|${JiruHubStorage.getSetting(SettingKey.language)}|${JiruHubStorage.getSetting(SettingKey.tmdbKey).hashCode}';
@@ -437,6 +478,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void dispose() {
     ++_artworkGeneration;
+    _synopsisToken?.cancel('Featured title disposed');
     ++_windowEpoch;
     _visibilityTimer?.cancel();
     if (_desktop) windowManager.removeListener(this);
@@ -592,7 +634,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
               Text(m, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           ]),
           const SizedBox(height: 12),
-          Text(it.overview, maxLines: compact ? 3 : 4, overflow: TextOverflow.ellipsis,
+          Text(_displayOverview(it), maxLines: compact ? 3 : 4, overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.5)),
           const SizedBox(height: 20),
           Wrap(spacing: 14, runSpacing: 8, children: [

@@ -164,8 +164,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 10),
         SettingsSwitchTile(
-          title: 'Recomendaciones en línea',
-          buildSubtitle: () => 'Permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Registra localmente intervalos de reproducción para estimar tus gustos. Al desactivar se cancela la búsqueda y se borran su caché y los datos adicionales de reproducción. No afecta la reproducción ni la sincronización configurada por separado.',
+          title: 'Catálogo y recomendaciones en línea',
+          buildSubtitle: () => 'Muestra estrenos y tendencias de AniList. Para personalizar las recomendaciones, permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Registra localmente intervalos de reproducción para estimar tus gustos. Al desactivar se cancela la búsqueda y se borran su caché y los datos adicionales de reproducción. No afecta la reproducción ni la sincronización configurada por separado.',
           buildValue: () => AnimeDiscovery.enabled,
           onChanged: (value) async {
             await AnimeDiscovery.setEnabled(value);
@@ -176,8 +176,8 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 10),
 
             SettingsSwitchTile(
-              title: 'Imágenes y logotipos de TMDB',
-              buildSubtitle: () => 'Consulta el título y año del destacado en TMDB cuando su permiso de metadatos esté activo. Requiere una credencial de TMDB y uso autorizado.',
+              title: 'Imágenes y sinopsis de TMDB',
+              buildSubtitle: () => 'Consulta el título y año del destacado para cargar imágenes, logotipos y sinopsis en español cuando estén disponibles. Requiere una credencial de TMDB y uso autorizado.',
               buildValue: () => HeroTmdbArtwork.enabled,
               onChanged: (value) async {
                 await JiruHubStorage.setSetting(SettingKey.homeTmdbArtwork, value);

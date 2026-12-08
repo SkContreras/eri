@@ -98,7 +98,10 @@ class AnimeDiscovery {
     return id is String && _youtube.hasMatch(id) ? id : null;
   }
 
-  static Future<dynamic> _cached(String key, Future<dynamic> Function(CancelToken) load, {required bool recommendation}) async {
+  static Future<dynamic> _cached(String key, Future<dynamic> Function(CancelToken) load, {
+    required bool recommendation,
+    Duration ttl = const Duration(hours: 24),
+  }) async {
     if (!_allowed(recommendation)) return null;
     final token = _token(recommendation);
     final box = JiruHubStorage.settings;
@@ -106,7 +109,7 @@ class AnimeDiscovery {
     final saved = box.get(k);
     if (saved is Map && saved['at'] is int &&
         DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
-            const Duration(hours: 24).inMilliseconds) {
+            ttl.inMilliseconds) {
       return saved['data'];
     }
     try {
@@ -170,6 +173,72 @@ class AnimeDiscovery {
   }
 
   // Search several genre-specific pools, not just the global popularity chart.
+  static const homeCatalogTtl = Duration(hours: 1);
+  static const homeReleaseWindow = Duration(days: 90);
+
+  /// Public catalog queries send dates only and use the existing online permission.
+  static Future<({List<Map> recent, List<Map> trending})> homeCatalog() async {
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final after = today.subtract(homeReleaseWindow);
+    int dateKey(DateTime day) => day.year * 10000 + day.month * 100 + day.day;
+    final lower = dateKey(after);
+    final upper = dateKey(today.add(const Duration(days: 1)));
+
+    final data = await _cached('home.catalog.v1', (token) async {
+      final result = await _query(
+        r'query($after:FuzzyDateInt!,$before:FuzzyDateInt!){'
+        r'recent:Page(page:1,perPage:20){media(type:ANIME,isAdult:false,'
+        r'startDate_greater:$after,startDate_lesser:$before,sort:START_DATE_DESC){'
+        'startDate{year month day} ' + _fields + '}}'
+        'trending:Page(page:1,perPage:30){media(type:ANIME,isAdult:false,status:RELEASING,sort:TRENDING_DESC){'
+        + _fields + '}}}',
+        {'after': lower, 'before': upper}, token);
+      final recent = result?['recent'];
+      final trending = result?['trending'];
+      if (recent is! Map || recent['media'] is! List ||
+          trending is! Map || trending['media'] is! List) {
+        throw StateError('Invalid AniList catalog');
+      }
+      return {'recent': recent['media'], 'trending': trending['media']};
+    }, recommendation: true, ttl: homeCatalogTtl);
+
+    if (!enabled || data is! Map) return (recent: <Map>[], trending: <Map>[]);
+
+    final seen = <int>{};
+    List<Map> select(Object? source, {required bool dated}) {
+      if (source is! List) return [];
+      final items = <Map>[];
+      for (final item in source.whereType<Map>()) {
+        final id = item['id'];
+        if (id is! int || id <= 0 || item['isAdult'] != false || titles(item).isEmpty) continue;
+        if (dated) {
+          final key = _releaseDateKey(item['startDate']);
+          if (key == null || key <= lower || key >= upper) continue;
+        }
+        if (seen.add(id)) items.add(item);
+        if (items.length == 12) break;
+      }
+      return items;
+    }
+
+    final recent = select(data['recent'], dated: true);
+    return (recent: recent, trending: select(data['trending'], dated: false));
+  }
+
+  static int? _releaseDateKey(Object? value) {
+    if (value is! Map) return null;
+    final year = value['year'];
+    final month = value['month'];
+    final day = value['day'];
+    if (year is! int || year < 1900 || year > 3000 ||
+        month is! int || month < 1 || month > 12 ||
+        day is! int || day < 1 || day > 31) return null;
+    final date = DateTime.utc(year, month, day);
+    if (date.month != month || date.day != day) return null;
+    return year * 10000 + month * 100 + day;
+  }
+
   static Future<List<Map>> candidates(Map<String, int> taste, {Set<int> seedIds = const {}}) async {
     final ranked = taste.keys.toList()
       ..sort((a,b) => taste[b]!.compareTo(taste[a]!));

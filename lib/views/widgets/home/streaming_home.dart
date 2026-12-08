@@ -24,6 +24,9 @@ import 'package:jiruhub/views/widgets/home/featured_hero.dart';
 import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
+import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
+
+typedef _HomeCatalog = ({List<Featured> recent, List<Featured> trending});
 
 class StreamingHome extends StatefulWidget {
   const StreamingHome({super.key});
@@ -39,6 +42,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   bool _savingHomeConsent = false;
   bool _resolving = false;
   Future<List<Featured>>? _recommendation;
+  Future<_HomeCatalog>? _catalog;
+  DateTime? _catalogAt;
   String? _profileKey;
   int _generation = 0;
   Map<String, int> _weights = {};
@@ -160,6 +165,43 @@ class _StreamingHomeState extends State<StreamingHome> {
     if (!mounted || !AnimeDiscovery.enabled || generation != _generation || sessionKey != _profileKey) return [];
     if (sessionKey != null) FeaturedSession.shared.remember(sessionKey, items, DateTime.now());
     return items;
+  }
+
+  Future<_HomeCatalog> _loadCatalog() async {
+    final catalog = await AnimeDiscovery.homeCatalog();
+    return (
+      recent: catalog.recent.map((item) => _catalogFeature(item, 'Estreno reciente')).toList(),
+      trending: catalog.trending.map((item) => _catalogFeature(item, 'En tendencia')).toList(),
+    );
+  }
+
+  Featured _catalogFeature(Map item, String reason) {
+    final aliases = AnimeDiscovery.titles(item);
+    final start = item['startDate'];
+    final year = item['seasonYear'] as int? ?? (start is Map ? start['year'] as int? : null);
+    final id = item['id'] as int;
+    return Featured(
+      title: aliases.first,
+      overview: (item['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
+      meta: [
+        if (start is Map && start['year'] != null && start['month'] != null && start['day'] != null)
+          '${start['day']}/${start['month']}/${start['year']}'
+        else if (year != null) '$year',
+        if (item['episodes'] is int) '${item['episodes']} episodios',
+      ],
+      backdrop: item['bannerImage'] as String? ?? '',
+      cover: (item['coverImage'] as Map?)?['large'] as String?,
+      reason: reason,
+      match: null,
+      anilistId: id,
+      malId: item['idMal'] as int?,
+      artworkYear: year,
+      artworkFormat: item['format'] as String?,
+      artworkAliases: aliases,
+      trailerAniListId: id,
+      trailerHasPrequel: AnimeDiscovery.hasAnimePrequel(item),
+      youtubeId: AnimeDiscovery.trailer(item),
+    );
   }
 
   Future<void> _openRecommended(String title) async {
@@ -316,7 +358,7 @@ class _StreamingHomeState extends State<StreamingHome> {
       children: [
         Text('Recomendaciones y avances', style: Theme.of(context).textTheme.titleMedium),
         const Text(
-          'AniList recibe el título destacado y hasta ocho títulos de tu historial y '
+          'El catálogo de estrenos y tendencias se consulta en AniList. Para recomendarte anime, AniList recibe el título destacado y hasta ocho títulos de tu historial y '
           'favoritos para recomendarte anime. Jikan ayuda a buscar avances y YouTube '
           'los reproduce. TMDB es opcional y consulta el título y año del destacado '
           'si lo activas y añades una credencial. Puedes cambiar estos permisos en Ajustes.',
@@ -436,6 +478,13 @@ class _StreamingHomeState extends State<StreamingHome> {
         _recommendation = restored == null ? _recommend(profile) : Future.value(restored);
       }
     }
+    if (!online) {
+      _catalog = null;
+      _catalogAt = null;
+    } else if (_catalogAt == null || now.difference(_catalogAt!) >= AnimeDiscovery.homeCatalogTtl) {
+      _catalogAt = now;
+      _catalog = _loadCatalog();
+    }
     return LayoutBuilder(builder: (context, constraints) {
       final horizontalPadding = constraints.maxWidth < 1050 ? 20.0 : 34.0;
       return SingleChildScrollView(
@@ -485,14 +534,35 @@ class _StreamingHomeState extends State<StreamingHome> {
                   );
                 },
               );
-                return FeaturedHero(
-                profile: performance, animations: animations,
-                showPreviewActions: false,
-                item: const Featured(
-                  title: 'サメeri', overview: 'Encuentra un título para comenzar tu biblioteca.',
-                  meta: [], backdrop: '', reason: 'Tu espacio de entretenimiento', match: null),
-                onView: () => _searchTitle(''),
-              );
+                return FutureBuilder<_HomeCatalog>(
+                  future: _catalog,
+                  builder: (context, snapshot) {
+                    final item = online
+                        ? snapshot.data?.recent.firstOrNull ?? snapshot.data?.trending.firstOrNull
+                        : null;
+                    if (item != null) {
+                      return FeaturedHero(
+                        key: ValueKey(item.identity),
+                        item: item,
+                        profile: performance,
+                        animations: animations,
+                        autoplay: autoplay,
+                        youtubeAllowed: youtubeAllowed,
+                        tmdbArtwork: artwork,
+                        previewSeconds: previewSeconds,
+                        onView: () => _openRecommended(item.title),
+                      );
+                    }
+                    return FeaturedHero(
+                      profile: performance, animations: animations,
+                      showPreviewActions: false,
+                      item: const Featured(
+                        title: 'サメeri', overview: 'Explora el catálogo de anime.',
+                        meta: [], backdrop: '', reason: 'Inicio', match: null),
+                      onView: () => _searchTitle(''),
+                    );
+                  },
+                );
               },
             ),
             if (online && profile.isNotEmpty)
@@ -507,7 +577,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                 )),
             if (!online && !showHomeConsent)
               Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
-                const Expanded(child: Text('Recomendaciones en línea desactivadas.', style: TextStyle(color: Colors.white60))),
+                const Expanded(child: Text('Catálogo y recomendaciones en línea desactivados.', style: TextStyle(color: Colors.white60))),
                 TextButton(onPressed: () {
                   Get.find<MainController>().changeTab(4);
                   router.go('/settings');
@@ -515,6 +585,40 @@ class _StreamingHomeState extends State<StreamingHome> {
               ])),
             const SizedBox(height: 23),
             ContinueWatching(histories: histories),
+            if (online)
+              FutureBuilder<_HomeCatalog>(
+                future: _catalog,
+                builder: (context, snapshot) {
+                  final catalog = snapshot.data;
+                  if (catalog == null || catalog.recent.isEmpty && catalog.trending.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Text(
+                        snapshot.connectionState == ConnectionState.waiting
+                            ? 'Cargando catálogo…' : 'El catálogo de AniList no está disponible ahora.',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AnimeCatalogRail(
+                        title: 'Estrenos recientes',
+                        subtitle: 'Estrenados en los últimos 90 días',
+                        items: catalog.recent,
+                        onOpen: _openRecommended,
+                      ),
+                      AnimeCatalogRail(
+                        title: 'En tendencia',
+                        subtitle: 'Anime en emisión con más actividad en AniList',
+                        items: catalog.trending,
+                        onOpen: _openRecommended,
+                      ),
+                    ],
+                  );
+                },
+              ),
             if (histories.any((h) => h.type != ExtensionType.bangumi)) ...[
               const SizedBox(height: 22),
               HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
