@@ -337,7 +337,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeConsentAnswered, SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homeSound, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeConsentAnswered, SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
@@ -346,7 +346,6 @@ class _StreamingHomeState extends State<StreamingHome> {
     final youtubeAllowed = box.get(SettingKey.homeYouTubePreview) == true;
     final showHomeConsent = box.get(SettingKey.homeConsentAnswered) != true &&
         !online && !metadata && !youtubeAllowed;
-    final initialSound = box.get(SettingKey.homeSound) == true;
     final previewSeconds = HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds));
     final rotation = box.get(SettingKey.homeRotation) != false;
     final animations = box.get(SettingKey.homeAnimations) != false;
@@ -457,7 +456,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     initialIndex: FeaturedSession.shared.indexFor(profileKey, recommended),
                     onSelectionChanged: (item) => FeaturedSession.shared.select(profileKey, item),
                     autoplay: autoplay,
-                    youtubeAllowed: youtubeAllowed, initialSound: initialSound, previewSeconds: previewSeconds,
+                    youtubeAllowed: youtubeAllowed, previewSeconds: previewSeconds,
                     profile: performance,
                     rotation: rotation, interval: interval, animations: animations,
                     onFeedback: (item, action) => _recordFeedback(item, action),
@@ -476,7 +475,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     item: item,
                     tmdbArtwork: artwork && metadata,
                     autoplay: autoplay,
-                    youtubeAllowed: youtubeAllowed, initialSound: initialSound, previewSeconds: previewSeconds,
+                    youtubeAllowed: youtubeAllowed, previewSeconds: previewSeconds,
                     profile: performance, animations: animations,
                     isFavorite: isFavorite,
                     onView: () => router.push(Uri(path: '/detail', queryParameters: {

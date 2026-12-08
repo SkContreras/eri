@@ -67,9 +67,6 @@ class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePrev
   @override
   Future<void> load(TrailerAsset asset) async {
     _ensureActive();
-    if (asset.source != TrailerSource.youtube) {
-      throw const TrailerError(TrailerErrorKind.unsupported);
-    }
     if (_loaded) await stop();
     await _host.loadVideo(asset.reference);
     _loaded = true;
@@ -110,9 +107,6 @@ class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePrev
 
   /// The browser fallback cannot provide embedded playback events.
   static Future<bool> openExternal(TrailerAsset asset) {
-    if (asset.source != TrailerSource.youtube) {
-      throw const TrailerError(TrailerErrorKind.unsupported);
-    }
     return ExternalBrowserService.open(
       Uri.https('www.youtube.com', '/watch', {'v': asset.reference}),
     );

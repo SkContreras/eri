@@ -39,7 +39,6 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _reuseDisabled = false;
   CancelToken? _resolution;
   bool _started = false;
-  bool _directSound = false;
   bool _surfaceConfirmedVisible = false;
 
   /// Only the trusted Flutter geometry observer can confirm the native viewport.
@@ -108,10 +107,8 @@ class FeaturedMediaController extends ChangeNotifier {
 
   void select(TrailerAsset? asset, {required bool enabled,
       HomePerformanceProfile profile = HomePerformanceProfile.balanced,
-      Duration? limit, bool initialSound = false}) {
+      Duration? limit}) {
     if (_disposed) return;
-    // D7 allows explicit sound opt-in for direct sources only.
-    _directSound = initialSound && asset?.source == TrailerSource.directVideo;
     final previousProfile = _profile;
     _profile = profile;
     final requested = limit ?? profile.previewLimit;
@@ -177,17 +174,15 @@ class FeaturedMediaController extends ChangeNotifier {
     });
   }
 
-  /// Resolves only the active selection. Embedded YouTube must be explicitly
-  /// enabled by a validated host; the production Hero does not enable it.
+  /// Resolves the active selection when embedded YouTube is enabled.
   void selectAnime(Featured anime, {required bool enabled,
       required HomePerformanceProfile profile, bool allowYouTube = false,
-      Duration? limit, bool initialSound = false,
+      Duration? limit,
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve,
       Future<List<TrailerAsset>> Function(CancelToken, bool Function())? resolveAlternatives}) {
-    final direct = TrailerResolver.direct(anime.previewUrl);
     if (!enabled || !profile.autoplay || _isolation.episodeReserved ||
-        direct != null || (!allowYouTube && resolve == null && resolveAlternatives == null)) {
-      select(direct, enabled: enabled, profile: profile, limit: limit, initialSound: initialSound);
+        (!allowYouTube && resolve == null && resolveAlternatives == null)) {
+      select(null, enabled: enabled, profile: profile, limit: limit);
       return;
     }
     if (_disposed) return;
@@ -200,7 +195,6 @@ class FeaturedMediaController extends ChangeNotifier {
     final sameProfile = _profile == profile;
     _started = false;
     _profile = profile;
-    _directSound = false;
     final requested = limit ?? profile.previewLimit;
     _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
     if (_limit <= Duration.zero) { _release(); _state(FeaturedMediaState.idle); return; }
@@ -335,7 +329,7 @@ class FeaturedMediaController extends ChangeNotifier {
           error: const TrailerError(TrailerErrorKind.unavailable)));
       _timer = Timer(_profile.previewLoadTimeout, () => _finish(generation,
         error: const TrailerError(TrailerErrorKind.loadTimeout)));
-      muted = !_directSound || asset.source != TrailerSource.directVideo;
+      muted = true;
       if (_current(generation)) notifyListeners();
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.muteStart, generation: generation);
@@ -391,7 +385,6 @@ class FeaturedMediaController extends ChangeNotifier {
         }
         break;
       case PreviewEventType.buffering:
-      case PreviewEventType.frameUnavailable:
         if ({FeaturedMediaState.loading, FeaturedMediaState.playing,
             FeaturedMediaState.paused, FeaturedMediaState.buffering}.contains(state)) {
           videoVisible = false;

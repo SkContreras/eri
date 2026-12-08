@@ -29,10 +29,10 @@ void main() {
   test('ranking uses all six weights, deduplicates, limits candidates', () {
     expect(official.score('ja-JP', now), 100);
     expect(official.score('es-MX', now), 90);
-    final direct = TrailerCandidate(asset: TrailerAsset.direct('https://example.org/a.mp4')!);
     final another = TrailerCandidate(asset: TrailerAsset.youtube('abcdefghij3')!);
-    expect(TrailerCandidate.rank([fallback, official, official, another, direct], 'ja', now),
-      [direct, official, fallback]);
+    final fourth = TrailerCandidate(asset: TrailerAsset.youtube('abcdefghij4')!);
+    expect(TrailerCandidate.rank([fallback, official, official, another, fourth], 'ja', now),
+      [official, fallback, another]);
   });
 
   test('exact season requires more than just a matching year', () {
@@ -97,15 +97,6 @@ void main() {
     tearDownAll(() async {
       await Hive.close();
       await directory.delete(recursive: true);
-    });
-
-    test('authorized direct media bypasses network', () async {
-      final values = await TrailerResolver.resolveCandidates(
-        authorizedUrl: 'https://example.org/a.mp4', id: null, malId: null,
-        recommendation: true, providers: [FakeProvider(() async {
-          fail('network must not be called');
-        })]);
-      expect(values.single.asset.source, TrailerSource.directVideo);
     });
 
     test('only one provider runs at a time across searches', () async {

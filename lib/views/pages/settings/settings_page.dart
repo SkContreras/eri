@@ -82,14 +82,13 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 10),
         ValueListenableBuilder(
           valueListenable: JiruHubStorage.settings.listenable(keys: [
-            SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homeSound,
+            SettingKey.homeAutoplay, SettingKey.homeYouTubePreview,
             SettingKey.homePerformanceProfile, SettingKey.homePreviewSeconds,
           ]),
           builder: (context, box, _) {
             final prefs = HomeMediaPreferences(
               autoplay: box.get(SettingKey.homeAutoplay) == true,
               youtube: box.get(SettingKey.homeYouTubePreview) == true,
-              directSound: box.get(SettingKey.homeSound) == true,
               profile: HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
               seconds: HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds)),
             );
@@ -107,10 +106,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     : 'Guardar permiso; integración aún pendiente de validación nativa.',
                   buildValue: () => prefs.youtube,
                   onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeYouTubePreview, v)),
-                SettingsSwitchTile(title: 'Sonido automático',
-                  buildSubtitle: () => 'Solo fuentes directas compatibles. YouTube siempre inicia silenciado.',
-                  buildValue: () => prefs.directSound,
-                  onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeSound, v)),
                 SettingsRadiosTile<String>(title: 'Perfil de rendimiento',
                   itemNameValue: const {'Económico':'economy','Equilibrado':'balanced','Cinematográfico':'cinematic'},
                   buildGroupValue: () => prefs.profile.name,
@@ -123,7 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   !prefs.profile.autoplay ? 'Perfil económico: sin reproductores integrados.'
                   : '${prefs.automatic ? "Autoplay activo" : "Solo reproducción manual"} · Hasta ${prefs.limit.inSeconds} s · '
                     '${prefs.youtube && embeddedYouTubeAvailable ? "YouTube permitido" : prefs.youtube ? "YouTube pendiente de validación" : "YouTube integrado desactivado"} · '
-                    '${prefs.directSound ? "Sonido inicial en fuentes directas" : "Inicio silenciado"}')),
+                    'Inicio silenciado')),
               ]),
             );
           },

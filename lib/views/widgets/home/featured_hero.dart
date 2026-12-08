@@ -47,11 +47,11 @@ class FeaturedHero extends StatefulWidget {
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
     this.showPreviewActions = true,
-    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0,
+    this.animations = true, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
-  final bool isFavorite, autoplay, active, animations, initialSound, tmdbArtwork;
+  final bool isFavorite, autoplay, active, animations, tmdbArtwork;
   final HomePerformanceProfile profile;
   final ValueChanged<FeaturedMediaState>? onMediaState;
   final FeaturedMediaController? mediaController;
@@ -297,7 +297,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.identity != widget.item.identity || oldWidget.autoplay != widget.autoplay ||
         oldWidget.profile != widget.profile || oldWidget.youtubeAllowed != widget.youtubeAllowed ||
-        oldWidget.previewSeconds != widget.previewSeconds || oldWidget.initialSound != widget.initialSound ||
+        oldWidget.previewSeconds != widget.previewSeconds ||
         oldWidget.active != widget.active) {
       _manualPreview = false;
       _blockedUntilSelection = false;
@@ -324,10 +324,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
     }
     if (oldWidget.autoplay != widget.autoplay || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
-        oldWidget.youtubeAllowed != widget.youtubeAllowed || oldWidget.initialSound != widget.initialSound ||
+        oldWidget.youtubeAllowed != widget.youtubeAllowed ||
         oldWidget.previewSeconds != widget.previewSeconds || oldWidget.item.youtubeId != widget.item.youtubeId ||
         oldWidget.item.malId != widget.item.malId ||
-        oldWidget.item.previewUrl != widget.item.previewUrl ||
         oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
     }
@@ -354,7 +353,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _syncPreview() {
     final enabled = !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
         (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) && _previewVisible;
-    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}|${widget.item.youtubeId}|${widget.item.malId}|${widget.youtubeAllowed}|${widget.initialSound}|${widget.previewSeconds}';
+    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.youtubeId}|${widget.item.malId}|${widget.youtubeAllowed}|${widget.previewSeconds}';
     if (_previewKey == key && _mediaController.state != FeaturedMediaState.suspended) return;
     _previewKey = key;
     _nativeVisible = false;
@@ -363,7 +362,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _mediaController.suspend();
     } else {
       _mediaController.selectAnime(widget.item, enabled: enabled, profile: widget.profile,
-        allowYouTube: _canEmbed, initialSound: widget.initialSound, limit: _previewLimit);
+        allowYouTube: _canEmbed, limit: _previewLimit);
     }
   }
 
@@ -375,7 +374,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (!_visible) return 'El avance no está en la pantalla activa.';
     if (!_windowVisible) return 'Activa la ventana de Sameeri para reproducir.';
     if (!_heroVisible) return 'Muestra más de la mitad del área destacada.';
-    if (TrailerResolver.direct(item.previewUrl) != null) return null;
     if (!_allowsTrailerLookup(item)) return _previewPermissionRequired;
     if (!_hasYouTube(item)) return 'No hay una fuente de avance disponible.';
     if (!widget.youtubeAllowed) return _previewPermissionRequired;

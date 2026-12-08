@@ -42,11 +42,9 @@ class FakeHost implements YouTubePreviewHost {
 }
 
 void main() {
-  test('YouTube adapter rejects direct media and forwards commands', () async {
+  test('YouTube adapter forwards commands', () async {
     final host = FakeHost();
     final player = YouTubePreviewPlayer(host);
-    await expectLater(player.load(TrailerAsset.direct('https://example.org/a.mp4')!),
-      throwsA(isA<TrailerError>()));
     await player.setMuted(true);
     await player.load(TrailerAsset.youtube('abcdefghijk')!);
     await player.play();
@@ -114,7 +112,7 @@ void main() {
     host.stream.add(const PreviewEvent(PreviewEventType.playing));
     await tester.pump();
     expect(controller.videoVisible, isTrue);
-    host.stream.add(const PreviewEvent(PreviewEventType.frameUnavailable));
+    host.stream.add(const PreviewEvent(PreviewEventType.buffering));
     await tester.pump();
     expect(controller.videoVisible, isFalse);
     expect(controller.state, FeaturedMediaState.buffering);
@@ -171,7 +169,7 @@ void main() {
     final controller = FeaturedMediaController(
       createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
     controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true,
-      limit: const Duration(seconds: 20), initialSound: true);
+      limit: const Duration(seconds: 20));
     expect(controller.state, FeaturedMediaState.waiting);
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();

@@ -9,7 +9,6 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'anilist_trailer_provider.dart';
 import 'jikan_trailer_provider.dart';
-import 'direct_trailer_provider.dart';
 import 'trailer_provider.dart';
 import 'tmdb_trailer_provider.dart';
 
@@ -19,18 +18,6 @@ class TrailerResolver {
   static final _providers = <TrailerProvider>[
     AniListTrailerProvider(), TmdbTrailerProvider(), JikanTrailerProvider(),
   ];
-
-  static TrailerAsset? direct(
-    String? authorizedUrl, {
-    String provider = 'direct',
-    String? language,
-    bool official = false,
-    Duration? duration,
-    int? resolution,
-  }) => DirectTrailerProvider().resolveAuthorized(
-    authorizedUrl, provider: provider, language: language, official: official,
-    duration: duration, resolution: resolution,
-  );
 
   /// Existing UI fallback: return the highest-ranked YouTube reference.
   static Future<TrailerAsset?> youtube({
@@ -51,15 +38,12 @@ class TrailerResolver {
       recommendation: recommendation, stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
       year: year, format: format, anilistId: anilistId, seasonNumber: seasonNumber,
       hasPrequel: hasPrequel, providers: providers);
-    final youtube = values.where((c) => c.asset.source == TrailerSource.youtube);
-    return youtube.isEmpty ? null : youtube.first.asset;
+    return values.isEmpty ? null : values.first.asset;
   }
 
-  /// Direct authorized media wins without a network lookup. The remaining
-  /// providers are searched sequentially and ranked, at most three results.
+  /// Providers are searched sequentially and ranked, at most three results.
   /// The deadline includes queue wait; a cancelled network request cannot cache.
   static Future<List<TrailerCandidate>> resolveCandidates({
-    String? authorizedUrl,
     required String? id,
     required int? malId,
     required bool recommendation,
@@ -75,8 +59,6 @@ class TrailerResolver {
     bool embedding = false,
   }) {
     if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return Future.value([]);
-    final local = direct(authorizedUrl);
-    if (local != null) return Future.value([TrailerCandidate(asset: local)]);
     final epoch = TmdbTrailerProvider.generation;
     final keySetting = JiruHubStorage.getSetting(SettingKey.tmdbKey);
     final artwork = JiruHubStorage.getSetting(SettingKey.homeTmdbArtwork);
@@ -140,11 +122,11 @@ class TrailerResolver {
             if (provider is MultiTrailerProvider) {
               final values = await provider.candidates(media, recommendation: recommendation);
               if (token.isCancelled || !allowed()) return;
-              found.addAll(values.where((c) => c.asset.source == TrailerSource.youtube));
+              found.addAll(values);
             } else {
               final asset = await provider.resolve(media, recommendation: recommendation);
               if (token.isCancelled || !allowed()) return;
-              if (asset != null && asset.source == TrailerSource.youtube) {
+              if (asset != null) {
                 // AniList and Jikan use the exact anime entry rather than
                 // a franchise-level series match. Video type is not reported.
                 found.add(TrailerCandidate(asset: asset,

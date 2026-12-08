@@ -22,7 +22,6 @@ void main() {
       await box.putAll({
         SettingKey.homeAutoplay:true,
         SettingKey.homeYouTubePreview:true,
-        SettingKey.homeSound:true,
         SettingKey.homePreviewSeconds:15,
         SettingKey.homePerformanceProfile:'balanced',
       });
@@ -31,12 +30,10 @@ void main() {
       final prefs = HomeMediaPreferences(
         autoplay:box.get(SettingKey.homeAutoplay) == true,
         youtube:box.get(SettingKey.homeYouTubePreview) == true,
-        directSound:box.get(SettingKey.homeSound) == true,
         profile:HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
         seconds:HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds)));
       expect(prefs.automatic, isTrue);
       expect(prefs.youtube, isTrue);
-      expect(prefs.directSound, isTrue);
       expect(prefs.limit, const Duration(seconds:15));
     } finally { await Hive.close(); await directory.delete(recursive:true); }
   });
