@@ -22,40 +22,73 @@ void main() {
   });
 
   for (final width in [1100.0, 420.0, 350.0]) {
-    testWidgets('player and information never overlap at width $width', (tester) async {
+    testWidgets('artwork and Hero bounds survive a preview attempt at width $width', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
+      const height = 360.0;
       const surfaceKey = ValueKey('fake-native');
+      const artworkKey = ValueKey('artwork');
       const infoKey = ValueKey('info');
-      const fallbackKey = ValueKey('artwork');
+      const fallbackKey = ValueKey('normal-info');
       var closed = false;
-      final geometry = YouTubePreviewGeometry.calculate(width, 720);
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Align(
-        alignment: Alignment.topLeft,
-        child: SizedBox(width: width, child: YouTubePreviewLayout(
-          geometry: geometry,
-          surface: const ColoredBox(key: surfaceKey, color: Colors.black),
-          information: const SizedBox(key: infoKey, width: 250, height: 100),
-          fallback: const SizedBox(key: fallbackKey),
-          background: Colors.blueGrey,
-          onClose: () => closed = true,
+      final geometry = YouTubePreviewGeometry.calculate(width, height);
+
+      Future<void> pumpHero(Widget? surface) => tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: width, child: YouTubePreviewLayout(
+            height: height,
+            geometry: geometry,
+            backdrop: const ColoredBox(key: artworkKey, color: Colors.amber),
+            surface: surface,
+            information: const SizedBox(key: infoKey, width: 250, height: 100),
+            fallback: const SizedBox(key: fallbackKey),
+            onClose: () => closed = true,
+          )),
         )),
-      ))));
+      ));
+
+      await pumpHero(null);
+      final artwork = find.byKey(artworkKey);
+      final element = tester.element(artwork);
+      final hero = find.byType(YouTubePreviewLayout);
+      final bounds = tester.getRect(hero);
+      expect(bounds.size, Size(width, height));
+
+      // The WebView attaches before the first playback event.
+      await pumpHero(const ColoredBox(key: surfaceKey, color: Colors.black));
+      expect(tester.element(artwork), same(element));
+      expect(tester.getRect(artwork), bounds);
+      expect(tester.getRect(hero), bounds);
+      expect(artwork.hitTestable(at: const Alignment(-.99, -.99)), findsOneWidget);
+      final surface = find.byKey(surfaceKey);
+      expect(geometry.fits, width != 350);
       if (!geometry.fits) {
-        expect(find.byKey(surfaceKey), findsNothing);
+        expect(surface, findsNothing);
         expect(find.byKey(fallbackKey), findsOneWidget);
         return;
       }
-      final rect = tester.getRect(find.byKey(surfaceKey));
-      expect(rect.width, greaterThanOrEqualTo(200));
+      final rect = tester.getRect(surface);
+      expect(rect.width, closeTo(geometry.size.width, .001));
+      expect(rect.height, closeTo(geometry.size.height, .001));
+      expect(rect.width / rect.height, closeTo(16 / 9, .001));
       expect(rect.height, greaterThanOrEqualTo(200));
+      expect(bounds.intersect(rect), rect);
+      expect(surface.hitTestable(), findsOneWidget);
       expect(rect.overlaps(tester.getRect(find.byKey(infoKey))), isFalse);
       final close = find.byKey(const ValueKey('youtube-close-preview'));
       expect(rect.overlaps(tester.getRect(close)), isFalse);
-      expect(find.descendant(of: find.byType(YouTubePreviewLayout), matching: find.byType(Stack)), findsNothing);
-      expect(find.descendant(of: find.byType(YouTubePreviewLayout), matching: find.byType(AnimatedOpacity)), findsNothing);
+      expect(find.descendant(of: hero, matching: find.byType(AnimatedOpacity)), findsNothing);
       await tester.tap(close);
       expect(closed, isTrue);
+
+      // Closing or failing before playback removes only the native surface.
+      await pumpHero(null);
+      expect(surface, findsNothing);
+      expect(find.byKey(fallbackKey), findsOneWidget);
+      expect(tester.element(artwork), same(element));
+      expect(tester.getRect(hero), bounds);
+      expect(tester.takeException(), isNull);
     });
   }
 }

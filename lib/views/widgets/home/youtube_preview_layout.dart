@@ -14,43 +14,71 @@ class YouTubePreviewGeometry {
   static const double gap = 20;
   static const double minInfoWidth = 300;
 
-  static YouTubePreviewGeometry calculate(double width, double viewportHeight) {
-    if (!width.isFinite || !viewportHeight.isFinite) {
+  // Leave room below a stacked player for scrollable details and the close button.
+  static const double minInfoHeight = 96;
+
+  static YouTubePreviewGeometry calculate(double width, double availableHeight) {
+    if (!width.isFinite || !availableHeight.isFinite) {
       return const YouTubePreviewGeometry._(Size.zero, false);
     }
     final inner = math.max(0.0, width - 2 * padding);
-    final height = math.max(0.0, viewportHeight - 2 * padding);
-    final horizontal = inner >= minInfoWidth + gap + 480 && height >= 270;
+    final height = math.max(0.0, availableHeight - 2 * padding);
+    final horizontal = inner >= minInfoWidth + gap + 480 && height >= 200;
     final available = horizontal ? inner - minInfoWidth - gap : inner;
-    final videoWidth = math.min(960.0, math.min(available, height * 16 / 9));
+    final videoHeight = horizontal ? height : math.max(0.0, height - gap - minInfoHeight);
+    final videoWidth = math.min(960.0, math.min(available, videoHeight * 16 / 9));
     return YouTubePreviewGeometry._(Size(videoWidth, videoWidth * 9 / 16), horizontal);
   }
 }
 
-/// The native surface is a sibling of the information panel, not a layer
-/// in the cinematic stack. Never animate opacity, clip or cover the player.
+/// The artwork stays mounted behind both layouts. The native viewport is a
+/// sibling of the details so its controls stay visible and interactive.
 class YouTubePreviewLayout extends StatelessWidget {
-  const YouTubePreviewLayout({super.key, required this.geometry,
-    required this.surface, required this.information,
-    required this.fallback, required this.onClose, required this.background});
+  const YouTubePreviewLayout({
+    super.key,
+    required this.height,
+    required this.geometry,
+    required this.backdrop,
+    required this.surface,
+    required this.information,
+    required this.fallback,
+    required this.onClose,
+  });
+
+  final double height;
   final YouTubePreviewGeometry geometry;
-  final Widget surface, information, fallback;
+  final Widget backdrop, information, fallback;
+  final Widget? surface;
   final VoidCallback onClose;
-  final Color background;
 
   @override
   Widget build(BuildContext context) {
-    if (!geometry.fits) return fallback;
+    final player = surface;
+    return SizedBox(
+      height: height,
+      child: Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          backdrop,
+          if (player != null && geometry.fits) _preview(player) else fallback,
+        ],
+      ),
+    );
+  }
+
+  Widget _preview(Widget surface) {
     final player = SizedBox(
       key: const ValueKey('youtube-player-viewport'),
-      width: geometry.size.width, height: geometry.size.height,
+      width: geometry.size.width,
+      height: geometry.size.height,
       child: surface,
     );
     final details = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        information,
+        Flexible(child: information),
         const SizedBox(height: 12),
         OutlinedButton(
           key: const ValueKey('youtube-close-preview'),
@@ -59,22 +87,19 @@ class YouTubePreviewLayout extends StatelessWidget {
         ),
       ],
     );
-    return ColoredBox(
-      color: background,
-      child: Padding(
-        padding: const EdgeInsets.all(YouTubePreviewGeometry.padding),
-        child: geometry.sideBySide
-          ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+    return Padding(
+      padding: const EdgeInsets.all(YouTubePreviewGeometry.padding),
+      child: geometry.sideBySide
+          ? Row(children: [
               Expanded(child: details),
               const SizedBox(width: YouTubePreviewGeometry.gap),
               player,
             ])
-          : Column(mainAxisSize: MainAxisSize.min, children: [
+          : Column(children: [
               player,
               const SizedBox(height: YouTubePreviewGeometry.gap),
-              details,
+              Expanded(child: details),
             ]),
-      ),
     );
   }
 }

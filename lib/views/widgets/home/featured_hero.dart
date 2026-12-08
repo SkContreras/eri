@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:window_manager/window_manager.dart';
@@ -499,22 +500,15 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       return LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 650;
         final scale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 3.0).toDouble();
-        final heroHeight = featuredHeroHeight(constraints.maxWidth, MediaQuery.sizeOf(context).height, scale);
-        final youtube = _youtubeSurface ? _mediaController.surface : null;
-        if (youtube != null && _previewVisible) {
-          final geometry = YouTubePreviewGeometry.calculate(
-            constraints.maxWidth, MediaQuery.sizeOf(context).height);
-          if (geometry.fits) {
-            return YouTubePreviewLayout(
-              geometry: geometry, surface: KeyedSubtree(key: _youtubeBounds, child: youtube),
-              information: _info(c, it, !geometry.sideBySide),
-              fallback: const SizedBox.shrink(),
-              background: c.background,
-              onClose: _mediaController.skip,
-            );
-          }
-          // Never mount an undersized native surface. Return the original
-          // artwork immediately and release this exact session after build.
+        final viewportHeight = MediaQuery.sizeOf(context).height;
+        final heroHeight = constraints.constrainHeight(
+          featuredHeroHeight(constraints.maxWidth, viewportHeight, scale),
+        );
+        final geometry = YouTubePreviewGeometry.calculate(
+          constraints.maxWidth, math.min(heroHeight, viewportHeight),
+        );
+        final youtube = _previewVisible && _youtubeSurface ? _mediaController.surface : null;
+        if (youtube != null && !geometry.fits) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && identical(_mediaController.surface, youtube)) {
               PreviewDiagnostics.trace(PreviewTraceStage.geometryRejected);
@@ -522,9 +516,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
             }
           });
         }
-        return AnimatedContainer(
+        final backdrop = AnimatedContainer(
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
-          height: heroHeight,
           padding: const EdgeInsets.all(1.4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
@@ -562,20 +555,30 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
                   width: (constraints.maxWidth * .23).clamp(130.0, 280.0).toDouble(),
                   child: HeroArtwork(provider: _provider(_images[_imageIndex].source),
                     cover: false, alignment: Alignment.center, onFailure: () {})),
-
-              Padding(
-                padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, _videoReady ? 76 : 36),
-                child: FadeTransition(opacity: _entrance, child: _info(c, it, compact)),
-              ),
-              if (_videoReady)
-                Positioned(right: 12, bottom: 12, child: FeaturedMediaControls(
-                  playing: _playing, muted: _muted,
-                  onPlayback: () async { await _mediaController.togglePlayback(); },
-                  onMute: () async { await _mediaController.toggleMute(); },
-                  onSkip: _mediaController.skip,
-                )),
             ]),
           ),
+        );
+        final info = _info(c, it, youtube != null && geometry.fits ? !geometry.sideBySide : compact);
+        return YouTubePreviewLayout(
+          height: heroHeight,
+          geometry: geometry,
+          backdrop: backdrop,
+          surface: youtube == null ? null : KeyedSubtree(key: _youtubeBounds, child: youtube),
+          information: info,
+          onClose: _mediaController.skip,
+          fallback: Stack(fit: StackFit.expand, children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, _videoReady ? 76 : 36),
+              child: FadeTransition(opacity: _entrance, child: info),
+            ),
+            if (_videoReady)
+              Positioned(right: 12, bottom: 12, child: FeaturedMediaControls(
+                playing: _playing, muted: _muted,
+                onPlayback: () async { await _mediaController.togglePlayback(); },
+                onMute: () async { await _mediaController.toggleMute(); },
+                onSkip: _mediaController.skip,
+              )),
+          ]),
         );
       });
     }));
