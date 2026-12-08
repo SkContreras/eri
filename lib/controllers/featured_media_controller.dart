@@ -39,6 +39,7 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _reuseDisabled = false;
   CancelToken? _resolution;
   bool _started = false;
+  bool _retriedUnknown = false;
   bool _surfaceConfirmedVisible = false;
 
   /// Only the trusted Flutter geometry observer can confirm the native viewport.
@@ -115,6 +116,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
     final generation = ++_generation;
     _alternatives.clear();
+    _retriedUnknown = false;
     _activeAsset = null;
     _log(PreviewDiagnosticEvent.selection);
     _cancelResolution();
@@ -188,6 +190,7 @@ class FeaturedMediaController extends ChangeNotifier {
     if (_disposed) return;
     final generation = ++_generation;
     _alternatives.clear();
+    _retriedUnknown = false;
     _activeAsset = null;
     _log(PreviewDiagnosticEvent.selection);
     _cancelResolution();
@@ -357,7 +360,7 @@ class FeaturedMediaController extends ChangeNotifier {
       case PreviewEventType.loading:
         break;
       case PreviewEventType.ready:
-        if (_activeAsset != null) _circuit.success(_activeAsset!.source);
+        // Only playback proves the player recovered from an earlier failure.
         _log(PreviewDiagnosticEvent.ready);
         break;
       case PreviewEventType.playing:
@@ -420,7 +423,9 @@ class FeaturedMediaController extends ChangeNotifier {
         }
       }
     }
-    final canRetry = error?.retryAlternative == true && asset != null &&
+    final unknown = error?.reason == PreviewFailureReason.unknown;
+    final retryable = unknown ? !_retriedUnknown : error?.retryAlternative == true;
+    final canRetry = retryable && asset != null &&
       !_started && _circuit.allows(asset.source) && !_isolation.episodeReserved;
     TrailerAsset? next;
     if (canRetry) {
@@ -432,10 +437,11 @@ class FeaturedMediaController extends ChangeNotifier {
     final newGeneration = ++_generation;
     _cancelResolution();
     _timer?.cancel();
-    _release(failureAlreadyCounted: error?.reason == PreviewFailureReason.nativeInfrastructure);
+    _release(failureAlreadyCounted: error?.countsForCircuit == true);
     _activeAsset = null;
     this.error = error;
     if (next != null) {
+      if (unknown) _retriedUnknown = true;
       final alternative = next;
       _started = false;
       this.error = null;

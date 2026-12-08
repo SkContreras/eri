@@ -388,6 +388,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       PreviewFailureReason.embeddingDenied => 'YouTube no permite reproducir este avance dentro de la aplicación.',
       PreviewFailureReason.clientIdentity => 'YouTube no reconoció la identidad del reproductor.',
       PreviewFailureReason.nativeInfrastructure => 'No se pudo iniciar el reproductor integrado.',
+      PreviewFailureReason.protocolError => 'El reproductor integrado envió una respuesta inválida.',
       PreviewFailureReason.graphics => 'El reproductor encontró un problema gráfico.',
       PreviewFailureReason.timeout => 'El avance tardó demasiado en cargar.',
       PreviewFailureReason.autoplayBlocked => 'YouTube bloqueó el inicio de la reproducción.',

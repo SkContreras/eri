@@ -1,9 +1,9 @@
-enum TrailerErrorKind { loadTimeout, playback, unsupported, unavailable, infrastructure, graphics, circuitOpen }
+enum TrailerErrorKind { loadTimeout, playback, unsupported, unavailable, infrastructure, protocolError, graphics, circuitOpen }
 
 enum PreviewFailureReason {
   invalidReference, html5, unavailableReference, embeddingDenied, clientIdentity,
   autoplayBlocked, rateLimited, timeout, nativeInfrastructure, graphics,
-  circuitOpen, unsupported, playback, unavailable,
+  circuitOpen, unsupported, playback, unavailable, protocolError, unknown,
 }
 
 class TrailerError implements Exception {
@@ -26,14 +26,21 @@ class TrailerError implements Exception {
       case 'invalidOrigin': return PreviewFailureReason.clientIdentity;
       case 'playerCommand': return PreviewFailureReason.nativeInfrastructure;
       case 'apiLoad': return PreviewFailureReason.playback;
+      case 'unknown': return PreviewFailureReason.unknown;
     }
     return switch (kind) {
       TrailerErrorKind.loadTimeout => PreviewFailureReason.timeout,
+      TrailerErrorKind.protocolError => PreviewFailureReason.protocolError,
       TrailerErrorKind.unsupported => PreviewFailureReason.unsupported,
       TrailerErrorKind.unavailable => PreviewFailureReason.unavailable,
       _ => PreviewFailureReason.playback,
     };
   }
+
+  bool get countsForCircuit => const {
+    PreviewFailureReason.nativeInfrastructure, PreviewFailureReason.protocolError,
+    PreviewFailureReason.unknown,
+  }.contains(reason);
 
   bool get retryAlternative => const {
     PreviewFailureReason.invalidReference, PreviewFailureReason.unavailableReference,

@@ -33,7 +33,7 @@ class PreviewCircuitBreaker {
       _until[source] = _clock().add(cooldown);
       return;
     }
-    if (error.reason != PreviewFailureReason.nativeInfrastructure) return;
+    if (!error.countsForCircuit) return;
     final count = failures(source) + 1;
     _failures[source] = count > threshold ? threshold : count;
     if (count >= threshold) _until[source] = _clock().add(cooldown);
