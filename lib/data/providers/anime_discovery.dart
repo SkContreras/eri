@@ -39,6 +39,7 @@ class AnimeDiscovery {
       _token(recommendation).cancel('Permission disabled');
       if (recommendation) {
         FeaturedSession.shared.clear();
+        _recommendationPools.clear();
         _recommendToken = CancelToken();
       } else {
         _metadataToken = CancelToken();
@@ -60,12 +61,13 @@ class AnimeDiscovery {
   static const _fields = r'''
     id idMal isAdult genres bannerImage episodes seasonYear description(asHtml: false)
     averageScore format status duration popularity synonyms
-    tags { name rank isAdult isMediaSpoiler }
+    tags { name rank isAdult isMediaSpoiler isGeneralSpoiler }
     relations { edges { relationType node { id type } } }
     coverImage { large }
     title { romaji english native userPreferred }
     trailer { id site }
   ''';
+  static const _rankingFields = '$_fields stats { scoreDistribution { amount } }';
   static final _youtube = RegExp(r'^[A-Za-z0-9_-]{11}$');
 
   static String normalize(String s) =>
@@ -98,7 +100,10 @@ class AnimeDiscovery {
     return id is String && _youtube.hasMatch(id) ? id : null;
   }
 
-  static Future<dynamic> _cached(String key, Future<dynamic> Function(CancelToken) load, {required bool recommendation}) async {
+  static Future<dynamic> _cached(String key, Future<dynamic> Function(CancelToken) load, {
+    required bool recommendation,
+    Duration ttl = const Duration(hours: 24),
+  }) async {
     if (!_allowed(recommendation)) return null;
     final token = _token(recommendation);
     final box = JiruHubStorage.settings;
@@ -106,7 +111,7 @@ class AnimeDiscovery {
     final saved = box.get(k);
     if (saved is Map && saved['at'] is int &&
         DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
-            const Duration(hours: 24).inMilliseconds) {
+            ttl.inMilliseconds) {
       return saved['data'];
     }
     try {
@@ -170,66 +175,157 @@ class AnimeDiscovery {
   }
 
   // Search several genre-specific pools, not just the global popularity chart.
-  static Future<List<Map>> candidates(Map<String, int> taste, {Set<int> seedIds = const {}}) async {
-    final ranked = taste.keys.toList()
-      ..sort((a,b) => taste[b]!.compareTo(taste[a]!));
-    final result = <int, Map>{};
-    for (final genre in ranked.take(3)) {
-      if (!enabled) return [];
-      final data = await _cached('genre.v1.$genre', (token) async {
-        final r = await _query(
-          r'query($g:String){Page(page:1,perPage:35){media(type:ANIME,isAdult:false,genre:$g,sort:SCORE_DESC){'
-          + _fields + '}}}', {'g': genre}, token);
-        return r?['Page']?['media'] ?? [];
-      }, recommendation: true);
-      if (data is List) {
-        for (final m in data.whereType<Map>()) {
-          final id = m['id'];
-          if (id is int && m['isAdult'] != true) result[id] = m;
+  static const homeCatalogTtl = Duration(hours: 1);
+  static const homeReleaseWindow = Duration(days: 90);
+
+  /// Public catalog queries send dates only and use the existing online permission.
+  static Future<({List<Map> recent, List<Map> trending})> homeCatalog() async {
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final after = today.subtract(homeReleaseWindow);
+    int dateKey(DateTime day) => day.year * 10000 + day.month * 100 + day.day;
+    final lower = dateKey(after);
+    final upper = dateKey(today.add(const Duration(days: 1)));
+
+    final data = await _cached('home.catalog.v1', (token) async {
+      final result = await _query(
+        r'query($after:FuzzyDateInt!,$before:FuzzyDateInt!){'
+        r'recent:Page(page:1,perPage:20){media(type:ANIME,isAdult:false,'
+        r'startDate_greater:$after,startDate_lesser:$before,sort:START_DATE_DESC){'
+        'startDate{year month day} ' + _fields + '}}'
+        'trending:Page(page:1,perPage:30){media(type:ANIME,isAdult:false,status:RELEASING,sort:TRENDING_DESC){'
+        + _fields + '}}}',
+        {'after': lower, 'before': upper}, token);
+      final recent = result?['recent'];
+      final trending = result?['trending'];
+      if (recent is! Map || recent['media'] is! List ||
+          trending is! Map || trending['media'] is! List) {
+        throw StateError('Invalid AniList catalog');
+      }
+      return {'recent': recent['media'], 'trending': trending['media']};
+    }, recommendation: true, ttl: homeCatalogTtl);
+
+    if (!enabled || data is! Map) return (recent: <Map>[], trending: <Map>[]);
+
+    final seen = <int>{};
+    List<Map> select(Object? source, {required bool dated}) {
+      if (source is! List) return [];
+      final items = <Map>[];
+      for (final item in source.whereType<Map>()) {
+        final id = item['id'];
+        if (id is! int || id <= 0 || item['isAdult'] != false || titles(item).isEmpty) continue;
+        if (dated) {
+          final key = _releaseDateKey(item['startDate']);
+          if (key == null || key <= lower || key >= upper) continue;
         }
+        if (seen.add(id)) items.add(item);
+        if (items.length == 12) break;
+      }
+      return items;
+    }
+
+    final recent = select(data['recent'], dated: true);
+    return (recent: recent, trending: select(data['trending'], dated: false));
+  }
+
+  static int? _releaseDateKey(Object? value) {
+    if (value is! Map) return null;
+    final year = value['year'];
+    final month = value['month'];
+    final day = value['day'];
+    if (year is! int || year < 1900 || year > 3000 ||
+        month is! int || month < 1 || month > 12 ||
+        day is! int || day < 1 || day > 31) return null;
+    final date = DateTime.utc(year, month, day);
+    if (date.month != month || date.day != day) return null;
+    return year * 10000 + month * 100 + day;
+  }
+
+  static final _recommendationPools = <String, ({
+    DateTime expires, List<Map> media, Map<int, Map<int, int>> links,
+  })>{};
+
+  /// Requests public metadata for a small seed list. Raw responses stay in memory.
+  static Future<({List<Map> media, Map<int, Map<int, int>> links})> recommendationPool(
+      Iterable<int> seedIds, {required bool adultAllowed}) async {
+    const empty = (media: <Map>[], links: <int, Map<int, int>>{});
+    if (!enabled) return empty;
+    final ids = seedIds.where((id) => id > 0).toSet().take(5).toList();
+    final key = '$adultAllowed|${ids.join(',')}';
+    final cached = _recommendationPools[key];
+    if (cached != null && DateTime.now().isBefore(cached.expires)) {
+      return (media: cached.media, links: cached.links);
+    }
+    final token = _token(true);
+    final filter = adultAllowed ? '' : ',isAdult:false';
+    final media = <int, Map>{};
+    final links = <int, Map<int, int>>{};
+    void add(Object? row) {
+      if (row is Map && row['id'] is int && (!adultAllowed ? row['isAdult'] == false : true)) {
+        media[row['id'] as int] = row;
       }
     }
-    for (final id in seedIds.take(2)) {
-      if (!enabled) return [];
-      final data = await _cached('related.$id', (token) async {
-        final r = await _query(
-          r'query($id:Int){Media(id:$id,type:ANIME){recommendations(page:1,perPage:15,sort:RATING_DESC){nodes{mediaRecommendation{' +
-            _fields + '}}}}}', {'id': id}, token);
-        final nodes = r?['Media']?['recommendations']?['nodes'];
-        return nodes is List ? nodes.whereType<Map>().map((n) => n['mediaRecommendation']).whereType<Map>().toList() : [];
-      }, recommendation: true);
-      if (data is List) {
-        for (final m in data.whereType<Map>()) {
-          final id = m['id'];
-          if (id is int && m['isAdult'] == false) result[id] = m;
-        }
+
+    try {
+      final raw = await _query(
+        r'query($ids:[Int!],$withSeeds:Boolean!){'
+        r'related:Page(page:1,perPage:5) @include(if:$withSeeds){media(type:ANIME,id_in:$ids){'
+        'id recommendations(page:1,perPage:12,sort:RATING_DESC){nodes{rating mediaRecommendation{'
+        + _rankingFields + '}}}}}'
+        'trending:Page(page:1,perPage:35){media(type:ANIME,status:RELEASING,sort:TRENDING_DESC$filter){'
+        + _rankingFields + '}}'
+        'popular:Page(page:1,perPage:25){media(type:ANIME,sort:POPULARITY_DESC$filter){'
+        + _rankingFields + '}}}',
+        {'ids': ids, 'withSeeds': ids.isNotEmpty}, token);
+      if (!enabled || token.isCancelled || raw == null) return empty;
+      for (final name in ['trending', 'popular']) {
+        final rows = raw[name]?['media'];
+        if (rows is List) { for (final row in rows) { add(row); } }
       }
-    }
-    if (enabled && ranked.isNotEmpty) {
-      final genre = ranked.first;
-      for (final sort in ['TRENDING_DESC', 'START_DATE_DESC', 'POPULARITY']) {
-        if (!enabled) return [];
-        final data = await _cached('pool.$genre.$sort', (token) async {
-          final query = r'query($g:String){Page(page:1,perPage:20){media(type:ANIME,isAdult:false,genre:$g,sort:' +
-            sort + '){' + _fields + '}}}';
-          final r = await _query(query, {'g': genre}, token);
-          return r?['Page']?['media'] ?? [];
-        }, recommendation: true);
-        if (data is List) {
-          for (final m in data.whereType<Map>()) {
-            final id = m['id'];
-            if (id is int && m['isAdult'] != true) result[id] = m;
+      final related = raw['related']?['media'];
+      if (ids.isNotEmpty && related is List) {
+        for (final seed in related.whereType<Map>()) {
+          final seedId = seed['id'];
+          final nodes = seed['recommendations']?['nodes'];
+          if (seedId is! int || !ids.contains(seedId) || nodes is! List) continue;
+          for (final node in nodes.whereType<Map>()) {
+            final target = node['mediaRecommendation'];
+            final rating = node['rating'];
+            add(target);
+            final id = target is Map ? target['id'] : null;
+            if (id is int && media.containsKey(id) && rating is int && rating > 0) {
+              (links[id] ??= {})[seedId] = rating;
+            }
           }
         }
       }
-    }
-    if (result.isEmpty && enabled) {
-      for (final m in await popular()) {
-        final id = m['id'];
-        if (id is int) result[id] = m;
+      final items = media.values.toList(growable: false);
+      _recommendationPools[key] = (expires: DateTime.now().add(homeCatalogTtl), media: items, links: links);
+      while (_recommendationPools.length > 6) {
+        _recommendationPools.remove(_recommendationPools.keys.first);
       }
+      return (media: items, links: links);
+    } catch (_) {
+      if (!enabled || token.isCancelled || cached == null) return empty;
+      return (media: cached.media, links: cached.links);
     }
-    return result.values.toList();
+  }
+
+  static Future<List<Map>> publicAnimeByIds(Iterable<int> ids) async {
+    final selected = ids.where((id) => id > 0).toSet().take(8).toList();
+    if (selected.isEmpty || !enabled) return [];
+    final token = _token(true);
+    try {
+      final data = await _query(
+        r'query($ids:[Int!]){Page(page:1,perPage:8){media(type:ANIME,id_in:$ids){'
+        + _fields + '}}}',
+        {'ids': selected}, token);
+      if (!enabled || token.isCancelled) return [];
+      final rows = data?['Page']?['media'];
+      return rows is List ? rows.whereType<Map>().toList() : [];
+    } catch (_) {
+      return [];
+    }
   }
 
   // Weighted Dice similarity penalizes both missing interests and unrelated genres.

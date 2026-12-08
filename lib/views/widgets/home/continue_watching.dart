@@ -27,8 +27,9 @@ Duration? parseVideoProgress(String value) {
 }
 
 class ContinueWatching extends StatelessWidget {
-  const ContinueWatching({super.key, required this.histories});
+  const ContinueWatching({super.key, required this.histories, this.onRate});
   final List<History> histories;
+  final ValueChanged<History>? onRate;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +49,13 @@ class ContinueWatching extends StatelessWidget {
               builder: (context) => Dialog(
                 child: SizedBox(width: 850, height: 300,
                   child: Padding(padding: const EdgeInsets.all(20),
-                    child: HomeRecent(data: items))),
+                    child: onRate == null ? HomeRecent(data: items) : ListView.separated(
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) => _ContinueCard(
+                        history: items[index], palette: p, onRate: onRate,
+                      ),
+                    ))),
               ),
             )),
           const SizedBox(height: 14),
@@ -57,14 +64,14 @@ class ContinueWatching extends StatelessWidget {
               return Column(children: [
                 for (var i = 0; i < visible.length; i++) ...[
                   if (i > 0) const SizedBox(height: 14),
-                  _ContinueCard(history: visible[i], palette: p),
+                  _ContinueCard(history: visible[i], palette: p, onRate: onRate),
                 ],
               ]);
             }
             return Row(children: [
               for (var i = 0; i < visible.length; i++) ...[
                 if (i > 0) const SizedBox(width: 14),
-                Expanded(child: _ContinueCard(history: visible[i], palette: p)),
+                Expanded(child: _ContinueCard(history: visible[i], palette: p, onRate: onRate)),
               ],
             ]);
           }),
@@ -75,9 +82,10 @@ class ContinueWatching extends StatelessWidget {
 }
 
 class _ContinueCard extends StatelessWidget {
-  const _ContinueCard({required this.history, required this.palette});
+  const _ContinueCard({required this.history, required this.palette, this.onRate});
   final History history;
   final SameeriPalette palette;
+  final ValueChanged<History>? onRate;
 
   ImageProvider? _image(String? path) {
     if (path == null || path.trim().isEmpty) return null;
@@ -144,8 +152,19 @@ class _ContinueCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(h.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                  Row(children: [
+                    Expanded(child: Text(h.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800))),
+                    if (onRate != null)
+                      IconButton(
+                        constraints: const BoxConstraints(minWidth: 36, minHeight: 32),
+                        padding: EdgeInsets.zero,
+                        iconSize: 20,
+                        tooltip: 'Valorar anime',
+                        onPressed: () => onRate!(h),
+                        icon: const Icon(Icons.star_outline_rounded),
+                      ),
+                  ]),
                   const SizedBox(height: 4),
                   Text(h.episodeTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: Colors.white60)),

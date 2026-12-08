@@ -94,6 +94,9 @@ class DatabaseService {
         .findFirst();
   }
 
+  static Future<List<JiruHubDetail>> getRecentCatalogDetails() =>
+      db.jiruHubDetails.where().sortByUpdateTimeDesc().limit(60).findAll();
+
   // 更新历史
 
   static Future<Id> putHistory(History history) async {

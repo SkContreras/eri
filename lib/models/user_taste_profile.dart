@@ -1,29 +1,26 @@
 class UserTasteProfile {
-  final genres = <String, int>{};
-  final tags = <String, int>{};
-  final formats = <String, int>{};
-
-  static Set<String> safeTags(Map media) {
-    final rows = media['tags'];
-    if (rows is! List) return {};
-    return rows.whereType<Map>().where((tag) =>
-      tag['isAdult'] == false && tag['isMediaSpoiler'] == false &&
-      tag['rank'] is num && (tag['rank'] as num) >= 60)
-      .map((tag) => tag['name']).whereType<String>().toSet();
-  }
-
-  void add(Map media, int weight) {
-    if (weight <= 0) return;
-    final gs = media['genres'];
-    if (gs is List) {
-      for (final genre in gs.whereType<String>().toSet()) {
-        genres[genre] = (genres[genre] ?? 0) + weight;
+  /// Keep safe tags weighted by relevance. Genres get less weight and are
+  /// further discounted by their frequency in the candidate pool.
+  static Map<String, double> features(Map media) {
+    final result = <String, double>{};
+    final genres = media['genres'];
+    if (genres is List) {
+      for (final genre in genres.whereType<String>()) {
+        if (genre.isNotEmpty) result['genre:$genre'] = .55;
       }
     }
-    for (final tag in safeTags(media)) {
-      tags[tag] = (tags[tag] ?? 0) + weight;
+    final tags = media['tags'];
+    if (tags is List) {
+      for (final tag in tags.whereType<Map>()) {
+        final name = tag['name'];
+        final rank = tag['rank'];
+        if (name is! String || name.isEmpty || rank is! num ||
+            !rank.isFinite || rank < 35 ||
+            tag['isAdult'] != false || tag['isMediaSpoiler'] != false ||
+            tag['isGeneralSpoiler'] != false) continue;
+        result['tag:$name'] = rank.clamp(0, 100).toDouble() / 100;
+      }
     }
-    final format = media['format'];
-    if (format is String) formats[format] = (formats[format] ?? 0) + weight;
+    return result;
   }
 }

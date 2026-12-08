@@ -163,7 +163,7 @@ class JiruHubStorage {
     }
   }
 
-  static setSetting(String key, dynamic value) async {
+  static Future<void> setSetting(String key, dynamic value) async {
     await settings.put(key, value);
   }
 
@@ -219,6 +219,8 @@ class SettingKey {
   static const homePlaybackTaste = 'SameeriHomePlaybackTaste';
   static const homeFeedback = 'SameeriHomeFeedback';
   static const homePerformanceProfile = 'SameeriHomePerformanceProfile';
+  static const homeTastePicks = 'SameeriHomeTastePicks';
+  static const homePersonalRatings = 'SameeriHomePersonalRatings';
   static const homeConsentAnswered = 'SameeriHomeConsentAnswered';
   static const homeYouTubePreview = 'SameeriHomeYouTubePreview';
   static const homePreviewSeconds = 'SameeriHomePreviewSeconds';
