@@ -163,8 +163,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _resolveSynopsis() {
     final item = widget.item;
     final locale = JiruHubStorage.getSetting(SettingKey.language);
-    final enabled = _visible && widget.showPreviewActions && widget.tmdbArtwork &&
-        HeroTmdbSynopsis.usesSpanish(locale);
+    final enabled = _visible && widget.showPreviewActions &&
+        HeroTmdbSynopsis.permitted(item, locale);
     final key = enabled
         ? '${item.identity}|${item.artworkYear}|${item.artworkFormat}|${item.trailerSeasonNumber}|'
           '${item.trailerHasPrequel}|${item.artworkAliases.join('|')}|$locale|'
@@ -180,7 +180,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _synopsisToken = token;
     unawaited(HeroTmdbSynopsis.resolve(item, locale: locale, token: token).then((overview) {
       if (mounted && identical(_synopsisToken, token) && !token.isCancelled &&
-          _visible && widget.tmdbArtwork && overview != null) {
+          _visible && HeroTmdbSynopsis.permitted(item, locale) && overview != null) {
         setState(() => _spanishSynopsis = overview);
       }
     }));

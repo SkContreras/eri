@@ -6,6 +6,8 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
+typedef HomeCatalogData = ({List<Map<dynamic, dynamic>> recent, List<Map<dynamic, dynamic>> trending, bool stale});
+
 class AnimeDiscovery {
   static final _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 5),
@@ -103,13 +105,15 @@ class AnimeDiscovery {
   static Future<dynamic> _cached(String key, Future<dynamic> Function(CancelToken) load, {
     required bool recommendation,
     Duration ttl = const Duration(hours: 24),
+    bool refresh = false,
+    void Function()? onStale,
   }) async {
     if (!_allowed(recommendation)) return null;
     final token = _token(recommendation);
     final box = JiruHubStorage.settings;
     final k = 'sameeri.discovery.v3.${recommendation ? 'rec' : 'meta'}.$key';
     final saved = box.get(k);
-    if (saved is Map && saved['at'] is int &&
+    if (!refresh && saved is Map && saved['at'] is int &&
         DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
             ttl.inMilliseconds) {
       return saved['data'];
@@ -120,7 +124,9 @@ class AnimeDiscovery {
       await box.put(k, {'at': DateTime.now().millisecondsSinceEpoch, 'data': data});
       return data;
     } catch (_) {
-      return _allowed(recommendation) && !token.isCancelled && saved is Map ? saved['data'] : null;
+      if (!_allowed(recommendation) || token.isCancelled || saved is! Map) return null;
+      onStale?.call();
+      return saved['data'];
     }
   }
 
@@ -179,7 +185,8 @@ class AnimeDiscovery {
   static const homeReleaseWindow = Duration(days: 90);
 
   /// Public catalog queries send dates only and use the existing online permission.
-  static Future<({List<Map> recent, List<Map> trending})> homeCatalog() async {
+  static Future<HomeCatalogData?> homeCatalog({bool refresh = false}) async {
+    var stale = false;
     final now = DateTime.now();
     final today = DateTime.utc(now.year, now.month, now.day);
     final after = today.subtract(homeReleaseWindow);
@@ -203,9 +210,9 @@ class AnimeDiscovery {
         throw StateError('Invalid AniList catalog');
       }
       return {'recent': recent['media'], 'trending': trending['media']};
-    }, recommendation: true, ttl: homeCatalogTtl);
+    }, recommendation: true, ttl: homeCatalogTtl, refresh: refresh, onStale: () => stale = true);
 
-    if (!enabled || data is! Map) return (recent: <Map>[], trending: <Map>[]);
+    if (!enabled || data is! Map || data['recent'] is! List || data['trending'] is! List) return null;
 
     final seen = <int>{};
     List<Map> select(Object? source, {required bool dated}) {
@@ -225,7 +232,7 @@ class AnimeDiscovery {
     }
 
     final recent = select(data['recent'], dated: true);
-    return (recent: recent, trending: select(data['trending'], dated: false));
+    return (recent: recent, trending: select(data['trending'], dated: false), stale: stale);
   }
 
   static int? _releaseDateKey(Object? value) {

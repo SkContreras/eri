@@ -3,10 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:jiruhub/models/featured.dart';
 
 class FeaturedCarouselController extends ChangeNotifier {
-  FeaturedCarouselController(this.count, {bool rotation = true,
+  FeaturedCarouselController(int count, {bool rotation = true,
       Duration interval = const Duration(seconds: 12), int initialIndex = 0,
       List<Featured> items = const []})
-      : items = List.unmodifiable(items), _rotation = rotation, _interval = interval,
+      : _count = count, _items = List.unmodifiable(items), _rotation = rotation, _interval = interval,
         _index = count > 0 ? initialIndex.clamp(0, count - 1).toInt() : 0 {
     _schedule();
   }
@@ -16,8 +16,10 @@ class FeaturedCarouselController extends ChangeNotifier {
       : this(items.length, items: items, rotation: rotation,
           interval: interval, initialIndex: initialIndex);
 
-  final List<Featured> items;
-  final int count;
+  List<Featured> _items;
+  List<Featured> get items => _items;
+  int _count;
+  int get count => _count;
   Featured? get current => _index < items.length ? items[_index] : null;
   int _index;
   int get index => _index;
@@ -26,6 +28,7 @@ class FeaturedCarouselController extends ChangeNotifier {
   Duration _interval;
   Timer? _timer;
   VoidCallback? beforeSelectionChange;
+  ValueChanged<Featured>? onManualSkip;
   Duration mediaWatchdog = const Duration(seconds: 45);
 
   bool get active => _active;
@@ -44,14 +47,33 @@ class FeaturedCarouselController extends ChangeNotifier {
     final captured = generation;
     // A bounded watchdog prevents a stalled preview from freezing the carousel.
     _timer = Timer(_mediaBusy ? mediaWatchdog : _interval, () {
-      if (captured == generation && _active && _rotation && !_hover) next();
+      if (captured == generation && _active && _rotation && !_hover) select(_index + 1, manual: false);
     });
   }
 
-  void select(int index) {
+  void updateItems(List<Featured> next) {
+    final previous = current?.identity;
+    final wasSingle = count <= 1;
+    _items = List.unmodifiable(next);
+    _count = next.length;
+    final position = next.indexWhere((item) => item.identity == previous);
+    _index = position < 0 ? 0 : position;
+    if (current?.identity != previous) {
+      beforeSelectionChange?.call();
+      generation++;
+      _mediaBusy = false;
+      _schedule();
+    } else if (wasSingle != (count <= 1)) {
+      _schedule();
+    }
+  }
+
+  void select(int index, {bool manual = true}) {
     if (count <= 1) return;
     final target = (index % count + count) % count;
     if (target == _index) { _schedule(); return; }
+    final previous = current;
+    if (manual && previous != null) onManualSkip?.call(previous);
     beforeSelectionChange?.call();
     _index = target;
     generation++;

@@ -27,6 +27,10 @@ class HeroTmdbSynopsis {
   static bool usesSpanish(Object? locale) => locale is String &&
       locale.toLowerCase().split(RegExp('[-_]')).first == 'es';
 
+  static bool permitted(Featured item, Object? locale) => usesSpanish(locale) &&
+      TmdbCredential.parse(JiruHubStorage.getSetting(SettingKey.tmdbKey)) != null &&
+      (item.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled);
+
   static Future<String?> resolve(Featured item, {required String locale,
       required CancelToken token}) async {
     final rawCredential = JiruHubStorage.getSetting(SettingKey.tmdbKey);
@@ -37,9 +41,7 @@ class HeroTmdbSynopsis {
       'TV' || 'TV_SHORT' || 'ONA' => 'tv',
       _ => null,
     };
-    final recommendation = item.anilistId != null;
-    bool allowed() => !token.isCancelled && HeroTmdbArtwork.enabled &&
-        (recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled) &&
+    bool allowed() => !token.isCancelled && permitted(item, locale) &&
         JiruHubStorage.getSetting(SettingKey.tmdbKey) == rawCredential &&
         JiruHubStorage.getSetting(SettingKey.language) == locale;
     if (credential == null || type == null || year == null || !allowed()) return null;
@@ -125,7 +127,8 @@ class HeroTmdbSynopsis {
       final data = row['data'];
       final text = data is Map ? data['overview'] : null;
       if (text is! String || text.trim().isEmpty) continue;
-      final index = preferred.indexOf(row['iso_3166_1']);
+      final country = row['iso_3166_1'];
+      final index = country is String ? preferred.indexOf(country) : -1;
       final rank = index < 0 ? preferred.length : index;
       if (rank < bestRank) {
         best = text.trim();

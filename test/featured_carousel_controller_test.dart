@@ -87,6 +87,30 @@ void main() {
     expect(c.mediaBusy, isFalse);
     c.dispose();
   });
+  testWidgets('only manual navigation skips a title; new matches preserve the selection', (tester) async {
+    Featured item(String title) => Featured(title: title, overview: '', meta: [],
+        backdrop: '', reason: '', match: null);
+    final a = item('A'), b = item('B'), c = item('C');
+    final carousel = FeaturedCarouselController.forItems([a]);
+    final skipped = <String>[];
+    carousel.onManualSkip = (previous) => skipped.add(previous.title);
+    carousel.updateItems([a, b]);
+    await tester.pump(const Duration(seconds: 12));
+    expect(carousel.current, same(b));
+    carousel.setMediaBusy(carousel.generation, true);
+    carousel.updateItems([b, a, c]);
+    expect(carousel.current, same(b));
+    expect(carousel.mediaBusy, isTrue);
+    await tester.pump(carousel.mediaWatchdog);
+    expect(carousel.current, same(a));
+    expect(skipped, isEmpty);
+    carousel.select(carousel.index);
+    carousel.next();
+    carousel.previous();
+    carousel.select(0);
+    expect(skipped, ['A', 'C', 'A']);
+    carousel.dispose();
+  });
   testWidgets('initial index, same selection and singleton are safe', (tester) async {
     final c = FeaturedCarouselController(3, initialIndex: 2);
     expect(c.index, 2);
