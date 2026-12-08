@@ -20,7 +20,7 @@ typedef _TrailerLookup = ({List<TrailerAsset> assets, TrailerError? error});
 
 class FeaturedMediaController extends ChangeNotifier {
   FeaturedMediaController({PreviewSessionFactory? createSession, PlaybackIsolation? isolation,
-      this.reuseYouTubeBetweenSelections = true, PreviewCircuitBreaker? circuit,
+      this.reuseYouTubeBetweenSelections = false, PreviewCircuitBreaker? circuit,
       TrailerCache? cache})
       : _createSession = createSession ?? createDesktopPreviewSession,
         _isolation = isolation ?? PlaybackIsolation.shared,
