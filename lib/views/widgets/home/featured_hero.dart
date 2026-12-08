@@ -227,6 +227,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       widget.item.identity == identity;
     try {
       final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
+        budget: widget.profile.previewResolveTimeout,
         anilistId: item.trailerAniListId ?? item.anilistId,
         seasonNumber: item.trailerSeasonNumber, hasPrequel: item.trailerHasPrequel,
         recommendation: item.anilistId != null, stillCurrent: current,

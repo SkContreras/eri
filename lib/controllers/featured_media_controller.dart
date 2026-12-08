@@ -215,6 +215,9 @@ class FeaturedMediaController extends ChangeNotifier {
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve,
       Future<List<TrailerAsset>> Function(CancelToken, bool Function())? resolveAlternatives) async {
     if (!_current(generation)) return;
+    final profile = _profile;
+    final resolutionClock = Stopwatch()..start();
+    Duration remaining() => profile.remainingPreviewResolveTime(resolutionClock.elapsed);
     final token = CancelToken();
     _resolution = token;
     bool current() => _current(generation) && !token.isCancelled && !_isolation.episodeReserved;
@@ -223,19 +226,20 @@ class FeaturedMediaController extends ChangeNotifier {
     try {
       final List<TrailerAsset> assets;
       if (resolveAlternatives != null) {
-        assets = await resolveAlternatives(token, current).timeout(_profile.previewResolveTimeout);
+        assets = await resolveAlternatives(token, current).timeout(remaining());
       } else if (resolve != null) {
-        final asset = await resolve(token, current).timeout(_profile.previewResolveTimeout);
+        final asset = await resolve(token, current).timeout(remaining());
         assets = [if (asset != null) asset];
       } else {
         final candidates = await TrailerResolver.resolveCandidates(
+          budget: profile.previewResolverBudget(resolutionClock.elapsed),
           id: anime.youtubeId, malId: anime.malId, recommendation: anime.anilistId != null,
           anilistId: anime.trailerAniListId ?? anime.anilistId,
           titles: anime.artworkAliases.isEmpty ? [anime.title] : anime.artworkAliases,
           year: anime.artworkYear, format: anime.artworkFormat,
           seasonNumber: anime.trailerSeasonNumber, hasPrequel: anime.trailerHasPrequel,
           stillCurrent: current, cancelToken: token, embedding: true,
-        ).timeout(_profile.previewResolveTimeout);
+        ).timeout(remaining());
         assets = candidates.map((candidate) => candidate.asset).toList();
       }
       if (!_current(generation)) return;

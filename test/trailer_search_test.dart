@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_provider.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/trailer_candidate.dart';
 import 'package:jiruhub/services/media/trailer_cache.dart';
@@ -81,6 +84,8 @@ void main() {
   });
 
   group('resolver coordination', () {
+    const profile = HomePerformanceProfile.balanced;
+    final budget = profile.previewResolverBudget(Duration.zero);
     late Directory directory;
     setUpAll(() async {
       directory = await Directory.systemTemp.createTemp('trailer-search-');
@@ -99,6 +104,58 @@ void main() {
       await directory.delete(recursive: true);
     });
 
+    test('partial candidates arrive before the controller deadline', () {
+      fakeAsync((time) {
+        final slowResult = Completer<TrailerAsset?>();
+        final token = CancelToken();
+        final completion = Completer<List<TrailerCandidate>>();
+        List<TrailerCandidate>? candidates;
+        Object? error;
+        var slowProviderStarted = false;
+        completion.future.timeout(profile.previewResolveTimeout).then<void>(
+          (result) { candidates = result; },
+          onError: (Object failure) { error = failure; },
+        );
+
+        time.elapse(const Duration(milliseconds: 500));
+        final remaining = profile.previewResolverBudget(time.elapsed);
+        completion.complete(TrailerResolver.resolveCandidates(
+          id: null,
+          malId: 7,
+          recommendation: true,
+          budget: remaining,
+          cancelToken: token,
+          providers: [
+            FakeProvider(() async => fallback.asset),
+            FakeProvider(() {
+              slowProviderStarted = true;
+              return slowResult.future;
+            }),
+          ],
+        ));
+
+        try {
+          const tick = Duration(milliseconds: 1);
+          time.elapse(remaining - tick);
+          expect(slowProviderStarted, isTrue);
+          expect(candidates, isNull);
+          expect(token.isCancelled, isFalse);
+
+          time.elapse(tick);
+          expect(time.elapsed, profile.previewResolveTimeout - HomePerformanceProfile.previewResolverMargin);
+          expect(candidates?.map((candidate) => candidate.asset.reference),
+            [fallback.asset.reference]);
+          expect(token.isCancelled, isTrue);
+
+          time.elapse(HomePerformanceProfile.previewResolverMargin);
+          expect(error, isNull);
+        } finally {
+          slowResult.complete(null);
+          time.flushMicrotasks();
+        }
+      });
+    });
+
     test('only one provider runs at a time across searches', () async {
       final entered = Completer<void>();
       final release = Completer<void>();
@@ -113,10 +170,10 @@ void main() {
         return fallback.asset;
       });
       final first = TrailerResolver.resolveCandidates(id: null, malId: 1,
-        recommendation: true, providers: [provider]);
+        budget: budget, recommendation: true, providers: [provider]);
       await entered.future;
       final second = TrailerResolver.resolveCandidates(id: null, malId: 2,
-        recommendation: true, providers: [provider]);
+        budget: budget, recommendation: true, providers: [provider]);
       await Future<void>.delayed(Duration.zero);
       expect(calls, 1);
       release.complete();
@@ -128,9 +185,9 @@ void main() {
     testWidgets('deadline includes queue wait and does not publish late candidates', (tester) async {
       final lateResult = Completer<TrailerAsset?>();
       final search = TrailerResolver.resolveCandidates(id: null, malId: 4,
-        recommendation: true, providers: [FakeProvider(() => lateResult.future)]);
+        budget: budget, recommendation: true, providers: [FakeProvider(() => lateResult.future)]);
       await tester.pump();
-      await tester.pump(const Duration(seconds: 8));
+      await tester.pump(budget);
       expect(await search, isEmpty);
       lateResult.complete(fallback.asset);
       await tester.pump();
@@ -139,7 +196,7 @@ void main() {
     test('inactive selection cannot publish a result', () async {
       var current = true;
       final values = await TrailerResolver.resolveCandidates(id: null, malId: 3,
-        recommendation: true, stillCurrent: () => current,
+        budget: budget, recommendation: true, stillCurrent: () => current,
         providers: [FakeProvider(() async { current = false; return fallback.asset; })]);
       expect(values, isEmpty);
     });

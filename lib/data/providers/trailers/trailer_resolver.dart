@@ -13,7 +13,6 @@ import 'trailer_provider.dart';
 import 'tmdb_trailer_provider.dart';
 
 class TrailerResolver {
-  static const resolutionLimit = Duration(seconds: 8);
   static Future<void> _queue = Future.value();
   static final _providers = <TrailerProvider>[
     AniListTrailerProvider(), TmdbTrailerProvider(), JikanTrailerProvider(),
@@ -24,6 +23,7 @@ class TrailerResolver {
     required String? id,
     required int? malId,
     required bool recommendation,
+    required Duration budget,
     bool Function()? stillCurrent,
     CancelToken? cancelToken,
     List<String> titles = const [],
@@ -35,18 +35,20 @@ class TrailerResolver {
     List<TrailerProvider>? providers,
   }) async {
     final values = await resolveCandidates(id: id, malId: malId,
-      recommendation: recommendation, stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
+      recommendation: recommendation, budget: budget,
+      stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
       year: year, format: format, anilistId: anilistId, seasonNumber: seasonNumber,
       hasPrequel: hasPrequel, providers: providers);
     return values.isEmpty ? null : values.first.asset;
   }
 
   /// Providers are searched sequentially and ranked, at most three results.
-  /// The deadline includes queue wait; a cancelled network request cannot cache.
+  /// The caller supplies the remaining budget, including time waiting in the queue.
   static Future<List<TrailerCandidate>> resolveCandidates({
     required String? id,
     required int? malId,
     required bool recommendation,
+    required Duration budget,
     bool Function()? stillCurrent,
     CancelToken? cancelToken,
     List<String> titles = const [],
@@ -58,7 +60,8 @@ class TrailerResolver {
     List<TrailerProvider>? providers,
     bool embedding = false,
   }) {
-    if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return Future.value([]);
+    if (budget <= Duration.zero || cancelToken?.isCancelled == true ||
+        !(stillCurrent?.call() ?? true)) return Future.value([]);
     final epoch = TmdbTrailerProvider.generation;
     final keySetting = JiruHubStorage.getSetting(SettingKey.tmdbKey);
     final artwork = JiruHubStorage.getSetting(SettingKey.homeTmdbArtwork);
@@ -85,7 +88,7 @@ class TrailerResolver {
       if (!result.isCompleted) result.complete(values);
     }
     token.whenCancel.then((_) { if (!allowed()) finish([]); });
-    final deadline = Timer(resolutionLimit, () {
+    final deadline = Timer(budget, () {
       final partial = allowed() ? ranked() : <TrailerCandidate>[];
       finish(partial);
       token.cancel('Trailer deadline');
