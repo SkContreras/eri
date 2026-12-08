@@ -4,14 +4,23 @@ import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_provider.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
+import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/trailer_candidate.dart';
+import 'package:jiruhub/models/trailer_error.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/preview_circuit_breaker.dart';
+import 'package:jiruhub/services/media/preview_player.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/trailer_cache.dart';
+import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'preview_player_contract_test.dart' show FakeHost;
 
 class FakeProvider implements TrailerProvider {
   FakeProvider(this.run);
@@ -74,7 +83,7 @@ void main() {
     cache.store('none', []);
     cache.store('anime', [official]);
     expect(cache.lookup('none'), isEmpty);
-    clock = now.add(const Duration(hours: 1));
+    clock = now.add(const Duration(minutes: 1));
     expect(cache.lookup('none'), isNull);
     expect(cache.lookup('anime'), [official]);
     cache.store('other', [official, fallback]);
@@ -156,7 +165,88 @@ void main() {
       });
     });
 
-    test('only one provider runs at a time across searches', () async {
+    test('browser uses the preloaded ID without querying providers', () async {
+      var queried = false;
+      final asset = await TrailerResolver.youtube(
+        id: official.asset.reference,
+        malId: null,
+        recommendation: true,
+        budget: budget,
+        providers: [FakeProvider(() async {
+          queried = true;
+          return fallback.asset;
+        })],
+      );
+      expect(asset?.reference, official.asset.reference);
+      expect(asset?.provider, 'anilist');
+      expect(queried, isFalse);
+    });
+
+    test('providers for one search run in parallel', () async {
+      final release = Completer<void>();
+      final bothStarted = Completer<void>();
+      var started = 0;
+      final provider = FakeProvider(() async {
+        if (++started == 2) bothStarted.complete();
+        await release.future;
+        return fallback.asset;
+      });
+      final results = TrailerResolver.resolveCandidates(
+        id: null, malId: 8, recommendation: true, budget: budget,
+        providers: [provider, provider]);
+      await bothStarted.future;
+      release.complete();
+      expect(await results, hasLength(1));
+    });
+
+    testWidgets('preloaded trailer starts while alternatives are pending', (tester) async {
+      final isolation = PlaybackIsolation();
+      final hosts = <FakeHost>[];
+      final pending = Completer<List<TrailerAsset>>();
+      CancelToken? searchToken;
+      final media = FeaturedMediaController(
+        isolation: isolation, circuit: PreviewCircuitBreaker(), cache: TrailerCache(),
+        createSession: (_, __) {
+          final host = FakeHost(autoConfirm: hosts.isNotEmpty);
+          hosts.add(host);
+          return PreviewSession(YouTubePreviewPlayer(host));
+        },
+      );
+      final anime = Featured(
+        title: 'Anime', overview: '', meta: const [], backdrop: '', reason: '',
+        match: null, youtubeId: official.asset.reference, anilistId: 1,
+      );
+      media.selectAnime(anime, enabled: true, profile: profile, allowYouTube: true,
+        resolveAlternatives: (token, _) {
+          searchToken = token;
+          return pending.future;
+        });
+      expect(searchToken, isNotNull);
+      await tester.pump(profile.previewDelay - const Duration(milliseconds: 1));
+      expect(hosts, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(hosts.single.calls, contains('load:${official.asset.reference}'));
+
+      hosts.single.stream.add(const PreviewEvent.failure(
+        TrailerError(TrailerErrorKind.playback, code: 101),
+      ));
+      await tester.pump();
+      expect(media.state, FeaturedMediaState.resolving);
+      expect(searchToken?.isCancelled, isFalse);
+      pending.complete([official.asset, fallback.asset]);
+      await tester.pump();
+      await tester.pump();
+      expect(hosts, hasLength(2));
+      expect(hosts.first.calls.last, 'dispose');
+      expect(hosts.last.calls, contains('load:${fallback.asset.reference}'));
+      expect(media.state, FeaturedMediaState.playing);
+      media.dispose();
+      await tester.pump();
+      isolation.dispose();
+    });
+
+    test('successive search groups do not overlap', () async {
       final entered = Completer<void>();
       final release = Completer<void>();
       var active = 0;

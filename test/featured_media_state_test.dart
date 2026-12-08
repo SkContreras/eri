@@ -18,6 +18,7 @@ void main() {
     final gate = PlaybackIsolation();
     final late = Completer<TrailerAsset?>();
     var cancelled = false;
+    var searchStarted = false;
     var created = 0;
     final media = FeaturedMediaController(isolation:gate, createSession: (_, __) {
       created++; return null;
@@ -26,9 +27,11 @@ void main() {
     carousel.beforeSelectionChange = media.suspend;
     media.selectAnime(anime, enabled:true, profile:HomePerformanceProfile.balanced,
       resolve:(token, current) {
+        searchStarted = true;
         token.whenCancel.then((_) { cancelled = true; });
         return late.future;
       });
+    expect(searchStarted, isTrue);
     expect(media.state, FeaturedMediaState.waiting);
     await tester.pump(const Duration(seconds:3));
     expect(media.state, FeaturedMediaState.resolving);
