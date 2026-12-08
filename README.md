@@ -2,7 +2,7 @@
 
 Versión personalizada de [JiruHub](https://github.com/jephersonRD/JiruHub) para Linux x86-64, con el título サメeri, icono propio y portada corregida de Nagatoro.
 
-Cierra サメeri si está en ejecución y ejecuta estos comandos para instalarla en tu cuenta. Requiere Bash y xdg-user-dir; el instalador verifica sus dependencias antes de copiar archivos.
+Cierra サメeri si está en ejecución. Para instalar el paquete histórico de `app/`, ejecuta estos comandos. Si quieres una compilación con YouTube integrado, sigue los pasos de la sección Código fuente. El instalador requiere Bash y xdg-user-dir.
 
 ```bash
 git clone https://github.com/SkContreras/eri.git
@@ -19,11 +19,13 @@ Abre esta carpeta en VS Code. El proyecto usa Flutter 3.35.7. El punto de entrad
 Para compilar en Linux con Flutter 3.35.7 y las dependencias de desarrollo de GTK 3, Clang, CMake, Ninja, libmpv y WebKitGTK 4.1 instaladas:
 
 ```bash
-flutter pub get
-flutter build linux --release
+bash scripts/build-release.sh
+./install.sh build/linux/x64/release/bundle
 ```
 
-El ejecutable compilado queda en `build/linux/x64/release/bundle/`. El instalador acepta un bundle compilado mediante `./install.sh build/linux/x64/release/bundle` o el paquete histórico de `app/` y selecciona las siete extensiones de esta edición del catálogo incluido en `extensions/`.
+El script compila con el identificador de escritorio `com.skcontreras.sameeri` para YouTube integrado. En `build/linux/x64/release/` deja el directorio `bundle/` y los archivos `sameeri-linux-x86_64.tar.gz` y `sameeri-linux-x86_64.tar.gz.sha256`, listos para adjuntar a una Release. Los avances requieren el permiso del usuario en Ajustes. Un paquete anterior conserva las opciones con las que se compiló.
+
+El instalador usa el paquete que recibe y añade las siete extensiones de esta edición incluidas en `extensions/`.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 
@@ -184,11 +186,11 @@ Pendiente local: `flutter analyze lib/views/pages/main_page.dart` y `flutter run
 
 Se incorpora `lib/views/widgets/home/featured_hero.dart` y se sustituye el Hero de demostración de StreamingHome por datos reales de historial/favoritos. El fondo exterior es transparente, los backdrops se obtienen mediante TMDB y las imágenes verticales no se amplían como fondo. Sin backdrop se mantiene un degradado. La acción Ver abre la ruta de detalle; Mi lista usa DatabaseService.toggleFavorite y actualiza HomePageController. Las secciones inferiores reutilizan los widgets existentes con datos reales, en lugar de registros ficticios. No se inventa un porcentaje de afinidad ni un enlace de vídeo. El reproductor opcional queda preparado para una URL autorizada en el Paso 7.
 
-Pendiente local: `flutter analyze lib/views/widgets/home/featured_hero.dart lib/views/widgets/home/streaming_home.dart` y `flutter run -d linux`. Comprobar una cuenta vacía, historial/favoritos, TMDB configurado y sin configurar, navegación, guardado y eliminación de favoritos, contraste y dimensiones. Validar MediaKit con un avance autorizado en el Paso 7. Android no usa StreamingHome.
+Pendiente local: `flutter analyze lib/views/widgets/home/featured_hero.dart lib/views/widgets/home/streaming_home.dart` y `flutter run -d linux`. Comprobar una cuenta vacía, historial/favoritos, TMDB configurado y sin configurar, navegación, guardado y eliminación de favoritos, contraste y dimensiones. Android no usa StreamingHome.
 
 ## Pasos 7 y 8: Tráilers y recomendaciones
 
-El Hero usa zoom reversible de 14 s y un botón de tráiler que abre YouTube en el navegador. AniList proporciona metadatos y el ID de YouTube; Jikan es respaldo cuando existe idMal. No se extraen streams de YouTube ni se usan episodios como avances. MediaKit conserva el soporte opcional para una URL directa autorizada. No se incluyen vídeos ni nuevas dependencias. La caché de metadatos usa Hive (24 h, respaldo anterior ante fallos); no modifica esquemas Isar.
+El Hero usa zoom reversible de 14 s y un botón de tráiler que abre YouTube en el navegador. AniList proporciona metadatos y el ID de YouTube; Jikan es respaldo cuando existe idMal. No se extraen streams de YouTube ni se usan episodios como avances. No se incluyen vídeos ni nuevas dependencias. La caché de metadatos usa Hive (24 h, respaldo anterior ante fallos); no modifica esquemas Isar.
 
 La recomendación usa hasta ocho títulos distintos del historial/favoritos, coincidencia exacta normalizada con AniList, frecuencia de géneros y hasta 35 candidatos populares no adultos. Se excluyen títulos conocidos e identificadores observados, se exige un banner horizontal y se muestra un porcentaje heurístico solo con coincidencia positiva. Para recomendaciones nuevas, Ver abre la búsqueda existente con el título precargado; no se inventan URL de extensión ni se permite guardar un favorito sin identificador real. Los registros conocidos mantienen sus acciones de detalle y favoritos. Sin historial, coincidencias o red, se mantiene el Hero anterior o el estado vacío. No se implementa TMDB videos ni Kitsu en este paso; TMDB continúa siendo proveedor de backdrops para registros conocidos.
 
@@ -222,7 +224,7 @@ flutter run -d linux
 Usa r para hot reload y R para hot restart. Comprueba el resultado antes de compilar release:
 
 ```bash
-flutter build linux --release
+bash scripts/build-release.sh
 bash -n install.sh launch-sameeri.sh uninstall.sh
 ./install.sh build/linux/x64/release/bundle
 ```
@@ -311,7 +313,7 @@ Pendiente local: bash -n install.sh launch-sameeri.sh uninstall.sh; instalar en 
 
 ## Siguiente actualización: Hero, privacidad y diseño adaptable
 
-Se separan los permisos de metadatos del destacado, recomendaciones personalizadas y reproducción automática de avances. Los permisos nuevos quedan desactivados por defecto; el permiso previo de recomendaciones se conserva. El inicio puede usar metadatos TMDB ya almacenados y portadas existentes sin consultar títulos a AniList. Las búsquedas de metadatos del destacado y recomendaciones tienen tokens de cancelación y cachés separados; apagar una opción no revoca la otra. Las imágenes remotas existentes siguen descargándose desde sus proveedores. El Hero intenta banner AniList, backdrop TMDB guardado, portada desenfocada y degradado, en ese orden; la paleta se actualiza con la imagen disponible. El permiso de autoplay solo habilita avances directos HTTPS autorizados que se suministren a previewUrl; todavía no hay proveedor de tales URLs. YouTube conserva el botón externo, sin extracción ni reproducción automática. Se adaptan la altura del Hero, botones, tarjetas de progreso y biblioteca a la escala de texto; el contenido del Hero puede desplazarse. No se ha reproducido el desbordamiento exacto ni ejecutado pruebas. Validar ventanas estrechas, títulos largos, escalas 100/150/200%, portadas locales y remotas, errores de imagen, permisos independientes y tráiler externo. No se modifica Android ni main.
+Se separan los permisos de metadatos del destacado, recomendaciones personalizadas y reproducción automática de avances. Los permisos nuevos quedan desactivados por defecto; el permiso previo de recomendaciones se conserva. El inicio puede usar metadatos TMDB ya almacenados y portadas existentes sin consultar títulos a AniList. Las búsquedas de metadatos del destacado y recomendaciones tienen tokens de cancelación y cachés separados; apagar una opción no revoca la otra. Las imágenes remotas existentes siguen descargándose desde sus proveedores. El Hero intenta banner AniList, backdrop TMDB guardado, portada desenfocada y degradado, en ese orden; la paleta se actualiza con la imagen disponible. Los avances del Hero usan referencias de YouTube. La reproducción integrada depende del permiso de YouTube y de la compilación; el inicio automático se puede activar por separado. El enlace al navegador sigue disponible cuando se encuentra un avance. Se adaptan la altura del Hero, botones, tarjetas de progreso y biblioteca a la escala de texto; el contenido del Hero puede desplazarse. No se ha reproducido el desbordamiento exacto ni ejecutado pruebas. Validar ventanas estrechas, títulos largos, escalas 100/150/200%, portadas locales y remotas, errores de imagen, permisos independientes y tráiler externo. No se modifica Android ni main.
 
 ### Restauración del icono de Eris
 

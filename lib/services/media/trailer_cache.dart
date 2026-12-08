@@ -1,10 +1,10 @@
 import 'package:jiruhub/models/trailer_candidate.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 
-/// In-memory LRU of references, including confirmed empty searches.
+/// In-memory LRU of references, including short-lived empty searches.
 class TrailerCache {
   TrailerCache({this.capacity = 100, this.ttl = const Duration(hours: 24),
-      this.negativeTtl = const Duration(hours: 1), DateTime Function()? clock})
+      this.negativeTtl = const Duration(minutes: 1), DateTime Function()? clock})
       : _clock = clock ?? DateTime.now {
     if (capacity <= 0 || ttl <= Duration.zero || negativeTtl <= Duration.zero) {
       throw ArgumentError('Cache capacity and TTL must be positive');

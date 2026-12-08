@@ -62,7 +62,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   bool _bridgeReady = false;
   bool _htmlRequested = false;
   bool _handshakeConfirmed = false;
-  Completer<void>? _resetAck;
+  Completer<TrailerError?>? _resetAck;
   int? _resetGeneration;
   bool _reuseFailed = false;
 
@@ -104,7 +104,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
           // actual top-level load callbacks still invalidate the document.
           final allowed = policy.allows(request.url,
             mainFrame: request.isMainFrame, initial: !host._bridgeReady) ||
-            (Platform.isLinux && host._handshakeConfirmed &&
+            (Platform.isLinux && host._handshakeConfirmed && host._active != null &&
               host._expectedVideoId != null &&
               policy.allowsActiveEmbed(request.url, host._expectedVideoId!));
           PreviewDiagnostics.trace(PreviewTraceStage.navigationDecision, allowed: allowed, mainFrame: request.isMainFrame);
@@ -230,12 +230,14 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     if (!_disposed) _events.add(event);
   }
 
-  void _rejectDocument() {
+  void _rejectDocument({
+    TrailerError error = const TrailerError(TrailerErrorKind.infrastructure),
+  }) {
     if (_disposed || !_trustedDocument) return;
     PreviewDiagnostics.trace(PreviewTraceStage.documentRejected);
     _trustedDocument = false;
     _active = null;
-    _emit(const PreviewEvent.failure(TrailerError(TrailerErrorKind.infrastructure)));
+    _emit(PreviewEvent.failure(error));
     // No outbound JS is executed against a document we no longer trust.
     unawaited(dispose().catchError((Object _) {}));
   }
@@ -247,9 +249,20 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       PreviewDiagnostics.trace(PreviewTraceStage.probeChannelReceived);
       return;
     }
-    final msg = YouTubeBridgeMessage.decode(raw, expectedNonce: _nonce);
+    final result = YouTubeBridgeMessage.inspect(raw, expectedNonce: _nonce);
+    final msg = result.message;
     if (msg == null) {
-      PreviewDiagnostics.trace(PreviewTraceStage.bridgeRejected);
+      final generation = result.authenticatedGeneration;
+      final resetAck = generation == _resetGeneration ? _resetAck : null;
+      if (generation != null &&
+          (generation == _active || resetAck != null && !resetAck.isCompleted)) {
+        const error = TrailerError(TrailerErrorKind.protocolError);
+        PreviewDiagnostics.trace(PreviewTraceStage.bridgeProtocolError, generation: generation);
+        if (resetAck != null && !resetAck.isCompleted) resetAck.complete(error);
+        _rejectDocument(error: error);
+      } else {
+        PreviewDiagnostics.trace(PreviewTraceStage.bridgeRejected);
+      }
       return;
     }
     PreviewDiagnostics.trace(PreviewTraceStage.bridgeMessage, generation: msg.generation,
@@ -293,15 +306,18 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         break;
       case 'ended':
         _active = null;
+        _expectedVideoId = null;
         _emit(const PreviewEvent(PreviewEventType.completed));
         break;
       case 'stopped':
         _active = null;
+        _expectedVideoId = null;
         _emit(const PreviewEvent(PreviewEventType.stopped));
         break;
       case 'error':
       case 'autoplayBlocked':
         _active = null;
+        _expectedVideoId = null;
         final code = msg.type == 'autoplayBlocked' ? 'autoplayBlocked' : msg.value;
         final kind = code == 'loadTimeout' ? TrailerErrorKind.loadTimeout :
           (code == 101 || code == 150 || code == 153 || code == 100 ||
@@ -428,12 +444,13 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       if (!supportsReuse || generation != _generation) {
         throw const TrailerError(TrailerErrorKind.unavailable);
       }
-      final ack = Completer<void>();
+      final ack = Completer<TrailerError?>();
       _resetAck = ack;
       _resetGeneration = generation;
       try {
         await _send(YouTubeBridgeCommand.reset(generation));
-        await ack.future.timeout(const Duration(seconds: 2));
+        final error = await ack.future.timeout(const Duration(seconds: 2));
+        if (error != null) throw error;
         if (_disposed || !_trustedDocument) {
           throw const TrailerError(TrailerErrorKind.unavailable);
         }

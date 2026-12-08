@@ -10,11 +10,11 @@ class FeaturedCarousel extends StatefulWidget {
     required this.onView, required this.autoplay,
     this.profile = HomePerformanceProfile.balanced, this.rotation = true,
     this.interval = const Duration(seconds: 12), this.animations = true,
-    this.initialSound = false, this.youtubeAllowed = false, this.previewSeconds = 0, this.onFeedback,
+    this.youtubeAllowed = false, this.previewSeconds = 0, this.onFeedback,
     this.initialIndex = 0, this.onSelectionChanged, this.tmdbArtwork = false});
   final List<Featured> items;
   final ValueChanged<String> onView;
-  final bool autoplay, rotation, animations, initialSound;
+  final bool autoplay, rotation, animations;
   final Duration interval;
   final bool youtubeAllowed;
   final int previewSeconds;
@@ -157,7 +157,6 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             tmdbArtwork: widget.tmdbArtwork,
             profile: widget.profile,
             animations: widget.animations,
-            initialSound: widget.initialSound,
             youtubeAllowed: widget.youtubeAllowed, previewSeconds: widget.previewSeconds,
             active: _controller.active,
             autoplay: widget.autoplay && _controller.active,

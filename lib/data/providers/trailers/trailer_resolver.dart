@@ -7,36 +7,40 @@ import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/services/media/trailer_cache.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
-import 'anilist_trailer_provider.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'jikan_trailer_provider.dart';
-import 'direct_trailer_provider.dart';
 import 'trailer_provider.dart';
 import 'tmdb_trailer_provider.dart';
 
 class TrailerResolver {
-  static const resolutionLimit = Duration(seconds: 8);
   static Future<void> _queue = Future.value();
   static final _providers = <TrailerProvider>[
-    AniListTrailerProvider(), TmdbTrailerProvider(), JikanTrailerProvider(),
+    TmdbTrailerProvider(), JikanTrailerProvider(),
   ];
 
-  static TrailerAsset? direct(
-    String? authorizedUrl, {
-    String provider = 'direct',
-    String? language,
-    bool official = false,
-    Duration? duration,
-    int? resolution,
-  }) => DirectTrailerProvider().resolveAuthorized(
-    authorizedUrl, provider: provider, language: language, official: official,
-    duration: duration, resolution: resolution,
-  );
+  static bool lookupAllowed({required bool recommendation}) =>
+      recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled;
 
-  /// Existing UI fallback: return the highest-ranked YouTube reference.
+  /// AniList already supplied this ID with the featured metadata.
+  static TrailerAsset? preloadedYouTube(String? id, {
+    required bool recommendation,
+    bool embedding = false,
+    TrailerCache? cache,
+  }) {
+    if (!lookupAllowed(recommendation: recommendation)) return null;
+    final asset = TrailerAsset.youtube(id, provider: 'anilist');
+    if (asset == null || (cache ?? TrailerCache.shared).isRejected(asset, embedding: embedding)) {
+      return null;
+    }
+    return asset;
+  }
+
+  /// The browser path can use the preloaded ID without looking up alternatives.
   static Future<TrailerAsset?> youtube({
     required String? id,
     required int? malId,
     required bool recommendation,
+    required Duration budget,
     bool Function()? stillCurrent,
     CancelToken? cancelToken,
     List<String> titles = const [],
@@ -47,22 +51,24 @@ class TrailerResolver {
     bool? hasPrequel,
     List<TrailerProvider>? providers,
   }) async {
+    if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return null;
+    final primary = preloadedYouTube(id, recommendation: recommendation);
+    if (primary != null) return primary;
     final values = await resolveCandidates(id: id, malId: malId,
-      recommendation: recommendation, stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
+      recommendation: recommendation, budget: budget,
+      stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
       year: year, format: format, anilistId: anilistId, seasonNumber: seasonNumber,
       hasPrequel: hasPrequel, providers: providers);
-    final youtube = values.where((c) => c.asset.source == TrailerSource.youtube);
-    return youtube.isEmpty ? null : youtube.first.asset;
+    return values.isEmpty ? null : values.first.asset;
   }
 
-  /// Direct authorized media wins without a network lookup. The remaining
-  /// providers are searched sequentially and ranked, at most three results.
-  /// The deadline includes queue wait; a cancelled network request cannot cache.
+  /// Queries TMDB and Jikan in parallel for alternatives to the preloaded ID.
+  /// The caller supplies the remaining budget, including time waiting in the queue.
   static Future<List<TrailerCandidate>> resolveCandidates({
-    String? authorizedUrl,
     required String? id,
     required int? malId,
     required bool recommendation,
+    required Duration budget,
     bool Function()? stillCurrent,
     CancelToken? cancelToken,
     List<String> titles = const [],
@@ -74,37 +80,43 @@ class TrailerResolver {
     List<TrailerProvider>? providers,
     bool embedding = false,
   }) {
-    if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return Future.value([]);
-    final local = direct(authorizedUrl);
-    if (local != null) return Future.value([TrailerCandidate(asset: local)]);
+    if (budget <= Duration.zero || cancelToken?.isCancelled == true ||
+        !(stillCurrent?.call() ?? true)) return Future.value([]);
     final epoch = TmdbTrailerProvider.generation;
     final keySetting = JiruHubStorage.getSetting(SettingKey.tmdbKey);
     final artwork = JiruHubStorage.getSetting(SettingKey.homeTmdbArtwork);
     final languageSetting = JiruHubStorage.getSetting(SettingKey.language);
     final language = languageSetting is String && languageSetting.trim().isNotEmpty
       ? languageSetting.trim().replaceAll('_', '-') : 'ja';
-    bool allowed() => cancelToken?.isCancelled != true && (stillCurrent?.call() ?? true) &&
+    final token = cancelToken ?? CancelToken();
+    bool allowed() => !token.isCancelled && (stillCurrent?.call() ?? true) &&
       epoch == TmdbTrailerProvider.generation &&
       JiruHubStorage.getSetting(SettingKey.tmdbKey) == keySetting &&
       JiruHubStorage.getSetting(SettingKey.homeTmdbArtwork) == artwork &&
       JiruHubStorage.getSetting(SettingKey.language) == languageSetting &&
-      (recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled);
+      lookupAllowed(recommendation: recommendation);
     if (!allowed()) return Future.value([]);
     final key = jsonEncode([recommendation, anilistId, malId, id, titles, year,
       format, seasonNumber, hasPrequel, language, keySetting.hashCode, artwork]);
     final cache = TrailerCache.shared;
     final result = Completer<List<TrailerCandidate>>();
-    final token = cancelToken ?? CancelToken();
     final found = <TrailerCandidate>[];
-    bool completeSearch = true;
+    var providersStarted = false;
+    var completeSearch = true;
+    var canCacheEmpty = providers == null;
 
-    List<TrailerCandidate> ranked() => TrailerCandidate.rank(found.where((c) => !cache.isRejected(c.asset, embedding: embedding)), language, DateTime.now());
+    List<TrailerCandidate> ranked({bool forEmbedding = false}) => TrailerCandidate.rank(
+      found.where((c) => !cache.isRejected(c.asset, embedding: forEmbedding)),
+      language, DateTime.now());
     void finish(List<TrailerCandidate> values) {
       if (!result.isCompleted) result.complete(values);
     }
-    token.whenCancel.then((_) { if (!allowed()) finish([]); });
-    final deadline = Timer(resolutionLimit, () {
-      final partial = allowed() ? ranked() : <TrailerCandidate>[];
+    token.whenCancel.then((_) => finish([]));
+    final deadline = Timer(budget, () {
+      final partial = allowed() ? ranked(forEmbedding: embedding) : <TrailerCandidate>[];
+      if (allowed() && providersStarted && canCacheEmpty && found.isEmpty) {
+        cache.store(key, []);
+      }
       finish(partial);
       token.cancel('Trailer deadline');
     });
@@ -117,56 +129,59 @@ class TrailerResolver {
     result.future.whenComplete(() { deadline.cancel(); watcher.cancel(); });
 
     final media = <String, dynamic>{
-      'trailer': {'site': 'youtube', 'id': id},
       'idMal': malId, 'anilistId': anilistId, 'titles': titles,
       'year': year, 'format': format, 'seasonNumber': seasonNumber,
       'hasPrequel': hasPrequel, 'preferredLanguage': language, 'cancelToken': token,
     };
+    Future<void> query(TrailerProvider provider) async {
+      if (!allowed()) return;
+      final name = provider is TmdbTrailerProvider ? PreviewDiagnosticProvider.tmdb :
+        provider is JikanTrailerProvider ? PreviewDiagnosticProvider.jikan : null;
+      if (name != null) PreviewDiagnostics.record(PreviewDiagnosticEvent.providerQuery, provider: name);
+      try {
+        if (provider is MultiTrailerProvider) {
+          final values = await provider.candidates(media, recommendation: recommendation);
+          if (allowed()) found.addAll(values.where((c) => c.asset.reference != id));
+        } else {
+          final asset = await provider.resolve(media, recommendation: recommendation);
+          if (allowed() && asset != null && asset.reference != id) {
+            found.add(TrailerCandidate(asset: asset,
+              seasonConfirmed: format == 'TV' && asset.provider == 'jikan' && malId != null));
+          }
+        }
+      } catch (error) {
+        completeSearch = false;
+        if (error is ProviderCoolingDown ||
+            error is DioException && error.response?.statusCode == 429) {
+          canCacheEmpty = false;
+        }
+        if (name != null && !token.isCancelled) {
+          PreviewDiagnostics.record(PreviewDiagnosticEvent.providerFailed, provider: name);
+        }
+      }
+    }
+
     _queue = _queue.then((_) async {
-      if (token.isCancelled || !allowed()) { finish([]); return; }
+      if (!allowed()) { finish([]); return; }
       try {
         final cached = providers == null ? cache.lookup(key) : null;
         if (cached != null) {
-          final usable = cached.where((c) => !cache.isRejected(c.asset, embedding:embedding)).toList();
+          final usable = cached.where((c) => !cache.isRejected(c.asset, embedding: embedding)).toList();
           if (usable.isNotEmpty || cached.isEmpty) { finish(usable); return; }
         }
-        for (final provider in providers ?? _providers) {
-          if (token.isCancelled || !allowed()) return;
-          final name = provider is AniListTrailerProvider ? PreviewDiagnosticProvider.anilist :
-            provider is TmdbTrailerProvider ? PreviewDiagnosticProvider.tmdb :
-            provider is JikanTrailerProvider ? PreviewDiagnosticProvider.jikan : null;
-          if (name != null) PreviewDiagnostics.record(PreviewDiagnosticEvent.providerQuery, provider:name);
-          try {
-            if (provider is MultiTrailerProvider) {
-              final values = await provider.candidates(media, recommendation: recommendation);
-              if (token.isCancelled || !allowed()) return;
-              found.addAll(values.where((c) => c.asset.source == TrailerSource.youtube));
-            } else {
-              final asset = await provider.resolve(media, recommendation: recommendation);
-              if (token.isCancelled || !allowed()) return;
-              if (asset != null && asset.source == TrailerSource.youtube) {
-                // AniList and Jikan use the exact anime entry rather than
-                // a franchise-level series match. Video type is not reported.
-                found.add(TrailerCandidate(asset: asset,
-                  seasonConfirmed: format == 'TV' &&
-                    ((asset.provider == 'anilist' && (anilistId != null || malId != null)) ||
-                     (asset.provider == 'jikan' && malId != null))));
-              }
-            }
-          } catch (_) {
-            completeSearch = false;
-            if (name != null && !token.isCancelled) PreviewDiagnostics.record(PreviewDiagnosticEvent.providerFailed, provider:name);
-          }
+        providersStarted = true;
+        await Future.wait((providers ?? _providers).map(query));
+        if (!allowed()) return;
+        if (canCacheEmpty && found.isEmpty) {
+          cache.store(key, []);
+        } else if (providers == null && completeSearch) {
+          // Keep embed-denied references in the cache for the browser fallback.
+          final all = ranked();
+          if (all.isNotEmpty) cache.store(key, all);
         }
-        if (token.isCancelled || !allowed()) return;
-        final values = ranked();
-        if (providers == null && completeSearch && (found.isEmpty || found.any((c) => !cache.isRejected(c.asset)))) {
-          // Cache unfiltered embed-denied references for the explicit browser fallback.
-          cache.store(key, TrailerCandidate.rank(found.where((c) => !cache.isRejected(c.asset)), language, DateTime.now()));
-        }
-        finish(values);
+        finish(ranked(forEmbedding: embedding));
       } catch (_) {
-        finish(allowed() && !token.isCancelled ? ranked() : []);
+        finish(allowed() ? ranked(forEmbedding: embedding) : []);
       } finally {
         if (!result.isCompleted) finish([]);
       }

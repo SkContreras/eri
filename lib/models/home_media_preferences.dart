@@ -3,8 +3,8 @@ import 'home_performance_profile.dart';
 /// A zero saved duration means the selected profile's default.
 class HomeMediaPreferences {
   const HomeMediaPreferences({required this.autoplay, required this.youtube,
-    required this.directSound, required this.profile, required this.seconds});
-  final bool autoplay, youtube, directSound;
+    required this.profile, required this.seconds});
+  final bool autoplay, youtube;
   final HomePerformanceProfile profile;
   final int seconds;
 

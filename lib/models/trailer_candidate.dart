@@ -1,6 +1,6 @@
 import 'trailer_asset.dart';
 
-enum TrailerProviderKind { anilist, jikan, tmdb, direct }
+enum TrailerProviderKind { anilist, jikan, tmdb }
 
 /// Only identity-verified candidates enter ranking.
 class TrailerCandidate {
@@ -33,16 +33,12 @@ class TrailerCandidate {
   static List<TrailerCandidate> rank(Iterable<TrailerCandidate> candidates,
       String language, DateTime now) {
     int priority(TrailerCandidate c) => switch (c.provider) {
-      TrailerProviderKind.direct => 0,
       TrailerProviderKind.anilist => 1,
       TrailerProviderKind.tmdb => 2,
       TrailerProviderKind.jikan => 3,
       null => 4,
     };
     final sorted = candidates.toList()..sort((a, b) {
-      final direct = (a.asset.source == TrailerSource.directVideo ? 0 : 1)
-          .compareTo(b.asset.source == TrailerSource.directVideo ? 0 : 1);
-      if (direct != 0) return direct;
       final points = b.score(language, now).compareTo(a.score(language, now));
       if (points != 0) return points;
       final source = priority(a).compareTo(priority(b));

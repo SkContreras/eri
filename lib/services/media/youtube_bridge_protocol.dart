@@ -14,57 +14,71 @@ class YouTubeBridgeMessage {
   static const states = {-1, 0, 1, 2, 3, 5};
   static const errorCodes = {2, 5, 100, 101, 150, 153,
     'invalidOrigin', 'invalidVideoId', 'invalidLimit', 'loadTimeout',
-    'apiLoad', 'playerCommand'};
+    'apiLoad', 'playerCommand', 'unknown'};
   static const stopReasons = {'hidden', 'durationLimit', 'replaced',
     'requested', 'disposed'};
 
-  static YouTubeBridgeMessage? decode(String raw, {String? expectedNonce}) {
-    if (raw.length > maxMessageLength) return null;
+  static YouTubeBridgeMessage? decode(String raw, {String? expectedNonce}) =>
+      inspect(raw, expectedNonce: expectedNonce).message;
+
+  /// Authenticates the bounded envelope before interpreting the event schema.
+  static ({YouTubeBridgeMessage? message, int? authenticatedGeneration}) inspect(
+      String raw, {String? expectedNonce}) {
+    const ignored = (message: null, authenticatedGeneration: null);
+    if (raw.length > maxMessageLength) return ignored;
+    final Object? object;
     try {
-      final object = jsonDecode(raw);
-      if (object is! Map<String, dynamic>) return null;
-      if (expectedNonce != null) {
-        if (object['nonce'] != expectedNonce) return null;
-        object.remove('nonce');
-      }
-      final type = object['type'];
-      final generation = object['generation'];
-      if (type is! String || generation is! int ||
-          generation < -1 || generation > maxGeneration) return null;
-      String? field;
-      switch (type) {
-        case 'bridgeReady':
-          if (generation != -1) return null;
-          break;
-        case 'loading':
-        case 'ready':
-        case 'autoplayBlocked':
-        case 'ended':
-        case 'resetDone':
-          break;
-        case 'stateChanged':
-          field = 'state';
-          if (object[field] is! int || !states.contains(object[field])) return null;
-          break;
-        case 'error':
-          field = 'code';
-          if (!(object[field] is int || object[field] is String) ||
-              !errorCodes.contains(object[field])) return null;
-          break;
-        case 'stopped':
-          field = 'reason';
-          if (object[field] is! String || !stopReasons.contains(object[field])) return null;
-          break;
-        default:
-          return null;
-      }
-      if (type != 'bridgeReady' && generation < 0) return null;
-      if (object.length != (field == null ? 2 : 3) ||
-          !object.keys.every((key) => key == 'type' || key == 'generation' || key == field)) return null;
-      return YouTubeBridgeMessage._(type, generation, field == null ? null : object[field]);
-    } catch (_) {
-      return null;
+      object = jsonDecode(raw);
+    } on FormatException {
+      return ignored;
     }
+    if (object is! Map<String, dynamic>) return ignored;
+    if (expectedNonce != null && object.remove('nonce') != expectedNonce) return ignored;
+    final generation = object['generation'];
+    if (generation is! int || generation < -1 || generation > maxGeneration) {
+      return ignored;
+    }
+    return (
+      message: _decodeEvent(object, generation),
+      authenticatedGeneration: expectedNonce == null ? null : generation,
+    );
+  }
+
+  static YouTubeBridgeMessage? _decodeEvent(
+      Map<String, dynamic> object, int generation) {
+    final type = object['type'];
+    if (type is! String) return null;
+    String? field;
+    switch (type) {
+      case 'bridgeReady':
+        if (generation != -1) return null;
+        break;
+      case 'loading':
+      case 'ready':
+      case 'autoplayBlocked':
+      case 'ended':
+      case 'resetDone':
+        break;
+      case 'stateChanged':
+        field = 'state';
+        if (object[field] is! int || !states.contains(object[field])) return null;
+        break;
+      case 'error':
+        field = 'code';
+        if (!(object[field] is int || object[field] is String) ||
+            !errorCodes.contains(object[field])) return null;
+        break;
+      case 'stopped':
+        field = 'reason';
+        if (object[field] is! String || !stopReasons.contains(object[field])) return null;
+        break;
+      default:
+        return null;
+    }
+    if (type != 'bridgeReady' && generation < 0) return null;
+    if (object.length != (field == null ? 2 : 3) ||
+        !object.keys.every((key) => key == 'type' || key == 'generation' || key == field)) return null;
+    return YouTubeBridgeMessage._(type, generation, field == null ? null : object[field]);
   }
 }
 

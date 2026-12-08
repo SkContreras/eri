@@ -129,6 +129,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.aniListToken, '');
     await _initSetting(SettingKey.aniListUserId, '');
     await _initSetting(SettingKey.autoTracking, true);
+    await _initSetting(SettingKey.homeConsentAnswered, false);
     await _initSetting(SettingKey.homeOnlineDiscovery, false);
     await _initSetting(SettingKey.homeMetadata, false);
     await _initSetting(SettingKey.homeTmdbArtwork, false);
@@ -138,7 +139,6 @@ class JiruHubStorage {
     await _initSetting(SettingKey.homePerformanceProfile, 'balanced');
     await _initSetting(SettingKey.homeRotation, true);
     await _initSetting(SettingKey.homeAnimations, true);
-    await _initSetting(SettingKey.homeSound, false);
     await _initSetting(SettingKey.homeRecommendationCount, 6);
     await _initSetting(SettingKey.homeRotationSeconds, 12);
     await _initSetting(SettingKey.windowSize, "1280,720");
@@ -212,7 +212,6 @@ class SettingKey {
   static const homeMetadata = 'SameeriHomeMetadata';
   static const homeRotation = 'SameeriHomeRotation';
   static const homeAnimations = 'SameeriHomeAnimations';
-  static const homeSound = 'SameeriHomeSound';
   static const homeRecommendationCount = 'SameeriHomeRecommendationCount';
   static const homeRotationSeconds = 'SameeriHomeRotationSeconds';
   static const homeImdbRatings = 'SameeriHomeImdbRatings';
@@ -220,6 +219,7 @@ class SettingKey {
   static const homePlaybackTaste = 'SameeriHomePlaybackTaste';
   static const homeFeedback = 'SameeriHomeFeedback';
   static const homePerformanceProfile = 'SameeriHomePerformanceProfile';
+  static const homeConsentAnswered = 'SameeriHomeConsentAnswered';
   static const homeYouTubePreview = 'SameeriHomeYouTubePreview';
   static const homePreviewSeconds = 'SameeriHomePreviewSeconds';
   static const homeAutoplay = 'SameeriHomeAutoplay';

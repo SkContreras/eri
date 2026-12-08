@@ -20,7 +20,7 @@ enum PreviewTraceStage {
   nativeWait, nativeCreated, handshakeConfirmed,
   nativePrepare, assetLoaded, navigationDecision, pageStarted, resourceError,
   channelRegistered, htmlLoadStart, htmlLoadReturned, nativePrepareFailed,
-  documentRejected, bridgeRejected, bridgeMessage, bridgeWait, bridgeConnected,
+  documentRejected, bridgeRejected, bridgeProtocolError, bridgeMessage, bridgeWait, bridgeConnected,
   bridgeTimeout, commandStart, commandDone, hostVisibility, hostPlay,
   sessionCreate, sessionCreated, surfaceAttached, muteStart, loadStart,
   loadDone, playStart, playDone, controllerTimeout, controllerException,

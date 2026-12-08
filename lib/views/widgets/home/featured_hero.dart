@@ -12,6 +12,8 @@ import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -44,15 +46,16 @@ class FeaturedHero extends StatefulWidget {
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
-    this.animations = true, this.initialSound = false, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0,
+    this.showPreviewActions = true,
+    this.animations = true, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
-  final bool isFavorite, autoplay, active, animations, initialSound, tmdbArtwork;
+  final bool isFavorite, autoplay, active, animations, tmdbArtwork;
   final HomePerformanceProfile profile;
   final ValueChanged<FeaturedMediaState>? onMediaState;
   final FeaturedMediaController? mediaController;
-  final bool youtubeAllowed;
+  final bool youtubeAllowed, showPreviewActions;
   final int previewSeconds;
 
   @override
@@ -224,6 +227,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       widget.item.identity == identity;
     try {
       final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
+        budget: widget.profile.previewResolveTimeout,
         anilistId: item.trailerAniListId ?? item.anilistId,
         seasonNumber: item.trailerSeasonNumber, hasPrequel: item.trailerHasPrequel,
         recommendation: item.anilistId != null, stillCurrent: current,
@@ -294,7 +298,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.identity != widget.item.identity || oldWidget.autoplay != widget.autoplay ||
         oldWidget.profile != widget.profile || oldWidget.youtubeAllowed != widget.youtubeAllowed ||
-        oldWidget.previewSeconds != widget.previewSeconds || oldWidget.initialSound != widget.initialSound ||
+        oldWidget.previewSeconds != widget.previewSeconds ||
         oldWidget.active != widget.active) {
       _manualPreview = false;
       _blockedUntilSelection = false;
@@ -321,10 +325,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
     }
     if (oldWidget.autoplay != widget.autoplay || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
-        oldWidget.youtubeAllowed != widget.youtubeAllowed || oldWidget.initialSound != widget.initialSound ||
+        oldWidget.youtubeAllowed != widget.youtubeAllowed ||
         oldWidget.previewSeconds != widget.previewSeconds || oldWidget.item.youtubeId != widget.item.youtubeId ||
         oldWidget.item.malId != widget.item.malId ||
-        oldWidget.item.previewUrl != widget.item.previewUrl ||
         oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
     }
@@ -351,7 +354,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _syncPreview() {
     final enabled = !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
         (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) && _previewVisible;
-    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.previewUrl}|${widget.item.youtubeId}|${widget.item.malId}|${widget.youtubeAllowed}|${widget.initialSound}|${widget.previewSeconds}';
+    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.youtubeId}|${widget.item.malId}|${widget.youtubeAllowed}|${widget.previewSeconds}';
     if (_previewKey == key && _mediaController.state != FeaturedMediaState.suspended) return;
     _previewKey = key;
     _nativeVisible = false;
@@ -360,9 +363,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _mediaController.suspend();
     } else {
       _mediaController.selectAnime(widget.item, enabled: enabled, profile: widget.profile,
-        allowYouTube: _canEmbed, initialSound: widget.initialSound, limit: _previewLimit);
+        allowYouTube: _canEmbed, limit: _previewLimit);
     }
   }
+
+  static const _previewPermissionRequired = 'Los avances están desactivados.';
 
   String? _previewUnavailable(Featured item) {
     if (!widget.profile.autoplay) return 'El perfil de rendimiento desactiva los avances.';
@@ -370,9 +375,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (!_visible) return 'El avance no está en la pantalla activa.';
     if (!_windowVisible) return 'Activa la ventana de Sameeri para reproducir.';
     if (!_heroVisible) return 'Muestra más de la mitad del área destacada.';
-    if (TrailerResolver.direct(item.previewUrl) != null) return null;
+    if (!_allowsTrailerLookup(item)) return _previewPermissionRequired;
     if (!_hasYouTube(item)) return 'No hay una fuente de avance disponible.';
-    if (!widget.youtubeAllowed) return 'Activa los avances de YouTube en Ajustes.';
+    if (!widget.youtubeAllowed) return _previewPermissionRequired;
     if (!embeddedYouTubeAvailable) return 'Esta compilación no admite YouTube integrado.';
     return null;
   }
@@ -384,6 +389,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       PreviewFailureReason.embeddingDenied => 'YouTube no permite reproducir este avance dentro de la aplicación.',
       PreviewFailureReason.clientIdentity => 'YouTube no reconoció la identidad del reproductor.',
       PreviewFailureReason.nativeInfrastructure => 'No se pudo iniciar el reproductor integrado.',
+      PreviewFailureReason.protocolError => 'El reproductor integrado envió una respuesta inválida.',
       PreviewFailureReason.graphics => 'El reproductor encontró un problema gráfico.',
       PreviewFailureReason.timeout => 'El avance tardó demasiado en cargar.',
       PreviewFailureReason.autoplayBlocked => 'YouTube bloqueó el inicio de la reproducción.',
@@ -592,7 +598,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),
-            if (!_mediaController.state.holdsCarousel)
+            if (widget.showPreviewActions && !_mediaController.state.holdsCarousel)
               Tooltip(
                 message: _previewUnavailable(it) ?? 'Reproducir dentro de Sameeri',
                 child: TextButton.icon(
@@ -601,25 +607,46 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
                   label: const Text('Reproducir avance'),
                 ),
               ),
-            if ((it.youtubeId != null || it.malId != null ||
-                (widget.tmdbArtwork && it.artworkYear != null &&
-                  ['TV', 'MOVIE'].contains(it.artworkFormat))) &&
-                (it.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled))
+            if (widget.showPreviewActions && _hasYouTube(it))
               YouTubePreviewView(opening: _openingTrailer,
                 onOpen: () => _openTrailer(it)),
           ]),
-          if (!_mediaController.state.holdsCarousel && (_previewFailure ?? _previewUnavailable(it)) != null)
-            Text((_previewFailure ?? _previewUnavailable(it))!,
-              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          if (widget.showPreviewActions && !_mediaController.state.holdsCarousel)
+            _previewStatus(it),
 
         ]),
       ),
     ),
   );
 
+  Widget _previewStatus(Featured item) {
+    final message = _previewFailure ?? _previewUnavailable(item);
+    if (message == null) return const SizedBox.shrink();
+    final description = Text(message,
+      style: const TextStyle(color: Colors.white70, fontSize: 12));
+    if (message != _previewPermissionRequired) return description;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: [
+        description,
+        TextButton(
+          onPressed: () {
+            Get.find<MainController>().changeTab(4);
+            router.go('/settings');
+          },
+          child: const Text('Ajustes'),
+        ),
+      ],
+    );
+  }
+
+  bool _allowsTrailerLookup(Featured item) =>
+      item.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled;
+
   bool _hasYouTube(Featured it) => (it.youtubeId != null || it.malId != null ||
       (widget.tmdbArtwork && it.artworkYear != null && ['TV','MOVIE'].contains(it.artworkFormat))) &&
-      (it.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled);
+      _allowsTrailerLookup(it);
 
   Widget _title(Featured item, bool compact) {
     final text = Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,

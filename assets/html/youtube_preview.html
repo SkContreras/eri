@@ -21,6 +21,7 @@
   const viewport = document.getElementById('viewport');
   const documentNonce = '__SAMEERI_DOCUMENT_NONCE__';
   const validId = /^[A-Za-z0-9_-]{11}$/;
+  const youtubeErrors = new Set([2, 5, 100, 101, 150, 153]);
   let active = null;
   let lastGeneration = -1;
   let disposed = false;
@@ -109,7 +110,8 @@
             if (state === 0) finish(session, 'ended');
           },
           onError(event) {
-            if (current(session)) finish(session, 'error', {code: event.data});
+            const code = event?.data;
+            finish(session, 'error', {code: youtubeErrors.has(code) ? code : 'unknown'});
           },
           onAutoplayBlocked() {
             if (current(session)) finish(session, 'autoplayBlocked');

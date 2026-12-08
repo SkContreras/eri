@@ -56,7 +56,7 @@ void main() {
     var created = 0;
     final controller = FeaturedMediaController(isolation: gate,
       createSession: (_, __) { created++; return PreviewSession(player); });
-    final asset = TrailerAsset.direct('https://example.org/preview.mp4');
+    final asset = TrailerAsset.youtube('abcdefghijk');
     controller.select(asset, enabled: true);
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
@@ -92,7 +92,7 @@ void main() {
     var created = 0;
     final controller = FeaturedMediaController(isolation: gate,
       createSession: (_, __) { created++; return null; });
-    controller.select(TrailerAsset.direct('https://example.org/preview.mp4'), enabled: true);
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
     final episode = gate.reserveEpisode();
     await tester.pump(const Duration(seconds: 4));
     expect(created, 0);

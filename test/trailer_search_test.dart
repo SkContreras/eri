@@ -1,14 +1,26 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_provider.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
+import 'package:jiruhub/models/featured.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/trailer_candidate.dart';
+import 'package:jiruhub/models/trailer_error.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/preview_circuit_breaker.dart';
+import 'package:jiruhub/services/media/preview_player.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/trailer_cache.dart';
+import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'preview_player_contract_test.dart' show FakeHost;
 
 class FakeProvider implements TrailerProvider {
   FakeProvider(this.run);
@@ -29,10 +41,10 @@ void main() {
   test('ranking uses all six weights, deduplicates, limits candidates', () {
     expect(official.score('ja-JP', now), 100);
     expect(official.score('es-MX', now), 90);
-    final direct = TrailerCandidate(asset: TrailerAsset.direct('https://example.org/a.mp4')!);
     final another = TrailerCandidate(asset: TrailerAsset.youtube('abcdefghij3')!);
-    expect(TrailerCandidate.rank([fallback, official, official, another, direct], 'ja', now),
-      [direct, official, fallback]);
+    final fourth = TrailerCandidate(asset: TrailerAsset.youtube('abcdefghij4')!);
+    expect(TrailerCandidate.rank([fallback, official, official, another, fourth], 'ja', now),
+      [official, fallback, another]);
   });
 
   test('exact season requires more than just a matching year', () {
@@ -71,7 +83,7 @@ void main() {
     cache.store('none', []);
     cache.store('anime', [official]);
     expect(cache.lookup('none'), isEmpty);
-    clock = now.add(const Duration(hours: 1));
+    clock = now.add(const Duration(minutes: 1));
     expect(cache.lookup('none'), isNull);
     expect(cache.lookup('anime'), [official]);
     cache.store('other', [official, fallback]);
@@ -81,6 +93,8 @@ void main() {
   });
 
   group('resolver coordination', () {
+    const profile = HomePerformanceProfile.balanced;
+    final budget = profile.previewResolverBudget(Duration.zero);
     late Directory directory;
     setUpAll(() async {
       directory = await Directory.systemTemp.createTemp('trailer-search-');
@@ -99,16 +113,140 @@ void main() {
       await directory.delete(recursive: true);
     });
 
-    test('authorized direct media bypasses network', () async {
-      final values = await TrailerResolver.resolveCandidates(
-        authorizedUrl: 'https://example.org/a.mp4', id: null, malId: null,
-        recommendation: true, providers: [FakeProvider(() async {
-          fail('network must not be called');
-        })]);
-      expect(values.single.asset.source, TrailerSource.directVideo);
+    test('partial candidates arrive before the controller deadline', () {
+      fakeAsync((time) {
+        final slowResult = Completer<TrailerAsset?>();
+        final token = CancelToken();
+        final completion = Completer<List<TrailerCandidate>>();
+        List<TrailerCandidate>? candidates;
+        Object? error;
+        var slowProviderStarted = false;
+        completion.future.timeout(profile.previewResolveTimeout).then<void>(
+          (result) { candidates = result; },
+          onError: (Object failure) { error = failure; },
+        );
+
+        time.elapse(const Duration(milliseconds: 500));
+        final remaining = profile.previewResolverBudget(time.elapsed);
+        completion.complete(TrailerResolver.resolveCandidates(
+          id: null,
+          malId: 7,
+          recommendation: true,
+          budget: remaining,
+          cancelToken: token,
+          providers: [
+            FakeProvider(() async => fallback.asset),
+            FakeProvider(() {
+              slowProviderStarted = true;
+              return slowResult.future;
+            }),
+          ],
+        ));
+
+        try {
+          const tick = Duration(milliseconds: 1);
+          time.elapse(remaining - tick);
+          expect(slowProviderStarted, isTrue);
+          expect(candidates, isNull);
+          expect(token.isCancelled, isFalse);
+
+          time.elapse(tick);
+          expect(time.elapsed, profile.previewResolveTimeout - HomePerformanceProfile.previewResolverMargin);
+          expect(candidates?.map((candidate) => candidate.asset.reference),
+            [fallback.asset.reference]);
+          expect(token.isCancelled, isTrue);
+
+          time.elapse(HomePerformanceProfile.previewResolverMargin);
+          expect(error, isNull);
+        } finally {
+          slowResult.complete(null);
+          time.flushMicrotasks();
+        }
+      });
     });
 
-    test('only one provider runs at a time across searches', () async {
+    test('browser uses the preloaded ID without querying providers', () async {
+      var queried = false;
+      final asset = await TrailerResolver.youtube(
+        id: official.asset.reference,
+        malId: null,
+        recommendation: true,
+        budget: budget,
+        providers: [FakeProvider(() async {
+          queried = true;
+          return fallback.asset;
+        })],
+      );
+      expect(asset?.reference, official.asset.reference);
+      expect(asset?.provider, 'anilist');
+      expect(queried, isFalse);
+    });
+
+    test('providers for one search run in parallel', () async {
+      final release = Completer<void>();
+      final bothStarted = Completer<void>();
+      var started = 0;
+      final provider = FakeProvider(() async {
+        if (++started == 2) bothStarted.complete();
+        await release.future;
+        return fallback.asset;
+      });
+      final results = TrailerResolver.resolveCandidates(
+        id: null, malId: 8, recommendation: true, budget: budget,
+        providers: [provider, provider]);
+      await bothStarted.future;
+      release.complete();
+      expect(await results, hasLength(1));
+    });
+
+    testWidgets('preloaded trailer starts while alternatives are pending', (tester) async {
+      final isolation = PlaybackIsolation();
+      final hosts = <FakeHost>[];
+      final pending = Completer<List<TrailerAsset>>();
+      CancelToken? searchToken;
+      final media = FeaturedMediaController(
+        isolation: isolation, circuit: PreviewCircuitBreaker(), cache: TrailerCache(),
+        createSession: (_, __) {
+          final host = FakeHost(autoConfirm: hosts.isNotEmpty);
+          hosts.add(host);
+          return PreviewSession(YouTubePreviewPlayer(host));
+        },
+      );
+      final anime = Featured(
+        title: 'Anime', overview: '', meta: const [], backdrop: '', reason: '',
+        match: null, youtubeId: official.asset.reference, anilistId: 1,
+      );
+      media.selectAnime(anime, enabled: true, profile: profile, allowYouTube: true,
+        resolveAlternatives: (token, _) {
+          searchToken = token;
+          return pending.future;
+        });
+      expect(searchToken, isNotNull);
+      await tester.pump(profile.previewDelay - const Duration(milliseconds: 1));
+      expect(hosts, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(hosts.single.calls, contains('load:${official.asset.reference}'));
+
+      hosts.single.stream.add(const PreviewEvent.failure(
+        TrailerError(TrailerErrorKind.playback, code: 101),
+      ));
+      await tester.pump();
+      expect(media.state, FeaturedMediaState.resolving);
+      expect(searchToken?.isCancelled, isFalse);
+      pending.complete([official.asset, fallback.asset]);
+      await tester.pump();
+      await tester.pump();
+      expect(hosts, hasLength(2));
+      expect(hosts.first.calls.last, 'dispose');
+      expect(hosts.last.calls, contains('load:${fallback.asset.reference}'));
+      expect(media.state, FeaturedMediaState.playing);
+      media.dispose();
+      await tester.pump();
+      isolation.dispose();
+    });
+
+    test('successive search groups do not overlap', () async {
       final entered = Completer<void>();
       final release = Completer<void>();
       var active = 0;
@@ -122,10 +260,10 @@ void main() {
         return fallback.asset;
       });
       final first = TrailerResolver.resolveCandidates(id: null, malId: 1,
-        recommendation: true, providers: [provider]);
+        budget: budget, recommendation: true, providers: [provider]);
       await entered.future;
       final second = TrailerResolver.resolveCandidates(id: null, malId: 2,
-        recommendation: true, providers: [provider]);
+        budget: budget, recommendation: true, providers: [provider]);
       await Future<void>.delayed(Duration.zero);
       expect(calls, 1);
       release.complete();
@@ -137,9 +275,9 @@ void main() {
     testWidgets('deadline includes queue wait and does not publish late candidates', (tester) async {
       final lateResult = Completer<TrailerAsset?>();
       final search = TrailerResolver.resolveCandidates(id: null, malId: 4,
-        recommendation: true, providers: [FakeProvider(() => lateResult.future)]);
+        budget: budget, recommendation: true, providers: [FakeProvider(() => lateResult.future)]);
       await tester.pump();
-      await tester.pump(const Duration(seconds: 8));
+      await tester.pump(budget);
       expect(await search, isEmpty);
       lateResult.complete(fallback.asset);
       await tester.pump();
@@ -148,7 +286,7 @@ void main() {
     test('inactive selection cannot publish a result', () async {
       var current = true;
       final values = await TrailerResolver.resolveCandidates(id: null, malId: 3,
-        recommendation: true, stillCurrent: () => current,
+        budget: budget, recommendation: true, stillCurrent: () => current,
         providers: [FakeProvider(() async { current = false; return fallback.asset; })]);
       expect(values, isEmpty);
     });

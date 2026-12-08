@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
@@ -12,7 +13,7 @@ import 'trailer_provider.dart';
 /// TMDB references are YouTube IDs, never direct playable media URLs.
 class TmdbTrailerProvider implements MultiTrailerProvider {
   TmdbTrailerProvider({Dio? dio}) : _dio = dio ?? Dio(BaseOptions(
-    baseUrl: 'https://api.themoviedb.org/3/',
+    baseUrl: TmdbCredential.baseUrl,
     connectTimeout: const Duration(seconds: 4),
     receiveTimeout: const Duration(seconds: 5),
   ));
@@ -126,7 +127,8 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
         HeroTmdbArtwork.enabled &&
         (recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled) &&
         JiruHubStorage.getSetting(SettingKey.tmdbKey) == key;
-    if (!allowed() || key is! String || key.trim().isEmpty) return [];
+    final credential = TmdbCredential.parse(key);
+    if (!allowed() || credential == null) return [];
     final titles = media['titles'];
     final year = media['year'];
     final format = media['format'];
@@ -140,7 +142,7 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
     Future<Map<dynamic, dynamic>> get(String path, Map<String, dynamic> params) async {
       if (!allowed()) throw StateError('Trailer search cancelled');
       final response = await TrailerProviderBackoff.shared.request<Response<dynamic>>(PreviewDiagnosticProvider.tmdb,
-        () => _dio.get<dynamic>(path, cancelToken: token, queryParameters: {'api_key': key, ...params}));
+        () => credential.get<dynamic>(_dio, path, cancelToken: token, query: params));
       if (!allowed() || response.data is! Map<dynamic, dynamic>) throw StateError('Invalid or cancelled TMDB response');
       return response.data as Map<dynamic, dynamic>;
     }
@@ -164,8 +166,8 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
       if (season == null) return [];
       path = 'tv/$id/season/$season/videos';
       seasonConfirmed = true;
-      final seasons = detail['seasons'] as List<dynamic>;
-      allowSeriesFallback = season == 1 && seasons.length == 1;
+      // A series trailer can stand in for season one after both matches.
+      allowSeriesFallback = season == 1;
     }
     Future<List<TrailerCandidate>> videos(String endpoint, String locale) async {
       final result = await get(endpoint, {'language': locale});

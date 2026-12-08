@@ -34,7 +34,6 @@ import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/list_title.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:tmdb_api/tmdb_api.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -46,11 +45,51 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late SettingsController c;
+  bool _checkingTmdb = false;
+  String? _tmdbStatus;
 
   @override
   void initState() {
     c = Get.put(SettingsController());
     super.initState();
+  }
+
+  Future<void> _saveTmdbCredential(String input) async {
+    final value = input.trim();
+    if (value == JiruHubStorage.getSetting(SettingKey.tmdbKey)) return;
+    setState(() => _tmdbStatus = null);
+    HeroTmdbArtwork.clear();
+    try {
+      await JiruHubStorage.setSetting(SettingKey.tmdbKey, value);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _tmdbStatus = 'No se pudo guardar la credencial.');
+      }
+    }
+  }
+
+  Future<void> _checkTmdbCredential() async {
+    if (_checkingTmdb) return;
+    final value = JiruHubStorage.getSetting(SettingKey.tmdbKey);
+    setState(() {
+      _checkingTmdb = true;
+      _tmdbStatus = null;
+    });
+    final result = await TmdbApi.checkCredential(value);
+    if (!mounted) return;
+
+    setState(() {
+      _checkingTmdb = false;
+      if (value != JiruHubStorage.getSetting(SettingKey.tmdbKey)) return;
+      _tmdbStatus = switch (result) {
+        TmdbCredentialCheck.missing => 'Introduce una clave API o un token de lectura.',
+        TmdbCredentialCheck.invalidFormat => 'El formato de la credencial no es válido.',
+        TmdbCredentialCheck.accepted => 'TMDB aceptó la credencial.',
+        TmdbCredentialCheck.rejected => 'TMDB rechazó la credencial.',
+        TmdbCredentialCheck.rateLimited => 'TMDB limitó las solicitudes. Inténtalo más tarde.',
+        TmdbCredentialCheck.unavailable => 'No se pudo comprobar la credencial con TMDB.',
+      };
+    });
   }
 
   List<Widget> _buildContent() {
@@ -82,14 +121,13 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 10),
         ValueListenableBuilder(
           valueListenable: JiruHubStorage.settings.listenable(keys: [
-            SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homeSound,
+            SettingKey.homeAutoplay, SettingKey.homeYouTubePreview,
             SettingKey.homePerformanceProfile, SettingKey.homePreviewSeconds,
           ]),
           builder: (context, box, _) {
             final prefs = HomeMediaPreferences(
               autoplay: box.get(SettingKey.homeAutoplay) == true,
               youtube: box.get(SettingKey.homeYouTubePreview) == true,
-              directSound: box.get(SettingKey.homeSound) == true,
               profile: HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
               seconds: HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds)),
             );
@@ -107,10 +145,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     : 'Guardar permiso; integración aún pendiente de validación nativa.',
                   buildValue: () => prefs.youtube,
                   onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeYouTubePreview, v)),
-                SettingsSwitchTile(title: 'Sonido automático',
-                  buildSubtitle: () => 'Solo fuentes directas compatibles. YouTube siempre inicia silenciado.',
-                  buildValue: () => prefs.directSound,
-                  onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeSound, v)),
                 SettingsRadiosTile<String>(title: 'Perfil de rendimiento',
                   itemNameValue: const {'Económico':'economy','Equilibrado':'balanced','Cinematográfico':'cinematic'},
                   buildGroupValue: () => prefs.profile.name,
@@ -123,7 +157,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   !prefs.profile.autoplay ? 'Perfil económico: sin reproductores integrados.'
                   : '${prefs.automatic ? "Autoplay activo" : "Solo reproducción manual"} · Hasta ${prefs.limit.inSeconds} s · '
                     '${prefs.youtube && embeddedYouTubeAvailable ? "YouTube permitido" : prefs.youtube ? "YouTube pendiente de validación" : "YouTube integrado desactivado"} · '
-                    '${prefs.directSound ? "Sonido inicial en fuentes directas" : "Inicio silenciado"}')),
+                    'Inicio silenciado')),
               ]),
             );
           },
@@ -143,7 +177,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
             SettingsSwitchTile(
               title: 'Imágenes y logotipos de TMDB',
-              buildSubtitle: () => 'Consulta el título y año del destacado en TMDB cuando su permiso de metadatos esté activo. Requiere tu propia clave API y uso autorizado.',
+              buildSubtitle: () => 'Consulta el título y año del destacado en TMDB cuando su permiso de metadatos esté activo. Requiere una credencial de TMDB y uso autorizado.',
               buildValue: () => HeroTmdbArtwork.enabled,
               onChanged: (value) async {
                 await JiruHubStorage.setSetting(SettingKey.homeTmdbArtwork, value);
@@ -246,32 +280,28 @@ class _SettingsPageState extends State<SettingsPage> {
         subTitle: 'settings.general-subtitle'.i18n,
         content: Column(
           children: [
-            // TMDB KEY 设置
             SettingsIntpuTile(
-              title: 'settings.tmdb-key'.i18n,
-              buildSubtitle: () {
-                if (!Platform.isAndroid) {
-                  return 'settings.tmdb-key-subtitle'.i18n;
-                }
-                final key =
-                    JiruHubStorage.getSetting(SettingKey.tmdbKey) as String;
-                if (key.isEmpty) {
-                  return 'common.unset'.i18n;
-                }
-                // 替换为*号
-                return key.replaceAll(RegExp(r"."), '*');
-              },
-              onChanged: (value) {
-                HeroTmdbArtwork.clear();
-                JiruHubStorage.setSetting(SettingKey.tmdbKey, value);
-                TmdbApi.tmdb = TMDB(
-                  ApiKeys(value, ''),
-                  defaultLanguage: JiruHubStorage.getSetting(SettingKey.language),
-                );
-              },
-              buildText: () {
-                return JiruHubStorage.getSetting(SettingKey.tmdbKey);
-              },
+              title: 'Credencial de TMDB',
+              buildSubtitle: () => 'Opcional. Admite una clave API v3 o un token de lectura v4.',
+              obscureText: true,
+              onChanged: _saveTmdbCredential,
+              buildText: () =>
+                  JiruHubStorage.getSetting(SettingKey.tmdbKey) as String? ?? '',
+            ),
+            SettingsTile(
+              title: 'Conexión con TMDB',
+              buildSubtitle: () => _checkingTmdb
+                  ? 'Comprobando…'
+                  : _tmdbStatus ?? 'Comprueba la credencial guardada.',
+              trailing: Platform.isAndroid
+                  ? TextButton(
+                      onPressed: _checkingTmdb ? null : _checkTmdbCredential,
+                      child: const Text('Comprobar'),
+                    )
+                  : fluent.Button(
+                      onPressed: _checkingTmdb ? null : _checkTmdbCredential,
+                      child: const Text('Comprobar'),
+                    ),
             ),
             // 语言设置
             SettingsRadiosTile(
