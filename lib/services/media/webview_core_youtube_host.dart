@@ -104,7 +104,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
           // actual top-level load callbacks still invalidate the document.
           final allowed = policy.allows(request.url,
             mainFrame: request.isMainFrame, initial: !host._bridgeReady) ||
-            (Platform.isLinux && host._handshakeConfirmed &&
+            (Platform.isLinux && host._handshakeConfirmed && host._active != null &&
               host._expectedVideoId != null &&
               policy.allowsActiveEmbed(request.url, host._expectedVideoId!));
           PreviewDiagnostics.trace(PreviewTraceStage.navigationDecision, allowed: allowed, mainFrame: request.isMainFrame);
@@ -293,15 +293,18 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         break;
       case 'ended':
         _active = null;
+        _expectedVideoId = null;
         _emit(const PreviewEvent(PreviewEventType.completed));
         break;
       case 'stopped':
         _active = null;
+        _expectedVideoId = null;
         _emit(const PreviewEvent(PreviewEventType.stopped));
         break;
       case 'error':
       case 'autoplayBlocked':
         _active = null;
+        _expectedVideoId = null;
         final code = msg.type == 'autoplayBlocked' ? 'autoplayBlocked' : msg.value;
         final kind = code == 'loadTimeout' ? TrailerErrorKind.loadTimeout :
           (code == 101 || code == 150 || code == 153 || code == 100 ||

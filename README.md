@@ -2,7 +2,7 @@
 
 Versión personalizada de [JiruHub](https://github.com/jephersonRD/JiruHub) para Linux x86-64, con el título サメeri, icono propio y portada corregida de Nagatoro.
 
-Cierra サメeri si está en ejecución y ejecuta estos comandos para instalarla en tu cuenta. Requiere Bash y xdg-user-dir; el instalador verifica sus dependencias antes de copiar archivos.
+Cierra サメeri si está en ejecución. Para instalar el paquete histórico de `app/`, ejecuta estos comandos. Si quieres una compilación con YouTube integrado, sigue los pasos de la sección Código fuente. El instalador requiere Bash y xdg-user-dir.
 
 ```bash
 git clone https://github.com/SkContreras/eri.git
@@ -19,11 +19,13 @@ Abre esta carpeta en VS Code. El proyecto usa Flutter 3.35.7. El punto de entrad
 Para compilar en Linux con Flutter 3.35.7 y las dependencias de desarrollo de GTK 3, Clang, CMake, Ninja, libmpv y WebKitGTK 4.1 instaladas:
 
 ```bash
-flutter pub get
-flutter build linux --release
+bash scripts/build-release.sh
+./install.sh build/linux/x64/release/bundle
 ```
 
-El ejecutable compilado queda en `build/linux/x64/release/bundle/`. El instalador acepta un bundle compilado mediante `./install.sh build/linux/x64/release/bundle` o el paquete histórico de `app/` y selecciona las siete extensiones de esta edición del catálogo incluido en `extensions/`.
+El script compila con el identificador de escritorio `com.skcontreras.sameeri` para YouTube integrado. En `build/linux/x64/release/` deja el directorio `bundle/` y los archivos `sameeri-linux-x86_64.tar.gz` y `sameeri-linux-x86_64.tar.gz.sha256`, listos para adjuntar a una Release. Los avances requieren el permiso del usuario en Ajustes. Un paquete anterior conserva las opciones con las que se compiló.
+
+El instalador usa el paquete que recibe y añade las siete extensiones de esta edición incluidas en `extensions/`.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 
@@ -222,7 +224,7 @@ flutter run -d linux
 Usa r para hot reload y R para hot restart. Comprueba el resultado antes de compilar release:
 
 ```bash
-flutter build linux --release
+bash scripts/build-release.sh
 bash -n install.sh launch-sameeri.sh uninstall.sh
 ./install.sh build/linux/x64/release/bundle
 ```

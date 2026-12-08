@@ -129,6 +129,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.aniListToken, '');
     await _initSetting(SettingKey.aniListUserId, '');
     await _initSetting(SettingKey.autoTracking, true);
+    await _initSetting(SettingKey.homeConsentAnswered, false);
     await _initSetting(SettingKey.homeOnlineDiscovery, false);
     await _initSetting(SettingKey.homeMetadata, false);
     await _initSetting(SettingKey.homeTmdbArtwork, false);
@@ -220,6 +221,7 @@ class SettingKey {
   static const homePlaybackTaste = 'SameeriHomePlaybackTaste';
   static const homeFeedback = 'SameeriHomeFeedback';
   static const homePerformanceProfile = 'SameeriHomePerformanceProfile';
+  static const homeConsentAnswered = 'SameeriHomeConsentAnswered';
   static const homeYouTubePreview = 'SameeriHomeYouTubePreview';
   static const homePreviewSeconds = 'SameeriHomePreviewSeconds';
   static const homeAutoplay = 'SameeriHomeAutoplay';

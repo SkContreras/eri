@@ -36,6 +36,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   final _home = Get.find<HomePageController>();
   final _features = <String, Future<Featured>>{};
   bool _saving = false;
+  bool _savingHomeConsent = false;
   bool _resolving = false;
   Future<List<Featured>>? _recommendation;
   String? _profileKey;
@@ -282,15 +283,69 @@ class _StreamingHomeState extends State<StreamingHome> {
     }
   }
 
+  Future<void> _saveHomeConsent({required bool allow}) async {
+    if (_savingHomeConsent) return;
+    setState(() => _savingHomeConsent = true);
+    try {
+      await JiruHubStorage.settings.putAll({
+        if (allow) ...{
+          SettingKey.homeOnlineDiscovery: true,
+          SettingKey.homeMetadata: true,
+          SettingKey.homeYouTubePreview: true,
+        },
+        SettingKey.homeConsentAnswered: true,
+      });
+    } catch (_) {
+      if (mounted) {
+        showPlatformSnackbar(
+          context: context,
+          title: 'Privacidad',
+          content: 'No se pudo guardar tu elección.',
+          severity: fluent.InfoBarSeverity.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingHomeConsent = false);
+    }
+  }
+
+  Widget _homeConsent() => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Recomendaciones y avances', style: Theme.of(context).textTheme.titleMedium),
+        const Text(
+          'AniList recibe el título destacado y hasta ocho títulos de tu historial y '
+          'favoritos para recomendarte anime. Jikan ayuda a buscar avances y YouTube '
+          'los reproduce. TMDB es opcional y consulta el título y año del destacado '
+          'si lo activas y añades tu clave. Puedes cambiar estos permisos en Ajustes.',
+        ),
+        Wrap(spacing: 8, children: [
+          FilledButton(
+            onPressed: _savingHomeConsent ? null : () => _saveHomeConsent(allow: true),
+            child: const Text('Activar'),
+          ),
+          TextButton(
+            onPressed: _savingHomeConsent ? null : () => _saveHomeConsent(allow: false),
+            child: const Text('Ahora no'),
+          ),
+        ]),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homeSound, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeConsentAnswered, SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homeSound, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeImdbRatings, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
     final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
     final metadata = AnimeDiscovery.metadataEnabled;
     final autoplay = AnimeDiscovery.autoplay;
     final youtubeAllowed = box.get(SettingKey.homeYouTubePreview) == true;
+    final showHomeConsent = box.get(SettingKey.homeConsentAnswered) != true &&
+        !online && !metadata && !youtubeAllowed;
     final initialSound = box.get(SettingKey.homeSound) == true;
     final previewSeconds = HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds));
     final rotation = box.get(SettingKey.homeRotation) != false;
@@ -388,6 +443,7 @@ class _StreamingHomeState extends State<StreamingHome> {
         child: Padding(
           padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 30),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (showHomeConsent) _homeConsent(),
             FutureBuilder<List<Featured>>(
               key: ValueKey(profileKey),
               future: _recommendation,
@@ -432,6 +488,7 @@ class _StreamingHomeState extends State<StreamingHome> {
               );
                 return FeaturedHero(
                 profile: performance, animations: animations,
+                showPreviewActions: false,
                 item: const Featured(
                   title: 'サメeri', overview: 'Encuentra un título para comenzar tu biblioteca.',
                   meta: [], backdrop: '', reason: 'Tu espacio de entretenimiento', match: null),
@@ -449,7 +506,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                   icon: const Icon(Icons.refresh_rounded),
                   label: const Text('Renovar recomendaciones'),
                 )),
-            if (!online)
+            if (!online && !showHomeConsent)
               Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
                 const Expanded(child: Text('Recomendaciones en línea desactivadas.', style: TextStyle(color: Colors.white60))),
                 TextButton(onPressed: () {
