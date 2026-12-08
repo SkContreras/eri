@@ -28,6 +28,7 @@ import 'package:jiruhub/utils/bt_server.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -65,7 +66,27 @@ class VideoPlayerController extends GetxController {
 
   // 播放器
   final player = Player();
-  late final videoController = VideoController(player);
+  // Read the persisted preference only when creating a new player.
+  // Keep Linux decoding on CPU while independently testing texture rendering.
+  late final videoController = _createVideoController();
+
+  VideoController _createVideoController() {
+    if (!Platform.isLinux) return VideoController(player);
+    final mode = resolveEpisodeRenderMode(
+      saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
+      environment: Platform.environment,
+    );
+    final hardware = mode.requestHardware;
+    logger.info('[EpisodeProbe] mode=${mode.name} '
+        'render=${hardware ? 'hardware-requested' : 'software'} hwdec=no');
+    return VideoController(
+      player,
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration: hardware,
+        hwdec: 'no',
+      ),
+    );
+  }
 
   final showSidebar = false.obs;
   final isOpenSidebar = false.obs;

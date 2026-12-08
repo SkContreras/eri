@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_js/flutter_js.dart';
+import 'package:quickjs_engine/quickjs_engine.dart';
 import 'package:jiruhub/utils/log.dart';
 
 const dartBridgeMessageName = 'DART_BRIDGE_MESSAGE_NAME';

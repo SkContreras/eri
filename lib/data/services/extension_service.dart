@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_js/extensions/fetch.dart';
+import 'package:quickjs_engine/extensions/fetch.dart';
 import 'package:get/get.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart';
@@ -14,13 +14,13 @@ import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter_js/flutter_js.dart';
+import 'package:quickjs_engine/quickjs_engine.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
-import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
 
 class ExtensionService {
+  static const bool _useLegacyJscBridge = false;
   late JavascriptRuntime runtime;
   late Extension extension;
   String _cuurentRequestUrl = '';
@@ -44,17 +44,9 @@ class ExtensionService {
     final content = file.readAsStringSync();
 
     // 初始化runtime
-    if (Platform.isAndroid) {
-      runtime = QuickJsRuntime2(stackSize: 1024 * 1024);
-    } else if (Platform.isWindows) {
-      runtime = QuickJsRuntime2();
-    } else if (Platform.isLinux) {
-      runtime = JavascriptCoreRuntime();
-    } else {
-      runtime = JavascriptCoreRuntime();
-    }
-    runtime.enableFetch();
-    runtime.enableHandlePromises();
+    // Experimental branch: use the same QuickJS-NG engine and direct bridge.
+    runtime = getJavascriptRuntime(xhr: false);
+    await runtime.enableFetch();
 
     jsLog(dynamic args) {
       logger.info(args[0]);
@@ -151,7 +143,7 @@ class ExtensionService {
     jsGetMessage(dynamic args) async {
       final setting =
           await DatabaseService.getExtensionSetting(extension.package, args[0]);
-      return setting!.value ?? setting.defaultValue;
+      return setting?.value ?? setting?.defaultValue;
     }
 
     jsCleanSettings(dynamic args) async {
@@ -254,7 +246,7 @@ class ExtensionService {
         'querySelectorAll', (dynamic args) => jsQuerySelectorAll(args));
     // css 选择器
     runtime.onMessage('querySelector', (arg) => jsQuerySelector(arg));
-    if (Platform.isLinux) {
+    if (_useLegacyJscBridge) {
       handleDartBridge(String channelName, Function fn) {
         jsBridge.setHandler(channelName, (message) async {
           try {
@@ -292,7 +284,7 @@ class ExtensionService {
     final cryptoJs = await rootBundle.loadString('assets/js/CryptoJS.min.js');
     final jsencrypt = await rootBundle.loadString('assets/js/jsencrypt.min.js');
     final md5 = await rootBundle.loadString('assets/js/md5.min.js');
-    runtime.evaluate(Platform.isLinux
+    final bootstrap = runtime.evaluate(_useLegacyJscBridge
         ? '''
 $cryptoJs
 $jsencrypt
@@ -549,6 +541,7 @@ async function stringify(callback) {
             name = "${extension.name}";
             // 在 load 中注册的 keys
             settingKeys = [];
+            pendingSettings = [];
             async request(url, options) {
               options = options || {};
               options.headers = options.headers || {};
@@ -612,7 +605,12 @@ async function stringify(callback) {
             async registerSetting(settings) {
               console.log(JSON.stringify([settings]));
               this.settingKeys.push(settings.key);
-              return sendMessage("registerSetting", JSON.stringify([settings]));
+              // Serialize writes: several extensions call registerSetting without await.
+              const previous = this.pendingSettings[this.pendingSettings.length - 1];
+              const pending = Promise.resolve(previous).then(() =>
+                sendMessage("registerSetting", JSON.stringify([settings])));
+              this.pendingSettings.push(pending);
+              return pending;
             }
             async load() {}
           }
@@ -623,22 +621,25 @@ async function stringify(callback) {
           }
     ''');
 
+    if (bootstrap.isError) throw StateError(bootstrap.stringResult);
     final ext = extScript.replaceAll(RegExp(r'export default class.*'),
         'class $className extends Extension {');
 
-    runtime.evaluate('''
+    final initialize = runtime.evaluate('''
       $ext
-      if(typeof ${className}Instance !== 'undefined'){
-        delete ${className}Instance;
-      }
       var ${className}Instance = new $className();
-      ${className}Instance.load().then(()=>{
-        if(${Platform.isLinux}){
-           DartBridge.sendMessage("cleanSettings$className",JSON.stringify([extension.settingKeys]));
-        }
-        sendMessage("cleanSettings", JSON.stringify([extension.settingKeys]));
-      });
+      (async () => {
+        await ${className}Instance.load();
+        await Promise.all(${className}Instance.pendingSettings);
+        await sendMessage("cleanSettings", JSON.stringify([${className}Instance.settingKeys]));
+        return "initialized";
+      })();
     ''');
+    final completed = await runtime.handlePromise(initialize,
+      timeout: const Duration(seconds: 10));
+    if (completed.isError || completed.stringResult != 'initialized') {
+      throw StateError('Extension initialization failed: ${completed.stringResult}');
+    }
     isinit = true;
   }
 
@@ -682,7 +683,7 @@ async function stringify(callback) {
   Future<List<ExtensionListItem>> latest(int page) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(Platform.isLinux
+        await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.latest($page)'
             : 'stringify(()=>${className}Instance.latest($page))'),
       );
@@ -705,7 +706,7 @@ async function stringify(callback) {
   }) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(Platform.isLinux
+        await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)})'
             : 'stringify(()=>${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)}))'),
       );
@@ -725,11 +726,11 @@ async function stringify(callback) {
   }) async {
     late String eval;
     if (filter == null) {
-      eval = Platform.isLinux
+      eval = _useLegacyJscBridge
           ? '${className}Instance.createFilter()'
           : 'stringify(()=>${className}Instance.createFilter())';
     } else {
-      eval = Platform.isLinux
+      eval = _useLegacyJscBridge
           ? '${className}Instance.createFilter(JSON.parse(\'${jsonEncode(filter)}\'))'
           : 'stringify(()=>${className}Instance.createFilter(JSON.parse(\'${jsonEncode(filter)}\')))';
     }
@@ -750,9 +751,9 @@ async function stringify(callback) {
   Future<ExtensionDetail> detail(String url) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(Platform.isLinux
+        await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.detail("$url")'
-            : 'stringify(()=>${className}Instance.detail("$url"))'),
+            : 'stringify(()=>${className}Instance.detail(${jsonEncode(url)}))'),
       );
       final result =
           ExtensionDetail.fromJson(jsonDecode(jsResult.stringResult));
@@ -764,9 +765,9 @@ async function stringify(callback) {
   Future<Object?> watch(String url) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(Platform.isLinux
+        await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.watch("$url")'
-            : 'stringify(()=>${className}Instance.watch("$url"))'),
+            : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
       );
       final data = jsonDecode(jsResult.stringResult);
 
@@ -789,7 +790,7 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(
-            'stringify(()=>${className}Instance.checkUpdate("$url"))'),
+            'stringify(()=>${className}Instance.checkUpdate(${jsonEncode(url)}))'),
       );
       return jsResult.stringResult;
     });

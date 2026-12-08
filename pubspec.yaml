@@ -21,7 +21,7 @@ dependencies:
   flutter_code_editor: ^0.3.0
   flutter_highlight: ^0.7.0
   flutter_i18n: ^0.37.0
-  flutter_js: ^0.8.0
+  quickjs_engine: 0.1.7
   flutter_markdown: ^0.6.17+1
   # GetX: controllers/reactivity and Android navigation; GoRouter: desktop.
   get: ^4.6.5
@@ -33,9 +33,10 @@ dependencies:
   isar: ^3.1.0+1
   isar_flutter_libs: ^3.1.0+1
   json_annotation: ^4.8.1
-  media_kit: ^1.1.10+1
-  media_kit_video: ^1.2.4
-  media_kit_libs_video: ^1.0.4
+  # Matched upstream release set; validate the Linux EGLImage path before merging.
+  media_kit: 1.2.6
+  media_kit_video: 2.0.1
+  media_kit_libs_video: 1.0.7
   package_info_plus: ^8.3.1
   palette_generator: ^0.3.3+2
   path: ^1.8.3

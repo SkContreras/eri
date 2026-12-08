@@ -7,9 +7,9 @@ class JiruHubDirectory {
   static late final Directory _appDocDir;
   static late final Directory _cacheDir;
 
-  static ensureInitialized() async {
-    _appDocDir = await getApplicationDocumentsDirectory();
-    _cacheDir = await getTemporaryDirectory();
+  static ensureInitialized({Directory? documentsDirectory, Directory? cacheDirectory}) async {
+    _appDocDir = documentsDirectory ?? await getApplicationDocumentsDirectory();
+    _cacheDir = cacheDirectory ?? await getTemporaryDirectory();
   }
 
   static String get getDirectory => _jiruhubDir(_appDocDir);

@@ -74,12 +74,13 @@ class _SettingsRadiosTileState<T> extends State<SettingsRadiosTile<T>> {
           for (final item in widget.itemNameValue.entries)
             fluent.ComboBoxItem<T>(
               value: item.value,
-              child: Text(item.key),
+              child: Text(item.key, maxLines: 1, overflow: TextOverflow.ellipsis),
             )
         ],
         value: widget.buildGroupValue(),
         onChanged: (value) {
-          widget.applyValue(value as T);
+          if (value == null) return;
+          widget.applyValue(value);
           setState(() {});
         },
       ),
