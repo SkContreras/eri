@@ -319,7 +319,7 @@ class _StreamingHomeState extends State<StreamingHome> {
           'AniList recibe el título destacado y hasta ocho títulos de tu historial y '
           'favoritos para recomendarte anime. Jikan ayuda a buscar avances y YouTube '
           'los reproduce. TMDB es opcional y consulta el título y año del destacado '
-          'si lo activas y añades tu clave. Puedes cambiar estos permisos en Ajustes.',
+          'si lo activas y añades una credencial. Puedes cambiar estos permisos en Ajustes.',
         ),
         Wrap(spacing: 8, children: [
           FilledButton(

@@ -1,12 +1,62 @@
+import 'package:dio/dio.dart';
+import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'package:jiruhub/models/tmdb.dart' as tmdb_model;
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:tmdb_api/tmdb_api.dart';
 
+enum TmdbCredentialCheck { missing, invalidFormat, accepted, rejected, rateLimited, unavailable }
+
 class TmdbApi {
-  static TMDB tmdb = TMDB(
-    ApiKeys(JiruHubStorage.getSetting(SettingKey.tmdbKey), ''),
-    defaultLanguage: JiruHubStorage.getSetting(SettingKey.language),
-  );
+  static final _dio = Dio(BaseOptions(
+    baseUrl: TmdbCredential.baseUrl,
+    connectTimeout: const Duration(seconds: 5),
+    receiveTimeout: const Duration(seconds: 6),
+  ));
+  static final _images = Images();
+
+  static Future<TmdbCredentialCheck> checkCredential(Object? value) async {
+    if (value == null || value is String && value.trim().isEmpty) {
+      return TmdbCredentialCheck.missing;
+    }
+    final credential = TmdbCredential.parse(value);
+    if (credential == null) return TmdbCredentialCheck.invalidFormat;
+
+    try {
+      final response = await credential.get<Map<String, dynamic>>(
+        _dio, 'configuration');
+      return response.statusCode == 200 && response.data?['images'] is Map
+          ? TmdbCredentialCheck.accepted : TmdbCredentialCheck.unavailable;
+    } on DioException catch (error) {
+      return switch (error.response?.statusCode) {
+        401 || 403 => TmdbCredentialCheck.rejected,
+        429 => TmdbCredentialCheck.rateLimited,
+        _ => TmdbCredentialCheck.unavailable,
+      };
+    }
+  }
+
+  static Future<Map<String, dynamic>> _get(
+      String path, Map<String, dynamic> query) async {
+    final credential = TmdbCredential.parse(
+      JiruHubStorage.getSetting(SettingKey.tmdbKey));
+    if (credential == null) {
+      throw const FormatException('La credencial de TMDB tiene un formato inválido.');
+    }
+    final language = JiruHubStorage.getSetting(SettingKey.language) as String? ?? 'en-US';
+    try {
+      final response = await credential.get<Map<String, dynamic>>(
+        _dio, path, query: {'language': language, ...query});
+      final data = response.data;
+      if (data == null) throw StateError('TMDB devolvió una respuesta vacía.');
+      return data;
+    } on DioException catch (error) {
+      // Forward only the status, never the authenticated request or its URL.
+      final status = error.response?.statusCode;
+      throw StateError(status == null
+          ? 'No se pudo conectar con TMDB.'
+          : 'TMDB respondió con HTTP $status.');
+    }
+  }
 
   static Future<tmdb_model.TMDBDetail?> getDetailBySearch(
     String keyword, {
@@ -31,18 +81,8 @@ class TmdbApi {
     int id,
     String mediaType,
   ) async {
-    late Map data;
-    if (mediaType == "movie") {
-      data = await tmdb.v3.movies.getDetails(
-        id,
-        appendToResponse: "credits,images",
-      );
-    } else {
-      data = await tmdb.v3.tv.getDetails(
-        id,
-        appendToResponse: "credits,images",
-      );
-    }
+    final type = mediaType == 'movie' ? 'movie' : 'tv';
+    final data = await _get('$type/$id', {'append_to_response': 'credits,images'});
     return tmdb_model.TMDBDetail(
       id: data["id"],
       mediaType: mediaType,
@@ -73,13 +113,14 @@ class TmdbApi {
   }
 
   static Future<Map> search(String keyword, {int page = 1}) {
-    return tmdb.v3.search.queryMulti(
-      keyword,
-      page: page,
-    );
+    return _get('search/multi', {
+      'query': keyword,
+      'page': page,
+      'include_adult': false,
+    });
   }
 
   static String? getImageUrl(String path, {size = ImageSizes.ORIGINAL}) {
-    return tmdb.images.getUrl(path, size: size);
+    return _images.getUrl(path, size: size);
   }
 }
