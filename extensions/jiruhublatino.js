@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         JiruHub Latino
-// @version      v0.3.5
+// @version      v0.3.6
 // @author       jephMD
 // @lang         es
 // @license      MIT
@@ -59,6 +59,17 @@ function hmacSha1Hex(key, msg) {
   return hex;
 }
 
+function catalogCard(anime) {
+  return {
+    title: anime.title,
+    url: anime.id,
+    cover: anime.cover,
+    tags: typeof anime.genres === "string" ? anime.genres.split(",").map(tag => tag.trim()) : [],
+    releaseDate: anime.releaseDate || anime.year || null,
+    popularity: Number.isInteger(anime.popularity) ? anime.popularity : null
+  };
+}
+
 export default class extends Extension {
   constructor() {
     super();
@@ -86,11 +97,7 @@ export default class extends Extension {
     const list = await this.load();
     const p = Math.max(1, parseInt(page) || 1);
     const start = (p - 1) * PAGE_SIZE;
-    return list.slice(start, start + PAGE_SIZE).map(a => ({
-      title: a.title,
-      url: a.id,
-      cover: a.cover
-    }));
+    return list.slice(start, start + PAGE_SIZE).map(catalogCard);
   }
 
   async search(kw, page) {
@@ -105,11 +112,7 @@ export default class extends Extension {
     });
     const p = Math.max(1, parseInt(page) || 1);
     const start = (p - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE).map(a => ({
-      title: a.title,
-      url: a.id,
-      cover: a.cover
-    }));
+    return filtered.slice(start, start + PAGE_SIZE).map(catalogCard);
   }
 
   async detail(id) {

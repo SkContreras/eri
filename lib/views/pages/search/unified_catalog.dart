@@ -1,256 +1,274 @@
-import 'dart:ui' show Brightness;
-import 'package:fluent_ui/fluent_ui.dart' as ui;
-import 'package:flutter/widgets.dart';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
-import 'package:jiruhub/views/widgets/grid_item_tile.dart';
-import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/views/widgets/search/search_all_extension.dart';
+import 'catalog_results.dart';
+import 'discover_poster.dart';
 
-typedef _Match = ({Extension source, ExtensionListItem item});
+const _cyan = Color(0xFF75DBED);
+const _lilac = Color(0xFFE19BDC);
+const _muted = Color(0xFFCDC9DE);
 
-String _normalize(String title) =>
-    title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-
-class UnifiedCatalog extends StatelessWidget {
-  const UnifiedCatalog({super.key, required this.sources, required this.query});
-
+class UnifiedCatalog extends StatefulWidget {
+  const UnifiedCatalog({super.key, required this.sources, required this.query, required this.type,
+    required this.controller, required this.onSearch, required this.onType, required this.onMore,
+    required this.onSource, this.cachedMedia = const []});
   final List<SearchResult> sources;
+  final Iterable<Map<dynamic, dynamic>> cachedMedia;
   final String query;
+  final ExtensionType? type;
+  final TextEditingController controller;
+  final ValueChanged<String> onSearch, onSource;
+  final ValueChanged<ExtensionType?> onType;
+  final VoidCallback onMore;
 
-  List<List<_Match>> _titles() {
-    // Interleave by position so every source can appear in the first row.
-    final grouped = <(ExtensionType, String, bool), List<_Match>>{};
-    final count = sources.fold<int>(0, (max, source) {
-      final length = source.result?.length ?? 0;
-      return length > max ? length : max;
-    });
-    for (var i = 0; i < count; i++) {
-      for (final source in sources) {
-        final items = source.result;
-        if (items == null || i >= items.length) continue;
-        final item = items[i];
-        final ext = source.runitme.extension;
-        final key = (ext.type, _normalize(item.title), ext.nsfw);
-        final group = grouped.putIfAbsent(key, () => []);
-        if (!group.any(
-            (m) => m.source.package == ext.package && m.item.url == item.url)) {
-          group.add((source: ext, item: item));
+  @override
+  State<UnifiedCatalog> createState() => _UnifiedCatalogState();
+}
+
+class _UnifiedCatalogState extends State<UnifiedCatalog> {
+  String? tag;
+  int? year;
+  CatalogOrder order = CatalogOrder.relevance;
+  bool bySource = false, filtersOpen = false;
+  final scroll = ScrollController();
+  int get filterCount => (tag == null ? 0 : 1) + (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
+
+  @override
+  void didUpdateWidget(covariant UnifiedCatalog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.type != widget.type || oldWidget.query != widget.query) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && scroll.hasClients) scroll.jumpTo(0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(List<CatalogMatch> matches) async {
+    final selected = matches.length == 1 ? matches.first : await showDialog<CatalogMatch>(
+      context: context, builder: (context) => SimpleDialog(
+        title: Text(matches.first.item.title),
+        children: [
+          Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: Text('search.available'.i18n)),
+          for (final match in matches)
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, match), child: Row(children: [
+              Expanded(child: Text(match.source.name)), const Icon(Icons.chevron_right, size: 18),
+            ])),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    if (Platform.isAndroid) {
+      Get.to(DetailPage(package: selected.source.package, url: selected.item.url, tag: selected.item.url));
+    } else {
+      router.push(Uri(path: '/detail', queryParameters: {
+        'package': selected.source.package, 'url': selected.item.url,
+      }).toString());
+    }
+  }
+
+  Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) {
+    return Semantics(selected: selected, child: Material(
+      color: Colors.transparent, shape: const StadiumBorder(), clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: ShapeDecoration(shape: StadiumBorder(side: BorderSide(
+          color: selected ? _cyan : Colors.white24)),
+          color: selected ? null : const Color(0xAA24223A),
+          gradient: selected ? const LinearGradient(colors: [_cyan, Color(0xFFC0ABF3)]) : null),
+        child: InkWell(onTap: action, child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[Icon(icon, size: 16, color: selected ? const Color(0xFF191828) : _muted), const SizedBox(width: 6)],
+            Flexible(child: Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14,
+                color: selected ? const Color(0xFF191828) : Colors.white))),
+          ]),
+        )),
+      ),
+    ));
+  }
+
+  Widget _search() => TextField(
+    controller: widget.controller, textInputAction: TextInputAction.search,
+    onSubmitted: widget.onSearch,
+    onChanged: (value) { if (value.isEmpty && widget.query.isNotEmpty) widget.onSearch(''); },
+    style: const TextStyle(color: Colors.white),
+    decoration: InputDecoration(
+      hintText: 'search.unified-hint'.i18n, hintStyle: const TextStyle(color: _muted),
+      prefixIcon: const Icon(Icons.search_rounded, color: _muted, size: 21),
+      suffixIcon: ValueListenableBuilder<TextEditingValue>(valueListenable: widget.controller,
+        builder: (context, value, _) => value.text.isEmpty ? const SizedBox.shrink() : IconButton(
+          tooltip: 'search.clear-query'.i18n, icon: const Icon(Icons.close, size: 16),
+          onPressed: () { widget.controller.clear(); widget.onSearch(''); },
+        )),
+      isDense: true, filled: true, fillColor: const Color(0xBE202539),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26),
+          borderSide: const BorderSide(color: Color(0xFF716781))),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26),
+          borderSide: const BorderSide(color: _cyan, width: 1.5)),
+    ),
+  );
+
+  Widget _header(double width) {
+    final types = Wrap(spacing: 7, runSpacing: 6, children: [
+      for (final choice in const <ExtensionType?, String>{
+        null: 'search.all', ExtensionType.bangumi: 'extension-type.video',
+        ExtensionType.manga: 'extension-type.comic', ExtensionType.fikushon: 'extension-type.novel',
+      }.entries)
+        _pill(choice.value.i18n, widget.type == choice.key, () {
+          if (widget.type != choice.key) widget.onType(choice.key);
+        }),
+    ]);
+    final actions = Wrap(spacing: 8, runSpacing: 6, children: [
+      _pill('${'search.filter'.i18n}${filterCount == 0 ? '' : ' ($filterCount)'}',
+          filtersOpen || filterCount > 0, () => setState(() => filtersOpen = !filtersOpen), icon: Icons.tune_rounded),
+      _pill('search.by-source'.i18n, bySource, () => setState(() => bySource = !bySource)),
+    ]);
+    final heading = Text('search.discover'.i18n, style: const TextStyle(
+        color: Colors.white, fontSize: 32, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -.8));
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (width > 580 * scale)
+        Row(children: [Expanded(child: heading), actions])
+      else ...[heading, const SizedBox(height: 10), actions],
+      const SizedBox(height: 14),
+      if (width >= 740 * scale)
+        Row(children: [Expanded(child: types), const SizedBox(width: 12),
+          SizedBox(width: (width * .30).clamp(235, 410).toDouble(), child: _search())])
+      else ...[types, const SizedBox(height: 10), _search()],
+    ]);
+  }
+
+  Widget _menu<T>(String label, T selected, Map<T, String> options, ValueChanged<T> change) =>
+      PopupMenuButton<T>(
+        tooltip: label, initialValue: selected, onSelected: change,
+        itemBuilder: (_) => [for (final o in options.entries) CheckedPopupMenuItem<T>(
+          value: o.key, checked: o.key == selected, child: Text(o.value))],
+        child: Chip(label: Text('$label · ${options[selected] ?? selected}'),
+            avatar: const Icon(Icons.expand_more, size: 16)),
+      );
+
+  Widget _filters(CatalogResults catalog) {
+    final tags = catalog.tags.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    return Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(
+      spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        _menu<String>('search.tag'.i18n, tag ?? '', {
+          '': 'search.any'.i18n, if (tag != null) tag!: catalog.tags[tag] ?? tag!,
+          for (final item in tags) item.key: item.value,
+        }, (v) => setState(() => tag = v.isEmpty ? null : v)),
+        _menu<int>('search.year'.i18n, year ?? 0, {
+          0: 'search.any'.i18n, if (year != null) year!: '$year',
+          for (final y in catalog.years) y: '$y',
+        }, (v) => setState(() => year = v == 0 ? null : v)),
+        _menu<CatalogOrder>('search.sort'.i18n, order, {
+          for (final value in CatalogOrder.values) value: 'search.${value.name}'.i18n,
+        }, (v) => setState(() => order = v)),
+        if (filterCount > 0) TextButton(onPressed: _reset, child: Text('search.reset'.i18n)),
+      ],
+    ));
+  }
+
+  void _reset() => setState(() { tag = null; year = null; order = CatalogOrder.relevance; });
+
+  Widget _grid(List<List<CatalogMatch>> groups, SliverGridDelegate delegate) => SliverGrid(
+    gridDelegate: delegate,
+    delegate: SliverChildBuilderDelegate((context, index) {
+      final group = groups[index];
+      final first = group.first;
+      final art = group.firstWhere((m) => m.item.cover?.trim().isNotEmpty == true, orElse: () => first);
+      final count = group.map((m) => m.source.package).toSet().length;
+      return DiscoverPoster(key: ValueKey((first.source.package, first.item.url)),
+        title: first.item.title, cover: art.item.cover, headers: art.item.headers,
+        subtitle: count > 1 ? '$count ${'search.sources'.i18n}' : first.source.name, onTap: () => _open(group));
+    }, childCount: groups.length),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = CatalogResults(widget.sources, widget.query, cachedMedia: widget.cachedMedia);
+    final rows = catalog.select(tag: tag, year: year, order: order);
+    final busy = widget.sources.any((s) => !s.completed);
+    final failed = widget.sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
+    final sections = <String, List<List<CatalogMatch>>>{};
+    if (bySource) {
+      for (final row in rows) {
+        final byPackage = <String, List<CatalogMatch>>{};
+        for (final match in row.matches) {
+          (byPackage[match.source.package] ??= []).add(match);
+        }
+        for (final section in byPackage.entries) {
+          (sections[section.key] ??= []).add(section.value);
         }
       }
     }
-    final text = _normalize(query);
-    if (text.isEmpty) return grouped.values.toList();
-    int rank(String title) => title == text
-        ? 0
-        : title.startsWith(text)
-            ? 1
-            : 2;
-    final entries = grouped.entries.toList()
-      ..sort((a, b) {
-        final order = rank(a.key.$2).compareTo(rank(b.key.$2));
-        return order == 0 ? a.key.$2.compareTo(b.key.$2) : order;
-      });
-    return entries.map((entry) => entry.value).toList();
-  }
-
-  Future<void> _open(BuildContext context, List<_Match> group) async {
-    final match = group.length == 1
-        ? group.first
-        : await ui.showDialog<_Match>(
-            context: context,
-            barrierDismissible: true,
-            builder: (_) => _SourcePicker(group),
-          );
-    if (match == null || !context.mounted) return;
-    router.push(Uri(path: '/detail', queryParameters: {
-      'package': match.source.package,
-      'url': match.item.url,
-    }).toString());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final titles = _titles();
-    final failed = sources
-        .where((s) => s.error != null)
-        .map((s) => s.runitme.extension.name);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (failed.isNotEmpty)
-        Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Text("${'search.unavailable'.i18n}: ${failed.join(', ')}")),
-      Expanded(
-          child: titles.isEmpty
-              ? Center(
-                  child: sources.any((s) => !s.completed)
-                      ? const ui.ProgressRing()
-                      : Text('common.no-result'.i18n))
-              : GridView.builder(
-                  padding: const EdgeInsets.all(16),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 200,
-                    mainAxisExtent: 275,
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 16,
-                  ),
-                  itemCount: titles.length,
-                  itemBuilder: (context, index) {
-                    final group = titles[index];
-                    final first = group.first;
-                    final providers = group.map((m) => m.source.name).toSet();
-                    return GridItemTile(
-                      title: first.item.title,
-                      cover: first.item.cover,
-                      headers: first.item.headers,
-                      subtitle: providers.length == 1
-                          ? first.source.name
-                          : "${providers.length} ${'search.sources'.i18n}",
-                      onTap: () => _open(context, group),
-                    );
-                  },
-                )),
-    ]);
-  }
-}
-
-class _SourcePicker extends StatelessWidget {
-  const _SourcePicker(this.group);
-  final List<_Match> group;
-
-  @override
-  Widget build(BuildContext context) {
-    final first = group.first.item;
-    final dark = ui.FluentTheme.of(context).brightness == Brightness.dark;
-    final ink = dark ? const Color(0xfff4f3fa) : const Color(0xff262333);
-    final muted = dark ? const Color(0xffc1bed0) : const Color(0xff605b71);
-    final accent = dark ? const Color(0xffcfc2ff) : const Color(0xff625299);
-    final surface = dark ? const Color(0xff25242c) : const Color(0xfffaf9fd);
-    final line = dark ? const Color(0xff484550) : const Color(0xffdcd8e5);
-    return Center(
-        child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 424),
-        child: Semantics(
-            namesRoute: true,
-            label: first.title,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: line),
-                boxShadow: const [
-                  BoxShadow(
-                      color: Color(0x36000000),
-                      blurRadius: 32,
-                      offset: Offset(0, 12))
-                ],
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-                child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (first.cover?.isNotEmpty == true) ...[
-                              ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: SizedBox(
-                                    width: 64,
-                                    height: 88,
-                                    child: Cover(
-                                        alt: first.title,
-                                        url: first.cover,
-                                        headers: first.headers),
-                                  )),
-                              const SizedBox(width: 14),
-                            ],
-                            Expanded(
-                                child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 76),
-                              child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(first.title,
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                          fontSize: 22,
-                                          height: 1.12,
-                                          fontWeight: FontWeight.w600,
-                                          color: ink))),
-                            )),
-                            ui.Tooltip(
-                                message: 'common.close'.i18n,
-                                child: ui.IconButton(
-                                    icon: Icon(ui.FluentIcons.chrome_close,
-                                        size: 14, color: muted),
-                                    onPressed: () => Navigator.pop(context))),
-                          ]),
-                      const SizedBox(height: 20),
-                      Text('search.available'.i18n,
-                          style: TextStyle(
-                              color: muted,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 8),
-                      for (final entry in group)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: ui.Button(
-                            onPressed: () => Navigator.pop(context, entry),
-                            style: ui.ButtonStyle(
-                              padding: WidgetStateProperty.all(
-                                  const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 9)),
-                              shape: WidgetStateProperty.all(RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(9))),
-                              backgroundColor:
-                                  WidgetStateProperty.resolveWith((states) {
-                                if (states.contains(WidgetState.pressed))
-                                  return accent.withOpacity(.22);
-                                if (states.contains(WidgetState.hovered) ||
-                                    states.contains(WidgetState.focused))
-                                  return accent.withOpacity(.14);
-                                return dark
-                                    ? const Color(0xff302f38)
-                                    : const Color(0xffefedf4);
-                              }),
-                            ),
-                            child: Row(children: [
-                              Container(
-                                  width: 30,
-                                  height: 30,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                      color: accent.withOpacity(.14),
-                                      borderRadius: BorderRadius.circular(8)),
-                                  child: Text(
-                                      entry.source.name.characters.first
-                                          .toUpperCase(),
-                                      style: TextStyle(
-                                          color: accent,
-                                          fontWeight: FontWeight.w700))),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                  child: Text(entry.source.name,
-                                      style: TextStyle(
-                                          fontSize: 15,
-                                          color: ink,
-                                          fontWeight: FontWeight.w500))),
-                              Icon(ui.FluentIcons.chevron_right,
-                                  size: 12, color: muted),
-                            ]),
-                          ),
-                        ),
-                    ]),
-              ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 12, 12),
+      child: DecoratedBox(decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF68607D)),
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xDD35263F), Color(0xED15182A), Color(0xE41B3140)], stops: [0, .49, 1]),
+        boxShadow: const [BoxShadow(color: Color(0x3058B9D0), blurRadius: 11)],
+      ), child: ClipRRect(borderRadius: BorderRadius.circular(20), child: LayoutBuilder(
+        builder: (context, box) {
+          final inset = box.maxWidth >= 700 ? 22.0 : 12.0;
+          final width = box.maxWidth - inset * 2;
+          final columns = ((width + 12) / 162).round().clamp(1, 18).toInt();
+          final cardWidth = (width - (columns - 1) * 12) / columns;
+          final delegate = SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns,
+              mainAxisExtent: cardWidth * 1.51 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 40) * 3,
+              crossAxisSpacing: 12, mainAxisSpacing: 14);
+          return CustomScrollView(controller: scroll, slivers: [
+            SliverPadding(padding: EdgeInsets.fromLTRB(inset, 18, inset, 16), sliver: SliverToBoxAdapter(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _header(width),
+                if (filtersOpen) _filters(catalog),
+                if (busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(minHeight: 2)),
+                if (failed.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
+                  child: Text("${'search.unavailable'.i18n}: ${failed.join(', ')}", style: const TextStyle(color: _muted))),
+                if (rows.isNotEmpty && (order == CatalogOrder.popular && rows.every((r) => r.popularity == null) ||
+                    (order == CatalogOrder.newest || order == CatalogOrder.oldest) && rows.every((r) => r.releaseDate == null)))
+                  Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
+              ]),
             )),
-      ),
-    ));
+            if (widget.sources.isEmpty)
+              SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))
+            else if (rows.isEmpty && !busy)
+              SliverToBoxAdapter(child: Center(child: Column(children: [
+                Text('common.no-result'.i18n, style: const TextStyle(color: Colors.white)),
+                if (filterCount > 0) TextButton(onPressed: _reset, child: Text('search.reset'.i18n)),
+              ])))
+            else if (!bySource)
+              SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset),
+                sliver: _grid([for (final row in rows) row.matches], delegate))
+            else
+              for (final source in widget.sources)
+                if (sections.containsKey(source.runitme.extension.package)) ...[
+                  SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset), sliver: SliverToBoxAdapter(
+                    child: Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                      onPressed: () => widget.onSource(source.runitme.extension.package),
+                      label: Text(source.runitme.extension.name), icon: const Icon(Icons.chevron_right))))),
+                  SliverPadding(padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
+                    sliver: _grid(sections[source.runitme.extension.package]!, delegate)),
+                ],
+            if (widget.sources.any((s) => s.hasMore))
+              SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(16),
+                child: Center(child: OutlinedButton(onPressed: busy ? null : widget.onMore,
+                  child: Text((failed.isNotEmpty && rows.isEmpty ? 'search.retry' : 'search.more').i18n))))),
+          ]);
+        },
+      ))),
+    );
   }
 }

@@ -27,7 +27,7 @@
   },
   {
     "name": "JiruHub Latino",
-    "version": "v0.3.5",
+    "version": "v0.3.6",
     "author": "jephMD",
     "lang": "es",
     "license": "MIT",
@@ -52,7 +52,7 @@
   },
   {
     "name": "MangaDex",
-    "version": "v0.0.4",
+    "version": "v0.0.5",
     "author": "bethro",
     "lang": "all",
     "license": "MIT",

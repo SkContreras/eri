@@ -235,6 +235,22 @@ class AnimeDiscovery {
     return (recent: recent, trending: select(data['trending'], dated: false), stale: stale);
   }
 
+  /// Only reuse metadata already fetched with permission. Discover does not
+  /// send extension titles or search terms to AniList.
+  static Iterable<Map<dynamic, dynamic>> get cachedCatalogMedia sync* {
+    if (!enabled) return;
+    final saved = JiruHubStorage.settings.get('sameeri.discovery.v3.rec.home.catalog.v1');
+    final catalog = saved is Map ? saved['data'] : null;
+    if (catalog is Map) {
+      for (final rows in [catalog['recent'], catalog['trending']]) {
+        if (rows is List) yield* rows.whereType<Map<dynamic, dynamic>>();
+      }
+    }
+    for (final pool in _recommendationPools.values) {
+      yield* pool.media;
+    }
+  }
+
   static int? _releaseDateKey(Object? value) {
     if (value is! Map) return null;
     final year = value['year'];

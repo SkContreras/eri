@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         MangaDex
-// @version      v0.0.4
+// @version      v0.0.5
 // @author       bethro
 // @lang         all
 // @license      MIT
@@ -16,12 +16,15 @@ function localized(values, language) {
     .find(value => typeof value === "string" && value.trim()) || "";
 }
 
-function mangaCard(manga, language, thumbnail = true) {
+function mangaCard(manga, language, thumbnail = true, statistics) {
   const cover = manga.relationships.find(item => item.type === "cover_art");
   const file = cover?.attributes?.fileName;
   return {
     title: localized(manga.attributes.title, language) || "Sin título",
     url: manga.id,
+    tags: (manga.attributes.tags || []).map(tag => localized(tag.attributes?.name, language)).filter(Boolean),
+    releaseDate: manga.attributes.year || null,
+    popularity: statistics?.[manga.id]?.follows ?? null,
     cover: file ? `https://uploads.mangadex.org/covers/${manga.id}/${file}${thumbnail ? ".256.jpg" : ""}` : null
   };
 }
@@ -64,14 +67,26 @@ export default class extends Extension {
     });
   }
 
+  async cards(rows) {
+    const language = await this.getSetting("lang");
+    if (!rows.length) return [];
+    let statistics;
+    try {
+      const ids = rows.map(row => "manga[]=" + encodeURIComponent(row.id)).join("&");
+      statistics = (await this.req("/statistics/manga?" + ids)).statistics;
+    } catch (_) {
+      // Browsing still works if follower counts are unavailable.
+    }
+    return rows.map(row => mangaCard(row, language, true, statistics));
+  }
+
   async latest(page) {
     const offset = page > 1 ? (page - 1) * 30 : 0;
     const res = await this.req(
       `/manga?order[rating]=desc&limit=30&offset=${offset}&includes[]=cover_art`
     );
 
-    const language = await this.getSetting("lang");
-    return res.data.map(item => mangaCard(item, language));
+    return this.cards(res.data);
   }
 
   async search(keyword, page) {
@@ -81,8 +96,7 @@ export default class extends Extension {
     const response = await this.req(
       `/manga?title=${encodeURIComponent(keyword)}&limit=${limit}&offset=${offset}&includes[]=cover_art`
     );
-    const language = await this.getSetting("lang");
-    return response.data.map(item => mangaCard(item, language));
+    return this.cards(response.data);
   }
 
 async detail(mangaId) {
