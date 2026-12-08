@@ -165,7 +165,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 10),
         SettingsSwitchTile(
           title: 'Catálogo y recomendaciones en línea',
-          buildSubtitle: () => 'Muestra estrenos y tendencias de AniList. Para personalizar las recomendaciones, permite enviar hasta ocho títulos del historial y favoritos a AniList y consultar identificadores de tráiler en Jikan. Registra localmente intervalos de reproducción para estimar tus gustos. Al desactivar se cancela la búsqueda y se borran su caché y los datos adicionales de reproducción. No afecta la reproducción ni la sincronización configurada por separado.',
+          buildSubtitle: () => 'Muestra estrenos y tendencias, y consulta recomendaciones de la comunidad para hasta cinco títulos representativos. AniList puede recibir hasta ocho nombres del historial y favoritos para identificarlos. Las notas y el progreso permanecen en el dispositivo. Si desactivas el permiso, Para ti solo usa el catálogo local y se eliminan los datos adicionales de reproducción.',
           buildValue: () => AnimeDiscovery.enabled,
           onChanged: (value) async {
             await AnimeDiscovery.setEnabled(value);
