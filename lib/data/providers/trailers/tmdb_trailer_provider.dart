@@ -164,8 +164,8 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
       if (season == null) return [];
       path = 'tv/$id/season/$season/videos';
       seasonConfirmed = true;
-      final seasons = detail['seasons'] as List<dynamic>;
-      allowSeriesFallback = season == 1 && seasons.length == 1;
+      // A series trailer can stand in for season one after both matches.
+      allowSeriesFallback = season == 1;
     }
     Future<List<TrailerCandidate>> videos(String endpoint, String locale) async {
       final result = await get(endpoint, {'language': locale});
