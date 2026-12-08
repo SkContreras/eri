@@ -12,7 +12,7 @@ class AnimeCatalogRail extends StatefulWidget {
 
   final String title, subtitle;
   final List<Featured> items;
-  final ValueChanged<String> onOpen;
+  final ValueChanged<Featured> onOpen;
 
   @override
   State<AnimeCatalogRail> createState() => _AnimeCatalogRailState();
@@ -92,7 +92,7 @@ class _AnimeCatalogRailState extends State<AnimeCatalogRail> {
                         color: Colors.transparent,
                         child: InkWell(
                           borderRadius: BorderRadius.circular(12),
-                          onTap: () => widget.onOpen(item.title),
+                          onTap: () => widget.onOpen(item),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [

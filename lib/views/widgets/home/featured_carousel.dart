@@ -11,16 +11,16 @@ class FeaturedCarousel extends StatefulWidget {
     this.profile = HomePerformanceProfile.balanced, this.rotation = true,
     this.interval = const Duration(seconds: 12), this.animations = true,
     this.youtubeAllowed = false, this.previewSeconds = 0, this.onFeedback,
-    this.initialIndex = 0, this.onSelectionChanged, this.tmdbArtwork = false});
+    this.initialIndex = 0, this.onSelectionChanged, this.onManualSkip, this.tmdbArtwork = false});
   final List<Featured> items;
-  final ValueChanged<String> onView;
+  final ValueChanged<Featured> onView;
   final bool autoplay, rotation, animations;
   final Duration interval;
   final bool youtubeAllowed;
   final int previewSeconds;
   final int initialIndex;
   final bool tmdbArtwork;
-  final ValueChanged<Featured>? onSelectionChanged;
+  final ValueChanged<Featured>? onSelectionChanged, onManualSkip;
   final void Function(Featured, String)? onFeedback;
   final HomePerformanceProfile profile;
 
@@ -42,6 +42,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     WidgetsBinding.instance.addObserver(this);
     _controller.beforeSelectionChange = _mediaController.suspend;
     _controller.mediaWatchdog = widget.profile.previewWatchdog;
+    _controller.onManualSkip = (item) => widget.onManualSkip?.call(item);
     _controller.addListener(_changed);
   }
 
@@ -106,6 +107,10 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   void didUpdateWidget(covariant FeaturedCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.items != widget.items) {
+      _controller.updateItems(widget.items);
+      _lastGeneration = _controller.generation;
+    }
     _controller.mediaWatchdog = widget.profile.previewWatchdog;
     _controller.configure(rotation: widget.rotation, interval: widget.interval);
     if (oldWidget.profile != widget.profile) {
@@ -150,7 +155,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             SizedBox(width: 36, child: IconButton(
               padding: EdgeInsets.zero, tooltip: 'Anterior',
               onPressed: _controller.previous, icon: const Icon(Icons.chevron_left))),
-          Expanded(child: FeaturedHero(
+          Expanded(key: const ValueKey('carousel-hero'), child: FeaturedHero(
             key: const ValueKey('featured-hero'),
             item: item,
             mediaController: _mediaController,
@@ -160,7 +165,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             youtubeAllowed: widget.youtubeAllowed, previewSeconds: widget.previewSeconds,
             active: _controller.active,
             autoplay: widget.autoplay && _controller.active,
-            onView: () => widget.onView(item.title),
+            onView: () => widget.onView(item),
             onMediaState: (state) => _controller.setMediaBusy(selection,
               state.holdsCarousel),
           )),

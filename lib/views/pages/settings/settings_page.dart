@@ -176,8 +176,8 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 10),
 
             SettingsSwitchTile(
-              title: 'Imágenes y sinopsis de TMDB',
-              buildSubtitle: () => 'Consulta el título y año del destacado para cargar imágenes, logotipos y sinopsis en español cuando estén disponibles. Requiere una credencial de TMDB y uso autorizado.',
+              title: 'Imágenes de TMDB',
+              buildSubtitle: () => 'Carga imágenes y logotipos del destacado con tu credencial de TMDB. La sinopsis en español usa esa credencial y el permiso de catálogo correspondiente.',
               buildValue: () => HeroTmdbArtwork.enabled,
               onChanged: (value) async {
                 await JiruHubStorage.setSetting(SettingKey.homeTmdbArtwork, value);
