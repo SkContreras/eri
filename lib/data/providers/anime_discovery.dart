@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
+import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/log.dart';
+import 'package:jiruhub/data/services/discovery_cache_policy.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
@@ -21,6 +26,14 @@ class AnimeDiscovery {
       JiruHubStorage.getSetting(SettingKey.homeOnlineDiscovery) == true;
   static bool get metadataEnabled =>
       JiruHubStorage.getSetting(SettingKey.homeMetadata) == true;
+  /// Convert AniList formats to TMDB's two media endpoints.
+  /// Unknown formats, specials and OVAs remain unsupported by this mapping.
+  static String? tmdbType(Object? format) => switch (format) {
+    'MOVIE' => 'movie',
+    'TV' || 'TV_SHORT' || 'ONA' => 'tv',
+    _ => null,
+  };
+
   static bool get autoplay =>
       JiruHubStorage.getSetting(SettingKey.homeAutoplay) == true;
 
@@ -105,6 +118,22 @@ class AnimeDiscovery {
     return id is String && _youtube.hasMatch(id) ? id : null;
   }
 
+  static DateTime? _lastPruned;
+  static Future<void> pruneCache({bool force = false}) async {
+    final now = DateTime.now();
+    if (!force && _lastPruned != null &&
+        now.difference(_lastPruned!) < const Duration(minutes: 10)) return;
+    _lastPruned = now;
+    try {
+      final box = JiruHubStorage.settings;
+      final keys = DiscoveryCachePolicy.pruneKeys(
+          box.keys.toList(), (key) => box.get(key), now);
+      if (keys.isNotEmpty) await box.deleteAll(keys);
+    } catch (error) {
+      logger.warning('[Discovery] Cache pruning failed: ${error.runtimeType}');
+    }
+  }
+
   static Future<dynamic> _cached(String key, Future<dynamic> Function(CancelToken) load, {
     required bool recommendation,
     Duration ttl = const Duration(hours: 24),
@@ -117,6 +146,7 @@ class AnimeDiscovery {
     final k = 'sameeri.discovery.v3.${recommendation ? 'rec' : 'meta'}.$key';
     final saved = box.get(k);
     if (!refresh && saved is Map && saved['at'] is int &&
+        (saved['at'] as int) <= DateTime.now().millisecondsSinceEpoch &&
         DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
             ttl.inMilliseconds) {
       return saved['data'];
@@ -126,6 +156,7 @@ class AnimeDiscovery {
       if (!_allowed(recommendation) || token.isCancelled) return null;
       await box.put(k, {'at': DateTime.now().millisecondsSinceEpoch, 'data': data});
       if (recommendation && key.startsWith('home.catalog.')) catalogChanges.value++;
+      unawaited(pruneCache());
       return data;
     } catch (_) {
       if (!_allowed(recommendation) || token.isCancelled || saved is! Map) return null;
@@ -134,14 +165,46 @@ class AnimeDiscovery {
     }
   }
 
-  static Future<Map?> _query(String query, Map<String, dynamic> variables, CancelToken token) async {
+  /// Only log diagnostic categories and HTTP status, never a query, variable,
+  /// title, credential or the provider's untrusted error message.
+  static String graphQLErrorCategory(Object? errors) {
+    if (errors is! List || errors.isEmpty) return 'invalid-response';
+    final messages = errors.whereType<Map>().map((row) =>
+        (row['message'] is String ? row['message'] as String : '').toLowerCase());
+    for (final message in messages) {
+      if (message.contains('complexity') || message.contains('complex') ||
+          message.contains('depth') || message.contains('cost') ||
+          message.contains('query is too large')) return 'query-complexity';
+      if (message.contains('rate limit') || message.contains('too many requests')) return 'rate-limit';
+    }
+    return 'graphql-error';
+  }
+
+  static Future<Map?> _query(String query, Map<String, dynamic> variables, CancelToken token,
+      {String stage = 'metadata'}) async {
     if (token.isCancelled) return null;
-    final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.anilist,
-      () => _dio.post('https://graphql.anilist.co',
-        cancelToken: token, data: {'query': query, 'variables': variables}));
-    final body = response.data;
-    if (body is! Map || body['errors'] != null) throw StateError('AniList request failed');
-    return body['data'] as Map?;
+    try {
+      final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.anilist,
+        () => _dio.post('https://graphql.anilist.co',
+          cancelToken: token, data: {'query': query, 'variables': variables}));
+      final body = response.data;
+      final errors = body is Map ? body['errors'] : null;
+      if (body is! Map || errors != null && (errors is! List || errors.isNotEmpty) ||
+          body['data'] is! Map) {
+        logger.warning('[AniList:$stage] ${graphQLErrorCategory(errors)} '
+            'HTTP ${response.statusCode ?? 0}, errors=${errors is List ? errors.length : 0}');
+        throw StateError('AniList request failed');
+      }
+      return body['data'] as Map;
+    } on DioException catch (error) {
+      if (!token.isCancelled && error.type != DioExceptionType.cancel) {
+        final body = error.response?.data;
+        final category = body is Map && body['errors'] != null
+            ? graphQLErrorCategory(body['errors']) : error.type.name;
+        logger.warning('[AniList:$stage] $category HTTP ${error.response?.statusCode ?? 0}');
+      }
+      rethrow;
+    }
   }
 
   // Only exact normalized title matches are accepted to avoid unrelated metadata.
@@ -182,6 +245,34 @@ class AnimeDiscovery {
       return r?['Page']?['media'] ?? [];
     }, recommendation: true);
     return data is List ? data.whereType<Map>().where((m) => m['isAdult'] == false).toList() : [];
+  }
+
+  /// A fixed public sample across catalog eras, independent of seed IDs,
+  /// selected genres and individual recommendation candidates. Cache only
+  /// aggregate frequencies, never titles or the user's history.
+  static Future<TraitFrequency?> globalTraitFrequency() async {
+    if (!enabled) return null;
+    final raw = await _cached('global.trait.frequency.v1', (token) async {
+      const years = [1995, 2005, 2010, 2015, 2020, 2025];
+      final sections = years.map((year) =>
+          'y$year:Page(page:1,perPage:30){media(type:ANIME,isAdult:false,'
+          'seasonYear:$year,sort:ID){id isAdult genres tags{name rank isAdult '
+          'isMediaSpoiler isGeneralSpoiler}}}').join(' ');
+      final response = await _query('{$sections}', {}, token);
+      if (response == null) throw StateError('Missing reference catalog');
+      final catalog = <Map>[];
+      for (final year in years) {
+        final section = response['y$year'];
+        final rows = section is Map ? section['media'] : null;
+        if (rows is! List) throw StateError('Invalid reference catalog');
+        catalog.addAll(rows.whereType<Map>());
+      }
+      final reference = TraitFrequency.fromCatalog(catalog);
+      if (reference.documents < TraitFrequency.minimumDocuments ||
+          reference.counts.isEmpty) throw StateError('Insufficient reference catalog');
+      return reference.toJson();
+    }, recommendation: true, ttl: const Duration(days: 7));
+    return enabled ? TraitFrequency.fromJson(raw) : null;
   }
 
   // Search several genre-specific pools, not just the global popularity chart.
@@ -312,70 +403,147 @@ class AnimeDiscovery {
     DateTime expires, List<Map> media, Map<int, Map<int, int>> links,
   })>{};
 
-  /// Requests public metadata for a small seed list. Raw responses stay in memory.
+  static int _poolEpoch = 0;
+  static const poolBatchSize = 20;
+
+  /// Resolve lightweight candidate IDs first, then fetch detailed ranking
+  /// metadata in bounded batches. One bad batch must not erase useful results.
   static Future<({List<Map> media, Map<int, Map<int, int>> links})> recommendationPool(
-      Iterable<int> seedIds, {required bool adultAllowed}) async {
+      Iterable<int> seedIds, {required bool adultAllowed, bool refresh = false}) async {
     const empty = (media: <Map>[], links: <int, Map<int, int>>{});
     if (!enabled) return empty;
     final ids = seedIds.where((id) => id > 0).toSet().take(5).toList();
     final key = '$adultAllowed|${ids.join(',')}';
     final cached = _recommendationPools[key];
-    if (cached != null && DateTime.now().isBefore(cached.expires)) {
+    if (!refresh && cached != null && DateTime.now().isBefore(cached.expires)) {
       return (media: cached.media, links: cached.links);
     }
+    final epoch = ++_poolEpoch;
     final token = _token(true);
+    final clock = Stopwatch()..start();
+    const budget = Duration(seconds: 15);
+    bool active() => enabled && !token.isCancelled && clock.elapsed < budget;
     final filter = adultAllowed ? '' : ',isAdult:false';
+    final candidateIds = <int>{};
     final media = <int, Map>{};
     final links = <int, Map<int, int>>{};
-    void add(Object? row) {
-      if (row is Map && row['id'] is int && (!adultAllowed ? row['isAdult'] == false : true)) {
-        media[row['id'] as int] = row;
+    var failed = false;
+
+    Future<Map?> request(String stage, String query, Map<String, dynamic> variables) async {
+      if (!active()) { failed = true; return null; }
+      try {
+        final remaining = budget - clock.elapsed;
+        final result = await _query(query, variables, token, stage: stage).timeout(remaining);
+        if (!active() || result == null) { failed = true; return null; }
+        return result;
+      } catch (error) {
+        failed = true;
+        if (enabled && !token.isCancelled) {
+          logger.warning('[AniList:$stage] Recommendation request failed: ${error.runtimeType}');
+        }
+        return null;
       }
+    }
+    List<Map> rows(Map? data, String name) {
+      final section = data?[name];
+      final values = section is Map ? section['media'] : null;
+      if (values is! List) {
+        failed = true;
+        return [];
+      }
+      return values.whereType<Map>().toList();
     }
 
     try {
-      final raw = await _query(
-        r'query($ids:[Int!],$withSeeds:Boolean!){'
-        r'related:Page(page:1,perPage:5) @include(if:$withSeeds){media(type:ANIME,id_in:$ids){'
-        'id recommendations(page:1,perPage:12,sort:RATING_DESC){nodes{rating mediaRecommendation{'
-        + _rankingFields + '}}}}}'
-        'trending:Page(page:1,perPage:35){media(type:ANIME,status:RELEASING,sort:TRENDING_DESC$filter){'
-        + _rankingFields + '}}'
-        'popular:Page(page:1,perPage:25){media(type:ANIME,sort:POPULARITY_DESC$filter){'
-        + _rankingFields + '}}}',
-        {'ids': ids, 'withSeeds': ids.isNotEmpty}, token);
-      if (!enabled || token.isCancelled || raw == null) return empty;
-      for (final name in ['trending', 'popular']) {
-        final rows = raw[name]?['media'];
-        if (rows is List) { for (final row in rows) { add(row); } }
-      }
-      final related = raw['related']?['media'];
-      if (ids.isNotEmpty && related is List) {
-        for (final seed in related.whereType<Map>()) {
+      final responses = await Future.wait([
+        request('pool-public-ids',
+          '{trending:Page(page:1,perPage:35){media(type:ANIME,status:RELEASING,sort:TRENDING_DESC$filter){id}}'
+          'popular:Page(page:1,perPage:25){media(type:ANIME,sort:POPULARITY_DESC$filter){id}}}', {}),
+        if (ids.isNotEmpty)
+          request('pool-related-ids',
+            r'query($ids:[Int!]){related:Page(page:1,perPage:5){media(type:ANIME,id_in:$ids){'
+            'id recommendations(page:1,perPage:12,sort:RATING_DESC){nodes{rating mediaRecommendation{id isAdult}}}}}}',
+            {'ids': ids}),
+      ]);
+      if (!enabled || token.isCancelled) return empty;
+
+      // Community-supported titles are hydrated first, so a deadline retains
+      // the most personalized candidates instead of an arbitrary public page.
+      if (ids.isNotEmpty) {
+        for (final seed in rows(responses[1], 'related')) {
           final seedId = seed['id'];
-          final nodes = seed['recommendations']?['nodes'];
+          final recommendations = seed['recommendations'];
+          final nodes = recommendations is Map ? recommendations['nodes'] : null;
           if (seedId is! int || !ids.contains(seedId) || nodes is! List) continue;
           for (final node in nodes.whereType<Map>()) {
             final target = node['mediaRecommendation'];
-            final rating = node['rating'];
-            add(target);
             final id = target is Map ? target['id'] : null;
-            if (id is int && media.containsKey(id) && rating is int && rating > 0) {
-              (links[id] ??= {})[seedId] = rating;
-            }
+            if (target is! Map || id is! int || id <= 0 ||
+                (!adultAllowed && target['isAdult'] != false)) continue;
+            candidateIds.add(id);
+            final rating = node['rating'];
+            if (rating is int && rating > 0) (links[id] ??= {})[seedId] = rating;
           }
         }
       }
+      for (final name in ['trending', 'popular']) {
+        for (final item in rows(responses.first, name)) {
+          final id = item['id'];
+          if (id is int && id > 0) candidateIds.add(id);
+        }
+      }
+      final ordered = candidateIds.take(120).toList();
+      for (var start = 0; start < ordered.length && active(); start += 2 * poolBatchSize) {
+        final batches = await Future.wait([
+          for (var offset = start; offset < ordered.length &&
+              offset < start + 2 * poolBatchSize; offset += poolBatchSize)
+            request('pool-details',
+              r'query($ids:[Int!]){Page(page:1,perPage:20){media(type:ANIME,id_in:$ids'
+              '$filter){' + _rankingFields + '}}}',
+              {'ids': ordered.skip(offset).take(poolBatchSize).toList()}),
+        ]);
+        for (final batch in batches) {
+          for (final row in rows(batch, 'Page')) {
+            final id = row['id'];
+            if (id is int && candidateIds.contains(id) &&
+                (adultAllowed || row['isAdult'] == false)) media[id] = row;
+          }
+        }
+      }
+      if (!enabled || token.isCancelled) return empty;
+      if (!active()) failed = true;
+      if (failed && cached != null) {
+        // Fresh partial results take precedence, retaining usable older data.
+        for (final item in cached.media) {
+          final id = item['id'];
+          if (id is int && (adultAllowed || item['isAdult'] == false)) {
+            media.putIfAbsent(id, () => item);
+          }
+        }
+        for (final entry in cached.links.entries) {
+          links.putIfAbsent(entry.key, () => entry.value);
+        }
+      }
+      links.removeWhere((id, _) => !media.containsKey(id));
       final items = media.values.toList(growable: false);
-      _recommendationPools[key] = (expires: DateTime.now().add(homeCatalogTtl), media: items, links: links);
-      catalogChanges.value++;
-      while (_recommendationPools.length > 6) {
-        _recommendationPools.remove(_recommendationPools.keys.first);
+      if (failed) {
+        logger.warning('[AniList:pool] Degraded result: ${items.length} candidates');
+      }
+      if (items.isNotEmpty && epoch == _poolEpoch) {
+        final ttl = failed ? const Duration(minutes: 5) : homeCatalogTtl;
+        _recommendationPools[key] = (expires: DateTime.now().add(ttl), media: items, links: links);
+        while (_recommendationPools.length > 6) {
+          _recommendationPools.remove(_recommendationPools.keys.first);
+        }
+        catalogChanges.value++;
       }
       return (media: items, links: links);
-    } catch (_) {
-      if (!enabled || token.isCancelled || cached == null) return empty;
-      return (media: cached.media, links: cached.links);
+    } catch (error) {
+      if (!enabled || token.isCancelled) return empty;
+      logger.warning('[AniList:pool] Unexpected failure: ${error.runtimeType}');
+      return cached == null ? empty : (media: cached.media, links: cached.links);
+    } finally {
+      clock.stop();
     }
   }
 

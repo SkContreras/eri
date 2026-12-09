@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:jiruhub/controllers/application_controller.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/utils/log.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/utils/startup_options.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -74,6 +75,7 @@ void main(List<String> args) async {
     stderr.writeln('サメeri: initializing storage');
     await JiruHubStorage.ensureInitialized();
     MiruLog.enableFileLogging();
+    await AnimeDiscovery.pruneCache(force: true);
     stderr.writeln('サメeri: initializing application metadata');
     await ApplicationUtils.ensureInitialized();
     stderr.writeln('サメeri: initializing network');

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 
@@ -12,6 +13,34 @@ typedef LocalCatalogAnime = ({Map media, HomeAnimeSource source});
 
 class HomeRecommendationSources {
   static const _requestTimeout = Duration(seconds: 3);
+  static const homeVerificationBudget = Duration(seconds: 20);
+  static const heroVerificationBudget = Duration(seconds: 14);
+  static const titleVerificationBudget = Duration(seconds: 7);
+
+  /// Bounds a complete phase, including awaits outside individual source probes.
+  /// A timed-out extension Future cannot be cancelled here; the active guard
+  /// prevents its eventual result from starting more work or changing the plan.
+  static Future<T> withinBudget<T>(Duration budget, {
+    required bool Function() current,
+    required T Function() fallback,
+    required Future<T> Function(bool Function(), Duration Function()) work,
+  }) async {
+    final clock = Stopwatch()..start();
+    var finished = false;
+    bool active() => !finished && current() && clock.elapsed < budget;
+    Duration remaining() {
+      final left = budget - clock.elapsed;
+      return active() && left > Duration.zero ? left : Duration.zero;
+    }
+    try {
+      if (!active()) return fallback();
+      final value = await work(active, remaining).timeout(budget, onTimeout: fallback);
+      return active() ? value : fallback();
+    } finally {
+      finished = true;
+      clock.stop();
+    }
+  }
   static final _verified = <String, ({DateTime at, HomeAnimeSource source})>{};
 
   static Map<String, ExtensionService> enabledAnimeSources({required bool adultAllowed}) => {
@@ -37,9 +66,16 @@ class HomeRecommendationSources {
         final tmdbId = row.tmdbID;
         final tmdb = tmdbId != null && tmdbId >= 0
             ? await DatabaseService.getTMDBDetail(tmdbId) : null;
+        final source = (package: row.package, url: row.url);
+        final saved = HomeAnimeIdentityStore.cached(source);
+        final id = HomeAnimeIdentityStore.idFor(source, row.aniListID);
         final media = <String, dynamic>{
-          'id': int.tryParse(row.aniListID ?? '') ?? -(row.id + 1),
+          'id': id ?? -(row.id + 1),
           'title': {'romaji': detail.title},
+          if (id != null && id == saved?['id'] && saved?['aliases'] is List)
+            'synonyms': saved!['aliases'],
+          if (HomeAnimeIdentity.episodeCounts(detail).length == 1)
+            'episodes': HomeAnimeIdentity.episodeCounts(detail).single,
           'isAdult': runtime.extension.nsfw,
           'description': tmdb?.overview ?? detail.desc,
           'coverImage': {'large': detail.cover},
@@ -94,14 +130,27 @@ class HomeRecommendationSources {
   }
 
   static Future<String?> _search(ExtensionService runtime, Map<String, String> aliases,
-      bool Function() active) async {
+      bool Function() active, {Future<bool> Function(String)? accept,
+      bool Function(String)? matchesTitle}) async {
+    final seen = <String>{};
     for (final query in aliases.values) {
       if (!active()) return null;
-      final results = await runtime.search(query, 1).timeout(_requestTimeout);
-      final matches = results.where((r) => aliases.containsKey(AnimeDiscovery.normalize(r.title)))
-          .map((r) => r.url).where((url) => url.trim().isNotEmpty).toSet();
-      if (matches.length > 1) return null;
-      if (matches.isNotEmpty) return matches.single;
+      try {
+        final results = await runtime.search(query, 1).timeout(_requestTimeout);
+        if (!active()) return null;
+        final matches = results.where((r) => matchesTitle?.call(r.title) ??
+            aliases.containsKey(AnimeDiscovery.normalize(r.title)))
+            .map((r) => r.url).where((url) => url.trim().isNotEmpty).toSet();
+        // Never guess between different exact destinations.
+        if (matches.length > 1) return null;
+        if (matches.isEmpty || !seen.add(matches.single)) continue;
+        final url = matches.single;
+        if (accept == null || await accept(url)) {
+          return active() ? url : null;
+        }
+      } catch (_) {
+        // A failed alias or detail must not discard the remaining aliases.
+      }
     }
     return null;
   }
@@ -125,28 +174,26 @@ class HomeRecommendationSources {
       probe: (_, runtime, active) => _search(runtime, aliases, active));
   }
 
-  // Interleave groups so one broken server does not monopolize the budget.
-  static Iterable<String> _episodes(ExtensionDetail detail) sync* {
-    final groups = [for (final group in detail.episodes ?? <ExtensionEpisodeGroup>[])
-      group.urls.where((ep) => ep.url.trim().isNotEmpty).iterator];
-    final seen = <String>{};
-    while (groups.isNotEmpty) {
-      groups.removeWhere((group) => !group.moveNext());
-      for (final group in groups) {
-        if (seen.add(group.current.url)) yield group.current.url;
-      }
-    }
-  }
+  /// A detail is a confirmed destination, not proof that a stream plays.
+  static bool _hasEpisodes(ExtensionDetail detail) =>
+      detail.episodes?.any((group) =>
+        group.urls.any((episode) => episode.url.trim().isNotEmpty)) ?? false;
 
   static Future<HomeAnimeSource?> verify(Map media, {
     required Map<String, ExtensionService> sources,
     required bool Function() current,
     required Duration budget,
     HomeAnimeSource? local,
+    bool rememberIdentity = false,
   }) async {
     final aliases = _aliases(AnimeDiscovery.titles(media));
-    if (aliases.isEmpty || !current()) return null;
-    final key = jsonEncode([media['id'], aliases.keys.toList(),
+    if (aliases.isEmpty || !current() || budget <= Duration.zero) return null;
+    final id = HomeAnimeIdentity.positiveId(media['id']);
+    final year = HomeAnimeIdentity.mediaYear(media);
+    bool titleMatches(String title) =>
+        HomeAnimeIdentity.matchesTitle(title, aliases.values, year: year);
+    final corroborated = <HomeAnimeSource>{};
+    final key = jsonEncode([media['id'], aliases.keys.toList(), year, media['episodes'], rememberIdentity,
       for (final entry in sources.entries) [entry.key, entry.value.extension.version]]);
     final cached = _verified[key];
     if (cached != null && DateTime.now().difference(cached.at) < const Duration(minutes: 15)) {
@@ -157,26 +204,39 @@ class HomeRecommendationSources {
       packages: {if (local != null && sources.containsKey(local.package)) local.package, ...sources.keys},
       current: current, budget: budget,
       probe: (package, runtime, active) async {
-        final url = package == local?.package ? local!.url : await _search(runtime, aliases, active);
-        if (url == null || !active()) return null;
-        final detail = await runtime.detail(url).timeout(_requestTimeout);
-        if (!aliases.containsKey(AnimeDiscovery.normalize(detail.title))) return null;
-        for (final episode in _episodes(detail).take(8)) {
-          if (!active()) break;
+        final checked = <String>{};
+        Future<bool> accept(String url) async {
+          if (!active() || url.trim().isEmpty || !checked.add(url)) return false;
           try {
-            final watch = await runtime.watch(episode).timeout(_requestTimeout);
-            if (watch is! ExtensionBangumiWatch || watch.type == ExtensionWatchBangumiType.torrent) continue;
-            final stream = Uri.tryParse(watch.url);
-            if (stream != null && const {'https', 'http'}.contains(stream.scheme) &&
-                stream.host.isNotEmpty && stream.userInfo.isEmpty) return url;
+            final detail = await runtime.detail(url).timeout(_requestTimeout);
+            if (!active() || !titleMatches(detail.title) || !_hasEpisodes(detail)) return false;
+            final source = (package: package, url: url);
+            if (rememberIdentity && id != null &&
+                !await HomeAnimeIdentityStore.compatible(source, id)) return false;
+            if (!active()) return false;
+            if (HomeAnimeIdentity.corroborates(media, [detail.title],
+                HomeAnimeIdentity.episodeCounts(detail))) {
+              corroborated.add(source);
+            }
+            return true;
           } catch (_) {
-            // Another episode or server can still be playable.
+            return false;
           }
         }
-        return null;
+
+        if (local != null && package == local.package && await accept(local.url)) {
+          return active() ? local.url : null;
+        }
+        if (!active()) return null;
+        return _search(runtime, aliases, active, accept: accept,
+            matchesTitle: titleMatches);
       },
     );
     if (source != null && current()) {
+      if (rememberIdentity && corroborated.contains(source)) {
+        await HomeAnimeIdentityStore.remember(source, media, current: current);
+      }
+      if (!current()) return null;
       _verified[key] = (at: DateTime.now(), source: source);
       while (_verified.length > 80) { _verified.remove(_verified.keys.first); }
     }

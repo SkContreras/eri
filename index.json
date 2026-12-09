@@ -27,7 +27,7 @@
   },
   {
     "name": "JiruHub Latino",
-    "version": "v0.3.6",
+    "version": "v0.3.8",
     "author": "jephMD",
     "lang": "es",
     "license": "MIT",
@@ -36,7 +36,8 @@
     "type": "bangumi",
     "webSite": "https://www.1024terabox.com",
     "nsfw": "false",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jiruhublatino.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jiruhublatino.js",
+    "discoverFilters": true
   },
   {
     "name": "JKAnime",
@@ -52,7 +53,7 @@
   },
   {
     "name": "MangaDex",
-    "version": "v0.0.5",
+    "version": "v0.0.6",
     "author": "bethro",
     "lang": "all",
     "license": "MIT",
@@ -60,7 +61,8 @@
     "package": "mangadex.org",
     "type": "manga",
     "webSite": "https://api.mangadex.org",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/mangadex.org.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/mangadex.org.js",
+    "discoverFilters": true
   },
   {
     "name": "TioAnime",

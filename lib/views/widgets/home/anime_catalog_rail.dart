@@ -41,6 +41,30 @@ class _AnimeCatalogRailState extends State<AnimeCatalogRail> {
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth < 600 ? 114.0 : 148.0;
       final posterHeight = width * 1.43;
+      final scaler = MediaQuery.textScalerOf(context);
+      final inherited = DefaultTextStyle.of(context).style;
+      final titleStyle = inherited.merge(const TextStyle(
+        color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600));
+      final metaStyle = inherited.merge(const TextStyle(
+        color: Colors.white60, fontSize: 12));
+      double measured(String text, TextStyle style, int lines) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          locale: Localizations.maybeLocaleOf(context),
+          maxLines: lines, ellipsis: '…',
+        )..layout(maxWidth: width);
+        final height = painter.height;
+        painter.dispose();
+        return height;
+      }
+      var textHeight = 0.0;
+      for (final item in widget.items) {
+        final height = measured(item.title, titleStyle, 2) +
+            (item.meta.isEmpty ? 0.0 : measured(item.meta.first, metaStyle, 1));
+        if (height > textHeight) textHeight = height;
+      }
       final hasOverflow = widget.items.length * (width + 12) - 12 > constraints.maxWidth;
       return Padding(
         padding: const EdgeInsets.only(top: 24),
@@ -71,7 +95,7 @@ class _AnimeCatalogRailState extends State<AnimeCatalogRail> {
             ]),
             const SizedBox(height: 10),
             SizedBox(
-              height: posterHeight + 60 * MediaQuery.textScalerOf(context).scale(1),
+              height: posterHeight + 6 + textHeight.ceilToDouble() + 8,
               child: ListView.separated(
                 controller: _scroll,
                 scrollDirection: Axis.horizontal,
@@ -110,10 +134,10 @@ class _AnimeCatalogRailState extends State<AnimeCatalogRail> {
                               ),
                               const SizedBox(height: 6),
                               Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                style: titleStyle),
                               if (item.meta.isNotEmpty)
                                 Text(item.meta.first, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                                  style: metaStyle),
                             ],
                           ),
                         ),

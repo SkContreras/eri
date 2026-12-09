@@ -32,15 +32,11 @@ class HeroTmdbSynopsis {
       (item.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled);
 
   static Future<String?> resolve(Featured item, {required String locale,
-      required CancelToken token}) async {
+      required CancelToken token, Dio? dio}) async {
     final rawCredential = JiruHubStorage.getSetting(SettingKey.tmdbKey);
     final credential = TmdbCredential.parse(rawCredential);
     final year = item.artworkYear;
-    final type = switch (item.artworkFormat) {
-      'MOVIE' => 'movie',
-      'TV' || 'TV_SHORT' || 'ONA' => 'tv',
-      _ => null,
-    };
+    final type = AnimeDiscovery.tmdbType(item.artworkFormat);
     bool allowed() => !token.isCancelled && permitted(item, locale) &&
         JiruHubStorage.getSetting(SettingKey.tmdbKey) == rawCredential &&
         JiruHubStorage.getSetting(SettingKey.language) == locale;
@@ -59,7 +55,7 @@ class HeroTmdbSynopsis {
       if (!allowed()) throw StateError('Synopsis lookup cancelled');
       final response = await TrailerProviderBackoff.shared.request<Response<dynamic>>(
         PreviewDiagnosticProvider.tmdb,
-        () => credential.get<dynamic>(_dio, path, query: query, cancelToken: token),
+        () => credential.get<dynamic>(dio ?? _dio, path, query: query, cancelToken: token),
       );
       final data = response.data;
       if (!allowed() || data is! Map) throw StateError('Invalid synopsis response');

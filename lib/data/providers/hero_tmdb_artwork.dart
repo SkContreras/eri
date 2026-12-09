@@ -68,15 +68,15 @@ class HeroTmdbArtwork {
 
   static Future<HeroTmdbImages> resolve({
     required List<String> titles, required int? year, required String? format,
-    required bool recommendation,
+    required bool recommendation, Dio? dio,
   }) async {
+    final type = AnimeDiscovery.tmdbType(format);
     if (!_allowed(recommendation) || year == null || titles.isEmpty ||
-        !['MOVIE','TV'].contains(format)) return empty;
+        type == null) return empty;
     final key = JiruHubStorage.getSetting(SettingKey.tmdbKey);
     final credential = TmdbCredential.parse(key);
     if (credential == null) return empty;
     final lang = (JiruHubStorage.getSetting(SettingKey.language) as String? ?? 'en').split('-').first;
-    final type = format == 'MOVIE' ? 'movie' : 'tv';
     final cacheKey = '${key.hashCode}|${recommendation ? 'rec' : 'meta'}|$type|$year|$lang|${titles.join('|')}';
     final cached = _cache[cacheKey];
     if (cached != null && DateTime.now().difference(cached.at) < const Duration(hours:24)) return cached.value;
@@ -84,7 +84,7 @@ class HeroTmdbArtwork {
     final token = _token;
     final work = _pending.putIfAbsent(cacheKey, () async {
       try {
-        final response = await credential.get<dynamic>(_dio, 'search/$type', cancelToken: token, query: {
+        final response = await credential.get<dynamic>(dio ?? _dio, 'search/$type', cancelToken: token, query: {
           'query':titles.first, 'include_adult':false,
           if (type == 'movie') 'year':year else 'first_air_date_year':year,
         });
@@ -93,7 +93,7 @@ class HeroTmdbArtwork {
         if (rows is! List || (response.data['total_pages'] is num && response.data['total_pages'] > 1)) return empty;
         final id = exactMatch(rows, titles, year, type);
         if (id == null) return empty;
-        final images = await credential.get<dynamic>(_dio, '$type/$id/images', cancelToken: token, query: {
+        final images = await credential.get<dynamic>(dio ?? _dio, '$type/$id/images', cancelToken: token, query: {
           'include_image_language':'$lang,en,ja,null',
         });
         if (epoch != _epoch || !_allowed(recommendation) || images.data is! Map) return empty;

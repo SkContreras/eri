@@ -44,6 +44,21 @@ double featuredHeroHeight(double width, double viewportHeight, double textScale)
   return base + (textScale.clamp(1.0, 3.0) - 1) * 190;
 }
 
+/// Prefer an available, permitted Spanish translation without hiding the source.
+String featuredHeroOverview(Featured item, {
+  required Object? locale,
+  required bool showPreviewActions,
+  required String? spanishSynopsis,
+}) {
+  if (showPreviewActions &&
+      spanishSynopsis != null &&
+      spanishSynopsis.trim().isNotEmpty &&
+      HeroTmdbSynopsis.permitted(item, locale)) {
+    return spanishSynopsis;
+  }
+  return item.overview;
+}
+
 class FeaturedHero extends StatefulWidget {
   const FeaturedHero({
     super.key, required this.item, this.onView, this.onFavorite,
@@ -187,13 +202,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     }));
   }
 
-  String _displayOverview(Featured item) {
-    if (widget.showPreviewActions &&
-        HeroTmdbSynopsis.usesSpanish(JiruHubStorage.getSetting(SettingKey.language))) {
-      return _spanishSynopsis ?? 'Sinopsis en español no disponible.';
-    }
-    return item.overview;
-  }
+  String _displayOverview(Featured item) => featuredHeroOverview(
+    item,
+    locale: JiruHubStorage.getSetting(SettingKey.language),
+    showPreviewActions: widget.showPreviewActions,
+    spanishSynopsis: _spanishSynopsis,
+  );
 
   void _resolveArtwork() {
     _resolveSynopsis();
@@ -631,8 +645,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           const SizedBox(height: 14),
           Wrap(spacing: 14, runSpacing: 5, children: [
             if (it.match != null)
-              Text('${it.match}% para ti', style: TextStyle(
-                color: c.accentAlt, fontSize: 14, fontWeight: FontWeight.w700)),
+              Tooltip(
+                message: 'Posición relativa de afinidad entre las recomendaciones actuales; no es una probabilidad.',
+                child: Text('Percentil ${it.match} de afinidad', style: TextStyle(
+                  color: c.accentAlt, fontSize: 14, fontWeight: FontWeight.w700)),
+              ),
             for (final m in it.meta)
               Text(m, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           ]),
@@ -690,7 +707,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       item.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled;
 
   bool _hasYouTube(Featured it) => (it.youtubeId != null || it.malId != null ||
-      (widget.tmdbArtwork && it.artworkYear != null && ['TV','MOVIE'].contains(it.artworkFormat))) &&
+      (widget.tmdbArtwork && it.artworkYear != null &&
+          AnimeDiscovery.tmdbType(it.artworkFormat) != null)) &&
       _allowsTrailerLookup(it);
 
   Widget _title(Featured item, bool compact) {
