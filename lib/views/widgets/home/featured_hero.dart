@@ -690,7 +690,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       item.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled;
 
   bool _hasYouTube(Featured it) => (it.youtubeId != null || it.malId != null ||
-      (widget.tmdbArtwork && it.artworkYear != null && ['TV','MOVIE'].contains(it.artworkFormat))) &&
+      (widget.tmdbArtwork && it.artworkYear != null &&
+          AnimeDiscovery.tmdbType(it.artworkFormat) != null)) &&
       _allowsTrailerLookup(it);
 
   Widget _title(Featured item, bool compact) {

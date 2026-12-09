@@ -19,6 +19,14 @@ class AnimeDiscovery {
       JiruHubStorage.getSetting(SettingKey.homeOnlineDiscovery) == true;
   static bool get metadataEnabled =>
       JiruHubStorage.getSetting(SettingKey.homeMetadata) == true;
+  /// Convert AniList formats to TMDB's two media endpoints.
+  /// Unknown formats, specials and OVAs remain unsupported by this mapping.
+  static String? tmdbType(Object? format) => switch (format) {
+    'MOVIE' => 'movie',
+    'TV' || 'TV_SHORT' || 'ONA' => 'tv',
+    _ => null,
+  };
+
   static bool get autoplay =>
       JiruHubStorage.getSetting(SettingKey.homeAutoplay) == true;
 
