@@ -1,0 +1,39 @@
+name: Comprobar Descubrir
+on:
+  push:
+    branches: [codex/verificar-searsh]
+permissions:
+  contents: read
+jobs:
+  descubrir:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter 3.50.1
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Probar los filtros, fuentes y paginación
+        run: flutter test --no-pub --reporter expanded test/discover_catalog_test.dart
+      - name: Analizar Descubrir
+        if: success() || failure()
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/views/pages/search/unified_catalog.dart lib/views/pages/search/search_page.dart lib/views/pages/search/catalog_results.dart lib/views/pages/search/discover_poster.dart lib/controllers/search_controller.dart lib/models/extension.dart test/discover_catalog_test.dart
+      - name: Comprobar los metadatos de las extensiones
+        if: (success() || failure()) && hashFiles('test/verify_discover_ext.cjs') != ''
+        run: node test/verify_discover_ext.cjs
+      - name: Renderizar el catálogo
+        if: (success() || failure()) && hashFiles('test/preview_discover_test.dart') != ''
+        run: |
+          python3 test/preview_covers.py
+          flutter test --no-pub --reporter expanded test/preview_discover_test.dart
+      - name: Guardar vistas previas
+        if: success() && hashFiles('test/preview_discover_test.dart') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: descubrir-escritorio-y-movil
+          path: ${{ runner.temp }}/descubrir-*.png
+          if-no-files-found: error
