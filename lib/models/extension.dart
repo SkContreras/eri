@@ -182,6 +182,7 @@ class ExtensionEpisodeGroup {
     required this.urls,
     this.seasonNumber,
     this.audioLabel,
+    this.edition,
   });
   final String title;
   final List<ExtensionEpisode> urls;
@@ -189,6 +190,8 @@ class ExtensionEpisodeGroup {
   final int? seasonNumber;
   @JsonKey(fromJson: ExtensionDetail.readOptionalText)
   final String? audioLabel;
+  @JsonKey(fromJson: ExtensionDetail.readOptionalText)
+  final String? edition;
 
   factory ExtensionEpisodeGroup.fromJson(Map<String, dynamic> json) =>
       _$ExtensionEpisodeGroupFromJson(json);
@@ -205,6 +208,8 @@ class ExtensionEpisode {
     this.title,
     this.durationSeconds,
     this.episodeNumber,
+    this.episodeOrdinal,
+    this.edition,
   });
   final String name;
   final String url;
@@ -216,6 +221,10 @@ class ExtensionEpisode {
   final int? durationSeconds;
   @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
   final int? episodeNumber;
+  @JsonKey(fromJson: ExtensionDetail.readOptionalText)
+  final String? episodeOrdinal;
+  @JsonKey(fromJson: ExtensionDetail.readOptionalText)
+  final String? edition;
 
   factory ExtensionEpisode.fromJson(Map<String, dynamic> json) =>
       _$ExtensionEpisodeFromJson(json);

@@ -9,9 +9,11 @@ class OfficialInstallment {
   OfficialInstallment({required this.id,required this.title,required this.aliases,
     required this.format,required this.count,required this.date,required this.finished,
     required this.prequels,required this.sequels,required this.related,
-    this.relationsKnown=true,this.malId});
+    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false});
   final int id;
-  final int? count,malId;
+  final int? count,malId, airedCount;
+  final bool airing;
+  int get knownCount=>finished?(count??0):airing?(airedCount??0):0;
   final String title,format;
   final String? date;
   final bool finished,relationsKnown;
@@ -53,9 +55,14 @@ class OfficialInstallment {
       start=ExtensionListItem.readReleaseDate([date['year'],date['month'],date['day']]
         .map((n)=>n.toString().padLeft(2,'0')).join('-'));
     }
-    final count=value['episodes'],mal=value['idMal'];
+    final count=value['episodes'],mal=value['idMal'],nextAiring=value['nextAiringEpisode'];
+    final nextNumber=nextAiring is Map<Object?,Object?>?nextAiring['episode']:null;
+    final airing=value['status']=='RELEASING';
+    final aired=airing&&nextNumber is int&&nextNumber>0&&nextNumber<=20001
+      ?(nextNumber-1).clamp(0,count is int&&count>0?count:20000).toInt():null;
     return OfficialInstallment(id:id,title:names.first,aliases:List.unmodifiable(names),
       format:format,count:count is int&&count>0?count:null,malId:mal is int&&mal>0?mal:null,
+      airing:airing,airedCount:aired,
       date:start,finished:value['status']=='FINISHED',relationsKnown:edges is List<Object?>,
       prequels:Set.unmodifiable(pre),sequels:Set.unmodifiable(next),related:Set.unmodifiable(related));
   }
@@ -106,14 +113,15 @@ class OfficialAnimeStructure {
 
   bool corroborates(ExtensionDetail detail){
     if(!seed.exactTitle(detail.title))return false;
-    final counts=<int>{if(seed.count!=null)seed.count!};
+    final counts=<int>{if(seed.finished&&seed.count!=null)seed.count!,if(seed.airing&&seed.knownCount>0)seed.knownCount};
     if(seed.id==root.id&&complete&&releases.every((r)=>r.finished&&r.count!=null)){
       counts.add(releases.fold<int>(0,(sum,r)=>sum+r.count!));
     }
     return (detail.episodes??const <ExtensionEpisodeGroup>[]).any((group){
-      final numbers=group.urls.map(SeasonResolver.number).whereType<int>().toSet();
-      return numbers.length==group.urls.length&&numbers.isNotEmpty&&counts.contains(numbers.length)&&
-        numbers.every((n)=>n<=numbers.length)&&group.urls.map((e)=>e.url.trim())
+      final regular=group.urls.where((e)=>SeasonResolver.number(e)!=null).toList();
+      final numbers=regular.map(SeasonResolver.number).whereType<int>().toSet();
+      return numbers.length==regular.length&&numbers.isNotEmpty&&counts.contains(numbers.length)&&
+        numbers.every((n)=>n<=numbers.length)&&regular.map((e)=>e.url.trim())
         .where((u)=>u.isNotEmpty).toSet().length==numbers.length;
     });
   }
@@ -149,6 +157,17 @@ class OfficialAnimeStructure {
       final nextDate=i+1<seasons.length?dates[seasons[i+1]]:null;
       final pending=<int,OfficialSeasonPlacement>{};
       var count=0;
+      // An airing release can occupy the final season if its premiere and
+      // explicit season label agree and no subsequent release shares it.
+      final active=releases[cursor];
+      final activeName=SeasonTitle.parse(active.title,allowRoman:true);
+      if(i==seasons.length-1&&cursor==releases.length-1&&active.airing&&active.knownCount>0&&
+          (activeName.season==season||seasons.length==1)&&active.knownCount<=target&&
+          (active.count==null||target<=active.count!)){
+        pending[active.id]=(season:season,firstEpisode:1,count:active.count??target);
+        if(!result.containsKey(active.id))result.addAll(pending);
+        break;
+      }
       while(cursor<releases.length&&count<target){
         final release=releases[cursor],size=release.count;
         final name=SeasonTitle.parse(release.title,allowRoman:true);

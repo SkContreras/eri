@@ -212,7 +212,7 @@ class AnimeDiscovery {
   // Only exact normalized title matches are accepted to avoid unrelated metadata.
   // Dedicated release graph fields: airing seasonYear is not a TV season.
   static const _seriesFields = r'''
-    id idMal isAdult format status episodes startDate{year month day}
+    id idMal isAdult format status episodes startDate{year month day} nextAiringEpisode{episode}
     title{romaji english native userPreferred} synonyms
     relations{edges{relationType node{id type isAdult}}}
   ''';

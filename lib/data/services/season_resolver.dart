@@ -1,5 +1,6 @@
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/data/services/episode_ordinal.dart';
 
 /// Distinguish release title, season and split cour. A suffix is evidence,
 /// never a reason to merge unrelated works or discard the original name.
@@ -76,14 +77,7 @@ class SeasonSlice {
 /// playable exactly as before. In particular, identical episode counts in
 /// multiple seasons are not evidence of an equivalence.
 abstract final class SeasonResolver {
-  static int? number(ExtensionEpisode episode) {
-    final explicit = episode.episodeNumber;
-    if (explicit != null && explicit > 0) return explicit;
-    final match = RegExp(r'^(?:(?:episodio|episode|ep\.?|cap[ií]tulo|cap\.?)\s*)?(\d{1,5})$',
-      caseSensitive: false).firstMatch(episode.name.trim());
-    final n = int.tryParse(match?.group(1) ?? '');
-    return n != null && n > 0 ? n : null;
-  }
+  static int? number(ExtensionEpisode episode)=>EpisodeOrdinal.read(episode)?.regularNumber;
 
   static List<String> aliases(TMDBDetail? tmdb) => tmdb == null ? const [] :
       [tmdb.title, tmdb.originalTitle].where((title) => title.trim().isNotEmpty).toSet().toList();

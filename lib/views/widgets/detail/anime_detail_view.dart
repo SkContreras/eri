@@ -361,7 +361,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           Flexible(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(!hasResume?'video.watch-now'.i18n:'detail.resume'.i18n,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15)),
             if(hasResume)Text([
-              if(unified!=null) "${'detail.canonical-episode'.i18n} ${unified.number} · ${unified.release.title}"
+              if(unified!=null) "${'detail.canonical-episode'.i18n} ${unified.displayNumber} · ${unified.release.title}"
               else if(resume!=null)_groups[resume.group].urls[resume.index].name,
               if(progress!=null) '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
             ].join(' · '),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
@@ -928,7 +928,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     final controls=Wrap(spacing:10,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
       _menu<String>('detail.season'.i18n,_sectionId,[
         for(final section in catalog.sections)DropdownMenuItem(value:section.id,child:Text(
-          section.season==null?section.release.title:"${'detail.season'.i18n} ${section.season}",
+          section.specials?(Localizations.localeOf(context).languageCode=='es'?'Especiales · ':'Specials · ')+section.release.title:section.season==null?section.release.title:"${'detail.season'.i18n} ${section.season}",
           maxLines:1,overflow:TextOverflow.ellipsis)),
       ],(value){if(value!=null&&value!=_sectionId){
         setState((){_sectionId=value;_invalidateArtwork();});_scheduleArtwork();
@@ -971,12 +971,12 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     final cardWidth=math.max(0.0,(widget.width-(columns-1)*12)/columns);
     Widget card(int index){
       final episode=ordered[index], ranked=rank(episode),best=ranked.firstOrNull;
-      final art=_artwork[episode.number],progress=widget.progress[episode.key];
+      final art=episode.irregular?null:_artwork[episode.number],progress=widget.progress[episode.key];
       final quality=best==null?null:observations[best.source.package]?.height;
       final thumbnail=best==null?null:PublicCoverRequest.url(best.episode.thumbnail);
       final caption=best==null?'detail.catalog-unavailable'.i18n:
         '${best.source.name} · ${quality==null?"detail.catalog-quality-unknown".i18n:"${quality}p"}';
-      return _EpisodeCard(key:ValueKey(episode.key),name:"${'detail.canonical-episode'.i18n} ${episode.number}",
+      return _EpisodeCard(key:ValueKey(episode.key),name:"${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
         title:[if(art?.title!=null)art!.title!,caption].join(' · '),
         thumbnail:art?.still??thumbnail,fallbackThumbnail:art?.still==null?null:thumbnail,
         headers:art?.still==null?best?.source.detail.headers:null,

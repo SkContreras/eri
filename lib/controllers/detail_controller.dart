@@ -374,10 +374,10 @@ class DetailPageController extends GetxController {
     }
   }
 
-  CatalogSourceDetail? _origin(ExtensionDetail selected,int? hint){
+  CatalogSourceDetail? _origin(ExtensionDetail selected,int? hint,{bool verifiedRelease=false}){
     final ext=extension;
     return ext==null?null:CatalogSourceDetail(package:package,version:ext.version,name:ext.name,
-      url:url,detail:selected,releaseHint:hint);
+      url:url,detail:selected,releaseHint:hint,verifiedRelease:verifiedRelease);
   }
   void _resetCatalog(){
     ++_catalogEpoch;
@@ -405,7 +405,7 @@ class DetailPageController extends GetxController {
   }
   Future<void> _startCatalog(OfficialAnimeStructure structure,ExtensionDetail selected)async{
     _resetCatalog();
-    final origin=_origin(selected,structure.seedId);
+    final origin=_origin(selected,structure.seedId,verifiedRelease:true);
     if(origin==null)return;
     final token=DiscoverCancellation();
     _catalogCancellation=token;

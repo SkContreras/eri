@@ -77,7 +77,8 @@ abstract final class UnifiedSourceDiscovery {
                 {
                   final date=ExtensionListItem.readReleaseDate(item.releaseDate);
                   return date!=null&&release.date!=null&&release.date!.startsWith(date)&&
-                    (item.episodeCount==null||item.episodeCount==release.count);
+                    (item.episodeCount==null||item.episodeCount==release.count||
+                     release.airing&&item.episodeCount!<= (release.count??release.knownCount));
                 }());
             if(UnifiedEpisodeCatalog.identify(structure,source)!=null)onFound(source);
           }catch(_){}

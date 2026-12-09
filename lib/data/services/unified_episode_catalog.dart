@@ -2,6 +2,8 @@ import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/data/services/episode_ordinal.dart';
+export 'package:jiruhub/data/services/episode_ordinal.dart' show EpisodeOrdinal,EpisodeEdition;
 
 /// Stable across source changes and TV catalog renumbering.
 typedef CanonicalEpisodeKey = ({int releaseId,int number});
@@ -36,6 +38,7 @@ class EpisodeDestination {
   ExtensionEpisodeGroup get episodeGroup=>source.detail.episodes![group];
   ExtensionEpisode get episode=>episodeGroup.urls[index];
   CatalogAudio get audio=>catalogAudio(episodeGroup);
+  EpisodeEdition get edition=>episodeEdition(episode,episodeGroup,source.detail.title);
   String get audioLabel=>episodeGroup.audioLabel??audio.name;
 }
 
@@ -45,6 +48,9 @@ class CanonicalEpisode {
   final CanonicalEpisodeKey key;
   final OfficialInstallment release;
   final int number;
+  String get displayNumber=>EpisodeOrdinal.fromKey(key.number)?.irregular==true
+    ?EpisodeOrdinal.fromKey(key.number)!.label:number.toString();
+  bool get irregular=>EpisodeOrdinal.fromKey(key.number)?.irregular==true;
   /// A mapped TV season, otherwise an AniList release section.
   final String section;
   final List<EpisodeDestination> destinations;
@@ -54,6 +60,7 @@ class CanonicalSection {
   final String id;
   final int? season;
   final OfficialInstallment release;
+  bool get specials=>id.startsWith('specials:');
 }
 
 class UnifiedEpisodeCatalog {
@@ -63,9 +70,10 @@ class UnifiedEpisodeCatalog {
   final List<CanonicalEpisode> episodes;
 
   static bool _completeGroup(ExtensionEpisodeGroup group,int count){
-    final numbers=group.urls.map(SeasonResolver.number).whereType<int>().toSet();
-    return count>0&&numbers.length==count&&group.urls.length==count&&
-      numbers.every((n)=>n<=count)&&group.urls.map((e)=>e.url.trim())
+    final regular=group.urls.where((e)=>SeasonResolver.number(e)!=null).toList();
+    final numbers=regular.map(SeasonResolver.number).whereType<int>().toSet();
+    return count>0&&numbers.length==count&&regular.length==count&&
+      numbers.every((n)=>n<=count)&&regular.map((e)=>e.url.trim())
         .where((u)=>u.isNotEmpty).toSet().length==count;
   }
 
@@ -91,7 +99,7 @@ class UnifiedEpisodeCatalog {
       final section=placement==null?'release:${release.id}':'season:${placement.season}';
       sections.putIfAbsent(section,()=>CanonicalSection(section,placement?.season,release));
       // Avoid inventing episode rows if a provider has no known count.
-      final count=(release.count??0).clamp(0,2000).toInt();
+      final count=(release.airing?release.knownCount:(release.count??0)).clamp(0,2000).toInt();
       for(var n=1;n<=count;n++){
         final key=(releaseId:release.id,number:n);
         final number=n+(placement?.firstEpisode??1)-1;
@@ -112,22 +120,53 @@ class UnifiedEpisodeCatalog {
       final placement=mapping[release.id];
       for(var g=0;g<groups.length;g++){
         final group=groups[g],label=SeasonTitle.parse(groups[g].title);
-        if(label.special)continue;
+        final specialGroup=label.special||group.seasonNumber==0;
         final expected=group.seasonNumber??label.season;
         if(group.seasonNumber!=null&&label.season!=null&&group.seasonNumber!=label.season)continue;
         final title=SeasonTitle.parse(source.detail.title,allowRoman:true);
-        final releaseNumbers=group.urls.map(SeasonResolver.number).toList();
         final count=release.count;
-        final partial=source.verifiedRelease&&count!=null&&releaseNumbers.isNotEmpty&&
-          releaseNumbers.every((n)=>n!=null&&n>0&&n<=count)&&releaseNumbers.toSet().length==group.urls.length&&
-          group.urls.every((e)=>e.url.trim().isNotEmpty)&&group.urls.map((e)=>e.url).toSet().length==group.urls.length;
-        if((expected==null||expected==(placement?.season??title.season))&&
-            (label.part==null||label.part==title.part)&&
-            release.count!=null&&(_completeGroup(group,release.count!)||
-              (partial&&(release.id!=structure.root.id||structure.releases.length==1||placement?.count==tmdb?.seasonEpisodeCounts[placement?.season])))){
+        final known=release.knownCount;
+        final regularIndices=[for(var i=0;i<group.urls.length;i++)if(SeasonResolver.number(group.urls[i])!=null)i];
+        final releaseNumbers=regularIndices.map((i)=>SeasonResolver.number(group.urls[i])!).toList();
+        final limit=count??(release.airing?known:null);
+        final partial=source.verifiedRelease&&limit!=null&&releaseNumbers.isNotEmpty&&
+          releaseNumbers.every((n)=>n>0&&n<=limit)&&releaseNumbers.toSet().length==regularIndices.length&&
+          regularIndices.every((i)=>group.urls[i].url.trim().isNotEmpty)&&
+          regularIndices.map((i)=>group.urls[i].url).toSet().length==regularIndices.length;
+        final seasonCompatible=expected==null||expected==(placement?.season??title.season);
+        final installmentScoped=release.id!=structure.root.id||structure.releases.length==1||
+          (placement!=null&&placement.count==tmdb?.seasonEpisodeCounts[placement.season]&&expected==placement.season);
+        final complete=(count!=null&&_completeGroup(group,count))||(release.airing&&known>0&&_completeGroup(group,known));
+        // Specials with an explicit release scope may be projected; a generic
+        // root catalog containing several releases cannot assign them safely.
+        if(installmentScoped&&(source.verifiedRelease||complete)&&
+            (seasonCompatible||specialGroup&&expected==0||specialGroup&&expected==null)){
+          final irregular=<int,List<int>>{};
           for(var i=0;i<group.urls.length;i++){
+            final ordinal=EpisodeOrdinal.read(group.urls[i],specialGroup:specialGroup);
+            if(ordinal==null||!ordinal.irregular||group.urls[i].url.trim().isEmpty)continue;
+            (irregular[ordinal.key]??=[]).add(i);
+          }
+          for(final e in irregular.entries){
+            if(e.value.length!=1)continue;
+            final key=(releaseId:release.id,number:e.key),section='specials:'+release.id.toString();
+            sections.putIfAbsent(section,()=>CanonicalSection(section,null,release));
+            identities.putIfAbsent(key,()=>(release:release,number:e.key,section:section));
+            add(key,g,e.value.single);
+          }
+        }
+        if(specialGroup)continue;
+        if(seasonCompatible&&(label.part==null||label.part==title.part)&&
+            (complete||partial&&installmentScoped)){
+          final section=placement==null?'release:'+release.id.toString():'season:'+placement.season.toString();
+          for(final i in regularIndices){
             final n=SeasonResolver.number(group.urls[i])!;
-            add((releaseId:release.id,number:n),g,i);
+            if(release.airing&&n>known&&!partial)continue;
+            final key=(releaseId:release.id,number:n);
+            if(release.airing&&partial&&n<=2000){
+              identities.putIfAbsent(key,()=>(release:release,number:n+(placement?.firstEpisode??1)-1,section:section));
+            }
+            add(key,g,i);
           }
           continue;
         }
@@ -152,7 +191,7 @@ class UnifiedEpisodeCatalog {
         // known audio variants remain independent candidates.
         final byAudio=<String,List<EpisodeDestination>>{};
         for(final row in entry.value){
-          (byAudio['${row.audio.name}:${row.audio==CatalogAudio.other?row.audioLabel.toLowerCase():''}']??=[]).add(row);
+          (byAudio['${row.audio.name}:${row.audio==CatalogAudio.other?row.audioLabel.toLowerCase():''}:${row.edition.name}']??=[]).add(row);
         }
         for(final rows in byAudio.values){
           if(rows.length==1)(destinations[entry.key]??=[]).add(rows.single);
@@ -170,7 +209,9 @@ class UnifiedEpisodeCatalog {
   }
 
   List<CanonicalEpisode> forSection(String id)=>episodes.where((e)=>e.section==id).toList()
-    ..sort((a,b)=>a.number.compareTo(b.number));
+    ..sort((a,b)=>a.irregular&&b.irregular
+      ?EpisodeOrdinal.fromKey(a.key.number)!.order.compareTo(EpisodeOrdinal.fromKey(b.key.number)!.order)
+      :a.number.compareTo(b.number));
   bool get playable=>episodes.any((e)=>e.destinations.isNotEmpty);
 
   Map<int,CanonicalEpisodeKey> playlistKeys(EpisodeDestination target)=>{
@@ -201,7 +242,8 @@ class CatalogPlaybackRecovery {
 
 bool compatibleRecoveryAudio(EpisodeDestination a,EpisodeDestination b)=>
   a.audio!=CatalogAudio.unknown&&a.audio==b.audio&&
-  (a.audio!=CatalogAudio.other||a.audioLabel==b.audioLabel);
+  (a.audio!=CatalogAudio.other||a.audioLabel==b.audioLabel)&&
+  a.edition==b.edition;
 
 /// Observations are local and version-scoped. Unknown resolution is null,
 /// not an invented 1080p label. Playback attempts and successes are separate.
