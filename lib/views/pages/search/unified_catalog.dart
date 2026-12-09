@@ -58,7 +58,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   String? tag;
   int? year;
   CatalogOrder order = CatalogOrder.relevance;
-  bool bySource = false, filtersOpen = false;
+  bool bySource = false, filtersOpen = false, preferencesOpen = false;
   bool _opening = false;
   final scroll = ScrollController();
   final _catalogCache = CatalogResultsCache();
@@ -67,6 +67,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   Object? _lightingSession;
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
+  bool get _hasPreferences => widget.onMetadataChanged != null &&
+      (widget.type == null || widget.type == ExtensionType.bangumi);
   int get filterCount => (tag == null ? 0 : 1) + (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
 
   @override
@@ -87,6 +89,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
       tag = null;
       year = null;
     }
+    if (!_hasPreferences) preferencesOpen = false;
     if (oldWidget.type != widget.type || oldWidget.query != widget.query) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && scroll.hasClients) scroll.jumpTo(0);
@@ -184,7 +187,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
       child: Ink(
         decoration: DiscoverGlassTheme.pill(selected),
         child: InkWell(onTap: action, child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (icon != null) ...[Icon(icon, size: 16, color: selected ? const Color(0xFF191828) : _muted), const SizedBox(width: 6)],
             Flexible(child: Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14,
@@ -199,26 +202,53 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     decoration: DiscoverGlassTheme.searchSurface,
     child: TextField(
     controller: widget.controller, textInputAction: TextInputAction.search,
-    onSubmitted: widget.onSearch,
+    onSubmitted: (value) => widget.onSearch(value.trim()),
     onChanged: (value) { if (value.isEmpty && widget.query.isNotEmpty) widget.onSearch(''); },
     style: const TextStyle(color: Colors.white),
     decoration: InputDecoration(
       hintText: 'search.unified-hint'.i18n, hintStyle: const TextStyle(color: _muted),
-      prefixIcon: const Icon(Icons.search_rounded, color: _muted, size: 21),
+      prefixIcon: IconButton(tooltip: 'search.submit-query'.i18n,
+        icon: const Icon(Icons.search_rounded, color: _muted, size: 21),
+        onPressed: () => widget.onSearch(widget.controller.text.trim())),
       suffixIcon: ValueListenableBuilder<TextEditingValue>(valueListenable: widget.controller,
         builder: (context, value, _) => value.text.isEmpty ? const SizedBox.shrink() : IconButton(
           tooltip: 'search.clear-query'.i18n, icon: const Icon(Icons.close, size: 16),
           onPressed: () { widget.controller.clear(); widget.onSearch(''); },
         )),
       isDense: true, filled: false,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       enabledBorder: DiscoverGlassTheme.searchBorder(),
       focusedBorder: DiscoverGlassTheme.searchBorder(focused: true),
     ),
   ));
 
+  Widget _preferencesButton() => Semantics(
+    selected: preferencesOpen,
+    child: DecoratedBox(
+      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen),
+      child: Material(
+        color: Colors.transparent, shape: const CircleBorder(),
+        child: Ink(
+          decoration: DiscoverGlassTheme.pill(preferencesOpen),
+          child: IconButton(
+            tooltip: 'search.preferences'.i18n,
+            onPressed: () => setState(() {
+              preferencesOpen = !preferencesOpen;
+              if (preferencesOpen) filtersOpen = false;
+            }),
+            icon: Icon(Icons.settings_outlined,
+              color: preferencesOpen ? const Color(0xFF191828) :
+                widget.metadataEnabled ? DiscoverGlassTheme.cyan : _muted, size: 20),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _header(double width) {
-    final types = Wrap(spacing: 7, runSpacing: 6, children: [
+    final types = Wrap(spacing: 8, runSpacing: 6, children: [
       for (final choice in const <ExtensionType?, String>{
         null: 'search.all', ExtensionType.bangumi: 'extension-type.video',
         ExtensionType.manga: 'extension-type.comic', ExtensionType.fikushon: 'extension-type.novel',
@@ -229,31 +259,99 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     ]);
     final actions = Wrap(spacing: 8, runSpacing: 6, children: [
       _pill('${'search.filter'.i18n}${filterCount == 0 ? '' : ' ($filterCount)'}',
-          filtersOpen || filterCount > 0, () => setState(() => filtersOpen = !filtersOpen), icon: Icons.tune_rounded),
-      _pill('search.by-source'.i18n, bySource, () => setState(() => bySource = !bySource)),
+          filtersOpen || filterCount > 0, () => setState(() {
+            filtersOpen = !filtersOpen;
+            if (filtersOpen) preferencesOpen = false;
+          }), icon: Icons.tune_rounded),
+      _pill('search.by-source'.i18n, bySource, () => setState(() => bySource = !bySource),
+        icon: Icons.layers_outlined),
     ]);
-    final heading = Text('search.discover'.i18n, style: const TextStyle(
-        color: Colors.white, fontSize: 32, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -.8));
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (width > 580 * scale)
-        Row(children: [Expanded(child: heading), actions])
-      else ...[heading, const SizedBox(height: 10), actions],
-      const SizedBox(height: 14),
-      if (width >= 740 * scale)
-        Row(children: [Expanded(child: types), const SizedBox(width: 12),
-          SizedBox(width: (width * .30).clamp(235, 410).toDouble(), child: _search())])
-      else ...[types, const SizedBox(height: 10), _search()],
+    final desktop = width >= 920 * scale;
+    final heading = Text('search.discover'.i18n, style: TextStyle(
+      color: Colors.white, fontSize: desktop ? 34 : 28, height: 1.12,
+      fontWeight: FontWeight.w800, letterSpacing: -.8));
+    return Column(key: const ValueKey('discover-toolbar'),
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (desktop)
+        Row(children: [
+          Expanded(child: heading),
+          const SizedBox(width: 16),
+          SizedBox(width: (width * .36).clamp(280, 520).toDouble(), child: _search()),
+          if (_hasPreferences) ...[const SizedBox(width: 10), _preferencesButton()],
+        ])
+      else ...[
+        Row(children: [Expanded(child: heading),
+          if (_hasPreferences) ...[const SizedBox(width: 8), _preferencesButton()]]),
+        const SizedBox(height: 10),
+        _search(),
+      ],
+      const SizedBox(height: 10),
+      if (desktop)
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(flex: 5, child: types), const SizedBox(width: 12),
+          Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: actions)),
+        ])
+      else ...[types, const SizedBox(height: 8), actions],
     ]);
   }
+
+  Widget _preferencePanel() => _controlSurface(
+    key: const ValueKey('discover-preferences-panel'),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('search.preferences'.i18n, style: const TextStyle(
+        color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 4),
+      Row(children: [
+        Expanded(child: Text('search.metadata-opt-in'.i18n,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+        Switch(value: widget.metadataEnabled, onChanged: widget.onMetadataChanged),
+      ]),
+      Text('search.metadata-explanation'.i18n,
+        style: const TextStyle(color: _muted, fontSize: 12, height: 1.4)),
+    ]),
+  );
+
+  Widget _controlSurface({Key? key, required Widget child}) => Container(
+    key: key, margin: const EdgeInsets.only(top: 10),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(14),
+      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+        colors: [Color(0x773B3457), Color(0x99202B40)]),
+      border: Border.all(color: const Color(0x668F95BA)),
+    ),
+    child: child,
+  );
+
+  Widget _metadataStatus() => Padding(padding: const EdgeInsets.only(top: 6),
+    child: Row(children: [
+      if (widget.metadataLoading) ...[
+        const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
+        const SizedBox(width: 8),
+      ] else ...[
+        const Icon(Icons.info_outline, color: _muted, size: 16), const SizedBox(width: 8),
+      ],
+      Expanded(child: Text((widget.metadataLoading
+        ? 'search.metadata-loading' : 'search.metadata-unavailable').i18n,
+        style: const TextStyle(color: _muted, fontSize: 12))),
+      if (widget.metadataFailed && !widget.metadataLoading)
+        TextButton(onPressed: widget.onMetadataRetry, child: Text('search.retry'.i18n)),
+    ]),
+  );
 
   Widget _menu<T>(String label, T selected, Map<T, String> options, ValueChanged<T> change) =>
       PopupMenuButton<T>(
         tooltip: label, initialValue: selected, onSelected: change,
         itemBuilder: (_) => [for (final o in options.entries) CheckedPopupMenuItem<T>(
           value: o.key, checked: o.key == selected, child: Text(o.value))],
-        child: Chip(label: Text('$label · ${options[selected] ?? selected}'),
-            avatar: const Icon(Icons.expand_more, size: 16)),
+        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF22243C) : null,
+        child: Chip(
+          backgroundColor: const Color(0x882B3048),
+          side: const BorderSide(color: Color(0x668F95BA)),
+          label: Text('$label · ${options[selected] ?? selected}', maxLines: 1,
+            overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+          avatar: const Icon(Icons.expand_more, size: 16, color: _muted)),
       );
 
   void _setFilters(String? nextTag, int? nextYear) {
@@ -274,7 +372,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     }
     final tags = choices.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final orderedYears = years.toList()..sort((a,b) => b.compareTo(a));
-    return Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(
+    return _controlSurface(key: const ValueKey('discover-filters-panel'), child: Wrap(
       spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _menu<String>('search.tag'.i18n, tag ?? '', {
           '': 'search.any'.i18n, if (tag != null) tag!: choices[tag] ?? tag!,
@@ -291,6 +389,25 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
       ],
     ));
   }
+
+  Widget _activeFilterSummary(CatalogResults catalog) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Wrap(spacing: 6, runSpacing: 4, children: [
+      if (tag != null) _filterChip(catalog.tags[tag] ?? tag!, () => _setFilters(null, year)),
+      if (year != null) _filterChip('$year', () => _setFilters(tag, null)),
+      if (order != CatalogOrder.relevance)
+        _filterChip('search.${order.name}'.i18n, () => setState(() => order = CatalogOrder.relevance)),
+    ]),
+  );
+
+  Widget _filterChip(String text, VoidCallback remove) => InputChip(
+    backgroundColor: const Color(0x882B3048),
+    side: const BorderSide(color: Color(0x668F95BA)),
+    label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
+      style: const TextStyle(color: Colors.white, fontSize: 12)),
+    deleteIconColor: _muted, deleteButtonTooltipMessage: 'search.remove-filter'.i18n,
+    onDeleted: remove,
+  );
 
   void _reset() {
     setState(() => order = CatalogOrder.relevance);
@@ -360,32 +477,14 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
           final width = layout.contentWidth;
           final delegate = layout.delegate;
           return CustomScrollView(controller: scroll, cacheExtent: DiscoverGridLayout.cacheExtent, slivers: [
-            SliverPadding(padding: EdgeInsets.fromLTRB(inset, 18, inset, 16), sliver: SliverToBoxAdapter(
+            SliverPadding(padding: EdgeInsets.fromLTRB(inset, 14, inset, 12), sliver: SliverToBoxAdapter(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _header(width),
-                if (widget.onMetadataChanged != null &&
-                    (widget.type == null || widget.type == ExtensionType.bangumi))
-                  Padding(padding: const EdgeInsets.only(top: 8), child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Switch(value: widget.metadataEnabled, onChanged: widget.onMetadataChanged),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text('search.metadata-opt-in'.i18n,
-                        style: const TextStyle(color: _muted))),
-                      if (widget.metadataLoading) const SizedBox(width: 18, height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2)),
-                    ]),
-                    Text('search.metadata-explanation'.i18n,
-                      style: const TextStyle(color: _muted, fontSize: 12)),
-                    if (widget.metadataFailed)
-                      Row(children: [
-                        Expanded(child: Text('search.metadata-unavailable'.i18n,
-                          style: const TextStyle(color: _muted))),
-                        TextButton(onPressed: widget.metadataLoading ? null : widget.onMetadataRetry,
-                          child: Text('search.retry'.i18n)),
-                      ]),
-                  ])),
-                if (filtersOpen || filterCount > 0) _filters(catalog, sources),
+                if (_hasPreferences && preferencesOpen) _preferencePanel(),
+                if (_hasPreferences && widget.metadataEnabled &&
+                    (widget.metadataLoading || widget.metadataFailed)) _metadataStatus(),
+                if (filtersOpen) _filters(catalog, sources)
+                else if (filterCount > 0) _activeFilterSummary(catalog),
                 if (activeFilters)
                   Padding(padding: const EdgeInsets.only(top: 6), child: Text(
                     nativeCount == 0 ? 'search.local-filter-scope'.i18n :

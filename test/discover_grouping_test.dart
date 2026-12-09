@@ -134,6 +134,11 @@ void main() {
   });
 
   testWidgets('possible matches show one card, retain the exact destination and offer separate source view', (tester) async {
+    // Both lazy source sections must fit the viewport for this assertion.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1648, 1080);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     final opened = <String>[];

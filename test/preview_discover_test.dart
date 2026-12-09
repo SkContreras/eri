@@ -62,10 +62,13 @@ void main() {
         theme: ThemeData(brightness: Brightness.dark, fontFamily: 'PreviewSans'),
         home: Scaffold(body: RepaintBoundary(key: boundary, child: ColoredBox(color: const Color(0xFF101020),
           child: UnifiedCatalog(sources: results, query: '', type: null, controller: ctl,
-            onMore: () {}, onSource: (_) {}, onType: (_) {}, onSearch: (_) {})))),
+            onMore: () {}, onSource: (_) {}, onType: (_) {}, onSearch: (_) {},
+            onMetadataChanged: (_) {})))),
       ));
       await tester.pumpAndSettle();
       expect(find.text('Descubrir'), findsOneWidget);
+      expect(find.byTooltip('Preferencias de Descubrir'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing);
       final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
       expect((grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,
         width == 390 ? 2 : 9);
