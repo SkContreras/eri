@@ -8,7 +8,7 @@ if ($env:OS -ne 'Windows_NT' -or
 
 flutter pub get --enforce-lockfile
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-flutter build windows --release --target-platform=windows-x64 --no-pub --dart-define=SAMEERI_YOUTUBE_APP_ID=com.skcontreras.sameeri
+flutter build windows --release --no-pub --dart-define=SAMEERI_YOUTUBE_APP_ID=com.skcontreras.sameeri
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $release = 'build/windows/x64/runner/Release'
