@@ -57,7 +57,10 @@ class _SearchPageState extends State<SearchPage> {
       onSearch: (value) => c.search.value = value.trim(),
       onType: (type) => c.getRuntime(type: type),
       onMore: c.loadMore,
+      canOpenSource: c.canOpenSource,
+      accessChanges: c.accessChanges,
       onSource: (package) {
+        if (!c.canOpenSource(package)) return;
         if (Platform.isAndroid) {
           Get.to<void>(ExtensionSearcherPage(package: package, keyWord: c.search.value));
         } else {

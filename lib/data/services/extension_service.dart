@@ -10,6 +10,7 @@ import 'package:jiruhub/data/services/extension_jscore_plugin.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
@@ -698,8 +699,11 @@ async function stringify(callback) {
           jsonDecode(jsResult.stringResult).map<ExtensionListItem>((e) {
         return ExtensionListItem.fromJson(e);
       }).toList();
-      for (var element in result) {
-        element.headers ??= await _defaultHeaders;
+      for (final element in result) {
+        element.headers = PublicCoverRequest.headers(element.cover, element.headers ?? {
+          'User-Agent': JiruHubStorage.getUASetting(),
+          'Referer': extension.webSite,
+        });
       }
       return result;
     });
@@ -720,8 +724,11 @@ async function stringify(callback) {
           jsonDecode(jsResult.stringResult).map<ExtensionListItem>((e) {
         return ExtensionListItem.fromJson(e);
       }).toList();
-      for (var element in result) {
-        element.headers ??= await _defaultHeaders;
+      for (final element in result) {
+        element.headers = PublicCoverRequest.headers(element.cover, element.headers ?? {
+          'User-Agent': JiruHubStorage.getUASetting(),
+          'Referer': extension.webSite,
+        });
       }
       return result;
     });

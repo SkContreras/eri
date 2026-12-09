@@ -14,6 +14,7 @@ class ExtensionItemCard extends StatefulWidget {
     this.cover,
     this.update,
     this.headers,
+    this.canOpen,
   });
   final String title;
   final String? cover;
@@ -21,6 +22,7 @@ class ExtensionItemCard extends StatefulWidget {
   final String url;
   final String package;
   final Map<String, String>? headers;
+  final bool Function()? canOpen;
 
   @override
   State<ExtensionItemCard> createState() => _ExtensionItemCardState();
@@ -36,6 +38,7 @@ class _ExtensionItemCardState extends State<ExtensionItemCard> {
         subtitle: widget.update,
         headers: widget.headers,
         onTap: () {
+          if (widget.canOpen?.call() == false) return;
           Get.to(DetailPage(
             url: widget.url,
             package: widget.package,
@@ -53,6 +56,7 @@ class _ExtensionItemCardState extends State<ExtensionItemCard> {
       subtitle: widget.update,
       headers: widget.headers,
       onTap: () {
+        if (widget.canOpen?.call() == false) return;
         router.push(
           Uri(
             path: '/detail',

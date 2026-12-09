@@ -60,6 +60,7 @@
     "unified-hint": "Buscar en todas las fuentes",
     "available": "Fuentes disponibles",
     "unavailable": "Fuentes sin respuesta",
+    "source-blocked": "Esta fuente está desactivada por tus preferencias de contenido.",
     "sources": "fuentes",
     "hint-text": "¡Por favor, busca ampliamente!~",
     "all": "Todo",

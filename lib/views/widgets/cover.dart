@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/color.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
 
 class Cover extends StatelessWidget {
@@ -17,12 +18,13 @@ class Cover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (url != null) {
+    final address = PublicCoverRequest.url(url);
+    if (address != null) {
       return CacheNetWorkImagePic(
-        url!,
+        address,
         width: double.infinity,
         height: double.infinity,
-        headers: headers,
+        headers: PublicCoverRequest.headers(address, headers),
       );
     }
 

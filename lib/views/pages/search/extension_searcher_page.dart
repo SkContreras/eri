@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:easy_refresh/easy_refresh.dart';
@@ -9,6 +10,8 @@ import 'package:get/get.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/button.dart';
@@ -34,6 +37,11 @@ class ExtensionSearcherPage extends fluent.StatefulWidget {
 
 class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   late ExtensionService _runtime;
+  StreamSubscription<dynamic>? _accessSubscription;
+  int _accessGeneration = 0;
+  late bool _lastAccessAllowed;
+  bool get _allowed => SearchSourceAccess.canOpen(widget.package);
+  bool _currentAccess(int generation) => mounted && generation == _accessGeneration && _allowed;
   late String _keyWord = widget.keyWord ?? '';
   final List<ExtensionListItem> _data = [];
   int _page = 1;
@@ -48,26 +56,62 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   @override
   void initState() {
     super.initState();
-    SchedulerBinding.instance.addPostFrameCallback((timeStamp) {
-      _initFilters();
+    _lastAccessAllowed = _allowed;
+    _accessSubscription = JiruHubStorage.settings.watch(key: SettingKey.enableNSFW)
+        .listen((_) {
+      if (!mounted || _lastAccessAllowed == _allowed) return;
+      _lastAccessAllowed = _allowed;
+      ++_accessGeneration;
+      setState(() {
+        _data.clear();
+        _page = 1;
+        _filters = null;
+        _selectedFilters = {};
+        _isLoading = _lastAccessAllowed;
+      });
+      if (_lastAccessAllowed) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _allowed) _initFilters();
+        });
+      }
+    });
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _allowed) _initFilters();
     });
   }
 
   @override
   void dispose() {
+    ++_accessGeneration;
+    _accessSubscription?.cancel();
     _textEditingController.dispose();
     super.dispose();
   }
 
-  _initFilters() async {
-    _filters = await _runtime.createFilter();
-    _filters!.forEach((key, value) {
-      _selectedFilters[key] = [value.defaultOption];
-    });
-    setState(() {});
+  Future<void> _initFilters() async {
+    if (!mounted || !_allowed) return;
+    final generation = _accessGeneration;
+    try {
+      final filters = await _runtime.createFilter();
+      if (!_currentAccess(generation)) return;
+      setState(() {
+        _filters = filters.isEmpty ? null : filters;
+        _selectedFilters = {
+          for (final entry in filters.entries) entry.key: [entry.value.defaultOption],
+        };
+      });
+    } catch (_) {
+      // Extensions without native filters remain browsable.
+      if (!_currentAccess(generation)) return;
+      setState(() {
+        _filters = null;
+        _selectedFilters = {};
+      });
+    }
   }
 
   Future<void> _onRefresh() async {
+    if (!mounted || !_allowed) return;
     setState(() {
       _page = 1;
       _data.clear();
@@ -76,6 +120,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   }
 
   Future<void> _onLoad() async {
+    if (!mounted || !_allowed) return;
+    final generation = _accessGeneration;
     try {
       _isLoading = true;
       setState(() {});
@@ -85,7 +131,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       } else {
         data = await _runtime.search(_keyWord, _page, filter: _selectedFilters);
       }
-      if (data.isEmpty && mounted) {
+      if (!_currentAccess(generation)) return;
+      if (data.isEmpty) {
         showPlatformSnackbar(
           context: context,
           content: "common.no-more-data".i18n,
@@ -95,6 +142,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       _data.addAll(data);
       _page++;
     } catch (e) {
+      if (!_currentAccess(generation)) return;
       // ignore: use_build_context_synchronously
       showPlatformSnackbar(
         context: context,
@@ -103,14 +151,15 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       );
       rethrow;
     } finally {
-      _isLoading = false;
-      if (mounted) {
+      if (_currentAccess(generation)) {
+        _isLoading = false;
         setState(() {});
       }
     }
   }
 
   _onSearch(String keyWord) {
+    if (!_allowed) return;
     _keyWord = keyWord;
     if (Platform.isAndroid) {
       _easyRefreshController.callRefresh();
@@ -120,6 +169,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   }
 
   _onFilter(BuildContext context) {
+    if (!_allowed || _filters == null) return;
     final fiterWidget = _ExtensionFilterWidget(
       runtime: _runtime,
       filters: _filters!,
@@ -242,6 +292,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                 title: item.title,
                 url: item.url,
                 package: widget.package,
+                canOpen: () => _allowed,
                 cover: item.cover,
                 update: item.update,
                 headers: item.headers,
@@ -336,6 +387,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                         title: item.title,
                         url: item.url,
                         package: widget.package,
+                        canOpen: () => _allowed,
                         cover: item.cover,
                         update: item.update,
                         headers: item.headers,
@@ -368,6 +420,10 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
           child: extensionMissing,
         ),
       );
+    }
+    if (!_allowed) {
+      final blocked = Center(child: Text('search.source-blocked'.i18n));
+      return PlatformWidget(androidWidget: Scaffold(body: blocked), desktopWidget: blocked);
     }
     _runtime = runtime;
     return PlatformBuildWidget(

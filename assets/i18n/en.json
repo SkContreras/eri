@@ -79,6 +79,7 @@
     "unified-hint": "Search across sources",
     "available": "Available sources",
     "unavailable": "Unavailable sources",
+    "source-blocked": "This source is disabled by your content preferences.",
     "sources": "sources",
     "hint-text": "Please use search wisely!~",
     "all": "All",

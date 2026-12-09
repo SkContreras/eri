@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
@@ -17,7 +18,8 @@ const _muted = Color(0xFFCDC9DE);
 class UnifiedCatalog extends StatefulWidget {
   const UnifiedCatalog({super.key, required this.sources, required this.query, required this.type,
     required this.controller, required this.onSearch, required this.onType, required this.onMore,
-    required this.onSource, this.cachedMedia = const []});
+    required this.onSource, this.cachedMedia = const [],
+    this.canOpenSource, this.accessChanges});
   final List<SearchResult> sources;
   final Iterable<Map<dynamic, dynamic>> cachedMedia;
   final String query;
@@ -26,6 +28,8 @@ class UnifiedCatalog extends StatefulWidget {
   final ValueChanged<String> onSearch, onSource;
   final ValueChanged<ExtensionType?> onType;
   final VoidCallback onMore;
+  final bool Function(String package)? canOpenSource;
+  final ValueListenable<int>? accessChanges;
 
   @override
   State<UnifiedCatalog> createState() => _UnifiedCatalogState();
@@ -55,20 +59,36 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     super.dispose();
   }
 
+  bool _allowed(Extension source) =>
+      widget.canOpenSource?.call(source.package) ?? !source.nsfw;
+
   Future<void> _open(List<CatalogMatch> matches) async {
-    final selected = matches.length == 1 ? matches.first : await showDialog<CatalogMatch>(
-      context: context, builder: (context) => SimpleDialog(
-        title: Text(matches.first.item.title),
+    final available = matches.where((match) => _allowed(match.source)).toList();
+    if (available.isEmpty) return;
+    Widget dialog(BuildContext context) {
+      final visible = available.where((match) => _allowed(match.source)).toList();
+      if (visible.isEmpty) return SimpleDialog(title: Text('common.no-result'.i18n));
+      return SimpleDialog(
+        title: Text(visible.first.item.title),
         children: [
           Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: Text('search.available'.i18n)),
-          for (final match in matches)
-            SimpleDialogOption(onPressed: () => Navigator.pop(context, match), child: Row(children: [
+          for (final match in visible)
+            SimpleDialogOption(onPressed: () {
+              if (_allowed(match.source)) Navigator.pop(context, match);
+            }, child: Row(children: [
               Expanded(child: Text(match.source.name)), const Icon(Icons.chevron_right, size: 18),
             ])),
         ],
-      ),
+      );
+    }
+    final selected = available.length == 1 ? available.first : await showDialog<CatalogMatch>(
+      context: context, builder: (context) {
+        final changes = widget.accessChanges;
+        return changes == null ? dialog(context) : ValueListenableBuilder<int>(
+          valueListenable: changes, builder: (context, _, child) => dialog(context));
+      },
     );
-    if (selected == null || !mounted) return;
+    if (selected == null || !mounted || !_allowed(selected.source)) return;
     if (Platform.isAndroid) {
       Get.to<void>(DetailPage(package: selected.source.package, url: selected.item.url, tag: selected.item.url));
     } else {
@@ -196,10 +216,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
 
   @override
   Widget build(BuildContext context) {
-    final catalog = CatalogResults(widget.sources, widget.query, cachedMedia: widget.cachedMedia);
+    final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
+    final catalog = CatalogResults(sources, widget.query, cachedMedia: widget.cachedMedia);
     final rows = catalog.select(tag: tag, year: year, order: order);
-    final busy = widget.sources.any((s) => !s.completed);
-    final failed = widget.sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
+    final busy = sources.any((s) => !s.completed);
+    final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
     final sections = <String, List<List<CatalogMatch>>>{};
     if (bySource) {
       for (final row in rows) {
@@ -241,7 +262,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                   Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
               ]),
             )),
-            if (widget.sources.isEmpty)
+            if (sources.isEmpty)
               SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))
             else if (rows.isEmpty && !busy && !bySource)
               SliverToBoxAdapter(child: Center(child: Column(children: [
@@ -252,10 +273,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
               SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset),
                 sliver: _grid([for (final row in rows) row.matches], delegate))
             else
-              for (final source in widget.sources) ...[
+              for (final source in sources) ...[
                   SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset), sliver: SliverToBoxAdapter(
                     child: Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-                      onPressed: () => widget.onSource(source.runitme.extension.package),
+                      onPressed: () {
+                         if (_allowed(source.runitme.extension)) widget.onSource(source.runitme.extension.package);
+                       },
                       label: Text(source.runitme.extension.name), icon: const Icon(Icons.chevron_right))))),
                   if (sections[source.runitme.extension.package] case final groups?)
                     SliverPadding(padding: EdgeInsets.fromLTRB(inset, 0, inset, 12), sliver: _grid(groups, delegate))
@@ -263,7 +286,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                     SliverPadding(padding: EdgeInsets.fromLTRB(inset + 12, 0, inset, 12),
                       sliver: SliverToBoxAdapter(child: Text('common.no-result'.i18n, style: const TextStyle(color: _muted)))),
                 ],
-            if (widget.sources.any((s) => s.hasMore))
+            if (sources.any((s) => s.hasMore))
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(16),
                 child: Center(child: OutlinedButton(onPressed: busy ? null : widget.onMore,
                   child: Text((failed.isNotEmpty && rows.isEmpty ? 'search.retry' : 'search.more').i18n))))),
