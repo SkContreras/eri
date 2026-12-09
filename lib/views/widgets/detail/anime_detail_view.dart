@@ -143,10 +143,12 @@ class AnimeDetailView extends StatefulWidget {
     this.loadSeason,this.profile=HomePerformanceProfile.balanced,
     this.animations=true,this.listMode=false,this.onListMode,
     this.catalog,this.catalogLoading=false,this.unifiedBusy=false,this.originPackage,
-    this.canonicalProgress=const {},this.onUnifiedPlay});
+    this.canonicalProgress=const {},this.onUnifiedPlay,this.equivalences=const [],this.onEditEquivalences});
   final ExtensionDetail detail;
   final TMDBDetail? tmdb;
   final OfficialAnimeStructure? structure;
+  final List<OfficialEpisodeEquivalence> equivalences;
+  final VoidCallback? onEditEquivalences;
   final UnifiedEpisodeCatalog? catalog;
   final bool catalogLoading,unifiedBusy;
   final String? originPackage;
@@ -206,7 +208,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   List<int> get _indices=>_slice?.indices??const [];
   List<SeasonSlice> _resolveSlices(){
     final structure=widget.structure;
-    final placement=structure==null?null:structure.placements(widget.tmdb)[structure.seedId];
+    final placement=structure==null?null:structure.placements(widget.tmdb,equivalences:widget.equivalences)[structure.seedId];
     return SeasonResolver.resolve(widget.detail,widget.tmdb,
       extraAliases:placement==null?const []:structure!.seed.aliases,
       officialPlacement:placement);
@@ -594,7 +596,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     if(_section==DetailSection.details){
       final tmdb=widget.tmdb;
       final official=widget.structure;
-      final placements=official?.placements(tmdb)??const <int,OfficialSeasonPlacement>{};
+      final placements=official?.placements(tmdb,equivalences:widget.equivalences)??const <int,OfficialSeasonPlacement>{};
       return SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(10),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('detail.overview'.i18n,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700)),
@@ -605,6 +607,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             const SizedBox(height:24),
             Text('detail.official-structure'.i18n,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700)),
             Text('detail.official-structure-note'.i18n,style:const TextStyle(color:_muted)),
+            if(widget.onEditEquivalences!=null&&tmdb?.mediaType=='tv')
+              TextButton.icon(onPressed:widget.onEditEquivalences,icon:const Icon(Icons.edit_outlined),
+                label:Text(Localizations.localeOf(context).languageCode=='es'?'Corregir equivalencias':'Edit episode mappings')),
             for(final release in official.releases) Padding(padding:const EdgeInsets.symmetric(vertical:7),
               child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(release.title,style:const TextStyle(fontWeight:FontWeight.w600)),

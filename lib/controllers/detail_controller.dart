@@ -343,10 +343,12 @@ class DetailPageController extends GetxController {
     return rt!=null&&rt.isinit&&rt.extension.type==ExtensionType.bangumi&&
       !rt.extension.nsfw&&rt.extension.version==d.source.version&&SearchSourceAccess.canOpen(d.source.package);
   }
+  List<OfficialEpisodeEquivalence> get catalogEquivalences=>UnifiedCatalogStore.equivalences(officialStructure.value,tmdbDetail);
+  void refreshCatalogEquivalences()=>_publishCatalog();
   void _publishCatalog(){
     final structure=officialStructure.value;
     if(structure==null||!_sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
-    final catalog=UnifiedEpisodeCatalog.build(structure,tmdbDetail,_catalogSources.values);
+    final catalog=UnifiedEpisodeCatalog.build(structure,tmdbDetail,_catalogSources.values,equivalences:catalogEquivalences);
     unifiedCatalog.value=catalog;
     if(catalog.playable)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
   }

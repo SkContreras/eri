@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
+import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:dio/dio.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -101,6 +103,58 @@ class _DetailPageState extends State<DetailPage> {
     setState(()=>_openingEpisode=true);
     try{await c.playUnified(context,episode,preference);}
     finally{if(mounted)setState(()=>_openingEpisode=false);}
+  }
+  Future<void> _editEquivalences()async{
+    final graph=c.officialStructure.value,tmdb=c.tmdbDetail;
+    if(graph==null||tmdb==null||tmdb.mediaType!='tv'||!c.sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
+    final saved=c.catalogEquivalences;
+    final inferred=graph.placements(tmdb);
+    final initial=saved.isNotEmpty?saved:[for(final e in inferred.entries)
+      OfficialEpisodeEquivalence(anilistId:e.key,tmdbId:tmdb.id,season:e.value.season,
+        firstEpisode:e.value.firstEpisode,count:e.value.count)];
+    final input=TextEditingController(text:const JsonEncoder.withIndent('  ').convert(initial.map((e)=>e.toJson()).toList()));
+    final es=Localizations.localeOf(context).languageCode=='es';
+    String? error;
+    bool saving=false;
+    try{
+      await showDialog<void>(context:context,barrierDismissible:false,builder:(dialog)=>StatefulBuilder(
+        builder:(dialog,setDialogState)=>AlertDialog(
+          title:Text(es?'Equivalencias verificadas':'Verified mappings'),
+          content:SizedBox(width:580,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(es?'Corrige o pega una lista JSON verificada. firstEpisode es el primer episodio de la entrega dentro de la temporada TMDB. [] restablece el cálculo automático.':
+                'Edit or paste a reviewed JSON array. firstEpisode is the first episode of the release in its TMDB season. [] restores automatic mapping.'),
+              const SizedBox(height:8),
+              Text('TMDB: ${tmdb.id} · ${tmdb.title}'),
+              for(final r in graph.releases)Text('AniList ${r.id} · ${r.title} (${r.count??"?"})'),
+              const SizedBox(height:10),
+              TextField(controller:input,minLines:5,maxLines:12,enabled:!saving,
+                decoration:InputDecoration(border:const OutlineInputBorder(),errorText:error,
+                  hintText:'[{"anilistId":1,"tmdbId":${tmdb.id},"season":1,"firstEpisode":1,"count":12}]')),
+            ]))),
+          actions:[
+            TextButton(onPressed:saving?null:()=>Navigator.of(dialog).pop(),child:Text('detail.close'.i18n)),
+            FilledButton(onPressed:saving?null:()async{
+              List<OfficialEpisodeEquivalence> rows;
+              try{
+                if(input.text.length>65536)throw const FormatException();
+                final raw=jsonDecode(input.text);
+                if(raw is! List<Object?>)throw const FormatException();
+                rows=raw.map(OfficialEpisodeEquivalence.decode).whereType<OfficialEpisodeEquivalence>().toList();
+                if(rows.length!=raw.length||!UnifiedCatalogStore.validEquivalences(graph,tmdb,rows))throw const FormatException();
+              }catch(_){
+                setDialogState(()=>error=es?'JSON inválido, IDs incorrectos o episodios superpuestos.':'Invalid JSON, wrong IDs or overlapping episodes.');
+                return;
+              }
+              setDialogState(()=>saving=true);
+              final ok=await UnifiedCatalogStore.saveEquivalences(graph,tmdb,rows);
+              if(!dialog.mounted)return;
+              if(!ok){setDialogState((){saving=false;error=es?'No se pudieron guardar los cambios.':'Could not save changes.';});return;}
+              if(mounted&&identical(c.officialStructure.value,graph)&&c.tmdbDetail?.id==tmdb.id)c.refreshCatalogEquivalences();
+              Navigator.of(dialog).pop();
+            },child:Text(es?'Guardar':'Save')),
+          ])));
+    }finally{input.dispose();}
   }
   Future<void> _favorite()async{
     if(_savingFavorite||!c.sourceAvailable)return;
@@ -336,13 +390,14 @@ class _DetailPageState extends State<DetailPage> {
           valueListenable:JiruHubStorage.settings.listenable(keys:[
             SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
             SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey,
-            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.preferencesKey]),
+            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey]),
           builder:(context,box,_)=>AnimeDetailView(
             detail:detail,tmdb:tmdb,history:history,group:group,
             structure:box.get(SettingKey.homeMetadata)==true?structure:null,
             catalog:box.get(SettingKey.homeMetadata)==true?catalog:null,catalogLoading:catalogLoading,
             canonicalProgress:catalog==null?const {}:EpisodeProgressStore.canonicalSnapshot(catalog,box.get(SettingKey.episodeProgress)),
             originPackage:widget.package,onUnifiedPlay:_playUnified,unifiedBusy:_openingEpisode,
+            equivalences:c.catalogEquivalences,onEditEquivalences:structure!=null&&tmdb?.mediaType=='tv'&&box.get(SettingKey.homeMetadata)==true?_editEquivalences:null,
             progress:EpisodeProgressStore.decodeTitle(box.get(SettingKey.episodeProgress),widget.package,widget.url),
             sourceName:source,scrollController:c.scrollController,
             onGroup:(value)=>c.selectEpGroup.value=value,

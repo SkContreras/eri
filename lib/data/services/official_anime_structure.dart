@@ -138,6 +138,7 @@ class OfficialAnimeStructure {
       }
       result[e.anilistId]=(season:e.season,firstEpisode:e.firstEpisode,count:e.count);
     }
+    final reviewed=Map<int,OfficialSeasonPlacement>.unmodifiable(result);
     if(!complete||!root.aliases.any((a)=>[tmdb.title,tmdb.originalTitle]
         .any((t)=>SeasonTitle.key(t)==SeasonTitle.key(a)))||root.date==null||root.date!=tmdb.releaseDate)return result;
     var cursor=0;
@@ -159,9 +160,9 @@ class OfficialAnimeStructure {
       }
       if(count!=target)break;
       for(final entry in pending.entries){
-        if(result.containsKey(entry.key)&&result[entry.key]!=entry.value)return const {};
+        if(result.containsKey(entry.key)&&result[entry.key]!=entry.value)return reviewed;
         for(var n=entry.value.firstEpisode;n<entry.value.firstEpisode+entry.value.count;n++){
-          if(claimed.contains((entry.value.season,n))&&result[entry.key]!=entry.value)return const {};
+          if(claimed.contains((entry.value.season,n))&&result[entry.key]!=entry.value)return reviewed;
         }
       }
       result.addAll(pending);
@@ -175,6 +176,13 @@ class OfficialEpisodeEquivalence {
   const OfficialEpisodeEquivalence({required this.anilistId,required this.tmdbId,
     required this.season,required this.firstEpisode,required this.count});
   final int anilistId,tmdbId,season,firstEpisode,count;
+  Map<String,int> toJson()=>{'anilistId':anilistId,'tmdbId':tmdbId,'season':season,'firstEpisode':firstEpisode,'count':count};
+  static OfficialEpisodeEquivalence? decode(Object? raw){
+    if(raw is! Map<Object?,Object?>)return null;
+    final a=raw['anilistId'],t=raw['tmdbId'],s=raw['season'],f=raw['firstEpisode'],n=raw['count'];
+    if(a is! int||t is! int||s is! int||f is! int||n is! int||a<=0||t<=0||s<=0||f<=0||n<=0||n>2000)return null;
+    return OfficialEpisodeEquivalence(anilistId:a,tmdbId:t,season:s,firstEpisode:f,count:n);
+  }
 }
 
 typedef InstallmentLoader=Future<OfficialInstallment?> Function(int id);

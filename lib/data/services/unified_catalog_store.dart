@@ -3,6 +3,7 @@ import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/extension.dart';
 
@@ -13,6 +14,7 @@ abstract final class UnifiedCatalogStore {
   static const seriesKey='sameeri.catalog.v1.series';
   static const preferencesKey='sameeri.catalog.v1.preferences';
   static const qualityKey='sameeri.catalog.v1.quality';
+  static const equivalencesKey='sameeri.catalog.v1.equivalences';
   static final changes=ValueNotifierBridge();
   static Map<String,Object?> _map(String key){
     try{
@@ -22,6 +24,28 @@ abstract final class UnifiedCatalogStore {
     return {};
   }
   static String destination(String package,String url)=>jsonEncode([package,url]);
+  static String _equivalenceKey(int root,int tmdb)=>jsonEncode([root,tmdb]);
+  static List<OfficialEpisodeEquivalence> equivalences(OfficialAnimeStructure? graph,TMDBDetail? tmdb){
+    if(graph==null||tmdb==null)return const [];
+    final raw=_map(equivalencesKey)[_equivalenceKey(graph.root.id,tmdb.id)];
+    if(raw is! List<Object?>)return const [];
+    final rows=raw.map(OfficialEpisodeEquivalence.decode).whereType<OfficialEpisodeEquivalence>().toList();
+    return rows.length==raw.length&&validEquivalences(graph,tmdb,rows)?rows:const [];
+  }
+  static bool validEquivalences(OfficialAnimeStructure graph,TMDBDetail tmdb,List<OfficialEpisodeEquivalence> rows){
+    if(rows.length>graph.releases.length||rows.any((r)=>r.tmdbId!=tmdb.id||!graph.releases.any((a)=>a.id==r.anilistId)))return false;
+    if(rows.map((r)=>r.anilistId).toSet().length!=rows.length)return false;
+    final mapped=graph.placements(tmdb,equivalences:rows);
+    return rows.every((r)=>mapped[r.anilistId]==(season:r.season,firstEpisode:r.firstEpisode,count:r.count));
+  }
+  static Future<bool> saveEquivalences(OfficialAnimeStructure graph,TMDBDetail tmdb,List<OfficialEpisodeEquivalence> rows)async{
+    if(!validEquivalences(graph,tmdb,rows))return false;
+    final all=_map(equivalencesKey),key=_equivalenceKey(graph.root.id,tmdb.id);
+    all.remove(key);
+    if(rows.isNotEmpty)all[key]=rows.map((r)=>r.toJson()).toList();
+    while(all.length>200){all.remove(all.keys.first);}
+    try{await JiruHubStorage.settings.put(equivalencesKey,all);changes.bump();return true;}catch(_){return false;}
+  }
   static Map<Object?,Object?>? _binding(String package,String url){
     final raw=_map(bindingsKey)[destination(package,url)];
     if(raw is! Map<Object?,Object?>||raw['conflict']==true)return null;

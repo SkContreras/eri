@@ -60,6 +60,18 @@ void main(){
     expect(graph.placements(metadata(),equivalences:[e])[8],(season:1,firstEpisode:12,count:12));
     expect(graph.placements(metadata(),equivalences:[e,e]),isEmpty);
   });
+  test('reviewed mappings round trip and override conflicting inference',(){
+    final graph=OfficialAnimeStructure.build(first,all);
+    const row=OfficialEpisodeEquivalence(anilistId:1,tmdbId:42,season:2,firstEpisode:1,count:11);
+    final decoded=OfficialEpisodeEquivalence.decode(row.toJson())!;
+    expect(decoded.toJson(),row.toJson());
+    expect(OfficialEpisodeEquivalence.decode({'anilistId':1}),isNull);
+    final mapped=graph.placements(metadata(),seasonDates:dates,equivalences:[decoded]);
+    expect(mapped[1],(season:2,firstEpisode:1,count:11));
+    expect(mapped.length,1);
+    const overlap=OfficialEpisodeEquivalence(anilistId:3,tmdbId:42,season:2,firstEpisode:1,count:12);
+    expect(graph.placements(metadata(),equivalences:[decoded,overlap]),isEmpty);
+  });
   test('bounded traversal fetches each ID once and respects cancellation',()async{
     final calls=<int>[];
     final graph=await OfficialSeriesLoader.load(third,(id)async{
