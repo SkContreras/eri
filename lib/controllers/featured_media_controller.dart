@@ -45,6 +45,7 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _started = false;
   bool _retriedUnknown = false;
   bool _surfaceConfirmedVisible = false;
+  bool _scrollPaused = false, _resumeAfterScroll = false;
 
   /// Only the trusted Flutter geometry observer can confirm the native viewport.
   void setSurfaceVisible(bool visible) {
@@ -58,6 +59,46 @@ class FeaturedMediaController extends ChangeNotifier {
       }));
     }
   }
+  /// Scrolling within the active Home route is not a route/lifecycle loss.
+  /// Pause an existing player without discarding it while its viewport remains
+  /// safe. Loading work is cancelled; the hero may select again on return.
+  void setScrollPaused(bool paused) {
+    if (_disposed || _scrollPaused == paused) return;
+    _scrollPaused = paused;
+    final player = _player;
+    final generation = _generation;
+    if (paused) {
+      if (player == null || !_started) {
+        if (state.holdsCarousel) suspend();
+        return;
+      }
+      _resumeAfterScroll = state == FeaturedMediaState.playing ||
+        state == FeaturedMediaState.buffering;
+      if (!_resumeAfterScroll) return;
+      _frameTimer?.cancel();
+      playing = false;
+      _state(FeaturedMediaState.paused);
+      _scrollPlayback(player, generation, pause:true);
+    } else {
+      final resume = _resumeAfterScroll;
+      _resumeAfterScroll = false;
+      if (resume && player != null && state == FeaturedMediaState.paused) {
+        _scrollPlayback(player, generation, pause:false);
+      }
+    }
+  }
+
+  void _scrollPlayback(PreviewPlayer player, int generation, {required bool pause}) {
+    _isolation.previewCommands.enqueue(() async {
+      if (!_current(generation) || !identical(player,_player) || _scrollPaused != pause) return;
+      try {
+        await (pause ? player.pause() : player.play()).timeout(const Duration(seconds:5));
+      } catch (_) {
+        _finish(generation,error:const TrailerError(TrailerErrorKind.playback));
+      }
+    });
+  }
+
   void _cancelResolution() {
     final token = _resolution;
     _resolution = null;
@@ -140,7 +181,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _started = false;
     _timer?.cancel();
     error = null;
-    if (!enabled || _isolation.episodeReserved || !profile.autoplay || _limit <= Duration.zero || asset == null) {
+    if (!enabled || _scrollPaused || _isolation.episodeReserved || !profile.autoplay || _limit <= Duration.zero || asset == null) {
       _release();
       _state(FeaturedMediaState.idle);
       return;
@@ -218,7 +259,7 @@ class FeaturedMediaController extends ChangeNotifier {
       Duration? limit,
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve,
       Future<List<TrailerAsset>> Function(CancelToken, bool Function())? resolveAlternatives}) {
-    if (!enabled || !profile.autoplay || _isolation.episodeReserved ||
+    if (!enabled || _scrollPaused || !profile.autoplay || _isolation.episodeReserved ||
         (!allowYouTube && resolve == null && resolveAlternatives == null)) {
       select(null, enabled: enabled, profile: profile, limit: limit);
       return;
@@ -371,7 +412,7 @@ class FeaturedMediaController extends ChangeNotifier {
       asset = TrailerAsset.youtube('_D0hm_akpFw')!;
       PreviewDiagnostics.trace(PreviewTraceStage.probeVideoOverride);
     }
-    if (!_current(generation) || _isolation.episodeReserved) return;
+    if (!_current(generation) || _scrollPaused || _isolation.episodeReserved) return;
     if (!_lookupAllowed) {
       _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
       return;
@@ -435,7 +476,7 @@ class FeaturedMediaController extends ChangeNotifier {
           error: const TrailerError(TrailerErrorKind.unavailable)));
       _timer = Timer(_profile.previewLoadTimeout, () => _finish(generation,
         error: const TrailerError(TrailerErrorKind.loadTimeout)));
-      muted = true;
+      muted = player is PreferredPreviewAudio ? (player as PreferredPreviewAudio).preferredMuted : true;
       if (_current(generation)) notifyListeners();
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.muteStart, generation: generation);
@@ -467,6 +508,11 @@ class FeaturedMediaController extends ChangeNotifier {
         _log(PreviewDiagnosticEvent.ready);
         break;
       case PreviewEventType.playing:
+        if (_scrollPaused) {
+          final player = _player;
+          if (player != null) _scrollPlayback(player,generation,pause:true);
+          return;
+        }
         if (!{FeaturedMediaState.loading, FeaturedMediaState.buffering, FeaturedMediaState.paused, FeaturedMediaState.playing}.contains(state)) return;
         _frameTimer?.cancel();
         videoVisible = true;
@@ -492,6 +538,7 @@ class FeaturedMediaController extends ChangeNotifier {
         }
         break;
       case PreviewEventType.buffering:
+        if (_scrollPaused) return;
         if ({FeaturedMediaState.loading, FeaturedMediaState.playing,
             FeaturedMediaState.paused, FeaturedMediaState.buffering}.contains(state)) {
           videoVisible = false;
@@ -584,7 +631,7 @@ class FeaturedMediaController extends ChangeNotifier {
   Future<void> togglePlayback() async {
     final player = _player;
     final generation = _generation;
-    if (player == null || (state != FeaturedMediaState.playing && state != FeaturedMediaState.paused) || _playbackChanging) return;
+    if (_scrollPaused || player == null || (state != FeaturedMediaState.playing && state != FeaturedMediaState.paused) || _playbackChanging) return;
     _playbackChanging = true;
     try {
       if (playing) {
@@ -626,6 +673,7 @@ class FeaturedMediaController extends ChangeNotifier {
     surface = null;
     _surfaceSource = null;
     _surfaceConfirmedVisible = false;
+    _resumeAfterScroll = false;
     _frameTimer?.cancel();
     _frameTimer = null;
     videoVisible = false;

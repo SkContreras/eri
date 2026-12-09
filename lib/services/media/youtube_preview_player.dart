@@ -25,11 +25,17 @@ abstract class VisibilityAwareYouTubeHost implements YouTubePreviewHost {
   Future<void> setVisible(bool visible);
 }
 
-class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePreviewPlayer {
+class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePreviewPlayer, PreferredPreviewAudio {
   YouTubePreviewPlayer(this._host);
   final YouTubePreviewHost _host;
   bool _disposed = false;
   bool _loaded = false;
+
+  @override
+  bool get preferredMuted {
+    final host = _host;
+    return host is PreferredPreviewAudio ? (host as PreferredPreviewAudio).preferredMuted : true;
+  }
 
   @override
   bool get supportsReuse {

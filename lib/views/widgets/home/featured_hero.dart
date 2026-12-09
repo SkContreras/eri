@@ -64,7 +64,7 @@ class FeaturedHero extends StatefulWidget {
     super.key, required this.item, this.onView, this.onFavorite,
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
-    this.showPreviewActions = true,
+    this.showPreviewActions = true, this.onScrollPauseChanged,
     this.animations = true, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0,
   });
   final Featured item;
@@ -72,6 +72,7 @@ class FeaturedHero extends StatefulWidget {
   final bool isFavorite, autoplay, active, animations, tmdbArtwork;
   final HomePerformanceProfile profile;
   final ValueChanged<FeaturedMediaState>? onMediaState;
+  final ValueChanged<bool>? onScrollPauseChanged;
   final FeaturedMediaController? mediaController;
   final bool youtubeAllowed, showPreviewActions;
   final int previewSeconds;
@@ -93,6 +94,38 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   final _heroBounds = GlobalKey();
   final _youtubeBounds = GlobalKey();
   Timer? _visibilityTimer;
+  ScrollPosition? _homeScroll;
+  bool _scrollPaused = false, _scrollCheckQueued = false;
+
+  void _observeHomeScroll() {
+    final next = Scrollable.maybeOf(context,axis:Axis.vertical)?.position;
+    if (identical(next,_homeScroll)) return;
+    _homeScroll?.removeListener(_scheduleScrollCheck);
+    _homeScroll = next;
+    next?.addListener(_scheduleScrollCheck);
+    _scheduleScrollCheck();
+  }
+
+  void _scheduleScrollCheck() {
+    if (!mounted || _scrollCheckQueued) return;
+    _scrollCheckQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollCheckQueued = false;
+      if (!mounted) return;
+      final position = _homeScroll;
+      // Small hysteresis ignores pixel rounding and elastic overscroll.
+      final distance = position != null && position.hasContentDimensions
+        ? position.pixels-position.minScrollExtent : 0.0;
+      final paused = distance > (_scrollPaused ? 4 : 12);
+      if (paused == _scrollPaused) return;
+      if (!paused) _checkVisibility();
+      setState(() => _scrollPaused = paused);
+      _mediaController.setScrollPaused(paused);
+      widget.onScrollPauseChanged?.call(paused);
+      if (!paused) _syncPreview();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
   int _windowEpoch = 0;
   bool _manualPreview = false;
   bool _blockedUntilSelection = false;
@@ -118,7 +151,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     }
     if (visible && _youtubeSurface && _youtubeBounds.currentContext != null && !native) {
       _manualPreview = false;
-      _blockedUntilSelection = true;
+      if (!_scrollPaused) _blockedUntilSelection = true;
       _mediaController.suspend();
     }
   }
@@ -336,6 +369,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _observeHomeScroll();
     _systemReduceMotion = MediaQuery.of(context).disableAnimations;
     final wasVisible = _visible;
     _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
@@ -356,6 +390,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         oldWidget.profile != widget.profile || oldWidget.youtubeAllowed != widget.youtubeAllowed ||
         oldWidget.previewSeconds != widget.previewSeconds ||
         oldWidget.active != widget.active) {
+      // A changed selection or profile must not retain an obsolete paused
+      // session while the user browses farther down the Home page.
+      if (_scrollPaused) { _mediaController.suspend(); _previewKey = null; }
       _manualPreview = false;
       _blockedUntilSelection = false;
       _invalidateTrailer();
@@ -408,8 +445,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   }
 
   void _syncPreview() {
+    // Keep a paused, safe native session in place. Visibility/lifecycle
+    // loss still releases it and prevents background audio.
+    if (_scrollPaused && _previewVisible && !PlaybackIsolation.shared.episodeReserved &&
+        widget.profile.autoplay && widget.youtubeAllowed && (widget.autoplay || _manualPreview)) return;
     final enabled = !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
-        (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) && _previewVisible;
+        (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) && _previewVisible && !_scrollPaused;
     final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.youtubeId}|${widget.item.malId}|${widget.youtubeAllowed}|${widget.previewSeconds}';
     if (_previewKey == key && _mediaController.state != FeaturedMediaState.suspended) return;
     _previewKey = key;
@@ -430,6 +471,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (PlaybackIsolation.shared.episodeReserved) return 'Hay otra reproducción activa.';
     if (!_visible) return 'El avance no está en la pantalla activa.';
     if (!_windowVisible) return 'Activa la ventana de Sameeri para reproducir.';
+    if (_scrollPaused) return 'Vuelve al inicio de la página para reproducir el avance.';
     if (!_heroVisible) return 'Muestra más de la mitad del área destacada.';
     if (!_allowsTrailerLookup(item)) return _previewPermissionRequired;
     if (!_hasYouTube(item)) return 'No hay una fuente de avance disponible.';
@@ -496,6 +538,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _synopsisToken?.cancel('Featured title disposed');
     ++_windowEpoch;
     _visibilityTimer?.cancel();
+    _homeScroll?.removeListener(_scheduleScrollCheck);
     if (_desktop) windowManager.removeListener(this);
     WidgetsBinding.instance.removeObserver(this);
     PlaybackIsolation.shared.removeListener(_episodeReservationChanged);

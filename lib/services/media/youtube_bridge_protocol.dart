@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:jiruhub/models/trailer_asset.dart';
+import 'package:jiruhub/models/home_trailer_audio.dart';
 
 /// Treat every channel payload as untrusted, including current-generation
 /// messages. A generation is a freshness check, not authentication.
@@ -59,6 +60,10 @@ class YouTubeBridgeMessage {
       case 'ended':
       case 'resetDone':
         break;
+      case 'audioChanged':
+        field = 'audio';
+        if (HomeTrailerAudio.decode(object[field]) == null) return null;
+        break;
       case 'stateChanged':
         field = 'state';
         if (object[field] is! int || !states.contains(object[field])) return null;
@@ -78,7 +83,8 @@ class YouTubeBridgeMessage {
     if (type != 'bridgeReady' && generation < 0) return null;
     if (object.length != (field == null ? 2 : 3) ||
         !object.keys.every((key) => key == 'type' || key == 'generation' || key == field)) return null;
-    return YouTubeBridgeMessage._(type, generation, field == null ? null : object[field]);
+    return YouTubeBridgeMessage._(type, generation, field == null ? null :
+      type == 'audioChanged' ? HomeTrailerAudio.decode(object[field]) : object[field]);
   }
 }
 
@@ -96,11 +102,12 @@ class YouTubeBridgeCommand {
   }
 
   static YouTubeBridgeCommand load(int generation, String videoId,
-      String origin, int limitMs) {
+      String origin, int limitMs, {HomeTrailerAudio audio = const HomeTrailerAudio()}) {
     if (TrailerAsset.youtube(videoId) == null || !validOrigin(origin) ||
         limitMs <= 0 || limitMs > 30000) throw ArgumentError('Invalid preview configuration');
     return _make('load', generation, {
       'videoId': videoId, 'origin': origin, 'limitMs': limitMs,
+      'audio': audio.toMap(),
     });
   }
   static YouTubeBridgeCommand visibility(int generation, bool visible) =>

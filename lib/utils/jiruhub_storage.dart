@@ -137,6 +137,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.homeYouTubePreview, false);
     await _initSetting(SettingKey.homePreviewSeconds, 0);
+    await _initSetting(SettingKey.homeTrailerAudio, {'volume': 100, 'muted': false});
     await _initSetting(SettingKey.homePerformanceProfile, 'balanced');
     await _initSetting(SettingKey.homeRotation, true);
     await _initSetting(SettingKey.homeAnimations, true);
@@ -239,6 +240,7 @@ class SettingKey {
   static const homeConsentAnswered = 'SameeriHomeConsentAnswered';
   static const homeYouTubePreview = 'SameeriHomeYouTubePreview';
   static const homePreviewSeconds = 'SameeriHomePreviewSeconds';
+  static const homeTrailerAudio = 'SameeriHomeTrailerAudio';
   static const homeAutoplay = 'SameeriHomeAutoplay';
   static const homeLastRecommendation = 'SameeriHomeLastRecommendation';
   static const windowSize = 'WindowsSize';

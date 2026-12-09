@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:webview_core/webview_core.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/models/home_trailer_audio.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'preview_player.dart';
 import 'linux_release_webview_events.dart';
@@ -40,7 +42,7 @@ class _PreviewWebViewController extends WebViewController {
 
 /// Experimental native host. Only a dedicated trusted asset and one channel
 /// are registered. It is intentionally not selected by the default factory.
-class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAwareYouTubeHost {
+class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAwareYouTubeHost, PreferredPreviewAudio {
   WebViewCoreYouTubeHost._(this._controller, this.origin, this.limitMs, this._nonce, this._html);
   final _PreviewWebViewController _controller;
   final String _html;
@@ -58,7 +60,17 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   bool _ready = false;
   bool _playRequested = false;
   bool _started = false;
-  bool _muted = true;
+  int? _audioGeneration;
+  int? _stopGeneration;
+  Completer<void>? _stopAck;
+  @override
+  bool get preferredMuted => HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio)).muted;
+
+  void _saveAudio(HomeTrailerAudio audio) {
+    if (HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio)) == audio) return;
+    unawaited(JiruHubStorage.setSetting(SettingKey.homeTrailerAudio, audio.toMap())
+      .catchError((Object _) {}));
+  }
   bool _bridgeReady = false;
   bool _htmlRequested = false;
   bool _handshakeConfirmed = false;
@@ -280,7 +292,21 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       if (msg.generation == _resetGeneration && ack != null && !ack.isCompleted) ack.complete();
       return;
     }
-    if (!_handshakeConfirmed || msg.generation != _active) return;
+    if (!_handshakeConfirmed) return;
+    // Accept the final audio snapshot during acknowledged teardown, but
+    // never allow a prior generation to override a newly loaded trailer.
+    if (msg.type == 'audioChanged') {
+      if (msg.generation == _audioGeneration && msg.value is HomeTrailerAudio) {
+        _saveAudio(msg.value as HomeTrailerAudio);
+      }
+      return;
+    }
+    if (msg.type == 'stopped' && msg.generation == _stopGeneration) {
+      final ack = _stopAck;
+      if (ack != null && !ack.isCompleted) ack.complete();
+      return;
+    }
+    if (msg.generation != _active) return;
     switch (msg.type) {
       case 'loading':
         _emit(const PreviewEvent(PreviewEventType.loading));
@@ -346,13 +372,14 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       throw const TrailerError(TrailerErrorKind.unavailable);
     }
     final generation = ++_generation;
-    final command = YouTubeBridgeCommand.load(generation, videoId, origin, limitMs);
+    final audio = HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio));
+    _audioGeneration = generation;
+    final command = YouTubeBridgeCommand.load(generation, videoId, origin, limitMs, audio: audio);
     _active = generation;
     _expectedVideoId = videoId;
     _ready = false;
     _started = false;
     _playRequested = false;
-    _muted = true;
     try {
       await _connectBridge();
       PreviewDiagnostics.trace(PreviewTraceStage.bridgeConnected, generation: generation, ready: _bridgeReady);
@@ -417,11 +444,10 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
 
   @override
   Future<void> setMuted(bool muted) {
-    _muted = muted;
     final generation = _active;
     return _enqueue(() async {
-      if (generation != null && _active == generation && _ready) {
-        await _send(YouTubeBridgeCommand.mute(generation, _muted));
+      if (generation != null && _active == generation) {
+        await _send(YouTubeBridgeCommand.mute(generation, muted));
       }
     });
   }
@@ -439,7 +465,6 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _ready = false;
     _started = false;
     _playRequested = false;
-    _muted = true;
     return _enqueue(() async {
       if (!supportsReuse || generation != _generation) {
         throw const TrailerError(TrailerErrorKind.unavailable);
@@ -472,7 +497,23 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _visible = false;
     _playRequested = false;
     return _enqueue(() async {
-      if (generation != null) await _send(YouTubeBridgeCommand.stop(generation));
+      if (generation == null || !_handshakeConfirmed || _disposed || !_trustedDocument) return;
+      // The HTML publishes its last audio sample before the stopped event.
+      // Give that authenticated acknowledgement time to reach storage before
+      // native disposal; this bounded wait never replaces native teardown.
+      final ack = Completer<void>();
+      _stopAck = ack;
+      _stopGeneration = generation;
+      try {
+        await _send(YouTubeBridgeCommand.stop(generation));
+        await ack.future.timeout(const Duration(milliseconds:500));
+      } on TimeoutException {
+        // Still dispose the native player even if the document vanished.
+      } finally {
+        _stopAck = null;
+        _stopGeneration = null;
+        _audioGeneration = null;
+      }
     });
   }
 
@@ -480,6 +521,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   Future<void> dispose() {
     if (_disposeWork != null) return _disposeWork!;
     _disposed = true;
+    _audioGeneration = null;
+    final stopAck = _stopAck;
+    if (stopAck != null && !stopAck.isCompleted) stopAck.complete();
     _expectedVideoId = null;
     _active = null;
     _visible = false;

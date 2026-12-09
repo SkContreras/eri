@@ -17,10 +17,16 @@ function harness({lateChannel = false, autoAck = true} = {}) {
     removeEventListener() {}};
   function Player(_, opts) {
     this.events = opts.events; this.calls = []; this.opts = opts;
-    this.volume = 25;
+    this.volume = 25; this.muted = true;
     this.setVolume = value => { this.volume = value; this.calls.push('volume:' + value); };
+    this.getVolume = () => this.volume;
+    this.isMuted = () => this.muted;
     for (const name of ['mute','unMute','playVideo','pauseVideo','destroy']) {
-      this[name] = () => this.calls.push(name);
+      this[name] = () => {
+        this.calls.push(name);
+        if (name === 'mute') this.muted = true;
+        if (name === 'unMute') this.muted = false;
+      };
     }
     players.push(this);
   }
@@ -47,7 +53,7 @@ function harness({lateChannel = false, autoAck = true} = {}) {
   return {ctx, channel, messages, players, timers, listeners, viewport, send, load, ready, show, tick};
 }
 
-test('bridge waits for visibility, readiness and play, and starts muted', () => {
+test('bridge waits for visibility, readiness and play, and starts audible by default', () => {
   const h = harness();
   assert.equal(h.messages[0].type, 'bridgeReady');
   assert.equal(h.load(), true);
@@ -59,7 +65,7 @@ test('bridge waits for visibility, readiness and play, and starts muted', () => 
   assert.equal(p.opts.playerVars.autoplay, 0);
   assert.deepEqual(p.calls, []);
   h.ready(p);
-  assert.deepEqual(p.calls, ['mute','volume:100','mute','playVideo']);
+  assert.deepEqual(p.calls, ['volume:100','unMute','playVideo']);
   h.show();
   assert.equal(p.calls.filter(c => c === 'playVideo').length, 1);
   p.events.onStateChange({data: 1});
@@ -72,41 +78,68 @@ test('bridge waits for visibility, readiness and play, and starts muted', () => 
 test('ready alone never autoplays; pause and resume are explicit', () => {
   const h = harness(); h.load(); h.show();
   const p = h.players[0]; h.ready(p);
-  assert.deepEqual(p.calls, ['mute','volume:100']);
+  assert.deepEqual(p.calls, ['volume:100','unMute']);
   h.send('play'); p.events.onStateChange({data: 1});
   h.send('pause'); h.send('mute', 1, {muted:false}); h.send('play');
-  assert.deepEqual(p.calls, ['mute','volume:100','mute','playVideo','pauseVideo','unMute','playVideo']);
+  assert.deepEqual(p.calls, ['volume:100','unMute','playVideo','pauseVideo','unMute','playVideo']);
 });
 
-test('new trailers start at full player volume while muted and manual adjustments survive resume', () => {
+test('audio preferences survive new trailers; manual changes are reported while paused and on teardown', () => {
   const h = harness();
   h.load(); h.show(); h.send('play');
   const first = h.players[0];
   h.ready(first);
   assert.equal(first.volume, 100);
-  assert.deepEqual(first.calls, ['mute','volume:100','mute','playVideo']);
-  assert.equal(first.calls.includes('unMute'), false);
-  h.send('mute', 1, {muted:false});
-  assert.equal(first.calls.includes('unMute'), false); // still awaiting playback
+  assert.equal(first.muted, false);
   first.events.onStateChange({data:1});
-  h.send('mute', 1, {muted:false});
-  assert.equal(first.calls.at(-1), 'unMute');
   first.setVolume(42);
+  h.tick(200);
+  assert.deepEqual(h.messages.at(-1).audio, {volume:42, muted:false});
   h.send('pause');
+  first.mute();
+  h.tick(200);
+  assert.deepEqual(h.messages.at(-1).audio, {volume:42, muted:true});
   h.send('play');
-  h.send('mute', 1, {muted:true});
-  h.send('mute', 1, {muted:false});
   assert.equal(first.volume, 42);
-  assert.equal(first.calls.filter(c => c === 'volume:100').length, 1);
+  assert.equal(first.muted, true);
+  first.setVolume(33);
   h.send('reset');
-  h.load(2, {videoId:'abcdefghij2'}); h.show(2); h.send('play',2);
+  const lastAudio = h.messages.filter(m => m.type === 'audioChanged').at(-1).audio;
+  assert.deepEqual(lastAudio, {volume:33,muted:true});
+  assert.equal(h.timers.size, 0);
+  h.load(2, {videoId:'abcdefghij2',audio:lastAudio}); h.show(2); h.send('play',2);
   const second = h.players[1];
   h.ready(second);
-  assert.equal(second.volume, 100);
-  assert.deepEqual(second.calls, ['mute','volume:100','mute','playVideo']);
-  assert.equal(second.calls.includes('unMute'), false);
-  h.ready(first);
-  assert.equal(first.volume, 42); // obsolete ready must not alter volume
+  assert.deepEqual(second.calls, ['volume:33','mute','playVideo']);
+  const before = h.messages.length;
+  h.ready(first); first.events.onStateChange({data:1});
+  assert.equal(h.messages.length,before);
+});
+
+test('audible autoplay blocked retries once silently without overwriting the preference', () => {
+  const h = harness();
+  h.load(1,{audio:{volume:65,muted:false}}); h.show(); h.send('play');
+  const p = h.players[0]; h.ready(p);
+  p.events.onAutoplayBlocked();
+  assert.deepEqual(p.calls, ['volume:65','unMute','playVideo','mute','playVideo']);
+  p.events.onStateChange({data:1}); h.tick(200);
+  assert.equal(h.messages.some(m => m.type === 'audioChanged'),false);
+  p.setVolume(30); h.tick(200);
+  assert.deepEqual(h.messages.at(-1).audio,{volume:30,muted:false});
+  p.unMute(); h.tick(200);
+  p.mute(); h.tick(200);
+  assert.deepEqual(h.messages.at(-1).audio,{volume:30,muted:true});
+  h.send('stop');
+  assert.equal(h.timers.size,0);
+});
+
+test('invalid audio configuration is rejected', () => {
+  const h = harness();
+  for (const [i,audio] of [{volume:101,muted:false},{volume:-1,muted:true},
+    {volume:3.5,muted:false},{volume:30,muted:'false'},{volume:20,muted:false,extra:true}].entries()) {
+    assert.equal(h.load(i+1,{audio}),false);
+  }
+  assert.equal(h.players.length,0);
 });
 
 test('invalid id, origin and limits are rejected; stale events cannot cross generations', () => {
@@ -143,7 +176,7 @@ test('timeout, error 153, autoplay blocked and pagehide destroy the session', ()
     const p = h.players[0];
     if (kind === 'timeout') h.tick(8000);
     if (kind === 'error') p.events.onError({data:153});
-    if (kind === 'blocked') p.events.onAutoplayBlocked();
+    if (kind === 'blocked') { p.events.onAutoplayBlocked(); p.events.onAutoplayBlocked(); }
     if (kind === 'pagehide') h.listeners.pagehide();
     assert.equal(p.calls.at(-1), 'destroy');
     assert.equal(h.timers.size, 0);

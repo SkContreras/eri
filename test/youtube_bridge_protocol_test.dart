@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/services/media/youtube_bridge_protocol.dart';
 
 void main() {
@@ -7,6 +8,7 @@ void main() {
     for (final value in [
       {'type':'bridgeReady','generation':-1},
       {'type':'ready','generation':0},
+      {'type':'audioChanged','generation':2,'audio':{'volume':42,'muted':true}},
       {'type':'resetDone','generation':2},
       {'type':'stateChanged','generation':2,'state':1},
       {'type':'error','generation':2,'code':153},
@@ -17,6 +19,9 @@ void main() {
     }
     for (final value in [
       {'type':'readFile','generation':2,'path':'/etc/passwd'},
+      {'type':'audioChanged','generation':2,'audio':{'volume':101,'muted':true}},
+      {'type':'audioChanged','generation':2,'audio':{'volume':30,'muted':'false'}},
+      {'type':'audioChanged','generation':2,'audio':{'volume':30,'muted':false,'extra':1}},
       {'type':'ready','generation':2,'command':'anything'},
       {'type':'stateChanged','generation':2,'state':'1'},
       {'type':'stateChanged','generation':2,'state':4},
@@ -44,12 +49,23 @@ void main() {
   test('outbound commands are fixed and JSON encoded', () {
     final js = YouTubeBridgeCommand.load(1, 'abcdefghijk',
       'https://example.org', 20000).javascript;
-    expect(js, 'window.SameeriPreviewBridge.command({"type":"load","generation":1,"videoId":"abcdefghijk","origin":"https://example.org","limitMs":20000});');
+    expect(js, 'window.SameeriPreviewBridge.command({"type":"load","generation":1,"videoId":"abcdefghijk","origin":"https://example.org","limitMs":20000,"audio":{"volume":100,"muted":false}});');
     expect(() => YouTubeBridgeCommand.load(1, 'bad',
       'https://example.org', 20000), throwsArgumentError);
     expect(() => YouTubeBridgeCommand.load(1, 'abcdefghijk',
       'file:///etc/passwd', 20000), throwsArgumentError);
     expect(() => YouTubeBridgeCommand.play(-1), throwsArgumentError);
+  });
+  test('saved trailer audio is validated and defaults to audible', () {
+    expect(HomeTrailerAudio.parse(null),const HomeTrailerAudio());
+    expect(HomeTrailerAudio.parse({'volume':101,'muted':'true'}),const HomeTrailerAudio());
+    const saved = HomeTrailerAudio(volume:32,muted:true);
+    expect(HomeTrailerAudio.parse(saved.toMap()),saved);
+    final raw = jsonEncode({'type':'audioChanged','generation':2,'nonce':'session-a','audio':saved.toMap()});
+    expect(YouTubeBridgeMessage.decode(raw,expectedNonce:'session-a')?.value,saved);
+    expect(YouTubeBridgeMessage.decode(raw,expectedNonce:'session-b'),isNull);
+    final command = YouTubeBridgeCommand.load(2,'abcdefghijk','https://example.org',20000,audio:saved);
+    expect(command.javascript,contains('"audio":{"volume":32,"muted":true}'));
   });
   test('Linux ambiguous frame exception permits only the active embed', () {
     const policy = YouTubePreviewNavigation('https://example.org');

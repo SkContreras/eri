@@ -27,3 +27,8 @@ abstract class ReusablePreviewPlayer implements PreviewPlayer {
 abstract class VisibilityAwarePreviewPlayer implements PreviewPlayer {
   Future<void> setVisible(bool visible);
 }
+
+/// Optional capability; production YouTube previews carry the saved mute preference.
+abstract interface class PreferredPreviewAudio {
+  bool get preferredMuted;
+}
