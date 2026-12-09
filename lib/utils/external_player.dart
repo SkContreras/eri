@@ -32,12 +32,22 @@ Future<void> launchDesktopExternalPlayer(
   if (Platform.isWindows) {
     switch (player) {
       case "vlc":
-        const vlc = 'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe';
-        await Process.run(vlc, [playUrl]);
-        break;
+        for (final root in {
+          Platform.environment['ProgramW6432'],
+          Platform.environment['ProgramFiles'],
+          Platform.environment['ProgramFiles(x86)'],
+        }.whereType<String>()) {
+          final vlc = '$root\\VideoLAN\\VLC\\vlc.exe';
+          if (await File(vlc).exists()) {
+            await Process.start(vlc, [playUrl], mode: ProcessStartMode.detached);
+            return;
+          }
+        }
+        await Process.start('vlc.exe', [playUrl], mode: ProcessStartMode.detached);
+        return;
       case "potplayer":
         await _launchExternalPlayer("potplayer://$playUrl");
-        break;
+        return;
     }
   }
   //linux

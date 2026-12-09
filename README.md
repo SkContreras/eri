@@ -1,6 +1,20 @@
 # サメeri
 
-Versión personalizada de [JiruHub](https://github.com/jephersonRD/JiruHub) para Linux x86-64, con el título サメeri, icono propio y portada corregida de Nagatoro.
+Versión personalizada de [JiruHub](https://github.com/jephersonRD/JiruHub) para Linux y Windows x86-64, con el título サメeri, icono propio y portada corregida de Nagatoro.
+
+## Windows 10 y 11 (x64)
+
+Extrae todo el ZIP de Windows y abre `sameeri.exe` desde la carpeta extraída. Conserva `data/` y las DLL junto al ejecutable. Para actualizar, cierra la app y extrae el paquete nuevo en otra carpeta. El perfil y las extensiones se guardan en `%APPDATA%\SkContreras\Sameeri\jiruhub`. Las vistas web integradas requieren el [runtime de Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+Para compilar desde el código fuente, usa el SDK indicado en `.fvmrc` y Visual Studio 2022 con la carga **Desarrollo para el escritorio con C++**. Ejecuta desde PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+```
+
+El script genera `build/windows/sameeri-windows-x86_64.zip` y su SHA-256. El flujo **Compilar Windows** de GitHub Actions también empaqueta y comprueba el arranque en Windows x64.
+
+## Linux (x86-64)
 
 Cierra サメeri si está en ejecución. Para instalar el paquete histórico de `app/`, ejecuta estos comandos. Si quieres una compilación con YouTube integrado, sigue los pasos de la sección Código fuente. El instalador requiere Bash y xdg-user-dir.
 
