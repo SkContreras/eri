@@ -1,0 +1,55 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/services/offline_anime_index.dart';
+
+Map<String,Object?> row(String title,List<String> aliases,int id,int mal,int year,int count)=> {
+ 'title':title,'synonyms':aliases,'type':'TV','status':'FINISHED','episodes':count,
+ 'animeSeason':{'year':year,'season':'SPRING'},
+ 'sources':['https://anilist.co/anime/$id','https://myanimelist.net/anime/$mal','https://anidb.net/anime/${mal+1000}'],
+};
+void main(){
+  late Directory temp;
+  late OfflineAnimeIndex index;
+  setUp(()async{
+    temp=await Directory.systemTemp.createTemp('sameeri-index-test');
+    final file=File('${temp.path}/source.jsonl');
+    await file.writeAsString([
+      {'repository':OfflineAnimeIndex.repository,'lastUpdate':'2026-07-04','license':{
+        'name':OfflineAnimeIndex.license,'url':'${OfflineAnimeIndex.repository}/blob/2026-27/LICENSE'}},
+      row('Original',['English','日本語'],1,11,2021,12),
+      row('Original Season 2',['English Season 2'],2,12,2023,24),
+      row('Remake',['English'],3,13,2025,12),
+    ].map(jsonEncode).join('\n'));
+    final out=Directory('${temp.path}/index');
+    expect(await OfflineAnimeIndex.build(file,out),3);
+    index=OfflineAnimeIndex(out);
+  });
+  tearDown(()async{await temp.delete(recursive:true);});
+  test('identities are retrieved locally in multiple languages',()async{
+    expect((await index.resolve('日本語',count:12))?.identity.anilist,1);
+    expect((await index.resolve('English',year:2021))?.identity.mal,11);
+    expect((await index.byId('anidb',1011))?.anilist,1);
+    expect((await index.byId('mal',12))?.anilist,2);
+    expect((await index.resolve('English Season 2',year:2023))?.identity.anilist,2);
+  });
+  test('ambiguous aliases and conflicting hints cannot bind',()async{
+    expect(await index.resolve('English',count:12),isNull);
+    expect(await index.resolve('English',count:12,hint:1),isNull);
+    expect(await index.resolve('Original Season 2',year:2021),isNull);
+    expect(await index.resolve('Original',hint:2,count:12),isNull);
+    expect(await index.resolve('Original 2nd Season'),isNull);
+    expect((await index.resolve('Original'))?.confidence,IdentityConfidence.probable);
+    expect((await index.resolve('Original',verifiedId:1))?.confidence,IdentityConfidence.confirmed);
+  });
+  test('provider URLs are parsed strictly',(){
+    expect(OfflineAnimeIdentity.providerKey('https://anilist.co.evil.com/anime/1'),isNull);
+    expect(OfflineAnimeIdentity.providerKey('https://anilist.co/anime/0'),isNull);
+    expect(OfflineAnimeIdentity.providerKey('https://myanimelist.net/anime/11/Title'),'mal:11');
+  });
+  test('bad license cannot activate an index',()async{
+    final file=File('${temp.path}/bad.jsonl');
+    await file.writeAsString('{"repository":"invalid"}\n');
+    await expectLater(OfflineAnimeIndex.build(file,Directory('${temp.path}/bad')),throwsFormatException);
+  });
+}
