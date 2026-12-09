@@ -8,9 +8,10 @@ import 'package:jiruhub/models/history.dart';
 /// source/title/episode identity is required; never infer earlier episodes
 /// from the last watched index. No video URL is sent outside the device.
 class EpisodeProgress {
-  const EpisodeProgress(this.position, this.duration, {this.completed = false,this.savedAt=0});
+  const EpisodeProgress(this.position, this.duration, {this.completed = false,this.savedAt=0,this.edition,this.scope});
   final int position,duration,savedAt;
   final bool completed;
+  final String? edition,scope;
   double get fraction => completed ? 1 : duration <= 0 ? 0 :
       (position/duration).clamp(0.0,1.0).toDouble();
   static EpisodeProgress? decode(Object? raw) {
@@ -18,9 +19,11 @@ class EpisodeProgress {
     final position=raw['position'] as int,duration=raw['duration'] as int;
     if(duration<=0||position<0)return null;
     return EpisodeProgress(position.clamp(0,duration).toInt(),duration,
-      completed:raw['completed']==true,savedAt:raw['savedAt'] is int?raw['savedAt'] as int:0);
+      completed:raw['completed']==true,savedAt:raw['savedAt'] is int?raw['savedAt'] as int:0,
+      edition:raw['edition'] is String?raw['edition'] as String:null,scope:raw['scope'] is String?raw['scope'] as String:null);
   }
-  Map<String,Object> toMap()=>{'position':position,'duration':duration,'completed':completed,'savedAt':savedAt};
+  Map<String,Object> toMap()=>{'position':position,'duration':duration,'completed':completed,'savedAt':savedAt,
+    if(edition!=null)'edition':edition!,if(scope!=null)'scope':scope!};
 }
 
 class EpisodeProgressStore {
@@ -58,8 +61,10 @@ class EpisodeProgressStore {
     return {for(final ep in catalog.episodes)
       if(canonical(ep.key,snapshot) case final p?)ep.key:p};
   }
-  static int? compatibleResume(EpisodeProgress? progress,int actualDuration){
+  static int? compatibleResume(EpisodeProgress? progress,int actualDuration,{EpisodeEdition? edition,String? scope}){
     if(progress==null||progress.completed||actualDuration<=0||progress.position<=0)return null;
+    if(scope!=null&&progress.scope!=scope&&
+        (edition==null||edition==EpisodeEdition.unknown||progress.edition!=edition.name))return null;
     final tolerance=(actualDuration*.02).round().clamp(8,30);
     return (actualDuration-progress.duration).abs()<=tolerance&&progress.position<actualDuration
       ?progress.position:null;
@@ -97,6 +102,7 @@ class EpisodeProgressStore {
     final legacy=<CatalogSourceKey,History>{for(final h in histories)(package:h.package,url:h.url):h};
     for(final episode in catalog.episodes){
       for(final d in episode.destinations){
+        if(d.timeline!=null)continue;
         final source=cached.putIfAbsent(d.source.key,()=>decodeTitle(all,d.source.package,d.source.url));
         var p=source[episodeKey(d.group,d.episode.name,d.episode.url)];
         final h=legacy[d.source.key];
@@ -109,7 +115,8 @@ class EpisodeProgressStore {
         }
         final old=canonical(episode.key,all);
         if(p!=null&&(old==null||p.savedAt>old.savedAt)){
-          _putCanonical(all,episode.key,p);changed=true;
+          _putCanonical(all,episode.key,EpisodeProgress(p.position,p.duration,completed:p.completed,
+            savedAt:p.savedAt,edition:d.edition.name,scope:d.progressScope));changed=true;
         }
       }
     }
@@ -118,7 +125,8 @@ class EpisodeProgressStore {
 
   static Future<void> record({required String package,required String url,
     required int group,required String episodeName,required String episodeUrl,
-    required int position,required int duration,bool completed=false,CanonicalEpisodeKey? canonicalKey}) => _serial(()async{
+    required int position,required int duration,bool completed=false,CanonicalEpisodeKey? canonicalKey,
+    EpisodeEdition? edition,String? scope}) => _serial(()async{
     if(duration<=0||position<0||episodeUrl.trim().isEmpty)return;
     final all=_read();
     final key=titleKey(package,url);
@@ -132,8 +140,18 @@ class EpisodeProgressStore {
     all[key]=entries;
     if(canonicalKey!=null){
       _putCanonical(all,canonicalKey,EpisodeProgress(position.clamp(0,duration).toInt(),duration,
-        completed:completed,savedAt:DateTime.now().millisecondsSinceEpoch));
+        completed:completed,savedAt:DateTime.now().millisecondsSinceEpoch,edition:edition?.name,scope:scope));
     }
+    while(all.length>400){all.remove(all.keys.first);}
+    await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
+  });
+  static Future<void> recordWindow(EpisodePlaybackWindow window,int physicalPosition,{bool completed=false})=>_serial(()async{
+    final segment=window.segment,total=window.binding.canonicalDuration;
+    if(physicalPosition<segment.start)return;
+    final position=completed?segment.canonicalEnd:segment.canonicalPosition(physicalPosition);
+    final all=_read();
+    _putCanonical(all,window.key,EpisodeProgress(position,total,completed:completed&&window.last,
+      savedAt:DateTime.now().millisecondsSinceEpoch,edition:window.binding.edition.name,scope:window.binding.scope));
     while(all.length>400){all.remove(all.keys.first);}
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
   });

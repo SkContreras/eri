@@ -64,7 +64,7 @@ abstract final class UnifiedPlaybackSelection {
     if(ranked.isEmpty||!active())return null;
     final first=ranked.first;
     final eligible=ranked.where((d)=>d.audio==first.audio&&
-      (d.audio!=CatalogAudio.other||d.audioLabel==first.audioLabel));
+      (d.audio!=CatalogAudio.other||d.audioLabel==first.audioLabel)&&d.edition==first.edition);
     final candidates=eligible.take(preference.mode==SourceMode.manual?1:3).toList();
     final found=<({PreparedEpisode prepared,int? height,int order})>[];
     final operation=DiscoverCancellation();

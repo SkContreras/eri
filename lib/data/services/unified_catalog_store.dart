@@ -15,6 +15,30 @@ abstract final class UnifiedCatalogStore {
   static const preferencesKey='sameeri.catalog.v1.preferences';
   static const qualityKey='sameeri.catalog.v1.quality';
   static const equivalencesKey='sameeri.catalog.v1.equivalences';
+  static const timelinesKey='sameeri.catalog.v1.timelines';
+  static List<EpisodeTimelineBinding> timelines(int root){
+    final raw=_map(timelinesKey)[root.toString()];
+    if(raw is! List<Object?>||raw.length>500)return const [];
+    return raw.map(EpisodeTimelineBinding.decode).whereType<EpisodeTimelineBinding>().toList();
+  }
+  static Future<bool> saveTimelines(OfficialAnimeStructure graph,List<EpisodeTimelineBinding> rows,
+      Iterable<CatalogSourceDetail> sources)async{
+    if(rows.length>500)return false;
+    final byKey={for(final source in sources)source.key:source};
+    for(var i=0;i<rows.length;i++){
+      final b=rows[i],source=byKey[(package:rows[i].package,url:rows[i].detailUrl)];
+      final release=graph.releases.where((r)=>r.id==b.key.releaseId).firstOrNull;
+      if(source==null||release==null||!b.matches(source.package,source.version,source.url)||
+        UnifiedEpisodeCatalog.identify(graph,source)==null||!b.validatesDetail(source.detail)||
+        (b.key.number>0&&(release.count==null||b.key.number>release.count!))||
+        b.segments.map((s)=>catalogAudio(source.detail.episodes![s.group])).toSet().length!=1)return false;
+      for(var j=0;j<i;j++){if(b.conflicts(rows[j]))return false;}
+    }
+    final all=_map(timelinesKey),key=graph.root.id.toString();
+    all.remove(key);if(rows.isNotEmpty)all[key]=rows.map((r)=>r.toJson()).toList();
+    while(all.length>100)all.remove(all.keys.first);
+    try{await JiruHubStorage.settings.put(timelinesKey,all);changes.bump();return true;}catch(_){return false;}
+  }
   static final changes=ValueNotifierBridge();
   static Map<String,Object?> _map(String key){
     try{
@@ -193,12 +217,12 @@ abstract final class UnifiedCatalogStore {
     if(raw is! Map<Object?,Object?>)return const SourcePreference();
     final mode=SourceMode.values.where((m)=>m.name==raw['mode']).firstOrNull??SourceMode.auto;
     final audio=CatalogAudio.values.where((a)=>a.name==raw['audio']).firstOrNull;
-    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio,recover:raw['recover']==true);
+    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio,edition:EpisodeEdition.values.where((e)=>e.name==raw['edition']).firstOrNull,recover:raw['recover']==true);
   }
   static Future<void> savePreference(int? root,SourcePreference preference)async{
     final all=_map(preferencesKey),key=root==null?'global':'$root';
     all.remove(key);
-    all[key]={'mode':preference.mode.name,'package':preference.package,'audio':preference.audio?.name,'recover':preference.recover};
+    all[key]={'mode':preference.mode.name,'package':preference.package,'audio':preference.audio?.name,'edition':preference.edition?.name,'recover':preference.recover};
     while(all.length>1000){all.remove(all.keys.first);}
     try{await JiruHubStorage.settings.put(preferencesKey,all);}catch(_){}
   }

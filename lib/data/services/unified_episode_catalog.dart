@@ -4,10 +4,12 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/data/services/episode_ordinal.dart';
 import 'package:jiruhub/data/services/anime_lists_mapping.dart';
+import 'package:jiruhub/data/services/episode_timeline.dart';
+import 'dart:convert';
+export 'package:jiruhub/data/services/episode_timeline.dart';
 export 'package:jiruhub/data/services/episode_ordinal.dart' show EpisodeOrdinal,EpisodeEdition;
 
 /// Stable across source changes and TV catalog renumbering.
-typedef CanonicalEpisodeKey = ({int releaseId,int number});
 typedef CatalogSourceKey = ({String package,String url});
 
 class CatalogSourceDetail {
@@ -33,13 +35,15 @@ CatalogAudio catalogAudio(ExtensionEpisodeGroup group){
 }
 
 class EpisodeDestination {
-  const EpisodeDestination(this.source,this.group,this.index);
+  const EpisodeDestination(this.source,this.group,this.index,{this.timeline});
   final CatalogSourceDetail source;
   final int group,index;
+  final EpisodeTimelineBinding? timeline;
+  String get progressScope=>timeline?.scope??jsonEncode([source.package,source.version,source.url,group,episode.url]);
   ExtensionEpisodeGroup get episodeGroup=>source.detail.episodes![group];
   ExtensionEpisode get episode=>episodeGroup.urls[index];
   CatalogAudio get audio=>catalogAudio(episodeGroup);
-  EpisodeEdition get edition=>episodeEdition(episode,episodeGroup,source.detail.title);
+  EpisodeEdition get edition=>timeline?.edition??episodeEdition(episode,episodeGroup,source.detail.title);
   String get audioLabel=>episodeGroup.audioLabel??audio.name;
 }
 
@@ -92,7 +96,7 @@ class UnifiedEpisodeCatalog {
 
   static UnifiedEpisodeCatalog build(OfficialAnimeStructure structure,TMDBDetail? tmdb,
       Iterable<CatalogSourceDetail> sources,
-      {Iterable<OfficialEpisodeEquivalence> equivalences=const [],Map<int,AnimeListsMapping> crosswalks=const {}}){
+      {Iterable<OfficialEpisodeEquivalence> equivalences=const [],Map<int,AnimeListsMapping> crosswalks=const {},Iterable<EpisodeTimelineBinding> timelines=const []}){
     final mapping=structure.placements(tmdb,equivalences:equivalences);
     final sections=<String,CanonicalSection>{};
     final identities=<CanonicalEpisodeKey,({OfficialInstallment release,int number,String section})>{};
@@ -235,6 +239,40 @@ class UnifiedEpisodeCatalog {
         }
       }
     }
+    // Reviewed timeline bindings take precedence only for the exact source
+    // version and physical entries the user checked. Never infer cut times.
+    final availableSources={for(final s in sources)s.key:s};
+    final valid=<EpisodeTimelineBinding>[];
+    for(final binding in timelines.take(500)){
+      final source=availableSources[(package:binding.package,url:binding.detailUrl)];
+      if(source==null||!binding.matches(source.package,source.version,source.url)||
+        identify(structure,source)==null||!binding.validatesDetail(source.detail))continue;
+      final release=structure.releases.where((r)=>r.id==binding.key.releaseId).firstOrNull;
+      if(release==null)continue;
+      final ordinal=EpisodeOrdinal.fromKey(binding.key.number)!;
+      if(ordinal.regular&&!identities.containsKey(binding.key))continue;
+      final audios=binding.segments.map((s)=>catalogAudio(source.detail.episodes![s.group])).toSet();
+      if(audios.length!=1)continue;
+      valid.add(binding);
+    }
+    final accepted=valid.where((a)=>!valid.any((b)=>!identical(a,b)&&a.conflicts(b))).toList();
+    for(final b in accepted){
+      final source=availableSources[(package:b.package,url:b.detailUrl)]!;
+      for(final rows in destinations.values){
+        rows.removeWhere((d)=>d.source.key==source.key&&b.segments.any((s)=>s.group==d.group&&s.index==d.index));
+      }
+    }
+    for(final b in accepted){
+      final source=availableSources[(package:b.package,url:b.detailUrl)]!;
+      final release=structure.releases.firstWhere((r)=>r.id==b.key.releaseId);
+      if(!identities.containsKey(b.key)){
+        final section='specials:'+release.id.toString();
+        sections.putIfAbsent(section,()=>CanonicalSection(section,null,release));
+        identities[b.key]=(release:release,number:b.key.number,section:section);
+      }
+      final first=b.segments.first;
+      (destinations[b.key]??=[]).add(EpisodeDestination(source,first.group,first.index,timeline:b));
+    }
     final episodes=<CanonicalEpisode>[];
     for(final entry in identities.entries){
       final row=entry.value;
@@ -255,17 +293,18 @@ class UnifiedEpisodeCatalog {
   Map<int,CanonicalEpisodeKey> playlistKeys(EpisodeDestination target)=>{
     for(final e in episodes)
       for(final d in e.destinations)
-        if(d.source.key==target.source.key&&d.group==target.group)d.index:e.key,
+        if(d.timeline==null&&d.source.key==target.source.key&&d.group==target.group)d.index:e.key,
   };
 }
 
 enum SourceMode { auto, quality, stability, data, favorite, manual }
 
 class SourcePreference {
-  const SourcePreference({this.mode=SourceMode.auto,this.package,this.audio,this.recover=false});
+  const SourcePreference({this.mode=SourceMode.auto,this.package,this.audio,this.edition,this.recover=false});
   final SourceMode mode;
   final String? package;
   final CatalogAudio? audio;
+  final EpisodeEdition? edition;
   final bool recover;
   bool get canRecover=>recover&&mode!=SourceMode.manual;
 }
@@ -273,9 +312,10 @@ class SourcePreference {
 /// Route result: a player requested a compatible replacement. The next
 /// player must wait until the current native player has actually disposed.
 class CatalogPlaybackRecovery {
-  const CatalogPlaybackRecovery(this.key,this.released);
+  const CatalogPlaybackRecovery(this.key,this.released,{this.segmentCompleted=false});
   final CanonicalEpisodeKey key;
   final Future<void> released;
+  final bool segmentCompleted;
 }
 
 bool compatibleRecoveryAudio(EpisodeDestination a,EpisodeDestination b)=>
@@ -308,6 +348,7 @@ abstract final class SourceSelection {
       {Map<String,double> coverage=const {},String? origin}){
     final rows=candidates.where((d)=>
       (preference.audio==null||d.audio==preference.audio)&&
+      (preference.edition==null||d.edition==preference.edition)&&
       (preference.mode!=SourceMode.manual||d.source.package==preference.package)).toList();
     double score(EpisodeDestination d){
       final o=observation(d);

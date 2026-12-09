@@ -143,12 +143,12 @@ class AnimeDetailView extends StatefulWidget {
     this.loadSeason,this.profile=HomePerformanceProfile.balanced,
     this.animations=true,this.listMode=false,this.onListMode,
     this.catalog,this.catalogLoading=false,this.unifiedBusy=false,this.originPackage,
-    this.canonicalProgress=const {},this.onUnifiedPlay,this.equivalences=const [],this.onEditEquivalences});
+    this.canonicalProgress=const {},this.onUnifiedPlay,this.equivalences=const [],this.onEditEquivalences,this.onEditTimelines});
   final ExtensionDetail detail;
   final TMDBDetail? tmdb;
   final OfficialAnimeStructure? structure;
   final List<OfficialEpisodeEquivalence> equivalences;
-  final VoidCallback? onEditEquivalences;
+  final VoidCallback? onEditEquivalences,onEditTimelines;
   final UnifiedEpisodeCatalog? catalog;
   final bool catalogLoading,unifiedBusy;
   final String? originPackage;
@@ -613,6 +613,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             if(widget.onEditEquivalences!=null&&tmdb?.mediaType=='tv')
               TextButton.icon(onPressed:widget.onEditEquivalences,icon:const Icon(Icons.edit_outlined),
                 label:Text(Localizations.localeOf(context).languageCode=='es'?'Corregir equivalencias':'Edit episode mappings')),
+            if(widget.onEditTimelines!=null)TextButton.icon(onPressed:widget.onEditTimelines,icon:const Icon(Icons.movie_edit_outlined),
+              label:Text(Localizations.localeOf(context).languageCode=='es'?'Intervalos de reproducción':'Playback intervals')),
             for(final release in official.releases) Padding(padding:const EdgeInsets.symmetric(vertical:7),
               child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(release.title,style:const TextStyle(fontWeight:FontWeight.w600)),
@@ -925,6 +927,12 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     final ordered=_descending?rows.reversed.toList():rows;
     final count=rows.where((e)=>rank(e).isNotEmpty).length;
     final audioName=_preference.audio?.name??'any';
+    final editions=destinations.map((d)=>d.edition).toSet();
+    final es=Localizations.localeOf(context).languageCode=='es';
+    String editionLabel(EpisodeEdition e)=>switch(e){
+      EpisodeEdition.unknown=>es?'Sin identificar':'Unknown',EpisodeEdition.television=>'TV',
+      EpisodeEdition.bluray=>'Blu-ray',EpisodeEdition.uncut=>es?'Sin censura':'Uncut',
+      EpisodeEdition.censored=>es?'Censurada':'Censored',EpisodeEdition.extended=>es?'Extendida':'Extended'};
     final controls=Wrap(spacing:10,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
       _menu<String>('detail.season'.i18n,_sectionId,[
         for(final section in catalog.sections)DropdownMenuItem(value:section.id,child:Text(
@@ -940,24 +948,30 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
         if(value==null)return;
         final needsSource=value==SourceMode.favorite||value==SourceMode.manual;
         _save(SourcePreference(mode:value,package:needsSource?
-          (_preference.package??widget.origin??packages.keys.firstOrNull):_preference.package,audio:_preference.audio,recover:_preference.recover));
+          (_preference.package??widget.origin??packages.keys.firstOrNull):_preference.package,audio:_preference.audio,edition:_preference.edition,recover:_preference.recover));
       }),
       if(_preference.mode==SourceMode.favorite||_preference.mode==SourceMode.manual)
         _menu<String>('detail.catalog-source'.i18n,packages.containsKey(_preference.package)?_preference.package:null,[
           for(final entry in packages.entries)DropdownMenuItem(value:entry.key,
             child:Text(entry.value,maxLines:1,overflow:TextOverflow.ellipsis)),
-        ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:value,audio:_preference.audio,recover:_preference.recover));}),
+        ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:value,audio:_preference.audio,edition:_preference.edition,recover:_preference.recover));}),
       _menu<String>('detail.catalog-audio'.i18n,audioName,[
         DropdownMenuItem(value:'any',child:Text('detail.catalog-audio-any'.i18n)),
         for(final audio in {...audios,if(_preference.audio!=null)_preference.audio!})
           DropdownMenuItem(value:audio.name,child:Text('detail.catalog-audio-${audio.name}'.i18n,
             maxLines:1,overflow:TextOverflow.ellipsis)),
       ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:_preference.package,
-        audio:CatalogAudio.values.where((a)=>a.name==value).firstOrNull,recover:_preference.recover));}),
+        audio:CatalogAudio.values.where((a)=>a.name==value).firstOrNull,edition:_preference.edition,recover:_preference.recover));}),
+      _menu<String>(es?'Edición':'Edition',_preference.edition?.name??'any',[
+        DropdownMenuItem(value:'any',child:Text(es?'Cualquiera':'Any')),
+        for(final e in {...editions,if(_preference.edition!=null)_preference.edition!})
+          DropdownMenuItem(value:e.name,child:Text(editionLabel(e))),
+      ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:_preference.package,
+        audio:_preference.audio,edition:EpisodeEdition.values.where((e)=>e.name==value).firstOrNull,recover:_preference.recover));}),
       if(_preference.mode!=SourceMode.manual)FilterChip(
         label:Text(Localizations.localeOf(context).languageCode=='es'?'Recuperación automática':'Automatic recovery'),
         selected:_preference.recover,onSelected:widget.busy?null:(value)=>_save(SourcePreference(
-          mode:_preference.mode,package:_preference.package,audio:_preference.audio,recover:value))),
+          mode:_preference.mode,package:_preference.package,audio:_preference.audio,edition:_preference.edition,recover:value))),
       IconButton(tooltip:(_descending?'detail.descending':'detail.ascending').i18n,
         onPressed:()=>setState(()=>_descending=!_descending),icon:Icon(_descending?Icons.south:Icons.north)),
       if(widget.onListMode!=null)IconButton(tooltip:'detail.toggle-layout'.i18n,
@@ -977,10 +991,11 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
       final caption=best==null?'detail.catalog-unavailable'.i18n:
         '${best.source.name} · ${quality==null?"detail.catalog-quality-unknown".i18n:"${quality}p"}';
       return _EpisodeCard(key:ValueKey(episode.key),name:"${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
-        title:[if(art?.title!=null)art!.title!,caption].join(' · '),
+        title:[if(art?.title!=null)art!.title!,caption,if(best?.edition!=null&&best!.edition!=EpisodeEdition.unknown)editionLabel(best.edition),
+          if(best?.timeline!=null)(es?'Intervalos verificados':'Reviewed intervals')].join(' · '),
         thumbnail:art?.still??thumbnail,fallbackThumbnail:art?.still==null?null:thumbnail,
         headers:art?.still==null?best?.source.detail.headers:null,
-        duration:progress?.duration??best?.episode.durationSeconds??art?.durationSeconds,
+        duration:best?.timeline?.canonicalDuration??progress?.duration??best?.episode.durationSeconds??art?.durationSeconds,
         progress:progress,current:false,listMode:widget.listMode,
         onTap:best==null||widget.busy?null:()=>unawaited(widget.onPlay(episode,_preference)));
     }

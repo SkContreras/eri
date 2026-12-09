@@ -419,6 +419,11 @@ class DetailPageController extends GetxController {
     return rt!=null&&rt.isinit&&rt.extension.type==ExtensionType.bangumi&&
       !rt.extension.nsfw&&rt.extension.version==d.source.version&&SearchSourceAccess.canOpen(d.source.package);
   }
+  List<CatalogSourceDetail> get catalogSources=>List.unmodifiable(_catalogSources.values);
+  List<EpisodeTimelineBinding> get catalogTimelines {
+    final graph=officialStructure.value;
+    return graph==null?const []:UnifiedCatalogStore.timelines(graph.root.id);
+  }
   List<OfficialEpisodeEquivalence> get catalogEquivalences=>UnifiedCatalogStore.equivalences(officialStructure.value,tmdbDetail);
   void refreshCatalogEquivalences()=>_publishCatalog();
   void _publishCatalog({bool localOnly=false}){
@@ -426,7 +431,8 @@ class DetailPageController extends GetxController {
     final structure=officialStructure.value;
     if(structure==null||!_sourceAvailable||(!localOnly&&!AnimeDiscovery.metadataEnabled))return;
     final catalog=UnifiedEpisodeCatalog.build(structure,localOnly?null:tmdbDetail,_catalogSources.values,
-      equivalences:localOnly?const []:catalogEquivalences,crosswalks:localOnly?const {}:_crosswalks);
+      equivalences:localOnly?const []:catalogEquivalences,crosswalks:localOnly?const {}:_crosswalks,
+      timelines:localOnly?const []:catalogTimelines);
     unifiedCatalog.value=catalog;
     if(catalog.playable&&!localOnly)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
   }

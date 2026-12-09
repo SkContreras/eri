@@ -15,6 +15,7 @@ import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
+import 'package:jiruhub/views/widgets/detail/episode_timeline_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
@@ -103,6 +104,19 @@ class _DetailPageState extends State<DetailPage> {
     setState(()=>_openingEpisode=true);
     try{await c.playUnified(context,episode,preference);}
     finally{if(mounted)setState(()=>_openingEpisode=false);}
+  }
+  Future<void> _editTimelines()async{
+    final graph=c.officialStructure.value;
+    if(graph==null||!c.sourceAvailable||c.localCatalogOnly)return;
+    final sources=c.catalogSources;
+    final saved=c.catalogTimelines;
+    final result=await showDialog<List<EpisodeTimelineBinding>>(context:context,builder:(_)=>
+      EpisodeTimelineDialog(graph:graph,sources:sources,existing:saved));
+    if(result==null||!mounted||!identical(c.officialStructure.value,graph))return;
+    final ok=await UnifiedCatalogStore.saveTimelines(graph,result,c.catalogSources);
+    if(!mounted)return;
+    if(ok)c.refreshCatalogEquivalences();
+    else showPlatformSnackbar(context:context,content:Localizations.localeOf(context).languageCode=='es'?'Intervalos inválidos, obsoletos o superpuestos.':'Invalid, stale or overlapping intervals.');
   }
   Future<void> _editEquivalences()async{
     final graph=c.officialStructure.value,tmdb=c.tmdbDetail;
@@ -390,13 +404,14 @@ class _DetailPageState extends State<DetailPage> {
           valueListenable:JiruHubStorage.settings.listenable(keys:[
             SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
             SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey,
-            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey]),
+            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey,UnifiedCatalogStore.timelinesKey]),
           builder:(context,box,_)=>AnimeDetailView(
             detail:detail,tmdb:tmdb,history:history,group:group,
             structure:structure,
             catalog:box.get(SettingKey.homeMetadata)==true||c.localCatalogOnly?catalog:null,catalogLoading:catalogLoading,
             canonicalProgress:catalog==null?const {}:EpisodeProgressStore.canonicalSnapshot(catalog,box.get(SettingKey.episodeProgress)),
             originPackage:widget.package,onUnifiedPlay:_playUnified,unifiedBusy:_openingEpisode,
+            onEditTimelines:structure!=null&&!c.localCatalogOnly&&!_openingEpisode?_editTimelines:null,
             equivalences:c.catalogEquivalences,onEditEquivalences:structure!=null&&tmdb?.mediaType=='tv'&&box.get(SettingKey.homeMetadata)==true?_editEquivalences:null,
             progress:EpisodeProgressStore.decodeTitle(box.get(SettingKey.episodeProgress),widget.package,widget.url),
             sourceName:source,scrollController:c.scrollController,

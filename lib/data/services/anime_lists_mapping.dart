@@ -108,7 +108,7 @@ class AnimeListsMapping {
           if(numbers.length>16||numbers.any((n)=>n==null)||numbers.contains(0)&&numbers.length!=1){
             conflicts.add(key);continue;
           }
-          final values=<TvEpisodeRef>[for(final v in numbers)if(v!>0)(season:to,episode:v)];
+          final values=<TvEpisodeRef>[for(final v in numbers)if(v!>0)(season:to,episode:v!)];
           if(values.toSet().length!=values.length){conflicts.add(key);continue;}
           final previous=explicit[key];
           if(previous!=null){
