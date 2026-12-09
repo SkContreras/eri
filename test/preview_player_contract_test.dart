@@ -10,8 +10,10 @@ import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 
 class FakeHost implements YouTubePreviewHost {
-  FakeHost({this.autoConfirm = true});
+  FakeHost({this.autoConfirm = true, this.disposalBarrier});
   final bool autoConfirm;
+  final Future<void>? disposalBarrier;
+  bool disposalConfirmed = false;
   final stream = StreamController<PreviewEvent>.broadcast();
   final calls = <String>[];
   @override
@@ -39,7 +41,13 @@ class FakeHost implements YouTubePreviewHost {
   @override
   Future<void> setMuted(bool muted) async { calls.add('muted:$muted'); }
   @override
-  Future<void> dispose() async { calls.add('dispose'); await stream.close(); }
+  Future<void> dispose() async {
+    calls.add('dispose');
+    final barrier = disposalBarrier;
+    if (barrier != null) await barrier;
+    await stream.close();
+    disposalConfirmed = true;
+  }
 }
 
 void main() {
@@ -96,8 +104,11 @@ void main() {
 
   testWidgets('global preview slot and profile limit are enforced', (tester) async {
     final host = FakeHost();
+    final profiles = <HomePerformanceProfile>[];
     final first = FeaturedMediaController(createSession: (_, profile) {
-      expect(profile, HomePerformanceProfile.balanced);
+      // This callback executes during tester.pump's guarded async scope.
+      // Record observations here; assert outside production's catch boundary.
+      profiles.add(profile);
       return PreviewSession(YouTubePreviewPlayer(host));
     });
     var secondCalls = 0;
@@ -109,7 +120,9 @@ void main() {
     first.select(asset, enabled: true, limit: const Duration(minutes: 1));
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
-    expect(first.state, FeaturedMediaState.playing);
+    expect(profiles, [HomePerformanceProfile.balanced]);
+    expect(first.state, FeaturedMediaState.playing, reason: '${first.error}');
+    expect(PlaybackIsolation.shared.previewReserved, isTrue);
     second.select(asset, enabled: true);
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
@@ -118,7 +131,9 @@ void main() {
     await tester.pump(const Duration(seconds: 17));
     await tester.pump();
     expect(first.state, FeaturedMediaState.finished);
-    expect(host.calls, contains('dispose'));
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    expect(host.disposalConfirmed, isTrue);
+    expect(PlaybackIsolation.shared.previewReserved, isFalse);
     first.dispose();
     second.dispose();
     await tester.pump();

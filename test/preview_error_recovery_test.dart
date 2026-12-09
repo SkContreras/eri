@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -100,10 +101,19 @@ void main() {
     final circuit = PreviewCircuitBreaker();
     final cache = TrailerCache();
     final hosts = <FakeHost>[];
+    final disposal = Completer<void>();
+    final previousDisposals = <bool>[];
+    final previousLastCommands = <String>[];
     final media = FeaturedMediaController(isolation:isolation,circuit:circuit,cache:cache,
       createSession: (_, __) {
-        if (hosts.isNotEmpty) expect(hosts.last.calls.last,'dispose');
-        final host = FakeHost(autoConfirm:hosts.isNotEmpty);
+        // The factory is invoked within controller error handling and may
+        // execute during a guarded pump. Capture facts, not test assertions.
+        if (hosts.isNotEmpty) {
+          previousDisposals.add(hosts.last.disposalConfirmed);
+          previousLastCommands.add(hosts.last.calls.lastOrNull ?? '');
+        }
+        final host = FakeHost(autoConfirm:hosts.isNotEmpty,
+          disposalBarrier:hosts.isEmpty ? disposal.future : null);
         hosts.add(host);
         return PreviewSession(YouTubePreviewPlayer(host));
       });
@@ -116,7 +126,16 @@ void main() {
     expect(hosts,hasLength(1));
     hosts.first.stream.add(PreviewEvent.failure(code(101)));
     await tester.pump(); await tester.pump();
-    expect(hosts,hasLength(2));
+    expect(hosts.first.calls, containsAllInOrder(['stop', 'dispose']));
+    expect(hosts.first.disposalConfirmed, isFalse);
+    expect(isolation.previewReserved, isTrue);
+    expect(hosts, hasLength(1), reason: 'A pending disposal must block replacement');
+    expect(media.videoVisible, isFalse);
+    disposal.complete();
+    await tester.pump(); await tester.pump();
+    expect(hosts,hasLength(2), reason: '${media.error}');
+    expect(previousLastCommands, ['dispose']);
+    expect(previousDisposals, [true]);
     expect(hosts.last.calls,contains('load:abcdefghij2'));
     expect(media.state,FeaturedMediaState.playing);
     expect(cache.isRejected(first,embedding:true),isTrue);
