@@ -34,7 +34,10 @@ class PlaybackIsolation extends ChangeNotifier {
   }
 
   void _releaseEpisode(EpisodePlaybackLease lease) {
-    if (_episodes.remove(lease)) notifyListeners();
+    if (_episodes.remove(lease)) {
+      if(!lease._released.isCompleted)lease._released.complete();
+      notifyListeners();
+    }
   }
 }
 
@@ -49,6 +52,8 @@ class EpisodePlaybackLease {
   EpisodePlaybackLease._(this._owner, this.ready);
   final PlaybackIsolation _owner;
   final Future<void> ready;
+  final _released=Completer<void>();
+  Future<void> get released=>_released.future;
   bool get isActive => _owner._episodes.contains(this);
   void release() => _owner._releaseEpisode(this);
 }

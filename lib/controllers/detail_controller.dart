@@ -450,17 +450,46 @@ class DetailPageController extends GetxController {
     _selectionCancellation=token;
     bool active()=>!_closed&&context.mounted&&_sourceAvailable&&AnimeDiscovery.metadataEnabled&&
       identical(_selectionCancellation,token)&&!token.cancelled;
-    final choice=await UnifiedPlaybackSelection.prepare(ranked,preference,token,active:active);
-    if(!active())return;
-    if(choice==null||!_destinationAvailable(choice.destination)){
-      if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n,
-        severity:fluent.InfoBarSeverity.error);
-      return;
+    var selected=currentEpisode;
+    var options=ranked;
+    EpisodeDestination? previous;
+    final excluded=<String>{};
+    for(var attempt=0;attempt<3&&active()&&options.isNotEmpty;attempt++){
+      final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active);
+      if(!active())return;
+      if(choice==null||!_destinationAvailable(choice.destination))break;
+      final target=choice.destination;
+      // Only an explicitly permitted, independently verified audio edition
+      // can recover across extensions. Never guess across unknown languages.
+      final recoverable=<CanonicalEpisodeKey>{};
+      if(preference.canRecover&&attempt<2&&target.audio!=CatalogAudio.unknown){
+        for(final ep in catalog.episodes){
+          final original=ep.destinations.where((d)=>d.source.key==target.source.key&&d.group==target.group).firstOrNull;
+          if(original==null)continue;
+          if(ep.destinations.any((d)=>d.source.package!=target.source.package&&
+            !excluded.contains(d.source.package)&&_destinationAvailable(d)&&compatibleRecoveryAudio(original,d))){
+            recoverable.add(ep.key);
+          }
+        }
+      }
+      final outcome=await goWatch(context,target.episodeGroup.urls,target.index,target.group,destination:target,
+        canonicalKeys:catalog.playlistKeys(target),prepared:choice.watch,
+        releaseId:selected.release.id,recoverableKeys:recoverable);
+      if(outcome is! CatalogPlaybackRecovery||!active()||!recoverable.contains(outcome.key))return;
+      // Pop completion is NOT native disposal completion.
+      try{await outcome.released.timeout(const Duration(seconds:15));}catch(_){break;}
+      if(!active())return;
+      excluded.add(target.source.package);
+      previous=target;
+      final next=catalog.episodes.where((e)=>e.key==outcome.key).firstOrNull;
+      if(next==null)break;
+      selected=next;
+      options=SourceSelection.rank(next.destinations.where((d)=>!excluded.contains(d.source.package)&&
+        _destinationAvailable(d)&&compatibleRecoveryAudio(previous!,d)),preference,
+        (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage,origin:package);
     }
-    final target=choice.destination;
-    await goWatch(context,target.episodeGroup.urls,target.index,target.group,destination:target,
-      canonicalKeys:catalog.playlistKeys(target),prepared:choice.watch,
-      releaseId:currentEpisode.release.id);
+    if(active())showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n',
+      severity:fluent.InfoBarSeverity.error);
   }
 
   Future<void> getTMDBDetail() async {
@@ -577,6 +606,7 @@ class DetailPageController extends GetxController {
     Map<int,CanonicalEpisodeKey> canonicalKeys=const {},
     ExtensionBangumiWatch? prepared,
     int? releaseId,
+    Set<CanonicalEpisodeKey> recoverableKeys=const {},
   }) async {
     if (index < 0 || index >= urls.length || detail == null || _closed) return;
     if (!_sourceAvailable) {
@@ -647,8 +677,8 @@ class DetailPageController extends GetxController {
     }
 
     if (!targetAvailable() || !context.mounted) return;
-    await Navigator.of(context, rootNavigator: true).push(
-      PageRouteBuilder(
+    final result=await Navigator.of(context, rootNavigator: true).push<CatalogPlaybackRecovery>(
+      PageRouteBuilder<CatalogPlaybackRecovery>(
         transitionDuration: const Duration(milliseconds: 600),
         pageBuilder: ((context, animation, secondaryAnimation) {
           return SlideTransition(
@@ -670,7 +700,7 @@ class DetailPageController extends GetxController {
               episodeGroupId: selectEpGroup,
               detailUrl: targetUrl,
               anilistID: releaseId==null||releaseId.toString()==aniListID.value?aniListID.value:'',
-              canonicalKeys:canonicalKeys,prepared:prepared,
+              canonicalKeys:canonicalKeys,prepared:prepared,recoverableKeys:recoverableKeys,
             ),
           );
         }),
@@ -679,6 +709,7 @@ class DetailPageController extends GetxController {
     if (!_closed && _sourceAvailable) {
       try { await getHistory(); } catch (_) {}
     }
+    return result;
   }
 
   @override

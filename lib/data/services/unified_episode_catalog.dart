@@ -9,10 +9,11 @@ typedef CatalogSourceKey = ({String package,String url});
 
 class CatalogSourceDetail {
   const CatalogSourceDetail({required this.package,required this.version,
-    required this.name,required this.url,required this.detail,this.releaseHint});
+    required this.name,required this.url,required this.detail,this.releaseHint,this.verifiedRelease=false});
   final String package,version,name,url;
   final ExtensionDetail detail;
   final int? releaseHint;
+  final bool verifiedRelease;
   CatalogSourceKey get key=>(package:package,url:url);
 }
 
@@ -115,9 +116,15 @@ class UnifiedEpisodeCatalog {
         final expected=group.seasonNumber??label.season;
         if(group.seasonNumber!=null&&label.season!=null&&group.seasonNumber!=label.season)continue;
         final title=SeasonTitle.parse(source.detail.title,allowRoman:true);
+        final releaseNumbers=group.urls.map(SeasonResolver.number).toList();
+        final count=release.count;
+        final partial=source.verifiedRelease&&count!=null&&releaseNumbers.isNotEmpty&&
+          releaseNumbers.every((n)=>n!=null&&n>0&&n<=count)&&releaseNumbers.toSet().length==group.urls.length&&
+          group.urls.every((e)=>e.url.trim().isNotEmpty)&&group.urls.map((e)=>e.url).toSet().length==group.urls.length;
         if((expected==null||expected==(placement?.season??title.season))&&
             (label.part==null||label.part==title.part)&&
-            release.count!=null&&_completeGroup(group,release.count!)){
+            release.count!=null&&(_completeGroup(group,release.count!)||
+              (partial&&(release.id!=structure.root.id||structure.releases.length==1||placement?.count==tmdb?.seasonEpisodeCounts[placement?.season])))){
           for(var i=0;i<group.urls.length;i++){
             final n=SeasonResolver.number(group.urls[i])!;
             add((releaseId:release.id,number:n),g,i);
@@ -131,7 +138,8 @@ class UnifiedEpisodeCatalog {
         for(final slice in slices.where((s)=>s.group==g&&s.season!=null&&s.artworkOffset!=null)){
           final count=tmdb?.seasonEpisodeCounts[slice.season];
           final numbers=slice.indices.map((i)=>slice.episodeNumber(group.urls[i])).whereType<int>().toSet();
-          if(count==null||numbers.length!=count||slice.indices.length!=count||
+          final explicit=expected!=null&&expected==slice.season&&label.part==null&&source.verifiedRelease;
+          if(count==null||numbers.length!=slice.indices.length||(!explicit&&numbers.length!=count)||
             numbers.any((n)=>n<1||n>count))continue;
           for(final i in slice.indices){
             final key=tvKeys[(slice.season!,slice.episodeNumber(group.urls[i])!)];
@@ -175,11 +183,25 @@ class UnifiedEpisodeCatalog {
 enum SourceMode { auto, quality, stability, data, favorite, manual }
 
 class SourcePreference {
-  const SourcePreference({this.mode=SourceMode.auto,this.package,this.audio});
+  const SourcePreference({this.mode=SourceMode.auto,this.package,this.audio,this.recover=false});
   final SourceMode mode;
   final String? package;
   final CatalogAudio? audio;
+  final bool recover;
+  bool get canRecover=>recover&&mode!=SourceMode.manual;
 }
+
+/// Route result: a player requested a compatible replacement. The next
+/// player must wait until the current native player has actually disposed.
+class CatalogPlaybackRecovery {
+  const CatalogPlaybackRecovery(this.key,this.released);
+  final CanonicalEpisodeKey key;
+  final Future<void> released;
+}
+
+bool compatibleRecoveryAudio(EpisodeDestination a,EpisodeDestination b)=>
+  a.audio!=CatalogAudio.unknown&&a.audio==b.audio&&
+  (a.audio!=CatalogAudio.other||a.audioLabel==b.audioLabel);
 
 /// Observations are local and version-scoped. Unknown resolution is null,
 /// not an invented 1080p label. Playback attempts and successes are separate.

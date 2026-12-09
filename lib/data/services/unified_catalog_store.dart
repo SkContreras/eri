@@ -193,12 +193,12 @@ abstract final class UnifiedCatalogStore {
     if(raw is! Map<Object?,Object?>)return const SourcePreference();
     final mode=SourceMode.values.where((m)=>m.name==raw['mode']).firstOrNull??SourceMode.auto;
     final audio=CatalogAudio.values.where((a)=>a.name==raw['audio']).firstOrNull;
-    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio);
+    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio,recover:raw['recover']==true);
   }
   static Future<void> savePreference(int? root,SourcePreference preference)async{
     final all=_map(preferencesKey),key=root==null?'global':'$root';
     all.remove(key);
-    all[key]={'mode':preference.mode.name,'package':preference.package,'audio':preference.audio?.name};
+    all[key]={'mode':preference.mode.name,'package':preference.package,'audio':preference.audio?.name,'recover':preference.recover};
     while(all.length>1000){all.remove(all.keys.first);}
     try{await JiruHubStorage.settings.put(preferencesKey,all);}catch(_){}
   }

@@ -20,7 +20,7 @@ class VideoPlayer extends StatefulWidget {
     required this.title,
     required this.detailUrl,
     required this.anilistID,
-    this.canonicalKeys=const {},this.prepared,
+    this.canonicalKeys=const {},this.prepared,this.recoverableKeys=const {},
   });
 
   final String title;
@@ -32,6 +32,7 @@ class VideoPlayer extends StatefulWidget {
   final String anilistID;
   final Map<int,CanonicalEpisodeKey> canonicalKeys;
   final ExtensionBangumiWatch? prepared;
+  final Set<CanonicalEpisodeKey> recoverableKeys;
 
   @override
   State<VideoPlayer> createState() => _VideoPlayerState();
@@ -70,7 +71,12 @@ class _VideoPlayerState extends State<VideoPlayer> {
           runtime: widget.runtime,
           anilistID: widget.anilistID,
           playbackLease: _lease,
-          canonicalKeys:widget.canonicalKeys,prepared:widget.prepared,
+          canonicalKeys:widget.canonicalKeys,prepared:widget.prepared,recoverableKeys:widget.recoverableKeys,
+          onCatalogRecovery:(key)async{
+            if(!mounted||!(ModalRoute.of(context)?.isCurrent??false))return false;
+            Navigator.of(context,rootNavigator:true).pop(CatalogPlaybackRecovery(key,_lease.released));
+            return true;
+          },
         ),
         tag: widget.title,
       );

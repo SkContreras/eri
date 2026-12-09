@@ -39,7 +39,7 @@ abstract final class UnifiedSourceDiscovery {
             final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()=>runtime.detail(row.url));
             if(!active(runtime))continue;
             final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
-              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.release);
+              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.release,verifiedRelease:true);
             if(UnifiedEpisodeCatalog.identify(structure,source)!=null)onFound(source);
           }catch(_){seen.remove(key);}
         }
@@ -73,7 +73,12 @@ abstract final class UnifiedSourceDiscovery {
             final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()=>runtime.detail(item.url));
             if(!active(runtime))continue;
             final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
-              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:release.id);
+              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:release.id,verifiedRelease:()
+                {
+                  final date=ExtensionListItem.readReleaseDate(item.releaseDate);
+                  return date!=null&&release.date!=null&&release.date!.startsWith(date)&&
+                    (item.episodeCount==null||item.episodeCount==release.count);
+                }());
             if(UnifiedEpisodeCatalog.identify(structure,source)!=null)onFound(source);
           }catch(_){}
         }

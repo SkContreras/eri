@@ -39,6 +39,19 @@ void main(){
     ]);
     expect(catalog.playable,isFalse);
   });
+  test('verified incomplete release preserves known episode numbers',(){
+    final partial=CatalogSourceDetail(package:'partial',version:'1',name:'Partial',url:'/partial',
+      detail:ExtensionDetail(title:'Anime Season 2',episodes:[group('Subtitulado',2,2)]),
+      releaseHint:2,verifiedRelease:true);
+    final catalog=UnifiedEpisodeCatalog.build(structure,metadata,[partial]);
+    expect(catalog.episodes.firstWhere((e)=>e.key==(releaseId:2,number:1)).destinations,isEmpty);
+    expect(catalog.episodes.firstWhere((e)=>e.key==(releaseId:2,number:2)).destinations.single.index,0);
+  });
+  test('strict manual mode cannot recover automatically',(){
+    expect(const SourcePreference(mode:SourceMode.manual,recover:true).canRecover,isFalse);
+    expect(const SourcePreference(recover:true).canRecover,isTrue);
+    expect(const SourcePreference().canRecover,isFalse);
+  });
   test('rank honors explicit source and audio, quality is measured',(){
     final catalog=UnifiedEpisodeCatalog.build(structure,metadata,[
       source('A','Anime Season 2',[group('Subtitulado',1,3)]),

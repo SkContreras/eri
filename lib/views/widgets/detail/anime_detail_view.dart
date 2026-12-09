@@ -937,20 +937,24 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
         if(value==null)return;
         final needsSource=value==SourceMode.favorite||value==SourceMode.manual;
         _save(SourcePreference(mode:value,package:needsSource?
-          (_preference.package??widget.origin??packages.keys.firstOrNull):_preference.package,audio:_preference.audio));
+          (_preference.package??widget.origin??packages.keys.firstOrNull):_preference.package,audio:_preference.audio,recover:_preference.recover));
       }),
       if(_preference.mode==SourceMode.favorite||_preference.mode==SourceMode.manual)
         _menu<String>('detail.catalog-source'.i18n,packages.containsKey(_preference.package)?_preference.package:null,[
           for(final entry in packages.entries)DropdownMenuItem(value:entry.key,
             child:Text(entry.value,maxLines:1,overflow:TextOverflow.ellipsis)),
-        ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:value,audio:_preference.audio));}),
+        ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:value,audio:_preference.audio,recover:_preference.recover));}),
       _menu<String>('detail.catalog-audio'.i18n,audioName,[
         DropdownMenuItem(value:'any',child:Text('detail.catalog-audio-any'.i18n)),
         for(final audio in {...audios,if(_preference.audio!=null)_preference.audio!})
           DropdownMenuItem(value:audio.name,child:Text('detail.catalog-audio-${audio.name}'.i18n,
             maxLines:1,overflow:TextOverflow.ellipsis)),
       ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:_preference.package,
-        audio:CatalogAudio.values.where((a)=>a.name==value).firstOrNull));}),
+        audio:CatalogAudio.values.where((a)=>a.name==value).firstOrNull,recover:_preference.recover));}),
+      if(_preference.mode!=SourceMode.manual)FilterChip(
+        label:Text(Localizations.localeOf(context).languageCode=='es'?'Recuperación automática':'Automatic recovery'),
+        selected:_preference.recover,onSelected:widget.busy?null:(value)=>_save(SourcePreference(
+          mode:_preference.mode,package:_preference.package,audio:_preference.audio,recover:value))),
       IconButton(tooltip:(_descending?'detail.descending':'detail.ascending').i18n,
         onPressed:()=>setState(()=>_descending=!_descending),icon:Icon(_descending?Icons.south:Icons.north)),
       if(widget.onListMode!=null)IconButton(tooltip:'detail.toggle-layout'.i18n,

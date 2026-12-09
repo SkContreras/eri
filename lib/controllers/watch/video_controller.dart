@@ -58,6 +58,35 @@ class VideoPlayerController extends GetxController {
   final EpisodePlaybackLease playbackLease;
   final Map<int,CanonicalEpisodeKey> canonicalKeys;
   ExtensionBangumiWatch? prepared;
+  final Set<CanonicalEpisodeKey> recoverableKeys;
+  final Future<bool> Function(CanonicalEpisodeKey)? onCatalogRecovery;
+  bool _recovering=false;
+  Timer? _recoveryTimer;
+  Future<void> _requestCatalogRecovery()async{
+    final key=canonicalKeys[index.value];
+    final callback=onCatalogRecovery;
+    if(_closing||_recovering||key==null||callback==null||!recoverableKeys.contains(key)||dlnaDevice.value!=null)return;
+    _recovering=true;
+    _recoveryTimer?.cancel();
+    try{
+      await _recordEpisodeProgress();
+      if(_closing)return;
+      if(await callback(key))return;
+    }catch(_){}
+    _recovering=false;
+  }
+  void _scheduleCatalogRecovery(){
+    if(_closing||_recovering||isGettingWatchData.value||_progressEpisode!=index.value||
+      !recoverableKeys.contains(canonicalKeys[index.value])||dlnaDevice.value!=null)return;
+    final start=player.state.position,generation=_progressLoadGeneration;
+    if(player.state.duration<=Duration.zero||start>=player.state.duration-const Duration(seconds:5))return;
+    _recoveryTimer?.cancel();
+    _recoveryTimer=Timer(const Duration(seconds:3),(){
+      if(!_closing&&generation==_progressLoadGeneration&&player.state.position<=start+const Duration(seconds:1)){
+        unawaited(_requestCatalogRecovery());
+      }
+    });
+  }
   Stopwatch? _sourceStart;
   int? _observedGeneration;
   void _observeSource(bool success){
@@ -80,7 +109,7 @@ class VideoPlayerController extends GetxController {
     required this.runtime,
     required this.anilistID,
     required this.playbackLease,
-    this.canonicalKeys=const {},this.prepared,
+    this.canonicalKeys=const {},this.prepared,this.recoverableKeys=const {},this.onCatalogRecovery,
   });
 
   // 播放器
@@ -518,6 +547,7 @@ class VideoPlayerController extends GetxController {
 
     // 错误监听 — detectar fallo de reproducción
     player.stream.error.listen((event) {
+      if(_closing||_recovering)return;
       logger.severe('media_kit error: $event');
       sendMessage(Message(Text(event)));
       // Si el error indica que el stream no es accesible, notificar
@@ -526,6 +556,7 @@ class VideoPlayerController extends GetxController {
           event.toLowerCase().contains('500') ||
           event.toLowerCase().contains('no such') ||
           event.toLowerCase().contains('failed')) {
+        _scheduleCatalogRecovery();
         if (serverFailedMessage.value.isEmpty) {
           if (availableServers.length > 1) {
             serverFailedMessage.value =
@@ -541,8 +572,9 @@ class VideoPlayerController extends GetxController {
 
   // 播放
   play() async {
-    if (_closing || !playbackLease.isActive) return;
-    _recordEpisodeProgress();
+    if (_closing || _recovering || !playbackLease.isActive) return;
+    _recoveryTimer?.cancel();
+    await _recordEpisodeProgress();
     _progressEpisode=null;
     final progressGeneration=++_progressLoadGeneration;
     final requestedIndex=index.value;
@@ -563,6 +595,11 @@ class VideoPlayerController extends GetxController {
       _observeSource(false);
       logger.severe(e);
       error.value = e.toString();
+      isGettingWatchData.value=false;
+      if(recoverableKeys.contains(canonicalKeys[index.value])){
+        await _safePlayerInit();
+        await _requestCatalogRecovery();
+      }
       return;
     }
 
@@ -691,6 +728,7 @@ class VideoPlayerController extends GetxController {
               await _safePlayerInit();
               _observeSource(false);
               isGettingWatchData.value = false;
+              await _requestCatalogRecovery();
               return;
             }
           }
@@ -738,13 +776,13 @@ class VideoPlayerController extends GetxController {
       play();
       return;
     } catch (e) {
-      sendMessage(
-        Message(
-          Text(e.toString()),
-          time: const Duration(seconds: 5),
-        ),
-      );
-      rethrow;
+      _observeSource(false);
+      isGettingWatchData.value=false;
+      sendMessage(Message(Text(e.toString()),time:const Duration(seconds:5)));
+      if(recoverableKeys.contains(canonicalKeys[index.value])){
+        await _safePlayerInit();
+        await _requestCatalogRecovery();
+      }
     }
   }
 
@@ -1011,7 +1049,7 @@ class VideoPlayerController extends GetxController {
   }
 
   // Capture before stopping or changing episodes: libmpv may reset duration.
-  void _recordEpisodeProgress({bool completed=false}) {
+  Future<void> _recordEpisodeProgress({bool completed=false}) async {
     final i=_progressEpisode;
     if(i==null||i<0||i>=playList.length||dlnaDevice.value!=null||
         isGettingWatchData.value)return;
@@ -1019,10 +1057,10 @@ class VideoPlayerController extends GetxController {
     final total=player.state.duration.inSeconds;
     final position=player.state.position.inSeconds;
     if(total<=0||(!completed&&position<=0))return;
-    unawaited(EpisodeProgressStore.record(package:runtime.extension.package,url:detailUrl,
+    await EpisodeProgressStore.record(package:runtime.extension.package,url:detailUrl,
       group:episodeGroupId,episodeName:ep.name,episodeUrl:ep.url,
       position:completed?total:position,duration:total,completed:completed,canonicalKey:canonicalKeys[i])
-      .catchError((Object _){}));
+      .catchError((Object _){});
   }
 
   // 保存历史记录
@@ -1278,15 +1316,17 @@ class VideoPlayerController extends GetxController {
   @override
   void onClose() async {
     if (_closing) return;
-    _recordEpisodeProgress();
+    final saveProgress=_recordEpisodeProgress();
     _closing = true;
+    _recoveryTimer?.cancel();
     try {
+    await saveProgress;
     _tasteTimer?.cancel();
     await _tastePermission?.cancel();
     _flushTaste();
     _resetTaste();
     final tracking=canonicalKeys[index.value];
-    if (JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
+    if (!_recovering&&JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
       (canonicalKeys.isEmpty||tracking?.releaseId.toString()==anilistID)) {
       AniListProvider.editList(
         status: AnilistMediaListStatus.current,

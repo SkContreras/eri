@@ -118,7 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 if(mounted)setState((){});
               }),
             SettingsTile(title:'Manami — Anime Offline Database',buildSubtitle:()=>OfflineAnimeIndex.license,
-              onTap:null),
+              onTap:()=>ExternalBrowserService.open(Uri.parse(OfflineAnimeIndex.repository))),
             if(ready)SettingsTile(title:es?'Eliminar índice local':'Remove local index',
               buildSubtitle:()=>es?'No elimina favoritos ni historial.':'Does not remove favorites or history.',
               onTap:state.updating?null:()async{await OfflineAnimeDatabase.remove();if(mounted)setState((){});}),
