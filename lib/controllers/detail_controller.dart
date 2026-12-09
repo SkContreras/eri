@@ -549,7 +549,7 @@ class DetailPageController extends GetxController {
         _destinationAvailable(d)&&compatibleRecoveryAudio(previous!,d)),preference,
         (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage,origin:package);
     }
-    if(active())showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n',
+    if(active())showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n,
       severity:fluent.InfoBarSeverity.error);
   }
 
