@@ -97,6 +97,9 @@ class DiscoverRequestScheduler {
       timer = Timer(operationTimeout, () =>
           cancel(TimeoutException('Extension request timed out', operationTimeout)));
       try {
+        // Cancellation listeners are invoked synchronously; a pump triggered
+        // by one listener must not start another job of the cancelled parent.
+        generation.throwIfCancelled();
         operation.throwIfCancelled();
         final value = await operation.run(work);
         if (!result.isCompleted) result.complete(value);

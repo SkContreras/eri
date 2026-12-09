@@ -199,9 +199,12 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     if (!_allowed || _filters == null) return;
     final fiterWidget = _ExtensionFilterWidget(
       runtime: _runtime,
+      accessRequest: _filterRequest,
+      canUse: () => mounted && _allowed,
       filters: _filters!,
       selectedFilters: _selectedFilters,
       onSelectFilter: (selectedFilters, filters) {
+        if (!mounted || !_allowed) return;
         _selectedFilters = selectedFilters;
         _filters = filters;
       },
@@ -467,11 +470,15 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
 class _ExtensionFilterWidget extends StatefulWidget {
   const _ExtensionFilterWidget({
     required this.runtime,
+    required this.accessRequest,
+    required this.canUse,
     required this.selectedFilters,
     required this.onSelectFilter,
     required this.filters,
   });
   final ExtensionService runtime;
+  final DiscoverCancellation accessRequest;
+  final bool Function() canUse;
   final Map<String, ExtensionFilter> filters;
   final Map<String, List<String>> selectedFilters;
   final Function(
@@ -487,46 +494,79 @@ class _ExtensionFilterWidgetState extends State<_ExtensionFilterWidget> {
   late final ExtensionService _runtime = widget.runtime;
   late Map<String, ExtensionFilter> _filters = widget.filters;
   // 初始化一开始选择的选项
-  late Map<String, List<String>> _selectedFilters = widget.selectedFilters;
+  late Map<String, List<String>> _selectedFilters = {
+    for (final entry in widget.selectedFilters.entries) entry.key: List<String>.of(entry.value),
+  };
+  final _request = DiscoverCancellation();
+  late final void Function() _detach;
+  bool _pending = false, _failed = false;
 
-  _onSelectFilter(String key, String value) async {
-    final selectedFilters = Map<String, List<String>>.from(_selectedFilters);
-    // 如果存在就删除，不存在就添加
-    if (selectedFilters[key]!.contains(value)) {
-      if (selectedFilters[key]!.length > _filters[key]!.min) {
-        selectedFilters[key]!.remove(value);
-      }
+  @override
+  void initState() {
+    super.initState();
+    _detach = widget.accessRequest.onCancel((reason) {
+      _request.cancel(reason);
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    _request.cancel();
+    super.dispose();
+  }
+
+  Future<void> _onSelectFilter(String key, String value) async {
+    if (_pending || _request.cancelled || !widget.canUse()) return;
+    final filter = _filters[key];
+    if (filter == null || filter.max <= 0) return;
+    final selected = {
+      for (final entry in _selectedFilters.entries) entry.key: List<String>.of(entry.value),
+    };
+    final values = selected.putIfAbsent(key, () => <String>[]);
+    if (values.contains(value)) {
+      if (values.length <= filter.min) return;
+      values.remove(value);
     } else {
-      if (selectedFilters[key]!.length >= _filters[key]!.max) {
-        selectedFilters[key]!.removeAt(0);
-      }
-      selectedFilters[key]!.add(value);
+      if (values.length >= filter.max) values.removeAt(0);
+      values.add(value);
     }
-    // 再请求一次 _filters
-    final filters = Map<String, ExtensionFilter>.from(
-      await _runtime.createFilter(filter: selectedFilters),
-    );
-
-    // 剔除 _filters 中不能存在的选项
-    selectedFilters.forEach((key, value) {
-      if (!filters.containsKey(key)) {
-        selectedFilters.remove(key);
+    setState(() { _pending = true; _failed = false; });
+    try {
+      final filters = await DiscoverRequestScheduler.shared.schedule(
+        _runtime, _request, () => _runtime.createFilter(filter: selected));
+      if (!mounted || _request.cancelled || !widget.canUse()) return;
+      selected.removeWhere((key, _) => !filters.containsKey(key));
+      for (final entry in filters.entries) {
+        final values = selected.putIfAbsent(entry.key, () => <String>[]);
+        values.removeWhere((value) => !entry.value.options.containsKey(value));
+        if (values.isEmpty && entry.value.options.containsKey(entry.value.defaultOption)) {
+          values.add(entry.value.defaultOption);
+        }
       }
-    });
-
-    setState(() {
-      _selectedFilters = selectedFilters;
-      _filters = filters;
-    });
-    widget.onSelectFilter(_selectedFilters, _filters);
+      setState(() { _selectedFilters = selected; _filters = filters; });
+      widget.onSelectFilter(selected, filters);
+    } catch (_) {
+      if (mounted && !_request.cancelled && widget.canUse()) {
+        setState(() => _failed = true);
+      }
+    } finally {
+      if (mounted && !_request.cancelled) setState(() => _pending = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_request.cancelled || !widget.canUse()) {
+      return Center(child: Text('search.source-blocked'.i18n));
+    }
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_pending) const LinearProgressIndicator(),
+          if (_failed) Text('search.unavailable'.i18n),
           for (final filter in _filters.entries) ...[
             Text(
               filter.value.title,
@@ -538,16 +578,8 @@ class _ExtensionFilterWidgetState extends State<_ExtensionFilterWidget> {
               children: [
                 for (final entry in filter.value.options.entries) ...[
                   PlatformToggleButton(
-                    onChanged: (value) async {
-                      await _onSelectFilter(
-                        filter.key,
-                        entry.key,
-                      );
-                      setState(() {});
-                    },
-                    checked: widget.selectedFilters[filter.key]!.contains(
-                      entry.key,
-                    ),
+                    onChanged: (_) => _onSelectFilter(filter.key, entry.key),
+                    checked: _selectedFilters[filter.key]?.contains(entry.key) ?? false,
                     text: entry.value,
                   ),
                 ]

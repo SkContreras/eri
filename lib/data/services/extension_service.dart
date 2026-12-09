@@ -768,8 +768,8 @@ async function stringify(callback) {
           : 'stringify(()=>${className}Instance.createFilter())';
     } else {
       eval = _useLegacyJscBridge
-          ? '${className}Instance.createFilter(JSON.parse(\'${jsonEncode(filter)}\'))'
-          : 'stringify(()=>${className}Instance.createFilter(JSON.parse(\'${jsonEncode(filter)}\')))';
+          ? '${className}Instance.createFilter(${jsonEncode(filter)})'
+          : 'stringify(()=>${className}Instance.createFilter(${jsonEncode(filter)}))';
     }
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
