@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/discover_metadata_controller.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/router/router.dart';
 import 'extension_searcher_page.dart';
 import 'unified_catalog.dart';
@@ -19,15 +22,36 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   late final SearchPageController c;
   late final TextEditingController _query;
+  late final DiscoverMetadataController _metadata;
+  final _workers = <Worker>[];
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+
+  void _syncMetadata() => _updateMetadata();
+
+  void _updateMetadata({bool permissionsChanged = false}) {
+    if (!mounted) return;
+    _metadata.update(c.searchResultList.toList(),
+      (c.search.value, c.cuurentExtensionType.value), permissionsChanged: permissionsChanged);
+  }
 
   @override
   void initState() {
     super.initState();
     c = Get.put(SearchPageController());
+    _metadata = DiscoverMetadataController();
     _query = TextEditingController(text: widget.initialQuery ?? c.search.value);
     if (widget.initialQuery != null) c.search.value = _query.text;
     c.isPageOpen = true;
     if (c.needRefresh) c.getRuntime(type: c.cuurentExtensionType.value);
+    _workers.add(ever(c.searchResultList, (_) => _syncMetadata()));
+    _workers.add(ever(c.search, (_) => _syncMetadata()));
+    _workers.add(ever(c.cuurentExtensionType, (_) => _syncMetadata()));
+    AnimeDiscovery.catalogChanges.addListener(_syncMetadata);
+    for (final key in [SettingKey.discoverOnlineMetadata, SettingKey.homeOnlineDiscovery]) {
+      _subscriptions.add(JiruHubStorage.settings.watch(key: key).listen((_) =>
+        _updateMetadata(permissionsChanged: true)));
+    }
+    _syncMetadata();
   }
 
   @override
@@ -41,6 +65,10 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    for (final worker in _workers) { worker.dispose(); }
+    for (final subscription in _subscriptions) { unawaited(subscription.cancel()); }
+    AnimeDiscovery.catalogChanges.removeListener(_syncMetadata);
+    _metadata.dispose();
     _query.dispose();
     c.pause();
     super.dispose();
@@ -48,12 +76,22 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final catalog = Obx(() => UnifiedCatalog(
-      sources: c.searchResultList.toList(),
-      query: c.search.value,
-      type: c.cuurentExtensionType.value,
+    final catalog = Obx(() {
+      final sources = c.searchResultList.toList();
+      final query = c.search.value;
+      final type = c.cuurentExtensionType.value;
+      return AnimatedBuilder(animation: _metadata, builder: (context, child) => UnifiedCatalog(
+      sources: sources,
+      query: query,
+      type: type,
       controller: _query,
-      cachedMedia: AnimeDiscovery.cachedCatalogMedia,
+      cachedMedia: _metadata.media,
+      localEvidence: _metadata.localEvidence,
+      metadataEnabled: _metadata.enabled,
+      metadataLoading: _metadata.loading,
+      metadataFailed: _metadata.failed,
+      onMetadataChanged: (value) => unawaited(JiruHubStorage.setSetting(SettingKey.discoverOnlineMetadata, value)),
+      onMetadataRetry: _metadata.retry,
       onSearch: (value) => c.search.value = value.trim(),
       onType: (type) => c.getRuntime(type: type),
       onMore: c.loadMore,
@@ -71,6 +109,7 @@ class _SearchPageState extends State<SearchPage> {
         }
       },
     ));
+    });
     return Platform.isAndroid ? Scaffold(body: SafeArea(child: catalog)) : catalog;
   }
 }

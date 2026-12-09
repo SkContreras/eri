@@ -1,0 +1,234 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+
+typedef MetadataLookup = Future<List<CatalogMedia>> Function(List<String>, CancelToken);
+typedef EvidenceReader = Future<CatalogEvidence> Function(CatalogDestination);
+
+/// Screen-scoped enrichment. All network results are transient and scoped to
+/// the active query/category. No title lookup is authorized by Home consent.
+class DiscoverMetadataController extends ChangeNotifier {
+  DiscoverMetadataController({
+    bool Function()? onlineAllowed,
+    Iterable<CatalogMedia> Function()? homeCache,
+    MetadataLookup? lookup,
+    EvidenceReader? readEvidence,
+    Duration debounce = const Duration(milliseconds: 120),
+    Duration spacing = const Duration(milliseconds: 900),
+  }) : _onlineAllowed = onlineAllowed ?? (() => AnimeDiscovery.discoverMetadataEnabled),
+       _homeCache = homeCache ?? (() => AnimeDiscovery.cachedCatalogMedia),
+       _lookup = lookup ?? AnimeDiscovery.discoverMetadataCandidates,
+       _readEvidence = readEvidence ?? _readLocal,
+       _debounce = debounce, _spacing = spacing;
+
+  final bool Function() _onlineAllowed;
+  final Iterable<CatalogMedia> Function() _homeCache;
+  final MetadataLookup _lookup;
+  final EvidenceReader _readEvidence;
+  final Duration _debounce, _spacing;
+  static const batchSize = 4;
+  static const queryBudget = 24;
+  static const localBudget = 400;
+
+  final _local = <CatalogDestination, CatalogEvidence>{};
+  final _online = <int, CatalogMedia>{};
+  final _attempted = <String>{};
+  Map<CatalogDestination, ({Extension source, ExtensionListItem item})> _visible = {};
+  List<CatalogMedia> _cached = [];
+  Object? _session;
+  CancelToken _token = CancelToken();
+  int _generation = 0;
+  bool _closed = false, _running = false, _dirty = false;
+  bool _loading = false, _failed = false;
+  bool _lastAllowed = false;
+  Timer? _timer;
+
+  bool get enabled => !_closed && _onlineAllowed();
+  bool get loading => enabled && _loading;
+  bool get failed => enabled && _failed;
+  List<CatalogMedia> get media => [
+    ..._cached, if (enabled) ..._online.values,
+  ];
+  Map<CatalogDestination, CatalogEvidence> get localEvidence =>
+      Map.unmodifiable(_local);
+
+  static Future<CatalogEvidence> _readLocal(CatalogDestination source) async {
+    int? id;
+    String? title;
+    int? episodes;
+    try {
+      final detail = await DatabaseService.getJiruHubDetail(source.package, source.url);
+      id = int.tryParse(detail?.aniListID ?? '');
+      if (id != null && id <= 0) id = null;
+      if (detail != null) {
+        final raw = jsonDecode(detail.data);
+        if (raw is Map<String, dynamic>) {
+          final parsed = ExtensionDetail.fromJson(raw);
+          title = parsed.title;
+          final groups = parsed.episodes;
+          // A multi-season detail must not be treated as one season's count.
+          if (groups != null && groups.length == 1) {
+            final count = groups.single.urls.where((ep) => ep.url.trim().isNotEmpty)
+                .map((ep) => ep.url).toSet().length;
+            if (count > 0) episodes = count;
+          }
+        }
+      }
+    } catch (_) {
+      // A missing/malformed cached detail never blocks discovery.
+    }
+    if (id == null && AnimeDiscovery.enabled) {
+      // Compatible with the Home identity store from PR #16. No automatic
+      // association is written here or used to change manual tracking IDs.
+      final key = 'sameeri.discovery.v3.rec.identity.${jsonEncode([source.package, source.url])}';
+      final saved = JiruHubStorage.settings.get(key);
+      if (saved is Map) id = ExtensionListItem.readPositiveInt(saved['id']);
+    }
+    return CatalogEvidence(id: id, title: title, episodes: episodes);
+  }
+
+  void _reset() {
+    ++_generation;
+    _token.cancel('Discover metadata superseded');
+    _token = CancelToken();
+    _local.clear();
+    _online.clear();
+    _attempted.clear();
+    _loading = false;
+    _failed = false;
+  }
+
+  void update(List<SearchResult> sources, Object session, {bool permissionsChanged = false}) {
+    if (_closed) return;
+    final allowed = enabled;
+    final changed = session != _session || allowed != _lastAllowed || permissionsChanged;
+    _session = session;
+    _lastAllowed = allowed;
+    if (changed) _reset();
+    _cached = _homeCache().toList(growable: false);
+    _visible = {
+      for (final source in sources)
+        if (source.runitme.extension.type == ExtensionType.bangumi &&
+            !source.runitme.extension.nsfw)
+          for (final item in source.result ?? const <ExtensionListItem>[])
+            if (item.title.trim().isNotEmpty && item.url.trim().isNotEmpty)
+              (package: source.runitme.extension.package, url: item.url):
+                  (source: source.runitme.extension, item: item),
+    };
+    _local.removeWhere((destination, _) => !_visible.containsKey(destination));
+    _dirty = true;
+    notifyListeners();
+    _schedule();
+  }
+
+  void _schedule() {
+    if (_closed || _running || !_dirty) return;
+    _timer?.cancel();
+    _timer = Timer(_debounce, () => unawaited(_drain()));
+  }
+
+  Future<void> _drain() async {
+    if (_closed || _running) return;
+    _running = true;
+    _dirty = false;
+    final generation = _generation;
+    final token = _token;
+    bool current() => !_closed && generation == _generation && !token.isCancelled;
+    try {
+      final missing = _visible.keys.where((key) => !_local.containsKey(key))
+          .take((localBudget - _local.length).clamp(0, localBudget).toInt()).toList();
+      for (var start = 0; start < missing.length && current(); start += 8) {
+        final batch = missing.skip(start).take(8).toList();
+        final values = await Future.wait(batch.map((key) async {
+          try { return await _readEvidence(key); }
+          catch (_) { return const CatalogEvidence(); }
+        }));
+        if (!current()) return;
+        for (var i = 0; i < batch.length; i++) {
+          if (_visible.containsKey(batch[i])) _local[batch[i]] = values[i];
+        }
+        notifyListeners();
+      }
+
+      if (!current() || !enabled || _failed) return;
+      while (current() && enabled && _attempted.length < queryBudget) {
+        final index = DiscoverIdentityIndex(media);
+        final titles = <String, String>{};
+        for (final entry in _visible.entries) {
+          final item = entry.value.item;
+          if (item.title.length > 200) continue;
+          final identity = index.resolve(entry.value.source, item, _local[entry.key]);
+          if (identity.media != null) continue;
+          final key = DiscoverIdentityIndex.titleKey(item.title);
+          if (!_attempted.contains(key)) titles.putIfAbsent(key, () => item.title);
+          if (titles.length >= batchSize ||
+              titles.length + _attempted.length >= queryBudget) break;
+        }
+        if (titles.isEmpty) break;
+        _attempted.addAll(titles.keys);
+        _loading = true;
+        _failed = false;
+        notifyListeners();
+        try {
+          final result = await _lookup(titles.values.toList(), token)
+              .timeout(const Duration(seconds: 12), onTimeout: () {
+            token.cancel('Discover metadata timed out');
+            throw TimeoutException('Discover metadata timed out');
+          });
+          if (!current() || !enabled) return;
+          for (final row in result) {
+            final id = row['id'];
+            if (id is int && id > 0 && row['isAdult'] == false) _online[id] = row;
+          }
+          notifyListeners();
+        } catch (_) {
+          if (_closed || generation != _generation || !enabled) return;
+          _failed = true;
+          // Stop this wave instead of repeatedly hammering an offline or
+          // rate-limited provider. A user can explicitly retry later.
+          _attempted.removeAll(titles.keys);
+          break;
+        }
+        if (_spacing > Duration.zero) await Future<void>.delayed(_spacing);
+      }
+    } finally {
+      _running = false;
+      if (!_closed) {
+        if (generation == _generation) {
+          _loading = false;
+          notifyListeners();
+        }
+        _schedule();
+      }
+    }
+  }
+
+  void retry() {
+    if (!enabled || _closed || _running) return;
+    if (_token.isCancelled) _token = CancelToken();
+    _failed = false;
+    _dirty = true;
+    notifyListeners();
+    _schedule();
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    ++_generation;
+    _timer?.cancel();
+    _token.cancel('Discover closed');
+    _visible.clear();
+    _online.clear();
+    _local.clear();
+    super.dispose();
+  }
+}

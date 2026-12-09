@@ -80,6 +80,8 @@ class ExtensionListItem {
     this.tags = const [],
     this.popularity,
     this.releaseDate,
+    this.anilistId,
+    this.episodeCount,
   });
 
   final String title;
@@ -93,6 +95,13 @@ class ExtensionListItem {
   final int? popularity;
   @JsonKey(fromJson: readReleaseDate)
   final String? releaseDate;
+  // Source hints are not authoritative identity bindings.
+  @JsonKey(fromJson: readPositiveInt)
+  final int? anilistId;
+  @JsonKey(fromJson: readPositiveInt)
+  final int? episodeCount;
+
+  static int? readPositiveInt(Object? value) => value is int && value > 0 ? value : null;
 
   static List<String> readTags(Object? value) => value is List
       ? value.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toSet().toList()

@@ -72,6 +72,8 @@ ExtensionListItem _$ExtensionListItemFromJson(Map<String, dynamic> json) =>
       tags: ExtensionListItem.readTags(json['tags']),
       popularity: ExtensionListItem.readPopularity(json['popularity']),
       releaseDate: ExtensionListItem.readReleaseDate(json['releaseDate']),
+      anilistId: ExtensionListItem.readPositiveInt(json['anilistId']),
+      episodeCount: ExtensionListItem.readPositiveInt(json['episodeCount']),
     );
 
 Map<String, dynamic> _$ExtensionListItemToJson(ExtensionListItem instance) =>
@@ -84,6 +86,8 @@ Map<String, dynamic> _$ExtensionListItemToJson(ExtensionListItem instance) =>
       'tags': instance.tags,
       'popularity': instance.popularity,
       'releaseDate': instance.releaseDate,
+      'anilistId': instance.anilistId,
+      'episodeCount': instance.episodeCount,
     };
 
 ExtensionDetail _$ExtensionDetailFromJson(Map<String, dynamic> json) =>

@@ -1,18 +1,21 @@
 import 'package:jiruhub/controllers/search_controller.dart';
-import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/models/extension.dart';
 
 typedef CatalogMatch = ({Extension source, ExtensionListItem item});
 enum CatalogOrder { relevance, popular, newest, oldest }
 
-String _titleKey(String text) => text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+String _titleKey(String text) => DiscoverIdentityIndex.titleKey(text);
 
 class CatalogTitle {
+  CatalogTitle({this.anilistId, this.identityConflict = false});
+  final int? anilistId;
+  final bool identityConflict;
   final matches = <CatalogMatch>[];
   final tags = <String, String>{};
   int? popularity;
   String? releaseDate;
-  int? get year => releaseDate == null ? null : int.parse(releaseDate!.substring(0, 4));
+  int? get year => releaseDate == null ? null : int.tryParse(releaseDate!.substring(0, 4));
 
   void _addMetadata(Iterable<String> names, int? followers, String? date) {
     for (final label in names) {
@@ -27,8 +30,19 @@ class CatalogTitle {
 }
 
 class CatalogResults {
-  CatalogResults(List<SearchResult> sources, String query, {Iterable<Map<dynamic, dynamic>> cachedMedia = const []}) {
-    final groups = <(ExtensionType, String, bool), CatalogTitle>{};
+  CatalogResults(List<SearchResult> sources, String query, {
+    Iterable<CatalogMedia> cachedMedia = const [],
+    Map<CatalogDestination, CatalogEvidence> localEvidence = const {},
+  }) {
+    final index = DiscoverIdentityIndex(cachedMedia);
+    final buckets = <(ExtensionType, bool, String), List<({
+      CatalogMatch match, int? year, int? count, CatalogIdentity identity
+    })>>{};
+    final entries = <({
+      CatalogMatch match, int? year, int? count, CatalogIdentity identity,
+      (ExtensionType, bool, String)? key
+    })>[];
+    final seen = <CatalogDestination>{};
     final longest = sources.fold<int>(0, (n, s) => (s.result?.length ?? 0) > n ? s.result!.length : n);
     for (var i = 0; i < longest; i++) {
       for (final source in sources) {
@@ -37,54 +51,74 @@ class CatalogResults {
         final item = items[i];
         final ext = source.runitme.extension;
         final name = _titleKey(item.title);
-        if (name.isEmpty || item.url.trim().isEmpty) continue;
-        final group = groups.putIfAbsent((ext.type, name, ext.nsfw), CatalogTitle.new);
-        if (group.matches.any((m) => m.source.package == ext.package && m.item.url == item.url)) continue;
-        group.matches.add((source: ext, item: item));
-        group._addMetadata(item.tags, item.popularity, item.releaseDate);
-      }
-    }
-
-    final aliases = <String, Map<dynamic, dynamic>?>{};
-    for (final media in cachedMedia) {
-      if (media['isAdult'] != false || media['id'] is! int) continue;
-      for (final title in AnimeDiscovery.titles(media)) {
-        final key = _titleKey(title);
-        if (!aliases.containsKey(key)) {
-          aliases[key] = media;
-        } else if (aliases[key]?['id'] != media['id']) {
-          aliases[key] = null; // Remakes can share a title.
+        final destination = (package: ext.package, url: item.url);
+        if (name.isEmpty || item.url.trim().isEmpty || !seen.add(destination)) continue;
+        final match = (source: ext, item: item);
+        final evidence = localEvidence[destination];
+        final identity = index.resolve(ext, item, evidence);
+        final year = DiscoverIdentityIndex.itemYear(item) ??
+            (identity.media == null ? null : DiscoverIdentityIndex.mediaYear(identity.media!));
+        final count = item.episodeCount ?? evidence?.episodes;
+        // A verified AniList identity enables cross-language grouping. A
+        // title-only fallback requires a corroborating year, and never mixes
+        // media types, content policies, or contradictory episode counts.
+        final key = identity.id != null ? 'id:${identity.id}' :
+            !identity.conflict && year != null ? 'title:$name:$year' : null;
+        final bucket = key == null ? null : (ext.type, ext.nsfw, key);
+        entries.add((match: match, year: year, count: count, identity: identity, key: bucket));
+        if (bucket != null) {
+          (buckets[bucket] ??= []).add((match: match, year: year, count: count, identity: identity));
         }
       }
     }
-    for (final entry in groups.entries) {
-      if (entry.key.$1 != ExtensionType.bangumi || entry.key.$3) continue;
-      final media = aliases[entry.key.$2];
-      if (media == null) continue;
-      final rawTags = media['tags'];
-      final date = media['startDate'];
-      String? release = ExtensionListItem.readReleaseDate(media['seasonYear']);
-      if (date is Map && date['year'] is int) {
-        final parts = [date['year'], if (date['month'] is int) date['month'],
-          if (date['month'] is int && date['day'] is int) date['day']];
-        release = ExtensionListItem.readReleaseDate(parts.map((n) => n.toString().padLeft(2, '0')).join('-')) ?? release;
+
+    // Decide using the entire bucket, not the arrival order. If a source
+    // returns multiple destinations or any evidence conflicts, do not pick
+    // an arbitrary cross-source association.
+    final mergeable = <(ExtensionType, bool, String)>{};
+    for (final entry in buckets.entries) {
+      final rows = entry.value;
+      if (rows.map((r) => r.match.source.package).toSet().length == rows.length &&
+          rows.map((r) => r.year).whereType<int>().toSet().length <= 1 &&
+          rows.map((r) => r.count).whereType<int>().toSet().length <= 1) {
+        mergeable.add(entry.key);
       }
-      entry.value._addMetadata([
-        ...AnimeDiscovery.genres(media),
-        if (rawTags is List)
-          for (final tag in rawTags.whereType<Map<dynamic, dynamic>>())
-            if (tag['name'] is String && tag['isMediaSpoiler'] != true &&
-                tag['isGeneralSpoiler'] != true && tag['isAdult'] != true) tag['name'] as String,
-      ], ExtensionListItem.readPopularity(media['popularity']), release);
     }
-    titles.addAll(groups.values);
+    final groups = <(ExtensionType, bool, String), CatalogTitle>{};
+    for (final entry in entries) {
+      final identity = entry.identity;
+      final key = entry.key;
+      CatalogTitle create() {
+        final group = CatalogTitle(anilistId: identity.id, identityConflict: identity.conflict ||
+          (key != null && !mergeable.contains(key)));
+        titles.add(group);
+        return group;
+      }
+      final group = key != null && mergeable.contains(key)
+          ? groups.putIfAbsent(key, create) : create();
+      final item = entry.match.item;
+      group.matches.add(entry.match);
+      group._addMetadata(item.tags, item.popularity,
+        ExtensionListItem.readReleaseDate(item.releaseDate) ?? entry.year?.toString());
+      final media = identity.media;
+      if (media != null) {
+        group._addMetadata(DiscoverIdentityIndex.safeTags(media),
+          ExtensionListItem.readPopularity(media['popularity']), DiscoverIdentityIndex.release(media));
+      }
+    }
+
     final text = _titleKey(query);
     if (text.isNotEmpty) {
-      int rank(String title) => title == text ? 0 : title.startsWith(text) ? 1 : 2;
+      int rank(CatalogTitle group) {
+        final keys = group.matches.map((m) => _titleKey(m.item.title));
+        if (keys.contains(text)) return 0;
+        if (keys.any((key) => key.startsWith(text))) return 1;
+        return 2;
+      }
+      final positions = {for (var i = 0; i < titles.length; i++) titles[i]: i};
       titles.sort((a, b) {
-        final left = _titleKey(a.matches.first.item.title), right = _titleKey(b.matches.first.item.title);
-        final order = rank(left).compareTo(rank(right));
-        return order == 0 ? left.compareTo(right) : order;
+        final order = rank(a).compareTo(rank(b));
+        return order == 0 ? positions[a]!.compareTo(positions[b]!) : order;
       });
     }
   }

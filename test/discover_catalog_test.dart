@@ -38,7 +38,7 @@ void main() {
   test('grouping, tags, year and ordering keep real sources and put unknowns last', () {
     final catalog = CatalogResults([
       result('A', [first, unknown]),
-      result('B', [ExtensionListItem(title: ' vela ', url: 'other', tags: ['DRAMA', 'Mar']), second]),
+      result('B', [ExtensionListItem(title: ' vela ', url: 'other', releaseDate: '2024', tags: ['DRAMA', 'Mar']), second]),
       result('C', [ExtensionListItem(title: 'Vela', url: '/comic')], type: ExtensionType.manga),
     ], '');
     expect(catalog.titles, hasLength(4));
@@ -68,7 +68,8 @@ void main() {
     final seed = {'id': 1, 'isAdult': false, 'title': {'english': 'Costa'}, 'popularity': 80,
       'startDate': {'year': 2024, 'month': 3, 'day': 8}, 'genres': ['Mar'],
       'tags': [{'name': 'Secret', 'isMediaSpoiler': true}]};
-    final sources = [result('A', [unknown]), result('B', [unknown], type: ExtensionType.manga)];
+    final dated = ExtensionListItem(title: 'Costa', url: '/c', releaseDate: '2024');
+    final sources = [result('A', [dated]), result('B', [unknown], type: ExtensionType.manga)];
     final catalog = CatalogResults(sources, '', cachedMedia: [seed]);
     expect(catalog.select(year: 2024, tag: 'mar').single.releaseDate, '2024-03-08');
     expect(catalog.tags.containsKey('secret'), isFalse);

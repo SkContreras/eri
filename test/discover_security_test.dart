@@ -30,7 +30,7 @@ class _Source extends ExtensionService {
 }
 
 void main() {
-  final item = ExtensionListItem(title: 'Fixture', url: '/detail');
+  final item = ExtensionListItem(title: 'Fixture', url: '/detail', releaseDate: '2024');
 
   test('source permission is fail closed for absent sources and disabled adult sources', () {
     final safe = _Source('safe');

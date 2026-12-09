@@ -132,6 +132,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.homeConsentAnswered, false);
     await _initSetting(SettingKey.homeOnlineDiscovery, false);
     await _initSetting(SettingKey.homeMetadata, false);
+    await _initSetting(SettingKey.discoverOnlineMetadata, false);
     await _initSetting(SettingKey.homeTmdbArtwork, false);
     await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.homeYouTubePreview, false);
@@ -210,6 +211,7 @@ class SettingKey {
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
   static const homeTmdbArtwork = 'SameeriHomeTmdbArtwork';
   static const homeMetadata = 'SameeriHomeMetadata';
+  static const discoverOnlineMetadata = 'SameeriDiscoverOnlineMetadata';
   static const homeRotation = 'SameeriHomeRotation';
   static const homeAnimations = 'SameeriHomeAnimations';
   static const homeRecommendationCount = 'SameeriHomeRecommendationCount';

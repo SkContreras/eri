@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
@@ -13,6 +14,7 @@ class AnimeDiscovery {
     connectTimeout: const Duration(seconds: 5),
     receiveTimeout: const Duration(seconds: 8),
   ));
+  static final catalogChanges = ValueNotifier<int>(0);
   static CancelToken _recommendToken = CancelToken();
   static CancelToken _metadataToken = CancelToken();
   static bool get enabled =>
@@ -42,6 +44,7 @@ class AnimeDiscovery {
       if (recommendation) {
         FeaturedSession.shared.clear();
         _recommendationPools.clear();
+        catalogChanges.value++;
         _recommendToken = CancelToken();
       } else {
         _metadataToken = CancelToken();
@@ -122,6 +125,7 @@ class AnimeDiscovery {
       final data = await load(token);
       if (!_allowed(recommendation) || token.isCancelled) return null;
       await box.put(k, {'at': DateTime.now().millisecondsSinceEpoch, 'data': data});
+      if (recommendation && key.startsWith('home.catalog.')) catalogChanges.value++;
       return data;
     } catch (_) {
       if (!_allowed(recommendation) || token.isCancelled || saved is! Map) return null;
@@ -235,8 +239,8 @@ class AnimeDiscovery {
     return (recent: recent, trending: select(data['trending'], dated: false), stale: stale);
   }
 
-  /// Only reuse metadata already fetched with permission. Discover does not
-  /// send extension titles or search terms to AniList.
+  /// Reuse metadata fetched with the Home discovery permission. New title
+  /// requests use the separate, explicit Discover metadata permission.
   static Iterable<Map<dynamic, dynamic>> get cachedCatalogMedia sync* {
     if (!enabled) return;
     final saved = JiruHubStorage.settings.get('sameeri.discovery.v3.rec.home.catalog.v1');
@@ -247,8 +251,48 @@ class AnimeDiscovery {
       }
     }
     for (final pool in _recommendationPools.values) {
-      yield* pool.media;
+      if (DateTime.now().isBefore(pool.expires)) yield* pool.media;
     }
+  }
+
+  static bool get discoverMetadataEnabled =>
+      JiruHubStorage.getSetting(SettingKey.discoverOnlineMetadata) == true;
+
+  /// Small, separately authorized batches of public anime titles. Unlike
+  /// lookup(), retain all candidate IDs so ambiguity can be checked locally.
+  /// Never send extension URLs, credentials, history, or the raw search query.
+  static Future<List<Map<dynamic, dynamic>>> discoverMetadataCandidates(
+      List<String> titles, CancelToken token) async {
+    if (!discoverMetadataEnabled || token.isCancelled) return [];
+    final queries = titles.where((title) => title.trim().isNotEmpty && title.length <= 200)
+        .toSet().take(4).toList();
+    if (queries.isEmpty) return [];
+    const fields = 'id isAdult episodes seasonYear startDate{year month day} '
+        'title{romaji english native userPreferred} synonyms genres popularity '
+        'tags{name isAdult isMediaSpoiler isGeneralSpoiler}';
+    final declarations = <String>[];
+    final sections = <String>[];
+    final variables = <String, dynamic>{};
+    for (var i = 0; i < queries.length; i++) {
+      declarations.add('\$q$i:String!');
+      sections.add('t$i:Page(page:1,perPage:8){media(search:\$q$i,type:ANIME,isAdult:false){$fields}}');
+      variables['q$i'] = queries[i];
+    }
+    final data = await _query('query(${declarations.join(',')}){${sections.join(' ')}}',
+      variables, token);
+    if (token.isCancelled || !discoverMetadataEnabled) return [];
+    if (data == null) throw StateError('Invalid Discover metadata response');
+    final result = <int, Map<dynamic, dynamic>>{};
+    for (var i = 0; i < queries.length; i++) {
+      final page = data['t$i'];
+      final rows = page is Map ? page['media'] : null;
+      if (rows is! List) throw StateError('Invalid Discover metadata page');
+      for (final row in rows.whereType<Map<dynamic, dynamic>>()) {
+        final id = row['id'];
+        if (id is int && id > 0 && row['isAdult'] == false) result[id] = row;
+      }
+    }
+    return result.values.toList(growable: false);
   }
 
   static int? _releaseDateKey(Object? value) {
@@ -324,6 +368,7 @@ class AnimeDiscovery {
       }
       final items = media.values.toList(growable: false);
       _recommendationPools[key] = (expires: DateTime.now().add(homeCatalogTtl), media: items, links: links);
+      catalogChanges.value++;
       while (_recommendationPools.length > 6) {
         _recommendationPools.remove(_recommendationPools.keys.first);
       }

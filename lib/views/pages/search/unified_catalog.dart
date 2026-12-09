@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -19,9 +20,16 @@ class UnifiedCatalog extends StatefulWidget {
   const UnifiedCatalog({super.key, required this.sources, required this.query, required this.type,
     required this.controller, required this.onSearch, required this.onType, required this.onMore,
     required this.onSource, this.cachedMedia = const [],
-    this.canOpenSource, this.accessChanges, this.onRetry});
+    this.canOpenSource, this.accessChanges, this.onRetry,
+    this.localEvidence = const {}, this.metadataEnabled = false,
+    this.metadataLoading = false, this.metadataFailed = false,
+    this.onMetadataChanged, this.onMetadataRetry});
   final List<SearchResult> sources;
   final Iterable<Map<dynamic, dynamic>> cachedMedia;
+  final Map<CatalogDestination, CatalogEvidence> localEvidence;
+  final bool metadataEnabled, metadataLoading, metadataFailed;
+  final ValueChanged<bool>? onMetadataChanged;
+  final VoidCallback? onMetadataRetry;
   final String query;
   final ExtensionType? type;
   final TextEditingController controller;
@@ -227,7 +235,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
 
   Widget _buildCatalog(BuildContext context) {
     final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
-    final catalog = CatalogResults(sources, widget.query, cachedMedia: widget.cachedMedia);
+    final catalog = CatalogResults(sources, widget.query, cachedMedia: widget.cachedMedia,
+      localEvidence: widget.localEvidence);
     final rows = catalog.select(tag: tag, year: year, order: order);
     final busy = sources.any((s) => !s.completed);
     final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
@@ -263,6 +272,28 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 18, inset, 16), sliver: SliverToBoxAdapter(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _header(width),
+                if (widget.onMetadataChanged != null &&
+                    (widget.type == null || widget.type == ExtensionType.bangumi))
+                  Padding(padding: const EdgeInsets.only(top: 8), child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Switch(value: widget.metadataEnabled, onChanged: widget.onMetadataChanged),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('search.metadata-opt-in'.i18n,
+                        style: const TextStyle(color: _muted))),
+                      if (widget.metadataLoading) const SizedBox(width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2)),
+                    ]),
+                    Text('search.metadata-explanation'.i18n,
+                      style: const TextStyle(color: _muted, fontSize: 12)),
+                    if (widget.metadataFailed)
+                      Row(children: [
+                        Expanded(child: Text('search.metadata-unavailable'.i18n,
+                          style: const TextStyle(color: _muted))),
+                        TextButton(onPressed: widget.metadataLoading ? null : widget.onMetadataRetry,
+                          child: Text('search.retry'.i18n)),
+                      ]),
+                  ])),
                 if (filtersOpen) _filters(catalog),
                 if (busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(minHeight: 2)),
                 if (failed.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
