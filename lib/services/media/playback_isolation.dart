@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'serial_task_queue.dart';
 
 /// Process-local coordination only. Never stores history, progress or volume.
 class PlaybackIsolation extends ChangeNotifier {
   static final shared = PlaybackIsolation();
 
+  final previewCommands = SerialTaskQueue();
   final _episodes = <EpisodePlaybackLease>{};
   PreviewPlaybackLease? _preview;
 

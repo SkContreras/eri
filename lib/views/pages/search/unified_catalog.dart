@@ -16,7 +16,7 @@ import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/widgets/search/search_all_extension.dart';
 import 'catalog_results.dart';
-import 'discover_poster.dart';
+import 'package:jiruhub/views/widgets/media_poster.dart';
 import 'discover_grid_layout.dart';
 import 'discover_glass_theme.dart';
 import 'discover_lighting.dart';
@@ -470,7 +470,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       final first = group.matches.first;
       final art = group.matches.firstWhere((m) => PublicCoverRequest.url(m.item.cover) != null, orElse: () => first);
       final count = group.sourceCount;
-      return DiscoverPoster(key: ValueKey((first.source.package, first.item.url)),
+      return MediaPoster(key: ValueKey((first.source.package, first.item.url)),
         title: first.item.title, cover: art.item.cover, headers: art.item.headers,
         paletteCache: _paletteEnabled ? _paletteCache : null,
         ambient: _paletteEnabled ? _ambient : null, lightingSession: _lightingSession,

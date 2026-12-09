@@ -1,23 +1,19 @@
 import 'dart:io';
 
-import 'package:extended_image/extended_image.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
-import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
 import 'package:jiruhub/router/router.dart';
-import 'package:jiruhub/utils/color.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
-import 'package:palette_generator/palette_generator.dart';
+import 'home_media_poster.dart';
 
 class HomeRecentCard extends StatefulWidget {
   const HomeRecentCard({
@@ -35,23 +31,26 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
   String _update = "";
   final contextController = fluent.FlyoutController();
   final contextAttachKey = GlobalKey();
-  // 主要颜色
-  Color? primaryColor;
-  late bool noCover = widget.history.cover == null;
-  late final provider = ExtendedNetworkImageProvider(
-    widget.history.cover!,
-    cache: true,
-  );
-
   @override
   void initState() {
-    _getUpdate();
-
-    if (widget.history.type != ExtensionType.bangumi) {
-      _genColor();
-    }
-
     super.initState();
+    _getUpdate();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeRecentCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.history.package != widget.history.package ||
+        oldWidget.history.url != widget.history.url) {
+      _update = '';
+      _getUpdate();
+    }
+  }
+
+  @override
+  void dispose() {
+    contextController.dispose();
+    super.dispose();
   }
 
   _getUpdate() async {
@@ -59,25 +58,13 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
     if (_runtime == null) {
       return;
     }
-    _update = await _runtime!.checkUpdate(widget.history.url);
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  _genColor() async {
-    if (widget.history.type == ExtensionType.bangumi || noCover) {
-      return;
-    }
-    final paletteGenerator = await PaletteGenerator.fromImageProvider(
-      provider,
-      maximumColorCount: 2,
-    );
-
-    primaryColor = paletteGenerator.colors.firstOrNull;
-
-    if (mounted) {
-      setState(() {});
+    final history = widget.history;
+    try {
+      final update = await _runtime!.checkUpdate(history.url);
+      if (mounted && widget.history.package == history.package &&
+          widget.history.url == history.url) setState(() => _update = update);
+    } catch (_) {
+      // Update lookup is optional; history remains accessible.
     }
   }
 
@@ -94,209 +81,21 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
     Get.find<HomePageController>().refreshHistory();
   }
 
-  Widget _bangumiCard() {
-    return Container(
-      width: 350,
-      decoration: const BoxDecoration(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Image.file(
-            File(widget.history.cover!),
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-          ),
-          Positioned(
-            bottom: 0,
-            child: Container(
-              width: 350,
-              height: 60,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withOpacity(0.8),
-                  ],
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.history.title,
-                            style: const TextStyle(color: Colors.white),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            FlutterI18n.translate(
-                              context,
-                              "home.watched",
-                              translationParams: {
-                                "ep": widget.history.episodeTitle,
-                              },
-                            ),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                            ),
-                            maxLines: 1,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_update.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Text(
-                        _update,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ]
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _coverCard() {
-    if (widget.history.cover == null) {}
-
-    return Container(
-      width: 350,
-      decoration: BoxDecoration(
-        borderRadius: const BorderRadius.all(Radius.circular(8)),
-        color: noCover ? ColorUtils.getColorByText(widget.history.title) : null,
-        image: noCover
-            ? null
-            : DecorationImage(
-                image: provider,
-                fit: BoxFit.cover,
-                colorFilter: primaryColor != null
-                    ? ColorFilter.mode(
-                        primaryColor!.withOpacity(0.9),
-                        BlendMode.srcOver,
-                      )
-                    : null,
-              ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        height: 60,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Colors.transparent,
-              Colors.black.withOpacity(0.8),
-            ],
-          ),
-        ),
-        child: Row(
-          children: [
-            if (!noCover)
-              Container(
-                margin: const EdgeInsets.only(left: 10, bottom: 10, top: 10),
-                decoration: const BoxDecoration(
-                  borderRadius: BorderRadius.all(Radius.circular(5)),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: CacheNetWorkImagePic(
-                  widget.history.cover!,
-                  width: 130,
-                  height: double.infinity,
-                  fit: BoxFit.cover,
-                ),
-              ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Text(
-                      widget.history.title,
-                      style: const TextStyle(color: Colors.white),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      FlutterI18n.translate(
-                        context,
-                        "home.watched",
-                        translationParams: {
-                          "ep": widget.history.episodeTitle,
-                        },
-                      ),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                      ),
-                      maxLines: 1,
-                    ),
-                    if (_update.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        _update,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildWidget() {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: () {
-            if (Platform.isAndroid) {
-              Get.to(
-                DetailPage(
-                  url: widget.history.url,
-                  package: widget.history.package,
-                ),
-              );
-              return;
-            }
-            router.push(
-              Uri(
-                path: '/detail',
-                queryParameters: {
-                  "url": widget.history.url,
-                  "package": widget.history.package,
-                },
-              ).toString(),
-            );
-          },
-          child: widget.history.type == ExtensionType.bangumi
-              ? _bangumiCard()
-              : _coverCard(),
-        ),
-      ),
-    );
+    final h=widget.history;
+    final watched=FlutterI18n.translate(context,"home.watched",
+      translationParams:{"ep":h.episodeTitle});
+    return HomeMediaPoster(title:h.title,subtitle:watched,cover:h.cover,
+      storedArtwork:true,progressLabel:_update.isEmpty ? null : _update,
+      onTap:(){
+        if(Platform.isAndroid){
+          Get.to(DetailPage(url:h.url,package:h.package));
+        } else {
+          router.push(Uri(path:'/detail',queryParameters:{
+            'url':h.url,'package':h.package,
+          }).toString());
+        }
+      });
   }
 
   Widget _buildAndroid(BuildContext context) {

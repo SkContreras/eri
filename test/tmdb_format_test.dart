@@ -10,9 +10,9 @@ import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 class _Settings extends Fake implements Box<dynamic> {
-  final values = <String, dynamic>{};
+  final entries = <String, dynamic>{};
   @override
-  dynamic get(dynamic key, {dynamic defaultValue}) => values[key] ?? defaultValue;
+  dynamic get(dynamic key, {dynamic defaultValue}) => entries[key] ?? defaultValue;
 }
 
 void main() {
@@ -21,7 +21,7 @@ void main() {
     JiruHubStorage.settings = settings;
   });
   setUp(() {
-    settings.values
+    settings.entries
       ..clear()
       ..addAll({
         SettingKey.homeOnlineDiscovery: true,
@@ -151,7 +151,7 @@ void main() {
     for (final format in [null, 'OVA', 'SPECIAL', 'MUSIC']) {
       await check(format);
     }
-    settings.values[SettingKey.homeOnlineDiscovery] = false;
+    settings.entries[SettingKey.homeOnlineDiscovery] = false;
     await check('ONA');
     expect(requests, 0);
   });

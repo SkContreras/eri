@@ -111,7 +111,8 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _playbackChanging = false;
   bool _muteChanging = false;
   Duration _limit = const Duration(seconds: 30);
-  static Future<void> _queue = Future.value();
+  // Controllers sharing a playback gate also serialize native operations.
+  // A separate test/session gate never inherits an old pending Future.
 
   void _state(FeaturedMediaState next) {
     if (state != next) {
@@ -166,7 +167,7 @@ class FeaturedMediaController extends ChangeNotifier {
       _muteChanging = false;
       // Keep the mounted surface and exclusive lease. Old events are already
       // invalidated by the controller generation; reset must acknowledge.
-      _queue = _queue.then((_) async {
+      _isolation.previewCommands.enqueue(() async {
         try {
           await subscription?.cancel();
           if (!_current(generation)) return;
@@ -187,7 +188,7 @@ class FeaturedMediaController extends ChangeNotifier {
   }
 
   void _queueStart(TrailerAsset asset, int generation) {
-    _queue = _queue.then((_) => _start(asset, generation));
+    _isolation.previewCommands.enqueue(() => _start(asset, generation));
   }
 
   void _scheduleStart(TrailerAsset asset, int generation) {
@@ -615,7 +616,8 @@ class FeaturedMediaController extends ChangeNotifier {
     playing = false;
     _playbackChanging = false;
     _muteChanging = false;
-    _queue = _queue.then((_) async {
+    if (player == null && subscription == null && lease == null) return;
+    _isolation.previewCommands.enqueue(() async {
       try { await subscription?.cancel(); } catch (_) {}
       if (player == null) { lease?.release(); return; }
       try { await player.stop().timeout(const Duration(seconds: 5)); } catch (_) {}

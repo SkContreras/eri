@@ -28,7 +28,14 @@ class HorizontalList extends StatefulWidget {
 class _HorizontalListState extends State<HorizontalList> {
   final ScrollController _controller = ScrollController();
 
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   _horzontalMove(bool left) {
+    if (!_controller.hasClients) return;
     _controller.animateTo(
       _controller.offset + (left ? -500 : 500),
       duration: const Duration(milliseconds: 500),

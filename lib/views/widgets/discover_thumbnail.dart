@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:extended_image/extended_image.dart';
@@ -9,8 +10,10 @@ import 'package:jiruhub/views/pages/search/discover_effects.dart';
 /// pixel of a window resize, and ResizeImagePolicy.fit preserves aspect ratio.
 class DiscoverThumbnail extends StatelessWidget {
   const DiscoverThumbnail({super.key, required this.url, this.headers,
-    this.onDecoded, this.paletteRequest = 0});
+    this.onDecoded, this.paletteRequest = 0, this.localFile});
   final String url;
+  // Only callers handling stored local library/history records provide this.
+  final File? localFile;
   final Map<String, String>? headers;
   final ValueChanged<ui.Image>? onDecoded;
   final int paletteRequest;
@@ -32,9 +35,15 @@ class DiscoverThumbnail extends StatelessWidget {
 
   static ImageProvider<Object> provider(String url, Map<String, String>? headers,
       Size size, double ratio, {DiscoverEffects? effects}) {
+    return resize(ExtendedNetworkImageProvider(url, headers: headers, cache: true),
+      size, ratio, effects: effects);
+  }
+
+  static ImageProvider<Object> resize(ImageProvider<Object> image,
+      Size size, double ratio, {DiscoverEffects? effects}) {
     final dimensions = decodeSize(size, ratio, effects: effects);
     return ResizeImage(
-      ExtendedNetworkImageProvider(url, headers: headers, cache: true),
+      image,
       width: dimensions.width,
       height: dimensions.height,
       policy: ResizeImagePolicy.fit,
@@ -47,8 +56,11 @@ class DiscoverThumbnail extends StatelessWidget {
     if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return const SizedBox.shrink();
     final scope = DiscoverEffectsScope.maybeOf(context);
     final effects = scope?.effects;
-    final imageProvider = provider(url, headers, constraints.biggest,
-      MediaQuery.devicePixelRatioOf(context), effects: effects);
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final file = localFile;
+    final imageProvider = file == null
+      ? provider(url, headers, constraints.biggest, ratio, effects: effects)
+      : resize(FileImage(file), constraints.biggest, ratio, effects: effects);
     return Image(
       image: imageProvider,
       width: double.infinity, height: double.infinity, fit: BoxFit.cover,

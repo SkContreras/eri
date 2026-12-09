@@ -68,9 +68,11 @@ abstract final class DiscoverCaptionGlass {
 /// It does not resize, clip, decode or blur the underlying artwork.
 class DiscoverPosterCaption extends StatelessWidget {
   const DiscoverPosterCaption({super.key, required this.title,
-    required this.subtitle, required this.light});
+    required this.subtitle, required this.light, this.progressLabel, this.progress});
   final String title, subtitle;
   final DiscoverLight light;
+  final String? progressLabel;
+  final double? progress;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
@@ -84,7 +86,8 @@ class DiscoverPosterCaption extends StatelessWidget {
     final estimatedText = scaler.scale(type.titleSize) *
         DiscoverPosterTypography.titleHeight * 2 +
         (hasSubtitle ? scaler.scale(type.sourceSize) *
-          DiscoverPosterTypography.sourceHeight + DiscoverPosterTypography.labelGap : 0);
+          DiscoverPosterTypography.sourceHeight + DiscoverPosterTypography.labelGap : 0) +
+        (progressLabel == null ? 0 : scaler.scale(type.sourceSize) * DiscoverPosterTypography.sourceHeight + 14);
     final horizontal = math.min(type.horizontalPadding, width / 4);
     final bottom = math.min(type.bottomPadding, height / 8);
     final fade = math.min((height * .17).clamp(22.0, 46.0).toDouble(),
@@ -109,6 +112,20 @@ class DiscoverPosterCaption extends StatelessWidget {
                 const SizedBox(height: DiscoverPosterTypography.labelGap),
                 Flexible(child: Text(subtitle, maxLines: 1,
                   overflow: TextOverflow.ellipsis, style: type.sourceStyle)),
+              ],
+              if (progressLabel != null) ...[
+                const SizedBox(height: 4),
+                Flexible(child: Text(progressLabel!, maxLines: 2,
+                  overflow: TextOverflow.ellipsis, style: type.sourceStyle)),
+                if (progress != null && progress!.isFinite) ...[
+                  const SizedBox(height: 4),
+                  ClipRRect(borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      key: const ValueKey('media-poster-progress'),
+                      value: progress!.clamp(0.0, 1.0).toDouble(),
+                      color: light.accent, backgroundColor: const Color(0x33FFFFFF),
+                      minHeight: 4)),
+                ],
               ],
             ]),
           ),

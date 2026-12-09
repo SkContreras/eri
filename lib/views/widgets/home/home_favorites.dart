@@ -6,7 +6,8 @@ import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
-import 'package:jiruhub/views/widgets/extension_item_card.dart';
+import 'package:jiruhub/views/widgets/home/home_media_poster.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/widgets/horizontal_list.dart';
 
 class HomeFavorites extends StatefulWidget {
@@ -43,16 +44,20 @@ class _HomeFavoritesState extends State<HomeFavorites> {
             );
           }
         },
-        itemCount: widget.data.length,
-        itemBuilder: (context, index) {
-          return ExtensionItemCard(
-            key: ValueKey(widget.data[index].cover),
-            title: widget.data[index].title,
-            url: widget.data[index].url,
-            package: widget.data[index].package,
-            cover: widget.data[index].cover,
-          );
-        },
+        contentBuilder:(scroll)=>HomePosterRail(controller:scroll,
+          itemCount:widget.data.length,itemBuilder:(context,index){
+            final item=widget.data[index];
+            return HomeMediaPoster(key:ValueKey((item.package,item.url)),
+              title:item.title,cover:item.cover,storedArtwork:true,onTap:(){
+                if(Platform.isAndroid){
+                  Get.to(DetailPage(url:item.url,package:item.package));
+                } else {
+                  router.push(Uri(path:'/detail',queryParameters:{
+                    'url':item.url,'package':item.package,
+                  }).toString());
+                }
+              });
+          }),
       ),
     );
   }
