@@ -75,6 +75,9 @@
     "metadata-explanation": "Si lo activas, se enviarán títulos de anime del catálogo a AniList para confirmar identidades, fechas y géneros. No se envía tu historial ni las URLs de las fuentes.",
     "metadata-unavailable": "No se pudieron completar los metadatos. Los resultados de las fuentes siguen disponibles.",
     "sources": "fuentes",
+    "possible-sources": "posibles fuentes",
+    "possible-matches-explanation": "Estos títulos coinciden por nombre, pero su identidad no está confirmada. Elige el título y la fuente que deseas abrir.",
+    "artwork-matches-explanation": "El nombre y la referencia de portada coinciden. Elige una fuente; la identidad y el historial de cada destino se conservan.",
     "hint-text": "¡Por favor, busca ampliamente!~",
     "all": "Todo",
     "filter": "Filtro"

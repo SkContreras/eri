@@ -11,6 +11,7 @@ import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/widgets/search/search_all_extension.dart';
 import 'catalog_results.dart';
@@ -110,9 +111,15 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
         source.runitme.extension.package == match.source.package &&
         (source.result?.any((item) => item.url == match.item.url) ?? false));
 
-  Future<void> _open(List<CatalogMatch> matches) async {
+  Future<void> _open(CatalogDisplayGroup group) async {
     if (_opening || !mounted) return;
-    final available = matches.where(_available).toList();
+    final projection = _projection;
+    if (projection == null) return;
+    final current = bySource
+      ? projection.sections.values.any((groups) => groups.contains(group))
+      : projection.groups.contains(group);
+    if (!current) return;
+    final available = group.matches.where(_available).toList();
     if (available.isEmpty) return;
     _opening = true;
     try {
@@ -124,11 +131,23 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
           children: [
             Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Text('search.available'.i18n)),
+            if (group.possible || group.artwork)
+              Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                child: Text((group.possible ? 'search.possible-matches-explanation'
+                    : 'search.artwork-matches-explanation').i18n)),
             for (final match in visible)
               SimpleDialogOption(onPressed: () {
                 if (_available(match)) Navigator.pop(context, match);
               }, child: Row(children: [
-                Expanded(child: Text(match.source.name)), const Icon(Icons.chevron_right, size: 18),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min, children: [
+                    Text(match.source.name),
+                    if (group.possible || group.artwork)
+                      Text([
+                        match.item.title,
+                        if (DiscoverIdentityIndex.itemYear(match.item) case final year?) '$year',
+                      ].join(' · '), style: Theme.of(context).textTheme.bodySmall),
+                  ])), const Icon(Icons.chevron_right, size: 18),
               ])),
           ],
         );
@@ -278,17 +297,19 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     _setFilters(null, null);
   }
 
-  Widget _grid(List<List<CatalogMatch>> groups, SliverGridDelegate delegate) => SliverGrid(
+  Widget _grid(List<CatalogDisplayGroup> groups, SliverGridDelegate delegate) => SliverGrid(
     gridDelegate: delegate,
     delegate: SliverChildBuilderDelegate((context, index) {
       final group = groups[index];
-      final first = group.first;
-      final art = group.firstWhere((m) => m.item.cover?.trim().isNotEmpty == true, orElse: () => first);
-      final count = group.map((m) => m.source.package).toSet().length;
+      final first = group.matches.first;
+      final art = group.matches.firstWhere((m) => PublicCoverRequest.url(m.item.cover) != null, orElse: () => first);
+      final count = group.sourceCount;
       return DiscoverPoster(key: ValueKey((first.source.package, first.item.url)),
         title: first.item.title, cover: art.item.cover, headers: art.item.headers,
         paletteCache: _paletteCache, ambient: _ambient, lightingSession: _lightingSession,
-        subtitle: count > 1 ? '$count ${'search.sources'.i18n}' : first.source.name, onTap: () => _open(group));
+        subtitle: count > 1
+          ? '$count ${(group.possible ? 'search.possible-sources' : 'search.sources').i18n}'
+          : first.source.name, onTap: () => _open(group));
     }, childCount: groups.length, addAutomaticKeepAlives: false),
   );
 
@@ -315,7 +336,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     final rows = catalog.select(tag: tag, year: year, order: order);
     if (!identical(_projectedRows, rows)) {
       _projectedRows = rows;
-      _projection = CatalogProjection(rows);
+      _projection = CatalogProjection(rows, allTitles: catalog.titles);
     }
     final projection = _projection!;
     final activeFilters = tag != null || year != null;
@@ -328,7 +349,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
         .map((source) => source.runitme.extension.name).toList();
     final busy = sources.any((s) => !s.completed);
     final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
-    final sections = bySource ? projection.sections : const <String, List<List<CatalogMatch>>>{};
+    final sections = bySource ? projection.sections : const <String, List<CatalogDisplayGroup>>{};
     return Padding(
       padding: DiscoverGridLayout.panelPadding,
       child: DiscoverGlassPanel(ambient: _ambient, child: LayoutBuilder(

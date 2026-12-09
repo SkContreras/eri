@@ -360,7 +360,7 @@ class AnimeDiscovery {
     if (queries.isEmpty) return [];
     const fields = 'id isAdult episodes seasonYear startDate{year month day} '
         'title{romaji english native userPreferred} synonyms genres popularity '
-        'tags{name isAdult isMediaSpoiler isGeneralSpoiler}';
+        'coverImage{medium large extraLarge} tags{name isAdult isMediaSpoiler isGeneralSpoiler}';
     final declarations = <String>[];
     final sections = <String>[];
     final variables = <String, dynamic>{};

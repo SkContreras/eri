@@ -107,7 +107,6 @@ void main() {
     const title = 'Demons’ Crest: an unusually long name';
     const source = '3 fuentes';
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await tester.pumpWidget(card(title:title,subtitle:source));
     final tip = tester.widget<Tooltip>(find.byType(Tooltip));
     expect(tip.message,'$title\n$source');
@@ -117,6 +116,7 @@ void main() {
     expect(poster.title,title);
     expect(poster.subtitle,source);
     expect(DiscoverGlassTheme.posterInset,2);
+    semantics.dispose();
   });
 
   testWidgets('empty metadata and pathologically narrow cards do not create overflow', (tester) async {
