@@ -567,14 +567,9 @@ class _StreamingHomeState extends State<StreamingHome> {
     if (_savingHomeConsent) return;
     setState(() => _savingHomeConsent = true);
     try {
-      await JiruHubStorage.settings.putAll({
-        if (allow) ...{
-          SettingKey.homeOnlineDiscovery: true,
-          SettingKey.homeMetadata: true,
-          SettingKey.homeYouTubePreview: true,
-        },
-        SettingKey.homeConsentAnswered: true,
-      });
+      await JiruHubStorage.settings.putAll(
+        JiruHubStorage.homeConsentSettings(allow: allow),
+      );
     } catch (_) {
       if (mounted) {
         showPlatformSnackbar(
@@ -598,8 +593,10 @@ class _StreamingHomeState extends State<StreamingHome> {
         const Text(
           'AniList proporciona el catálogo y sugerencias a partir de hasta cinco títulos representativos. '
           'Para identificarlos, podemos consultar hasta ocho títulos de tu historial y favoritos. Tus notas y progreso se quedan aquí. Jikan ayuda a buscar avances y YouTube '
-          'los reproduce. Con una credencial de TMDB, el destacado consulta la sinopsis en español por título y año. '
-          'Puedes activar las imágenes de TMDB y cambiar los permisos en Ajustes.',
+          'los reproduce. Con una credencial válida de TMDB, el destacado consulta imágenes, logotipos y la sinopsis en español por título y año. '
+          'Al pulsar Activar, permites el catálogo, los metadatos, YouTube, la reproducción automática de avances y las imágenes de TMDB. '
+          'Los avances empiezan sin sonido cuando el perfil de rendimiento y la integración de YouTube lo permiten; el perfil Económico no los reproduce automáticamente. '
+          'Puedes cambiar cada permiso en Ajustes. Ahora no mantiene tus preferencias actuales.',
         ),
         Wrap(spacing: 8, children: [
           FilledButton(

@@ -163,6 +163,19 @@ class JiruHubStorage {
     }
   }
 
+  /// The initial home consent grants only the explicitly described features.
+  /// Deferring consent records the answer without changing existing preferences.
+  static Map<String, bool> homeConsentSettings({required bool allow}) => {
+    if (allow) ...{
+      SettingKey.homeOnlineDiscovery: true,
+      SettingKey.homeMetadata: true,
+      SettingKey.homeYouTubePreview: true,
+      SettingKey.homeAutoplay: true,
+      SettingKey.homeTmdbArtwork: true,
+    },
+    SettingKey.homeConsentAnswered: true,
+  };
+
   static Future<void> setSetting(String key, dynamic value) async {
     await settings.put(key, value);
   }
