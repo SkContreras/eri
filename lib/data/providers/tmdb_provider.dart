@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'package:jiruhub/models/tmdb.dart' as tmdb_model;
+import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:tmdb_api/tmdb_api.dart';
 
@@ -77,6 +78,31 @@ class TmdbApi {
     );
   }
 
+  /// Unlike generic search, anime season binding must not trust the first hit.
+  static Future<tmdb_model.TMDBDetail?> getAnimeSeriesDetail(String title, {Iterable<String> aliases = const []}) async {
+    final candidates = <(String,int)>{};
+    final queries = <String>{title, SeasonTitle.parse(title, allowRoman:true).base,
+      ...aliases.map((a) => SeasonTitle.parse(a, allowRoman:true).base)}
+      .where((a) => a.trim().isNotEmpty && a.length <= 200).take(4).toList();
+    final names = queries.map(SeasonTitle.key).toSet();
+    for (final query in queries) {
+      final response = await search(query);
+      final rows = response['results'];
+      if (rows is! List) continue;
+      for (final row in rows.whereType<Map>()) {
+        final type = row['media_type'], id = row['id'];
+        if ((type != 'tv' && type != 'movie') || id is! int || id <= 0) continue;
+        final titles = [row['name'],row['original_name'],row['title'],row['original_title']].whereType<String>();
+        if (titles.any((t) => names.contains(SeasonTitle.key(t)))) {
+          candidates.add((type as String,id));
+        }
+      }
+    }
+    if (candidates.length != 1) return null;
+    final candidate = candidates.single;
+    return getDetail(candidate.$2,candidate.$1);
+  }
+
   static Future<tmdb_model.TMDBDetail> getDetail(
     int id,
     String mediaType,
@@ -112,6 +138,10 @@ class TmdbApi {
       seasonNumbers: (data['seasons'] is List ? data['seasons'] as List : const [])
         .whereType<Map>().map((s)=>s['season_number']).whereType<int>()
         .where((n)=>n>=0).toSet().toList()..sort(),
+      seasonEpisodeCounts: tmdb_model.TMDBDetail.readSeasonCounts({
+        for (final s in (data['seasons'] is List ? data['seasons'] as List : const []).whereType<Map>())
+          if (s['season_number'] is int) s['season_number']: s['episode_count'],
+      }),
     );
   }
 

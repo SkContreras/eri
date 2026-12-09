@@ -261,7 +261,9 @@ class DetailPageController extends GetxController {
     if (selected == null || !_sourceAvailable) return;
     final remote = id != null && mediaType != null
         ? await TmdbApi.getDetail(id, mediaType)
-        : await TmdbApi.getDetailBySearch(selected.title);
+        : type == ExtensionType.bangumi
+          ? await TmdbApi.getAnimeSeriesDetail(selected.title)
+          : await TmdbApi.getDetailBySearch(selected.title);
     if (remote == null || !_sourceAvailable || !identical(detail, selected)) return;
     tmdbDetail = remote;
     final storedId = await DatabaseService.putTMDBDetail(remote.id, remote, remote.mediaType);

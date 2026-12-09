@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -164,23 +165,52 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   bool _descending=false;
   int _seasonEpoch=0;
   int? _season;
+  int? _chosenSlice;
+  late List<SeasonSlice> _slices;
   bool _seasonLoading=false,_seasonFailed=false;
   Map<int,TmdbEpisodeArtwork> _seasonArtwork={};
   List<ExtensionEpisodeGroup> get _groups=>widget.detail.episodes??const [];
   int get _group=>_groups.isEmpty?0:widget.group.clamp(0,_groups.length-1).toInt();
   ExtensionEpisodeGroup? get _selected=>_groups.isEmpty?null:_groups[_group];
+  int get _sliceIndex {
+    if (_chosenSlice != null && _chosenSlice! < _slices.length && _slices[_chosenSlice!].group == _group) return _chosenSlice!;
+    final resume = DetailEpisodeLayout.resume(_groups, widget.history, widget.progress);
+    final historySlice = _slices.indexWhere((s) => s.group == _group && resume?.group == _group && s.indices.contains(resume?.index));
+    if (historySlice >= 0) return historySlice;
+    final first = _slices.indexWhere((s) => s.group == _group);
+    return first < 0 ? 0 : first;
+  }
+  SeasonSlice? get _slice=>_slices.isEmpty?null:_slices[_sliceIndex];
+  List<int> get _indices=>_slice?.indices??const [];
+  String _sliceLabel(SeasonSlice slice) {
+    final group = _groups[slice.group];
+    final season = slice.season;
+    if (season == null) return '${group.title} (${slice.indices.length})';
+    final audio = DetailEpisodeLayout.audioLabel(group);
+    return ["${'detail.season'.i18n} $season", if(slice.part != null) '· Part ${slice.part}',
+      if(audio != null) '· $audio', '(${slice.indices.length})'].join(' ');
+  }
+  void _chooseSlice(int index) {
+    if (index < 0 || index >= _slices.length || index == _sliceIndex) return;
+    final target = _slices[index];
+    setState(() { _chosenSlice=index; _clearSeason(); });
+    if(target.group != _group) widget.onGroup(target.group);
+    _scheduleAutomaticSeason();
+  }
 
   @override
   void initState(){
     super.initState();
+    _slices=SeasonResolver.resolve(widget.detail,widget.tmdb);
     _scheduleAutomaticSeason();
   }
 
   void _scheduleAutomaticSeason(){
     final epoch=_seasonEpoch;
     final tmdb=widget.tmdb;
-    final season=tmdb?.mediaType=='tv'&&widget.loadSeason!=null
-      ?DetailEpisodeLayout.automaticSeason(_selected,tmdb!.seasonNumbers):null;
+    final slice=_slice;
+    final season=tmdb?.mediaType=='tv'&&widget.loadSeason!=null&&slice?.artworkOffset!=null
+      ?slice?.season:null;
     if(season==null)return;
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted||epoch!=_seasonEpoch||_season!=null)return;
@@ -198,10 +228,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName){
       _section=DetailSection.episodes;
       _descending=false;
+      _chosenSlice=null;
     }
     if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName||oldWidget.group!=widget.group||(oldWidget.loadSeason==null)!=(widget.loadSeason==null)||
         oldWidget.tmdb?.id!=widget.tmdb?.id||oldWidget.tmdb?.mediaType!=widget.tmdb?.mediaType||
-        oldWidget.tmdb?.seasonNumbers.join(',')!=widget.tmdb?.seasonNumbers.join(',')){
+        oldWidget.tmdb?.seasonNumbers.join(',')!=widget.tmdb?.seasonNumbers.join(',')||
+        oldWidget.tmdb?.seasonEpisodeCounts.toString()!=widget.tmdb?.seasonEpisodeCounts.toString()){
+      final oldSlice=_slice;
+      _slices=SeasonResolver.resolve(widget.detail,widget.tmdb);
+      if(oldWidget.detail!=widget.detail||oldWidget.tmdb!=widget.tmdb) {
+        final same=_slices.indexWhere((s)=>s.group==widget.group&&s.season==oldSlice?.season&&s.part==oldSlice?.part);
+        _chosenSlice=same<0?null:same;
+      }
       _clearSeason();
       _scheduleAutomaticSeason();
     }
@@ -216,10 +254,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     try{
       final rows=await load(tmdb.id,season);
       if(!mounted||epoch!=_seasonEpoch)return;
+      final slice=_slice;
       final selected=_selected;
-      final inferred=automatic&&selected!=null&&selected.seasonNumber==null&&
-        !RegExp(r'\b(?:temporada|season|s)\s*[0-9]{1,3}\b',caseSensitive:false).hasMatch(selected.title);
-      final compatible=!inferred||selected!.urls.every((ep)=>rows.containsKey(DetailEpisodeLayout.number(ep)));
+      final compatible=!automatic||(slice!=null&&selected!=null&&slice.season==season&&slice.artworkOffset!=null&&
+        slice.indices.every((i)=>rows.containsKey(slice.episodeNumber(selected.urls[i]))));
       setState((){
         _seasonArtwork=compatible?rows:{};
         _seasonLoading=false;
@@ -253,7 +291,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       PublicCoverRequest.url(TmdbApi.getImageUrl(tmdbPoster)));
     final backdrop=panoramic??posterUrl;
     final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
-    final target=resume??DetailEpisodeLayout.first(_groups,_group);
+    final first=_indices.isEmpty?null:(group:_group,index:_indices.first);
+    final target=resume??first??DetailEpisodeLayout.first(_groups,_group);
     final history=widget.history;
     final progress=resume==null?null:DetailEpisodeLayout.progress(
       _groups[resume.group].urls[resume.index],resume.group,resume.index,widget.progress,history);
@@ -261,7 +300,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final meta=<String>[
       if(widget.tmdb?.mediaType=='tv') 'TV',
       if(widget.tmdb?.mediaType=='movie') 'detail.movie'.i18n,
-      if(_selected!=null) '${_selected!.urls.length} ${'video.episodes'.i18n.toLowerCase()}',
+      if(_selected!=null) '${_indices.length} ${'video.episodes'.i18n.toLowerCase()}',
       if(date!=null) date.substring(0,4),
       if(DetailEpisodeLayout.audioLabel(_selected)!=null) DetailEpisodeLayout.audioLabel(_selected)!,
       if(widget.tmdb?.genres.isNotEmpty==true) widget.tmdb!.genres.join(', '),
@@ -391,18 +430,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       const SizedBox(width:12),
       DecoratedBox(decoration:BoxDecoration(color:detailAccent.withValues(alpha:.15),borderRadius:BorderRadius.circular(18)),
         child:Padding(padding:const EdgeInsets.symmetric(horizontal:11,vertical:4),
-          child:Text('${group?.urls.length??0}',style:const TextStyle(fontWeight:FontWeight.w700)))),
+          child:Text('${_indices.length}',style:const TextStyle(fontWeight:FontWeight.w700)))),
     ]);
     final audio=DetailEpisodeLayout.audioLabel(group);
     final controls=Wrap(alignment:WrapAlignment.end,spacing:12,runSpacing:8,
       crossAxisAlignment:WrapCrossAlignment.center,children:[
-        if(_groups.isNotEmpty)_selector(SizedBox(
+        if(_slices.isNotEmpty)_selector(SizedBox(
           width:math.max(0.0,math.min(196.0,width-42)),
           child:DropdownButton<int>(key:const ValueKey('detail-group'),isExpanded:true,
-            isDense:true,underline:const SizedBox(),dropdownColor:_surface,value:_group,
-            items:[for(var i=0;i<_groups.length;i++)DropdownMenuItem(value:i,
-              child:Text('${_groups[i].title} (${_groups[i].urls.length})',maxLines:1,overflow:TextOverflow.ellipsis))],
-            onChanged:(value){if(value!=null&&value!=_group)widget.onGroup(value);},
+            isDense:true,underline:const SizedBox(),dropdownColor:_surface,value:_sliceIndex,
+            items:[for(var i=0;i<_slices.length;i++)DropdownMenuItem(value:i,
+              child:Text(widget.tmdb==null?'${_groups[_slices[i].group].title} (${_slices[i].indices.length})':_sliceLabel(_slices[i]),maxLines:1,overflow:TextOverflow.ellipsis))],
+            onChanged:(value){if(value!=null)_chooseSlice(value);},
           ))),
         if(audio!=null&&group?.seasonNumber!=null&&
             _groups.where((g)=>g.seasonNumber==group!.seasonNumber&&DetailEpisodeLayout.audioLabel(g)!=null).length>1)
@@ -452,7 +491,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   Widget _episode(int index,({int group,int index})? resume,Map<int,int> numberCounts){
     final group=_group;
     final ep=_groups[group].urls[index];
-    final n=DetailEpisodeLayout.number(ep);
+    final slice=_slice;
+    final n=slice?.season==_season&&slice?.artworkOffset!=null?slice?.episodeNumber(ep):DetailEpisodeLayout.number(ep);
     final artwork=n==null||numberCounts[n]!=1?null:_seasonArtwork[n];
     final progress=DetailEpisodeLayout.progress(ep,_group,index,widget.progress,widget.history);
     final current=resume?.group==_group&&resume?.index==index;
@@ -461,7 +501,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final h=widget.history;
     final local=h!=null&&h.episodeGroupId==_group&&h.episodeId==index&&h.episodeTitle==ep.name
       ?storedArtworkFile(h.cover):null;
-    return _EpisodeCard(key:ValueKey((_group,ep.url,index)),name:ep.name,
+    return _EpisodeCard(key:ValueKey((_group,ep.url,index)),name:slice?.artworkOffset!=null&&slice!.artworkOffset!=0&&slice.episodeNumber(ep)!=null
+      ?'${'detail.episode'.i18n} ${slice.episodeNumber(ep)}':ep.name,
       title:title,thumbnail:sourceThumbnail??artwork?.still,
       fallbackThumbnail:sourceThumbnail!=null&&sourceThumbnail!=artwork?.still?artwork?.still:null,
       headers:sourceThumbnail!=null?widget.detail.headers:null,
@@ -472,17 +513,21 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
 
   Widget _body(double width){
     if(_section==DetailSection.episodes){
-      final count=_selected?.urls.length??0;
+      final count=_indices.length;
       final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
       final numberCounts=<int,int>{};
-      if(_seasonArtwork.isNotEmpty){for(final ep in _selected?.urls??const <ExtensionEpisode>[]){
-        final n=DetailEpisodeLayout.number(ep);if(n!=null)numberCounts[n]=(numberCounts[n]??0)+1;
+      if(_seasonArtwork.isNotEmpty&&_selected!=null){for(final i in _indices){
+        final ep=_selected!.urls[i];
+        final slice=_slice;
+        final n=slice?.season==_season&&slice?.artworkOffset!=null?slice?.episodeNumber(ep):DetailEpisodeLayout.number(ep);
+        if(n!=null)numberCounts[n]=(numberCounts[n]??0)+1;
       }}
       final scale=(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble();
       final columns=DetailEpisodeLayout.columns(width,scale);
       final cardWidth=math.max(0.0,(width-(columns-1)*12)/columns);
       final height=DetailEpisodeLayout.gridHeight(cardWidth,scale);
-      final ordered=DetailEpisodeLayout.ordered(_selected?.urls??const [],_descending);
+      final allowed=_indices.toSet();
+      final ordered=DetailEpisodeLayout.ordered(_selected?.urls??const [],_descending).where(allowed.contains).toList();
       return SliverMainAxisGroup(slivers:[
         SliverToBoxAdapter(child:_episodesHeader(width)),
         if(count==0)SliverToBoxAdapter(child:_empty('video.no-episodes'.i18n))

@@ -30,6 +30,7 @@ class TMDBDetail {
     required this.runtime,
     required this.originalTitle,
     this.seasonNumbers = const [],
+    this.seasonEpisodeCounts = const {},
   });
   final int id;
   final String mediaType;
@@ -46,6 +47,21 @@ class TMDBDetail {
   final int runtime;
   final String originalTitle;
   final List<int> seasonNumbers;
+  final Map<int, int> seasonEpisodeCounts;
+
+  static Map<int,int> readSeasonCounts(Object? raw) {
+    if (raw is! Map) return const {};
+    final result = <int,int>{};
+    for (final entry in raw.entries) {
+      final key = int.tryParse(entry.key.toString());
+      final count = entry.value;
+      if (key != null && key > 0 && count is int && count > 0 && count <= 10000) {
+        result[key] = count;
+      }
+    }
+    return result;
+  }
+
 
   factory TMDBDetail.fromJson(Map<String, dynamic> json) =>
       _$TMDBDetailFromJson(json);
