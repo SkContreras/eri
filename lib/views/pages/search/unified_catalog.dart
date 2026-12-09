@@ -12,7 +12,6 @@ import 'catalog_results.dart';
 import 'discover_poster.dart';
 
 const _cyan = Color(0xFF75DBED);
-const _lilac = Color(0xFFE19BDC);
 const _muted = Color(0xFFCDC9DE);
 
 class UnifiedCatalog extends StatefulWidget {
@@ -71,7 +70,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     );
     if (selected == null || !mounted) return;
     if (Platform.isAndroid) {
-      Get.to(DetailPage(package: selected.source.package, url: selected.item.url, tag: selected.item.url));
+      Get.to<void>(DetailPage(package: selected.source.package, url: selected.item.url, tag: selected.item.url));
     } else {
       router.push(Uri(path: '/detail', queryParameters: {
         'package': selected.source.package, 'url': selected.item.url,
@@ -244,7 +243,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
             )),
             if (widget.sources.isEmpty)
               SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))
-            else if (rows.isEmpty && !busy)
+            else if (rows.isEmpty && !busy && !bySource)
               SliverToBoxAdapter(child: Center(child: Column(children: [
                 Text('common.no-result'.i18n, style: const TextStyle(color: Colors.white)),
                 if (filterCount > 0) TextButton(onPressed: _reset, child: Text('search.reset'.i18n)),
@@ -253,14 +252,16 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
               SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset),
                 sliver: _grid([for (final row in rows) row.matches], delegate))
             else
-              for (final source in widget.sources)
-                if (sections.containsKey(source.runitme.extension.package)) ...[
+              for (final source in widget.sources) ...[
                   SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset), sliver: SliverToBoxAdapter(
                     child: Align(alignment: Alignment.centerLeft, child: TextButton.icon(
                       onPressed: () => widget.onSource(source.runitme.extension.package),
                       label: Text(source.runitme.extension.name), icon: const Icon(Icons.chevron_right))))),
-                  SliverPadding(padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
-                    sliver: _grid(sections[source.runitme.extension.package]!, delegate)),
+                  if (sections[source.runitme.extension.package] case final groups?)
+                    SliverPadding(padding: EdgeInsets.fromLTRB(inset, 0, inset, 12), sliver: _grid(groups, delegate))
+                  else if (source.completed && source.error == null)
+                    SliverPadding(padding: EdgeInsets.fromLTRB(inset + 12, 0, inset, 12),
+                      sliver: SliverToBoxAdapter(child: Text('common.no-result'.i18n, style: const TextStyle(color: _muted)))),
                 ],
             if (widget.sources.any((s) => s.hasMore))
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(16),

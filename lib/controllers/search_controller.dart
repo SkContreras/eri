@@ -23,7 +23,7 @@ class SearchPageController extends GetxController {
     super.onInit();
   }
 
-  getRuntime({ExtensionType? type}) {
+  void getRuntime({ExtensionType? type}) {
     cuurentExtensionType.value = type;
     final exts = ExtensionUtils.runtimes.values.toList();
     if (type != null) {
@@ -86,13 +86,13 @@ class SearchPageController extends GetxController {
     }));
   }
 
-  getPackgeByIndex(int index) {
+  String getPackgeByIndex(int index) {
     return searchResultList[index].runitme.extension.package;
   }
 
-  callRefresh() {
+  void callRefresh() {
     if (isPageOpen) {
-      getRuntime();
+      getRuntime(type: cuurentExtensionType.value);
     } else {
       needRefresh = true;
     }

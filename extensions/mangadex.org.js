@@ -30,8 +30,9 @@ function mangaCard(manga, language, thumbnail = true, statistics) {
 }
 
 export default class extends Extension {
-  async req(url) {
+  async req(url, timeoutMs) {
     return this.request(url, {
+      timeoutMs,
       headers: {
         "Miru-Url": await this.getSetting("mangadex"),
         // MangaDex API requires the app's identifying User-Agent.
@@ -73,7 +74,7 @@ export default class extends Extension {
     let statistics;
     try {
       const ids = rows.map(row => "manga[]=" + encodeURIComponent(row.id)).join("&");
-      statistics = (await this.req("/statistics/manga?" + ids)).statistics;
+      statistics = (await this.req("/statistics/manga?" + ids, 2000)).statistics;
     } catch (_) {
       // Browsing still works if follower counts are unavailable.
     }

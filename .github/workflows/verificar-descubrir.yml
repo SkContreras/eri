@@ -26,12 +26,25 @@ jobs:
         if: (success() || failure()) && hashFiles('test/verify_discover_ext.cjs') != ''
         run: node test/verify_discover_ext.cjs
       - name: Renderizar el catálogo
+        id: render
         if: (success() || failure()) && hashFiles('test/preview_discover_test.dart') != ''
         run: |
+          python3 -m pip install --quiet --target "$RUNNER_TEMP/preview-python" Pillow
+          export PYTHONPATH="$RUNNER_TEMP/preview-python"
           python3 test/preview_covers.py
           flutter test --no-pub --reporter expanded test/preview_discover_test.dart
+          python3 - <<'PY'
+          import base64, io, os
+          from PIL import Image
+          for width in (1480,390):
+              im = Image.open(f"{os.environ['RUNNER_TEMP']}/descubrir-{width}.png").convert("RGB")
+              im.thumbnail((740,480))
+              buf = io.BytesIO()
+              im.save(buf, format="JPEG", quality=56)
+              print(f"PREVIEW{width}=" + base64.b64encode(buf.getvalue()).decode())
+          PY
       - name: Guardar vistas previas
-        if: success() && hashFiles('test/preview_discover_test.dart') != ''
+        if: always() && steps.render.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: descubrir-escritorio-y-movil

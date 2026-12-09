@@ -80,10 +80,14 @@ class ExtensionService {
         log,
       );
 
+      final timeoutMs = args[1]['timeoutMs'];
+      final cancel = timeoutMs is int && timeoutMs > 0 ? CancelToken() : null;
+      final timer = cancel == null ? null : Timer(Duration(milliseconds: timeoutMs as int), cancel.cancel);
       try {
         final res = await dio.request<String>(
           url,
           data: requestBody,
+          cancelToken: cancel,
           queryParameters: args[1]['queryParameters'] ?? {},
           options: Options(
             headers: headers,
@@ -121,6 +125,8 @@ class ExtensionService {
           log,
         );
         rethrow;
+      } finally {
+        timer?.cancel();
       }
     }
 
