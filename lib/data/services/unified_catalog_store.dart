@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/extension.dart';
 
@@ -7,6 +10,7 @@ import 'package:jiruhub/utils/extension.dart';
 /// private history or stream URLs are used as online metadata queries.
 abstract final class UnifiedCatalogStore {
   static const bindingsKey='sameeri.catalog.v1.bindings';
+  static const seriesKey='sameeri.catalog.v1.series';
   static const preferencesKey='sameeri.catalog.v1.preferences';
   static const qualityKey='sameeri.catalog.v1.quality';
   static final changes=ValueNotifierBridge();
@@ -36,6 +40,76 @@ abstract final class UnifiedCatalogStore {
     if(raw==null)return null;
     final id=raw['release'];
     return id is int&&id>0?id:null;
+  }
+  static Map<int,({int root,String title})> seriesIndex(Iterable<Map<dynamic,dynamic>> media){
+    final result=<int,({int root,String title})>{};
+    final conflicts=<int>{};
+    void add(int id,int root,String title){
+      if(conflicts.contains(id))return;
+      final previous=result[id];
+      if(previous!=null&&previous.root!=root){result.remove(id);conflicts.add(id);return;}
+      result[id]=(root:root,title:title);
+    }
+    for(final entry in _map(seriesKey).entries){
+      final id=int.tryParse(entry.key),value=entry.value;
+      if(id==null||value is! Map<Object?,Object?>||value['conflict']==true||
+        value['root'] is! int||value['title'] is! String||value['at'] is! int)continue;
+      if(DateTime.now().millisecondsSinceEpoch-(value['at'] as int)>const Duration(days:90).inMilliseconds)continue;
+      add(id,value['root'] as int,value['title'] as String);
+    }
+    final rows=media.map(OfficialInstallment.decode).whereType<OfficialInstallment>().toList();
+    final visited=<int>{};
+    for(final row in rows.take(400)){
+      if(!row.regular||!visited.add(row.id))continue;
+      final graph=OfficialAnimeStructure.build(row,rows);
+      if(!graph.complete||graph.releases.length<2)continue;
+      for(final release in graph.releases){
+        visited.add(release.id);add(release.id,graph.root.id,graph.root.title);
+      }
+    }
+    return result;
+  }
+  static Map<CatalogSourceKey,({int root,int release,String title})> destinationIndex(){
+    final result=<CatalogSourceKey,({int root,int release,String title})>{};
+    for(final entry in _map(bindingsKey).entries){
+      try{
+        final key=jsonDecode(entry.key),value=entry.value;
+        if(key is! List<Object?>||key.length!=2||key[0] is! String||key[1] is! String||
+          value is! Map<Object?,Object?>||value['conflict']==true||value['root'] is! int||
+          value['release'] is! int||value['title'] is! String)continue;
+        final package=key[0] as String,url=key[1] as String;
+        final runtime=ExtensionUtils.runtimes[package];
+        if(runtime!=null&&value['version']!=runtime.extension.version)continue;
+        result[(package:package,url:url)]=(root:value['root'] as int,release:value['release'] as int,
+          title:value['title'] as String);
+      }catch(_){}
+    }
+    return result;
+  }
+
+  /// Collapse only verified duplicate anime rows. Keep the original database
+  /// rows and their dates; unverified identities/manga are never collapsed.
+  static List<T> collapse<T>(Iterable<T> rows,{required ExtensionType Function(T) type,
+      required CatalogSourceKey Function(T) source}){
+    final index=destinationIndex(),seen=<int>{},result=<T>[];
+    for(final row in rows){
+      final root=type(row)==ExtensionType.bangumi?index[source(row)]?.root:null;
+      if(root==null||seen.add(root))result.add(row);
+    }
+    return result;
+  }
+  static CatalogSourceKey playableDestination(String package,String url){
+    final origin=(package:package,url:url);
+    if(SearchSourceAccess.canOpen(package))return origin;
+    final index=destinationIndex(),binding=index[origin];
+    if(binding==null)return origin;
+    final rows=index.entries.where((e)=>e.value.root==binding.root&&SearchSourceAccess.canOpen(e.key.package)).toList();
+    rows.sort((a,b){
+      final ap=a.value.release==binding.release,bp=b.value.release==binding.release;
+      if(ap!=bp)return ap?-1:1;
+      return a.key.package.compareTo(b.key.package);
+    });
+    return rows.firstOrNull?.key??origin;
   }
   static int? rootForRelease(int release){
     final roots=<int>{};
@@ -78,7 +152,16 @@ abstract final class UnifiedCatalogStore {
       }
     }
     while(all.length>3000){all.remove(all.keys.first);}
-    try{await JiruHubStorage.settings.put(bindingsKey,all);changes.bump();}catch(_){}
+    final series=_map(seriesKey);
+    for(final release in catalog.structure.releases){
+      final key=release.id.toString(),old=series[key];
+      final conflict=old is Map<Object?,Object?>&&(old['conflict']==true||old['root']!=catalog.structure.root.id);
+      series.remove(key);
+      series[key]=conflict?{'conflict':true}:{'root':catalog.structure.root.id,
+        'title':catalog.structure.root.title,'at':DateTime.now().millisecondsSinceEpoch};
+    }
+    while(series.length>3000){series.remove(series.keys.first);}
+    try{await JiruHubStorage.settings.put(bindingsKey,all);await JiruHubStorage.settings.put(seriesKey,series);changes.bump();}catch(_){}
   }
 
   static SourcePreference preference(int root){

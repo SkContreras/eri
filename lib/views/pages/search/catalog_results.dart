@@ -242,11 +242,13 @@ class CatalogResultsCache {
 /// histories, favorites and destinations are never merged by this fallback.
 class CatalogDisplayGroup {
   CatalogDisplayGroup(Iterable<CatalogMatch> rows, {
-    this.possible = false, this.artwork = false,
+    this.possible = false, this.artwork = false,this.canonicalRoot,this.canonicalTitle,
   }) : matches = List.unmodifiable(rows);
 
   final List<CatalogMatch> matches;
   final bool possible, artwork;
+  final int? canonicalRoot;
+  final String? canonicalTitle;
   int get sourceCount => matches.map((match) => match.source.package).toSet().length;
 }
 
@@ -260,10 +262,28 @@ class _VisualAssociation {
 /// We never use fuzzy title matching, image color similarity or unknown CDNs
 /// as evidence of identity.
 class CatalogProjection {
-  CatalogProjection(List<CatalogTitle> rows, {List<CatalogTitle>? allTitles}) : _rows = rows {
+  CatalogProjection(List<CatalogTitle> rows, {List<CatalogTitle>? allTitles,
+    Map<int,({int root,String title})> series=const {},
+    Map<CatalogDestination,({int root,int release,String title})> bindings=const {},
+  }) : _rows = rows {
+    final official=<CatalogTitle,({int root,String title})>{};
+    for(final row in allTitles??rows){
+      if(row.identityConflict||row.matches.any((m)=>m.source.type!=ExtensionType.bangumi||m.source.nsfw))continue;
+      final verified=row.anilistId==null?null:series[row.anilistId];
+      final candidates=<({int root,String title})>{if(verified!=null)verified};
+      var valid=true;
+      for(final match in row.matches){
+        final binding=bindings[(package:match.source.package,url:match.item.url)];
+        if(binding==null){if(verified==null)valid=false;continue;}
+        if(row.anilistId!=null&&row.anilistId!=binding.release){valid=false;break;}
+        candidates.add((root:binding.root,title:binding.title));
+      }
+      if(valid&&candidates.map((e)=>e.root).toSet().length==1)official[row]=candidates.first;
+    }
     final buckets = <String, List<CatalogTitle>>{};
     final namesByTitle = <CatalogTitle, Set<String>>{};
     for (final title in allTitles ?? rows) {
+      if(official.containsKey(title))continue;
       final first = title.matches.first;
       if (first.source.type != ExtensionType.bangumi || first.source.nsfw) continue;
       final names = namesByTitle[title] = title.matches.map((match) =>
@@ -305,9 +325,25 @@ class CatalogProjection {
       final association = associations[row];
       if (association != null) (selected[association] ??= []).add(row);
     }
+    final byRoot=<int,List<CatalogTitle>>{};
+    for(final row in rows){
+      final root=official[row]?.root;
+      if(root!=null)(byRoot[root]??=[]).add(row);
+    }
+    final emittedRoots=<int>{};
     final emitted = <_VisualAssociation>{};
     final display = <CatalogDisplayGroup>[];
     for (final row in rows) {
+      final verified=official[row];
+      if(verified!=null){
+        if(emittedRoots.add(verified.root)){
+          final members=byRoot[verified.root]!;
+          final matches=[for(final member in members.where((m)=>m.anilistId==verified.root))...member.matches,
+            for(final member in members.where((m)=>m.anilistId!=verified.root))...member.matches];
+          display.add(CatalogDisplayGroup(matches,canonicalRoot:verified.root,canonicalTitle:verified.title));
+        }
+        continue;
+      }
       final association = associations[row];
       if (association == null) {
         display.add(CatalogDisplayGroup(row.matches));

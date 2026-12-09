@@ -59,6 +59,7 @@ class DetailPageController extends GetxController {
   final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
   final RxBool catalogLoading=false.obs;
   final _catalogSources=<CatalogSourceKey,CatalogSourceDetail>{};
+  List<History> _catalogHistory=const [];
   DiscoverCancellation? _catalogCancellation;
   DiscoverCancellation? _selectionCancellation;
   int _catalogEpoch=0;
@@ -333,7 +334,7 @@ class DetailPageController extends GetxController {
     ++_catalogEpoch;
     _catalogCancellation?.cancel('Catalog superseded');
     _selectionCancellation?.cancel('Catalog superseded');
-    _catalogSources.clear();
+    _catalogSources.clear();_catalogHistory=const [];
     unifiedCatalog.value=null;
     catalogLoading.value=false;
   }
@@ -347,7 +348,7 @@ class DetailPageController extends GetxController {
     if(structure==null||!_sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
     final catalog=UnifiedEpisodeCatalog.build(structure,tmdbDetail,_catalogSources.values);
     unifiedCatalog.value=catalog;
-    if(catalog.playable)unawaited(EpisodeProgressStore.migrate(catalog).catchError((Object _){}));
+    if(catalog.playable)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
   }
   Future<void> _startCatalog(OfficialAnimeStructure structure,ExtensionDetail selected)async{
     _resetCatalog();
@@ -362,6 +363,11 @@ class DetailPageController extends GetxController {
     catalogLoading.value=true;
     _publishCatalog();
     try{
+      try{
+        final histories=await DatabaseService.getHistorysByType(type:ExtensionType.bangumi);
+        if(current()){_catalogHistory=histories;_publishCatalog();}
+      }catch(_){}
+      if(!current())return;
       await UnifiedSourceDiscovery.discover(structure,origin:origin,cancellation:token,current:current,
         onFound:(source){
           if(!current())return;
@@ -485,11 +491,17 @@ class DetailPageController extends GetxController {
     if (!_closed) history.value = null;
   }
 
-  refreshFavorite() async {
-    isFavorite.value = await DatabaseService.isFavorite(
-      package: package,
-      url: url,
-    );
+  Future<List<Favorite>> _seriesFavorites()async{
+    final root=UnifiedCatalogStore.rootFor(package,url);
+    if(root==null)return const [];
+    final index=UnifiedCatalogStore.destinationIndex();
+    final rows=await DatabaseService.getFavoritesByType(type:ExtensionType.bangumi);
+    return rows.where((f)=>index[(package:f.package,url:f.url)]?.root==root).toList();
+  }
+  Future<void> refreshFavorite() async {
+    final original=await DatabaseService.isFavorite(package:package,url:url);
+    final grouped=original?true:(await _seriesFavorites()).isNotEmpty;
+    if(!_closed)isFavorite.value=grouped;
   }
 
   toggleFavorite() async {
@@ -497,12 +509,15 @@ class DetailPageController extends GetxController {
       return;
     }
     try {
-      await DatabaseService.toggleFavorite(
-        package: package,
-        url: url,
-        cover: detail!.cover,
-        name: detail!.title,
-      );
+      final grouped=await _seriesFavorites();
+      if(grouped.isNotEmpty){
+        // The explicit user toggle removes the verified series' favorites.
+        // No automatic migration deletes any legacy favorite row.
+        await DatabaseService.deleteFavoritesByIds(grouped.map((f)=>f.id).toList());
+      }else{
+        await DatabaseService.toggleFavorite(package:package,url:url,
+          cover:detail!.cover,name:detail!.title);
+      }
     } catch (e) {
       showPlatformSnackbar(
         context: currentContext,

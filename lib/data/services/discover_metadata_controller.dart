@@ -7,6 +7,7 @@ import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
@@ -64,12 +65,12 @@ class DiscoverMetadataController extends ChangeNotifier {
           entry.key: entry.value});
 
   static Future<CatalogEvidence> _readLocal(CatalogDestination source) async {
-    int? id;
+    int? id=UnifiedCatalogStore.releaseFor(source.package,source.url);
     String? title;
     int? episodes;
     try {
       final detail = await DatabaseService.getJiruHubDetail(source.package, source.url);
-      id = int.tryParse(detail?.aniListID ?? '');
+      id = int.tryParse(detail?.aniListID ?? '')??id;
       if (id != null && id <= 0) id = null;
       if (detail != null) {
         final raw = jsonDecode(detail.data);

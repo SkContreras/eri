@@ -46,6 +46,10 @@ class DatabaseService {
     });
   }
 
+  static Future<void> deleteFavoritesByIds(List<Id> ids)async{
+    if(ids.isNotEmpty)await db.writeTxn(()=>db.favorites.deleteAll(ids));
+  }
+
   static Future<bool> isFavorite({
     required String package,
     required String url,

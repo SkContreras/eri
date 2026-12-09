@@ -5,6 +5,7 @@ import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 
@@ -101,8 +102,22 @@ class HomeRecommendationSources {
   }) async {
     if (sources.isEmpty || !current() || budget <= Duration.zero) return null;
     final result = Completer<HomeAnimeSource?>();
-    final queue = packages.iterator;
+    final ordered=packages.toSet().where(sources.containsKey).toList();
+    double score(String package){
+      final runtime=sources[package]!;
+      final value=UnifiedCatalogStore.observation(package,runtime.extension.version);
+      return .55*(value.height==null ? .45:(value.height!/1080).clamp(0.0,1.0))+.45*value.reliability;
+    }
+    ordered.sort((a,b)=>score(b).compareTo(score(a)));
+    final queue = ordered.iterator;
+    HomeAnimeSource? best;
+    Timer? grace;
     bool active() => !result.isCompleted && current();
+    void finish(){if(!result.isCompleted)result.complete(current()?best:null);}
+    void accept(HomeAnimeSource row){
+      if(best==null||score(row.package)>score(best!.package))best=row;
+      grace??=Timer(const Duration(milliseconds:400),finish);
+    }
     Future<void> worker() async {
       while (active() && queue.moveNext()) {
         final package = queue.current;
@@ -110,22 +125,20 @@ class HomeRecommendationSources {
         if (runtime == null) continue;
         try {
           final url = await probe(package, runtime, active);
-          if (url != null && active()) result.complete((package: package, url: url));
+          if (url != null && active()) accept((package:package,url:url));
         } catch (_) {
           // Continue with the next enabled extension.
         }
       }
     }
 
-    final timer = Timer(budget, () {
-      if (!result.isCompleted) result.complete(null);
-    });
+    final timer=Timer(budget,finish);
     try {
       unawaited(Future.wait(List.generate(sources.length.clamp(1, 3).toInt(), (_) => worker()))
-          .then((_) { if (!result.isCompleted) result.complete(null); }));
+          .then((_) {finish();}));
       return await result.future;
     } finally {
-      timer.cancel();
+      timer.cancel();grace?.cancel();
     }
   }
 

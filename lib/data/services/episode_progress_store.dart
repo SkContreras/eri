@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/models/history.dart';
 
 /// Local playback history, independent of recommendation consent. A stable
 /// source/title/episode identity is required; never infer earlier episodes
@@ -82,14 +83,30 @@ class EpisodeProgressStore {
     all[title]=rows;
   }
   /// Non-destructive lazy migration from verified legacy episode destinations.
-  static Future<void> migrate(UnifiedEpisodeCatalog catalog)=>_serial(()async{
+  static int? _legacySeconds(String value){
+    final simple=int.tryParse(value);
+    if(simple!=null)return simple>=0?simple:null;
+    final parts=value.split(':').map(int.tryParse).toList();
+    if(parts.length<2||parts.length>3||parts.any((p)=>p==null||p<0)||parts.skip(1).any((p)=>p!>=60))return null;
+    return parts.fold<int>(0,(sum,p)=>sum*60+p!);
+  }
+  static Future<void> migrate(UnifiedEpisodeCatalog catalog,{Iterable<History> histories=const []})=>_serial(()async{
     final all=_read();
     var changed=false;
     final cached=<CatalogSourceKey,Map<String,EpisodeProgress>>{};
+    final legacy=<CatalogSourceKey,History>{for(final h in histories)(package:h.package,url:h.url):h};
     for(final episode in catalog.episodes){
       for(final d in episode.destinations){
         final source=cached.putIfAbsent(d.source.key,()=>decodeTitle(all,d.source.package,d.source.url));
-        final p=source[episodeKey(d.group,d.episode.name,d.episode.url)];
+        var p=source[episodeKey(d.group,d.episode.name,d.episode.url)];
+        final h=legacy[d.source.key];
+        if(h!=null&&h.episodeGroupId==d.group&&h.episodeId==d.index&&h.episodeTitle==d.episode.name){
+          final position=_legacySeconds(h.progress),duration=_legacySeconds(h.totalProgress);
+          if(position!=null&&duration!=null&&duration>0&&(p==null||h.date.millisecondsSinceEpoch>p.savedAt)){
+            p=EpisodeProgress(position.clamp(0,duration).toInt(),duration,
+              completed:position>=duration,savedAt:h.date.millisecondsSinceEpoch);
+          }
+        }
         final old=canonical(episode.key,all);
         if(p!=null&&(old==null||p.savedAt>old.savedAt)){
           _putCanonical(all,episode.key,p);changed=true;

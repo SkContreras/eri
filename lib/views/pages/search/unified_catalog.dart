@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
@@ -80,6 +81,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   Object? _lightingSession;
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
+  int _bindingGeneration=-1;
   bool get _hasMetadataPreferences => widget.onMetadataChanged != null &&
       (widget.type == null || widget.type == ExtensionType.bangumi);
   bool get _hasPreferences => _hasMetadataPreferences || widget.onPerformanceProfileChanged != null;
@@ -191,7 +193,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           ],
         );
       }
-      final selected = available.length == 1 ? available.first : await showDialog<CatalogMatch>(
+      // A verified series opens directly; its detail screen handles all sources.
+      // Unverified visual groups keep the explicit source chooser.
+      final selected = available.length == 1 || group.canonicalRoot!=null ? available.first : await showDialog<CatalogMatch>(
         context: context, builder: (context) {
           final changes = widget.accessChanges;
           return changes == null ? dialog(context) : ValueListenableBuilder<int>(
@@ -471,7 +475,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       final art = group.matches.firstWhere((m) => PublicCoverRequest.url(m.item.cover) != null, orElse: () => first);
       final count = group.sourceCount;
       return MediaPoster(key: ValueKey((first.source.package, first.item.url)),
-        title: first.item.title, cover: art.item.cover, headers: art.item.headers,
+        title: group.canonicalTitle??first.item.title, cover: art.item.cover, headers: art.item.headers,
         paletteCache: _paletteEnabled ? _paletteCache : null,
         ambient: _paletteEnabled ? _ambient : null, lightingSession: _lightingSession,
         subtitle: count > 1
@@ -504,9 +508,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     final catalog = _catalogCache.resolve(sources, widget.query, media: widget.cachedMedia,
       evidence: widget.localEvidence);
     final rows = catalog.select(tag: tag, year: year, order: order);
-    if (!identical(_projectedRows, rows)) {
-      _projectedRows = rows;
-      _projection = CatalogProjection(rows, allTitles: catalog.titles);
+    final bindingGeneration=UnifiedCatalogStore.changes.value;
+    if (!identical(_projectedRows, rows)||_bindingGeneration!=bindingGeneration) {
+      _projectedRows = rows;_bindingGeneration=bindingGeneration;
+      _projection = CatalogProjection(rows, allTitles: catalog.titles,
+        series:UnifiedCatalogStore.seriesIndex(widget.cachedMedia),bindings:UnifiedCatalogStore.destinationIndex());
     }
     final projection = _projection!;
     final activeFilters = tag != null || year != null;

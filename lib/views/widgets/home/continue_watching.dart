@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/home/home_section_header.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
@@ -31,8 +32,8 @@ class ContinueWatching extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = histories.where((h) => h.type == ExtensionType.bangumi).toList()
-      ..sort((a,b) => b.date.compareTo(a.date));
+    final sorted=histories.where((h)=>h.type==ExtensionType.bangumi).toList()..sort((a,b)=>b.date.compareTo(a.date));
+    final items=UnifiedCatalogStore.collapse(sorted,type:(h)=>h.type,source:(h)=>(package:h.package,url:h.url));
     final visible = items.take(3).toList();
     if (visible.isEmpty) return const SizedBox.shrink();
     final pc = Get.find<PaletteController>();
@@ -62,6 +63,7 @@ class _ContinueCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final h=history;
+    final target=UnifiedCatalogStore.playableDestination(h.package,h.url);
     final cur=parseVideoProgress(h.progress);
     final total=parseVideoProgress(h.totalProgress);
     final valid=cur!=null && total!=null && total.inSeconds>0;
@@ -76,7 +78,7 @@ class _ContinueCard extends StatelessWidget {
       progress:fraction,progressLabel:fraction==null ? label : '${(fraction*100).round()}% · $label',
       onRate:onRate==null ? null : ()=>onRate!(h),
       onTap:()=>router.push(Uri(path:'/detail',queryParameters:{
-        'url':h.url,'package':h.package,
+        'url':target.url,'package':target.package,
       }).toString()));
   }
 }

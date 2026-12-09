@@ -391,8 +391,9 @@ class AnimeDiscovery {
     final queries = titles.where((title) => title.trim().isNotEmpty && title.length <= 200)
         .toSet().take(4).toList();
     if (queries.isEmpty) return [];
-    const fields = 'id isAdult episodes seasonYear startDate{year month day} '
+    const fields = 'id idMal isAdult format status episodes seasonYear startDate{year month day} '
         'title{romaji english native userPreferred} synonyms genres popularity '
+        'relations{edges{relationType node{id type isAdult}}} '
         'coverImage{medium large extraLarge} tags{name isAdult isMediaSpoiler isGeneralSpoiler}';
     final declarations = <String>[];
     final sections = <String>[];

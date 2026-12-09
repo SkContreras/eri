@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/extension_item_card.dart';
@@ -48,7 +49,8 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
               ),
             );
           }
-          final data = snapshot.data;
+          final raw=snapshot.data;
+          final data=raw==null?null:UnifiedCatalogStore.collapse(raw,type:(f)=>f.type,source:(f)=>(package:f.package,url:f.url));
 
           if (data != null && data.isEmpty) {
             return Center(
@@ -67,10 +69,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
               itemCount: data!.length,
               itemBuilder: (context, index) {
                 final item = data[index];
+                final target=UnifiedCatalogStore.playableDestination(item.package,item.url);
                 return ExtensionItemCard(
                   title: item.title,
-                  url: item.url,
-                  package: item.package,
+                  url: target.url,
+                  package: target.package,
                   cover: item.cover,
                 );
               },
@@ -125,7 +128,8 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
                   );
                 }
 
-                final data = snapshot.data;
+                final raw=snapshot.data;
+          final data=raw==null?null:UnifiedCatalogStore.collapse(raw,type:(f)=>f.type,source:(f)=>(package:f.package,url:f.url));
 
                 if (data == null) {
                   return const Center(
@@ -146,10 +150,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
                         itemCount: data.length,
                         itemBuilder: (context, index) {
                           final item = data[index];
+                final target=UnifiedCatalogStore.playableDestination(item.package,item.url);
                           return ExtensionItemCard(
                             title: item.title,
-                            url: item.url,
-                            package: item.package,
+                            url: target.url,
+                            package: target.package,
                             cover: item.cover,
                           );
                         },
