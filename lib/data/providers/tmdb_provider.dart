@@ -68,14 +68,13 @@ class TmdbApi {
       page: page,
     );
     // print(result);
-    final results = result["results"] as List;
-    if (results.isEmpty) {
-      return null;
-    }
-    return getDetail(
-      results.first["id"],
-      results.first["media_type"],
-    );
+    final results = result["results"];
+    if(results is! List<Object?>||results.isEmpty)return null;
+    final row=results.first;
+    if(row is! Map<Object?,Object?>)return null;
+    final id=row['id'],type=row['media_type'];
+    if(id is! int||id<=0||type is! String||!const {'tv','movie'}.contains(type))return null;
+    return getDetail(id,type);
   }
 
   /// Unlike generic search, anime season binding must not trust the first hit.
@@ -109,42 +108,37 @@ class TmdbApi {
   ) async {
     final type = mediaType == 'movie' ? 'movie' : 'tv';
     final data = await _get('$type/$id', {'append_to_response': 'credits,images'});
+    final remoteId=data['id'];
+    if(remoteId is! int||remoteId!=id)throw StateError('Invalid TMDB identity');
+    String text(Object? value)=>value is String?value:'';
+    String? optional(Object? value)=>value is String&&value.isNotEmpty?value:null;
+    List<Map<Object?,Object?>> rows(Object? raw)=>raw is List<Object?>
+      ?raw.whereType<Map<Object?,Object?>>().toList():const [];
+    Object? field(Object? raw,String key)=>raw is Map<Object?,Object?>?raw[key]:null;
+    final seasons=rows(data['seasons']);
+    final runtime=data['runtime'],runTimes=data['episode_run_time'];
     return tmdb_model.TMDBDetail(
-      id: data["id"],
-      mediaType: mediaType,
-      title: data["title"] ?? data["name"],
-      cover: data["poster_path"] ?? data["profile_path"],
-      backdrop: data["backdrop_path"],
-      genres: List<String>.from(data["genres"].map((e) => e["name"])),
-      languages:
-          List<String>.from(data["spoken_languages"].map((e) => e["name"])),
-      images: List<String>.from(
-        data["images"]["backdrops"].map((e) => e["file_path"]),
-      ),
-      overview: data["overview"],
-      status: data["status"],
-      casts: List<tmdb_model.TMDBCast>.from(
-          data["credits"]["cast"].map((e) => tmdb_model.TMDBCast(
-                id: e["id"],
-                name: e["name"],
-                profilePath: e["profile_path"],
-                character: e["character"],
-              ))),
-      releaseDate: data["release_date"] ?? data["first_air_date"],
-      runtime: data["runtime"] ??
-          List.from(data["episode_run_time"]).firstOrNull ??
-          0,
-      originalTitle: data["original_title"] ?? data["original_name"],
-      seasonNumbers: (data['seasons'] is List ? data['seasons'] as List : const [])
-        .whereType<Map>().map((s)=>s['season_number']).whereType<int>()
+      id:remoteId,mediaType:type,
+      title:text(data['title']??data['name']),
+      cover:text(data['poster_path']??data['profile_path']),
+      backdrop:optional(data['backdrop_path']),
+      genres:rows(data['genres']).map((e)=>text(e['name'])).where((s)=>s.isNotEmpty).toList(),
+      languages:rows(data['spoken_languages']).map((e)=>text(e['name'])).where((s)=>s.isNotEmpty).toList(),
+      images:rows(field(data['images'],'backdrops')).map((e)=>text(e['file_path'])).where((s)=>s.isNotEmpty).toList(),
+      overview:optional(data['overview']),status:text(data['status']),
+      casts:[for(final e in rows(field(data['credits'],'cast')))
+        if(e['id'] is int)tmdb_model.TMDBCast(id:e['id'] as int,name:text(e['name']),
+          profilePath:optional(e['profile_path']),character:text(e['character']))],
+      releaseDate:text(data['release_date']??data['first_air_date']),
+      runtime:runtime is int?runtime:runTimes is List<Object?>?runTimes.whereType<int>().firstOrNull??0:0,
+      originalTitle:text(data['original_title']??data['original_name']),
+      seasonNumbers:seasons.map((s)=>s['season_number']).whereType<int>()
         .where((n)=>n>=0).toSet().toList()..sort(),
-      seasonAirDates: tmdb_model.TMDBDetail.readSeasonDates({
-        for(final s in (data['seasons'] is List ? data['seasons'] as List : const []).whereType<Map>())
-          if(s['season_number'] is int) s['season_number']:s['air_date'],
+      seasonAirDates:tmdb_model.TMDBDetail.readSeasonDates({
+        for(final s in seasons)if(s['season_number'] is int)s['season_number']:s['air_date'],
       }),
-      seasonEpisodeCounts: tmdb_model.TMDBDetail.readSeasonCounts({
-        for (final s in (data['seasons'] is List ? data['seasons'] as List : const []).whereType<Map>())
-          if (s['season_number'] is int) s['season_number']: s['episode_count'],
+      seasonEpisodeCounts:tmdb_model.TMDBDetail.readSeasonCounts({
+        for(final s in seasons)if(s['season_number'] is int)s['season_number']:s['episode_count'],
       }),
     );
   }

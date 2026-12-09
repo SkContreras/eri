@@ -4,6 +4,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
@@ -93,6 +95,13 @@ class _DetailPageState extends State<DetailPage> {
     finally{_openingEpisode=false;}
   }
 
+  Future<void> _playUnified(CanonicalEpisode episode,SourcePreference preference)async{
+    if(_openingEpisode||!c.sourceAvailable)return;
+    _trailer?.cancel('Episode selected');
+    setState(()=>_openingEpisode=true);
+    try{await c.playUnified(context,episode,preference);}
+    finally{if(mounted)setState(()=>_openingEpisode=false);}
+  }
   Future<void> _favorite()async{
     if(_savingFavorite||!c.sourceAvailable)return;
     _savingFavorite=true;
@@ -322,13 +331,18 @@ class _DetailPageState extends State<DetailPage> {
         final tmdb=c.tmdbDetail,history=c.history.value,group=c.selectEpGroup.value;
         final favorite=c.isFavorite.value,source=c.extension?.name??widget.package;
         final structure=c.officialStructure.value;
+        final catalog=c.unifiedCatalog.value, catalogLoading=c.catalogLoading.value;
         return ValueListenableBuilder(
           valueListenable:JiruHubStorage.settings.listenable(keys:[
             SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
-            SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey]),
+            SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey,
+            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.preferencesKey]),
           builder:(context,box,_)=>AnimeDetailView(
             detail:detail,tmdb:tmdb,history:history,group:group,
             structure:box.get(SettingKey.homeMetadata)==true?structure:null,
+            catalog:box.get(SettingKey.homeMetadata)==true?catalog:null,catalogLoading:catalogLoading,
+            canonicalProgress:catalog==null?const {}:EpisodeProgressStore.canonicalSnapshot(catalog,box.get(SettingKey.episodeProgress)),
+            originPackage:widget.package,onUnifiedPlay:_playUnified,unifiedBusy:_openingEpisode,
             progress:EpisodeProgressStore.decodeTitle(box.get(SettingKey.episodeProgress),widget.package,widget.url),
             sourceName:source,scrollController:c.scrollController,
             onGroup:(value)=>c.selectEpGroup.value=value,

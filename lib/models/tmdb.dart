@@ -50,53 +50,12 @@ class TMDBDetail {
   final List<int> seasonNumbers;
   final Map<int, int> seasonEpisodeCounts;
   final Map<int,String> seasonAirDates;
-
   static Map<int,String> readSeasonDates(Object? raw) {
-    if(raw is! Map<Object?,Object?>) return const {};
+    if(raw is! Map<Object?,Object?>)return const {};
     final result=<int,String>{};
     for(final entry in raw.entries){
-      final key=int.tryParse(entry.key.toString()), value=entry.value;
-      if(key!=null&&key>0&&value is String&&RegExp(r'^\d{4}-\d{2}-\d{2}
-
-  static Map<int,int> readSeasonCounts(Object? raw) {
-    if (raw is! Map) return const {};
-    final result = <int,int>{};
-    for (final entry in raw.entries) {
-      final key = int.tryParse(entry.key.toString());
-      final count = entry.value;
-      if (key != null && key > 0 && count is int && count > 0 && count <= 10000) {
-        result[key] = count;
-      }
-    }
-    return result;
-  }
-
-
-  factory TMDBDetail.fromJson(Map<String, dynamic> json) =>
-      _$TMDBDetailFromJson(json);
-
-  Map<String, dynamic> toJson() => _$TMDBDetailToJson(this);
-}
-
-@JsonSerializable()
-class TMDBCast {
-  TMDBCast({
-    required this.id,
-    required this.name,
-    this.profilePath,
-    required this.character,
-  });
-  final int id;
-  final String name;
-  String? profilePath;
-  final String character;
-
-  factory TMDBCast.fromJson(Map<String, dynamic> json) =>
-      _$TMDBCastFromJson(json);
-
-  Map<String, dynamic> toJson() => _$TMDBCastToJson(this);
-}
-).hasMatch(value)){
+      final key=int.tryParse(entry.key.toString()),value=entry.value;
+      if(key!=null&&key>0&&value is String&&RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)){
         final parsed=DateTime.tryParse(value);
         if(parsed!=null&&parsed.toIso8601String().startsWith(value))result[key]=value;
       }
@@ -105,7 +64,7 @@ class TMDBCast {
   }
 
   static Map<int,int> readSeasonCounts(Object? raw) {
-    if (raw is! Map) return const {};
+    if (raw is! Map<Object?,Object?>) return const {};
     final result = <int,int>{};
     for (final entry in raw.entries) {
       final key = int.tryParse(entry.key.toString());
