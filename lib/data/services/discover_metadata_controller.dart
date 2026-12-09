@@ -177,7 +177,10 @@ class DiscoverMetadataController extends ChangeNotifier {
           CatalogEvidence local;
           try{local=await _readEvidence(key);}catch(_){local=const CatalogEvidence();}
           final visible=_visible[key];
-          if(local.id!=null||visible==null||!current())return local;
+          // Startup loads the optional offline index independently. Never wait
+          // on filesystem initialization in the online enrichment pipeline.
+          // _offlineChanged schedules a new generation when it becomes ready.
+          if(local.id!=null||visible==null||!current()||OfflineAnimeDatabase.status.value.version==null)return local;
           try{
             final item=visible.item;
             final match=await OfflineAnimeDatabase.resolve(item.title,

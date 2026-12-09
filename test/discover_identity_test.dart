@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/discover_metadata_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -187,6 +188,8 @@ void main() {
   });
 
   testWidgets('metadata requests respect the per-session budget and four-title batches', (tester) async {
+    // An optional, uninstalled offline index must not block this lookup.
+    expect(OfflineAnimeDatabase.status.value.version, isNull);
     final requests = <List<String>>[];
     final controller = DiscoverMetadataController(
       onlineAllowed: () => true, homeCache: () => [],
