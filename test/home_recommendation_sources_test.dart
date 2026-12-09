@@ -199,6 +199,26 @@ void main() {
     expect(completed, [1]);
   });
 
+  test('verification uses a localized year suffix and rejects a different season', () async {
+    final wrong = _Source('wrong-year', (_) async => [
+      ExtensionListItem(title: 'Alias (2021)', url: '/wrong'),
+    ], groups: [['episode']]);
+    final good = _Source('correct-year', (_) async => [
+      ExtensionListItem(title: 'Alias (2020)', url: '/correct'),
+    ], detailsFor: (_) async => ExtensionDetail(title: 'Alias (2020)', episodes: [
+      ExtensionEpisodeGroup(title: '', urls: [ExtensionEpisode(name: '1', url: '/episode')]),
+    ]));
+    final found = await HomeRecommendationSources.verify({
+      'id': 47, 'title': {'romaji': 'Romaji'}, 'synonyms': ['Alias'],
+      'seasonYear': 2020, 'episodes': 12,
+    }, sources: {'wrong-year': wrong, 'correct-year': good},
+      current: () => true, budget: const Duration(seconds: 7));
+    expect(found, (package: 'correct-year', url: '/correct'));
+    expect(wrong.details, isEmpty);
+    expect(good.details, ['/correct']);
+    expect(good.episodes, isEmpty);
+  });
+
   test('an obsolete search cannot open a late match', () async {
     final pending = Completer<List<ExtensionListItem>>();
     var current = true;

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 
@@ -65,9 +66,16 @@ class HomeRecommendationSources {
         final tmdbId = row.tmdbID;
         final tmdb = tmdbId != null && tmdbId >= 0
             ? await DatabaseService.getTMDBDetail(tmdbId) : null;
+        final source = (package: row.package, url: row.url);
+        final saved = HomeAnimeIdentityStore.cached(source);
+        final id = HomeAnimeIdentityStore.idFor(source, row.aniListID);
         final media = <String, dynamic>{
-          'id': int.tryParse(row.aniListID ?? '') ?? -(row.id + 1),
+          'id': id ?? -(row.id + 1),
           'title': {'romaji': detail.title},
+          if (id != null && id == saved?['id'] && saved?['aliases'] is List)
+            'synonyms': saved!['aliases'],
+          if (HomeAnimeIdentity.episodeCounts(detail).length == 1)
+            'episodes': HomeAnimeIdentity.episodeCounts(detail).single,
           'isAdult': runtime.extension.nsfw,
           'description': tmdb?.overview ?? detail.desc,
           'coverImage': {'large': detail.cover},
@@ -122,14 +130,16 @@ class HomeRecommendationSources {
   }
 
   static Future<String?> _search(ExtensionService runtime, Map<String, String> aliases,
-      bool Function() active, {Future<bool> Function(String)? accept}) async {
+      bool Function() active, {Future<bool> Function(String)? accept,
+      bool Function(String)? matchesTitle}) async {
     final seen = <String>{};
     for (final query in aliases.values) {
       if (!active()) return null;
       try {
         final results = await runtime.search(query, 1).timeout(_requestTimeout);
         if (!active()) return null;
-        final matches = results.where((r) => aliases.containsKey(AnimeDiscovery.normalize(r.title)))
+        final matches = results.where((r) => matchesTitle?.call(r.title) ??
+            aliases.containsKey(AnimeDiscovery.normalize(r.title)))
             .map((r) => r.url).where((url) => url.trim().isNotEmpty).toSet();
         // Never guess between different exact destinations.
         if (matches.length > 1) return null;
@@ -174,10 +184,16 @@ class HomeRecommendationSources {
     required bool Function() current,
     required Duration budget,
     HomeAnimeSource? local,
+    bool rememberIdentity = false,
   }) async {
     final aliases = _aliases(AnimeDiscovery.titles(media));
     if (aliases.isEmpty || !current() || budget <= Duration.zero) return null;
-    final key = jsonEncode([media['id'], aliases.keys.toList(),
+    final id = HomeAnimeIdentity.positiveId(media['id']);
+    final year = HomeAnimeIdentity.mediaYear(media);
+    bool titleMatches(String title) =>
+        HomeAnimeIdentity.matchesTitle(title, aliases.values, year: year);
+    final corroborated = <HomeAnimeSource>{};
+    final key = jsonEncode([media['id'], aliases.keys.toList(), year, media['episodes'], rememberIdentity,
       for (final entry in sources.entries) [entry.key, entry.value.extension.version]]);
     final cached = _verified[key];
     if (cached != null && DateTime.now().difference(cached.at) < const Duration(minutes: 15)) {
@@ -193,9 +209,16 @@ class HomeRecommendationSources {
           if (!active() || url.trim().isEmpty || !checked.add(url)) return false;
           try {
             final detail = await runtime.detail(url).timeout(_requestTimeout);
-            return active() &&
-                aliases.containsKey(AnimeDiscovery.normalize(detail.title)) &&
-                _hasEpisodes(detail);
+            if (!active() || !titleMatches(detail.title) || !_hasEpisodes(detail)) return false;
+            final source = (package: package, url: url);
+            if (rememberIdentity && id != null &&
+                !await HomeAnimeIdentityStore.compatible(source, id)) return false;
+            if (!active()) return false;
+            if (HomeAnimeIdentity.corroborates(media, [detail.title],
+                HomeAnimeIdentity.episodeCounts(detail))) {
+              corroborated.add(source);
+            }
+            return true;
           } catch (_) {
             return false;
           }
@@ -205,10 +228,15 @@ class HomeRecommendationSources {
           return active() ? local.url : null;
         }
         if (!active()) return null;
-        return _search(runtime, aliases, active, accept: accept);
+        return _search(runtime, aliases, active, accept: accept,
+            matchesTitle: titleMatches);
       },
     );
     if (source != null && current()) {
+      if (rememberIdentity && corroborated.contains(source)) {
+        await HomeAnimeIdentityStore.remember(source, media, current: current);
+      }
+      if (!current()) return null;
       _verified[key] = (at: DateTime.now(), source: source);
       while (_verified.length > 80) { _verified.remove(_verified.keys.first); }
     }

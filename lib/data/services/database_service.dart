@@ -259,12 +259,7 @@ class DatabaseService {
     String package,
     String url,
   ) async {
-    return await db.jiruHubDetails
-        .filter()
-        .packageEqualTo(package)
-        .and()
-        .urlEqualTo(url)
-        .findFirst();
+    return db.jiruHubDetails.where().packageUrlEqualTo(package, url).findFirst();
   }
 
   // 更新 TMDB 数据
