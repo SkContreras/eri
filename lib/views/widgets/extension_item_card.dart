@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/grid_item_tile.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -14,6 +15,8 @@ class ExtensionItemCard extends StatefulWidget {
     this.cover,
     this.update,
     this.headers,
+    this.canOpen,
+    this.thumbnail = false,
   });
   final String title;
   final String? cover;
@@ -21,26 +24,35 @@ class ExtensionItemCard extends StatefulWidget {
   final String url;
   final String package;
   final Map<String, String>? headers;
+  final bool Function()? canOpen;
+  final bool thumbnail;
 
   @override
   State<ExtensionItemCard> createState() => _ExtensionItemCardState();
 }
 
 class _ExtensionItemCardState extends State<ExtensionItemCard> {
+  bool _opening = false;
+  String get _tag => DiscoverNavigation.detailTag(widget.package, widget.url);
+  bool get _canOpen => !_opening && (widget.canOpen?.call() ?? true) &&
+      DiscoverNavigation.valid(widget.package) && DiscoverNavigation.valid(widget.url);
   Widget _buildAndroid(BuildContext context) {
     return Hero(
-      tag: widget.url,
+      tag: _tag,
       child: GridItemTile(
         title: widget.title,
         cover: widget.cover,
         subtitle: widget.update,
         headers: widget.headers,
-        onTap: () {
-          Get.to(DetailPage(
-            url: widget.url,
-            package: widget.package,
-            tag: widget.url,
-          ));
+        thumbnail: widget.thumbnail,
+        onTap: () async {
+          if (!_canOpen) return;
+          _opening = true;
+          try {
+            await Get.to<void>(DetailPage(url: widget.url, package: widget.package, tag: _tag));
+          } finally {
+            _opening = false;
+          }
         },
       ),
     );
@@ -52,16 +64,17 @@ class _ExtensionItemCardState extends State<ExtensionItemCard> {
       cover: widget.cover,
       subtitle: widget.update,
       headers: widget.headers,
-      onTap: () {
-        router.push(
-          Uri(
-            path: '/detail',
-            queryParameters: {
-              "url": widget.url,
-              "package": widget.package,
-            },
-          ).toString(),
-        );
+        thumbnail: widget.thumbnail,
+      onTap: () async {
+        if (!_canOpen) return;
+        final location = DiscoverNavigation.detailLocation(widget.package, widget.url);
+        if (location == null) return;
+        _opening = true;
+        try {
+          await router.push<void>(location);
+        } finally {
+          _opening = false;
+        }
       },
     );
   }

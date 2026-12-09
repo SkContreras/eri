@@ -26,7 +26,7 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
   List<fluent.ComboBoxItem<int>>? comboBoxItems;
   List<DropdownMenuItem<int>>? dropdownItems;
   late List<ExtensionEpisodeGroup> episodes = [];
-  late String listMode = JiruHubStorage.getSetting(SettingKey.listMode);
+  late String listMode = JiruHubStorage.getSetting(SettingKey.listMode) == 'list' ? 'list' : 'grid';
   bool isRevered = false;
   Widget _buildAndroidEpisodes(BuildContext context) {
     return Column(
@@ -162,7 +162,7 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
         ]),
         trailing: Row(
           children: [
-            const DetailContinuePlay(),
+            DetailContinuePlay(tag: widget.tag),
             const SizedBox(width: 8),
             fluent.ComboBox<int>(
               items: comboBoxItems,

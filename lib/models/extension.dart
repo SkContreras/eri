@@ -23,12 +23,15 @@ class Extension {
     required this.webSite,
     required this.name,
     this.nsfw = false,
+    this.discoverFilters = false,
     this.icon,
     this.url,
     this.description,
   });
 
   final bool nsfw;
+  /// Explicit opt-in to the unified genre/year filter contract.
+  final bool discoverFilters;
   final String package;
   final String author;
   final String version;
@@ -77,6 +80,11 @@ class ExtensionListItem {
     this.cover,
     this.update,
     this.headers,
+    this.tags = const [],
+    this.popularity,
+    this.releaseDate,
+    this.anilistId,
+    this.episodeCount,
   });
 
   final String title;
@@ -84,6 +92,38 @@ class ExtensionListItem {
   final String? cover;
   final String? update;
   late Map<String, String>? headers;
+  @JsonKey(fromJson: readTags)
+  final List<String> tags;
+  @JsonKey(fromJson: readPopularity)
+  final int? popularity;
+  @JsonKey(fromJson: readReleaseDate)
+  final String? releaseDate;
+  // Source hints are not authoritative identity bindings.
+  @JsonKey(fromJson: readPositiveInt)
+  final int? anilistId;
+  @JsonKey(fromJson: readPositiveInt)
+  final int? episodeCount;
+
+  static int? readPositiveInt(Object? value) => value is int && value > 0 ? value : null;
+
+  static List<String> readTags(Object? value) => value is List
+      ? value.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toSet().toList()
+      : const [];
+
+  static int? readPopularity(Object? value) => value is int && value >= 0 ? value : null;
+
+  // Keep the precision supplied by the source (year, month or day).
+  static String? readReleaseDate(Object? value) {
+    if (value is! int && value is! String) return null;
+    final date = value.toString().trim();
+    if (!RegExp(r'^\d{4}(-\d{2}(-\d{2})?)?$').hasMatch(date)) return null;
+    final parts = date.split('-').map(int.parse).toList();
+    final year = parts.first;
+    final month = parts.length > 1 ? parts[1] : 1;
+    final day = parts.length > 2 ? parts[2] : 1;
+    final parsed = DateTime.utc(year, month, day);
+    return year > 0 && parsed.year == year && parsed.month == month && parsed.day == day ? date : null;
+  }
 
   factory ExtensionListItem.fromJson(Map<String, dynamic> json) =>
       _$ExtensionListItemFromJson(json);

@@ -132,6 +132,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.homeConsentAnswered, false);
     await _initSetting(SettingKey.homeOnlineDiscovery, false);
     await _initSetting(SettingKey.homeMetadata, false);
+    await _initSetting(SettingKey.discoverOnlineMetadata, false);
     await _initSetting(SettingKey.homeTmdbArtwork, false);
     await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.homeYouTubePreview, false);
@@ -162,6 +163,19 @@ class JiruHubStorage {
       await settings.put(key, value);
     }
   }
+
+  /// The initial home consent grants only the explicitly described features.
+  /// Deferring consent records the answer without changing existing preferences.
+  static Map<String, bool> homeConsentSettings({required bool allow}) => {
+    if (allow) ...{
+      SettingKey.homeOnlineDiscovery: true,
+      SettingKey.homeMetadata: true,
+      SettingKey.homeYouTubePreview: true,
+      SettingKey.homeAutoplay: true,
+      SettingKey.homeTmdbArtwork: true,
+    },
+    SettingKey.homeConsentAnswered: true,
+  };
 
   static Future<void> setSetting(String key, dynamic value) async {
     await settings.put(key, value);
@@ -210,6 +224,7 @@ class SettingKey {
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
   static const homeTmdbArtwork = 'SameeriHomeTmdbArtwork';
   static const homeMetadata = 'SameeriHomeMetadata';
+  static const discoverOnlineMetadata = 'SameeriDiscoverOnlineMetadata';
   static const homeRotation = 'SameeriHomeRotation';
   static const homeAnimations = 'SameeriHomeAnimations';
   static const homeRecommendationCount = 'SameeriHomeRecommendationCount';

@@ -18,6 +18,7 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/utils/external_player.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -68,18 +69,24 @@ class DetailPageController extends GetxController {
   JiruHubDetail? _miruDetail;
 
   int _tmdbID = -1;
+  bool _closed = false, _refreshing = false;
+  bool get _sourceAvailable => !_closed && runtime.value != null &&
+      identical(ExtensionUtils.runtimes[package], runtime.value) &&
+      SearchSourceAccess.allows(runtime.value?.extension,
+        adultAllowed: SearchSourceAccess.adultAllowed());
 
   final _flyoutController = fluent.FlyoutController();
 
   @override
   void onInit() {
     onRefresh();
-    Get.find<MainController>().setAcitons([
+    if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([
       fluent.IconButton(
         icon: const Icon(fluent.FluentIcons.pop_expand),
         onPressed: () async {
+          if (!_sourceAvailable) return;
           final webview = FlutterWindowsWebview();
-          await webview.setUA(JiruHubStorage.getUASetting());
+          await webview.setUA(JiruHubStorage.getUASetting().toString());
           webview.launchWebview(
             extension!.webSite + url,
             WebviewOptions(
@@ -138,20 +145,35 @@ class DetailPageController extends GetxController {
     super.onInit();
   }
 
-  onRefresh() async {
+  Future<void> onRefresh() async {
+    if (_closed || _refreshing) return;
+    _refreshing = true;
+    error.value = '';
+    isLoading.value = true;
     runtime.value = ExtensionUtils.runtimes[package];
-    await refreshFavorite();
     try {
+      if (!_sourceAvailable) throw StateError('search.source-blocked'.i18n);
+      await refreshFavorite();
+      if (!_sourceAvailable) return;
       _miruDetail = await DatabaseService.getJiruHubDetail(package, url);
+      if (!_sourceAvailable) return;
       _tmdbID = _miruDetail?.tmdbID ?? -1;
-      aniListID.value = _miruDetail?.aniListID ?? "";
+      aniListID.value = _miruDetail?.aniListID ?? '';
       await getDetail();
-      await getTMDBDetail();
-      await getHistory();
-      isLoading.value = false;
-    } catch (e) {
-      error.value = e.toString();
-      rethrow;
+      if (!_sourceAvailable) return;
+      // Optional metadata/history failures must not block playable details.
+      // TMDB enrichment is not a prerequisite for opening the detail.
+      getTMDBDetail().catchError((Object _) {});
+      if (!_sourceAvailable) return;
+      try { await getHistory(); } catch (_) {}
+    } catch (_) {
+      if (!_closed) error.value = 'search.detail-load-failed'.i18n;
+    } finally {
+      _refreshing = false;
+      if (!_closed) {
+        if (!_sourceAvailable) error.value = 'search.source-blocked'.i18n;
+        isLoading.value = false;
+      }
     }
   }
 
@@ -178,102 +200,74 @@ class DetailPageController extends GetxController {
         builder: (context) => TMDBBinding(title: detail!.title),
       );
     }
-    if (data != null) {
+    if (data is Map && data['id'] is int && data['media_type'] is String) {
       await getRemoteTMDBDetail(
-        id: data['id'],
-        mediaType: data['media_type'],
+        id: data['id'] as int,
+        mediaType: data['media_type'] as String,
       );
     }
   }
 
-  getDetail() async {
-    if (_miruDetail != null) {
-      detail = ExtensionDetail.fromJson(
-        Map<String, dynamic>.from(
-          jsonDecode(_miruDetail!.data),
-        ),
-      );
-      getRemoteDeatil();
-    } else {
-      await getRemoteDeatil();
-    }
-  }
-
-  getRemoteDeatil() async {
+  Future<void> getDetail() async {
+    ExtensionDetail? cached;
     try {
-      detail = await runtime.value!.detail(url);
-      await DatabaseService.putJiruHubDetail(
-        package,
-        url,
-        detail!,
-        tmdbID: _tmdbID,
-        anilistID: aniListID.value,
-      );
-    } catch (e) {
-      // 弹出错误信息
-      if (runtime.value == null) {
-        final content = FlutterI18n.translate(
-          currentContext,
-          'common.extension-missing',
-          translationParams: {
-            'package': package,
-          },
-        );
-        showPlatformSnackbar(
-          context: currentContext,
-          content: content,
-          severity: fluent.InfoBarSeverity.error,
-        );
-        throw content;
-      } else {
-        showPlatformSnackbar(
-          context: currentContext,
-          title: 'detail.get-lastest-data-error'.i18n,
-          content: e.toString().split('\n')[0],
-          severity: fluent.InfoBarSeverity.error,
-        );
+      final stored = _miruDetail;
+      if (stored != null) {
+        final decoded = jsonDecode(stored.data);
+        if (decoded is Map) cached = ExtensionDetail.fromJson(Map<String, dynamic>.from(decoded));
       }
-      rethrow;
+    } catch (_) {
+      // Malformed persisted data can be replaced by a fresh response.
+    }
+    if (!_sourceAvailable) return;
+    try {
+      await getRemoteDeatil();
+    } catch (_) {
+      if (!_sourceAvailable) return;
+      if (cached == null) rethrow;
+      detail = cached;
     }
   }
 
-  getTMDBDetail() async {
-    tmdbDetail = await DatabaseService.getTMDBDetail(_tmdbID);
+  Future<void> getRemoteDeatil() async {
+    if (!_sourceAvailable) return;
+    final result = await runtime.value!.detail(url);
+    if (!_sourceAvailable) return;
+    detail = result;
+    // Local storage failure must not discard a usable remote detail.
+    try {
+      await DatabaseService.putJiruHubDetail(package, url, result,
+        tmdbID: _tmdbID, anilistID: aniListID.value);
+    } catch (_) {}
+  }
+
+  Future<void> getTMDBDetail() async {
+    final stored = await DatabaseService.getTMDBDetail(_tmdbID);
+    if (!_sourceAvailable) return;
+    tmdbDetail = stored;
     if (detail == null) {
       return;
     }
     if (tmdbDetail == null) {
-      getRemoteTMDBDetail();
+      await getRemoteTMDBDetail();
       return;
     }
-    getRemoteTMDBDetail(id: tmdbDetail!.id, mediaType: tmdbDetail!.mediaType);
+    await getRemoteTMDBDetail(id: tmdbDetail!.id, mediaType: tmdbDetail!.mediaType);
   }
 
-  getRemoteTMDBDetail({int? id, String? mediaType}) async {
-    if (id != null && mediaType != null) {
-      tmdbDetail = await TmdbApi.getDetail(id, mediaType);
-      if (tmdbDetail == null) {
-        return;
-      }
-    } else {
-      tmdbDetail = await TmdbApi.getDetailBySearch(detail!.title);
-      if (tmdbDetail == null) {
-        return;
-      }
-    }
-    _tmdbID = await DatabaseService.putTMDBDetail(
-      tmdbDetail!.id,
-      tmdbDetail!,
-      tmdbDetail!.mediaType,
-    );
-    // 更新 id
-    await DatabaseService.putJiruHubDetail(
-      package,
-      url,
-      detail!,
-      tmdbID: _tmdbID,
-      anilistID: aniListID.value,
-    );
+  Future<void> getRemoteTMDBDetail({int? id, String? mediaType}) async {
+    final selected = detail;
+    if (selected == null || !_sourceAvailable) return;
+    final remote = id != null && mediaType != null
+        ? await TmdbApi.getDetail(id, mediaType)
+        : await TmdbApi.getDetailBySearch(selected.title);
+    if (remote == null || !_sourceAvailable || !identical(detail, selected)) return;
+    tmdbDetail = remote;
+    final storedId = await DatabaseService.putTMDBDetail(remote.id, remote, remote.mediaType);
+    if (!_sourceAvailable || !identical(detail, selected)) return;
+    _tmdbID = storedId;
+    await DatabaseService.putJiruHubDetail(package, url, selected,
+      tmdbID: _tmdbID, anilistID: aniListID.value);
   }
 
   saveAniListIds() async {
@@ -293,7 +287,11 @@ class DetailPageController extends GetxController {
     );
     if (history_ != null) {
       // 并且剧集的数量大于历史记录的剧集列表数量 防止历史记录超出剧集列表数量
-      if (history_.episodeGroupId < detail!.episodes!.length) {
+      final groups = detail?.episodes;
+      if (groups != null && history_.episodeGroupId >= 0 &&
+          history_.episodeGroupId < groups.length && history_.episodeId >= 0 &&
+          history_.episodeId < groups[history_.episodeGroupId].urls.length &&
+          !_closed) {
         history.value = history_;
         selectEpGroup.value = history_.episodeGroupId;
       }
@@ -336,7 +334,8 @@ class DetailPageController extends GetxController {
     int index,
     int selectEpGroup,
   ) async {
-    if (runtime.value == null) {
+    if (index < 0 || index >= urls.length || detail == null || _closed) return;
+    if (!_sourceAvailable) {
       showPlatformSnackbar(
         context: currentContext,
         content: FlutterI18n.translate(
@@ -352,7 +351,7 @@ class DetailPageController extends GetxController {
     }
 
     if (type == ExtensionType.bangumi) {
-      final player = JiruHubStorage.getSetting(SettingKey.videoPlayer);
+      final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
       if (player != 'built-in') {
         showPlatformSnackbar(
@@ -378,6 +377,7 @@ class DetailPageController extends GetxController {
           return;
         }
         try {
+          if (!_sourceAvailable || !context.mounted) return;
           if (GetPlatform.isMobile) {
             await launchMobileExternalPlayer(watchData.url, player);
             return;
@@ -395,6 +395,7 @@ class DetailPageController extends GetxController {
       }
     }
 
+    if (!_sourceAvailable || !context.mounted) return;
     Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
@@ -427,8 +428,9 @@ class DetailPageController extends GetxController {
 
   @override
   void onClose() {
+    _closed = true;
     scrollController.dispose();
-    Get.find<MainController>().setAcitons([]);
+    if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([]);
     super.onClose();
   }
 }

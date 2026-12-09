@@ -1,6 +1,7 @@
 // ==JiruHubExtension==
 // @name         MangaDex
-// @version      v0.0.4
+// @version      v0.0.6
+// @discoverFilters true
 // @author       bethro
 // @lang         all
 // @license      MIT
@@ -16,19 +17,23 @@ function localized(values, language) {
     .find(value => typeof value === "string" && value.trim()) || "";
 }
 
-function mangaCard(manga, language, thumbnail = true) {
+function mangaCard(manga, language, thumbnail = true, statistics) {
   const cover = manga.relationships.find(item => item.type === "cover_art");
   const file = cover?.attributes?.fileName;
   return {
     title: localized(manga.attributes.title, language) || "Sin título",
     url: manga.id,
+    tags: (manga.attributes.tags || []).map(tag => localized(tag.attributes?.name, language)).filter(Boolean),
+    releaseDate: manga.attributes.year || null,
+    popularity: statistics?.[manga.id]?.follows ?? null,
     cover: file ? `https://uploads.mangadex.org/covers/${manga.id}/${file}${thumbnail ? ".256.jpg" : ""}` : null
   };
 }
 
 export default class extends Extension {
-  async req(url) {
+  async req(url, timeoutMs) {
     return this.request(url, {
+      timeoutMs,
       headers: {
         "Miru-Url": await this.getSetting("mangadex"),
         // MangaDex API requires the app's identifying User-Agent.
@@ -64,25 +69,68 @@ export default class extends Extension {
     });
   }
 
+  async cards(rows) {
+    const language = await this.getSetting("lang");
+    if (!rows.length) return [];
+    let statistics;
+    try {
+      const ids = rows.map(row => "manga[]=" + encodeURIComponent(row.id)).join("&");
+      statistics = (await this.req("/statistics/manga?" + ids, 2000)).statistics;
+    } catch (_) {
+      // Browsing still works if follower counts are unavailable.
+    }
+    return rows.map(row => mangaCard(row, language, true, statistics));
+  }
+
   async latest(page) {
     const offset = page > 1 ? (page - 1) * 30 : 0;
     const res = await this.req(
       `/manga?order[rating]=desc&limit=30&offset=${offset}&includes[]=cover_art`
     );
 
-    const language = await this.getSetting("lang");
-    return res.data.map(item => mangaCard(item, language));
+    return this.cards(res.data);
   }
 
-  async search(keyword, page) {
-    const limit = 30;
-    const offset = (page - 1) * limit;
-
-    const response = await this.req(
-      `/manga?title=${encodeURIComponent(keyword)}&limit=${limit}&offset=${offset}&includes[]=cover_art`
-    );
+  async createFilter() {
     const language = await this.getSetting("lang");
-    return response.data.map(item => mangaCard(item, language));
+    const options = {any: "Any"};
+    // Genre/tag IDs come from MangaDex, never guessed from translated text.
+    const response = await this.req("/manga/tag", 4000);
+    for (const row of response.data || []) {
+      const label = localized(row.attributes?.name, language);
+      if (typeof row.id === "string" && /^[0-9a-f-]{36}$/i.test(row.id) && label) {
+        options[row.id] = label;
+      }
+    }
+    const years = {any: "Any"};
+    for (let year = new Date().getFullYear() + 1; year >= 1900; year--) {
+      years[String(year)] = String(year);
+    }
+    return {
+      genre: {title: "Genre / tag", min: 0, max: 1, default: "any", options},
+      year: {title: "Year", min: 0, max: 1, default: "any", options: years}
+    };
+  }
+
+  async search(keyword, page, filter) {
+    const limit = 30;
+    const offset = (Math.max(1, Number(page) || 1) - 1) * limit;
+    const query = String(keyword || "").trim();
+    const params = [`limit=${limit}`, `offset=${offset}`, "includes[]=cover_art"];
+    if (query) params.push("title=" + encodeURIComponent(query));
+    else params.push("order[rating]=desc");
+    const genre = filter?.genre?.[0];
+    const year = filter?.year?.[0];
+    if (genre && genre !== "any") {
+      if (!/^[0-9a-f-]{36}$/i.test(genre)) throw Error("Invalid tag ID");
+      params.push("includedTags[]=" + encodeURIComponent(genre));
+    }
+    if (year && year !== "any") {
+      if (!/^\d{4}$/.test(year) || Number(year) < 1900 || Number(year) > 2100) throw Error("Invalid year");
+      params.push("year=" + encodeURIComponent(year));
+    }
+    const response = await this.req("/manga?" + params.join("&"));
+    return this.cards(response.data);
   }
 
 async detail(mangaId) {

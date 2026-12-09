@@ -62,6 +62,11 @@ class _DetailPageState extends State<DetailPage> {
     super.dispose();
   }
 
+  Widget _loadFailure() => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    Text(c.error.value),
+    TextButton(onPressed: c.isLoading.value ? null : c.onRefresh, child: Text('search.retry'.i18n)),
+  ]));
+
   Widget _buildAndroidDetail(BuildContext context) {
     return Scaffold(
       body: Obx(() {
@@ -73,10 +78,9 @@ class _DetailPageState extends State<DetailPage> {
         }
 
         if (c.error.value.isNotEmpty) {
-          return Center(
-            child: Text(c.error.value),
-          );
+          return _loadFailure();
         }
+        if (c.isLoading.value) return const Center(child: CircularProgressIndicator());
         final tabs = [
           if (!LayoutUtils.isTablet) Tab(text: episodesString),
           Tab(text: 'detail.overview'.i18n),
@@ -244,9 +248,7 @@ class _DetailPageState extends State<DetailPage> {
   Widget _buildDesktopDetail(BuildContext context) {
     return Obx(() {
       if (c.error.value.isNotEmpty) {
-        return Center(
-          child: Text(c.error.value),
-        );
+        return _loadFailure();
       }
 
       if (c.isLoading.value) {
@@ -315,12 +317,12 @@ class _DetailPageState extends State<DetailPage> {
                                 ),
                               ),
                               const SizedBox(height: 20),
-                              const DetailExtensionTile(),
+                              DetailExtensionTile(tag: widget.tag),
                               const SizedBox(height: 20),
                               Row(
                                 children: [
                                   // 收藏按钮
-                                  const DetailFavoriteButton(),
+                                  DetailFavoriteButton(tag: widget.tag),
                                   const SizedBox(width: 8),
                                   DetailTrackingButton(
                                     tag: widget.tag,
@@ -360,7 +362,7 @@ class _DetailPageState extends State<DetailPage> {
                       ),
                     ),
                     const SizedBox(height: 30),
-                    if (c.detail?.episodes != null) const DetailEpisodes(),
+                    if (c.detail?.episodes != null) DetailEpisodes(tag: widget.tag),
                     const SizedBox(height: 16),
                     Obx(
                       () {
@@ -566,7 +568,7 @@ class _DetailPageState extends State<DetailPage> {
   }
 }
 
-_buildInfoTile(BuildContext context, String title, String value) {
+Widget _buildInfoTile(BuildContext context, String title, String value) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisAlignment: MainAxisAlignment.center,

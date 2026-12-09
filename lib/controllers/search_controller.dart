@@ -1,10 +1,78 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/discover_filters.dart';
+import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 class SearchPageController extends GetxController {
+  SearchPageController({
+    bool Function()? adultPermission,
+    Stream<dynamic>? permissionChanges,
+    Iterable<ExtensionService> Function()? runtimes,
+    DiscoverRequestScheduler? scheduler,
+  }) : _readAdultPermission = adultPermission ?? SearchSourceAccess.adultAllowed,
+       _permissionChanges = permissionChanges,
+       _runtimes = runtimes ?? (() => ExtensionUtils.runtimes.values),
+       _scheduler = scheduler ?? DiscoverRequestScheduler.shared;
+
+  final bool Function() _readAdultPermission;
+  final Stream<dynamic>? _permissionChanges;
+  final Iterable<ExtensionService> Function() _runtimes;
+  final accessChanges = ValueNotifier<int>(0);
+  StreamSubscription<dynamic>? _permissionSubscription;
+  Worker? _searchWorker;
+  bool _closed = false;
+  final DiscoverRequestScheduler _scheduler;
+  DiscoverCancellation _request = DiscoverCancellation();
+  DiscoverFilterSelection filterSelection = DiscoverFilters.empty;
+
+  void setFilters(DiscoverFilterSelection selection) {
+    if (_closed || filterSelection == selection) return;
+    filterSelection = selection;
+    unawaited(getResult(_nextGeneration()));
+  }
+
+  int _nextGeneration() {
+    ++_generation;
+    _request.cancel();
+    _request = DiscoverCancellation();
+    return _generation;
+  }
+
+  void pause() {
+    isPageOpen = false;
+    _nextGeneration();
+    searchResultList.clear();
+    needRefresh = true;
+  }
+
+  bool _allowed(ExtensionService runtime) =>
+      SearchSourceAccess.allows(runtime.extension, adultAllowed: _readAdultPermission());
+
+  bool canOpenSource(String package) =>
+      !_closed && _runtimes().any((runtime) =>
+        runtime.extension.package == package && _allowed(runtime));
+
+  void _permissionChanged() {
+    if (_closed) return;
+    // Invalidate BEFORE publishing a filtered list. An in-flight adult
+    // response can never repopulate the list after the setting is revoked.
+    _nextGeneration();
+    searchResultList.removeWhere((source) => !_allowed(source.runitme));
+    accessChanges.value++;
+    if (isPageOpen) {
+      getRuntime(type: cuurentExtensionType.value);
+    } else {
+      needRefresh = true;
+    }
+  }
   Rx<ExtensionType?> cuurentExtensionType = Rx(null);
   final search = ''.obs;
   final searchResultList = <SearchResult>[].obs;
@@ -17,48 +85,129 @@ class SearchPageController extends GetxController {
 
   @override
   void onInit() {
-    ever(search, (callback) {
-      getResult(++_generation);
+    _searchWorker = ever(search, (_) {
+      if (!_closed) unawaited(getResult(_nextGeneration()));
     });
+    _permissionSubscription = (_permissionChanges ??
+        JiruHubStorage.settings.watch(key: SettingKey.enableNSFW))
+        .listen((_) => _permissionChanged());
     super.onInit();
   }
 
-  getRuntime({ExtensionType? type}) {
+  @override
+  void onClose() {
+    _closed = true;
+    ++_generation;
+    _request.cancel();
+    _permissionSubscription?.cancel();
+    _searchWorker?.dispose();
+    accessChanges.dispose();
+    super.onClose();
+  }
+
+  void getRuntime({ExtensionType? type}) {
+    if (_closed) return;
+    final generation = _nextGeneration();
+    if (cuurentExtensionType.value != type) filterSelection = DiscoverFilters.empty;
     cuurentExtensionType.value = type;
-    final exts = ExtensionUtils.runtimes.values.toList();
+    final exts = _runtimes().toList();
     if (type != null) {
       exts.removeWhere((element) => element.extension.type != type);
     }
-    if (!JiruHubStorage.getSetting(SettingKey.enableNSFW)) {
-      exts.removeWhere((element) => element.extension.nsfw);
-    }
-    searchResultList.clear();
-    for (var element in exts) {
-      searchResultList.add(SearchResult(runitme: element));
-    }
-    getResult(++_generation);
+    exts.removeWhere((element) => !_allowed(element));
+    searchResultList.assignAll([
+      for (var i = 0; i < exts.length; i++)
+        SearchResult(runitme: exts[i], resultLimit: DiscoverPagination.quota(i, exts.length)),
+    ]);
+    getResult(generation);
     needRefresh = false;
   }
 
   Future<void> getResult(int generation) async {
+    if (_closed || generation != _generation) return;
+    searchResultList.removeWhere((source) => !_allowed(source.runitme));
     final query = search.value.trim();
     final sources = searchResultList.toList();
     for (final source in sources) {
-      source.completed = false;
+      source.page = 0;
+      source.hasMore = source.resultLimit > 0;
+      source.noProgress = 0;
+      source.endReason = source.hasMore ? null : DiscoverPageEnd.memoryLimit;
+      source.completed = !source.hasMore;
       source.error = null;
       source.result = null;
+      source.nativeApplied = const {};
+    }
+    await _loadPage(sources.where((source) => source.hasMore).toList(), query, generation);
+  }
+
+  Future<void> retryFailed() async {
+    if (_closed || searchResultList.any((source) => !source.completed)) return;
+    await _loadPage(searchResultList.where((source) => source.error != null &&
+      source.hasMore && _allowed(source.runitme)).toList(), search.value.trim(), _generation);
+  }
+
+  Future<void> loadMore() async {
+    if (_closed) return;
+    searchResultList.removeWhere((source) => !_allowed(source.runitme));
+    if (searchResultList.any((s) => !s.completed)) return;
+    await _loadPage(searchResultList.where((s) => s.hasMore && s.error == null).toList(),
+        search.value.trim(), _generation);
+  }
+
+  Future<void> _loadPage(List<SearchResult> sources, String query, int generation) async {
+    if (_closed || generation != _generation) return;
+    final request = _request;
+    final selection = filterSelection;
+    bool current(SearchResult source) => !_closed && generation == _generation &&
+        !request.cancelled && _allowed(source.runitme);
+    for (final source in sources) {
+      source.completed = false;
+      source.error = null;
     }
     searchResultList.refresh();
     await Future.wait(sources.map((source) async {
+      if (!current(source)) return;
+      final next = source.page + 1;
       try {
-        final result = query.isEmpty
-            ? await source.runitme.latest(1)
-            : await source.runitme.search(query, 1);
-        if (generation == _generation) source.result = result;
+        Future<void> loadSchema() async {
+          if (!source.runitme.extension.discoverFilters || source.nativeSchema != null ||
+              !current(source)) return;
+          try {
+            final schema = await _scheduler.schedule(source.runitme, request,
+              () => source.runitme.createFilter());
+            if (current(source)) source.nativeSchema = DiscoverFilters.compatible(schema);
+          } catch (_) {
+            // A failed capability probe is not a failed catalog request.
+            // Keep local filtering available, and retry the probe on renewal.
+          }
+        }
+
+        if (next == 1 && DiscoverFilters.active(selection)) {
+          await loadSchema();
+          if (!current(source)) return;
+          source.nativeApplied = DiscoverFilters.native(source.nativeSchema ?? const {}, selection);
+        }
+        final filters = source.nativeApplied;
+        final batch = await _scheduler.schedule(source.runitme, request, () =>
+          query.isEmpty && filters.isEmpty ? source.runitme.latest(next) :
+            source.runitme.search(query, next, filter: filters.isEmpty ? null : DiscoverFilters.copy(filters)));
+        if (!current(source)) return;
+        final advance = DiscoverPagination.advance(source.result ?? const [], batch,
+          page: next, noProgress: source.noProgress, limit: source.resultLimit);
+        source.result = advance.items;
+        source.page = advance.page;
+        source.noProgress = advance.noProgress;
+        source.endReason = advance.end;
+        source.hasMore = advance.hasMore;
+        // Publish the page before fetching optional native filter choices.
+        searchResultList.refresh();
+        if (next == 1 && !DiscoverFilters.active(selection)) await loadSchema();
       } catch (error) {
-        if (generation == _generation) source.error = error.toString();
+        if (current(source)) source.error = error is TimeoutException
+            ? 'Timeout' : error.runtimeType.toString();
       } finally {
-        if (generation == _generation) {
+        if (current(source)) {
           source.completed = true;
           searchResultList.refresh();
         }
@@ -66,13 +215,15 @@ class SearchPageController extends GetxController {
     }));
   }
 
-  getPackgeByIndex(int index) {
+  String getPackgeByIndex(int index) {
     return searchResultList[index].runitme.extension.package;
   }
 
-  callRefresh() {
+  void callRefresh() {
+    if (_closed) return;
+    accessChanges.value++;
     if (isPageOpen) {
-      getRuntime();
+      getRuntime(type: cuurentExtensionType.value);
     } else {
       needRefresh = true;
     }
@@ -81,11 +232,19 @@ class SearchPageController extends GetxController {
 
 class SearchResult {
   final ExtensionService runitme;
+  final int resultLimit;
   List<ExtensionListItem>? result;
   String? error;
   bool completed;
+  int page = 0;
+  bool hasMore = true;
+  int noProgress = 0;
+  DiscoverPageEnd? endReason;
+  Map<String, ExtensionFilter>? nativeSchema;
+  Map<String, List<String>> nativeApplied = const {};
   SearchResult({
     required this.runitme,
+    this.resultLimit = DiscoverPagination.maxSourceItems,
     this.error,
     this.result,
     this.completed = false,

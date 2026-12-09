@@ -1,6 +1,7 @@
 // ==MiruExtension==
 // @name         JiruHub Latino
-// @version      v0.3.5
+// @version      v0.3.8
+// @discoverFilters true
 // @author       jephMD
 // @lang         es
 // @license      MIT
@@ -59,61 +60,124 @@ function hmacSha1Hex(key, msg) {
   return hex;
 }
 
+function catalogGenres(anime) {
+  return typeof anime.genres === "string" ? anime.genres.split(",").map(tag => tag.trim()).filter(Boolean) : [];
+}
+function catalogYear(anime) {
+  const value = String(anime.releaseDate || anime.year || "");
+  const match = /^(\d{4})(?:-\d{2}(?:-\d{2})?)?$/.exec(value);
+  const year = match ? Number(match[1]) : 0;
+  return year >= 1900 && year <= 2100 ? String(year) : null;
+}
+function nativeField(title, options) {
+  return {title, min: 0, max: 1, default: "any", options: {any: "Todos", ...options}};
+}
+function catalogCard(anime) {
+  return {
+    title: anime.title,
+    url: anime.id,
+    cover: anime.cover,
+    tags: catalogGenres(anime),
+    releaseDate: anime.releaseDate || anime.year || null,
+    popularity: Number.isInteger(anime.popularity) ? anime.popularity : null
+  };
+}
+
 export default class extends Extension {
   constructor() {
     super();
     this.animeList = null;
+    this.catalogAt = 0;
+    this.catalogPending = null;
+    this.catalogFailures = 0;
+    this.catalogRetryAt = 0;
   }
 
-  async load() {
-    if (this.animeList) return this.animeList;
-    try {
-      const raw = await this.request("", { headers: { "Miru-Url": API_URL } });
-      const data = typeof raw === "string" ? JSON.parse(raw) : raw;
-      this.animeList = (data && Array.isArray(data.animes)) ? data.animes : [];
-      const nagatoro = this.animeList.find(a => a.title === "Ijiranaide, Nagatoro-san");
-      if (nagatoro && nagatoro.cover === "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx132657-g5JvG13nLr6s.jpg") {
-        nagatoro.cover = "https://cdn.myanimelist.net/images/anime/1900/110097.jpg";
+  // Register the runtime even when the network is offline. The catalog
+  // is loaded lazily on first use, not during extension initialization.
+  async load() {}
+
+  _now() { return Date.now(); }
+
+  async _catalog() {
+    const now = this._now();
+    if (this.animeList !== null && now - this.catalogAt < 600000) return this.animeList;
+    if (this.catalogPending) return this.catalogPending;
+    if (now < this.catalogRetryAt) {
+      if (this.animeList !== null) return this.animeList;
+      throw Error("Catalog temporarily unavailable; retry shortly");
+    }
+    const pending = Promise.resolve().then(async () => {
+      try {
+        const raw = await this.request("", {headers: {"Miru-Url": API_URL}, timeoutMs: 8000});
+        const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (!data || !Array.isArray(data.animes)) throw Error("Invalid catalog response");
+        const list = data.animes;
+        const nagatoro = list.find(a => a.title === "Ijiranaide, Nagatoro-san");
+        if (nagatoro && nagatoro.cover === "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx132657-g5JvG13nLr6s.jpg") {
+          nagatoro.cover = "https://cdn.myanimelist.net/images/anime/1900/110097.jpg";
+        }
+        this.animeList = list;
+        this.catalogAt = this._now();
+        this.catalogFailures = 0;
+        this.catalogRetryAt = 0;
+        return list;
+      } catch (error) {
+        this.catalogFailures++;
+        this.catalogRetryAt = this._now() + Math.min(30000, 2000 * Math.pow(2, Math.min(4, this.catalogFailures - 1)));
+        // Never write an empty array on failure. A previously successful
+        // catalog is still useful while offline, without renewing its TTL.
+        if (this.animeList !== null) return this.animeList;
+        throw error;
       }
-      return this.animeList;
-    } catch {
-      this.animeList = [];
-      return this.animeList;
+    });
+    this.catalogPending = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.catalogPending === pending) this.catalogPending = null;
     }
   }
 
   async latest(page) {
-    const list = await this.load();
+    const list = await this._catalog();
     const p = Math.max(1, parseInt(page) || 1);
     const start = (p - 1) * PAGE_SIZE;
-    return list.slice(start, start + PAGE_SIZE).map(a => ({
-      title: a.title,
-      url: a.id,
-      cover: a.cover
-    }));
+    return list.slice(start, start + PAGE_SIZE).map(catalogCard);
   }
 
-  async search(kw, page) {
-    const list = await this.load();
+  async createFilter() {
+    const list = await this._catalog();
+    const genres = [...new Set(list.flatMap(catalogGenres))].sort((a,b) => a.localeCompare(b));
+    const years = [...new Set(list.map(catalogYear).filter(Boolean))].sort((a,b) => Number(b)-Number(a));
+    return {
+      genre: nativeField("Género", Object.fromEntries(genres.map(tag => ["tag:" + tag, tag]))),
+      year: nativeField("Año", Object.fromEntries(years.map(year => [year, year])))
+    };
+  }
+
+  async search(kw, page, filter) {
+    const list = await this._catalog();
     const q = (kw || "").toLowerCase().trim();
-    if (!q) return [];
+    const genre = filter?.genre?.[0];
+    const year = filter?.year?.[0];
     const filtered = list.filter(a => {
       const title = (a.title || "").toLowerCase();
-      const genres = (a.genres || "").toLowerCase();
+      const genres = catalogGenres(a);
       const desc = (a.description || "").toLowerCase();
-      return title.includes(q) || genres.includes(q) || desc.includes(q);
+      if (q && !title.includes(q) && !genres.some(tag => tag.toLowerCase().includes(q)) && !desc.includes(q)) return false;
+      if (genre && genre !== "any" &&
+          (!genre.startsWith("tag:") || !genres.includes(genre.slice(4)))) return false;
+      if (year && year !== "any" && catalogYear(a) !== year) return false;
+      return true;
     });
     const p = Math.max(1, parseInt(page) || 1);
     const start = (p - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE).map(a => ({
-      title: a.title,
-      url: a.id,
-      cover: a.cover
-    }));
+    return filtered.slice(start, start + PAGE_SIZE).map(catalogCard);
   }
 
   async detail(id) {
-    const list = await this.load();
+    const list = await this._catalog();
     const anime = list.find(a => a.id === id);
     if (!anime) return { title: "No encontrado", cover: "", desc: "", episodes: [] };
     let episodesOut = [];

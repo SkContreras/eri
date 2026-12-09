@@ -10,12 +10,14 @@ class GridItemTile extends StatefulWidget {
     this.subtitle,
     this.onTap,
     this.headers,
+    this.thumbnail = false,
   });
   final String title;
   final String? cover;
   final String? subtitle;
   final Function()? onTap;
   final Map<String, String>? headers;
+  final bool thumbnail;
 
   @override
   State<GridItemTile> createState() => _GridItemTileState();
@@ -36,6 +38,7 @@ class _GridItemTileState extends State<GridItemTile> {
             alt: widget.title,
             url: widget.cover,
             headers: widget.headers,
+            thumbnail: widget.thumbnail,
           ),
         ),
         Positioned(
@@ -138,6 +141,7 @@ class _GridItemTileState extends State<GridItemTile> {
                       alt: widget.title,
                       url: widget.cover,
                       headers: widget.headers,
+            thumbnail: widget.thumbnail,
                     ),
                   )),
             ),

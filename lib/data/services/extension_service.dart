@@ -10,6 +10,8 @@ import 'package:jiruhub/data/services/extension_jscore_plugin.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
@@ -29,7 +31,9 @@ class ExtensionService {
   static Map<dynamic, dynamic> evalMap = {};
   String className = '';
   bool isinit = false;
-  initRuntime(Extension ext) async {
+  final _operations = ExtensionOperationQueue();
+  DiscoverCancellation? _activeDiscovery;
+  Future<ExtensionService> initRuntime(Extension ext) async {
     extension = ext;
     className = extension.package.replaceAll('.', '');
     // example: if the package name is com.example.extension the class name will be comexampleextension
@@ -53,24 +57,27 @@ class ExtensionService {
       ExtensionUtils.addLog(
         extension,
         ExtensionLogLevel.info,
-        args[0],
+        args[0].toString(),
       );
     }
 
     jsRequest(dynamic args) async {
-      _cuurentRequestUrl = args[0];
-      final headers = args[1]['headers'] ?? {};
+      final scope = _activeDiscovery;
+      scope?.throwIfCancelled();
+      final url = args[0] as String;
+      final options = Map<String, dynamic>.from(args[1] as Map);
+      _cuurentRequestUrl = url;
+      final headers = Map<String, dynamic>.from(options['headers'] as Map? ?? {});
       if (headers['User-Agent'] == null) {
         headers['User-Agent'] = JiruHubStorage.getUASetting();
       }
 
-      final url = args[0];
-      final method = args[1]['method'] ?? 'get';
-      final requestBody = args[1]['data'];
+      final method = options['method'] as String? ?? 'get';
+      final requestBody = options['data'];
 
       final log = ExtensionNetworkLog(
         extension: extension,
-        url: args[0],
+        url: url,
         method: method,
         requestHeaders: headers,
       );
@@ -80,11 +87,20 @@ class ExtensionService {
         log,
       );
 
+      final requested = options['timeoutMs'];
+      final requestedMs = requested is int && requested > 0 ? requested : null;
+      final timeoutMs = scope == null ? requestedMs :
+          (requestedMs == null || requestedMs > 12000 ? 12000 : requestedMs);
+      final cancel = timeoutMs != null || scope != null ? CancelToken() : null;
+      final detach = scope?.onCancel((reason) => cancel?.cancel(reason));
+      final timer = timeoutMs == null ? null : Timer(
+          Duration(milliseconds: timeoutMs), () => cancel?.cancel('Request timed out'));
       try {
         final res = await dio.request<String>(
           url,
           data: requestBody,
-          queryParameters: args[1]['queryParameters'] ?? {},
+          cancelToken: cancel,
+          queryParameters: Map<String, dynamic>.from(options['queryParameters'] as Map? ?? {}),
           options: Options(
             headers: headers,
             method: method,
@@ -108,7 +124,7 @@ class ExtensionService {
       } on DioException catch (e) {
         log.url = e.requestOptions.uri.toString();
         log.requestHeaders = e.requestOptions.headers;
-        log.responseBody = e.response?.data;
+        log.responseBody = e.response?.data?.toString();
         log.responseHeaders = e.response?.headers.map.map(
           (key, value) => MapEntry(
             key,
@@ -121,6 +137,9 @@ class ExtensionService {
           log,
         );
         rethrow;
+      } finally {
+        timer?.cancel();
+        detach?.call();
       }
     }
 
@@ -130,26 +149,26 @@ class ExtensionService {
       return DatabaseService.registerExtensionSetting(
         ExtensionSetting()
           ..package = extension.package
-          ..title = args[0]['title']
-          ..key = args[0]['key']
-          ..value = args[0]['value']
-          ..type = ExtensionSetting.stringToType(args[0]['type'])
-          ..description = args[0]['description']
-          ..defaultValue = args[0]['defaultValue']
+          ..title = args[0]['title'] as String
+          ..key = args[0]['key'] as String
+          ..value = args[0]['value'] as String?
+          ..type = ExtensionSetting.stringToType(args[0]['type'] as String)
+          ..description = args[0]['description'] as String?
+          ..defaultValue = args[0]['defaultValue'] as String
           ..options = jsonEncode(args[0]['options']),
       );
     }
 
     jsGetMessage(dynamic args) async {
       final setting =
-          await DatabaseService.getExtensionSetting(extension.package, args[0]);
+          await DatabaseService.getExtensionSetting(extension.package, args[0] as String);
       return setting?.value ?? setting?.defaultValue;
     }
 
     jsCleanSettings(dynamic args) async {
       // debugPrint('cleanSettings: ${args[0]}');
       return DatabaseService.cleanExtensionSettings(
-          extension.package, List<String>.from(args[0]));
+          extension.package, List<String>.from(args[0] as Iterable));
     }
 
     jsQuerySelector(dynamic args) {
@@ -157,7 +176,7 @@ class ExtensionService {
       final selector = args[1];
       final fun = args[2];
 
-      final doc = parse(content).querySelector(selector);
+      final doc = parse(content as String).querySelector(selector as String);
       String result = '';
       switch (fun) {
         case 'text':
@@ -177,8 +196,8 @@ class ExtensionService {
       final selector = args[1];
       final fun = args[2];
 
-      final xpath = HtmlXPath.html(content);
-      final result = xpath.queryXPath(selector);
+      final xpath = HtmlXPath.html(content as String);
+      final result = xpath.queryXPath(selector as String);
       String returnVal = '';
       switch (fun) {
         case 'attr':
@@ -203,8 +222,8 @@ class ExtensionService {
     jsRemoveSelector(dynamic args) {
       final content = args[0];
       final selector = args[1];
-      final doc = parse(content);
-      doc.querySelectorAll(selector).forEach((element) {
+      final doc = parse(content as String);
+      doc.querySelectorAll(selector as String).forEach((element) {
         element.remove();
       });
       return doc.outerHtml;
@@ -214,14 +233,14 @@ class ExtensionService {
       final content = args[0];
       final selector = args[1];
       final attr = args[2];
-      final doc = parse(content).querySelector(selector);
+      final doc = parse(content as String).querySelector(selector as String);
       return doc?.attributes[attr];
     }
 
     jsQuerySelectorAll(dynamic args) async {
       final content = args["content"];
       final selector = args["selector"];
-      final doc = parse(content).querySelectorAll(selector);
+      final doc = parse(content as String).querySelectorAll(selector as String);
       final elements = jsonEncode(doc.map((e) {
         return e.outerHtml;
       }).toList());
@@ -250,7 +269,7 @@ class ExtensionService {
       handleDartBridge(String channelName, Function fn) {
         jsBridge.setHandler(channelName, (message) async {
           try {
-            final args = jsonDecode(message);
+            final args = jsonDecode(message as String);
             final result = await fn(args);
             await jsBridge.sendMessage(channelName, result);
           } catch (e) {
@@ -659,25 +678,62 @@ async function stringify(callback) {
     return await MiruRequest.getCookie(extension.webSite);
   }
 
-  Future<T> runExtension<T>(Future<T> Function() fun) async {
-    try {
-      return await fun();
-    } catch (e) {
-      ExtensionUtils.addLog(
-        extension,
-        ExtensionLogLevel.error,
-        e.toString(),
-      );
-      rethrow;
-    }
+  Future<T> runExtension<T>(Future<T> Function() fun) {
+    final scope = DiscoverCancellation.current;
+    return _operations.run(() async {
+      scope?.throwIfCancelled();
+      _activeDiscovery = scope;
+      try {
+        final result = await fun();
+        scope?.throwIfCancelled();
+        return result;
+      } catch (e) {
+        if (scope?.cancelled != true) {
+          ExtensionUtils.addLog(extension, ExtensionLogLevel.error, e.toString());
+        }
+        rethrow;
+      } finally {
+        _activeDiscovery = null;
+      }
+    });
   }
+
+  // Keep the runtime occupied until handlePromise settles; the outer
+  // scheduler can time out the UI without starting a second JS operation.
+  Duration get _promiseTimeout => _activeDiscovery == null
+      ? const Duration(seconds: 60) : const Duration(seconds: 20);
 
   Future<Map<String, String>> get _defaultHeaders async {
     return {
       "Referer": _cuurentRequestUrl,
-      "User-Agent": JiruHubStorage.getUASetting(),
+      "User-Agent": JiruHubStorage.getUASetting().toString(),
       "Cookie": await listCookie(),
     };
+  }
+
+  void _preparePublicCovers(List<ExtensionListItem> items) {
+    final defaults = <String, String>{
+      'User-Agent': JiruHubStorage.getUASetting().toString(),
+      'Referer': extension.webSite,
+    };
+    // Share immutable defaults per destination protocol for this page.
+    // Never obtain authenticated cookies for browsing artwork.
+    Map<String, String>? safe(String url) {
+      final headers = PublicCoverRequest.headers(url, defaults);
+      return headers == null ? null : Map.unmodifiable(headers);
+    }
+    final https = safe('https://cover.invalid');
+    final http = safe('http://cover.invalid');
+    for (final item in items) {
+      final address = PublicCoverRequest.url(item.cover);
+      if (address == null) {
+        item.headers = null;
+      } else if (item.headers != null) {
+        item.headers = PublicCoverRequest.headers(address, item.headers);
+      } else {
+        item.headers = Uri.parse(address).scheme == 'https' ? https : http;
+      }
+    }
   }
 
   Future<List<ExtensionListItem>> latest(int page) async {
@@ -686,15 +742,13 @@ async function stringify(callback) {
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.latest($page)'
             : 'stringify(()=>${className}Instance.latest($page))'),
+        timeout: _promiseTimeout,
       );
 
-      List<ExtensionListItem> result =
-          jsonDecode(jsResult.stringResult).map<ExtensionListItem>((e) {
-        return ExtensionListItem.fromJson(e);
-      }).toList();
-      for (var element in result) {
-        element.headers ??= await _defaultHeaders;
-      }
+      if (jsResult.isError) throw StateError(jsResult.stringResult);
+      final result = (jsonDecode(jsResult.stringResult) as List)
+          .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
+      _preparePublicCovers(result);
       return result;
     });
   }
@@ -709,14 +763,12 @@ async function stringify(callback) {
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)})'
             : 'stringify(()=>${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)}))'),
+        timeout: _promiseTimeout,
       );
-      List<ExtensionListItem> result =
-          jsonDecode(jsResult.stringResult).map<ExtensionListItem>((e) {
-        return ExtensionListItem.fromJson(e);
-      }).toList();
-      for (var element in result) {
-        element.headers ??= await _defaultHeaders;
-      }
+      if (jsResult.isError) throw StateError(jsResult.stringResult);
+      final result = (jsonDecode(jsResult.stringResult) as List)
+          .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
+      _preparePublicCovers(result);
       return result;
     });
   }
@@ -731,18 +783,20 @@ async function stringify(callback) {
           : 'stringify(()=>${className}Instance.createFilter())';
     } else {
       eval = _useLegacyJscBridge
-          ? '${className}Instance.createFilter(JSON.parse(\'${jsonEncode(filter)}\'))'
-          : 'stringify(()=>${className}Instance.createFilter(JSON.parse(\'${jsonEncode(filter)}\')))';
+          ? '${className}Instance.createFilter(${jsonEncode(filter)})'
+          : 'stringify(()=>${className}Instance.createFilter(${jsonEncode(filter)}))';
     }
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(eval),
+        timeout: _promiseTimeout,
       );
-      Map<String, dynamic> result = jsonDecode(jsResult.stringResult);
+      if (jsResult.isError) throw StateError(jsResult.stringResult);
+      final result = jsonDecode(jsResult.stringResult) as Map<String, dynamic>;
       return result.map(
         (key, value) => MapEntry(
           key,
-          ExtensionFilter.fromJson(value),
+          ExtensionFilter.fromJson(value as Map<String, dynamic>),
         ),
       );
     });
@@ -754,9 +808,10 @@ async function stringify(callback) {
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.detail("$url")'
             : 'stringify(()=>${className}Instance.detail(${jsonEncode(url)}))'),
+        timeout: _promiseTimeout,
       );
-      final result =
-          ExtensionDetail.fromJson(jsonDecode(jsResult.stringResult));
+      if (jsResult.isError) throw StateError(jsResult.stringResult);
+      final result = ExtensionDetail.fromJson(jsonDecode(jsResult.stringResult) as Map<String, dynamic>);
       result.headers ??= await _defaultHeaders;
       return result;
     });
@@ -768,8 +823,10 @@ async function stringify(callback) {
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.watch("$url")'
             : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
+        timeout: _promiseTimeout,
       );
-      final data = jsonDecode(jsResult.stringResult);
+      if (jsResult.isError) throw StateError(jsResult.stringResult);
+      final data = jsonDecode(jsResult.stringResult) as Map<String, dynamic>;
 
       switch (extension.type) {
         case ExtensionType.bangumi:
@@ -791,6 +848,7 @@ async function stringify(callback) {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(
             'stringify(()=>${className}Instance.checkUpdate(${jsonEncode(url)}))'),
+        timeout: _promiseTimeout,
       );
       return jsResult.stringResult;
     });

@@ -146,7 +146,8 @@ class TrailerResolver {
           final asset = await provider.resolve(media, recommendation: recommendation);
           if (allowed() && asset != null && asset.reference != id) {
             found.add(TrailerCandidate(asset: asset,
-              seasonConfirmed: format == 'TV' && asset.provider == 'jikan' && malId != null));
+              seasonConfirmed: AnimeDiscovery.tmdbType(format) == 'tv' &&
+                   asset.provider == 'jikan' && malId != null));
           }
         }
       } catch (error) {

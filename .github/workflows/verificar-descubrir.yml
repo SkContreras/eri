@@ -1,0 +1,57 @@
+name: Comprobar Descubrir
+on:
+  push:
+    branches: [main, codex/verificar-searsh, 'fix/discover-*']
+permissions:
+  contents: read
+jobs:
+  descubrir:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter 3.50.1
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Probar los filtros, fuentes y paginación
+        run: flutter test --no-pub --reporter expanded test/discover_catalog_test.dart test/discover_security_test.dart test/discover_concurrency_test.dart test/discover_identity_test.dart test/discover_filters_test.dart test/discover_pagination_test.dart test/discover_performance_test.dart
+      - name: Probar Inicio, reproductores y funciones existentes
+        if: success() || failure()
+        run: |
+          mapfile -t suites < <(find test -maxdepth 1 -name '*_test.dart' ! -name 'discover_*' ! -name 'preview_discover_test.dart' | sort)
+          flutter test --no-pub --reporter expanded "${suites[@]}"
+      - name: Analizar Descubrir
+        if: success() || failure()
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/views/pages/search/unified_catalog.dart lib/views/pages/search/search_page.dart lib/views/pages/search/catalog_results.dart lib/views/pages/search/discover_poster.dart lib/controllers/search_controller.dart lib/models/extension.dart lib/data/services/search_source_access.dart lib/data/services/discover_request_scheduler.dart lib/data/services/discover_identity.dart lib/data/services/discover_metadata_controller.dart lib/data/services/discover_filters.dart lib/data/services/discover_pagination.dart lib/data/services/discover_navigation.dart lib/utils/extension.dart lib/views/widgets/infinite_scroller.dart lib/router/router.dart lib/controllers/detail_controller.dart lib/views/pages/detail_page.dart lib/views/widgets/detail/detail_episodes.dart lib/utils/public_cover_request.dart lib/data/services/extension_service.dart lib/views/widgets/cover.dart lib/views/widgets/discover_thumbnail.dart lib/views/widgets/grid_item_tile.dart lib/views/widgets/extension_item_card.dart lib/views/pages/search/extension_searcher_page.dart test/discover_catalog_test.dart test/discover_security_test.dart test/discover_concurrency_test.dart test/discover_identity_test.dart test/discover_filters_test.dart test/discover_pagination_test.dart test/discover_performance_test.dart
+      - name: Comprobar los metadatos de las extensiones
+        if: (success() || failure()) && hashFiles('test/verify_discover_ext.cjs') != ''
+        run: node test/verify_discover_ext.cjs
+      - name: Renderizar el catálogo
+        id: render
+        if: (success() || failure()) && hashFiles('test/preview_discover_test.dart') != ''
+        run: |
+          python3 -m pip install --quiet --target "$RUNNER_TEMP/preview-python" Pillow
+          export PYTHONPATH="$RUNNER_TEMP/preview-python"
+          python3 test/preview_covers.py
+          flutter test --no-pub --reporter expanded test/preview_discover_test.dart
+          python3 - <<'PY'
+          import base64, io, os
+          from PIL import Image
+          for width in (1480,390):
+              im = Image.open(f"{os.environ['RUNNER_TEMP']}/descubrir-{width}.png").convert("RGB")
+              im.thumbnail((740,480))
+              buf = io.BytesIO()
+              im.save(buf, format="JPEG", quality=56)
+              print(f"PREVIEW{width}=" + base64.b64encode(buf.getvalue()).decode())
+          PY
+      - name: Guardar vistas previas
+        if: always() && steps.render.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: descubrir-escritorio-y-movil
+          path: ${{ runner.temp }}/descubrir-*.png
+          if-no-files-found: error

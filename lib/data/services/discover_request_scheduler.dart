@@ -1,0 +1,152 @@
+import 'dart:async';
+
+class DiscoverCancelled implements Exception {
+  const DiscoverCancelled();
+  @override
+  String toString() => 'Discover request superseded';
+}
+
+/// A generation or individual operation can be cancelled without waiting for JS.
+class DiscoverCancellation {
+  static final _zoneKey = Object();
+  static DiscoverCancellation? get current =>
+      Zone.current[_zoneKey] as DiscoverCancellation?;
+
+  Object? _reason;
+  final _listeners = <void Function(Object)>{};
+  bool get cancelled => _reason != null;
+
+  void throwIfCancelled() {
+    final reason = _reason;
+    if (reason != null) throw reason;
+  }
+
+  void Function() onCancel(void Function(Object) listener) {
+    final reason = _reason;
+    if (reason != null) {
+      listener(reason);
+      return () {};
+    }
+    _listeners.add(listener);
+    return () => _listeners.remove(listener);
+  }
+
+  void cancel([Object reason = const DiscoverCancelled()]) {
+    if (cancelled) return;
+    _reason = reason;
+    final listeners = _listeners.toList();
+    _listeners.clear();
+    for (final listener in listeners) {
+      listener(reason);
+    }
+  }
+
+  T run<T>(T Function() work) => runZoned(work, zoneValues: {_zoneKey: this});
+}
+
+class _QueuedRequest {
+  _QueuedRequest(this.key, this.start);
+  final Object key;
+  final void Function() start;
+}
+
+/// Bound actual running work, not just futures observed by the UI. Cancelled
+/// queued jobs never start; a running job retains its slot until it settles.
+class DiscoverRequestScheduler {
+  DiscoverRequestScheduler({
+    this.concurrency = 3,
+    this.operationTimeout = const Duration(seconds: 15),
+    this.queueTimeout = const Duration(seconds: 45),
+  }) : assert(concurrency > 0);
+
+  static final shared = DiscoverRequestScheduler();
+  final int concurrency;
+  final Duration operationTimeout, queueTimeout;
+  final _pending = <_QueuedRequest>[];
+  final _active = Set<Object>.identity();
+
+  int get activeCount => _active.length;
+  int get queuedCount => _pending.length;
+
+  Future<T> schedule<T>(Object runtime, DiscoverCancellation generation,
+      Future<T> Function() work) {
+    if (generation.cancelled) return Future<T>.error(const DiscoverCancelled());
+    final result = Completer<T>();
+    final operation = DiscoverCancellation();
+    late final _QueuedRequest job;
+    Timer? timer;
+    void Function()? detach;
+
+    void cleanup() {
+      timer?.cancel();
+      detach?.call();
+      detach = null;
+    }
+
+    void cancel(Object reason) {
+      if (result.isCompleted) return;
+      operation.cancel(reason);
+      cleanup();
+      result.completeError(reason);
+      if (_pending.remove(job)) _pump();
+      // If already running, do not free the slot until the real future ends.
+    }
+
+    Future<void> execute() async {
+      timer?.cancel();
+      timer = Timer(operationTimeout, () =>
+          cancel(TimeoutException('Extension request timed out', operationTimeout)));
+      try {
+        // Cancellation listeners are invoked synchronously; a pump triggered
+        // by one listener must not start another job of the cancelled parent.
+        generation.throwIfCancelled();
+        operation.throwIfCancelled();
+        final value = await operation.run(work);
+        if (!result.isCompleted) result.complete(value);
+      } catch (error, stack) {
+        if (!result.isCompleted) result.completeError(error, stack);
+      } finally {
+        cleanup();
+        _active.remove(runtime);
+        _pump();
+      }
+    }
+
+    job = _QueuedRequest(runtime, () => unawaited(execute()));
+    _pending.add(job);
+    timer = Timer(queueTimeout, () =>
+        cancel(TimeoutException('Extension queue timed out', queueTimeout)));
+    detach = generation.onCancel(cancel);
+    _pump();
+    return result.future;
+  }
+
+  void _pump() {
+    while (_active.length < concurrency) {
+      final index = _pending.indexWhere((job) => !_active.contains(job.key));
+      if (index < 0) return;
+      final job = _pending.removeAt(index);
+      _active.add(job.key);
+      job.start();
+    }
+  }
+}
+
+/// Every public operation on a single JS runtime shares one serial queue,
+/// including non-Discover callers. Do not let a rejected job poison the queue.
+class ExtensionOperationQueue {
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> run<T>(Future<T> Function() work) async {
+    final previous = _tail;
+    final turn = Completer<void>();
+    _tail = turn.future;
+    await previous;
+    try {
+      DiscoverCancellation.current?.throwIfCancelled();
+      return await work();
+    } finally {
+      turn.complete();
+    }
+  }
+}

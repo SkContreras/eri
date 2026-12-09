@@ -5,12 +5,12 @@ class Featured {
     this.youtubeId, this.cover, this.secondaryBackdrop, this.titleLogo,
     this.anilistId, this.malId, this.genres = const [], this.artworkYear, this.artworkFormat,
     this.artworkAliases = const [], this.trailerAniListId, this.trailerHasPrequel,
-    this.trailerSeasonNumber, this.recommendationId,
+    this.trailerSeasonNumber, this.recommendationId, this.episodeCount,
   });
   final String title, overview, reason, backdrop;
   String get identity => anilistId == null ? 'title:$title' : 'anilist:$anilistId';
   final List<String> meta;
-  final int? match, anilistId, malId, recommendationId;
+  final int? match, anilistId, malId, recommendationId, episodeCount;
   final List<String> genres, artworkAliases;
   final int? artworkYear, trailerAniListId, trailerSeasonNumber;
   final bool? trailerHasPrequel;

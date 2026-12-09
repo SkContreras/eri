@@ -20,6 +20,7 @@ import 'package:path/path.dart' as path;
 
 class ExtensionUtils {
   static Map<String, ExtensionService> runtimes = {};
+  static final runtimeChanges = ValueNotifier<int>(0);
   static Map<String, String> extensionErrorMap = {};
 
   static String get extensionsDir => path.join(
@@ -181,6 +182,7 @@ class ExtensionUtils {
   }
 
   static _reloadPage() {
+    runtimeChanges.value++;
     // 重载扩展页面
     if (Get.isRegistered<ExtensionPageController>()) {
       Get.find<ExtensionPageController>().callRefresh();
@@ -279,6 +281,7 @@ class ExtensionUtils {
       result[match.group(1)!] = match.group(2);
     }
     result['nsfw'] = result['nsfw'] == "true";
+    result['discoverFilters'] = result['discoverFilters'] == "true";
     return Extension.fromJson(result);
   }
 }

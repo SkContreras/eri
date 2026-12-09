@@ -16,6 +16,7 @@ Extension _$ExtensionFromJson(Map<String, dynamic> json) => Extension(
       webSite: json['webSite'] as String,
       name: json['name'] as String,
       nsfw: json['nsfw'] as bool? ?? false,
+      discoverFilters: json['discoverFilters'] as bool? ?? false,
       icon: json['icon'] as String?,
       url: json['url'] as String?,
       description: json['description'] as String?,
@@ -23,6 +24,7 @@ Extension _$ExtensionFromJson(Map<String, dynamic> json) => Extension(
 
 Map<String, dynamic> _$ExtensionToJson(Extension instance) => <String, dynamic>{
       'nsfw': instance.nsfw,
+      'discoverFilters': instance.discoverFilters,
       'package': instance.package,
       'author': instance.author,
       'version': instance.version,
@@ -69,6 +71,11 @@ ExtensionListItem _$ExtensionListItemFromJson(Map<String, dynamic> json) =>
       headers: (json['headers'] as Map<String, dynamic>?)?.map(
         (k, e) => MapEntry(k, e as String),
       ),
+      tags: ExtensionListItem.readTags(json['tags']),
+      popularity: ExtensionListItem.readPopularity(json['popularity']),
+      releaseDate: ExtensionListItem.readReleaseDate(json['releaseDate']),
+      anilistId: ExtensionListItem.readPositiveInt(json['anilistId']),
+      episodeCount: ExtensionListItem.readPositiveInt(json['episodeCount']),
     );
 
 Map<String, dynamic> _$ExtensionListItemToJson(ExtensionListItem instance) =>
@@ -78,6 +85,11 @@ Map<String, dynamic> _$ExtensionListItemToJson(ExtensionListItem instance) =>
       'cover': instance.cover,
       'update': instance.update,
       'headers': instance.headers,
+      'tags': instance.tags,
+      'popularity': instance.popularity,
+      'releaseDate': instance.releaseDate,
+      'anilistId': instance.anilistId,
+      'episodeCount': instance.episodeCount,
     };
 
 ExtensionDetail _$ExtensionDetailFromJson(Map<String, dynamic> json) =>

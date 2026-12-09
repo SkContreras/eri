@@ -5,6 +5,8 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/extension/extension_page.dart';
@@ -62,12 +64,14 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/search_extension',
-          builder: (context, state) => _animation(
-            ExtensionSearcherPage(
-              package: state.uri.queryParameters['package']!,
-              keyWord: state.uri.queryParameters['keyWord'],
-            ),
-          ),
+          builder: (context, state) {
+            final package = state.uri.queryParameters['package'];
+            if (!DiscoverNavigation.valid(package)) return Center(child: Text('search.invalid-destination'.i18n));
+            return _animation(ExtensionSearcherPage(
+              package: package!, keyWord: state.uri.queryParameters['keyWord'],
+              initialFilters: DiscoverNavigation.sourceFilters(state.uri),
+            ));
+          },
         ),
         GoRoute(
           path: '/extension',
@@ -105,19 +109,22 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/detail',
-          builder: (context, state) => _animation(
-            DetailPage(
-              url: state.uri.queryParameters['url']!,
-              package: state.uri.queryParameters['package']!,
-            ),
-          ),
+          builder: (context, state) {
+            final package = state.uri.queryParameters['package'];
+            final url = state.uri.queryParameters['url'];
+            if (DiscoverNavigation.detailLocation(package, url) == null) {
+              return Center(child: Text('search.invalid-destination'.i18n));
+            }
+            return _animation(DetailPage(url: url!, package: package!,
+              tag: DiscoverNavigation.detailTag(package, url)));
+          },
         ),
       ],
     )
   ],
 );
 
-_animation(Widget child) {
+Widget _animation(Widget child) {
   return Animate(
     child: child,
   ).moveY(

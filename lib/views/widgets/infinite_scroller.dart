@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -28,37 +29,49 @@ class InfiniteScroller extends StatefulWidget {
 }
 
 class _InfiniteScrollerState extends State<InfiniteScroller> {
-  bool _isLoding = false;
+  bool _busy = false;
 
   @override
   void initState() {
+    super.initState();
     if (!Platform.isAndroid && widget.refreshOnStart) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
-        widget.onRefresh();
+        if (mounted) unawaited(_refresh());
       });
     }
-    super.initState();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (!mounted || _busy) return;
+    _busy = true;
+    try {
+      await action();
+    } catch (error, stack) {
+      // Release the lock even if a consumer's refresh/load fails.
+      debugPrint('InfiniteScroller: ${error.runtimeType}\n$stack');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _refresh() => _run(widget.onRefresh);
+
+  Future<void> _load() async {
+    if (!widget.enableInfiniteScroll) return;
+    await _run(widget.onLoad);
   }
 
   void _onScroll(ScrollMetrics metrics) {
-    if (metrics.atEdge && metrics.pixels == metrics.maxScrollExtent) {
-      if (_isLoding || !widget.enableInfiniteScroll) {
-        return;
-      }
-      widget.onLoad().then((_) {
-        if (mounted) {
-          setState(() {
-            _isLoding = false;
-          });
-        }
-      });
+    if (metrics.maxScrollExtent > 0 &&
+        metrics.pixels >= metrics.maxScrollExtent - 120) {
+      unawaited(_load());
     }
   }
 
   Widget _buildAndroid(BuildContext context) {
     return EasyRefresh(
       controller: widget.easyRefreshController,
-      onRefresh: widget.onRefresh,
+      onRefresh: _refresh,
       header: const ClassicHeader(
         processedDuration: Duration.zero,
         showMessage: false,
@@ -70,7 +83,7 @@ class _InfiniteScrollerState extends State<InfiniteScroller> {
         showText: false,
       ),
       refreshOnStart: widget.refreshOnStart,
-      onLoad: widget.onLoad,
+      onLoad: widget.enableInfiniteScroll ? _load : null,
       child: widget.child,
     );
   }
@@ -78,7 +91,7 @@ class _InfiniteScrollerState extends State<InfiniteScroller> {
   Widget _buildDesktop(BuildContext context) {
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
-        if (notification is ScrollUpdateNotification) {
+        if (notification is ScrollUpdateNotification && notification.depth == 0) {
           _onScroll(notification.metrics);
         }
         return false;

@@ -131,11 +131,10 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
     if (!allowed() || credential == null) return [];
     final titles = media['titles'];
     final year = media['year'];
-    final format = media['format'];
+    final type = AnimeDiscovery.tmdbType(media['format']);
     if (titles is! List<String> || titles.isEmpty || year is! int ||
-        !['MOVIE', 'TV'].contains(format)) return [];
+        type == null) return [];
     final language = media['preferredLanguage'] is String ? media['preferredLanguage'] as String : 'ja';
-    final type = format == 'MOVIE' ? 'movie' : 'tv';
     final searchTitles = type == 'movie' ? titles : seriesTitles(titles);
     if (searchTitles.isEmpty) return [];
     final query = searchTitles.first;
