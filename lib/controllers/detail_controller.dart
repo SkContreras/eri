@@ -483,7 +483,7 @@ class DetailPageController extends GetxController {
       final target=currentEpisode.destinations.where((d)=>d.source.package==package&&
         d.source.url==url&&_destinationAvailable(d)).firstOrNull;
       if(target!=null)await goWatch(context,target.episodeGroup.urls,target.index,target.group,
-        destination:target,canonicalKeys:catalog.playlistKeys(target),releaseId:currentEpisode.release.id);
+        destination:target,canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),releaseId:currentEpisode.release.id);
       return;
     }
     final candidates=currentEpisode.destinations.where(_destinationAvailable).toList();
@@ -530,9 +530,12 @@ class DetailPageController extends GetxController {
           }
         }
       }
-      final outcome=await goWatch(context,target.episodeGroup.urls,target.index,target.group,destination:target,
-        canonicalKeys:catalog.playlistKeys(target),prepared:choice.watch,
-        releaseId:selected.release.id,recoverableKeys:recoverable);
+      final outcome=target.timeline!=null
+        ?await _playTimeline(context,target,choice.watch,active:active,
+          recoverableKeys:recoverable)
+        :await goWatch(context,target.episodeGroup.urls,target.index,target.group,destination:target,
+          canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),
+          prepared:choice.watch,releaseId:selected.release.id,recoverableKeys:recoverable);
       if(outcome is! CatalogPlaybackRecovery||!active()||!recoverable.contains(outcome.key))return;
       // Pop completion is NOT native disposal completion.
       try{await outcome.released.timeout(const Duration(seconds:15));}catch(_){break;}
@@ -548,6 +551,34 @@ class DetailPageController extends GetxController {
     }
     if(active())showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n',
       severity:fluent.InfoBarSeverity.error);
+  }
+
+  Future<CatalogPlaybackRecovery?> _playTimeline(BuildContext context,EpisodeDestination target,
+      ExtensionBangumiWatch prepared,{required bool Function() active,
+      required Set<CanonicalEpisodeKey> recoverableKeys})async{
+    final binding=target.timeline!;
+    if(!binding.validatesDetail(target.source.detail)||!active())return null;
+    final shared=EpisodeProgressStore.canonical(binding.key);
+    final resume=EpisodeProgressStore.compatibleResume(shared,binding.canonicalDuration,
+      edition:binding.edition,scope:binding.scope)??0;
+    for(var part=binding.segmentIndex(resume);part<binding.segments.length&&active();part++){
+      final segment=binding.segments[part];
+      final groups=target.source.detail.episodes!;
+      final window=EpisodePlaybackWindow(binding,part,resume:resume);
+      final partTarget=EpisodeDestination(target.source,segment.group,segment.index,timeline:binding);
+      if(!context.mounted||!_destinationAvailable(partTarget))return null;
+      final result=await goWatch(context,groups[segment.group].urls,segment.index,segment.group,
+        destination:partTarget,prepared:part==0?prepared:null,
+        canonicalKeys:{segment.index:binding.key},canonicalEditions:{segment.index:binding.edition},
+        releaseId:binding.key.releaseId,recoverableKeys:recoverableKeys.contains(binding.key)?{binding.key}:{},
+        playbackWindow:window);
+      if(result is! CatalogPlaybackRecovery||!active()||result.key!=binding.key)return null;
+      if(!result.segmentCompleted)return result;
+      // The next fragment cannot start until native player teardown finishes.
+      try{await result.released.timeout(const Duration(seconds:15));}catch(_){return null;}
+      if(window.last)return null;
+    }
+    return null;
   }
 
   Future<void> getTMDBDetail() async {
@@ -662,6 +693,8 @@ class DetailPageController extends GetxController {
     int selectEpGroup, {
     EpisodeDestination? destination,
     Map<int,CanonicalEpisodeKey> canonicalKeys=const {},
+    Map<int,EpisodeEdition> canonicalEditions=const {},
+    EpisodePlaybackWindow? playbackWindow,
     ExtensionBangumiWatch? prepared,
     int? releaseId,
     Set<CanonicalEpisodeKey> recoverableKeys=const {},
@@ -693,7 +726,7 @@ class DetailPageController extends GetxController {
     if (type == ExtensionType.bangumi) {
       final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
-      if (player != 'built-in') {
+      if (player != 'built-in'&&playbackWindow==null) {
         showPlatformSnackbar(
           context: currentContext,
           content: FlutterI18n.translate(
@@ -735,6 +768,10 @@ class DetailPageController extends GetxController {
     }
 
     if (!targetAvailable() || !context.mounted) return;
+    if(playbackWindow!=null&&JiruHubStorage.getSetting(SettingKey.videoPlayer).toString()!='built-in'){
+      showPlatformSnackbar(context:context,content:Localizations.localeOf(context).languageCode=='es'
+        ?'Los intervalos verificados requieren el reproductor integrado.':'Reviewed intervals require the built-in player.');
+    }
     final result=await Navigator.of(context, rootNavigator: true).push<CatalogPlaybackRecovery>(
       PageRouteBuilder<CatalogPlaybackRecovery>(
         transitionDuration: const Duration(milliseconds: 600),
@@ -758,7 +795,8 @@ class DetailPageController extends GetxController {
               episodeGroupId: selectEpGroup,
               detailUrl: targetUrl,
               anilistID: releaseId==null||releaseId.toString()==aniListID.value?aniListID.value:'',
-              canonicalKeys:canonicalKeys,prepared:prepared,recoverableKeys:recoverableKeys,
+              canonicalKeys:canonicalKeys,canonicalEditions:canonicalEditions,playbackWindow:playbackWindow,
+              prepared:prepared,recoverableKeys:recoverableKeys,
             ),
           );
         }),

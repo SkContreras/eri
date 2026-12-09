@@ -63,8 +63,10 @@ class EpisodeProgressStore {
   }
   static int? compatibleResume(EpisodeProgress? progress,int actualDuration,{EpisodeEdition? edition,String? scope}){
     if(progress==null||progress.completed||actualDuration<=0||progress.position<=0)return null;
-    if(scope!=null&&progress.scope!=scope&&
-        (edition==null||edition==EpisodeEdition.unknown||progress.edition!=edition.name))return null;
+    if(scope!=null){
+      if(progress.edition!=null&&edition!=null&&progress.edition!=edition.name)return null;
+      if(progress.scope!=scope&&(edition==null||edition==EpisodeEdition.unknown||progress.edition!=edition.name))return null;
+    }
     final tolerance=(actualDuration*.02).round().clamp(8,30);
     return (actualDuration-progress.duration).abs()<=tolerance&&progress.position<actualDuration
       ?progress.position:null;
@@ -116,7 +118,7 @@ class EpisodeProgressStore {
         final old=canonical(episode.key,all);
         if(p!=null&&(old==null||p.savedAt>old.savedAt)){
           _putCanonical(all,episode.key,EpisodeProgress(p.position,p.duration,completed:p.completed,
-            savedAt:p.savedAt,edition:d.edition.name,scope:d.progressScope));changed=true;
+            savedAt:p.savedAt,edition:p.edition,scope:p.scope));changed=true;
         }
       }
     }
@@ -135,7 +137,7 @@ class EpisodeProgressStore {
     final epKey=episodeKey(group,episodeName,episodeUrl);
     final previous=EpisodeProgress.decode(entries.remove(epKey));
     entries[epKey]=EpisodeProgress(position.clamp(0,duration).toInt(),duration,
-      completed:completed || previous?.completed==true,savedAt:DateTime.now().millisecondsSinceEpoch).toMap();
+      completed:completed || previous?.completed==true,savedAt:DateTime.now().millisecondsSinceEpoch,edition:edition?.name,scope:scope).toMap();
     while(entries.length>2000){entries.remove(entries.keys.first);}
     all[key]=entries;
     if(canonicalKey!=null){

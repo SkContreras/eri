@@ -290,6 +290,10 @@ class UnifiedEpisodeCatalog {
       :a.number.compareTo(b.number));
   bool get playable=>episodes.any((e)=>e.destinations.isNotEmpty);
 
+  Map<int,EpisodeEdition> playlistEditions(EpisodeDestination target)=>{
+    for(final e in episodes)for(final d in e.destinations)
+      if(d.timeline==null&&d.source.key==target.source.key&&d.group==target.group)d.index:d.edition,
+  };
   Map<int,CanonicalEpisodeKey> playlistKeys(EpisodeDestination target)=>{
     for(final e in episodes)
       for(final d in e.destinations)
@@ -321,7 +325,7 @@ class CatalogPlaybackRecovery {
 bool compatibleRecoveryAudio(EpisodeDestination a,EpisodeDestination b)=>
   a.audio!=CatalogAudio.unknown&&a.audio==b.audio&&
   (a.audio!=CatalogAudio.other||a.audioLabel==b.audioLabel)&&
-  a.edition==b.edition;
+  a.edition!=EpisodeEdition.unknown&&a.edition==b.edition;
 
 /// Observations are local and version-scoped. Unknown resolution is null,
 /// not an invented 1080p label. Playback attempts and successes are separate.

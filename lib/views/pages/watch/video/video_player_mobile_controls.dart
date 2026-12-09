@@ -578,7 +578,7 @@ class _Footer extends StatelessWidget {
               Obx(
                 () => IconButton(
                   icon: const Icon(Icons.skip_previous),
-                  onPressed: controller.index.value > 0
+                  onPressed: !controller.segmented && controller.index.value > 0
                       ? () {
                           controller.index.value--;
                         }
@@ -607,7 +607,7 @@ class _Footer extends StatelessWidget {
                 () => IconButton(
                   icon: const Icon(Icons.skip_next),
                   onPressed:
-                      controller.playList.length - 1 > controller.index.value
+                      !controller.segmented && controller.playList.length - 1 > controller.index.value
                           ? () {
                               controller.index.value++;
                             }

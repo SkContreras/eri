@@ -57,6 +57,26 @@ class VideoPlayerController extends GetxController {
   final String anilistID;
   final EpisodePlaybackLease playbackLease;
   final Map<int,CanonicalEpisodeKey> canonicalKeys;
+  final Map<int,EpisodeEdition> canonicalEditions;
+  final EpisodePlaybackWindow? playbackWindow;
+  final Future<bool> Function(CanonicalEpisodeKey)? onSegmentComplete;
+  bool get segmented=>playbackWindow!=null;
+  bool _windowReady=false,_segmentFinishing=false,_segmentCompleted=false;
+  int _lastPhysical=0;
+  String _scope(int i)=>jsonEncode([runtime.extension.package,runtime.extension.version,detailUrl,episodeGroupId,playList[i].url]);
+  Duration displayPosition(Duration value)=>playbackWindow?.relative(value)??value;
+  Duration displayDuration(Duration value)=>playbackWindow==null?value:Duration(seconds:playbackWindow!.segment.length);
+  Future<void> _finishWindow()async{
+    final window=playbackWindow;
+    if(window==null||!_windowReady||_closing||_recovering||_segmentFinishing||_progressEpisode!=playIndex)return;
+    _segmentFinishing=true;
+    try{
+      await player.pause();
+      await EpisodeProgressStore.recordWindow(window,window.segment.end,completed:true);
+      _segmentCompleted=true;
+      if(!_closing)await onSegmentComplete?.call(window.key);
+    }catch(_){if(!_closing)sendMessage(Message(const Text('No se pudo guardar el intervalo.')));}
+  }
   ExtensionBangumiWatch? prepared;
   final Set<CanonicalEpisodeKey> recoverableKeys;
   final Future<bool> Function(CanonicalEpisodeKey)? onCatalogRecovery;
@@ -109,7 +129,8 @@ class VideoPlayerController extends GetxController {
     required this.runtime,
     required this.anilistID,
     required this.playbackLease,
-    this.canonicalKeys=const {},this.prepared,this.recoverableKeys=const {},this.onCatalogRecovery,
+    this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,
+    this.prepared,this.recoverableKeys=const {},this.onCatalogRecovery,this.onSegmentComplete,
   });
 
   // 播放器
@@ -153,39 +174,39 @@ class VideoPlayerController extends GetxController {
     LogicalKeyboardKey.mediaPlay: () => player.play(),
     LogicalKeyboardKey.mediaPause: () => player.pause(),
     LogicalKeyboardKey.mediaPlayPause: () => player.playOrPause(),
-    LogicalKeyboardKey.mediaTrackNext: () => player.next(),
-    LogicalKeyboardKey.mediaTrackPrevious: () => player.previous(),
+    LogicalKeyboardKey.mediaTrackNext: () {if(!segmented)player.next();},
+    LogicalKeyboardKey.mediaTrackPrevious: () {if(!segmented)player.previous();},
     LogicalKeyboardKey.space: () => player.playOrPause(),
     LogicalKeyboardKey.keyJ: () {
-      final rate = player.state.position +
+      final rate = position.value +
           Duration(
             milliseconds:
                 (((JiruHubStorage.getSetting(SettingKey.keyJ) as num?) ?? -10) * 1000).toInt(),
           );
-      player.seek(rate);
+      seek(rate);
     },
     LogicalKeyboardKey.keyI: () {
-      final rate = player.state.position +
+      final rate = position.value +
           Duration(
               milliseconds:
                   (((JiruHubStorage.getSetting(SettingKey.keyI) as num?) ?? 10) * 1000).toInt());
-      player.seek(rate);
+      seek(rate);
     },
     LogicalKeyboardKey.arrowLeft: () {
-      final rate = player.state.position +
+      final rate = position.value +
           Duration(
               milliseconds:
                   (((JiruHubStorage.getSetting(SettingKey.arrowLeft) as num?) ?? -2) * 1000)
                       .toInt());
-      player.seek(rate);
+      seek(rate);
     },
     LogicalKeyboardKey.arrowRight: () {
-      final rate = player.state.position +
+      final rate = position.value +
           Duration(
               milliseconds:
                   (((JiruHubStorage.getSetting(SettingKey.arrowRight) as num?) ?? 2) * 1000)
                       .toInt());
-      player.seek(rate);
+      seek(rate);
     },
     LogicalKeyboardKey.arrowUp: () {
       final volume = player.state.volume + 5.0;
@@ -412,6 +433,7 @@ class VideoPlayerController extends GetxController {
   _initPlayer() {
     // 切换剧集
     ever(index, (callback) {
+      if(segmented){if(index.value!=playIndex)index.value=playIndex;return;}
       play();
     });
 
@@ -430,6 +452,13 @@ class VideoPlayerController extends GetxController {
     // 自动切换下一集
     player.stream.completed.listen((event) {
       if (_closing) return;
+      if(segmented){
+        if(event&&_windowReady){
+          if(_lastPhysical>=playbackWindow!.segment.end-1)unawaited(_finishWindow());
+          else unawaited(_requestCatalogRecovery());
+        }
+        return;
+      }
       if (event) {
         _flushTaste();
         _recordEpisodeProgress(completed:true);
@@ -464,7 +493,7 @@ class VideoPlayerController extends GetxController {
 
     // 自动恢复上次播放进度
     player.stream.duration.listen((event) async {
-      if (_closing || _isAutoSeekPosition || event.inSeconds == 0) {
+      if (_closing || segmented || _isAutoSeekPosition || event.inSeconds == 0) {
         return;
       }
 
@@ -480,9 +509,10 @@ class VideoPlayerController extends GetxController {
           ?int.tryParse(history.progress):null;
       final key=canonicalKeys[requested];
       final shared=key==null?null:EpisodeProgressStore.canonical(key);
-      final resume=EpisodeProgressStore.compatibleResume(shared,event.inSeconds);
-      final seconds=shared!=null&&(saved==null||shared.savedAt>saved.savedAt)
-        ?(shared.completed?0:resume):saved!=null?(saved.completed?0:saved.position):legacy;
+      final resume=EpisodeProgressStore.compatibleResume(shared,event.inSeconds,
+        edition:canonicalEditions[requested]??EpisodeEdition.unknown,scope:_scope(requested));
+      final localResume=saved!=null?(saved.completed?0:saved.position):legacy;
+      final seconds=shared!=null&&(saved==null||shared.savedAt>saved.savedAt)&&resume!=null?resume:localResume;
       _isAutoSeekPosition=true;
       if(seconds!=null&&seconds>0&&seconds<event.inSeconds){
         player.seek(Duration(seconds:seconds));
@@ -526,7 +556,7 @@ class VideoPlayerController extends GetxController {
       if (dlnaDevice.value != null) {
         return;
       }
-      duration.value = event;
+      duration.value = displayDuration(event);
     });
 
     // 监听播放状态
@@ -542,7 +572,11 @@ class VideoPlayerController extends GetxController {
       if (dlnaDevice.value != null) {
         return;
       }
-      position.value = event;
+      position.value = displayPosition(event);
+      if(segmented&&_windowReady&&!_segmentFinishing){
+        _lastPhysical=event.inSeconds;
+        if(event.inMilliseconds>=playbackWindow!.segment.end*1000)unawaited(_finishWindow());
+      }
     });
 
     // 错误监听 — detectar fallo de reproducción
@@ -586,8 +620,9 @@ class VideoPlayerController extends GetxController {
     if (!Get.isRegistered<VideoPlayerController>(tag: title)) {
       return;
     }
-    player.stop();
+    await player.stop();
     isGettingWatchData.value = true;
+    _windowReady=false;_segmentCompleted=false;_segmentFinishing=false;
     try {
       await getWatchData();
       if (_closing) return;
@@ -605,6 +640,7 @@ class VideoPlayerController extends GetxController {
 
     try {
       if (watchData!.type == ExtensionWatchBangumiType.torrent) {
+        if(segmented)throw StateError('Reviewed intervals require a directly seekable stream');
         try {
           await getTorrentMediaFile();
         } catch (e) {
@@ -744,6 +780,7 @@ class VideoPlayerController extends GetxController {
           requestedIndex==index.value&&dlnaDevice.value==null){
         _progressEpisode=requestedIndex;
         _observeSource(true);
+        if(segmented&&_windowReady&&player.state.position.inSeconds>=playbackWindow!.segment.end)unawaited(_finishWindow());
       }
       isGettingWatchData.value = false;
       // 添加来自扩展的字幕
@@ -832,7 +869,7 @@ class VideoPlayerController extends GetxController {
 
   // Cambia al servidor — extrae su stream URL on-demand llamando watch(embedUrl)
   switchServer(String name) async {
-    if (_closing || !availableServers.containsKey(name)) return;
+    if (_closing || segmented || !availableServers.containsKey(name)) return;
     serverFailedMessage.value = '';
     isGettingWatchData.value = true;
 
@@ -1020,7 +1057,7 @@ class VideoPlayerController extends GetxController {
 
   // 切换画质
   switchQuality(String qualityUrl) async {
-    if (_closing) return;
+    if (_closing || segmented) return;
     final currentSecond = player.state.position.inSeconds;
     final headers = watchData!.headers;
     await player.open(
@@ -1050,6 +1087,13 @@ class VideoPlayerController extends GetxController {
 
   // Capture before stopping or changing episodes: libmpv may reset duration.
   Future<void> _recordEpisodeProgress({bool completed=false}) async {
+    final window=playbackWindow;
+    if(window!=null){
+      if(_windowReady&&!_segmentCompleted&&!_segmentFinishing&&window.segment.matchesDuration(player.state.duration.inSeconds)){
+        await EpisodeProgressStore.recordWindow(window,player.state.position.inSeconds).catchError((Object _){});
+      }
+      return;
+    }
     final i=_progressEpisode;
     if(i==null||i<0||i>=playList.length||dlnaDevice.value!=null||
         isGettingWatchData.value)return;
@@ -1059,13 +1103,14 @@ class VideoPlayerController extends GetxController {
     if(total<=0||(!completed&&position<=0))return;
     await EpisodeProgressStore.record(package:runtime.extension.package,url:detailUrl,
       group:episodeGroupId,episodeName:ep.name,episodeUrl:ep.url,
-      position:completed?total:position,duration:total,completed:completed,canonicalKey:canonicalKeys[i])
+      position:completed?total:position,duration:total,completed:completed,canonicalKey:canonicalKeys[i],
+      edition:canonicalEditions[i]??EpisodeEdition.unknown,scope:_scope(i))
       .catchError((Object _){});
   }
 
   // 保存历史记录
   _saveHistory() async {
-    if (duration.value.inSeconds == 0) {
+    if (segmented || duration.value.inSeconds == 0) {
       return;
     }
 
@@ -1166,6 +1211,7 @@ class VideoPlayerController extends GetxController {
 
   // 连接 DLNA 设备
   connectDLNADevice(DLNADevice device) async {
+    if(segmented){sendMessage(Message(const Text('Los intervalos verificados no admiten DLNA.')));return;}
     if (watchData == null) {
       sendMessage(Message(Text('等待视频加载'.i18n)));
       return;
@@ -1255,8 +1301,32 @@ class VideoPlayerController extends GetxController {
       return false;
     }
     if (_closing || !playbackLease.isActive) return false;
-    await player.open(Media(url, httpHeaders: headers));
-    return true;
+    final window=playbackWindow;
+    if(window==null){await player.open(Media(url,httpHeaders:headers));return true;}
+    // Validate the real duration while paused before revealing a segment.
+    // No guessed timestamps, and alternate servers must match the same cut.
+    try{
+      _windowReady=false;
+      await player.open(Media(url,httpHeaders:headers),play:false);
+      final clock=Stopwatch()..start();
+      while(!_closing&&player.state.duration.inSeconds<=0&&clock.elapsed<const Duration(seconds:8)){
+        await Future<void>.delayed(const Duration(milliseconds:100));
+      }
+      if(_closing||!window.segment.matchesDuration(player.state.duration.inSeconds)){
+        await player.stop();return false;
+      }
+      await player.seek(Duration(seconds:window.initial));
+      final seeking=Stopwatch()..start();
+      while(!_closing&&(player.state.position.inSeconds-window.initial).abs()>1&&seeking.elapsed<const Duration(seconds:4)){
+        await Future<void>.delayed(const Duration(milliseconds:100));
+      }
+      if(_closing||(player.state.position.inSeconds-window.initial).abs()>1||
+          player.state.position.inSeconds<window.segment.start){await player.stop();return false;}
+      _lastPhysical=player.state.position.inSeconds;
+      _windowReady=true;
+      await player.play();
+      return true;
+    }catch(_){_windowReady=false;try{await player.stop();}catch(_){}return false;}
   }
 
   // Inicializa mpv con una fuente local de video negro (sin red).
@@ -1305,7 +1375,8 @@ class VideoPlayerController extends GetxController {
 
   seek(Duration duration) async {
     if (dlnaDevice.value == null) {
-      player.seek(duration);
+      if(segmented){if(_windowReady&&!_segmentFinishing)await player.seek(playbackWindow!.physical(duration));}
+      else await player.seek(duration);
       return;
     }
     final curr = await dlnaDevice.value!.position();
@@ -1326,7 +1397,7 @@ class VideoPlayerController extends GetxController {
     _flushTaste();
     _resetTaste();
     final tracking=canonicalKeys[index.value];
-    if (!_recovering&&JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
+    if (!_recovering&&(!segmented||_segmentCompleted&&playbackWindow!.last)&&JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
       (canonicalKeys.isEmpty||tracking?.releaseId.toString()==anilistID&&tracking!.number>0)) {
       AniListProvider.editList(
         status: AnilistMediaListStatus.current,

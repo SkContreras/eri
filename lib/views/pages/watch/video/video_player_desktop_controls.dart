@@ -506,7 +506,7 @@ class _Footer extends StatelessWidget {
                         // 上一集
                         Obx(
                           () => IconButton(
-                            onPressed: controller.index.value > 0
+                            onPressed: !controller.segmented && controller.index.value > 0
                                 ? () {
                                     controller.index.value--;
                                   }
@@ -543,7 +543,7 @@ class _Footer extends StatelessWidget {
                         // 下一集
                         Obx(
                           () => IconButton(
-                            onPressed: controller.playList.length - 1 >
+                            onPressed: !controller.segmented && controller.playList.length - 1 >
                                     controller.index.value
                                 ? () {
                                     controller.index.value++;
@@ -793,7 +793,7 @@ class _EpisodeState extends State<_Episode> {
                             .toList(),
                         selectIndex: widget.controller.index.value,
                         onChange: (value) {
-                          widget.controller.index.value = value;
+                          if(!widget.controller.segmented)widget.controller.index.value = value;
                           router.pop();
                         },
                       ),
@@ -1192,12 +1192,12 @@ class _SeekBarState extends State<_SeekBar> {
     positionSubscription =
         widget.controller.player.stream.position.listen((event) {
       if (!_isDrag) {
-        position = event;
+        position = widget.controller.displayPosition(event);
       }
     });
     durationSubscription =
         widget.controller.player.stream.duration.listen((event) {
-      duration = event;
+      duration = widget.controller.displayDuration(event);
     });
   }
 
@@ -1225,7 +1225,7 @@ class _SeekBarState extends State<_SeekBar> {
       },
       onChangeEnd: (value) {
         _isDrag = false;
-        widget.controller.player.seek(
+        widget.controller.seek(
           Duration(
             seconds: value.toInt(),
           ),

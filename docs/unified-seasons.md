@@ -70,3 +70,31 @@ Source: https://github.com/manami-project/anime-offline-database . License: ODbL
 A per-series/global opt-in enables recovery to another verified source after a failed opening or a stalled fatal playback error. Strict manual mode disables recovery, and unknown audio editions cannot switch automatically. The old player saves canonical progress and the detail controller awaits the actual native disposal barrier before opening another player. Up to three playback attempts are allowed; the same canonical release and episode are required. A duration mismatch prevents seeking to a guessed position. Verified partial release lists now contribute their known numbered episodes; ambiguous partial, fractional, or special episodes retain legacy playback. Live recovery still requires native integration testing on Linux/Windows.
 
 The local-only detail view can be used even when online metadata consent is off; it uses only the source that was already opened and does not discover other providers. When a dataset is replaced or removed, screen-scoped identity matches are invalidated. Cross-catalog source recovery remains opt-in. No automatic lookup changes a manual AniList tracking ID.
+
+## Phase 6 — advanced episode mapping
+
+Episode ordinals preserve existing positive integer keys. Zero, fractional
+numbers and numbered specials have separate collision-free keys. Airing
+releases use the known aired count, plus independently verified available
+rows; planned episodes are not marked playable. Sources may provide
+`episodeOrdinal` and `edition` fields without breaking older extensions.
+
+Anime-Lists XML is imported locally through Settings, indexed by AniDB ID,
+and linked to TMDB only through explicitly named TMDB fields and corroborated
+Manami cross-identifiers. TVDB IDs and offsets are never substituted. The
+upstream repository does not declare a redistribution license, so the app
+neither bundles nor auto-downloads its data. The user can replace the imported
+snapshot. Complex mappings without known media cut times are displayed as
+relations, not guessed physical offsets.
+
+Details > Playback intervals supports reviewed per-source maps for a combined
+file or split episodes. Each map is version-scoped and records source URL,
+raw group/index, media duration, exact physical start/end and canonical start.
+Overlapping or incomplete maps are rejected. The built-in player checks the
+actual media duration and seeks while paused before playing a reviewed interval.
+On segment completion it persists canonical progress and waits for native
+player disposal before opening the next segment. External players, DLNA,
+torrents and in-session server/quality switching are not supported for reviewed
+intervals; original lists remain available. Canonical resume now considers
+edition and source scope, as well as duration. Native segment playback still
+requires integration testing on the target OS; unit tests do not validate mpv.
