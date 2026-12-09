@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
@@ -35,6 +36,7 @@ class ExtensionUtils {
   static ensureInitialized() async {
     // 创建目录
     Directory(extensionsDir).createSync(recursive: true);
+    if (Platform.isWindows) await _seedPackagedExtensions();
     await _loadExtensions();
     // 监听目录变化
     Directory(extensionsDir).watch().listen((event) async {
@@ -61,6 +63,20 @@ class ExtensionUtils {
         }
       }
     });
+  }
+
+  static Future<void> _seedPackagedExtensions() async {
+    const key = 'sameeri.windows.packagedExtensionsInstalled';
+    if (JiruHubStorage.getSetting(key) == true) return;
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    for (final asset in manifest.listAssets()) {
+      if (!asset.startsWith('extensions/') || !asset.endsWith('.js') ||
+          asset == 'extensions/animeyt.cc.js') continue;
+      final file = File(path.join(extensionsDir, path.basename(asset)));
+      if (await file.exists()) continue;
+      await file.writeAsString(await rootBundle.loadString(asset), flush: true);
+    }
+    await JiruHubStorage.setSetting(key, true);
   }
 
   static _loadExtensions() async {

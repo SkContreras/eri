@@ -1,0 +1,67 @@
+name: Compilar Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, codex/windows-desktop]
+    paths:
+      - .github/workflows/build-windows.yml
+      - scripts/build-windows.ps1
+      - windows/**
+      - lib/**
+      - pubspec.*
+      - assets/**
+      - extensions/**
+      - LICENSE
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter
+        shell: pwsh
+        run: |
+          $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
+          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+      - name: Compilar y preparar el ZIP
+        shell: pwsh
+        run: ./scripts/build-windows.ps1
+      - name: Comprobar el arranque del paquete
+        shell: pwsh
+        run: |
+          $zip = 'build/windows/sameeri-windows-x86_64.zip'
+          $folder = Join-Path $env:RUNNER_TEMP 'sameeri-smoke'
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          $app = Join-Path $folder 'sameeri.exe'
+          $process = Start-Process -FilePath $app -WorkingDirectory $folder -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            $profile = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub'
+            do {
+              if ($process.HasExited) { throw "Sameeri terminó con código $($process.ExitCode)" }
+              $process.Refresh()
+              $ready = $process.MainWindowHandle -ne 0 -and
+                (Test-Path "$profile/default.isar") -and
+                (Test-Path "$profile/extensions/katanime.net.js")
+              if (!$ready) { Start-Sleep -Milliseconds 500 }
+            } until ($ready -or [DateTime]::UtcNow -gt $deadline)
+            if (!$ready) { throw 'No se creó la ventana, la base de datos o las extensiones del perfil.' }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-windows-x86_64
+          path: |
+            build/windows/sameeri-windows-x86_64.zip
+            build/windows/sameeri-windows-x86_64.zip.sha256
+          if-no-files-found: error

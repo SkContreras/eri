@@ -94,5 +94,5 @@ flutter:
     - assets/icon/sameeri.png
     - assets/icon/anilist.jpg
     - assets/js/
-    - extensions/animeyt.cc.js
+    - extensions/
     - assets/html/youtube_preview.html
