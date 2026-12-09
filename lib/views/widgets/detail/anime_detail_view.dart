@@ -267,7 +267,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       Positioned.fill(child:ClipRect(child:Stack(fit:StackFit.expand,children:[
         const ColoredBox(color:_background),
         if(backdrop!=null)Align(alignment:Alignment.centerRight,child:FractionallySizedBox(widthFactor:compact?1:.90,
-          heightFactor:1,child:Opacity(opacity:panoramic==null?.30:1,child:_DetailBackdrop(url:backdrop,
+          heightFactor:1,child:Opacity(opacity:panoramic == null ? 0.30 : 1.0,child:_DetailBackdrop(url:backdrop,
             headers:backdrop==sourceBackdrop||backdrop==sourcePoster?widget.detail.headers:null,
             fallback:panoramic!=null&&posterUrl!=backdrop?posterUrl:null,
             fallbackHeaders:sourcePoster!=null?widget.detail.headers:null,profile:widget.profile)))),
