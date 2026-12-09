@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeAV1
 // @package      animeav1.com
-// @version      v0.1.0
+// @version      v0.1.1
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -70,24 +70,54 @@ export default class extends Extension {
     };
   }
 
+  async resolve(embed, referer) {
+    const direct = embed.match(/\.(m3u8|mp4)(?:[?#]|$)/i)?.[1]?.toLowerCase();
+    if (direct) {
+      return { type: direct === "m3u8" ? "hls" : "mp4", url: embed, headers: { Referer: referer } };
+    }
+    const html = await this.get(embed, referer);
+    const media = typeof html === "string" && html.match(
+      /(?:\bsrc\s*=|\b(?:file|src|url)\s*:)\s*["'](https:\/\/[^"'\s]+?\.(m3u8|mp4)(?:\?[^"'\s]*)?)["']/i
+    );
+    if (!media) return null;
+    return {
+      type: media[2].toLowerCase() === "m3u8" ? "hls" : "mp4",
+      url: media[1].replace(/&amp;/g, "&"), headers: { Referer: embed },
+    };
+  }
+
   async watch(url) {
+    if (!url.startsWith(base + "/media/")) {
+      if (!url.startsWith("https://")) throw new Error("Servidor no válido.");
+      return await this.resolve(url, base + "/") || { type: "browser", url };
+    }
+
     const { embeds } = await this.data(url);
-    for (const server of Object.values(embeds || {}).flat()) {
-      const embed = server.url;
-      if (!embed?.startsWith("https://")) continue;
-      const direct = embed.match(/\.(m3u8|mp4)(?:[?#]|$)/i)?.[1]?.toLowerCase();
-      if (direct) return { type: direct === "m3u8" ? "hls" : "mp4", url: embed, headers: { Referer: url } };
-      try {
-        const html = await this.get(embed, url);
-        const stream = html.match(/(?:\bsrc\s*=|\b(?:file|src|url)\s*:)\s*["'](https:\/\/[^"'\s]+?\.(m3u8|mp4)(?:\?[^"'\s]*)?)["']/i);
-        if (stream) return {
-          type: stream[2].toLowerCase() === "m3u8" ? "hls" : "mp4",
-          url: stream[1].replace(/&amp;/g, "&"), headers: { Referer: embed },
-        };
-      } catch (_) {
-        // Probar el siguiente servidor publicado por AnimeAV1.
+    const servers = new Map();
+    for (const [language, options] of Object.entries(embeds || {})) {
+      for (const server of options) {
+        if (server.url?.startsWith("https://")) {
+          servers.set(language + " · " + server.server, server.url);
+        }
       }
     }
-    return { type: "browser", url };
+    const list = name => ({
+      "X-Servers": JSON.stringify(Object.fromEntries(
+        [...servers].filter(([key]) => key.split(" · ")[0] === name.split(" · ")[0]),
+      )),
+    });
+    for (const [name, embed] of servers) {
+      try {
+        const stream = await this.resolve(embed, url);
+        if (stream) {
+          return { ...stream, headers: { ...stream.headers, ...list(name), "X-Primary-Server": name } };
+        }
+      } catch (_) {
+        // Probar el siguiente servidor anunciado por AnimeAV1.
+      }
+    }
+    return servers.size
+      ? { type: "hls", url: "error://no-playable-server", headers: list(servers.keys().next().value) }
+      : { type: "browser", url };
   }
 }

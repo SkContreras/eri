@@ -114,6 +114,13 @@
     "filter": "Filter"
   },
   "extension": {
+    "add-source": {
+      "title": "Add source",
+      "url": "Source URL",
+      "name": "Name (optional)",
+      "help": "Supported sites import their catalog. Individual links create one entry.",
+      "invalid-url": "Enter a valid URL that starts with https:// or http://."
+    },
     "import": {
       "title": "Import Extension",
       "url-label": "Extension URL",

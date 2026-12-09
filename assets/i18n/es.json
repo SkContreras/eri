@@ -95,6 +95,13 @@
     "filter": "Filtro"
   },
   "extension": {
+    "add-source": {
+      "title": "Agregar fuente",
+      "url": "URL de la fuente",
+      "name": "Nombre (opcional)",
+      "help": "Los sitios compatibles importan su catálogo. Los enlaces individuales crean una ficha.",
+      "invalid-url": "Escribe una URL válida que empiece con https:// o http://."
+    },
     "import": {
       "title": "Importar extensión",
       "url-label": "URL de la extensión",

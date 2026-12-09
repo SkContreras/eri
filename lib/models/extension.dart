@@ -247,6 +247,10 @@ class ExtensionBangumiWatch {
   final List<ExtensionBangumiWatchSubtitle>? subtitles;
   late Map<String, String>? headers;
   late String? audioTrack;
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  String? browserFallbackUrl;
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  List<ExtensionBangumiWatch> publicStreams = const [];
 
   factory ExtensionBangumiWatch.fromJson(Map<String, dynamic> json) =>
       _$ExtensionBangumiWatchFromJson(json);

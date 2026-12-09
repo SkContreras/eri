@@ -14,9 +14,9 @@ Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHu
 
 ## Código fuente
 
-Abre esta carpeta en VS Code. El proyecto usa Flutter 3.35.7. El punto de entrada es [lib/main.dart](lib/main.dart), el selector de fuentes está en [unified_catalog.dart](lib/views/pages/search/unified_catalog.dart) y la integración nativa de Linux en [linux/](linux/). Los recursos y traducciones están en [assets/](assets/).
+Abre esta carpeta en VS Code. Las compilaciones de esta edición usan Flutter 3.50.1 y Dart 3.14.0. El punto de entrada es [lib/main.dart](lib/main.dart), el selector de fuentes está en [unified_catalog.dart](lib/views/pages/search/unified_catalog.dart) y la integración nativa de Linux en [linux/](linux/). Los recursos y traducciones están en [assets/](assets/).
 
-Para compilar en Linux con Flutter 3.35.7 y las dependencias de desarrollo de GTK 3, Clang, CMake, Ninja, libmpv y WebKitGTK 4.1 instaladas:
+Para compilar en Linux con Flutter 3.50.1 y las dependencias de desarrollo de GTK 3, Clang, CMake, Ninja, libmpv y WebKitGTK 4.1 instaladas:
 
 ```bash
 bash scripts/build-release.sh
@@ -27,7 +27,7 @@ El script compila con el identificador de escritorio `com.skcontreras.sameeri` p
 
 El instalador usa el paquete que recibe y añade las diez extensiones de esta edición incluidas en `extensions/`.
 
-Usa una compilación del código fuente para abrir episodios en el navegador desde la app. AnimeX usa el navegador para todos los episodios. AnimeAV1 y Katanime lo usan cuando no encuentran un enlace compatible con el reproductor.
+En **Extensiones → Agregar fuente**, pega un enlace de video, de episodio o del catálogo de AnimeYT. El reproductor integrado prueba los servidores publicados y puede abrir el episodio en el navegador cuando falta un flujo compatible.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 
@@ -47,7 +47,7 @@ Para generar la versión de producción, ejecuta `npm run build` dentro de `Web/
 
 ## Catálogo de extensiones e Isar
 
-El repositorio conserva las diez extensiones instaladas por `install.sh`, más `extensions/anime_db.json`, recurso asociado a JiruHub Latino. El catálogo propio está en `index.json` y sus URL apuntan a esta versión. La configuración de repositorios externos de la aplicación no se modifica.
+El repositorio incluye las diez extensiones instaladas por `install.sh`, el adaptador de AnimeYT que usa **Agregar fuente** y `extensions/anime_db.json`, recurso asociado a JiruHub Latino. El catálogo propio está en `index.json`.
 
 Isar se obtiene mediante las dependencias de `pubspec.yaml` (`isar`, `isar_flutter_libs` e `isar_generator`). No se requiere un submódulo para la compilación Linux habitual. Se retiran los scripts obsoletos de descarga masiva de extensiones y compilación manual de Isar para F-Droid; este último flujo no está configurado en esta edición.
 
@@ -65,7 +65,7 @@ Para eliminar también el perfil de サメeri, usa `./uninstall.sh --purge`. No 
 
 ## Paso 0: Preparación para el rediseño de escritorio (pendiente local)
 
-Usa Flutter 3.35.7 (consulta `.fvmrc`) y ejecuta desde la raíz:
+Usa Flutter 3.50.1 (consulta `.fvmrc`) y ejecuta desde la raíz:
 
 ```bash
 flutter --version

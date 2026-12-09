@@ -7,7 +7,7 @@ import 'package:jiruhub/views/pages/extension/extension_settings_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
+import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
@@ -53,12 +53,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
       leading: SizedBox(
         width: 35,
         height: 35,
-        child: CacheNetWorkImagePic(
-          widget.extension.icon ?? '',
-          key: ValueKey(widget.extension.icon),
-          fit: BoxFit.contain,
-          fallback: const Icon(Icons.extension),
-        ),
+        child: SourceIcon(widget.extension.name, widget.extension.icon, size: 35),
       ),
       title: Text(widget.extension.name),
       subtitle: Text(
@@ -137,12 +132,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
                   child: SizedBox(
                     width: 45,
                     height: 45,
-                    child: CacheNetWorkImagePic(
-                      widget.extension.icon ?? '',
-                      key: ValueKey(widget.extension.icon),
-                      fit: BoxFit.contain,
-                      fallback: const Icon(fluent.FluentIcons.add_in),
-                    ),
+                    child: SourceIcon(widget.extension.name, widget.extension.icon, size: 45),
                   ),
                 ),
                 const SizedBox(width: 16),

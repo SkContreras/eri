@@ -4,12 +4,13 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_multi_window
-  flutter_js
   isar_flutter_libs
   media_kit_libs_linux
-  media_kit_video
+  quickjs_engine
   screen_retriever
   url_launcher_linux
+  media_kit_video
+  webview_core
   window_manager
 )
 

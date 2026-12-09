@@ -14,7 +14,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/layout.dart';
 import 'package:jiruhub/utils/request.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
+import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 import 'package:jiruhub/views/widgets/card_tile.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -150,10 +150,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: CacheNetWorkImagePic(
-                  extension.icon ?? '',
-                  fit: BoxFit.contain,
-                ),
+                child: SourceIcon(extension.name, extension.icon, size: 100),
               ),
             ),
             const SizedBox(height: 16),
@@ -316,10 +313,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           clipBehavior: Clip.antiAlias,
-                          child: CacheNetWorkImagePic(
-                            extension.icon ?? '',
-                            fit: BoxFit.contain,
-                          ),
+                          child: SourceIcon(extension.name, extension.icon, size: 100),
                         ),
                         const SizedBox(height: 16),
                         SelectableText(

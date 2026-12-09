@@ -11,6 +11,7 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/router.dart';
+import 'package:jiruhub/utils/url_source.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -40,6 +41,96 @@ class _ExtensionPageState extends State<ExtensionPage> {
   void dispose() {
     c.isPageOpen = false;
     super.dispose();
+  }
+
+  Future<void> _addSource() async {
+    String url = '';
+    String name = '';
+    final invalidUrl = ValueNotifier(false);
+    final script = await showPlatformDialog(
+      context: context,
+      title: 'extension.add-source.title'.i18n,
+      maxWidth: 500,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PlatformWidget(
+            androidWidget: TextField(
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: 'extension.add-source.url'.i18n,
+                hintText: 'https://…',
+              ),
+              onChanged: (value) {
+                url = value;
+                invalidUrl.value = false;
+              },
+            ),
+            desktopWidget: fluent.TextBox(
+              autofocus: true,
+              placeholder: 'extension.add-source.url'.i18n,
+              onChanged: (value) {
+                url = value;
+                invalidUrl.value = false;
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          PlatformWidget(
+            androidWidget: TextField(
+              decoration: InputDecoration(
+                labelText: 'extension.add-source.name'.i18n,
+              ),
+              onChanged: (value) => name = value,
+            ),
+            desktopWidget: fluent.TextBox(
+              placeholder: 'extension.add-source.name'.i18n,
+              onChanged: (value) => name = value,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ValueListenableBuilder<bool>(
+            valueListenable: invalidUrl,
+            builder: (context, invalid, _) => Text(
+              invalid
+                  ? 'extension.add-source.invalid-url'.i18n
+                  : 'extension.add-source.help'.i18n,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        Builder(
+          builder: (dialogContext) => PlatformButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text('common.cancel'.i18n),
+          ),
+        ),
+        Builder(
+          builder: (dialogContext) => PlatformFilledButton(
+            onPressed: () {
+              try {
+                final script = buildUrlSourceScript(url, name: name);
+                Navigator.of(dialogContext).pop(script);
+              } on FormatException {
+                invalidUrl.value = true;
+              }
+            },
+            child: Text('extension.add-source.title'.i18n),
+          ),
+        ),
+      ],
+    );
+    if (script is! String || !mounted) return;
+    try {
+      final source = await resolveUrlSourceScript(url, script);
+      if (!mounted) return;
+      await ExtensionUtils.installByScript(source, context);
+    } catch (_) {
+      // The installer shows its error in the extension page.
+    }
   }
 
   // 导入扩展对话框
@@ -210,6 +301,16 @@ class _ExtensionPageState extends State<ExtensionPage> {
         ),
         body: ListView(
           children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: PlatformFilledButton(
+                  onPressed: _addSource,
+                  child: Text('extension.add-source.title'.i18n),
+                ),
+              ),
+            ),
             if (c.extensions.isEmpty)
               SizedBox(
                 height: 300,
@@ -236,14 +337,21 @@ class _ExtensionPageState extends State<ExtensionPage> {
           children: [
             Row(
               children: [
-                Text(
-                  'common.extension'.i18n,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    'common.extension'.i18n,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                PlatformFilledButton(
+                  onPressed: _addSource,
+                  child: Text('extension.add-source.title'.i18n),
+                ),
+                const SizedBox(width: 8),
                 // 错误按钮
                 if (c.errors.isNotEmpty)
                   fluent.IconButton(

@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:auto_orientation/auto_orientation.dart';
-import 'package:dio/dio.dart';
 import 'package:dlna_dart/dlna.dart';
 import 'package:dlna_dart/xmlParser.dart';
 import 'package:file_picker/file_picker.dart';
@@ -31,6 +30,7 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/bt_server.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
+import 'package:jiruhub/data/services/public_video_resolver.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
@@ -301,6 +301,8 @@ class VideoPlayerController extends GetxController {
   // Selector de servidores (llenado desde X-Servers header de la extensión)
   final availableServers = <String, String>{}.obs; // nombre → embed URL
   final serverReferers = <String, String>{}; // nombre → referer (no observable)
+  final _publicServers = <String, ExtensionBangumiWatch>{};
+  String? _episodeBrowserFallback;
   final currentServerName = ''.obs;
   final serverFailedMessage = ''.obs;
   final browserPlaybackUrl = RxnString();
@@ -505,7 +507,7 @@ class VideoPlayerController extends GetxController {
 
     // 自动切换下一集
     player.stream.completed.listen((event) {
-      if (_closing) return;
+      if (_closing || isGettingWatchData.value) return;
       if(segmented){
         if(event&&_windowReady){
           if(_lastPhysical>=playbackWindow!.segment.end-1)unawaited(_finishWindow());
@@ -638,6 +640,7 @@ class VideoPlayerController extends GetxController {
     player.stream.error.listen((event) {
       if(_closing||_recovering)return;
       logger.severe('media_kit error: $event');
+      if (isGettingWatchData.value) return;
       sendMessage(Message(Text(event)));
       // Si el error indica que el stream no es accesible, notificar
       if (event.toLowerCase().contains('not found') ||
@@ -683,7 +686,7 @@ class VideoPlayerController extends GetxController {
     _windowReady=false;_segmentCompleted=false;_segmentFinishing=false;
     try {
       await getWatchData();
-      if (_closing) return;
+      if (_closing || progressGeneration != _progressLoadGeneration) return;
     } catch (e) {
       await _finishQuality(failed:true);
       logger.severe(e);
@@ -727,138 +730,23 @@ class VideoPlayerController extends GetxController {
           if (_closing) return;
           await dlnaDevice.value!.play();
         } else {
-          final primaryUrl = watchData!.url;
-          _qualityServer=_serverIdentity(primaryUrl,currentServerName.value);
-          HlsSourceManifest? manifest;
-          if((sourceMode==SourceMode.quality||sourceMode==SourceMode.data)&&UnifiedCatalogStore.qualityProbeEnabled){manifest=await getQuality();}
-          else{unawaited(getQuality());}
-          if(_closing||progressGeneration!=_progressLoadGeneration)return;
-          final variant=segmented||watchData!.audioTrack!=null?null:manifest?.preferredVariant(sourceMode);
-
-          logger.info('Intentando servidor primario: ${currentServerName.value} → $primaryUrl');
-          bool worked=false;
-          if(variant!=null){
-            worked=await _tryOpenPlayer(variant.uri.toString(),watchData!.headers);
-            if(worked)_qualityVariant=variant.uri;
-          }
-          if(!worked){_qualityVariant=null;worked=await _tryOpenPlayer(primaryUrl,watchData!.headers);}
-
-          if (!worked && watchData!.headers != null && watchData!.headers!.containsKey('X-Netu-Alts')) {
-            try {
-              final List<dynamic> alts = jsonDecode(watchData!.headers!['X-Netu-Alts']!) as List<dynamic>;
-              for (final altUrlDyn in alts) {
-                final altUrl = altUrlDyn.toString();
-                logger.info('Intentando URL alternativa: $altUrl');
-                worked = await _tryOpenPlayer(altUrl, watchData!.headers);
-                if (worked) {
-                  _qualityManifest=null;_qualityVariant=null;_qualityServer=_serverIdentity(altUrl,currentServerName.value);
-                  watchData = ExtensionBangumiWatch(
-                    type: watchData!.type,
-                    url: altUrl,
-                    subtitles: watchData!.subtitles,
-                    headers: watchData!.headers,
-                    audioTrack: watchData!.audioTrack,
-                  );
-                  unawaited(getQuality());
-                  break;
-                }
-              }
-            } catch (e) {
-              logger.warning('Error parseando X-Netu-Alts: $e');
+          final opened = await _openEpisodeServers(
+            playList[requestedIndex].url,
+            progressGeneration,
+          );
+          if (_closing || progressGeneration != _progressLoadGeneration) return;
+          if (!opened) {
+            await _finishQuality(failed: true);
+            await _safePlayerInit();
+            if (_closing || progressGeneration != _progressLoadGeneration) return;
+            isGettingWatchData.value = false;
+            if (!segmented && _episodeBrowserFallback != null) {
+              browserPlaybackUrl.value = _episodeBrowserFallback;
+            } else {
+              serverFailedMessage.value = 'Ningún servidor pudo iniciar el video.';
             }
-          }
-
-          if (!worked) {
-            await _failedServer(_qualityServer);
-            _qualityServer=null;
-            logger.severe('Servidor primario fallido: ${currentServerName.value}');
-            // Auto-failover: iterar servidores alternativos
-            bool foundWorking = false;
-            final serverEntries = availableServers.entries.toList()..sort((a,b){
-              double score(String name)=>SourceScore.evaluate(UnifiedCatalogStore.observation(
-                runtime.extension.package,runtime.extension.version,server:name)).value(sourceMode);
-              return score(b.key).compareTo(score(a.key));
-            });
-            final serverErrors = <String, String>{}; // Para registrar errores por servidor
-            logger.info('Servidores disponibles para failover: ${serverEntries.map((e) => e.key).toList()}');
-            for (final entry in serverEntries) {
-              if (entry.key == currentServerName.value) continue;
-              try {
-                logger.info('Failover → probando servidor: ${entry.key}');
-                serverFailedMessage.value =
-                    'Servidor "${currentServerName.value}" no disponible, '
-                    'probando "${entry.key}"...';
-                var alt = await runtime.watch(entry.value)
-                    as ExtensionBangumiWatch;
-                logger.info('Failover ${entry.key} URL: ${alt.url}');
-                if (alt.url.startsWith('error://')) {
-                  final errorMsg = alt.url.replaceFirst('error://', '');
-                  logger.severe('Failover ${entry.key}: error de extracción ($errorMsg)');
-                  serverErrors[entry.key] = errorMsg;
-                  await _failedServer(entry.key);
-                  continue;
-                }
-                
-                bool altWorked = await _tryOpenPlayer(alt.url, alt.headers);
-                
-                if (!altWorked && alt.headers != null && alt.headers!.containsKey('X-Netu-Alts')) {
-                  try {
-                    final List<dynamic> alts = jsonDecode(alt.headers!['X-Netu-Alts']!) as List<dynamic>;
-                    for (final altUrlDyn in alts) {
-                      final altUrlStr = altUrlDyn.toString();
-                      logger.info('Failover probando alternativa: $altUrlStr');
-                      altWorked = await _tryOpenPlayer(altUrlStr, alt.headers);
-                      if (altWorked) {
-                        alt = ExtensionBangumiWatch(
-                          type: alt.type,
-                          url: altUrlStr,
-                          subtitles: alt.subtitles,
-                          headers: alt.headers,
-                          audioTrack: alt.audioTrack,
-                        );
-                        break;
-                      }
-                    }
-                  } catch (e) {
-                    logger.warning('Error parseando X-Netu-Alts en failover: $e');
-                  }
-                }
-
-                if (!altWorked) {
-                  logger.severe('Failover ${entry.key}: no se pudo conectar a ningún host');
-                  await _failedServer(entry.key);
-                  continue;
-                }
-                
-                // Servidor alternativo alcanzable — usarlo
-                currentServerName.value = entry.key;
-                watchData = alt;
-                _qualityServer=entry.key;_qualityManifest=null;_qualityVariant=null;
-                unawaited(getQuality());
-                serverFailedMessage.value = '';
-                logger.info('Failover exitoso: ${entry.key}');
-                foundWorking = true;
-                break;
-              } catch (e, stackTrace) {
-                await _failedServer(entry.key);
-                logger.severe('Failover ${entry.key} excepción: $e');
-                logger.severe('Stack trace: $stackTrace');
-              }
-            }
-            if (!foundWorking) {
-              final errorDetails = serverErrors.entries.map((e) => '${e.key}: ${e.value}').join(', ');
-              logger.severe('Todos los servidores fallaron. Errores: $errorDetails');
-              serverFailedMessage.value =
-                  'Ningún servidor disponible desde tu red.\n'
-                  'Errores: $errorDetails\n'
-                  'Prueba con una VPN o elige otro episodio.';
-              logger.severe('Todos los servidores fallaron, iniciando _safePlayerInit');
-              await _finishQuality(failed:true);
-              await _safePlayerInit();
-              isGettingWatchData.value = false;
-              await _requestCatalogRecovery();
-              return;
-            }
+            await _requestCatalogRecovery();
+            return;
           }
           if (watchData!.audioTrack != null) {
             await player.setAudioTrack(
@@ -924,48 +812,208 @@ class VideoPlayerController extends GetxController {
     }
   }
 
-  // 获取 watch 数据
+  static Map<String, String> _serverMap(String? encoded) {
+    try {
+      final data = jsonDecode(encoded ?? '');
+      if (data is Map<String, dynamic>) {
+        return { for (final entry in data.entries)
+          if (entry.value is String && (entry.value as String).isNotEmpty)
+            entry.key: entry.value as String,
+        };
+      }
+    } on FormatException { /* Legacy providers may send malformed data. */ }
+    return {};
+  }
+
+  static List<String> _streamAlternatives(ExtensionBangumiWatch watch) {
+    try {
+      final data = jsonDecode(watch.headers?['X-Netu-Alts'] ?? '');
+      if (data is List) return data.whereType<String>().take(4).toList();
+    } on FormatException { /* No usable alternatives were advertised. */ }
+    return [];
+  }
+
+  static Map<String, String> _mediaHeaders(ExtensionBangumiWatch watch) =>
+      <String, String>{...?watch.headers}..removeWhere(
+        (key, _) => const {
+          'x-servers', 'x-server-referers', 'x-primary-server', 'x-netu-alts',
+        }.contains(key.toLowerCase()),
+      );
+
+  static bool _nativeStream(ExtensionBangumiWatch watch) =>
+      watch.type == ExtensionWatchBangumiType.hls ||
+      watch.type == ExtensionWatchBangumiType.mp4;
+
+  void _addPublicServers(Iterable<ExtensionBangumiWatch> streams) {
+    for (final stream in streams) {
+      if (availableServers.containsValue(stream.url)) continue;
+      final host = Uri.tryParse(stream.url)?.host ?? 'Web';
+      var name = host;
+      var number = 2;
+      while (availableServers.containsKey(name)) {
+        name = '$host (${number++})';
+      }
+      _publicServers[name] = stream;
+      availableServers[name] = stream.url;
+    }
+  }
+
+  Future<ExtensionBangumiWatch> _resolveServer(String name) async {
+    final public = _publicServers[name];
+    if (public != null) return public;
+    final address = availableServers[name]!;
+    ExtensionBangumiWatch? result;
+    try {
+      result = await runtime.watch(address) as ExtensionBangumiWatch;
+      if (result.type == ExtensionWatchBangumiType.browser ||
+          (_nativeStream(result) && !result.url.startsWith('error://'))) {
+        return result;
+      }
+    } catch (_) { /* Try the player page published by this server. */ }
+    return await PublicVideoResolver.resolve(address) ?? result ??
+        (throw StateError('Server unavailable'));
+  }
+
+  Future<bool> _openEpisodeServers(String episodeUrl, int generation) async {
+    final budget = Stopwatch()..start();
+    final attempted = <String>{};
+    bool active() => !_closing && generation == _progressLoadGeneration &&
+        playbackLease.isActive && SearchSourceAccess.canOpen(runtime.extension.package);
+
+    Future<bool> tryServer(ExtensionBangumiWatch candidate, String name, {Uri? variant}) async {
+      if (!_nativeStream(candidate)) return false;
+      final headers = _mediaHeaders(candidate);
+      if (serverReferers[name] case final referer?) {
+        if (!headers.keys.any((key) => key.toLowerCase() == 'referer')) {
+          headers['Referer'] = referer;
+        }
+      }
+      for (final url in [if (variant != null) variant.toString(), candidate.url, ..._streamAlternatives(candidate)]) {
+        if (!active() || budget.elapsed >= const Duration(seconds: 35)) return false;
+        final uri = Uri.tryParse(url);
+        if (uri == null || !HlsSourceManifest.httpUri(uri) || !attempted.add(url)) continue;
+        if (!await _tryOpenPlayer(url, headers, active)) continue;
+        if (!active()) return false;
+        final selectedVariant = variant != null && url == variant.toString();
+        if (!selectedVariant && (url != watchData?.url || candidate != watchData)) {
+          _qualityManifest = null;
+        }
+        _qualityVariant = selectedVariant ? variant : null;
+        _qualityServer = _serverIdentity(url, name);
+        currentServerName.value = name;
+        watchData = ExtensionBangumiWatch(
+          type: candidate.type,
+          url: selectedVariant ? candidate.url : url,
+          headers: headers,
+          subtitles: candidate.subtitles,
+          audioTrack: candidate.audioTrack,
+        );
+        serverFailedMessage.value = '';
+        if (_qualityManifest == null) unawaited(getQuality());
+        return true;
+      }
+      return false;
+    }
+
+    final primary = watchData!;
+    final firstName = currentServerName.value;
+    _qualityServer = _serverIdentity(primary.url, firstName);
+    HlsSourceManifest? manifest;
+    if ((sourceMode == SourceMode.quality || sourceMode == SourceMode.data) &&
+        UnifiedCatalogStore.qualityProbeEnabled) {
+      manifest = await getQuality();
+    }
+    final variant = segmented || primary.audioTrack != null
+        ? null
+        : manifest?.preferredVariant(sourceMode)?.uri;
+    if (await tryServer(primary, firstName, variant: variant)) return true;
+    if (!active()) return false;
+    if (attempted.isNotEmpty) await _failedServer(_qualityServer);
+
+    double score(String server) => SourceScore.evaluate(UnifiedCatalogStore.observation(
+      runtime.extension.package, runtime.extension.version, server: server,
+    )).value(sourceMode);
+    final names = availableServers.keys.toList()
+      ..sort((a, b) => score(b).compareTo(score(a)));
+    for (final name in names.take(8)) {
+      if (!active() || budget.elapsed >= const Duration(seconds: 35)) break;
+      if (name == firstName && attempted.isNotEmpty) continue;
+      serverFailedMessage.value = 'Probando servidor "$name"…';
+      try {
+        final candidate = await _resolveServer(name).timeout(const Duration(seconds: 10));
+        for (final stream in [candidate, ...candidate.publicStreams]) {
+          if (await tryServer(stream, name)) return true;
+        }
+      } catch (_) { /* The next server may still be usable. */ }
+      if (active()) await _failedServer(name);
+    }
+
+    if (active() && _episodeBrowserFallback == null && !segmented) {
+      final opened = await PublicVideoResolver.resolve(episodeUrl, isActive: active);
+      if (!active() || opened == null) return false;
+      _episodeBrowserFallback = opened.browserFallbackUrl ??
+          (opened.type == ExtensionWatchBangumiType.browser ? opened.url : null);
+      if (_nativeStream(opened)) {
+        _addPublicServers([opened, ...opened.publicStreams]);
+        for (final entry in _publicServers.entries) {
+          if (await tryServer(entry.value, entry.key)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   Future<void> getWatchData() async {
+    final generation = _progressLoadGeneration;
+    final requestedIndex = index.value;
     watchData = null;
     subtitles.clear();
     availableServers.clear();
     serverReferers.clear();
+    _publicServers.clear();
+    _episodeBrowserFallback = null;
     serverFailedMessage.value = '';
-    currentServerName.value='';
-    if(!identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)||
-      !SearchSourceAccess.canOpen(runtime.extension.package))throw StateError('Source unavailable');
-    final playUrl = playList[index.value].url;
-    final cached=prepared;
-    prepared=null;
-    watchData = cached!=null&&index.value==playIndex?cached:await runtime.watch(playUrl) as ExtensionBangumiWatch;
-
-    final headers = watchData!.headers;
-    if (headers != null) {
-      // Parsear lista de servidores (embed URLs crudos)
-      if (headers.containsKey('X-Servers')) {
-        try {
-          final Map<String, dynamic> parsed = jsonDecode(headers['X-Servers']!) as Map<String,dynamic>;
-          availableServers.value =
-              parsed.map((k, v) => MapEntry(k, v.toString()));
-        } catch (_) {}
+    currentServerName.value = '';
+    if (!identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) ||
+        !SearchSourceAccess.canOpen(runtime.extension.package)) {
+      throw StateError('Source unavailable');
+    }
+    final playUrl = playList[requestedIndex].url;
+    final cached = prepared;
+    prepared = null;
+    late final ExtensionBangumiWatch data;
+    try {
+      data = cached != null && requestedIndex == playIndex
+          ? cached
+          : await runtime.watch(playUrl) as ExtensionBangumiWatch;
+    } catch (_) {
+      if (_closing || generation != _progressLoadGeneration ||
+          !SearchSourceAccess.canOpen(runtime.extension.package)) rethrow;
+      final fallback = await PublicVideoResolver.resolve(
+        playUrl,
+        isActive: () => !_closing && generation == _progressLoadGeneration &&
+            SearchSourceAccess.canOpen(runtime.extension.package),
+      );
+      if (fallback == null) rethrow;
+      data = fallback;
+    }
+    if (_closing || generation != _progressLoadGeneration) return;
+    if (!SearchSourceAccess.canOpen(runtime.extension.package)) {
+      throw StateError('Source unavailable');
+    }
+    watchData = data;
+    _episodeBrowserFallback = data.browserFallbackUrl;
+    final headers = data.headers;
+    availableServers.assignAll(_serverMap(headers?['X-Servers']));
+    serverReferers.addAll(_serverMap(headers?['X-Server-Referers']));
+    currentServerName.value = headers?['X-Primary-Server'] ??
+        (availableServers.isNotEmpty ? availableServers.keys.first : '');
+    if (_nativeStream(data) && data.browserFallbackUrl != null) {
+      _addPublicServers([data, ...data.publicStreams]);
+      if (currentServerName.value.isEmpty) {
+        currentServerName.value = availableServers.entries
+            .firstWhere((entry) => entry.value == data.url).key;
       }
-      // Parsear referers por servidor
-      if (headers.containsKey('X-Server-Referers')) {
-        try {
-          final Map<String, dynamic> parsed =
-              jsonDecode(headers['X-Server-Referers']!) as Map<String,dynamic>;
-          serverReferers.addAll(
-              parsed.map((k, v) => MapEntry(k, v.toString())));
-        } catch (_) {}
-      }
-      // Servidor actual
-      currentServerName.value = headers['X-Primary-Server'] ??
-          (availableServers.isNotEmpty ? availableServers.keys.first : '');
-      // Limpiar cabeceras especiales — no enviar al player
-      watchData!.headers = Map.from(headers)
-        ..remove('X-Servers')
-        ..remove('X-Server-Referers')
-        ..remove('X-Primary-Server');
     }
   }
 
@@ -979,11 +1027,10 @@ class VideoPlayerController extends GetxController {
     isGettingWatchData.value=true;
     final old=watchData,oldName=currentServerName.value,oldPosition=player.state.position,oldDuration=player.state.duration;
     try{
-      final raw=await runtime.watch(availableServers[name]!);
+      final raw = await _resolveServer(name).timeout(const Duration(seconds: 10));
       if(_closing||generation!=_progressLoadGeneration)return;
-      if(raw is! ExtensionBangumiWatch||raw.url.startsWith('error://'))throw StateError('Server unavailable');
-      final headers=<String,String>{...?raw.headers}
-        ..removeWhere((k,_)=>const {'x-servers','x-server-referers','x-primary-server','x-netu-alts'}.contains(k.toLowerCase()));
+      if (!_nativeStream(raw) || raw.url.startsWith('error://')) throw StateError('Server unavailable');
+      final headers = _mediaHeaders(raw);
       if(!headers.keys.any((k)=>k.toLowerCase()=='referer')&&serverReferers[name]!=null)headers['Referer']=serverReferers[name]!;
       if(!await _isHostReachable(raw.url)||_closing||generation!=_progressLoadGeneration)throw StateError('Server unavailable');
       await _finishQuality();
@@ -1351,46 +1398,61 @@ class VideoPlayerController extends GetxController {
       logger.info('Host alcanzable: ${uri.host}:$port');
       return true;
     } on SocketException catch (e) {
-      logger.severe('Host inalcanzable: $url — ${e.message}');
+      logger.severe('Host inalcanzable: ${Uri.tryParse(url)?.host} — ${e.message}');
       return false;
     } catch (_) {
       return true; // Error desconocido: dejar que libmpv lo intente
     }
   }
 
-  // Intenta abrir el player con la URL dada.
-  // Retorna true si el player fue abierto correctamente.
-  // Retorna false si la URL es error:// o el host no es alcanzable.
   Future<bool> _tryOpenPlayer(
-      String url, Map<String, String>? headers) async {
-    if (url.startsWith('error://')) {
-      logger.severe('URL de error recibida: $url');
+    String url, Map<String, String> headers, bool Function() active,
+  ) async {
+    if (!await _isHostReachable(url) || !active()) return false;
+    final window = playbackWindow;
+    if (window == null) {
+      StreamSubscription<String>? errors;
+      try {
+        await player.stop();
+        if (!active()) return false;
+        var rejected = false;
+        errors = player.stream.error.listen((message) {
+          if (RegExp(r'\b(403|404|410)\b|failed to open|unrecognized file format|connection refused',
+              caseSensitive: false).hasMatch(message)) rejected = true;
+        });
+        await player.open(Media(url, httpHeaders: headers));
+        final clock = Stopwatch()..start();
+        while (active() && !rejected && clock.elapsed < const Duration(seconds: 8)) {
+          if ((player.state.width ?? 0) > 0 && player.state.position > Duration.zero) {
+            return true;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      } catch (_) { /* Try the next candidate after a failed open. */ }
+      finally { await errors?.cancel(); }
+      if (active()) {
+        try { await player.stop(); } catch (_) { /* The open may already have stopped. */ }
+      }
       return false;
     }
-    if (!await _isHostReachable(url)) {
-      return false;
-    }
-    if (_closing || !playbackLease.isActive) return false;
-    final window=playbackWindow;
-    if(window==null){await player.open(Media(url,httpHeaders:headers));return true;}
     // Validate the real duration while paused before revealing a segment.
     // No guessed timestamps, and alternate servers must match the same cut.
     try{
       _windowReady=false;
       await player.open(Media(url,httpHeaders:headers),play:false);
       final clock=Stopwatch()..start();
-      while(!_closing&&player.state.duration.inSeconds<=0&&clock.elapsed<const Duration(seconds:8)){
+      while(active()&&player.state.duration.inSeconds<=0&&clock.elapsed<const Duration(seconds:8)){
         await Future<void>.delayed(const Duration(milliseconds:100));
       }
-      if(_closing||!window.segment.matchesDuration(player.state.duration.inSeconds)){
+      if(!active()||!window.segment.matchesDuration(player.state.duration.inSeconds)){
         await player.stop();return false;
       }
       await player.seek(Duration(seconds:window.initial));
       final seeking=Stopwatch()..start();
-      while(!_closing&&(player.state.position.inSeconds-window.initial).abs()>1&&seeking.elapsed<const Duration(seconds:4)){
+      while(active()&&(player.state.position.inSeconds-window.initial).abs()>1&&seeking.elapsed<const Duration(seconds:4)){
         await Future<void>.delayed(const Duration(milliseconds:100));
       }
-      if(_closing||(player.state.position.inSeconds-window.initial).abs()>1||
+      if(!active()||(player.state.position.inSeconds-window.initial).abs()>1||
           player.state.position.inSeconds<window.segment.start){await player.stop();return false;}
       _lastPhysical=player.state.position.inSeconds;
       _windowReady=true;

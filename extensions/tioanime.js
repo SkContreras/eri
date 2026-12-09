@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version      v0.2.1
+// @version      v0.2.2
 // @author       JiruHub
 // @lang         es
 // @license      MIT
@@ -603,30 +603,10 @@ export default class extends Extension {
     };
   }
 
-  // Mega: embed HTML cifrado. Sigue al último recurso, pero si otro servidor
-  // responde antes, esto ni se ejecuta.
+  // Los enlaces de descarga cifrados no son flujos de video decodificables.
   async _watchMega(embedUrl) {
     const html = await this._get(embedUrl, "https://mega.nz/");
-    if (!html) return this._err("mega");
-    // Si por casualidad el embed ya trae una pista directa, la usamos.
-    const direct = this._fromHtml(html, embedUrl);
-    if (direct) return direct;
-    // Si no, intentamos el endpoint público de metadatos.
-    const id = (embedUrl.match(/\/embed\/(?:file\/)?([^!\/]+)/) || [])[1];
-    if (id) {
-      try {
-        const api = "https://g.api.mega.co.nz/cs?id=0&n=" + encodeURIComponent(id);
-        const json = await this.request("", {
-          headers: { "Miru-Url": api, "User-Agent": UA, "Referer": "https://mega.nz/" },
-        });
-        const text = typeof json === "string" ? json : JSON.stringify(json || "");
-        const g = (text.match(/"g"\s*:\s*"([^"]+)"/) || [])[1];
-        if (g && /^https?:\/\//i.test(g)) {
-          return { type: "mp4", url: g, headers: { "Referer": "https://mega.nz/" } };
-        }
-      } catch (_) {}
-    }
-    return this._err("mega");
+    return this._fromHtml(html, embedUrl) || this._err("mega");
   }
 
   async _watchGeneric(embedUrl, referer) {

@@ -12,6 +12,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/public_video_resolver.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
@@ -845,6 +846,15 @@ async function stringify(callback) {
       switch (extension.type) {
         case ExtensionType.bangumi:
           final result = ExtensionBangumiWatch.fromJson(data);
+          if (result.type == ExtensionWatchBangumiType.browser) {
+            final resolved = await PublicVideoResolver.resolve(
+              result.url,
+              isActive: () => !_retired && _activeDiscovery?.cancelled != true,
+            );
+            if (resolved != null && resolved.type != ExtensionWatchBangumiType.browser) {
+              return resolved;
+            }
+          }
           result.headers ??= await _defaultHeaders;
           return result;
         case ExtensionType.manga:

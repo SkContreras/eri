@@ -5,7 +5,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
+import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
 
@@ -44,7 +44,6 @@ class _ExtensionCardState extends State<ExtensionCard> {
   bool isLoading = false;
   bool isInstall = false;
   bool hasUpgrade = false;
-  late String icon = widget.icon ?? '';
 
   @override
   void initState() {
@@ -106,11 +105,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
       leading: SizedBox(
         width: 35,
         height: 35,
-        child: CacheNetWorkImagePic(
-          icon,
-          fit: BoxFit.contain,
-          fallback: const Icon(Icons.extension),
-        ),
+        child: SourceIcon(widget.name, widget.icon, size: 35),
       ),
       title: Text(widget.name),
       subtitle: DefaultTextStyle(
@@ -197,13 +192,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
               borderRadius: BorderRadius.circular(8),
             ),
             clipBehavior: Clip.antiAlias,
-            child: CacheNetWorkImagePic(
-              icon,
-              width: 64,
-              height: 64,
-              fit: BoxFit.contain,
-              fallback: const Icon(fluent.FluentIcons.add_in, size: 32),
-            ),
+            child: SourceIcon(widget.name, widget.icon, size: 64),
           ),
           const SizedBox(height: 8),
           Text(widget.name, style: const TextStyle(fontSize: 17)),

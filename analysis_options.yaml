@@ -8,3 +8,7 @@ analyzer:
   exclude:
     - '**/*.g.dart'
     - 'tools/youtube_preview_probe/native/**'
+    - build/**
+    - android/**
+    - macos/**
+    - linux/**
