@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/pages/search/catalog_results.dart';
 import 'package:jiruhub/views/pages/search/discover_poster.dart';
@@ -77,7 +78,7 @@ void main() {
 
   test('pagination deduplicates repeats, retries failed pages and ignores an obsolete load', () async {
     final c = SearchPageController(adultPermission: () => false,
-      permissionChanges: const Stream<void>.empty());
+      permissionChanges: const Stream<void>.empty(), scheduler: DiscoverRequestScheduler());
     final a = Source('A');
     c.searchResultList.add(SearchResult(runitme: a));
     final initial = c.getResult(0);
@@ -100,8 +101,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     c.search.value = 'new';
     await Future<void>.delayed(Duration.zero);
-    a.queries['new']!.complete([second]);
+    expect(a.queries.containsKey('new'), isFalse, reason: 'same runtime is still busy');
     a.queries['old']!.complete([unknown]);
+    await Future<void>.delayed(Duration.zero);
+    a.queries['new']!.complete([second]);
     await Future<void>.delayed(Duration.zero);
     expect(c.searchResultList.single.result, [second]);
     c.onClose();

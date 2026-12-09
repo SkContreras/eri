@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
@@ -46,7 +47,8 @@ void main() {
     var allowed = true;
     final changes = StreamController<void>.broadcast(sync: true);
     final c = SearchPageController(adultPermission: () => allowed,
-      permissionChanges: changes.stream, runtimes: () => [safe, adult]);
+      permissionChanges: changes.stream, runtimes: () => [safe, adult],
+      scheduler: DiscoverRequestScheduler());
     c.onInit();
     c.isPageOpen = true;
     c.getRuntime();
@@ -60,6 +62,8 @@ void main() {
     expect(c.searchResultList.map((s) => s.runitme.extension.package), ['safe']);
     adult.requests.single.complete([item]);
     safe.requests.first.complete([]);
+    await Future<void>.delayed(Duration.zero);
+    expect(safe.requests, hasLength(2));
     safe.requests.last.complete([item]);
     await Future<void>.delayed(Duration.zero);
     expect(stale.result, isNull);
@@ -81,7 +85,8 @@ void main() {
     final changes = StreamController<void>.broadcast(sync: true);
     final adult = _Source('adult', adult: true);
     final c = SearchPageController(adultPermission: () => allowed,
-      permissionChanges: changes.stream, runtimes: () => [adult]);
+      permissionChanges: changes.stream, runtimes: () => [adult],
+      scheduler: DiscoverRequestScheduler());
     c.onInit();
     c.getRuntime();
     adult.requests.single.complete([item]);

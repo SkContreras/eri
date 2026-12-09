@@ -42,7 +42,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void dispose() {
     _query.dispose();
-    c.isPageOpen = false;
+    c.pause();
     super.dispose();
   }
 
@@ -57,6 +57,7 @@ class _SearchPageState extends State<SearchPage> {
       onSearch: (value) => c.search.value = value.trim(),
       onType: (type) => c.getRuntime(type: type),
       onMore: c.loadMore,
+      onRetry: c.retryFailed,
       canOpenSource: c.canOpenSource,
       accessChanges: c.accessChanges,
       onSource: (package) {

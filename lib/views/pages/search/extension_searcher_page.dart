@@ -12,6 +12,7 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/button.dart';
@@ -39,6 +40,18 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   late ExtensionService _runtime;
   StreamSubscription<dynamic>? _accessSubscription;
   int _accessGeneration = 0;
+  int _queryGeneration = 0;
+  DiscoverCancellation _queryRequest = DiscoverCancellation();
+  DiscoverCancellation _filterRequest = DiscoverCancellation();
+  bool _pagePending = false;
+  bool _pageFailed = false;
+
+  void _invalidateQuery() {
+    ++_queryGeneration;
+    _queryRequest.cancel();
+    _queryRequest = DiscoverCancellation();
+    _pagePending = false;
+  }
   late bool _lastAccessAllowed;
   bool get _allowed => SearchSourceAccess.canOpen(widget.package);
   bool _currentAccess(int generation) => mounted && generation == _accessGeneration && _allowed;
@@ -62,8 +75,12 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       if (!mounted || _lastAccessAllowed == _allowed) return;
       _lastAccessAllowed = _allowed;
       ++_accessGeneration;
+      _invalidateQuery();
+      _filterRequest.cancel();
+      _filterRequest = DiscoverCancellation();
       setState(() {
         _data.clear();
+        _pageFailed = false;
         _page = 1;
         _filters = null;
         _selectedFilters = {};
@@ -83,6 +100,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   @override
   void dispose() {
     ++_accessGeneration;
+    _queryRequest.cancel();
+    _filterRequest.cancel();
     _accessSubscription?.cancel();
     _textEditingController.dispose();
     super.dispose();
@@ -92,7 +111,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     if (!mounted || !_allowed) return;
     final generation = _accessGeneration;
     try {
-      final filters = await _runtime.createFilter();
+      final filters = await DiscoverRequestScheduler.shared.schedule(
+        _runtime, _filterRequest, () => _runtime.createFilter());
       if (!_currentAccess(generation)) return;
       setState(() {
         _filters = filters.isEmpty ? null : filters;
@@ -112,26 +132,38 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
 
   Future<void> _onRefresh() async {
     if (!mounted || !_allowed) return;
+    _invalidateQuery();
     setState(() {
       _page = 1;
+      _pageFailed = false;
       _data.clear();
     });
     await _onLoad();
   }
 
   Future<void> _onLoad() async {
-    if (!mounted || !_allowed) return;
-    final generation = _accessGeneration;
-    try {
+    if (!mounted || !_allowed || _pagePending) return;
+    final access = _accessGeneration;
+    final queryGeneration = _queryGeneration;
+    final request = _queryRequest;
+    final runtime = _runtime;
+    final keyword = _keyWord.trim();
+    final page = _page;
+    final filters = {
+      for (final entry in _selectedFilters.entries) entry.key: List<String>.of(entry.value),
+    };
+    bool current() => _currentAccess(access) &&
+        queryGeneration == _queryGeneration && !request.cancelled;
+    setState(() {
+      _pagePending = true;
+      _pageFailed = false;
       _isLoading = true;
-      setState(() {});
-      late List<ExtensionListItem> data;
-      if (_keyWord.isEmpty && _filters == null) {
-        data = await _runtime.latest(_page);
-      } else {
-        data = await _runtime.search(_keyWord, _page, filter: _selectedFilters);
-      }
-      if (!_currentAccess(generation)) return;
+    });
+    try {
+      final data = await DiscoverRequestScheduler.shared.schedule(runtime, request,
+        () => keyword.isEmpty && filters.isEmpty
+            ? runtime.latest(page) : runtime.search(keyword, page, filter: filters));
+      if (!current()) return;
       if (data.isEmpty) {
         showPlatformSnackbar(
           context: context,
@@ -141,31 +173,26 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       }
       _data.addAll(data);
       _page++;
-    } catch (e) {
-      if (!_currentAccess(generation)) return;
-      // ignore: use_build_context_synchronously
-      showPlatformSnackbar(
-        context: context,
-        content: e.toString(),
-        severity: fluent.InfoBarSeverity.error,
-      );
-      rethrow;
+    } catch (_) {
+      if (!current()) return;
+      // Preserve the page number and previously loaded results for retry.
+      _pageFailed = true;
     } finally {
-      if (_currentAccess(generation)) {
-        _isLoading = false;
-        setState(() {});
+      if (current()) {
+        setState(() {
+          _pagePending = false;
+          _isLoading = false;
+        });
       }
     }
   }
 
-  _onSearch(String keyWord) {
-    if (!_allowed) return;
-    _keyWord = keyWord;
-    if (Platform.isAndroid) {
-      _easyRefreshController.callRefresh();
-    } else {
-      _onRefresh();
-    }
+  void _onSearch(String keyWord) {
+    if (!_allowed || !mounted) return;
+    final normalized = keyWord.trim();
+    if (normalized == _keyWord && !_pageFailed) return;
+    _keyWord = normalized;
+    unawaited(_onRefresh());
   }
 
   _onFilter(BuildContext context) {
@@ -272,7 +299,10 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
             ),
         ],
       ),
-      body: InfiniteScroller(
+      body: Column(children: [
+        if (_pageFailed) TextButton(onPressed: _pagePending ? null : _onLoad,
+          child: Text('search.retry'.i18n)),
+        Expanded(child: InfiniteScroller(
         onRefresh: _onRefresh,
         onLoad: _onLoad,
         easyRefreshController: _easyRefreshController,
@@ -300,7 +330,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
             },
           ),
         ),
-      ),
+      )),
+      ]),
     );
   }
 
@@ -349,9 +380,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
               SizedBox(
                 width: 300,
                 child: fluent.TextBox(
-                  controller: TextEditingController(
-                    text: _keyWord,
-                  ),
+                  controller: _textEditingController,
                   onChanged: (value) {
                     if (value.isEmpty) {
                       _onSearch(value);
@@ -367,6 +396,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
           ),
         ),
         const SizedBox(height: 16),
+        if (_pageFailed) fluent.Button(onPressed: _pagePending ? null : _onLoad,
+          child: Text('search.retry'.i18n)),
         Expanded(
           child: InfiniteScroller(
             onRefresh: _onRefresh,
@@ -458,7 +489,7 @@ class _ExtensionFilterWidgetState extends State<_ExtensionFilterWidget> {
   // 初始化一开始选择的选项
   late Map<String, List<String>> _selectedFilters = widget.selectedFilters;
 
-  _onSelectFilter(key, value) async {
+  _onSelectFilter(String key, String value) async {
     final selectedFilters = Map<String, List<String>>.from(_selectedFilters);
     // 如果存在就删除，不存在就添加
     if (selectedFilters[key]!.contains(value)) {

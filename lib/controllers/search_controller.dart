@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
@@ -13,9 +14,11 @@ class SearchPageController extends GetxController {
     bool Function()? adultPermission,
     Stream<dynamic>? permissionChanges,
     Iterable<ExtensionService> Function()? runtimes,
+    DiscoverRequestScheduler? scheduler,
   }) : _readAdultPermission = adultPermission ?? SearchSourceAccess.adultAllowed,
        _permissionChanges = permissionChanges,
-       _runtimes = runtimes ?? (() => ExtensionUtils.runtimes.values);
+       _runtimes = runtimes ?? (() => ExtensionUtils.runtimes.values),
+       _scheduler = scheduler ?? DiscoverRequestScheduler.shared;
 
   final bool Function() _readAdultPermission;
   final Stream<dynamic>? _permissionChanges;
@@ -24,6 +27,21 @@ class SearchPageController extends GetxController {
   StreamSubscription<dynamic>? _permissionSubscription;
   Worker? _searchWorker;
   bool _closed = false;
+  final DiscoverRequestScheduler _scheduler;
+  DiscoverCancellation _request = DiscoverCancellation();
+
+  int _nextGeneration() {
+    ++_generation;
+    _request.cancel();
+    _request = DiscoverCancellation();
+    return _generation;
+  }
+
+  void pause() {
+    isPageOpen = false;
+    _nextGeneration();
+    needRefresh = true;
+  }
 
   bool _allowed(ExtensionService runtime) =>
       SearchSourceAccess.allows(runtime.extension, adultAllowed: _readAdultPermission());
@@ -36,7 +54,7 @@ class SearchPageController extends GetxController {
     if (_closed) return;
     // Invalidate BEFORE publishing a filtered list. An in-flight adult
     // response can never repopulate the list after the setting is revoked.
-    ++_generation;
+    _nextGeneration();
     searchResultList.removeWhere((source) => !_allowed(source.runitme));
     accessChanges.value++;
     if (isPageOpen) {
@@ -58,7 +76,7 @@ class SearchPageController extends GetxController {
   @override
   void onInit() {
     _searchWorker = ever(search, (_) {
-      if (!_closed) getResult(++_generation);
+      if (!_closed) unawaited(getResult(_nextGeneration()));
     });
     _permissionSubscription = (_permissionChanges ??
         JiruHubStorage.settings.watch(key: SettingKey.enableNSFW))
@@ -70,6 +88,7 @@ class SearchPageController extends GetxController {
   void onClose() {
     _closed = true;
     ++_generation;
+    _request.cancel();
     _permissionSubscription?.cancel();
     _searchWorker?.dispose();
     accessChanges.dispose();
@@ -78,7 +97,7 @@ class SearchPageController extends GetxController {
 
   void getRuntime({ExtensionType? type}) {
     if (_closed) return;
-    final generation = ++_generation;
+    final generation = _nextGeneration();
     cuurentExtensionType.value = type;
     final exts = _runtimes().toList();
     if (type != null) {
@@ -103,6 +122,12 @@ class SearchPageController extends GetxController {
     await _loadPage(sources, query, generation);
   }
 
+  Future<void> retryFailed() async {
+    if (_closed || searchResultList.any((source) => !source.completed)) return;
+    await _loadPage(searchResultList.where((source) => source.error != null &&
+      source.hasMore && _allowed(source.runitme)).toList(), search.value.trim(), _generation);
+  }
+
   Future<void> loadMore() async {
     if (_closed) return;
     searchResultList.removeWhere((source) => !_allowed(source.runitme));
@@ -113,8 +138,9 @@ class SearchPageController extends GetxController {
 
   Future<void> _loadPage(List<SearchResult> sources, String query, int generation) async {
     if (_closed || generation != _generation) return;
+    final request = _request;
     bool current(SearchResult source) => !_closed && generation == _generation &&
-        _allowed(source.runitme);
+        !request.cancelled && _allowed(source.runitme);
     for (final source in sources) {
       source.completed = false;
       source.error = null;
@@ -124,8 +150,8 @@ class SearchPageController extends GetxController {
       if (!current(source)) return;
       final next = source.page + 1;
       try {
-        final request = query.isEmpty ? source.runitme.latest(next) : source.runitme.search(query, next);
-        final batch = await request.timeout(const Duration(seconds: 15));
+        final batch = await _scheduler.schedule(source.runitme, request, () =>
+          query.isEmpty ? source.runitme.latest(next) : source.runitme.search(query, next));
         if (!current(source)) return;
         final previous = source.result ?? <ExtensionListItem>[];
         final seen = previous.map((item) => item.url).toSet();
@@ -134,7 +160,8 @@ class SearchPageController extends GetxController {
         source.page = next;
         source.hasMore = added.isNotEmpty;
       } catch (error) {
-        if (current(source)) source.error = error.toString();
+        if (current(source)) source.error = error is TimeoutException
+            ? 'Timeout' : error.runtimeType.toString();
       } finally {
         if (current(source)) {
           source.completed = true;

@@ -19,7 +19,7 @@ class UnifiedCatalog extends StatefulWidget {
   const UnifiedCatalog({super.key, required this.sources, required this.query, required this.type,
     required this.controller, required this.onSearch, required this.onType, required this.onMore,
     required this.onSource, this.cachedMedia = const [],
-    this.canOpenSource, this.accessChanges});
+    this.canOpenSource, this.accessChanges, this.onRetry});
   final List<SearchResult> sources;
   final Iterable<Map<dynamic, dynamic>> cachedMedia;
   final String query;
@@ -28,6 +28,7 @@ class UnifiedCatalog extends StatefulWidget {
   final ValueChanged<String> onSearch, onSource;
   final ValueChanged<ExtensionType?> onType;
   final VoidCallback onMore;
+  final VoidCallback? onRetry;
   final bool Function(String package)? canOpenSource;
   final ValueListenable<int>? accessChanges;
 
@@ -265,7 +266,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                 if (filtersOpen) _filters(catalog),
                 if (busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(minHeight: 2)),
                 if (failed.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
-                  child: Text("${'search.unavailable'.i18n}: ${failed.join(', ')}", style: const TextStyle(color: _muted))),
+                  child: Row(children: [
+                    Expanded(child: Text("${'search.unavailable'.i18n}: ${failed.join(', ')}",
+                      style: const TextStyle(color: _muted))),
+                    TextButton(onPressed: busy ? null : (widget.onRetry ?? widget.onMore),
+                      child: Text('search.retry'.i18n)),
+                  ])),
                 if (rows.isNotEmpty && (order == CatalogOrder.popular && rows.every((r) => r.popularity == null) ||
                     (order == CatalogOrder.newest || order == CatalogOrder.oldest) && rows.every((r) => r.releaseDate == null)))
                   Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
