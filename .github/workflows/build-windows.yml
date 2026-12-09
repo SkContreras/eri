@@ -45,13 +45,13 @@ jobs:
           $process = Start-Process -FilePath $app -WorkingDirectory $folder -PassThru
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(45)
-            $profile = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub'
+            $dataDirectory = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub'
             do {
               if ($process.HasExited) { throw "Sameeri terminó con código $($process.ExitCode)" }
               $process.Refresh()
               $ready = $process.MainWindowHandle -ne 0 -and
-                (Test-Path "$profile/default.isar") -and
-                (Test-Path "$profile/extensions/katanime.net.js")
+                (Test-Path "$dataDirectory/default.isar") -and
+                (Test-Path "$dataDirectory/extensions/katanime.net.js")
               if (!$ready) { Start-Sleep -Milliseconds 500 }
             } until ($ready -or [DateTime]::UtcNow -gt $deadline)
             if (!$ready) { throw 'No se creó la ventana, la base de datos o las extensiones del perfil.' }
