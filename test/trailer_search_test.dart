@@ -8,6 +8,7 @@ import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_provider.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
+import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -111,6 +112,45 @@ void main() {
     tearDownAll(() async {
       await Hive.close();
       await directory.delete(recursive: true);
+    });
+
+    test('detail uses the preloaded AniList trailer before querying alternatives', () async {
+      await JiruHubStorage.settings.put('sameeri.discovery.v3.meta.trailer.media.42', {
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'data': {
+          'id': 42, 'idMal': 84, 'isAdult': false, 'format': 'TV',
+          'trailer': {'site': 'youtube', 'id': 'abcdefghijk'},
+        },
+      });
+      var calls = 0;
+      final asset = await resolveDetailTrailer(
+        title: 'Example anime', aniListId: 42, budget: const Duration(seconds: 1),
+        current: () => true, cancelToken: CancelToken(),
+        providers: [FakeProvider(() async { calls++; return fallback.asset; })],
+      );
+      expect(asset?.reference, 'abcdefghijk');
+      expect(asset?.provider, 'anilist');
+      expect(calls, 0);
+    });
+
+    test('detail can still open a candidate when a slow provider reaches the deadline', () async {
+      await JiruHubStorage.settings.put('sameeri.discovery.v3.meta.trailer.media.43', {
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'data': {'id': 43, 'idMal': 86, 'isAdult': false, 'format': 'TV'},
+      });
+      final request = CancelToken();
+      final slow = Completer<TrailerAsset?>();
+      try {
+        final asset = await resolveDetailTrailer(
+          title: 'Example anime', aniListId: 43, budget: const Duration(milliseconds: 200),
+          current: () => !request.isCancelled, cancelToken: request,
+          providers: [FakeProvider(() async => fallback.asset), FakeProvider(() => slow.future)],
+        );
+        expect(asset?.reference, fallback.asset.reference);
+        expect(request.isCancelled, isFalse);
+      } finally {
+        slow.complete(null);
+      }
     });
 
     test('partial candidates arrive before the controller deadline', () {

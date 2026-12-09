@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'package:jiruhub/models/tmdb.dart' as tmdb_model;
+import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:tmdb_api/tmdb_api.dart';
@@ -140,6 +141,64 @@ class TmdbApi {
       seasonEpisodeCounts:tmdb_model.TMDBDetail.readSeasonCounts({
         for(final s in seasons)if(s['season_number'] is int)s['season_number']:s['episode_count'],
       }),
+    );
+  }
+
+  static Future<DetailMediaExtras> getDetailExtras(int id, String type) async {
+    if (id <= 0 || !const {'tv', 'movie'}.contains(type)) return const DetailMediaExtras();
+    Future<Map<String, dynamic>> optional(String path, Map<String, dynamic> query) async {
+      try {
+        return await _get(path, query);
+      } catch (_) {
+        return const {};
+      }
+    }
+
+    final language = JiruHubStorage.getSetting(SettingKey.language) as String? ?? 'en';
+    final responses = await Future.wait([
+      optional('$type/$id/images', {'include_image_language': '${language.split('-').first},en,ja,null'}),
+      optional('$type/$id/recommendations', {}),
+    ]);
+    List<String> images(String field, String size) {
+      final rows = responses.first[field];
+      if (rows is! List) return const [];
+      return rows.whereType<Map>().map((row) => DetailWork.image(row['file_path'], size: size))
+          .whereType<String>().toSet().take(16).toList(growable: false);
+    }
+    var related = DetailWork.fromTmdb(responses.last['results'], mediaType: type, limit: 20);
+    if (related.isEmpty) {
+      final similar = await optional('$type/$id/similar', {});
+      related = DetailWork.fromTmdb(similar['results'], mediaType: type, limit: 20);
+    }
+    return DetailMediaExtras(
+      backdrops: images('backdrops', 'w780'),
+      posters: images('posters', 'w500'),
+      related: related.where((work) => work.id != id || work.type != type).toList(growable: false),
+    );
+  }
+
+  static Future<DetailPerson> getPerson(int id) async {
+    if (id <= 0) throw ArgumentError.value(id);
+    final data = await _get('person/$id', {'append_to_response': 'combined_credits'});
+    if (data['id'] != id) throw StateError('Invalid TMDB person');
+    final credits = data['combined_credits'];
+    var biography = DetailWork.text(data['biography']);
+    final language = JiruHubStorage.getSetting(SettingKey.language) as String? ?? 'en';
+    if (biography.isEmpty && language.split('-').first != 'en') {
+      try {
+        final english = await _get('person/$id', {'language': 'en-US'});
+        if (english['id'] == id) biography = DetailWork.text(english['biography']);
+      } catch (_) {
+        // A missing translation should not prevent showing credits.
+      }
+    }
+    return DetailPerson(
+      name: DetailWork.text(data['name']),
+      biography: biography,
+      headshot: DetailWork.image(data['profile_path'], size: 'w500'),
+      born: DetailWork.text(data['birthday']),
+      birthplace: DetailWork.text(data['place_of_birth']),
+      works: DetailWork.fromTmdb(credits is Map ? credits['cast'] : null),
     );
   }
 

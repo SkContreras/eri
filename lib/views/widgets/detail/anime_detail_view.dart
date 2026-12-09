@@ -9,6 +9,8 @@ import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/detail_media.dart';
+import 'package:jiruhub/views/widgets/detail/detail_media_gallery.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -140,6 +142,7 @@ class AnimeDetailView extends StatefulWidget {
     required this.onPlay,required this.favorite,required this.onFavorite,
     this.tmdb,this.structure,this.history,this.progress=const {},this.onTrailer,
     this.trailerBusy=false,this.onRelated,this.onBind,this.tracking,
+    this.onPerson,this.onWork,this.loadExtras,this.extrasKey,
     this.loadSeason,this.profile=HomePerformanceProfile.balanced,
     this.animations=true,this.listMode=false,this.onListMode,
     this.catalog,this.catalogLoading=false,this.unifiedBusy=false,this.originPackage,
@@ -165,6 +168,10 @@ class AnimeDetailView extends StatefulWidget {
   final VoidCallback onFavorite;
   final VoidCallback? onTrailer,onBind;
   final ValueChanged<ExtensionListItem>? onRelated;
+  final ValueChanged<TMDBCast>? onPerson;
+  final Future<void> Function(DetailWork)? onWork;
+  final Future<DetailMediaExtras> Function()? loadExtras;
+  final Object? extrasKey;
   final ValueChanged<bool>? onListMode;
   final Widget? tracking;
   final DetailSeasonLoader? loadSeason;
@@ -176,7 +183,28 @@ class AnimeDetailView extends StatefulWidget {
 
 class _AnimeDetailViewState extends State<AnimeDetailView> {
   DetailSection _section=DetailSection.episodes;
-  bool _descending=false,_showOriginal=false;
+  bool _descending=false,_showOriginal=false,_openingWork=false;
+  Future<DetailMediaExtras>? _extras;
+
+  void _selectSection(DetailSection section) {
+    setState(() {
+      _section = section;
+      if (section == DetailSection.details || section == DetailSection.related) {
+        _extras ??= widget.loadExtras?.call();
+      }
+    });
+  }
+
+  Future<void> _openWork(DetailWork work) async {
+    final open = widget.onWork;
+    if (open == null || _openingWork) return;
+    setState(() => _openingWork = true);
+    try {
+      await open(work);
+    } finally {
+      if (mounted) setState(() => _openingWork = false);
+    }
+  }
   bool get _hasUnified=>widget.catalog?.playable==true&&widget.onUnifiedPlay!=null;
   CanonicalEpisode? get _unifiedResume {
     final catalog=widget.catalog;
@@ -259,6 +287,11 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   @override
   void didUpdateWidget(covariant AnimeDetailView oldWidget){
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.extrasKey != widget.extrasKey || oldWidget.detail != widget.detail) {
+      _extras = (_section == DetailSection.details || _section == DetailSection.related)
+          ? widget.loadExtras?.call()
+          : null;
+    }
     if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName){
       _section=DetailSection.episodes;
       _descending=false;
@@ -455,7 +488,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         }.entries)
           Semantics(selected:_section==entry.key,button:true,child:InkWell(
             key:ValueKey('detail-tab-${entry.key.name}'),
-            onTap:()=>setState(()=>_section=entry.key),
+            onTap:()=>_selectSection(entry.key),
             child:Container(padding:const EdgeInsets.fromLTRB(12,14,12,13),
               decoration:BoxDecoration(border:Border(bottom:BorderSide(
                 color:_section==entry.key?detailAccent:Colors.transparent,width:4)),
@@ -605,6 +638,31 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       final placements=official?.placements(tmdb,equivalences:widget.equivalences)??const <int,OfficialSeasonPlacement>{};
       return SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(10),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          FutureBuilder<DetailMediaExtras>(
+            key: ValueKey(widget.extrasKey),
+            future: _extras,
+            builder: (context, snapshot) {
+              final media = snapshot.data;
+              final backdrops = <String>{
+                ...?media?.backdrops,
+                ...?tmdb?.images.map(DetailWork.image).whereType<String>(),
+                if (DetailWork.image(tmdb?.backdrop) case final image?) image,
+                if (PublicCoverRequest.url(widget.detail.backdrop) case final image?) image,
+              };
+              final posters = <String>{
+                ...?media?.posters,
+                if (DetailWork.image(tmdb?.cover, size: 'w500') case final image?) image,
+                if (PublicCoverRequest.url(widget.detail.cover) case final image?) image,
+              };
+              return DetailMediaGallery(
+                title: widget.detail.title,
+                backdrops: backdrops.take(16).toList(),
+                posters: posters.take(16).toList(),
+                onTrailer: widget.onTrailer,
+                trailerBusy: widget.trailerBusy,
+              );
+            },
+          ),
           Text('detail.overview'.i18n,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700)),
           Text(widget.sourceName,style:const TextStyle(color:_muted)),
           const SizedBox(height:12),
@@ -639,12 +697,6 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
               ('tmdb.original-title',tmdb.originalTitle),
             ])if(pair.$2.isNotEmpty)Padding(padding:const EdgeInsets.only(bottom:10),
               child:Text('${pair.$1.i18n}: ${pair.$2}')),
-            if(tmdb.images.isNotEmpty)SizedBox(height:140,child:ListView.separated(
-              scrollDirection:Axis.horizontal,itemCount:tmdb.images.take(30).length,
-              separatorBuilder:(_,__)=>const SizedBox(width:10),
-              itemBuilder:(_,i)=>ClipRRect(borderRadius:BorderRadius.circular(9),
-                child:SizedBox(width:248,child:Cover(alt:widget.detail.title,
-                  url:TmdbApi.getImageUrl(tmdb.images[i]),headers:null,noText:true,thumbnail:true))))),
           ],
           if(widget.onBind!=null)TextButton(onPressed:widget.onBind,child:Text('detail.modify-tmdb-binding'.i18n)),
         ])));
@@ -657,28 +709,80 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           maxCrossAxisExtent:300,mainAxisExtent:104,crossAxisSpacing:12,mainAxisSpacing:12),
         delegate:SliverChildBuilderDelegate((context,i){
           final actor=cast[i];
-          return Row(children:[
-            ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:70,height:96,
-              child:Cover(alt:actor.name,url:actor.profilePath==null?null:TmdbApi.getImageUrl(actor.profilePath!),
-                headers:null,thumbnail:true,noText:true))),
-            const SizedBox(width:10),Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
-              crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(actor.name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
-                Text(actor.character,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_muted)),
+          final open = widget.onPerson;
+          return Material(
+            color: const Color(0xFF262E39),
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: open == null || actor.id <= 0 ? null : () => open(actor),
+              child: Padding(padding: const EdgeInsets.all(8), child: Row(children:[
+                ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(width:62,height:88,
+                  child:Cover(alt:actor.name,url:DetailWork.image(actor.profilePath,size:'w185'),
+                    headers:null,thumbnail:true,noText:true))),
+                const SizedBox(width:10),Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
+                  crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    Text(actor.name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
+                    Text(actor.character,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_muted)),
+                  ])),
+                if (open != null && actor.id > 0)
+                  const Icon(Icons.chevron_right, size: 18, color: _muted),
               ])),
-          ]);
+            ),
+          );
         },childCount:cast.take(100).length,addAutomaticKeepAlives:false));
     }
-    final related=widget.detail.related;
-    if(related.isEmpty||widget.onRelated==null)return SliverToBoxAdapter(child:_empty('detail.no-related'.i18n));
-    return SliverGrid(
-      gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent:195,childAspectRatio:1/1.54,crossAxisSpacing:14,mainAxisSpacing:14),
-      delegate:SliverChildBuilderDelegate((context,i){
-        final item=related[i];
-        return MediaPoster(title:item.title,subtitle:widget.sourceName,
-          cover:item.cover,headers:item.headers,onTap:()=>widget.onRelated!(item));
-      },childCount:related.length,addAutomaticKeepAlives:false));
+    return SliverToBoxAdapter(
+      child: FutureBuilder<DetailMediaExtras>(
+        key: ValueKey(widget.extrasKey),
+        future: _extras,
+        builder: (context, snapshot) {
+          final keys = <String>{SeasonTitle.key(widget.detail.title)};
+          final cards = <Widget>[];
+          for (final item in widget.detail.related) {
+            if (widget.onRelated == null || !keys.add(SeasonTitle.key(item.title))) continue;
+            cards.add(MediaPoster(title: item.title, subtitle: widget.sourceName,
+              cover: item.cover, headers: item.headers, onTap: () => widget.onRelated!(item)));
+          }
+          final official = widget.structure;
+          final linked = [
+            ...?snapshot.data?.related,
+            if (official != null)
+              for (final release in official.releases)
+                if (release.id != official.seedId)
+                  DetailWork(title: release.title, aliases: release.aliases, anilistId: release.id,
+                    year: int.tryParse(release.date?.split('-').first ?? '')),
+          ];
+          for (final work in linked) {
+            if (widget.onWork == null || !keys.add(SeasonTitle.key(work.title))) continue;
+            final caption = switch (work.caption) {
+              'PREQUEL' => 'detail.prequel'.i18n,
+              'SEQUEL' => 'detail.sequel'.i18n,
+              _ => work.year?.toString() ?? '',
+            };
+            cards.add(MediaPoster(title: work.title, subtitle: caption, cover: work.poster,
+              headers: null, onTap: () => unawaited(_openWork(work))));
+          }
+          final loading = snapshot.connectionState == ConnectionState.waiting;
+          if (cards.isEmpty && !loading) return _empty('detail.no-related'.i18n);
+          final columns = (width / 150).floor().clamp(1, 9);
+          final cardWidth = math.max(0.0, (width - (columns - 1) * 14) / columns);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('detail.related-tab'.i18n,
+                style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 13),
+              if (loading || _openingWork)
+                const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
+              Wrap(spacing: 14, runSpacing: 14, children: [
+                for (final card in cards.take(30)) SizedBox(width: cardWidth, height: cardWidth * 1.54, child: card),
+              ]),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Widget _empty(String label)=>Padding(padding:const EdgeInsets.all(38),
@@ -838,6 +942,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
   late String _sectionId;
   late SourcePreference _preference;
   bool _descending=false;
+  bool _optionsExpanded=false;
   int _epoch=0;
   bool _artLoading=false,_artFailed=false;
   Map<int,TmdbEpisodeArtwork> _artwork={};
@@ -952,14 +1057,14 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
       EpisodeEdition.unknown=>es?'Sin identificar':'Unknown',EpisodeEdition.television=>'TV',
       EpisodeEdition.bluray=>'Blu-ray',EpisodeEdition.uncut=>es?'Sin censura':'Uncut',
       EpisodeEdition.censored=>es?'Censurada':'Censored',EpisodeEdition.extended=>es?'Extendida':'Extended'};
-    final controls=Wrap(spacing:10,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      _menu<String>('detail.season'.i18n,_sectionId,[
+    final seasonMenu=_menu<String>('detail.season'.i18n,_sectionId,[
         for(final section in catalog.sections)DropdownMenuItem(value:section.id,child:Text(
           section.specials?(Localizations.localeOf(context).languageCode=='es'?'Especiales · ':'Specials · ')+section.release.title:section.season==null?section.release.title:"${'detail.season'.i18n} ${section.season}",
           maxLines:1,overflow:TextOverflow.ellipsis)),
       ],(value){if(value!=null&&value!=_sectionId){
         setState((){_sectionId=value;_invalidateArtwork();});_scheduleArtwork();
-      }}),
+      }});
+    final controls=Wrap(spacing:10,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
       _menu<SourceMode>('detail.catalog-mode'.i18n,_preference.mode,[
         for(final mode in SourceMode.values)DropdownMenuItem(value:mode,child:Text(
           'detail.catalog-mode-${mode.name}'.i18n,maxLines:1,overflow:TextOverflow.ellipsis)),
@@ -991,10 +1096,6 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
         label:Text(Localizations.localeOf(context).languageCode=='es'?'Recuperación automática':'Automatic recovery'),
         selected:_preference.recover,onSelected:widget.busy?null:(value)=>_save(SourcePreference(
           mode:_preference.mode,package:_preference.package,audio:_preference.audio,edition:_preference.edition,recover:value))),
-      IconButton(tooltip:(_descending?'detail.descending':'detail.ascending').i18n,
-        onPressed:()=>setState(()=>_descending=!_descending),icon:Icon(_descending?Icons.south:Icons.north)),
-      if(widget.onListMode!=null)IconButton(tooltip:'detail.toggle-layout'.i18n,
-        onPressed:()=>widget.onListMode!(!widget.listMode),icon:Icon(widget.listMode?Icons.grid_view:Icons.view_list)),
       TextButton(onPressed:widget.busy?null:()=>UnifiedCatalogStore.savePreference(null,_preference),
         child:Text('detail.catalog-global'.i18n)),
       TextButton(onPressed:widget.busy?null:()async{
@@ -1025,14 +1126,34 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     return SliverMainAxisGroup(slivers:[
       SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.only(bottom:16),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('detail.catalog-unified'.i18n,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800)),
-          Text('$count/${rows.length} · ${packages.length} ${'detail.catalog-sources'.i18n}'),
+          Wrap(spacing:16,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('detail.catalog-unified'.i18n,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w800)),
+              Text('$count/${rows.length} · ${packages.length} ${'detail.catalog-sources'.i18n}',
+                style:const TextStyle(color:_muted)),
+            ]),
+            seasonMenu,
+            Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
+              IconButton(tooltip:(_descending?'detail.descending':'detail.ascending').i18n,
+                onPressed:()=>setState(()=>_descending=!_descending),icon:Icon(_descending?Icons.south:Icons.north)),
+              if(widget.onListMode!=null)IconButton(tooltip:'detail.toggle-layout'.i18n,
+                onPressed:()=>widget.onListMode!(!widget.listMode),icon:Icon(widget.listMode?Icons.grid_view:Icons.view_list)),
+              OutlinedButton.icon(key:const ValueKey('detail-episode-options'),
+                onPressed:()=>setState(()=>_optionsExpanded=!_optionsExpanded),
+                icon:Icon(_optionsExpanded?Icons.expand_less:Icons.tune,size:18),
+                label:Text('detail.episode-options'.i18n)),
+            ]),
+          ]),
           if(widget.loading||widget.busy||_artLoading)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
           if(_artFailed)TextButton(onPressed:_loadArtwork,child:Text('search.retry'.i18n)),
-          const SizedBox(height:12),controls,
-          ExpansionTile(tilePadding:EdgeInsets.zero,title:Text(es?'Comparar fuentes':'Compare sources'),
-            subtitle:Text(es?'Mediciones locales; la calidad de cada episodio puede variar.':'Local measurements; quality varies by episode.'),
-            children:[for(final p in packages.keys) _sourceQualityRow(packages[p]!,observations[p]!,coverage[p]??0,es)],),
+          if(_optionsExpanded)Padding(padding:const EdgeInsets.only(top:16),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              controls,
+              ExpansionTile(tilePadding:EdgeInsets.zero,title:Text(es?'Comparar fuentes':'Compare sources'),
+                subtitle:Text(es?'Mediciones locales; la calidad de cada episodio puede variar.':'Local measurements; quality varies by episode.'),
+                children:[for(final p in packages.keys) _sourceQualityRow(packages[p]!,observations[p]!,coverage[p]??0,es)]),
+            ],
+          )),
         ]))),
       if(ordered.isEmpty)SliverToBoxAdapter(child:Text('video.no-episodes'.i18n))
       else if(widget.listMode)SliverList.builder(itemCount:ordered.length,itemBuilder:(context,i)=>

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:dio/dio.dart';
@@ -9,7 +10,8 @@ import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
-import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
+import 'package:jiruhub/data/services/detail_work_navigation.dart';
+import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
@@ -21,6 +23,9 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/detail_media.dart';
+import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/views/pages/detail_person_page.dart';
 import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/views/pages/webview_page.dart';
 import 'package:jiruhub/views/widgets/detail/detail_appbar_flexible_space.dart';
@@ -57,9 +62,20 @@ class DetailPage extends StatefulWidget {
 }
 
 class _DetailPageState extends State<DetailPage> {
+  static int _nextControllerId = 0;
   late DetailPageController c;
+  late final String? _controllerTag;
   CancelToken? _trailer;
   bool _openingEpisode=false,_savingFavorite=false;
+
+  void _openPerson(TMDBCast actor) {
+    if (!c.sourceAvailable || actor.id <= 0) return;
+    if (Platform.isAndroid) {
+      Get.to(() => DetailPersonPage(id: actor.id, cast: actor));
+    } else {
+      router.push('/person/${actor.id}', extra: actor);
+    }
+  }
 
   Future<void> _openTrailer() async {
     if (_trailer != null || !c.sourceAvailable || !AnimeDiscovery.metadataEnabled ||
@@ -72,12 +88,10 @@ class _DetailPageState extends State<DetailPage> {
       identical(c.detail,detail) && c.sourceAvailable && AnimeDiscovery.metadataEnabled &&
       !PlaybackIsolation.shared.episodeReserved && (ModalRoute.of(context)?.isCurrent??true);
     try {
-      final tmdb=c.tmdbDetail;
-      final release=ExtensionListItem.readReleaseDate(tmdb?.releaseDate);
-      final asset=await TrailerResolver.youtube(id:null,malId:null,recommendation:false,
+      final asset=await resolveDetailTrailer(title:detail.title,
         budget:HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)).previewResolveTimeout,
-        cancelToken:token,stillCurrent:current,titles:[detail.title],
-        anilistId:int.tryParse(c.aniListID.value),year:release==null?null:int.tryParse(release.substring(0,4)));
+        cancelToken:token,current:current,tmdb:c.tmdbDetail,
+        structure:c.officialStructure.value,aniListId:int.tryParse(c.aniListID.value));
       if(!current())return;
       final opened=asset!=null&&await YouTubePreviewPlayer.openExternal(asset);
       if(!opened&&current())await _trailerUnavailable();
@@ -179,13 +193,17 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   void initState() {
+    // A cast credit can reopen a title that is already further down the stack.
+    _controllerTag = Get.isRegistered<DetailPageController>(tag: widget.tag)
+        ? '${widget.tag ?? "detail"}:${_nextControllerId++}'
+        : widget.tag;
     c = Get.put(
       DetailPageController(
         package: widget.package,
         url: widget.url,
         heroTag: widget.tag,
       ),
-      tag: widget.tag,
+      tag: _controllerTag,
     );
     super.initState();
   }
@@ -194,7 +212,7 @@ class _DetailPageState extends State<DetailPage> {
   void dispose() {
     _trailer?.cancel('Detail closed');
     Get.delete<DetailPageController>(
-      tag: widget.tag,
+      tag: _controllerTag,
     );
     super.dispose();
   }
@@ -241,7 +259,7 @@ class _DetailPageState extends State<DetailPage> {
                     controller: c.scrollController,
                   ),
                   flexibleSpace: DetailAppbarflexibleSpace(
-                    tag: widget.tag,
+                    tag: _controllerTag,
                   ),
                   bottom: TabBar(
                     tabs: tabs,
@@ -249,7 +267,7 @@ class _DetailPageState extends State<DetailPage> {
                   actions: [
                     // DetailTrackingButton
                     DetailTrackingButton(
-                      tag: widget.tag,
+                      tag: _controllerTag,
                     ),
 
                     // webview
@@ -296,10 +314,10 @@ class _DetailPageState extends State<DetailPage> {
                   children: [
                     if (!LayoutUtils.isTablet)
                       DetailEpisodes(
-                        tag: widget.tag,
+                        tag: _controllerTag,
                       ),
                     DetailOverView(
-                      tag: widget.tag,
+                      tag: _controllerTag,
                     ),
                     if (c.type == ExtensionType.bangumi)
                       Obx(() {
@@ -346,13 +364,7 @@ class _DetailPageState extends State<DetailPage> {
                               ),
                               title: Text(cast.name),
                               subtitle: Text(cast.character),
-                              onTap: () {
-                                ExternalBrowserService.open(
-                                  Uri.parse(
-                                    "https://www.themoviedb.org/person/${cast.id}",
-                                  ),
-                                );
-                              },
+                              onTap: () => _openPerson(cast),
                             );
                           },
                           itemCount: c.tmdbDetail!.casts.length,
@@ -371,7 +383,7 @@ class _DetailPageState extends State<DetailPage> {
               Expanded(
                 child: SafeArea(
                     child: DetailEpisodes(
-                  tag: widget.tag,
+                  tag: _controllerTag,
                 )),
               ),
             ],
@@ -401,10 +413,11 @@ class _DetailPageState extends State<DetailPage> {
         final favorite=c.isFavorite.value,source=c.extension?.name??widget.package;
         final structure=c.officialStructure.value;
         final catalog=c.unifiedCatalog.value, catalogLoading=c.catalogLoading.value;
+        final aniListId = structure?.seedId ?? int.tryParse(c.aniListID.value);
         return ValueListenableBuilder(
           valueListenable:JiruHubStorage.settings.listenable(keys:[
             SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
-            SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey,
+            SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey,SettingKey.language,
             UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.qualityLearningKey,UnifiedCatalogStore.qualityProbeKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey,UnifiedCatalogStore.timelinesKey]),
           builder:(context,box,_)=>AnimeDetailView(
             detail:detail,tmdb:tmdb,history:history,group:group,
@@ -421,7 +434,7 @@ class _DetailPageState extends State<DetailPage> {
             onTrailer:AnimeDiscovery.metadataEnabled?_openTrailer:null,
             trailerBusy:_trailer!=null,
             onBind:c.modifyTMDBBinding,
-            tracking:DetailTrackingButton(tag:widget.tag),
+            tracking:DetailTrackingButton(tag:_controllerTag),
             loadSeason: (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty
               ? (id,season) {
                 if(!c.sourceAvailable||c.tmdbDetail?.id!=id) return Future.value(<int,TmdbEpisodeArtwork>{});
@@ -430,7 +443,34 @@ class _DetailPageState extends State<DetailPage> {
             onRelated:(item){
               if(!c.sourceAvailable)return;
               final location=DiscoverNavigation.detailLocation(widget.package,item.url);
-              if(location!=null&&item.url!=widget.url)router.push(location);
+              if (location == null || item.url == widget.url) return;
+              if (Platform.isAndroid) {
+                Get.to(() => DetailPage(url: item.url, package: widget.package,
+                  tag: DiscoverNavigation.detailTag(widget.package, item.url)));
+              } else {
+                router.push(location);
+              }
+            },
+            onPerson: _openPerson,
+            onWork: (work) => openDetailWork(context, work),
+            extrasKey: (tmdb?.id, tmdb?.mediaType, aniListId,
+                box.get(SettingKey.homeMetadata), box.get(SettingKey.tmdbKey)?.hashCode,
+                box.get(SettingKey.language)),
+            loadExtras: () async {
+              final loadTmdb = tmdb != null && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
+              final tmdbData = loadTmdb
+                  ? TmdbApi.getDetailExtras(tmdb.id, tmdb.mediaType)
+                  : Future.value(const DetailMediaExtras());
+              final relationData = aniListId != null && AnimeDiscovery.metadataEnabled
+                  ? AnimeDiscovery.relatedWorks(aniListId).onError((_, __) => const [])
+                  : Future.value(const <DetailWork>[]);
+              final media = await tmdbData;
+              final relations = await relationData;
+              return DetailMediaExtras(
+                backdrops: media.backdrops,
+                posters: media.posters,
+                related: [...relations, ...media.related],
+              );
             },
             profile:HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
             animations:box.get(SettingKey.homeAnimations)!=false,
@@ -499,15 +539,15 @@ class _DetailPageState extends State<DetailPage> {
                                 ),
                               ),
                               const SizedBox(height: 20),
-                              DetailExtensionTile(tag: widget.tag),
+                              DetailExtensionTile(tag: _controllerTag),
                               const SizedBox(height: 20),
                               Row(
                                 children: [
                                   // 收藏按钮
-                                  DetailFavoriteButton(tag: widget.tag),
+                                  DetailFavoriteButton(tag: _controllerTag),
                                   const SizedBox(width: 8),
                                   DetailTrackingButton(
-                                    tag: widget.tag,
+                                    tag: _controllerTag,
                                   ),
                                   const SizedBox(width: 8),
 
@@ -544,7 +584,7 @@ class _DetailPageState extends State<DetailPage> {
                       ),
                     ),
                     const SizedBox(height: 30),
-                    if (c.detail?.episodes != null) DetailEpisodes(tag: widget.tag),
+                    if (c.detail?.episodes != null) DetailEpisodes(tag: _controllerTag),
                     const SizedBox(height: 16),
                     Obx(
                       () {
@@ -614,13 +654,7 @@ class _DetailPageState extends State<DetailPage> {
                                   return MouseRegion(
                                     cursor: SystemMouseCursors.click,
                                     child: GestureDetector(
-                                      onTap: () {
-                                        ExternalBrowserService.open(
-                                          Uri.parse(
-                                            "https://www.themoviedb.org/person/${cast.id}",
-                                          ),
-                                        );
-                                      },
+                                      onTap: () => _openPerson(cast),
                                       child: Container(
                                         padding:
                                             const EdgeInsets.only(right: 16),

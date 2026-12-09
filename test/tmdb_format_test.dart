@@ -126,6 +126,31 @@ void main() {
     });
   }
 
+  test('detail requests trailers by its bound TMDB entry and verified season', () async {
+    settings.entries[SettingKey.homeTmdbArtwork] = false;
+    final dio = Dio(BaseOptions(baseUrl: TmdbCredential.baseUrl));
+    addTearDown(() => dio.close(force: true));
+    final requests = <String>[];
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      requests.add('${options.path} ${options.queryParameters['language']}');
+      handler.resolve(Response(requestOptions: options, statusCode: 200, data: {
+        'results': [
+          if (options.queryParameters['language'] == 'en-US')
+            {'site': 'YouTube', 'type': 'Trailer', 'key': 'abcdefghijk', 'official': true},
+        ],
+      }));
+    }));
+    final trailers = await TmdbTrailerProvider(dio: dio).candidates({
+      'tmdbBinding': (id: 123, type: 'tv'),
+      'seasonNumber': 2, 'hasPrequel': true, 'preferredLanguage': 'es-MX',
+    }, recommendation: false);
+    expect(trailers.single.asset.reference, 'abcdefghijk');
+    expect(requests, [
+      'tv/123/season/2/videos es-MX', 'tv/123/season/2/videos ja-JP',
+      'tv/123/season/2/videos en-US',
+    ]);
+  });
+
   test('unsupported formats and revoked permissions never request TMDB', () async {
     final dio = Dio(BaseOptions(baseUrl: TmdbCredential.baseUrl));
     addTearDown(() => dio.close(force: true));

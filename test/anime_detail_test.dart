@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -34,13 +37,18 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
   History? history,Map<String,EpisodeProgress> progress=const {},
   DetailPlay? onPlay,VoidCallback? onFavorite,ValueChanged<ExtensionListItem>? onRelated,
   DetailSeasonLoader? loader,TMDBDetail? metadata,
+  ValueChanged<TMDBCast>? onPerson,Future<void> Function(DetailWork)? onWork,
+  Future<DetailMediaExtras> Function()? loadExtras,
+  UnifiedEpisodeCatalog? catalog,
 })=>MaterialApp(home:Scaffold(body:StatefulBuilder(builder:(context,setState){
   // Group and list mode are controlled by the wrapper in the dedicated
   // selection test below; basic fixtures use group zero.
   return AnimeDetailView(detail:detail,sourceName:'Fuente',
     scrollController:scroll,group:0,onGroup:(_){},onPlay:onPlay??(_,__){},
     favorite:false,onFavorite:onFavorite??(){},history:history,progress:progress,
-    tmdb:metadata,onRelated:onRelated,loadSeason:loader,onTrailer:(){});
+    tmdb:metadata,onRelated:onRelated,loadSeason:loader,onTrailer:(){},
+    onPerson:onPerson,onWork:onWork,loadExtras:loadExtras,
+    catalog:catalog,onUnifiedPlay:(_,__)async{});
 })));
 
 void main(){
@@ -153,19 +161,70 @@ void main(){
     final scroll=ScrollController();addTearDown(scroll.dispose);
     tester.view.devicePixelRatio=1;tester.view.physicalSize=const Size(1400,950);
     addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
-    final related=<String>[];
-    await tester.pumpWidget(fixture(scroll,anime(),metadata:tmdb(),onRelated:(i)=>related.add(i.url)));
+    final related=<String>[], people=<int>[], works=<String>[];
+    var loaded=0;
+    await tester.pumpWidget(fixture(scroll,anime(),metadata:tmdb(),onRelated:(i)=>related.add(i.url),
+      onPerson:(cast)=>people.add(cast.id),onWork:(work)async{works.add(work.title);},
+      loadExtras:()async{
+        loaded++;
+        return const DetailMediaExtras(backdrops:['https://example.org/backdrop.jpg'],
+          posters:['https://example.org/poster.jpg'],related:[DetailWork(title:'A related movie')]);
+      }));
     await tester.pumpAndSettle();
+    expect(loaded,0);
     await tester.tap(find.byKey(const ValueKey('detail-tab-details')));
     await tester.pumpAndSettle();
     expect(find.text('tmdb.genres: Romance'),findsOneWidget);
+    expect(find.text('detail.backdrops'),findsOneWidget);
+    expect(find.text('detail.posters'),findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('detail.backdrops 1').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer),findsOneWidget);
+    await tester.tap(find.byTooltip('common.close'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('detail-tab-cast')));
     await tester.pumpAndSettle();
     expect(find.text('Actor de prueba'),findsOneWidget);
+    await tester.tap(find.text('Actor de prueba'));
+    expect(people,[1]);
     await tester.tap(find.byKey(const ValueKey('detail-tab-related')));
     await tester.pumpAndSettle();
-    expect(find.byType(MediaPoster),findsOneWidget);
-    await tester.tap(find.byType(MediaPoster));expect(related,['/related']);
+    expect(find.byType(MediaPoster),findsNWidgets(2));
+    await tester.tap(find.byType(MediaPoster).first);expect(related,['/related']);
+    await tester.tap(find.byType(MediaPoster).last);expect(works,['A related movie']);
+    expect(loaded,1);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('unified episodes keep source settings collapsed until requested',(tester)async{
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(1400,950);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll=ScrollController();addTearDown(scroll.dispose);
+    final release=OfficialInstallment(id:1,title:'Anime de prueba',aliases:['Anime de prueba'],
+      format:'TV',count:12,date:'2023-04-01',finished:true,
+      prequels:const {},sequels:const {},related:const {});
+    final structure=OfficialAnimeStructure.build(release,[release]);
+    final detail=anime();
+    final catalog=UnifiedEpisodeCatalog.build(structure,tmdb(),[
+      CatalogSourceDetail(package:'source',version:'1',name:'Source',url:'/anime',
+        detail:ExtensionDetail(title:detail.title,episodes:[group('Episodes',12)])),
+    ]);
+    expect(catalog.playable,isTrue);
+    await tester.pumpWidget(fixture(scroll,detail,catalog:catalog));
+    await tester.pumpAndSettle();
+    final options=find.byKey(const ValueKey('detail-episode-options'));
+    expect(options,findsOneWidget);
+    expect(find.text('detail.catalog-mode'),findsNothing);
+    await tester.tap(options);
+    await tester.pumpAndSettle();
+    expect(find.text('detail.catalog-mode'),findsOneWidget);
+    expect(find.text('Compare sources'),findsOneWidget);
+    await tester.tap(options);
+    await tester.pumpAndSettle();
+    expect(find.text('detail.catalog-mode'),findsNothing);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });

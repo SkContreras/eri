@@ -123,21 +123,18 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
     final key = JiruHubStorage.getSetting(SettingKey.tmdbKey);
     final epoch = generation;
     final token = media['cancelToken'] as CancelToken?;
+    final binding = recommendation ? null : media['tmdbBinding'];
+    final bound = binding is ({int id, String type}) && binding.id > 0 &&
+        const {'tv', 'movie'}.contains(binding.type) ? binding : null;
     bool allowed() => epoch == generation && token?.isCancelled != true &&
-        HeroTmdbArtwork.enabled &&
+        (bound != null || HeroTmdbArtwork.enabled) &&
         (recommendation ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled) &&
         JiruHubStorage.getSetting(SettingKey.tmdbKey) == key;
     final credential = TmdbCredential.parse(key);
     if (!allowed() || credential == null) return [];
     final titles = media['titles'];
     final year = media['year'];
-    final type = AnimeDiscovery.tmdbType(media['format']);
-    if (titles is! List<String> || titles.isEmpty || year is! int ||
-        type == null) return [];
     final language = media['preferredLanguage'] is String ? media['preferredLanguage'] as String : 'ja';
-    final searchTitles = type == 'movie' ? titles : seriesTitles(titles);
-    if (searchTitles.isEmpty) return [];
-    final query = searchTitles.first;
     Future<Map<dynamic, dynamic>> get(String path, Map<String, dynamic> params) async {
       if (!allowed()) throw StateError('Trailer search cancelled');
       final response = await TrailerProviderBackoff.shared.request<Response<dynamic>>(PreviewDiagnosticProvider.tmdb,
@@ -145,6 +142,32 @@ class TmdbTrailerProvider implements MultiTrailerProvider {
       if (!allowed() || response.data is! Map<dynamic, dynamic>) throw StateError('Invalid or cancelled TMDB response');
       return response.data as Map<dynamic, dynamic>;
     }
+    if (bound != null) {
+      final season = media['seasonNumber'];
+      final laterRelease = media['hasPrequel'] == true ||
+          (titles is List<String> && (explicitSeason(titles) ?? 1) > 1);
+      final root = '${bound.type}/${bound.id}';
+      final confirmedSeason = bound.type == 'tv' && season is int && season > 0;
+      if (bound.type == 'tv' && !confirmedSeason && laterRelease) return [];
+      final paths = [
+        if (confirmedSeason) '$root/season/$season/videos',
+        if (!confirmedSeason || season == 1) '$root/videos',
+      ];
+      for (final path in paths) {
+        for (final locale in {language, 'ja-JP', 'en-US'}) {
+          final response = await get(path, {'language': locale});
+          final values = parseVideos(response['results'], seasonConfirmed: confirmedSeason);
+          if (values.isNotEmpty) return TrailerCandidate.rank(values, language, DateTime.now());
+        }
+      }
+      return [];
+    }
+    final type = AnimeDiscovery.tmdbType(media['format']);
+    if (titles is! List<String> || titles.isEmpty || year is! int ||
+        type == null) return [];
+    final searchTitles = type == 'movie' ? titles : seriesTitles(titles);
+    if (searchTitles.isEmpty) return [];
+    final query = searchTitles.first;
     final search = await get('search/$type', {
       'query': query, 'include_adult': false, if (type == 'movie') 'year': year,
     });

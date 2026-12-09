@@ -50,6 +50,7 @@ class TrailerResolver {
     int? anilistId,
     int? seasonNumber,
     bool? hasPrequel,
+    ({int id, String type})? tmdbBinding,
     List<TrailerProvider>? providers,
   }) async {
     if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return null;
@@ -59,7 +60,7 @@ class TrailerResolver {
       recommendation: recommendation, budget: budget,
       stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
       year: year, format: format, anilistId: anilistId, seasonNumber: seasonNumber,
-      hasPrequel: hasPrequel, providers: providers);
+      hasPrequel: hasPrequel, tmdbBinding: tmdbBinding, providers: providers);
     return values.isEmpty ? null : values.first.asset;
   }
 
@@ -78,6 +79,7 @@ class TrailerResolver {
     int? anilistId,
     int? seasonNumber,
     bool? hasPrequel,
+    ({int id, String type})? tmdbBinding,
     List<TrailerProvider>? providers,
     bool embedding = false,
   }) {
@@ -98,7 +100,8 @@ class TrailerResolver {
       lookupAllowed(recommendation: recommendation);
     if (!allowed()) return Future.value([]);
     final key = jsonEncode([recommendation, anilistId, malId, id, titles, year,
-      format, seasonNumber, hasPrequel, language, keySetting.hashCode, artwork]);
+      format, seasonNumber, hasPrequel, language, keySetting.hashCode, artwork,
+      tmdbBinding?.id, tmdbBinding?.type]);
     final cache = TrailerCache.shared;
     final result = Completer<List<TrailerCandidate>>();
     final found = <TrailerCandidate>[];
@@ -133,6 +136,7 @@ class TrailerResolver {
       'idMal': malId, 'anilistId': anilistId, 'titles': titles,
       'year': year, 'format': format, 'seasonNumber': seasonNumber,
       'hasPrequel': hasPrequel, 'preferredLanguage': language, 'cancelToken': token,
+      'tmdbBinding': tmdbBinding,
     };
     Future<void> query(TrailerProvider provider) async {
       if (!allowed()) return;

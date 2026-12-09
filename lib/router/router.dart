@@ -9,6 +9,7 @@ import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/views/pages/detail_person_page.dart';
 import 'package:jiruhub/views/pages/extension/extension_page.dart';
 import 'package:jiruhub/views/pages/extension/extension_repo_page.dart';
 import 'package:jiruhub/views/pages/extension/extension_settings_page.dart';
@@ -106,6 +107,17 @@ final router = GoRouter(
         GoRoute(
           path: '/extension_repo',
           builder: (context, state) => _animation(const ExtensionRepoPage()),
+        ),
+        GoRoute(
+          path: '/person/:id',
+          builder: (context, state) {
+            final id = int.tryParse(state.pathParameters['id'] ?? '');
+            if (id == null || id <= 0) {
+              return Center(child: Text('search.invalid-destination'.i18n));
+            }
+            final cast = state.extra;
+            return _animation(DetailPersonPage(id: id, cast: cast is TMDBCast ? cast : null));
+          },
         ),
         GoRoute(
           path: '/detail',

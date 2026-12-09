@@ -15,6 +15,7 @@ class Cover extends StatelessWidget {
     this.thumbnail = false,
     this.onThumbnailDecoded,
     this.paletteRequest = 0,
+    this.fit = BoxFit.cover,
     required this.headers,
   });
   final String? url;
@@ -23,6 +24,7 @@ class Cover extends StatelessWidget {
   final Map<String, String>? headers;
   final ValueChanged<ui.Image>? onThumbnailDecoded;
   final int paletteRequest;
+  final BoxFit fit;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,7 @@ class Cover extends StatelessWidget {
         address,
         width: double.infinity,
         height: double.infinity,
+        fit: fit,
         headers: safeHeaders,
       );
     }

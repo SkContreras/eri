@@ -6,6 +6,7 @@ import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
+import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/discovery_cache_policy.dart';
@@ -276,6 +277,61 @@ class AnimeDiscovery {
       return matches.length == 1 ? matches.single : null;
     }, recommendation: recommendation);
     return data is Map ? data : null;
+  }
+
+  static Future<Map<Object?, Object?>?> trailerMediaById(int id) async {
+    if (id <= 0 || !metadataEnabled) return null;
+    final value = await _cached('trailer.media.$id', (token) async {
+      final data = await _query(r'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){' +
+        _seriesFields + ' seasonYear trailer{id site}}}', {'id': id}, token, stage: 'detail-trailer');
+      final row = data?['Media'];
+      return row is Map<Object?, Object?> && row['id'] == id && row['isAdult'] == false ? row : null;
+    }, recommendation: false);
+    return value is Map<Object?, Object?> && metadataEnabled ? value : null;
+  }
+
+  static Future<List<DetailWork>> relatedWorks(int id) async {
+    if (id <= 0 || !metadataEnabled) return const [];
+    final data = await _cached('detail-relations.$id', (token) async {
+      const fields = 'id isAdult type format seasonYear title{romaji english native} coverImage{large}';
+      final response = await _query(
+        r'query($id:Int){Media(id:$id,type:ANIME){relations{edges{relationType node{'
+        + fields + '}}} recommendations(perPage:12,sort:RATING_DESC){nodes{mediaRecommendation{'
+        + fields + '}}}}}', {'id': id}, token, stage: 'detail-relations',
+      );
+      return response?['Media'];
+    }, recommendation: false);
+    if (data is! Map || !metadataEnabled) return const [];
+    final result = <int, DetailWork>{};
+    void add(Object? raw, {String caption = ''}) {
+      if (raw is! Map || raw['isAdult'] != false || raw['type'] != 'ANIME') return;
+      final relatedId = raw['id'];
+      if (relatedId is! int || relatedId <= 0 || relatedId == id) return;
+      final names = titles(raw);
+      if (names.isEmpty) return;
+      final art = raw['coverImage'];
+      result.putIfAbsent(relatedId, () => DetailWork(
+        title: names.first, aliases: names.skip(1).toList(), anilistId: relatedId,
+        year: raw['seasonYear'] is int ? raw['seasonYear'] as int : null,
+        type: tmdbType(raw['format']), caption: caption,
+        poster: art is Map && art['large'] is String ? art['large'] as String : null,
+      ));
+    }
+    final relations = data['relations'];
+    final edges = relations is Map ? relations['edges'] : null;
+    if (edges is List) {
+      for (final edge in edges.whereType<Map>()) {
+        final relation = edge['relationType'];
+        if (relation == 'ADAPTATION' || relation == 'SOURCE' || relation == 'CHARACTER') continue;
+        add(edge['node'], caption: relation is String ? relation : '');
+      }
+    }
+    final recommendations = data['recommendations'];
+    final rows = recommendations is Map ? recommendations['nodes'] : null;
+    if (rows is List) {
+      for (final row in rows.whereType<Map>()) { add(row['mediaRecommendation']); }
+    }
+    return result.values.take(24).toList(growable: false);
   }
 
   static Future<String?> trailerFor(Map m, {bool recommendation = true}) async {
