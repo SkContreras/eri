@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
+import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
+import 'package:jiruhub/views/pages/search/discover_poster.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -15,12 +17,13 @@ import 'package:jiruhub/views/pages/search/unified_catalog.dart';
 import 'discover_catalog_test.dart' show Source;
 
 void main() {
-  for (final width in [1480, 390]) {
+  for (final width in [1480, 1648, 1860, 390]) {
     testWidgets('render Discover at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(width.toDouble(), 840);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      final layout = DiscoverGridLayout.resolve(width - DiscoverGridLayout.panelPadding.horizontal);
       final dir = Platform.environment['RUNNER_TEMP']!;
       final rows = jsonDecode(File('$dir/covers.json').readAsStringSync()) as List;
       final entries = <ExtensionListItem>[];
@@ -36,8 +39,9 @@ void main() {
           final codec = await ui.instantiateImageCodec(file.readAsBytesSync(), targetWidth: 300);
           final frame = await codec.getNextFrame();
           codec.dispose();
-          // Both preview widths render within the 192 x 256 decode bucket.
-          final provider = DiscoverThumbnail.provider(url, null, const Size(170, 250), 1);
+          // Match the actual grid and the poster's two-pixel frame on each side.
+          final provider = DiscoverThumbnail.provider(url, null,
+            Size(layout.cardWidth - 4, layout.cardHeight - 4), 1);
           final key = await provider.obtainKey(ImageConfiguration.empty);
           PaintingBinding.instance.imageCache.putIfAbsent(key, () =>
               OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame.image))));
@@ -62,6 +66,11 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text('Descubrir'), findsOneWidget);
+      final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
+      expect((grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,
+        width == 390 ? 2 : 9);
+      expect(tester.getSize(find.byType(DiscoverPoster).first).width,
+        closeTo(layout.cardWidth, .01));
       final box = boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
       await tester.runAsync(() async {
         final bitmap = await box.toImage();

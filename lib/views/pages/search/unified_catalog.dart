@@ -15,6 +15,7 @@ import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/widgets/search/search_all_extension.dart';
 import 'catalog_results.dart';
 import 'discover_poster.dart';
+import 'discover_grid_layout.dart';
 
 const _cyan = Color(0xFF75DBED);
 const _muted = Color(0xFFCDC9DE);
@@ -317,7 +318,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
     final sections = bySource ? projection.sections : const <String, List<List<CatalogMatch>>>{};
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 12, 12),
+      padding: DiscoverGridLayout.panelPadding,
       child: DecoratedBox(decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF68607D)),
         gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
@@ -325,14 +326,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
         boxShadow: const [BoxShadow(color: Color(0x3058B9D0), blurRadius: 11)],
       ), child: ClipRRect(borderRadius: BorderRadius.circular(20), child: LayoutBuilder(
         builder: (context, box) {
-          final inset = box.maxWidth >= 700 ? 22.0 : 12.0;
-          final width = box.maxWidth - inset * 2;
-          final columns = ((width + 12) / 162).round().clamp(1, 18).toInt();
-          final cardWidth = (width - (columns - 1) * 12) / columns;
-          final delegate = SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns,
-              mainAxisExtent: cardWidth * 1.51 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 40) * 3,
-              crossAxisSpacing: 12, mainAxisSpacing: 14);
-          return CustomScrollView(controller: scroll, cacheExtent: 220, slivers: [
+          final layout = DiscoverGridLayout.resolve(box.maxWidth,
+            textScaler: MediaQuery.textScalerOf(context));
+          final inset = layout.inset;
+          final width = layout.contentWidth;
+          final delegate = layout.delegate;
+          return CustomScrollView(controller: scroll, cacheExtent: DiscoverGridLayout.cacheExtent, slivers: [
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 18, inset, 16), sliver: SliverToBoxAdapter(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _header(width),
