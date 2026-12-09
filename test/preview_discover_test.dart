@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'package:extended_image/extended_image.dart';
+import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -36,8 +36,10 @@ void main() {
           final codec = await ui.instantiateImageCodec(file.readAsBytesSync(), targetWidth: 300);
           final frame = await codec.getNextFrame();
           codec.dispose();
-          final provider = ExtendedNetworkImageProvider(url, cache: true);
-          PaintingBinding.instance.imageCache.putIfAbsent(provider, () =>
+          // Both preview widths render within the 192 x 256 decode bucket.
+          final provider = DiscoverThumbnail.provider(url, null, const Size(170, 250), 1);
+          final key = await provider.obtainKey(ImageConfiguration.empty);
+          PaintingBinding.instance.imageCache.putIfAbsent(key, () =>
               OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame.image))));
           entries.add(ExtensionListItem(title: row['title'] as String, url: row['id'].toString(),
               cover: url, tags: (row['genres'] as String? ?? '').split(',').map((t) => t.trim()).toList()));

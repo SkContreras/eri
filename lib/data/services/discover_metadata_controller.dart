@@ -43,6 +43,7 @@ class DiscoverMetadataController extends ChangeNotifier {
   final _attempted = <String>{};
   Map<CatalogDestination, ({Extension source, ExtensionListItem item})> _visible = {};
   List<CatalogMedia> _cached = [];
+  List<({Extension source, List<ExtensionListItem>? rows})>? _sources;
   Object? _session;
   CancelToken _token = CancelToken();
   int _generation = 0;
@@ -58,7 +59,9 @@ class DiscoverMetadataController extends ChangeNotifier {
     ..._cached, if (enabled) ..._online.values,
   ];
   Map<CatalogDestination, CatalogEvidence> get localEvidence =>
-      Map.unmodifiable(_local);
+      Map.unmodifiable({for (final entry in _local.entries)
+        if (entry.value.id != null || entry.value.title != null || entry.value.episodes != null)
+          entry.key: entry.value});
 
   static Future<CatalogEvidence> _readLocal(CatalogDestination source) async {
     int? id;
@@ -113,8 +116,18 @@ class DiscoverMetadataController extends ChangeNotifier {
     _session = session;
     _lastAllowed = allowed;
     if (changed) _reset();
-    _cached = _homeCache().toList(growable: false);
-    _visible = {
+    final cached = _homeCache().toList(growable: false);
+    final snapshot = [
+      for (final source in sources)
+        if (source.runitme.extension.type == ExtensionType.bangumi && !source.runitme.extension.nsfw)
+          (source: source.runitme.extension, rows: source.result),
+    ];
+    final resultsChanged = !listEquals(snapshot, _sources);
+    final cacheChanged = !listEquals(cached, _cached);
+    if (!changed && !resultsChanged && !cacheChanged) return;
+    _sources = snapshot;
+    _cached = cached;
+    if (changed || resultsChanged) _visible = {
       for (final source in sources)
         if (source.runitme.extension.type == ExtensionType.bangumi &&
             !source.runitme.extension.nsfw)
@@ -123,7 +136,7 @@ class DiscoverMetadataController extends ChangeNotifier {
               (package: source.runitme.extension.package, url: item.url):
                   (source: source.runitme.extension, item: item),
     };
-    _local.removeWhere((destination, _) => !_visible.containsKey(destination));
+    if (changed || resultsChanged) _local.removeWhere((destination, _) => !_visible.containsKey(destination));
     _dirty = true;
     notifyListeners();
     _schedule();
@@ -152,10 +165,15 @@ class DiscoverMetadataController extends ChangeNotifier {
           catch (_) { return const CatalogEvidence(); }
         }));
         if (!current()) return;
+        var updated = false;
         for (var i = 0; i < batch.length; i++) {
-          if (_visible.containsKey(batch[i])) _local[batch[i]] = values[i];
+          if (_visible.containsKey(batch[i])) {
+            final value = values[i];
+            _local[batch[i]] = value;
+            if (value.id != null || value.title != null || value.episodes != null) updated = true;
+          }
         }
-        notifyListeners();
+        if (updated) notifyListeners();
       }
 
       if (!current() || !enabled || _failed) return;

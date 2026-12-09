@@ -86,7 +86,7 @@ class DetailPageController extends GetxController {
         onPressed: () async {
           if (!_sourceAvailable) return;
           final webview = FlutterWindowsWebview();
-          await webview.setUA(JiruHubStorage.getUASetting());
+          await webview.setUA(JiruHubStorage.getUASetting().toString());
           webview.launchWebview(
             extension!.webSite + url,
             WebviewOptions(
@@ -200,10 +200,10 @@ class DetailPageController extends GetxController {
         builder: (context) => TMDBBinding(title: detail!.title),
       );
     }
-    if (data != null) {
+    if (data is Map && data['id'] is int && data['media_type'] is String) {
       await getRemoteTMDBDetail(
-        id: data['id'],
-        mediaType: data['media_type'],
+        id: data['id'] as int,
+        mediaType: data['media_type'] as String,
       );
     }
   }
@@ -213,7 +213,8 @@ class DetailPageController extends GetxController {
     try {
       final stored = _miruDetail;
       if (stored != null) {
-        cached = ExtensionDetail.fromJson(Map<String, dynamic>.from(jsonDecode(stored.data)));
+        final decoded = jsonDecode(stored.data);
+        if (decoded is Map) cached = ExtensionDetail.fromJson(Map<String, dynamic>.from(decoded));
       }
     } catch (_) {
       // Malformed persisted data can be replaced by a fresh response.
@@ -350,7 +351,7 @@ class DetailPageController extends GetxController {
     }
 
     if (type == ExtensionType.bangumi) {
-      final player = JiruHubStorage.getSetting(SettingKey.videoPlayer);
+      final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
       if (player != 'built-in') {
         showPlatformSnackbar(

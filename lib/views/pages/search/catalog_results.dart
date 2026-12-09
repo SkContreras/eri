@@ -1,3 +1,6 @@
+import 'dart:collection';
+
+import 'package:flutter/foundation.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
@@ -48,12 +51,17 @@ class CatalogResults {
       (ExtensionType, bool, String)? key
     })>[];
     final seen = <CatalogDestination>{};
-    final longest = sources.fold<int>(0, (n, s) => (s.result?.length ?? 0) > n ? s.result!.length : n);
-    for (var i = 0; i < longest; i++) {
-      for (final source in sources) {
-        final items = source.result;
-        if (items == null || i >= items.length) continue;
-        final item = items[i];
+    // Round-robin in O(total items + sources), including uneven catalogs.
+    final active = Queue<({SearchResult source, Iterator<ExtensionListItem> iterator})>.of([
+      for (final source in sources)
+        if (source.result?.isNotEmpty == true) (source: source, iterator: source.result!.iterator),
+    ]);
+    while (active.isNotEmpty) {
+        final next = active.removeFirst();
+        if (!next.iterator.moveNext()) continue;
+        active.addLast(next);
+        final source = next.source;
+        final item = next.iterator.current;
         final ext = source.runitme.extension;
         final name = _titleKey(item.title);
         final destination = (package: ext.package, url: item.url);
@@ -74,7 +82,6 @@ class CatalogResults {
         if (bucket != null) {
           (buckets[bucket] ??= []).add((match: match, year: year, count: count, identity: identity));
         }
-      }
     }
 
     // Decide using the entire bucket, not the arrival order. If a source
@@ -164,13 +171,19 @@ class CatalogResults {
           values.values.fold<double>(0, (sum, value) => sum + value) / values.length;
     }
   }
-  Map<String, String> get tags => {for (final item in titles) ...item.tags};
-  List<int> get years => (titles.map((t) => t.year).whereType<int>().toSet().toList()..sort((a, b) => b.compareTo(a)));
+  late final Map<String, String> tags = Map.unmodifiable({for (final item in titles) ...item.tags});
+  late final List<int> years = List.unmodifiable(titles.map((t) => t.year).whereType<int>().toSet().toList()
+    ..sort((a, b) => b.compareTo(a)));
+  (String?, int?, CatalogOrder)? _selection;
+  List<CatalogTitle>? _selected;
 
   List<CatalogTitle> select({String? tag, int? year, CatalogOrder order = CatalogOrder.relevance}) {
+    final key = (tag == null ? null : DiscoverFilters.tagKey(tag), year, order);
+    if (_selection == key && _selected != null) return _selected!;
+    _selection = key;
     final rows = titles.where((item) =>
-        (tag == null || item.tags.containsKey(DiscoverFilters.tagKey(tag))) && (year == null || item.year == year)).toList();
-    if (order == CatalogOrder.relevance) return rows;
+        (key.$1 == null || item.tags.containsKey(key.$1)) && (year == null || item.year == year)).toList();
+    if (order == CatalogOrder.relevance) return _selected = List.unmodifiable(rows);
     final positions = {for (int i = 0; i < rows.length; i++) rows[i]: i};
     num? value(CatalogTitle item) => order == CatalogOrder.popular ? item.relativePopularity :
         item.releaseDate == null ? null : int.parse(item.releaseDate!.replaceAll('-', '').padRight(8, '0'));
@@ -181,6 +194,58 @@ class CatalogResults {
       final cmp = (left ?? 0).compareTo(right ?? 0);
       return cmp == 0 ? positions[a]!.compareTo(positions[b]!) : order == CatalogOrder.oldest ? cmp : -cmp;
     });
-    return rows;
+    return _selected = List.unmodifiable(rows);
+  }
+}
+
+/// A single-entry cache for the current screen. The controller replaces result
+/// lists on successful page changes. Busy/error notifications preserve their
+/// identity, so they do not rerun matching, grouping, and ranking.
+class CatalogResultsCache {
+  List<({Extension source, List<ExtensionListItem>? rows})>? _sources;
+  List<CatalogMedia>? _media;
+  Map<CatalogDestination, CatalogEvidence>? _evidence;
+  String? _query;
+  CatalogResults? _catalog;
+
+  CatalogResults resolve(List<SearchResult> sources, String query, {
+    Iterable<CatalogMedia> media = const [],
+    Map<CatalogDestination, CatalogEvidence> evidence = const {},
+  }) {
+    final snapshot = [
+      for (final source in sources)
+        (source: source.runitme.extension, rows: source.result),
+    ];
+    final rows = media.toList(growable: false);
+    if (_catalog != null && _query == query && listEquals(_sources, snapshot) &&
+        listEquals(_media, rows) && mapEquals(_evidence, evidence)) return _catalog!;
+    _sources = snapshot;
+    _media = rows;
+    _evidence = Map.of(evidence);
+    _query = query;
+    return _catalog = CatalogResults(sources, query, cachedMedia: rows, localEvidence: evidence);
+  }
+}
+
+/// Keep just the current selection's group projection for lazy SliverGrid.
+class CatalogProjection {
+  CatalogProjection(List<CatalogTitle> rows) : groups = [
+    for (final row in rows) row.matches,
+  ];
+  final List<List<CatalogMatch>> groups;
+  late final Map<String, List<List<CatalogMatch>>> sections = _sections();
+
+  Map<String, List<List<CatalogMatch>>> _sections() {
+    final result = <String, List<List<CatalogMatch>>>{};
+    for (final group in groups) {
+      final byPackage = <String, List<CatalogMatch>>{};
+      for (final match in group) {
+        (byPackage[match.source.package] ??= []).add(match);
+      }
+      for (final entry in byPackage.entries) {
+        (result[entry.key] ??= []).add(entry.value);
+      }
+    }
+    return result;
   }
 }

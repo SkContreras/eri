@@ -568,7 +568,7 @@ class _DetailPageState extends State<DetailPage> {
   }
 }
 
-_buildInfoTile(BuildContext context, String title, String value) {
+Widget _buildInfoTile(BuildContext context, String title, String value) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisAlignment: MainAxisAlignment.center,

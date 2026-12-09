@@ -16,6 +16,7 @@ class ExtensionItemCard extends StatefulWidget {
     this.update,
     this.headers,
     this.canOpen,
+    this.thumbnail = false,
   });
   final String title;
   final String? cover;
@@ -24,6 +25,7 @@ class ExtensionItemCard extends StatefulWidget {
   final String package;
   final Map<String, String>? headers;
   final bool Function()? canOpen;
+  final bool thumbnail;
 
   @override
   State<ExtensionItemCard> createState() => _ExtensionItemCardState();
@@ -42,6 +44,7 @@ class _ExtensionItemCardState extends State<ExtensionItemCard> {
         cover: widget.cover,
         subtitle: widget.update,
         headers: widget.headers,
+        thumbnail: widget.thumbnail,
         onTap: () async {
           if (!_canOpen) return;
           _opening = true;
@@ -61,6 +64,7 @@ class _ExtensionItemCardState extends State<ExtensionItemCard> {
       cover: widget.cover,
       subtitle: widget.update,
       headers: widget.headers,
+        thumbnail: widget.thumbnail,
       onTap: () async {
         if (!_canOpen) return;
         final location = DiscoverNavigation.detailLocation(widget.package, widget.url);

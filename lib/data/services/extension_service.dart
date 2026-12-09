@@ -711,6 +711,31 @@ async function stringify(callback) {
     };
   }
 
+  void _preparePublicCovers(List<ExtensionListItem> items) {
+    final defaults = <String, String>{
+      'User-Agent': JiruHubStorage.getUASetting().toString(),
+      'Referer': extension.webSite,
+    };
+    // Share immutable defaults per destination protocol for this page.
+    // Never obtain authenticated cookies for browsing artwork.
+    Map<String, String>? safe(String url) {
+      final headers = PublicCoverRequest.headers(url, defaults);
+      return headers == null ? null : Map.unmodifiable(headers);
+    }
+    final https = safe('https://cover.invalid');
+    final http = safe('http://cover.invalid');
+    for (final item in items) {
+      final address = PublicCoverRequest.url(item.cover);
+      if (address == null) {
+        item.headers = null;
+      } else if (item.headers != null) {
+        item.headers = PublicCoverRequest.headers(address, item.headers);
+      } else {
+        item.headers = Uri.parse(address).scheme == 'https' ? https : http;
+      }
+    }
+  }
+
   Future<List<ExtensionListItem>> latest(int page) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
@@ -723,12 +748,7 @@ async function stringify(callback) {
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       final result = (jsonDecode(jsResult.stringResult) as List)
           .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
-      for (final element in result) {
-        element.headers = PublicCoverRequest.headers(element.cover, element.headers ?? {
-          'User-Agent': JiruHubStorage.getUASetting().toString(),
-          'Referer': extension.webSite,
-        });
-      }
+      _preparePublicCovers(result);
       return result;
     });
   }
@@ -748,12 +768,7 @@ async function stringify(callback) {
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       final result = (jsonDecode(jsResult.stringResult) as List)
           .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
-      for (final element in result) {
-        element.headers = PublicCoverRequest.headers(element.cover, element.headers ?? {
-          'User-Agent': JiruHubStorage.getUASetting().toString(),
-          'Referer': extension.webSite,
-        });
-      }
+      _preparePublicCovers(result);
       return result;
     });
   }

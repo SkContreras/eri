@@ -200,7 +200,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
             ? runtime.latest(page) : runtime.search(keyword, page, filter: filters));
       if (!current()) return;
       final advance = DiscoverPagination.advance(_data, data,
-        page: page, noProgress: _noProgress);
+        page: page, noProgress: _noProgress, limit: DiscoverPagination.maxIndividualItems);
       _data..clear()..addAll(advance.items);
       _page = advance.page + 1;
       _noProgress = advance.noProgress;
@@ -311,6 +311,9 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
         TextButton(onPressed: _onLoad, child: Text('search.retry'.i18n)),
       ]);
     }
+    if (_end == DiscoverPageEnd.memoryLimit) {
+      return Padding(padding: const EdgeInsets.all(8), child: Text('search.result-limit'.i18n));
+    }
     if (_end == DiscoverPageEnd.repeatedPages) {
       return Padding(padding: const EdgeInsets.all(8), child: Text('search.repeat-page-limit'.i18n));
     }
@@ -352,6 +355,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
         child: LayoutBuilder(
           builder: (context, constraints) => GridView.builder(
             controller: _scroll,
+            cacheExtent: 220,
+            addAutomaticKeepAlives: false,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: (constraints.maxWidth ~/ 120).clamp(1, 20).toInt(),
@@ -363,6 +368,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
             itemBuilder: (context, index) {
               final item = _data[index];
               return ExtensionItemCard(
+                key: ValueKey((widget.package, item.url)),
+                thumbnail: true,
                 title: item.title,
                 url: item.url,
                 package: widget.package,
@@ -451,6 +458,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
             child: LayoutBuilder(
               builder: ((context, constraints) => GridView.builder(
                     controller: _scroll,
+            cacheExtent: 220,
+            addAutomaticKeepAlives: false,
                     padding: const EdgeInsets.all(16),
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: (constraints.maxWidth ~/ 160).clamp(1, 20).toInt(),
@@ -462,6 +471,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                     itemBuilder: (context, index) {
                       final item = _data[index];
                       return ExtensionItemCard(
+                key: ValueKey((widget.package, item.url)),
+                thumbnail: true,
                         title: item.title,
                         url: item.url,
                         package: widget.package,

@@ -26,7 +26,7 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
       button: true, label: '${widget.title}, ${widget.subtitle}',
       child: ExcludeSemantics(child: AnimatedContainer(
         duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 140),
-        padding: EdgeInsets.all(active ? 2 : 1),
+        padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           color: accent.withValues(alpha: active ? 1 : .55),
           borderRadius: radius,
@@ -37,7 +37,7 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
           fit: StackFit.expand,
           children: [
             const ColoredBox(color: Color(0xFF222239)),
-            Cover(alt: widget.title, url: widget.cover, headers: widget.headers, noText: true),
+            Cover(alt: widget.title, url: widget.cover, headers: widget.headers, noText: true, thumbnail: true),
             const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
               begin: Alignment.topCenter, end: Alignment.bottomCenter,
               colors: [Colors.transparent, Color(0x1A121325), Color(0xE0161425), Color(0xFF151424)],

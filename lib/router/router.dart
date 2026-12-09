@@ -124,7 +124,7 @@ final router = GoRouter(
   ],
 );
 
-_animation(Widget child) {
+Widget _animation(Widget child) {
   return Animate(
     child: child,
   ).moveY(

@@ -61,6 +61,7 @@
     "favorite-all": "All {type} favorites"
   },
   "search": {
+    "result-limit": "The in-memory result limit was reached. Refine the search or open an individual source.",
     "repeat-page-limit": "Loading stopped after 3 consecutive pages without new titles",
     "incomplete-results": "No results available yet; some sources did not respond.",
     "invalid-destination": "The requested destination is invalid.",

@@ -49,6 +49,7 @@ class SearchPageController extends GetxController {
   void pause() {
     isPageOpen = false;
     _nextGeneration();
+    searchResultList.clear();
     needRefresh = true;
   }
 
@@ -114,7 +115,10 @@ class SearchPageController extends GetxController {
       exts.removeWhere((element) => element.extension.type != type);
     }
     exts.removeWhere((element) => !_allowed(element));
-    searchResultList.assignAll(exts.map((runtime) => SearchResult(runitme: runtime)));
+    searchResultList.assignAll([
+      for (var i = 0; i < exts.length; i++)
+        SearchResult(runitme: exts[i], resultLimit: DiscoverPagination.quota(i, exts.length)),
+    ]);
     getResult(generation);
     needRefresh = false;
   }
@@ -126,13 +130,15 @@ class SearchPageController extends GetxController {
     final sources = searchResultList.toList();
     for (final source in sources) {
       source.page = 0;
-      source.hasMore = true;
+      source.hasMore = source.resultLimit > 0;
       source.noProgress = 0;
-      source.endReason = null;
+      source.endReason = source.hasMore ? null : DiscoverPageEnd.memoryLimit;
+      source.completed = !source.hasMore;
+      source.error = null;
       source.result = null;
       source.nativeApplied = const {};
     }
-    await _loadPage(sources, query, generation);
+    await _loadPage(sources.where((source) => source.hasMore).toList(), query, generation);
   }
 
   Future<void> retryFailed() async {
@@ -188,7 +194,7 @@ class SearchPageController extends GetxController {
             source.runitme.search(query, next, filter: filters.isEmpty ? null : DiscoverFilters.copy(filters)));
         if (!current(source)) return;
         final advance = DiscoverPagination.advance(source.result ?? const [], batch,
-          page: next, noProgress: source.noProgress);
+          page: next, noProgress: source.noProgress, limit: source.resultLimit);
         source.result = advance.items;
         source.page = advance.page;
         source.noProgress = advance.noProgress;
@@ -226,6 +232,7 @@ class SearchPageController extends GetxController {
 
 class SearchResult {
   final ExtensionService runitme;
+  final int resultLimit;
   List<ExtensionListItem>? result;
   String? error;
   bool completed;
@@ -237,6 +244,7 @@ class SearchResult {
   Map<String, List<String>> nativeApplied = const {};
   SearchResult({
     required this.runitme,
+    this.resultLimit = DiscoverPagination.maxSourceItems,
     this.error,
     this.result,
     this.completed = false,

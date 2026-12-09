@@ -42,6 +42,7 @@
     "favorite-all": "Todos los {type}s favoritos"
   },
   "search": {
+    "result-limit": "Se alcanzó el límite de resultados en memoria. Afina la búsqueda o abre una fuente individual.",
     "repeat-page-limit": "Se detuvo la carga tras 3 páginas consecutivas sin títulos nuevos",
     "incomplete-results": "No hay resultados disponibles de momento; hay fuentes sin respuesta.",
     "invalid-destination": "El destino solicitado no es válido.",

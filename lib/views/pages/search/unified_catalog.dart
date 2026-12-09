@@ -58,6 +58,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   bool bySource = false, filtersOpen = false;
   bool _opening = false;
   final scroll = ScrollController();
+  final _catalogCache = CatalogResultsCache();
+  List<CatalogTitle>? _projectedRows;
+  CatalogProjection? _projection;
   int get filterCount => (tag == null ? 0 : 1) + (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
 
   @override
@@ -279,7 +282,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
       return DiscoverPoster(key: ValueKey((first.source.package, first.item.url)),
         title: first.item.title, cover: art.item.cover, headers: art.item.headers,
         subtitle: count > 1 ? '$count ${'search.sources'.i18n}' : first.source.name, onTap: () => _open(group));
-    }, childCount: groups.length),
+    }, childCount: groups.length, addAutomaticKeepAlives: false),
   );
 
   @override
@@ -294,30 +297,25 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
 
   Widget _buildCatalog(BuildContext context) {
     final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
-    final catalog = CatalogResults(sources, widget.query, cachedMedia: widget.cachedMedia,
-      localEvidence: widget.localEvidence);
+    final catalog = _catalogCache.resolve(sources, widget.query, media: widget.cachedMedia,
+      evidence: widget.localEvidence);
     final rows = catalog.select(tag: tag, year: year, order: order);
+    if (!identical(_projectedRows, rows)) {
+      _projectedRows = rows;
+      _projection = CatalogProjection(rows);
+    }
+    final projection = _projection!;
     final activeFilters = tag != null || year != null;
     final nativeCount = sources.where((source) => source.nativeApplied.isNotEmpty &&
         (tag == null || source.nativeApplied.containsKey('genre')) &&
         (year == null || source.nativeApplied.containsKey('year'))).length;
     final hasMore = sources.any((source) => source.hasMore && source.error == null);
+    final limited = sources.any((source) => source.endReason == DiscoverPageEnd.memoryLimit);
     final stalled = sources.where((source) => source.endReason == DiscoverPageEnd.repeatedPages)
         .map((source) => source.runitme.extension.name).toList();
     final busy = sources.any((s) => !s.completed);
     final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
-    final sections = <String, List<List<CatalogMatch>>>{};
-    if (bySource) {
-      for (final row in rows) {
-        final byPackage = <String, List<CatalogMatch>>{};
-        for (final match in row.matches) {
-          (byPackage[match.source.package] ??= []).add(match);
-        }
-        for (final section in byPackage.entries) {
-          (sections[section.key] ??= []).add(section.value);
-        }
-      }
-    }
+    final sections = bySource ? projection.sections : const <String, List<List<CatalogMatch>>>{};
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 12, 12),
       child: DecoratedBox(decoration: BoxDecoration(
@@ -334,7 +332,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
           final delegate = SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns,
               mainAxisExtent: cardWidth * 1.51 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 40) * 3,
               crossAxisSpacing: 12, mainAxisSpacing: 14);
-          return CustomScrollView(controller: scroll, slivers: [
+          return CustomScrollView(controller: scroll, cacheExtent: 220, slivers: [
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 18, inset, 16), sliver: SliverToBoxAdapter(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _header(width),
@@ -378,6 +376,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                     TextButton(onPressed: busy ? null : (widget.onRetry ?? widget.onMore),
                       child: Text('search.retry'.i18n)),
                   ])),
+                if (limited)
+                  Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+                    'search.result-limit'.i18n, style: const TextStyle(color: _muted))),
                 if (stalled.isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 8), child: Text(
                     "${'search.repeat-page-limit'.i18n}: ${stalled.join(', ')}",
@@ -392,13 +393,13 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
             else if (rows.isEmpty && !busy && !bySource)
               SliverToBoxAdapter(child: Center(child: Column(children: [
                 Text((failed.isNotEmpty ? 'search.incomplete-results' :
-                  activeFilters && hasMore ? 'search.no-loaded-matches' : 'common.no-result').i18n,
+                  activeFilters && (hasMore || limited) ? 'search.no-loaded-matches' : 'common.no-result').i18n,
                   style: const TextStyle(color: Colors.white)),
                 if (filterCount > 0) TextButton(onPressed: _reset, child: Text('search.reset'.i18n)),
               ])))
             else if (!bySource)
               SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset),
-                sliver: _grid([for (final row in rows) row.matches], delegate))
+                sliver: _grid(projection.groups, delegate))
             else
               for (final source in sources) ...[
                   SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset), sliver: SliverToBoxAdapter(
