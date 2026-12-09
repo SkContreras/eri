@@ -59,7 +59,7 @@ class _SearchPageState extends State<SearchPage> {
       onMore: c.loadMore,
       onSource: (package) {
         if (Platform.isAndroid) {
-          Get.to(ExtensionSearcherPage(package: package, keyWord: c.search.value));
+          Get.to<void>(ExtensionSearcherPage(package: package, keyWord: c.search.value));
         } else {
           router.push(Uri(path: '/search_extension', queryParameters: {
             'package': package, 'keyWord': c.search.value,

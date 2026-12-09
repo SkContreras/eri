@@ -125,15 +125,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('search.tag · search.any'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Drama').last);
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Drama'));
       await tester.pumpAndSettle();
       expect(find.byType(DiscoverPoster), findsOneWidget);
       await tester.tap(find.text('search.by-source'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.widgetWithText(TextButton, 'B'));
+      await tester.scrollUntilVisible(find.widgetWithText(TextButton, 'B'), 160,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'B'));
       expect(opened, 'B');
-      await tester.ensureVisible(find.byType(TextField));
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!.jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Vela');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       expect(submitted, 'Vela');
