@@ -108,7 +108,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
     super.dispose();
   }
 
-  _buildContent() {
+  Widget _buildContent() {
     if (!_initialized) {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (_openingError == null) ...[

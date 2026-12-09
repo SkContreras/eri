@@ -130,6 +130,7 @@ void main(){
       onPlay:(g,i)=>opened.add((group:g,index:i)),onFavorite:()=>favorite++));
     await tester.pumpAndSettle();
     expect(find.text('Anime de prueba'),findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-title')),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('detail-resume')));
     expect(opened,[(group:0,index:3)]);
     await tester.tap(find.byIcon(Icons.bookmark_border));expect(favorite,1);
@@ -177,6 +178,25 @@ void main(){
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(find.byKey(const ValueKey('detail-resume'))).onPressed,isNull);
     expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('compact details fit long titles and controls at phone widths', (tester)async{
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll=ScrollController();
+    addTearDown(scroll.dispose);
+    final detail=ExtensionDetail(title:'Un anime con un nombre extraordinariamente largo',
+      desc:'Sinopsis extensa para comprobar que el contenido puede adaptarse.',
+      episodes:[group('Temporada 1 con subtítulos en español latino',2)]);
+    for(final width in [320.0,390.0,600.0]){
+      tester.view.physicalSize=Size(width,950);
+      await tester.pumpWidget(fixture(scroll,detail));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('detail-title')),findsOneWidget);
+      expect(tester.takeException(),isNull,reason:'width $width');
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

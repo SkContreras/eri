@@ -158,6 +158,22 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // Hive stores legacy dynamic values. Validate them at the UI boundary.
+  T _setting<T>(String key,T fallback) {
+    final Object? value=JiruHubStorage.getSetting(key);
+    return value is T?value:fallback;
+  }
+
+  double _numberSetting(String key,double fallback) {
+    final Object? value=JiruHubStorage.getSetting(key);
+    return value is num&&value.isFinite?value.toDouble():fallback;
+  }
+
+  String _userAgent() {
+    final Object? value=JiruHubStorage.getUASetting();
+    return value is String?value:'';
+  }
+
   List<Widget> _buildContent() {
     return [
       if (!Platform.isAndroid) ...[
@@ -372,7 +388,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
             ),
             // 语言设置
-            SettingsRadiosTile(
+            SettingsRadiosTile<String>(
               title: 'settings.language'.i18n,
               itemNameValue: {
                 'languages.be'.i18n: 'be',
@@ -396,11 +412,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 I18nUtils.changeLanguage(value);
               },
               buildGroupValue: () {
-                return JiruHubStorage.getSetting(SettingKey.language);
+                return _setting(SettingKey.language,'en');
               },
             ),
             // 主题设置
-            SettingsRadiosTile(
+            SettingsRadiosTile<String>(
               title: 'settings.theme'.i18n,
               itemNameValue: () {
                 final map = {
@@ -426,7 +442,7 @@ class _SettingsPageState extends State<SettingsPage> {
               title: 'settings.auto-check-update'.i18n,
               buildSubtitle: () => 'settings.auto-check-update-subtitle'.i18n,
               buildValue: () =>
-                  JiruHubStorage.getSetting(SettingKey.autoCheckUpdate),
+                  _setting(SettingKey.autoCheckUpdate,true),
               onChanged: (value) {
                 JiruHubStorage.setSetting(SettingKey.autoCheckUpdate, value);
               },
@@ -436,7 +452,7 @@ class _SettingsPageState extends State<SettingsPage> {
               title: 'settings.nsfw'.i18n,
               buildSubtitle: () => "settings.nsfw-subtitle".i18n,
               buildValue: () {
-                return JiruHubStorage.getSetting(SettingKey.enableNSFW);
+                return _setting(SettingKey.enableNSFW,false);
               },
               onChanged: (value) {
                 JiruHubStorage.setSetting(SettingKey.enableNSFW, value);
@@ -460,14 +476,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (!Platform.isAndroid) {
                   return 'settings.repo-url-subtitle'.i18n;
                 }
-                return JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl);
+                return _setting(SettingKey.jiruhubRepoUrl,'https://raw.githubusercontent.com/jephersonRD/JiruHub/main');
               },
               onChanged: (value) {
                 JiruHubStorage.setSetting(SettingKey.jiruhubRepoUrl, value);
                 Get.find<ExtensionRepoPageController>().onRefresh();
               },
               buildText: () {
-                return JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl);
+                return _setting(SettingKey.jiruhubRepoUrl,'https://raw.githubusercontent.com/jephersonRD/JiruHub/main');
               },
             ),
             const SizedBox(height: 8),
@@ -508,7 +524,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ),
-            SettingsRadiosTile(
+            SettingsRadiosTile<String>(
               title: 'settings.external-player'.i18n,
               itemNameValue: () {
                 if (Platform.isAndroid) {
@@ -535,14 +551,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 context,
                 'settings.external-player-subtitle',
                 translationParams: {
-                  'player': JiruHubStorage.getSetting(SettingKey.videoPlayer),
+                  'player': _setting(SettingKey.videoPlayer,'built-in'),
                 },
               ),
               applyValue: (value) {
                 JiruHubStorage.setSetting(SettingKey.videoPlayer, value);
               },
               buildGroupValue: () {
-                return JiruHubStorage.getSetting(SettingKey.videoPlayer);
+                return _setting(SettingKey.videoPlayer,'built-in');
               },
             ),
             if (Platform.isLinux)
@@ -580,10 +596,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       button2text: "0.1s",
                       onChanged: (value) {
                         JiruHubStorage.setSetting(
-                            SettingKey.keyI, value ??= -10.0);
+                            SettingKey.keyI, value ?? 10.0);
                       },
                       numberBoxvalue:
-                          JiruHubStorage.getSetting(SettingKey.keyI) ?? -10.0,
+                          _numberSetting(SettingKey.keyI,10.0),
                     )),
                     const SizedBox(width: 30),
                     Expanded(
@@ -592,10 +608,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       button1text: "1s",
                       button2text: "0.1s",
                       onChanged: (value) {
-                        JiruHubStorage.setSetting(SettingKey.keyJ, value ??= 10.0);
+                        JiruHubStorage.setSetting(SettingKey.keyJ, value ?? -10.0);
                       },
                       numberBoxvalue:
-                          JiruHubStorage.getSetting(SettingKey.keyJ) ?? 10.0,
+                          _numberSetting(SettingKey.keyJ,-10.0),
                     ))
                   ]),
                   const SizedBox(height: 8),
@@ -608,8 +624,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         button1text: "1s",
                         button2text: "0.1s",
                         numberBoxvalue:
-                            JiruHubStorage.getSetting(SettingKey.arrowLeft) ??
-                                10.0,
+                            _numberSetting(SettingKey.arrowLeft,-2.0),
                         onChanged: (value) {
                           JiruHubStorage.setSetting(
                               SettingKey.arrowLeft, value ??= -2.0);
@@ -627,8 +642,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               SettingKey.arrowRight, value ??= 2);
                         },
                         numberBoxvalue:
-                            JiruHubStorage.getSetting(SettingKey.arrowRight) ??
-                                10.0,
+                            _numberSetting(SettingKey.arrowRight,2.0),
                       ))
                     ],
                   )
@@ -647,7 +661,7 @@ class _SettingsPageState extends State<SettingsPage> {
         subTitle: 'settings.comic-reader-subtitle'.i18n,
         content: Column(
           children: [
-            SettingsRadiosTile(
+            SettingsRadiosTile<String>(
               title: 'settings.default-reader-mode'.i18n,
               itemNameValue: () {
                 final map = {
@@ -663,7 +677,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 JiruHubStorage.setSetting(SettingKey.readingMode, value);
               },
               buildGroupValue: () {
-                return JiruHubStorage.getSetting(SettingKey.readingMode);
+                return _setting(SettingKey.readingMode,'standard');
               },
             ),
           ],
@@ -680,7 +694,7 @@ class _SettingsPageState extends State<SettingsPage> {
               title: 'settings.auto-tracking'.i18n,
               buildSubtitle: () => 'settings.auto-tracking-subtitle'.i18n,
               buildValue: () {
-                return JiruHubStorage.getSetting(SettingKey.autoTracking);
+                return _setting(SettingKey.autoTracking,true);
               },
               onChanged: (value) {
                 JiruHubStorage.setSetting(SettingKey.autoTracking, value);
@@ -729,16 +743,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (!Platform.isAndroid) {
                   return 'settings.network-ua-subtitle'.i18n;
                 }
-                return JiruHubStorage.getUASetting();
+                return _userAgent();
               },
               onChanged: (value) {
                 JiruHubStorage.setUASetting(value);
               },
               buildText: () {
-                return JiruHubStorage.getUASetting();
+                return _userAgent();
               },
             ),
-            SettingsRadiosTile(
+            SettingsRadiosTile<String>(
               title: 'settings.proxy-type'.i18n,
               itemNameValue: {
                 'settings.proxy-type-direct'.i18n: 'DIRECT',
@@ -752,7 +766,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 MiruRequest.refreshProxy();
               },
               buildGroupValue: () {
-                return JiruHubStorage.getSetting(SettingKey.proxyType);
+                return _setting(SettingKey.proxyType,'DIRECT');
               },
             ),
             const SizedBox(height: 10),
@@ -764,7 +778,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 MiruRequest.refreshProxy();
               },
               buildText: () {
-                return JiruHubStorage.getSetting(SettingKey.proxy);
+                return _setting(SettingKey.proxy,'');
               },
             ),
           ],
@@ -787,7 +801,7 @@ class _SettingsPageState extends State<SettingsPage> {
               title: 'settings.save-log'.i18n,
               buildSubtitle: () => 'settings.save-log-subtitle'.i18n,
               buildValue: () {
-                return JiruHubStorage.getSetting(SettingKey.saveLog);
+                return _setting(SettingKey.saveLog,true);
               },
               onChanged: (value) {
                 JiruHubStorage.setSetting(SettingKey.saveLog, value);

@@ -296,8 +296,11 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       if(!mounted||epoch!=_seasonEpoch)return;
       final slice=_slice;
       final selected=_selected;
+      // The season and offset have already been verified by the resolver.
+      // TMDB may provide artwork for only some episodes during airing.
+      // Preserve valid rows and leave other episodes on their source fallback.
       final compatible=!automatic||(slice!=null&&selected!=null&&slice.season==season&&slice.artworkOffset!=null&&
-        slice.indices.every((i)=>rows.containsKey(slice.episodeNumber(selected.urls[i]))));
+        slice.indices.any((i)=>rows.containsKey(slice.episodeNumber(selected.urls[i]))));
       setState((){
         _seasonArtwork=compatible?rows:{};
         _seasonLoading=false;
@@ -380,7 +383,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
           child:Text('Anime',style:const TextStyle(color:detailAccent,fontWeight:FontWeight.w700,fontSize:13)))),
       const SizedBox(height:10),
-      Text(widget.detail.title,style:TextStyle(fontSize:compact?25:36,height:1.15,fontWeight:FontWeight.w800,color:Colors.white)),
+      Text(widget.detail.title,key:const ValueKey('detail-title'),style:TextStyle(fontSize:compact?25:36,height:1.15,fontWeight:FontWeight.w800,color:Colors.white)),
       const SizedBox(height:9),
       if(meta.isNotEmpty)Wrap(spacing:10,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
         const Icon(Icons.tv_rounded,size:17,color:Colors.white),
@@ -399,8 +402,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     ]);
     final poster=ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(
       width:posterWidth,height:posterWidth*1.46,
-      child:Cover(alt:widget.detail.title,url:posterUrl,
-        headers:sourcePoster!=null?widget.detail.headers:null,thumbnail:true,noText:true)));
+      child:Semantics(image:true,label:widget.detail.title,child:Cover(alt:widget.detail.title,url:posterUrl,
+        headers:sourcePoster!=null?widget.detail.headers:null,thumbnail:true,noText:true))));
     return Stack(children:[
       Positioned.fill(child:ClipRect(child:Stack(fit:StackFit.expand,children:[
         const ColoredBox(color:_background),
@@ -510,7 +513,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           ],
           child:_selector(Row(mainAxisSize:MainAxisSize.min,children:[
             const Icon(Icons.photo_library_outlined,size:17),const SizedBox(width:8),
-            Text(_season==null?'TMDB':'${'detail.season'.i18n} $_season'),
+            Flexible(child:Text(_season==null?'TMDB':'${'detail.season'.i18n} $_season',maxLines:1,overflow:TextOverflow.ellipsis)),
             const SizedBox(width:6),const Icon(Icons.keyboard_arrow_down,size:18),
           ]))),
         if(_seasonLoading)const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)),

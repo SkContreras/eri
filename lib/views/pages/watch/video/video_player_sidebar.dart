@@ -17,7 +17,7 @@ enum SidebarTab {
   settings,
 }
 
-_sidebarTabToString(SidebarTab tab) {
+String _sidebarTabToString(SidebarTab tab) {
   return "video.sidebar.tab.${tab.name}".i18n;
 }
 

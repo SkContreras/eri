@@ -38,6 +38,7 @@ import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/detail/detail_tracking_button.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
+import 'package:jiruhub/views/widgets/messenger.dart' show showPlatformSnackbar;
 import 'package:jiruhub/services/external_browser_service.dart';
 
 class DetailPage extends StatefulWidget {

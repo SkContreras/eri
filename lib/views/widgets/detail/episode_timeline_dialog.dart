@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/models/extension.dart';
 
 /// Advanced editor: gives the user exact currently discovered source keys
 /// and raw indices without sending any mappings or private data externally.
@@ -23,7 +24,7 @@ class _EpisodeTimelineDialogState extends State<EpisodeTimelineDialog>{
   void dispose(){_input.dispose();super.dispose();}
   void _template(){
     if(widget.sources.isEmpty)return;
-    final source=widget.sources[_source],groups=source.detail.episodes??[];
+    final source=widget.sources[_source],groups=source.detail.episodes??const <ExtensionEpisodeGroup>[];
     if(groups.isEmpty||groups[_group].urls.isEmpty)return;
     final ep=groups[_group].urls[_index],duration=ep.durationSeconds??0;
     final template={'package':source.package,'version':source.version,'detailUrl':source.url,
@@ -42,8 +43,8 @@ class _EpisodeTimelineDialogState extends State<EpisodeTimelineDialog>{
   Widget build(BuildContext context){
     final es=Localizations.localeOf(context).languageCode=='es';
     final source=widget.sources.isEmpty?null:widget.sources[_source];
-    final groups=source?.detail.episodes??[];
-    final episodes=groups.isEmpty?[]:groups[_group].urls;
+    final groups=source?.detail.episodes??const <ExtensionEpisodeGroup>[];
+    final List<ExtensionEpisode> episodes=groups.isEmpty?const <ExtensionEpisode>[]:groups[_group].urls;
     return AlertDialog(title:Text(es?'Intervalos de reproducción':'Playback intervals'),
       scrollable:true,content:SizedBox(width:640,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(es?'Revisa los segundos reales de cada corte. Los intervalos deben cubrir el episodio canónico completo sin saltos ni solapamientos. Para un archivo doble, crea dos equivalencias con intervalos distintos; para un episodio dividido, añade varios segmentos. No se aceptan tiempos estimados.':

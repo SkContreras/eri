@@ -32,7 +32,7 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
   // 按下数量
   final List<int> _pointer = [];
 
-  _buildPlaceholder(BuildContext context) {
+  Widget _buildPlaceholder(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
     final height = MediaQuery.of(context).size.height;
     return SizedBox(
@@ -46,7 +46,7 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
     );
   }
 
-  _buildDisplay(Widget child) {
+  Widget _buildDisplay(Widget child) {
     return Stack(
       children: [
         child,
@@ -67,7 +67,7 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
     );
   }
 
-  _buildContent() {
+  Widget _buildContent() {
     late Color backgroundColor;
     if (Platform.isAndroid) {
       backgroundColor = Theme.of(context).colorScheme.background;

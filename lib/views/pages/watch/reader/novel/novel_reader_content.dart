@@ -19,7 +19,7 @@ class NovelReaderContent extends StatefulWidget {
 class _NovelReaderContentState extends State<NovelReaderContent> {
   late final _c = Get.find<NovelController>(tag: widget.tag);
 
-  _buildContent() {
+  Widget _buildContent() {
     return LayoutBuilder(
       builder: (context, constraints) => Obx(
         () {
