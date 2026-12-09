@@ -89,7 +89,8 @@ abstract final class SeasonResolver {
       [tmdb.title, tmdb.originalTitle].where((title) => title.trim().isNotEmpty).toSet().toList();
 
   static List<SeasonSlice> resolve(ExtensionDetail detail, TMDBDetail? tmdb,
-      {Iterable<String> extraAliases = const []}) {
+      {Iterable<String> extraAliases = const [],
+       ({int season,int firstEpisode,int count})? officialPlacement}) {
     final groups = detail.episodes ?? const <ExtensionEpisodeGroup>[];
     final seasons = tmdb?.mediaType == 'tv' ?
       tmdb!.seasonNumbers.where((n) => n > 0).toSet().toList() : <int>[];
@@ -97,7 +98,8 @@ abstract final class SeasonResolver {
     final counts = tmdb?.seasonEpisodeCounts ?? const <int,int>{};
     final title = SeasonTitle.parse(detail.title, allowRoman: true);
     final seriesMatches = tmdb?.mediaType == 'tv' &&
-      SeasonTitle.matches(detail.title, [...aliases(tmdb), ...extraAliases]);
+      (SeasonTitle.matches(detail.title, aliases(tmdb)) ||
+       extraAliases.any((a)=>SeasonTitle.key(a)==SeasonTitle.key(detail.title)));
     final completeCounts = seasons.isNotEmpty && seasons.every((n) => (counts[n] ?? 0) > 0);
     final offsets = <int,int>{};
     var total = 0;
@@ -133,6 +135,11 @@ abstract final class SeasonResolver {
       }
       if (label.special || title.special || conflict) {
         add(); continue;
+      }
+      final official=officialPlacement;
+      if (official!=null && seriesMatches && seasons.contains(official.season) &&
+          (explicit==null||explicit==official.season) && covers(1,official.count)) {
+        add(season:official.season,offset:1-official.firstEpisode,part:part);continue;
       }
       if (explicit != null) {
         // Preserve explicit season labels even without TMDB credentials.

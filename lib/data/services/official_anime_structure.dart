@@ -127,6 +127,7 @@ class OfficialAnimeStructure {
     final result=<int,OfficialSeasonPlacement>{};
     final seasons=tmdb.seasonNumbers.where((n)=>n>0).toSet().toList()..sort();
     final counts=tmdb.seasonEpisodeCounts;
+    final dates={...tmdb.seasonAirDates,...seasonDates};
     final claimed=<(int,int)>{};
     for(final e in equivalences.where((e)=>e.tmdbId==tmdb.id&&releases.any((r)=>r.id==e.anilistId))){
       final release=releases.firstWhere((r)=>r.id==e.anilistId);
@@ -142,9 +143,9 @@ class OfficialAnimeStructure {
     var cursor=0;
     for(var i=0;i<seasons.length&&cursor<releases.length;i++){
       final season=seasons[i],target=counts[season];
-      final date=seasonDates[season]??(i==0?tmdb.releaseDate:null);
+      final date=dates[season]??(i==0?tmdb.releaseDate:null);
       if(target==null||target<=0||date==null||releases[cursor].date!=date)break;
-      final nextDate=i+1<seasons.length?seasonDates[seasons[i+1]]:null;
+      final nextDate=i+1<seasons.length?dates[seasons[i+1]]:null;
       final pending=<int,OfficialSeasonPlacement>{};
       var count=0;
       while(cursor<releases.length&&count<target){

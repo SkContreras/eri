@@ -1,5 +1,6 @@
 // ignore_for_file: use_build_context_synchronously
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,8 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/dialogs/tmdb_binding.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
@@ -45,6 +48,9 @@ class DetailPageController extends GetxController {
   final RxInt selectEpGroup = 0.obs;
   final RxString aniListID = ''.obs;
   final Rx<TMDBDetail?> tmdb = Rx(null);
+  final Rx<OfficialAnimeStructure?> officialStructure = Rx(null);
+  int _structureEpoch=0;
+  StreamSubscription<dynamic>? _structurePermission;
   final Rx<ExtensionService?> runtime = Rx(null);
   ExtensionType get type =>
       runtime.value?.extension.type ?? ExtensionType.bangumi;
@@ -80,6 +86,10 @@ class DetailPageController extends GetxController {
 
   @override
   void onInit() {
+    _structurePermission=JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
+      ++_structureEpoch;officialStructure.value=null;
+      if(AnimeDiscovery.metadataEnabled) unawaited(_loadOfficialStructure());
+    });
     onRefresh();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([
       fluent.IconButton(
@@ -149,6 +159,7 @@ class DetailPageController extends GetxController {
   Future<void> onRefresh() async {
     if (_closed || _refreshing) return;
     _refreshing = true;
+    ++_structureEpoch;officialStructure.value=null;
     error.value = '';
     isLoading.value = true;
     runtime.value = ExtensionUtils.runtimes[package];
@@ -165,6 +176,7 @@ class DetailPageController extends GetxController {
       // Optional metadata/history failures must not block playable details.
       // TMDB enrichment is not a prerequisite for opening the detail.
       getTMDBDetail().catchError((Object _) {});
+      unawaited(_loadOfficialStructure());
       if (!_sourceAvailable) return;
       try { await getHistory(); } catch (_) {}
     } catch (_) {
@@ -242,6 +254,42 @@ class DetailPageController extends GetxController {
     } catch (_) {}
   }
 
+  Future<void> _loadOfficialStructure() async {
+    final selected=detail, epoch=++_structureEpoch;
+    final linked=int.tryParse(aniListID.value);
+    bool current()=>_sourceAvailable && identical(detail,selected) &&
+      epoch==_structureEpoch && AnimeDiscovery.metadataEnabled &&
+      (int.tryParse(aniListID.value)==linked);
+    if(selected==null||type!=ExtensionType.bangumi||extension?.nsfw==true||!current())return;
+    try {
+      final raw=linked!=null&&linked>0
+        ?await AnimeDiscovery.seriesInstallmentById(linked)
+        :await AnimeDiscovery.seriesInstallmentByTitle(selected.title);
+      if(!current())return;
+      final seed=OfficialInstallment.decode(raw);
+      if(seed==null||!seed.regular)return;
+      final structure=await OfficialSeriesLoader.load(seed,(id)async=>
+        OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),current:current);
+      if(!current() || (!structure.corroborates(selected) && (linked==null||linked!=seed.id)))return;
+      officialStructure.value=structure;
+      // Only resolve by the verified root if no cached/user TMDB binding.
+      // No tracking ID is changed during metadata enrichment.
+      if(tmdbDetail==null && _tmdbID<=0 && current()) {
+        final remote=await TmdbApi.getAnimeSeriesDetail(structure.root.title,aliases:structure.root.aliases);
+        if(remote==null||!current()||tmdbDetail!=null||_tmdbID>0)return;
+        if(structure.placements(remote).isEmpty)return;
+        tmdbDetail=remote;
+        final stored=await DatabaseService.putTMDBDetail(remote.id,remote,remote.mediaType);
+        if(!current()||!identical(tmdbDetail,remote))return;
+        _tmdbID=stored;
+        await DatabaseService.putJiruHubDetail(package,url,selected,
+          tmdbID:stored,anilistID:aniListID.value);
+      }
+    } catch (_) {
+      // Metadata is optional. Existing source playback remains available.
+    }
+  }
+
   Future<void> getTMDBDetail() async {
     final stored = await DatabaseService.getTMDBDetail(_tmdbID);
     if (!_sourceAvailable) return;
@@ -265,6 +313,7 @@ class DetailPageController extends GetxController {
           ? await TmdbApi.getAnimeSeriesDetail(selected.title)
           : await TmdbApi.getDetailBySearch(selected.title);
     if (remote == null || !_sourceAvailable || !identical(detail, selected)) return;
+    if(id==null&&tmdbDetail!=null)return;
     tmdbDetail = remote;
     final storedId = await DatabaseService.putTMDBDetail(remote.id, remote, remote.mediaType);
     if (!_sourceAvailable || !identical(detail, selected)) return;
@@ -278,8 +327,11 @@ class DetailPageController extends GetxController {
       package,
       url,
       detail!,
+      tmdbID:_tmdbID,
       anilistID: aniListID.value,
     );
+    officialStructure.value=null;
+    unawaited(_loadOfficialStructure());
   }
 
   getHistory() async {
@@ -437,6 +489,8 @@ class DetailPageController extends GetxController {
   @override
   void onClose() {
     _closed = true;
+    ++_structureEpoch;
+    unawaited(_structurePermission?.cancel());
     scrollController.dispose();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([]);
     super.onClose();

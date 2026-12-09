@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -134,12 +135,13 @@ class AnimeDetailView extends StatefulWidget {
   const AnimeDetailView({super.key,required this.detail,required this.sourceName,
     required this.scrollController,required this.group,required this.onGroup,
     required this.onPlay,required this.favorite,required this.onFavorite,
-    this.tmdb,this.history,this.progress=const {},this.onTrailer,
+    this.tmdb,this.structure,this.history,this.progress=const {},this.onTrailer,
     this.trailerBusy=false,this.onRelated,this.onBind,this.tracking,
     this.loadSeason,this.profile=HomePerformanceProfile.balanced,
     this.animations=true,this.listMode=false,this.onListMode});
   final ExtensionDetail detail;
   final TMDBDetail? tmdb;
+  final OfficialAnimeStructure? structure;
   final History? history;
   final Map<String,EpisodeProgress> progress;
   final String sourceName;
@@ -182,10 +184,20 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   }
   SeasonSlice? get _slice=>_slices.isEmpty?null:_slices[_sliceIndex];
   List<int> get _indices=>_slice?.indices??const [];
+  List<SeasonSlice> _resolveSlices(){
+    final structure=widget.structure;
+    final placement=structure==null?null:structure.placements(widget.tmdb)[structure.seedId];
+    return SeasonResolver.resolve(widget.detail,widget.tmdb,
+      extraAliases:placement==null?const []:structure!.seed.aliases,
+      officialPlacement:placement);
+  }
   String _sliceLabel(SeasonSlice slice) {
     final group = _groups[slice.group];
     final season = slice.season;
-    if (season == null) return '${group.title} (${slice.indices.length})';
+    if (season == null || (slice.indices.length==group.urls.length &&
+      (group.seasonNumber==season || SeasonTitle.parse(group.title).season==season))) {
+      return '${group.title} (${slice.indices.length})';
+    }
     final audio = DetailEpisodeLayout.audioLabel(group);
     return ["${'detail.season'.i18n} $season", if(slice.part != null) '· Part ${slice.part}',
       if(audio != null) '· $audio', '(${slice.indices.length})'].join(' ');
@@ -201,7 +213,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   @override
   void initState(){
     super.initState();
-    _slices=SeasonResolver.resolve(widget.detail,widget.tmdb);
+    _slices=_resolveSlices();
     _scheduleAutomaticSeason();
   }
 
@@ -233,10 +245,12 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName||oldWidget.group!=widget.group||(oldWidget.loadSeason==null)!=(widget.loadSeason==null)||
         oldWidget.tmdb?.id!=widget.tmdb?.id||oldWidget.tmdb?.mediaType!=widget.tmdb?.mediaType||
         oldWidget.tmdb?.seasonNumbers.join(',')!=widget.tmdb?.seasonNumbers.join(',')||
-        oldWidget.tmdb?.seasonEpisodeCounts.toString()!=widget.tmdb?.seasonEpisodeCounts.toString()){
-      final oldSlice=_slice;
-      _slices=SeasonResolver.resolve(widget.detail,widget.tmdb);
-      if(oldWidget.detail!=widget.detail||oldWidget.tmdb!=widget.tmdb) {
+        oldWidget.tmdb?.seasonEpisodeCounts.toString()!=widget.tmdb?.seasonEpisodeCounts.toString()||
+        oldWidget.tmdb?.seasonAirDates.toString()!=widget.tmdb?.seasonAirDates.toString()||
+        oldWidget.structure!=widget.structure){
+      final oldSlice=oldWidget.detail==widget.detail?_slice:null;
+      _slices=_resolveSlices();
+      if(oldWidget.detail!=widget.detail||oldWidget.tmdb!=widget.tmdb||oldWidget.structure!=widget.structure) {
         final same=_slices.indexWhere((s)=>s.group==widget.group&&s.season==oldSlice?.season&&s.part==oldSlice?.part);
         _chosenSlice=same<0?null:same;
       }
@@ -502,7 +516,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final local=h!=null&&h.episodeGroupId==_group&&h.episodeId==index&&h.episodeTitle==ep.name
       ?storedArtworkFile(h.cover):null;
     return _EpisodeCard(key:ValueKey((_group,ep.url,index)),name:slice?.artworkOffset!=null&&slice!.artworkOffset!=0&&slice.episodeNumber(ep)!=null
-      ?'${'detail.episode'.i18n} ${slice.episodeNumber(ep)}':ep.name,
+      ?'${'detail.canonical-episode'.i18n} ${slice.episodeNumber(ep)}':ep.name,
       title:title,thumbnail:sourceThumbnail??artwork?.still,
       fallbackThumbnail:sourceThumbnail!=null&&sourceThumbnail!=artwork?.still?artwork?.still:null,
       headers:sourceThumbnail!=null?widget.detail.headers:null,
@@ -543,12 +557,31 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     }
     if(_section==DetailSection.details){
       final tmdb=widget.tmdb;
+      final official=widget.structure;
+      final placements=official?.placements(tmdb)??const <int,OfficialSeasonPlacement>{};
       return SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(10),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('detail.overview'.i18n,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700)),
           Text(widget.sourceName,style:const TextStyle(color:_muted)),
           const SizedBox(height:12),
           SelectableText(_overview.isEmpty?'detail.no-description'.i18n:_overview,style:const TextStyle(height:1.6)),
+          if(official!=null) ...[
+            const SizedBox(height:24),
+            Text('detail.official-structure'.i18n,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700)),
+            Text('detail.official-structure-note'.i18n,style:const TextStyle(color:_muted)),
+            for(final release in official.releases) Padding(padding:const EdgeInsets.symmetric(vertical:7),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(release.title,style:const TextStyle(fontWeight:FontWeight.w600)),
+                Text([
+                  if(placements[release.id] case final mapped?)
+                    "${'detail.season'.i18n} ${mapped.season} · ${'video.episodes'.i18n} ${mapped.firstEpisode}–${mapped.firstEpisode+mapped.count-1}"
+                  else 'detail.official-unmapped'.i18n,
+                  if(release.count!=null) '${release.count} ${'video.episodes'.i18n}',
+                  if(release.date!=null) release.date!,
+                ].join(' · '),style:const TextStyle(color:_muted)),
+              ])),
+            if(!official.complete) Text('detail.official-incomplete'.i18n,style:const TextStyle(color:_muted)),
+          ],
           if(tmdb!=null)...[
             const SizedBox(height:20),
             for(final pair in [

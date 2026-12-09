@@ -321,12 +321,14 @@ class _DetailPageState extends State<DetailPage> {
       if(c.type==ExtensionType.bangumi){
         final tmdb=c.tmdbDetail,history=c.history.value,group=c.selectEpGroup.value;
         final favorite=c.isFavorite.value,source=c.extension?.name??widget.package;
+        final structure=c.officialStructure.value;
         return ValueListenableBuilder(
           valueListenable:JiruHubStorage.settings.listenable(keys:[
             SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
             SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey]),
           builder:(context,box,_)=>AnimeDetailView(
             detail:detail,tmdb:tmdb,history:history,group:group,
+            structure:box.get(SettingKey.homeMetadata)==true?structure:null,
             progress:EpisodeProgressStore.decodeTitle(box.get(SettingKey.episodeProgress),widget.package,widget.url),
             sourceName:source,scrollController:c.scrollController,
             onGroup:(value)=>c.selectEpGroup.value=value,

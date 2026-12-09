@@ -205,6 +205,11 @@
   },
   "external-player-launching": "Launching {player}",
   "detail": {
+    "official-structure": "Series structure",
+    "official-structure-note": "AniList releases; availability depends on the source.",
+    "official-unmapped": "Season not verified",
+    "official-incomplete": "Incomplete or ambiguous relationships.",
+    "canonical-episode": "Episode",
     "resume": "Resume",
     "movie": "Movie",
     "watch-trailer": "Watch trailer",

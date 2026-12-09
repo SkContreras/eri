@@ -208,6 +208,39 @@ class AnimeDiscovery {
   }
 
   // Only exact normalized title matches are accepted to avoid unrelated metadata.
+  // Dedicated release graph fields: airing seasonYear is not a TV season.
+  static const _seriesFields = r'''
+    id idMal isAdult format status episodes startDate{year month day}
+    title{romaji english native userPreferred} synonyms
+    relations{edges{relationType node{id type isAdult}}}
+  ''';
+
+  static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {
+    if(id<=0||!metadataEnabled)return null;
+    final value=await _cached('series.installment.$id',(token) async {
+      final result=await _query(r'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){'
+        +_seriesFields+'}}',{'id':id},token,stage:'series');
+      final row=result?['Media'];
+      return row is Map<Object?,Object?> && row['id']==id && row['isAdult']==false?row:null;
+    },recommendation:false);
+    return value is Map<Object?,Object?>?value:null;
+  }
+
+  static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title) async {
+    if(title.trim().isEmpty||title.length>200||!metadataEnabled)return null;
+    final value=await _cached('series.title.${normalize(title)}',(token) async {
+      final result=await _query(r'query($q:String!){Page(page:1,perPage:12){media(search:$q,type:ANIME,isAdult:false){'
+        +_seriesFields+'}}}',{'q':title},token,stage:'series');
+      final page=result?['Page'];
+      final rows=page is Map<Object?,Object?>?page['media']:null;
+      if(rows is! List<Object?>)return null;
+      final matches=rows.whereType<Map<Object?,Object?>>().where((row)=>
+        row['isAdult']==false&&titles(row).any((name)=>normalize(name)==normalize(title))).toList();
+      return matches.length==1?matches.single:null;
+    },recommendation:false);
+    return value is Map<Object?,Object?>?value:null;
+  }
+
   static Future<Map?> lookup(String title, {bool recommendation = true}) async {
     final data = await _cached('title.${normalize(title)}', (token) async {
       final r = await _query(

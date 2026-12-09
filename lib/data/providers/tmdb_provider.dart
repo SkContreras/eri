@@ -138,6 +138,10 @@ class TmdbApi {
       seasonNumbers: (data['seasons'] is List ? data['seasons'] as List : const [])
         .whereType<Map>().map((s)=>s['season_number']).whereType<int>()
         .where((n)=>n>=0).toSet().toList()..sort(),
+      seasonAirDates: tmdb_model.TMDBDetail.readSeasonDates({
+        for(final s in (data['seasons'] is List ? data['seasons'] as List : const []).whereType<Map>())
+          if(s['season_number'] is int) s['season_number']:s['air_date'],
+      }),
       seasonEpisodeCounts: tmdb_model.TMDBDetail.readSeasonCounts({
         for (final s in (data['seasons'] is List ? data['seasons'] as List : const []).whereType<Map>())
           if (s['season_number'] is int) s['season_number']: s['episode_count'],

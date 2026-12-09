@@ -185,6 +185,11 @@
   },
   "external-player-launching": "Lanzando {player}",
   "detail": {
+    "official-structure": "Estructura de la serie",
+    "official-structure-note": "Entregas identificadas en AniList; la disponibilidad depende de la fuente.",
+    "official-unmapped": "Temporada sin verificar",
+    "official-incomplete": "Relaciones incompletas o ambiguas.",
+    "canonical-episode": "Episodio",
     "resume": "Reanudar",
     "movie": "Película",
     "watch-trailer": "Ver tráiler",

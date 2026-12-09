@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/data/services/season_resolver.dart';
 
 OfficialInstallment release(int id,String title,int count,String date,{Set<int> pre=const {},Set<int> next=const {},String format='TV'})=>
   OfficialInstallment(id:id,title:title,aliases:[title],format:format,count:count,date:date,finished:true,
@@ -25,6 +27,15 @@ void main(){
     expect(mapped[2],(season:1,firstEpisode:12,count:12));
     expect(mapped[3],(season:2,firstEpisode:1,count:12));
     expect(mapped[4],(season:2,firstEpisode:13,count:12));
+    final detail=ExtensionDetail(title:fourth.title,episodes:[ExtensionEpisodeGroup(title:'Subtitulado',
+      urls:[for(var n=1;n<=12;n++)ExtensionEpisode(name:'Episodio $n',url:'/episode/$n')])]);
+    expect(graph.corroborates(detail),isTrue);
+    final slice=SeasonResolver.resolve(detail,metadata(),extraAliases:fourth.aliases,
+      officialPlacement:mapped[4]).single;
+    expect(slice.season,2);
+    expect(slice.episodeNumber(detail.episodes!.single.urls.first),13);
+    expect(slice.episodeNumber(detail.episodes!.single.urls.last),24);
+    expect(slice.indices.first,0);
   });
   test('movie and unrelated sequel remain separate',(){
     final root=release(1,'Example Anime',11,'2021-01-10',next:{2,5,6});
