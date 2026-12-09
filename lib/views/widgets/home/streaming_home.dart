@@ -596,7 +596,7 @@ class _StreamingHomeState extends State<StreamingHome> {
           'los reproduce. Con una credencial válida de TMDB, el destacado consulta imágenes, logotipos y la sinopsis en español por título y año. '
           'Al pulsar Activar, permites el catálogo, los metadatos, YouTube, la reproducción automática de avances y las imágenes de TMDB. '
           'Los avances empiezan sin sonido cuando el perfil de rendimiento y la integración de YouTube lo permiten; el perfil Económico no los reproduce automáticamente. '
-          'Puedes cambiar cada permiso en Ajustes. Ahora no mantiene tus preferencias actuales.',
+          'Puedes cambiar cada permiso en Ajustes. Si eliges «Ahora no», se conservan tus preferencias actuales.',
         ),
         Wrap(spacing: 8, children: [
           FilledButton(
