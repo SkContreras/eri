@@ -58,4 +58,12 @@ class ExternalBrowserService {
       return false;
     }
   }
+
+  static Future<bool> openWeb(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !const {'http', 'https'}.contains(uri.scheme)) {
+      return false;
+    }
+    return open(uri);
+  }
 }

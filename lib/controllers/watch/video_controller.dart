@@ -32,6 +32,7 @@ import 'package:jiruhub/utils/bt_server.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
@@ -302,6 +303,7 @@ class VideoPlayerController extends GetxController {
   final serverReferers = <String, String>{}; // nombre → referer (no observable)
   final currentServerName = ''.obs;
   final serverFailedMessage = ''.obs;
+  final browserPlaybackUrl = RxnString();
 
 
   // 字幕配置
@@ -676,6 +678,7 @@ class VideoPlayerController extends GetxController {
       return;
     }
     await player.stop();
+    browserPlaybackUrl.value = null;
     isGettingWatchData.value = true;
     _windowReady=false;_segmentCompleted=false;_segmentFinishing=false;
     try {
@@ -694,8 +697,19 @@ class VideoPlayerController extends GetxController {
     }
 
     try {
-      if (watchData!.type == ExtensionWatchBangumiType.torrent) {
-        if(segmented)throw StateError('Reviewed intervals require a directly seekable stream');
+      if (segmented &&
+          (watchData!.type == ExtensionWatchBangumiType.torrent ||
+              watchData!.type == ExtensionWatchBangumiType.browser)) {
+        throw StateError('Reviewed intervals require a directly seekable stream');
+      }
+      if (watchData!.type == ExtensionWatchBangumiType.browser) {
+        await _finishQuality();
+        if (_closing || progressGeneration != _progressLoadGeneration) return;
+        browserPlaybackUrl.value = watchData!.url;
+        isGettingWatchData.value = false;
+        await openBrowserPlayback();
+        return;
+      } else if (watchData!.type == ExtensionWatchBangumiType.torrent) {
         try {
           await getTorrentMediaFile();
         } catch (e) {
@@ -898,6 +912,15 @@ class VideoPlayerController extends GetxController {
         await _safePlayerInit();
         await _requestCatalogRecovery();
       }
+    }
+  }
+
+  Future<void> openBrowserPlayback() async {
+    final url = browserPlaybackUrl.value;
+    if (_closing || url == null) return;
+    final opened = await ExternalBrowserService.openWeb(url);
+    if (!_closing && browserPlaybackUrl.value == url && !opened) {
+      error.value = 'No se pudo abrir el episodio en el navegador.';
     }
   }
 

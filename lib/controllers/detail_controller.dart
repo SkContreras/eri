@@ -32,6 +32,7 @@ import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/utils/external_player.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -747,6 +748,17 @@ class DetailPageController extends GetxController {
         }
         try {
           if (!targetAvailable() || !context.mounted) return;
+          if (watchData.type == ExtensionWatchBangumiType.browser) {
+            if (!await ExternalBrowserService.openWeb(watchData.url) &&
+                context.mounted) {
+              showPlatformSnackbar(
+                context: currentContext,
+                content: 'No se pudo abrir el episodio en el navegador.',
+                severity: fluent.InfoBarSeverity.error,
+              );
+            }
+            return;
+          }
           if (GetPlatform.isMobile) {
             await launchMobileExternalPlayer(watchData.url, player);
             return;

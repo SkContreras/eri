@@ -10,7 +10,7 @@ cd eri
 ./install.sh
 ```
 
-Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHub Latino](extensions/jiruhublatino.js) con la portada corregida. Para contenido de Terabox que requiera autenticación, usa tu propia sesión. También se instalan AnimeFenix, HentaiLA, JKAnime, MangaDex, TioAnime y TioHentai.
+Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHub Latino](extensions/jiruhublatino.js) con la portada corregida. Para contenido de Terabox que requiera autenticación, usa tu propia sesión. También se instalan AnimeAV1, AnimeFenix, AnimeX, HentaiLA, JKAnime, Katanime, MangaDex, TioAnime y TioHentai.
 
 ## Código fuente
 
@@ -25,7 +25,9 @@ bash scripts/build-release.sh
 
 El script compila con el identificador de escritorio `com.skcontreras.sameeri` para YouTube integrado. En `build/linux/x64/release/` deja el directorio `bundle/` y los archivos `sameeri-linux-x86_64.tar.gz` y `sameeri-linux-x86_64.tar.gz.sha256`, listos para adjuntar a una Release. Los avances requieren el permiso del usuario en Ajustes. Un paquete anterior conserva las opciones con las que se compiló.
 
-El instalador usa el paquete que recibe y añade las siete extensiones de esta edición incluidas en `extensions/`.
+El instalador usa el paquete que recibe y añade las diez extensiones de esta edición incluidas en `extensions/`.
+
+Usa una compilación del código fuente para abrir episodios en el navegador desde la app. AnimeX usa el navegador para todos los episodios. AnimeAV1 y Katanime lo usan cuando no encuentran un enlace compatible con el reproductor.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 
@@ -45,7 +47,7 @@ Para generar la versión de producción, ejecuta `npm run build` dentro de `Web/
 
 ## Catálogo de extensiones e Isar
 
-El repositorio conserva únicamente las siete extensiones instaladas por `install.sh`, más `extensions/anime_db.json`, recurso asociado a JiruHub Latino. El catálogo propio está en `index.json` y sus URL apuntan a esta versión. La configuración de repositorios externos de la aplicación no se modifica.
+El repositorio conserva las diez extensiones instaladas por `install.sh`, más `extensions/anime_db.json`, recurso asociado a JiruHub Latino. El catálogo propio está en `index.json` y sus URL apuntan a esta versión. La configuración de repositorios externos de la aplicación no se modifica.
 
 Isar se obtiene mediante las dependencias de `pubspec.yaml` (`isar`, `isar_flutter_libs` e `isar_generator`). No se requiere un submódulo para la compilación Linux habitual. Se retiran los scripts obsoletos de descarga masiva de extensiones y compilación manual de Isar para F-Droid; este último flujo no está configurado en esta edición.
 

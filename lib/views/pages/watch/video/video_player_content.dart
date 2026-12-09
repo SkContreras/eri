@@ -23,13 +23,26 @@ class VideoPlayerConten extends StatelessWidget {
         visible: false,
       ),
       controls: (state) {
-        if (Platform.isAndroid) {
-          return VideoPlayerMobileControls(
-            controller: c,
-          );
-        }
-        return VideoPlayerDesktopControls(
-          controller: c,
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (Platform.isAndroid)
+              VideoPlayerMobileControls(controller: c)
+            else
+              VideoPlayerDesktopControls(controller: c),
+            Obx(() {
+              if (c.browserPlaybackUrl.value == null) {
+                return const SizedBox.shrink();
+              }
+              return Center(
+                child: ElevatedButton.icon(
+                  onPressed: c.openBrowserPlayback,
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Abrir episodio en el navegador'),
+                ),
+              );
+            }),
+          ],
         );
       },
     );

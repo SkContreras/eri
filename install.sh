@@ -10,7 +10,7 @@ appdir=$share/sameeri
 profile=$share/sameeri-profile
 desktop=$share/applications/com.skcontreras.sameeri.desktop
 legacy_desktop=$share/applications/sameeri.desktop
-active_extensions=(animefenix.vip hentaila.com jiruhublatino jkanime.net mangadex.org tioanime tiohentai)
+active_extensions=(animeav1.com animefenix.vip animex.one hentaila.com jiruhublatino jkanime.net katanime.net mangadex.org tioanime tiohentai)
 bundle=${1:-app}
 [[ $# -le 1 ]] || { echo 'Usage: ./install.sh [bundle-directory]' >&2; exit 1; }
 

@@ -1,5 +1,17 @@
 [
   {
+    "name": "AnimeAV1",
+    "package": "animeav1.com",
+    "version": "v0.1.0",
+    "author": "サメeri",
+    "lang": "es",
+    "type": "bangumi",
+    "license": "MIT",
+    "webSite": "https://animeav1.com",
+    "icon": "https://animeav1.com/favicon.png",
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js"
+  },
+  {
     "name": "AnimeFenix",
     "version": "v0.2.1",
     "author": "JiruHub",
@@ -11,6 +23,18 @@
     "webSite": "https://ww1.animefenix.vip",
     "description": "Anime en español vía AnimeFenix (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animefenix.vip.js"
+  },
+  {
+    "name": "AnimeX",
+    "package": "animex.one",
+    "version": "v0.1.0",
+    "author": "サメeri",
+    "lang": "en",
+    "type": "bangumi",
+    "license": "MIT",
+    "webSite": "https://animex.one",
+    "icon": "https://animex.one/icons/ios/180.png",
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animex.one.js"
   },
   {
     "name": "HentaiLA",
@@ -50,6 +74,18 @@
     "webSite": "https://jkanime.net",
     "icon": "https://jkanime.net/favicon.ico",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jkanime.net.js"
+  },
+  {
+    "name": "Katanime",
+    "package": "katanime.net",
+    "version": "v0.1.0",
+    "author": "サメeri",
+    "lang": "es",
+    "type": "bangumi",
+    "license": "MIT",
+    "webSite": "https://katanime.net",
+    "icon": "https://katanime.net/favicon.ico",
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/katanime.net.js"
   },
   {
     "name": "MangaDex",
