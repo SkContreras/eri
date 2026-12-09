@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'discover_lighting.dart';
 
 /// Paint-only glass material. No backdrop blur, image readback, saveLayer,
 /// extra network requests or per-poster controllers. H1 geometry stays fixed.
@@ -67,9 +69,9 @@ abstract final class DiscoverGlassTheme {
     ),
   );
 
-  static BoxDecoration posterFrame(Color accent, {required bool active}) {
+  static BoxDecoration posterFrame(Color accent, {Color? alternate, required bool active}) {
     final bright = active ? .96 : .83;
-    final opposite = accent == pink ? cyan : pink;
+    final opposite = alternate ?? (accent == pink ? cyan : pink);
     return BoxDecoration(
       borderRadius: BorderRadius.circular(posterRadius),
       gradient: LinearGradient(
@@ -102,12 +104,13 @@ abstract final class DiscoverGlassTheme {
 /// Ordinary canvas strokes only; no image filters or mask filters.
 class DiscoverGlassRim extends CustomPainter {
   const DiscoverGlassRim({
-    required this.radius, required this.accent,
+    required this.radius, required this.accent, this.alternate,
     this.panel = false, this.active = false,
   });
 
   final double radius;
   final Color accent;
+  final Color? alternate;
   final bool panel, active;
 
   @override
@@ -115,8 +118,8 @@ class DiscoverGlassRim extends CustomPainter {
     if (size.width <= 2 || size.height <= 2) return;
     final rect = (Offset.zero & size).deflate(.75);
     final shape = RRect.fromRectAndRadius(rect, Radius.circular(radius - .75));
-    final opposite = accent == DiscoverGlassTheme.pink
-        ? DiscoverGlassTheme.cyan : DiscoverGlassTheme.pink;
+    final opposite = alternate ?? (accent == DiscoverGlassTheme.pink
+        ? DiscoverGlassTheme.cyan : DiscoverGlassTheme.pink);
     final base = Paint()
       ..style = PaintingStyle.stroke
       ..isAntiAlias = true
@@ -153,26 +156,100 @@ class DiscoverGlassRim extends CustomPainter {
   @override
   bool shouldRepaint(covariant DiscoverGlassRim oldDelegate) =>
       oldDelegate.radius != radius || oldDelegate.accent != accent ||
-      oldDelegate.panel != panel || oldDelegate.active != active;
+      oldDelegate.panel != panel || oldDelegate.active != active || oldDelegate.alternate != alternate;
+}
+
+/// Viewport-sized ambient lighting, independent from scrolling content.
+/// A few gradients and two reflection bands, no blur or continuous animation.
+class DiscoverAmbientPainter extends CustomPainter {
+  const DiscoverAmbientPainter(this.light);
+  final DiscoverLight light;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    void glow(Color color, Alignment center, double radius, double intensity) {
+      canvas.drawRect(rect, Paint()..shader = RadialGradient(
+        center: center, radius: radius,
+        colors: [color.withValues(alpha: intensity),
+          color.withValues(alpha: intensity * .32), color.withValues(alpha: 0)],
+        stops: const [0, .42, 1],
+      ).createShader(rect));
+    }
+    glow(light.accent, const Alignment(-.85, -1.05), 1.05, .32);
+    glow(light.alternate, const Alignment(1.04, .72), 1.10, .29);
+    glow(light.accent, const Alignment(.58, 1.24), .75, .13);
+
+    void streak(double x, double width, Color color, double alpha) {
+      final path = Path()
+        ..moveTo(size.width * x, 0)
+        ..lineTo(size.width * (x + width), 0)
+        ..lineTo(size.width * (x + width) - size.height * .55, size.height)
+        ..lineTo(size.width * x - size.height * .55, size.height)
+        ..close();
+      canvas.drawPath(path, Paint()..shader = LinearGradient(
+        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+        colors: [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
+      ).createShader(rect));
+    }
+    streak(.46, .075, light.accent, .09);
+    streak(.65, .035, light.alternate, .065);
+  }
+
+  @override
+  bool shouldRepaint(covariant DiscoverAmbientPainter oldDelegate) => oldDelegate.light != light;
+}
+
+class _LightTween extends Tween<DiscoverLight> {
+  _LightTween({required DiscoverLight end}) : super(begin: DiscoverArtworkColors.fallback, end: end);
+  @override
+  DiscoverLight lerp(double t) => (
+    accent: Color.lerp(begin!.accent, end!.accent, t)!,
+    alternate: Color.lerp(begin!.alternate, end!.alternate, t)!,
+  );
 }
 
 class DiscoverGlassPanel extends StatelessWidget {
-  const DiscoverGlassPanel({super.key, required this.child});
+  const DiscoverGlassPanel({super.key, required this.child, this.ambient});
   final Widget child;
+  final ValueListenable<DiscoverLight>? ambient;
 
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: DiscoverGlassTheme.panelShadow,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
-      child: CustomPaint(
-        foregroundPainter: const DiscoverGlassRim(
-          radius: DiscoverGlassTheme.panelRadius, accent: DiscoverGlassTheme.violet, panel: true),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(gradient: DiscoverGlassTheme.panelGradient),
-          child: child,
-        ),
-      ),
+  Widget _paint(DiscoverLight light, Widget content) => CustomPaint(
+    foregroundPainter: DiscoverGlassRim(
+      radius: DiscoverGlassTheme.panelRadius, accent: light.accent,
+      alternate: light.alternate, panel: true),
+    child: DecoratedBox(
+      decoration: const BoxDecoration(gradient: DiscoverGlassTheme.panelGradient),
+      child: Stack(fit: StackFit.expand, children: [
+        Positioned.fill(child: IgnorePointer(child: RepaintBoundary(
+          child: CustomPaint(painter: DiscoverAmbientPainter(light)),
+        ))),
+        content,
+      ]),
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = ambient;
+    final content = RepaintBoundary(child: child);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return DecoratedBox(
+      decoration: DiscoverGlassTheme.panelShadow,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
+        child: controller == null ? _paint(DiscoverArtworkColors.fallback, content) :
+          ValueListenableBuilder<DiscoverLight>(
+            valueListenable: controller, child: content,
+            builder: (context, light, content) => TweenAnimationBuilder<DiscoverLight>(
+              tween: _LightTween(end: light),
+              duration: reducedMotion ? Duration.zero : const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic, child: content,
+              builder: (context, color, content) => _paint(color, content!),
+            ),
+          ),
+      ),
+    );
+  }
 }

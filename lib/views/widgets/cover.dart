@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/color.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
@@ -11,19 +13,24 @@ class Cover extends StatelessWidget {
     this.url,
     this.noText = false,
     this.thumbnail = false,
+    this.onThumbnailDecoded,
+    this.paletteRequest = 0,
     required this.headers,
   });
   final String? url;
   final String alt;
   final bool noText, thumbnail;
   final Map<String, String>? headers;
+  final ValueChanged<ui.Image>? onThumbnailDecoded;
+  final int paletteRequest;
 
   @override
   Widget build(BuildContext context) {
     final address = PublicCoverRequest.url(url);
     if (address != null) {
       final safeHeaders = PublicCoverRequest.headers(address, headers);
-      if (thumbnail) return DiscoverThumbnail(url: address, headers: safeHeaders);
+      if (thumbnail) return DiscoverThumbnail(url: address, headers: safeHeaders,
+        onDecoded: onThumbnailDecoded, paletteRequest: paletteRequest);
       return CacheNetWorkImagePic(
         address,
         width: double.infinity,

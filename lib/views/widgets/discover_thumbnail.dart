@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
 
@@ -5,9 +7,12 @@ import 'package:flutter/material.dart';
 /// retains the original loader. Bucket sizes prevent new cache keys for every
 /// pixel of a window resize, and ResizeImagePolicy.fit preserves aspect ratio.
 class DiscoverThumbnail extends StatelessWidget {
-  const DiscoverThumbnail({super.key, required this.url, this.headers});
+  const DiscoverThumbnail({super.key, required this.url, this.headers,
+    this.onDecoded, this.paletteRequest = 0});
   final String url;
   final Map<String, String>? headers;
+  final ValueChanged<ui.Image>? onDecoded;
+  final int paletteRequest;
   static const maxWidth = 384;
   static const maxHeight = 576;
 
@@ -38,14 +43,90 @@ class DiscoverThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
     if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return const SizedBox.shrink();
+    final imageProvider = provider(url, headers, constraints.biggest, MediaQuery.devicePixelRatioOf(context));
     return Image(
-      image: provider(url, headers, constraints.biggest, MediaQuery.devicePixelRatioOf(context)),
+      image: imageProvider,
       width: double.infinity, height: double.infinity, fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
       excludeFromSemantics: true,
       errorBuilder: (_, error, stack) => const Center(child: Icon(Icons.broken_image_outlined)),
-      frameBuilder: (_, child, frame, synchronous) =>
-          synchronous || frame != null ? child : const SizedBox.expand(),
+      frameBuilder: (_, child, frame, synchronous) {
+        if (!synchronous && frame == null) return const SizedBox.expand();
+        final callback = onDecoded;
+        return callback == null ? child : _DecodedCoverProbe(
+          provider: imageProvider, request: paletteRequest, onDecoded: callback, child: child);
+      },
     );
   });
+}
+
+/// Observe the already displayed thumbnail's exact ImageProvider and first
+/// frame. Resolve after layout, share its live stream, then detach immediately.
+/// No independent image download or full-resolution image provider is used.
+class _DecodedCoverProbe extends StatefulWidget {
+  const _DecodedCoverProbe({required this.provider, required this.request,
+    required this.onDecoded, required this.child});
+  final ImageProvider<Object> provider;
+  final int request;
+  final ValueChanged<ui.Image> onDecoded;
+  final Widget child;
+
+  @override
+  State<_DecodedCoverProbe> createState() => _DecodedCoverProbeState();
+}
+
+class _DecodedCoverProbeState extends State<_DecodedCoverProbe> {
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DecodedCoverProbe oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.provider != widget.provider || oldWidget.request != widget.request) _schedule();
+  }
+
+  void _detach() {
+    final listener = _listener;
+    if (listener != null) _stream?.removeListener(listener);
+    _listener = null;
+    _stream = null;
+  }
+
+  void _schedule() {
+    _detach();
+    final generation = ++_generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _generation) return;
+      final stream = widget.provider.resolve(createLocalImageConfiguration(
+        context, size: const Size(double.infinity, double.infinity)));
+      final listener = ImageStreamListener((info, synchronous) {
+        _detach();
+        try {
+          if (mounted && generation == _generation) widget.onDecoded(info.image);
+        } finally {
+          info.dispose();
+        }
+      }, onError: (Object error, StackTrace? stack) => _detach());
+      _stream = stream;
+      _listener = listener;
+      stream.addListener(listener);
+    });
+  }
+
+  @override
+  void dispose() {
+    ++_generation;
+    _detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

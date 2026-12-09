@@ -17,6 +17,7 @@ import 'catalog_results.dart';
 import 'discover_poster.dart';
 import 'discover_grid_layout.dart';
 import 'discover_glass_theme.dart';
+import 'discover_lighting.dart';
 
 const _muted = DiscoverGlassTheme.muted;
 
@@ -60,6 +61,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   bool _opening = false;
   final scroll = ScrollController();
   final _catalogCache = CatalogResultsCache();
+  final _paletteCache = DiscoverPaletteCache();
+  final _ambient = DiscoverAmbientController();
+  Object? _lightingSession;
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
   int get filterCount => (tag == null ? 0 : 1) + (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
@@ -92,6 +96,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   @override
   void dispose() {
     scroll.dispose();
+    _paletteCache.dispose();
+    _ambient.dispose();
     super.dispose();
   }
 
@@ -281,6 +287,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
       final count = group.map((m) => m.source.package).toSet().length;
       return DiscoverPoster(key: ValueKey((first.source.package, first.item.url)),
         title: first.item.title, cover: art.item.cover, headers: art.item.headers,
+        paletteCache: _paletteCache, ambient: _ambient, lightingSession: _lightingSession,
         subtitle: count > 1 ? '$count ${'search.sources'.i18n}' : first.source.name, onTap: () => _open(group));
     }, childCount: groups.length, addAutomaticKeepAlives: false),
   );
@@ -296,6 +303,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   }
 
   Widget _buildCatalog(BuildContext context) {
+    final session = (widget.query, widget.type, tag, year, widget.accessChanges?.value);
+    if (_lightingSession != session) {
+      _lightingSession = session;
+      _paletteCache.cancelPending();
+      _ambient.reset();
+    }
     final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
     final catalog = _catalogCache.resolve(sources, widget.query, media: widget.cachedMedia,
       evidence: widget.localEvidence);
@@ -318,7 +331,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     final sections = bySource ? projection.sections : const <String, List<List<CatalogMatch>>>{};
     return Padding(
       padding: DiscoverGridLayout.panelPadding,
-      child: DiscoverGlassPanel(child: LayoutBuilder(
+      child: DiscoverGlassPanel(ambient: _ambient, child: LayoutBuilder(
         builder: (context, box) {
           final layout = DiscoverGridLayout.resolve(box.maxWidth,
             textScaler: MediaQuery.textScalerOf(context));
