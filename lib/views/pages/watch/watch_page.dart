@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/views/pages/watch/reader/comic/comic_reader.dart';
 import 'package:jiruhub/views/pages/watch/reader/novel/novel_reader.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player.dart';
@@ -16,6 +17,7 @@ class WatchPage extends StatelessWidget {
     required this.detailUrl,
     required this.anilistID,
     this.cover,
+    this.canonicalKeys=const {},this.prepared,
   });
   final List<ExtensionEpisode> playList;
   final int playerIndex;
@@ -25,10 +27,13 @@ class WatchPage extends StatelessWidget {
   final int episodeGroupId;
   final String? cover;
   final String anilistID;
+  final Map<int,CanonicalEpisodeKey> canonicalKeys;
+  final ExtensionBangumiWatch? prepared;
 
   @override
   Widget build(BuildContext context) {
-    final runtime = ExtensionUtils.runtimes[package]!;
+    final runtime = ExtensionUtils.runtimes[package];
+    if(runtime==null)return const Scaffold(body:Center(child:Text('Source unavailable')));
     switch (runtime.extension.type) {
       case ExtensionType.bangumi:
         return VideoPlayer(
@@ -40,6 +45,7 @@ class WatchPage extends StatelessWidget {
           episodeGroupId: episodeGroupId,
           detailUrl: detailUrl,
           anilistID: anilistID,
+          canonicalKeys:canonicalKeys,prepared:prepared,
         );
       case ExtensionType.manga:
         return ComicReader(

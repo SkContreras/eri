@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_sidebar.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_content.dart';
@@ -19,6 +20,7 @@ class VideoPlayer extends StatefulWidget {
     required this.title,
     required this.detailUrl,
     required this.anilistID,
+    this.canonicalKeys=const {},this.prepared,
   });
 
   final String title;
@@ -28,6 +30,8 @@ class VideoPlayer extends StatefulWidget {
   final int episodeGroupId;
   final ExtensionService runtime;
   final String anilistID;
+  final Map<int,CanonicalEpisodeKey> canonicalKeys;
+  final ExtensionBangumiWatch? prepared;
 
   @override
   State<VideoPlayer> createState() => _VideoPlayerState();
@@ -66,6 +70,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
           runtime: widget.runtime,
           anilistID: widget.anilistID,
           playbackLease: _lease,
+          canonicalKeys:widget.canonicalKeys,prepared:widget.prepared,
         ),
         tag: widget.title,
       );

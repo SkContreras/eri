@@ -82,6 +82,14 @@ abstract final class UnifiedCatalogStore {
       return const SourceObservation();
     return value;
   }
+  static Future<void> observeHeight(String package,String version,int height)async{
+    if(height<=0||height>4320)return;
+    final all=_map(qualityKey),key=_qualityKey(package,version),old=observation(package,version);
+    if(old.height==height)return;
+    all[key]=SourceObservation(height:height,attempts:old.attempts,successes:old.successes,
+      startMs:old.startMs,updatedAt:DateTime.now().millisecondsSinceEpoch).toJson();
+    try{await JiruHubStorage.settings.put(qualityKey,all);}catch(_){}
+  }
   static Future<void> observe(String package,String version,{required bool success,int? height,int? startMs})async{
     final all=_map(qualityKey),key=_qualityKey(package,version);
     final old=observation(package,version);

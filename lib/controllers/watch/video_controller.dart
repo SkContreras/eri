@@ -17,6 +17,10 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/data/providers/bt_server_provider.dart';
 import 'package:jiruhub/models/index.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/router.dart';
@@ -52,6 +56,17 @@ class VideoPlayerController extends GetxController {
   final ExtensionService runtime;
   final String anilistID;
   final EpisodePlaybackLease playbackLease;
+  final Map<int,CanonicalEpisodeKey> canonicalKeys;
+  ExtensionBangumiWatch? prepared;
+  Stopwatch? _sourceStart;
+  int? _observedGeneration;
+  void _observeSource(bool success){
+    if(_closing||_observedGeneration==_progressLoadGeneration)return;
+    _observedGeneration=_progressLoadGeneration;
+    final height=player.state.height;
+    unawaited(UnifiedCatalogStore.observe(runtime.extension.package,runtime.extension.version,
+      success:success,height:success?height:null,startMs:_sourceStart?.elapsedMilliseconds).catchError((Object _){}));
+  }
   bool _closing = false;
   int? _progressEpisode;
   int _progressLoadGeneration=0;
@@ -65,6 +80,7 @@ class VideoPlayerController extends GetxController {
     required this.runtime,
     required this.anilistID,
     required this.playbackLease,
+    this.canonicalKeys=const {},this.prepared,
   });
 
   // 播放器
@@ -420,6 +436,8 @@ class VideoPlayerController extends GetxController {
       if (player.state.width != null) {
         final width = player.state.width;
         currentQuality.value = "${width}x$event";
+        if(event!=null&&event>0&&!_closing)unawaited(UnifiedCatalogStore.observeHeight(
+          runtime.extension.package,runtime.extension.version,event).catchError((Object _){}));
       }
     });
 
@@ -439,7 +457,11 @@ class VideoPlayerController extends GetxController {
       final legacy=history!=null&&history.episodeId==requested&&
         history.episodeGroupId==episodeGroupId&&history.episodeTitle==episode.name
           ?int.tryParse(history.progress):null;
-      final seconds=saved!=null?(saved.completed?0:saved.position):legacy;
+      final key=canonicalKeys[requested];
+      final shared=key==null?null:EpisodeProgressStore.canonical(key);
+      final resume=EpisodeProgressStore.compatibleResume(shared,event.inSeconds);
+      final seconds=shared!=null&&(saved==null||shared.savedAt>saved.savedAt)
+        ?(shared.completed?0:resume):saved!=null?(saved.completed?0:saved.position):legacy;
       _isAutoSeekPosition=true;
       if(seconds!=null&&seconds>0&&seconds<event.inSeconds){
         player.seek(Duration(seconds:seconds));
@@ -532,6 +554,7 @@ class VideoPlayerController extends GetxController {
     _progressEpisode=null;
     final progressGeneration=++_progressLoadGeneration;
     final requestedIndex=index.value;
+    _sourceStart=Stopwatch()..start();
     _isAutoSeekPosition=false;
     _flushTaste();
     _resetTaste();
@@ -545,6 +568,7 @@ class VideoPlayerController extends GetxController {
       await getWatchData();
       if (_closing) return;
     } catch (e) {
+      _observeSource(false);
       logger.severe(e);
       error.value = e.toString();
       return;
@@ -673,6 +697,7 @@ class VideoPlayerController extends GetxController {
                   'Prueba con una VPN o elige otro episodio.';
               logger.severe('Todos los servidores fallaron, iniciando _safePlayerInit');
               await _safePlayerInit();
+              _observeSource(false);
               isGettingWatchData.value = false;
               return;
             }
@@ -688,6 +713,7 @@ class VideoPlayerController extends GetxController {
       if(!_closing&&progressGeneration==_progressLoadGeneration&&
           requestedIndex==index.value&&dlnaDevice.value==null){
         _progressEpisode=requestedIndex;
+        _observeSource(true);
       }
       isGettingWatchData.value = false;
       // 添加来自扩展的字幕
@@ -731,14 +757,18 @@ class VideoPlayerController extends GetxController {
   }
 
   // 获取 watch 数据
-  getWatchData() async {
+  Future<void> getWatchData() async {
     watchData = null;
     subtitles.clear();
     availableServers.clear();
     serverReferers.clear();
     serverFailedMessage.value = '';
+    if(!identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)||
+      !SearchSourceAccess.canOpen(runtime.extension.package))throw StateError('Source unavailable');
     final playUrl = playList[index.value].url;
-    watchData = await runtime.watch(playUrl) as ExtensionBangumiWatch;
+    final cached=prepared;
+    prepared=null;
+    watchData = cached!=null&&index.value==playIndex?cached:await runtime.watch(playUrl) as ExtensionBangumiWatch;
 
     final headers = watchData!.headers;
     if (headers != null) {
@@ -1007,7 +1037,7 @@ class VideoPlayerController extends GetxController {
     if(total<=0||(!completed&&position<=0))return;
     unawaited(EpisodeProgressStore.record(package:runtime.extension.package,url:detailUrl,
       group:episodeGroupId,episodeName:ep.name,episodeUrl:ep.url,
-      position:completed?total:position,duration:total,completed:completed)
+      position:completed?total:position,duration:total,completed:completed,canonicalKey:canonicalKeys[i])
       .catchError((Object _){}));
   }
 
