@@ -1,0 +1,71 @@
+import 'dart:async';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/extension.dart';
+
+/// Only installed/enabled public anime runtimes participate. Search/detail
+/// calls share the existing serialized runtime scheduler; no stream probing
+/// happens while the catalog is being constructed.
+abstract final class UnifiedSourceDiscovery {
+  static Future<void> discover(OfficialAnimeStructure structure,{
+    required CatalogSourceDetail origin,required DiscoverCancellation cancellation,
+    required bool Function() current,required void Function(CatalogSourceDetail) onFound,
+  })async{
+    final clock=Stopwatch()..start();
+    final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isinit&&
+      runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).take(12).toList();
+    final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
+    bool active(ExtensionService runtime)=>!cancellation.cancelled&&current()&&
+      clock.elapsed<const Duration(seconds:25)&&identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)
+      &&!runtime.extension.nsfw;
+    final seen=<CatalogSourceKey>{origin.key};
+    final queue=runtimes.iterator;
+    Future<void> worker()async{
+      while(queue.moveNext()){
+        final runtime=queue.current;
+        if(!active(runtime))return;
+        var requests=0;
+        for(final release in releases){
+          if(!active(runtime)||requests>=12)break;
+          final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(2);
+          final matches=<String,ExtensionListItem>{};
+          for(final alias in queries){
+            if(!active(runtime)||requests>=12)break;
+            try{
+              requests++;
+              final result=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,
+                ()=>runtime.search(alias,1));
+              if(!active(runtime))break;
+              for(final item in result.take(50)){
+                if(!release.exactTitle(item.title)||item.url.trim().isEmpty||
+                  item.anilistId!=null&&item.anilistId!=release.id)continue;
+                final date=ExtensionListItem.readReleaseDate(item.releaseDate);
+                if(date!=null&&release.date!=null&&!release.date!.startsWith(date))continue;
+                matches[item.url]=item;
+              }
+            }catch(_){}
+            if(matches.isNotEmpty)break;
+          }
+          if(matches.length!=1||!active(runtime)||requests>=12)continue;
+          final item=matches.values.single;
+          final key=(package:runtime.extension.package,url:item.url);
+          if(!seen.add(key))continue;
+          try{
+            requests++;
+            final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()=>runtime.detail(item.url));
+            if(!active(runtime))continue;
+            final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
+              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:release.id);
+            if(UnifiedEpisodeCatalog.identify(structure,source)!=null)onFound(source);
+          }catch(_){}
+        }
+      }
+    }
+    final timer=Timer(const Duration(seconds:25),()=>cancellation.cancel('Catalog budget exhausted'));
+    try{await Future.wait(List.generate(runtimes.length.clamp(1,3).toInt(),(_)=>worker()));}
+    finally{timer.cancel();}
+  }
+}
