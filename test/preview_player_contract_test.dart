@@ -5,6 +5,7 @@ import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'package:jiruhub/services/media/preview_player.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 
@@ -67,6 +68,30 @@ void main() {
     expect(calls, 0);
     controller.dispose();
     await tester.pump();
+  });
+
+  testWidgets('broadcast event detachment does not block confirmed native cleanup', (tester) async {
+    final host = FakeHost();
+    final gate = PlaybackIsolation();
+    final controller = FeaturedMediaController(isolation: gate,
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.playing);
+    expect(host.stream.hasListener, isTrue);
+    controller.skip();
+    expect(host.stream.hasListener, isFalse);
+    expect(controller.videoVisible, isFalse);
+    // No wall-clock sleep or runAsync: fake-clock cancellation bookkeeping
+    // must not be a dependency of native teardown.
+    await tester.pump();
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    expect(gate.previewReserved, isFalse);
+    expect(controller.state, FeaturedMediaState.finished);
+    controller.dispose();
+    await tester.pump();
+    gate.dispose();
   });
 
   testWidgets('global preview slot and profile limit are enforced', (tester) async {

@@ -151,6 +151,23 @@ class FeaturedMediaController extends ChangeNotifier {
         () => _scheduleStart(asset, generation));
   }
 
+  /// The event stream observes the player; it does not own its native resources.
+  /// Cancel detaches delivery synchronously, and generation checks reject old
+  /// events even during cancellation. Never wait for the subscription's
+  /// bookkeeping Future in the native command queue (a broadcast subscription
+  /// can return the SDK's root-zone completed Future).
+  /// Only the acknowledged reset/stop/dispose operations gate native reuse.
+  void _detachEvents(StreamSubscription<PreviewEvent>? subscription) {
+    if (subscription == null) return;
+    try {
+      unawaited(subscription.cancel().catchError((Object _) {
+        // Disposal remains mandatory even when event bookkeeping fails.
+      }));
+    } catch (_) {
+      // Generation invalidation and native disposal are still required.
+    }
+  }
+
   void _prepareSelection(int generation, bool sameProfile, void Function() start) {
     final player = _player;
     if (reuseYouTubeBetweenSelections && !_reuseDisabled &&
@@ -159,6 +176,7 @@ class FeaturedMediaController extends ChangeNotifier {
         player is ReusablePreviewPlayer && player.supportsReuse) {
       final subscription = _subscription;
       _subscription = null;
+      _detachEvents(subscription);
       _frameTimer?.cancel();
       videoVisible = false;
       playing = false;
@@ -169,7 +187,6 @@ class FeaturedMediaController extends ChangeNotifier {
       // invalidated by the controller generation; reset must acknowledge.
       _isolation.previewCommands.enqueue(() async {
         try {
-          await subscription?.cancel();
           if (!_current(generation)) return;
           if (_reuseDisabled || !player.supportsReuse) {
             throw const TrailerError(TrailerErrorKind.unavailable);
@@ -616,9 +633,9 @@ class FeaturedMediaController extends ChangeNotifier {
     playing = false;
     _playbackChanging = false;
     _muteChanging = false;
-    if (player == null && subscription == null && lease == null) return;
+    _detachEvents(subscription);
+    if (player == null && lease == null) return;
     _isolation.previewCommands.enqueue(() async {
-      try { await subscription?.cancel(); } catch (_) {}
       if (player == null) { lease?.release(); return; }
       try { await player.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
       try {
