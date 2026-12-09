@@ -8,36 +8,33 @@ import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 
-typedef PreparedEpisode=({EpisodeDestination destination,ExtensionBangumiWatch watch});
+typedef PreparedEpisode=({EpisodeDestination destination,ExtensionBangumiWatch watch,
+  HlsSourceManifest? manifest,int extractionMs});
 
-/// Check at most three candidates of the same edition before playback.
-/// Only HLS master metadata is sampled; direct MP4 quality remains unknown
-/// until the actual player reports a resolution. No second player is opened.
 abstract final class UnifiedPlaybackSelection {
   static final _http=Dio(BaseOptions(connectTimeout:const Duration(seconds:2),
     receiveTimeout:const Duration(seconds:2),followRedirects:false));
   static int? manifestHeight(String manifest){
+    // Legacy helper: parse the highest explicit resolution (without inventing
+    // a bandwidth value for older callers/tests that supply abbreviated rows).
     if(!manifest.trimLeft().startsWith('#EXTM3U'))return null;
-    var height=0;
-    for(final line in manifest.split('\n')){
-      if(!line.startsWith('#EXT-X-STREAM-INF:'))continue;
-      final match=RegExp(r'(?:^|,)RESOLUTION=\d{1,5}x(\d{1,5})(?:,|$)')
-        .firstMatch(line.substring('#EXT-X-STREAM-INF:'.length).trim());
-      final value=int.tryParse(match?.group(1)??'');
-      if(value!=null&&value>height&&value<=4320)height=value;
-    }
-    return height==0?null:height;
+    final rows=RegExp(r'(?:^|\n)#EXT-X-STREAM-INF:[^\n]*?\bRESOLUTION=\d{1,5}x(\d{1,5})(?:,|\r?\n|$)')
+      .allMatches(manifest).map((m)=>int.tryParse(m.group(1)??'')).whereType<int>()
+      .where((n)=>n>0&&n<=4320).toList()..sort();
+    return rows.lastOrNull;
   }
-  static Future<int?> _height(ExtensionBangumiWatch watch,DiscoverCancellation cancellation)async{
+  /// Inspect only the master of a stream already returned by an enabled
+  /// extension. No segments, no MP4 download, no redirect or second player.
+  static Future<HlsSourceManifest?> inspect(ExtensionBangumiWatch watch,DiscoverCancellation cancellation)async{
     if(watch.type!=ExtensionWatchBangumiType.hls||cancellation.cancelled)return null;
     final uri=Uri.tryParse(watch.url);
-    if(uri==null||!const {'http','https'}.contains(uri.scheme)||uri.host.isEmpty)return null;
+    if(uri==null||!HlsSourceManifest.httpUri(uri))return null;
     final token=CancelToken();
     final detach=cancellation.onCancel((_)=>token.cancel('Selection cancelled'));
     final timer=Timer(const Duration(seconds:2),()=>token.cancel('Manifest budget'));
     try{
       final response=await _http.get<ResponseBody>(watch.url,cancelToken:token,
-        options:Options(responseType:ResponseType.stream,headers:<String,String>{
+        options:Options(responseType:ResponseType.stream,followRedirects:false,headers:<String,String>{
           for(final e in (watch.headers??const <String,String>{}).entries)
             if(!const {'x-servers','x-server-referers','x-primary-server','x-netu-alts'}.contains(e.key.toLowerCase()))
               e.key:e.value,
@@ -46,10 +43,10 @@ abstract final class UnifiedPlaybackSelection {
       if(body==null)return null;
       final bytes=<int>[];
       await for(final chunk in body.stream){
-        if(bytes.length+chunk.length>256*1024){token.cancel('Manifest too large');return null;}
+        if(bytes.length+chunk.length>HlsSourceManifest.maxBytes){token.cancel('Manifest too large');return null;}
         bytes.addAll(chunk);
       }
-      return manifestHeight(utf8.decode(bytes,allowMalformed:true));
+      return cancellation.cancelled?null:HlsSourceManifest.parse(utf8.decode(bytes,allowMalformed:true),uri);
     }catch(_){return null;}
     finally{timer.cancel();detach();if(!token.isCancelled)token.cancel('Manifest complete');}
   }
@@ -57,51 +54,82 @@ abstract final class UnifiedPlaybackSelection {
     if(watch.url.trim().isEmpty||watch.url.startsWith('error://'))return false;
     if(watch.type==ExtensionWatchBangumiType.torrent)return true;
     final uri=Uri.tryParse(watch.url);
-    return uri!=null&&const {'http','https'}.contains(uri.scheme)&&uri.host.isNotEmpty;
+    return uri!=null&&HlsSourceManifest.httpUri(uri);
+  }
+  static bool sameEdition(EpisodeDestination a,EpisodeDestination b)=>a.audio==b.audio&&
+    (a.audio!=CatalogAudio.other||a.audioLabel==b.audioLabel)&&a.edition==b.edition;
+
+  /// Distinct extensions get the bounded probe slots before duplicate rows
+  /// from one extension. Manual mode resolves exactly the chosen source.
+  static List<EpisodeDestination> candidatesFor(List<EpisodeDestination> ranked,SourcePreference preference,
+      {bool probes=true}){
+    if(ranked.isEmpty)return const [];
+    final eligible=ranked.where((d)=>sameEdition(ranked.first,d));
+    final seen=<String>{};
+    return eligible.where((d)=>seen.add(d.source.package)).take(
+      preference.mode==SourceMode.manual||!probes?1:3).toList();
+  }
+  static PreparedEpisode? choose(List<PreparedEpisode> found,SourcePreference preference,
+      SourceObservation Function(EpisodeDestination) history,{Map<String,double> coverage=const {}}){
+    if(found.isEmpty)return null;
+    final scores={for(final row in found)row:SourceSelection.score(row.destination,preference,history(row.destination),
+      advertised:row.manifest?.best(preference.mode)?.quality,extractionMs:row.extractionMs,
+      coverage:coverage[row.destination.source.package]??.5)};
+    final ordered=List<PreparedEpisode>.of(found)..sort((a,b){
+      final score=scores[b]!.compareTo(scores[a]!);
+      return score!=0?score:found.indexOf(a).compareTo(found.indexOf(b));
+    });
+    return ordered.first;
   }
   static Future<PreparedEpisode?> prepare(List<EpisodeDestination> ranked,SourcePreference preference,
-      DiscoverCancellation generation,{required bool Function() active})async{
-    if(ranked.isEmpty||!active())return null;
-    final first=ranked.first;
-    final eligible=ranked.where((d)=>d.audio==first.audio&&
-      (d.audio!=CatalogAudio.other||d.audioLabel==first.audioLabel)&&d.edition==first.edition);
-    final candidates=eligible.take(preference.mode==SourceMode.manual?1:3).toList();
-    final found=<({PreparedEpisode prepared,int? height,int order})>[];
+      DiscoverCancellation generation,{required bool Function() active,Map<String,double> coverage=const {}})async{
+    if(ranked.isEmpty||!active()||generation.cancelled)return null;
+    final probes=UnifiedCatalogStore.qualityProbeEnabled;
+    final candidates=candidatesFor(ranked,preference,probes:probes);
+    final found=<({PreparedEpisode prepared,int order})>[];
     final operation=DiscoverCancellation();
     final detach=generation.onCancel(operation.cancel);
     final timer=Timer(const Duration(seconds:9),()=>operation.cancel('Playback selection budget'));
+    final epoch=UnifiedCatalogStore.qualityEpoch;
+    bool allowed(EpisodeDestination d)=>active()&&!generation.cancelled&&SearchSourceAccess.canOpen(d.source.package)&&
+      ExtensionUtils.runtimes[d.source.package]?.extension.version==d.source.version;
+    Future<void> resolve(int i)async{
+      final d=candidates[i],runtime=ExtensionUtils.runtimes[d.source.package];
+      if(runtime==null||!allowed(d)||operation.cancelled)return;
+      final clock=Stopwatch()..start();
+      try{
+        final value=await DiscoverRequestScheduler.shared.schedule(runtime,operation,()=>runtime.watch(d.episode.url));
+        if(!allowed(d)||operation.cancelled)return;
+        if(value is! ExtensionBangumiWatch||!_valid(value))throw StateError('Unavailable');
+        final elapsed=clock.elapsedMilliseconds;
+        found.add((prepared:(destination:d,watch:value,manifest:null,extractionMs:elapsed),order:i));
+        if(!probes||preference.mode==SourceMode.manual||preference.mode==SourceMode.favorite||preference.mode==SourceMode.stability)return;
+        final manifest=await inspect(value,operation);
+        if(allowed(d)&&!operation.cancelled&&manifest!=null){
+          final index=found.indexWhere((r)=>r.order==i);
+          if(index>=0)found[index]=(prepared:(destination:d,watch:value,manifest:manifest,extractionMs:elapsed),order:i);
+        }
+      }catch(_){
+        // Cancellation or an abandoned comparison is not a source failure.
+        if(allowed(d)&&!operation.cancelled)unawaited(UnifiedCatalogStore.recordQuality(
+          d.source.package,d.source.version,const PlaybackQualityResult(success:false,failed:true),epoch:epoch));
+      }
+    }
     try{
-      await Future.wait([for(var i=0;i<candidates.length;i++)()async{
-        final d=candidates[i],runtime=ExtensionUtils.runtimes[d.source.package];
-        if(runtime==null||runtime.extension.version!=d.source.version||!active()||
-          !SearchSourceAccess.canOpen(d.source.package))return;
-        try{
-          final value=await DiscoverRequestScheduler.shared.schedule(runtime,operation,()=>runtime.watch(d.episode.url));
-          if(!active())return;
-          if(value is! ExtensionBangumiWatch||!_valid(value))throw StateError('Unavailable');
-          found.add((prepared:(destination:d,watch:value),height:null,order:i));
-          if(preference.mode==SourceMode.manual||preference.mode==SourceMode.favorite||preference.mode==SourceMode.stability)return;
-          final height=await _height(value,operation);
-          if(active()&&height!=null){
-            final index=found.indexWhere((row)=>row.order==i);
-            if(index>=0)found[index]=(prepared:(destination:d,watch:value),height:height,order:i);
-          }
-        }catch(_){
-          if(active()&&!operation.cancelled)unawaited(UnifiedCatalogStore.observe(d.source.package,d.source.version,success:false));
-        }
-      }()]);
-      if(found.isEmpty||!active())return null;
-      // Compare observed manifest resolutions only when every remaining
-      // candidate has one. Otherwise preserve the measured historical rank.
-      final allKnown=found.every((row)=>row.height!=null);
-      found.sort((a,b){
-        if(allKnown&&(preference.mode==SourceMode.auto||preference.mode==SourceMode.quality||preference.mode==SourceMode.data)){
-          final delta=preference.mode==SourceMode.data?a.height!.compareTo(b.height!):b.height!.compareTo(a.height!);
-          if(delta!=0)return delta;
-        }
-        return a.order.compareTo(b.order);
-      });
-      return found.first.prepared;
+      // Honor explicit favorite without extra waits; only try compatible
+      // alternatives if its extraction actually fails.
+      if(preference.mode==SourceMode.favorite&&candidates.isNotEmpty&&
+          candidates.first.source.package==preference.package){
+        await resolve(0);
+        if(found.isEmpty&&!operation.cancelled)await Future.wait([for(var i=1;i<candidates.length;i++)resolve(i)]);
+      }else{
+        await Future.wait([for(var i=0;i<candidates.length;i++)resolve(i)]);
+      }
+      if(!active()||generation.cancelled)return null;
+      found.removeWhere((r)=>!allowed(r.prepared.destination));
+      found.sort((a,b)=>a.order.compareTo(b.order));
+      return choose(found.map((r)=>r.prepared).toList(),preference,
+        (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage);
     }finally{timer.cancel();detach();operation.cancel('Selection finished');}
   }
 }

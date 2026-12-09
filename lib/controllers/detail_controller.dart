@@ -513,7 +513,7 @@ class DetailPageController extends GetxController {
     EpisodeDestination? previous;
     final excluded=<String>{};
     for(var attempt=0;attempt<3&&active()&&options.isNotEmpty;attempt++){
-      final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active);
+      final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active,coverage:coverage);
       if(!active())return;
       if(choice==null||!_destinationAvailable(choice.destination))break;
       final target=choice.destination;

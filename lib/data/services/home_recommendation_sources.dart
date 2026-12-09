@@ -6,6 +6,7 @@ import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 
@@ -102,20 +103,29 @@ class HomeRecommendationSources {
   }) async {
     if (sources.isEmpty || !current() || budget <= Duration.zero) return null;
     final result = Completer<HomeAnimeSource?>();
-    final ordered=packages.toSet().where(sources.containsKey).toList();
-    double score(String package){
-      final runtime=sources[package]!;
-      final value=UnifiedCatalogStore.observation(package,runtime.extension.version);
-      return .55*(value.height==null ? .45:(value.height!/1080).clamp(0.0,1.0))+.45*value.reliability;
+    final preference=UnifiedCatalogStore.preference(null);
+    final ordered=packages.toSet().where(sources.containsKey).where((p)=>
+      preference.mode!=SourceMode.manual||p==preference.package).toList();
+    if(ordered.isEmpty)return null;
+    final scores=<String,double>{};
+    for(final p in ordered){
+      final runtime=sources[p]!;
+      final observation=UnifiedCatalogStore.observation(p,runtime.extension.version);
+      scores[p]=SourceScore.evaluate(observation).value(preference.mode)+
+        (preference.mode==SourceMode.favorite&&p==preference.package?2:0);
     }
+    double score(String p)=>scores[p]??0;
     ordered.sort((a,b)=>score(b).compareTo(score(a)));
-    final queue = ordered.iterator;
+    final queue=ordered.iterator;
     HomeAnimeSource? best;
     Timer? grace;
-    bool active() => !result.isCompleted && current();
+    bool active()=>!result.isCompleted&&current();
     void finish(){if(!result.isCompleted)result.complete(current()?best:null);}
     void accept(HomeAnimeSource row){
       if(best==null||score(row.package)>score(best!.package))best=row;
+      // If no eligible source can outrank this result, do not wait for a
+      // slow extension. A better-ranked candidate has only a short grace.
+      if(ordered.every((p)=>score(p)<=score(best!.package))){finish();return;}
       grace??=Timer(const Duration(milliseconds:400),finish);
     }
     Future<void> worker() async {
@@ -134,7 +144,7 @@ class HomeRecommendationSources {
 
     final timer=Timer(budget,finish);
     try {
-      unawaited(Future.wait(List.generate(sources.length.clamp(1, 3).toInt(), (_) => worker()))
+      unawaited(Future.wait(List.generate(ordered.length.clamp(1, 3).toInt(), (_) => worker()))
           .then((_) {finish();}));
       return await result.future;
     } finally {
@@ -206,7 +216,8 @@ class HomeRecommendationSources {
     bool titleMatches(String title) =>
         HomeAnimeIdentity.matchesTitle(title, aliases.values, year: year);
     final corroborated = <HomeAnimeSource>{};
-    final key = jsonEncode([media['id'], aliases.keys.toList(), year, media['episodes'], rememberIdentity,
+    final pref=UnifiedCatalogStore.preference(null);
+    final key = jsonEncode([media['id'], aliases.keys.toList(), year, media['episodes'], rememberIdentity,pref.mode.name,pref.package,UnifiedCatalogStore.changes.value,
       for (final entry in sources.entries) [entry.key, entry.value.extension.version]]);
     final cached = _verified[key];
     if (cached != null && DateTime.now().difference(cached.at) < const Duration(minutes: 15)) {

@@ -6,6 +6,9 @@ import 'package:jiruhub/data/services/episode_ordinal.dart';
 import 'package:jiruhub/data/services/anime_lists_mapping.dart';
 import 'package:jiruhub/data/services/episode_timeline.dart';
 import 'dart:convert';
+import 'package:jiruhub/data/services/source_quality.dart';
+export 'package:jiruhub/data/services/source_quality.dart';
+export 'package:jiruhub/data/services/hls_source_manifest.dart';
 export 'package:jiruhub/data/services/episode_timeline.dart';
 export 'package:jiruhub/data/services/episode_ordinal.dart' show EpisodeOrdinal,EpisodeEdition;
 
@@ -304,8 +307,6 @@ class UnifiedEpisodeCatalog {
   };
 }
 
-enum SourceMode { auto, quality, stability, data, favorite, manual }
-
 class SourcePreference {
   const SourcePreference({this.mode=SourceMode.auto,this.package,this.audio,this.edition,this.recover=false});
   final SourceMode mode;
@@ -330,26 +331,13 @@ bool compatibleRecoveryAudio(EpisodeDestination a,EpisodeDestination b)=>
   (a.audio!=CatalogAudio.other||a.audioLabel==b.audioLabel)&&
   a.edition!=EpisodeEdition.unknown&&a.edition==b.edition;
 
-/// Observations are local and version-scoped. Unknown resolution is null,
-/// not an invented 1080p label. Playback attempts and successes are separate.
-class SourceObservation {
-  const SourceObservation({this.height,this.attempts=0,this.successes=0,this.startMs,this.updatedAt=0});
-  final int? height,startMs;
-  final int attempts,successes,updatedAt;
-  double get reliability=>(successes+2)/(attempts+4);
-  static SourceObservation decode(Object? raw){
-    if(raw is! Map<Object?,Object?>)return const SourceObservation();
-    final h=raw['height'],a=raw['attempts'],s=raw['successes'],ms=raw['startMs'],at=raw['at'];
-    final attempts=a is int?a.clamp(0,1000).toInt():0;
-    return SourceObservation(height:h is int&&h>0&&h<=4320?h:null,attempts:attempts,
-      successes:s is int?s.clamp(0,attempts).toInt():0,startMs:ms is int&&ms>=0?ms:null,
-      updatedAt:at is int?at:0);
-  }
-  Map<String,Object?> toJson()=>{'height':height,'attempts':attempts,'successes':successes,
-    'startMs':startMs,'at':updatedAt};
-}
-
 abstract final class SourceSelection {
+  static double score(EpisodeDestination destination,SourcePreference preference,SourceObservation history,
+      {StreamQuality? advertised,int? extractionMs,double coverage=.5}){
+    final result=SourceScore.evaluate(history,advertised:advertised,extractionMs:extractionMs,
+      coverage:coverage,knownAudio:destination.audio!=CatalogAudio.unknown);
+    return result.value(preference.mode)+(preference.mode==SourceMode.favorite&&destination.source.package==preference.package?2:0);
+  }
   static List<EpisodeDestination> rank(Iterable<EpisodeDestination> candidates,
       SourcePreference preference,SourceObservation Function(EpisodeDestination) observation,
       {Map<String,double> coverage=const {},String? origin}){
@@ -357,21 +345,10 @@ abstract final class SourceSelection {
       (preference.audio==null||d.audio==preference.audio)&&
       (preference.edition==null||d.edition==preference.edition)&&
       (preference.mode!=SourceMode.manual||d.source.package==preference.package)).toList();
-    double score(EpisodeDestination d){
-      final o=observation(d);
-      final q=o.height==null ? .45:(o.height!/1080).clamp(0.0,1.4).toDouble()/1.4;
-      final speed=o.startMs==null ? .5:1/(1+o.startMs!/3000);
-      final c=coverage[d.source.package]??.5;
-      final value=switch(preference.mode){
-        SourceMode.quality=>.70*q+.20*o.reliability+.05*speed+.05*c,
-        SourceMode.stability=>.15*q+.65*o.reliability+.15*speed+.05*c,
-        SourceMode.data=>.55*(o.height==null ? .35:1-q)+.35*o.reliability+.10*speed,
-        _=>.40*q+.35*o.reliability+.15*speed+.10*c,
-      };
-      return value+(preference.mode==SourceMode.favorite&&d.source.package==preference.package?2:0);
-    }
+    final scores={for(final d in rows)d:score(d,preference,observation(d),
+      coverage:coverage[d.source.package]??.5)};
     rows.sort((a,b){
-      final delta=score(b).compareTo(score(a));
+      final delta=scores[b]!.compareTo(scores[a]!);
       if(delta!=0)return delta;
       if(a.source.package==origin&&b.source.package!=origin)return -1;
       if(b.source.package==origin&&a.source.package!=origin)return 1;

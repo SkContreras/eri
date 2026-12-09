@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
@@ -212,8 +213,8 @@ abstract final class UnifiedCatalogStore {
     try{await JiruHubStorage.settings.put(bindingsKey,all);await JiruHubStorage.settings.put(seriesKey,series);changes.bump();}catch(_){}
   }
 
-  static SourcePreference preference(int root){
-    final all=_map(preferencesKey),raw=all['$root']??all['global'];
+  static SourcePreference preference(int? root){
+    final all=_map(preferencesKey),raw=(root==null?null:all['$root'])??all['global'];
     if(raw is! Map<Object?,Object?>)return const SourcePreference();
     final mode=SourceMode.values.where((m)=>m.name==raw['mode']).firstOrNull??SourceMode.auto;
     final audio=CatalogAudio.values.where((a)=>a.name==raw['audio']).firstOrNull;
@@ -227,33 +228,63 @@ abstract final class UnifiedCatalogStore {
     try{await JiruHubStorage.settings.put(preferencesKey,all);}catch(_){}
   }
 
-  static String _qualityKey(String package,String version)=>jsonEncode([package,version]);
-  static SourceObservation observation(String package,String version){
-    final value=SourceObservation.decode(_map(qualityKey)[_qualityKey(package,version)]);
-    if(DateTime.now().millisecondsSinceEpoch-value.updatedAt>const Duration(days:30).inMilliseconds)
-      return const SourceObservation();
-    return value;
+  static const qualityProbeKey='sameeri.catalog.quality.probe';
+  static const qualityLearningKey='sameeri.catalog.quality.learning';
+  static bool get qualityProbeEnabled {
+    try{return JiruHubStorage.settings.get(qualityProbeKey)!=false;}catch(_){return true;}
   }
-  static Future<void> observeHeight(String package,String version,int height)async{
-    if(height<=0||height>4320)return;
-    final all=_map(qualityKey),key=_qualityKey(package,version),old=observation(package,version);
-    if(old.height==height)return;
-    all[key]=SourceObservation(height:height,attempts:old.attempts,successes:old.successes,
-      startMs:old.startMs,updatedAt:DateTime.now().millisecondsSinceEpoch).toJson();
-    try{await JiruHubStorage.settings.put(qualityKey,all);}catch(_){}
+  static bool get qualityLearningEnabled {
+    try{return JiruHubStorage.settings.get(qualityLearningKey)!=false;}catch(_){return true;}
   }
-  static Future<void> observe(String package,String version,{required bool success,int? height,int? startMs})async{
-    final all=_map(qualityKey),key=_qualityKey(package,version);
-    final old=observation(package,version);
-    final h=height!=null&&height>0&&height<=4320?height:old.height;
-    final latency=startMs==null?old.startMs:old.startMs==null?startMs:((old.startMs!*3+startMs)/4).round();
-    final value=SourceObservation(height:h,attempts:(old.attempts+1).clamp(0,1000).toInt(),
-      successes:(old.successes+(success?1:0)).clamp(0,1000).toInt(),startMs:latency,
-      updatedAt:DateTime.now().millisecondsSinceEpoch);
-    all.remove(key);all[key]=value.toJson();
-    while(all.length>150){all.remove(all.keys.first);}
-    try{await JiruHubStorage.settings.put(qualityKey,all);}catch(_){}
+  static Future<void> _qualityTail=Future<void>.value();
+  static Future<void> _qualityWrite(Future<void> Function() work){
+    final next=_qualityTail.then((_)=>work()).catchError((Object _){});
+    _qualityTail=next;return next;
   }
+  static int _qualityEpoch=0;
+  static int get qualityEpoch=>_qualityEpoch;
+  static Future<void> setQualityLearning(bool value)async{
+    ++_qualityEpoch;
+    await _qualityWrite(()=>JiruHubStorage.settings.put(qualityLearningKey,value));
+  }
+  static Future<void> clearQuality()async{
+    ++_qualityEpoch;
+    await _qualityWrite(()async{await JiruHubStorage.settings.delete(qualityKey);changes.bump();});
+  }
+  static String _qualityKey(String package,String version,{String? server})=>jsonEncode([
+    package,version,if(server!=null&&server.trim().isNotEmpty)sha256.convert(utf8.encode(server.trim())).toString(),
+  ]);
+  static SourceObservation observation(String package,String version,{String? server}){
+    if(!qualityLearningEnabled)return const SourceObservation();
+    return SourceObservation.decode(_map(qualityKey)[_qualityKey(package,version,server:server)])
+      .fresh(DateTime.now().millisecondsSinceEpoch);
+  }
+  static Future<void> recordQuality(String package,String version,PlaybackQualityResult sample,
+      {String? server,bool provider=true,int? epoch}){
+    final generation=epoch??_qualityEpoch;
+    if(!qualityLearningEnabled||generation!=_qualityEpoch)return Future<void>.value();
+    return _qualityWrite(()async{
+      if(!qualityLearningEnabled||generation!=_qualityEpoch)return;
+      final all=_map(qualityKey),now=DateTime.now().millisecondsSinceEpoch;
+      final keys=<String>{
+        if(provider)_qualityKey(package,version),
+        if(server!=null&&server.trim().isNotEmpty)_qualityKey(package,version,server:server),
+      };
+      for(final key in keys){
+        final previous=SourceObservation.decode(all.remove(key)).fresh(now);
+        all[key]=previous.record(sample,now).toJson();
+      }
+      // Version-scoped numeric aggregates only; no episode/stream URLs or
+      // tokens, no transfer to analytics services. Bound old server entries.
+      all.removeWhere((_,value)=>SourceObservation.decode(value).fresh(now).updatedAt==0);
+      while(all.length>500){all.remove(all.keys.first);}
+      await JiruHubStorage.settings.put(qualityKey,all);
+      changes.bump();
+    });
+  }
+  static Future<void> observe(String package,String version,{required bool success,int? height,int? startMs})=>
+    recordQuality(package,version,PlaybackQualityResult(success:success,failed:!success,height:height,startMs:startMs));
+
 }
 
 /// A cheap generation for callers caching projections; does not require
