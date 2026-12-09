@@ -560,7 +560,7 @@ class DetailPageController extends GetxController {
     if(!binding.validatesDetail(target.source.detail)||!active())return null;
     final shared=EpisodeProgressStore.canonical(binding.key);
     final resume=EpisodeProgressStore.compatibleResume(shared,binding.canonicalDuration,
-      edition:binding.edition,scope:binding.scope)??0;
+      edition:binding.edition,scope:binding.scope,exactDuration:true)??0;
     for(var part=binding.segmentIndex(resume);part<binding.segments.length&&active();part++){
       final segment=binding.segments[part];
       final groups=target.source.detail.episodes!;

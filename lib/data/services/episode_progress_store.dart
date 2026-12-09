@@ -61,13 +61,13 @@ class EpisodeProgressStore {
     return {for(final ep in catalog.episodes)
       if(canonical(ep.key,snapshot) case final p?)ep.key:p};
   }
-  static int? compatibleResume(EpisodeProgress? progress,int actualDuration,{EpisodeEdition? edition,String? scope}){
+  static int? compatibleResume(EpisodeProgress? progress,int actualDuration,{EpisodeEdition? edition,String? scope,bool exactDuration=false}){
     if(progress==null||progress.completed||actualDuration<=0||progress.position<=0)return null;
     if(scope!=null){
       if(progress.edition!=null&&edition!=null&&progress.edition!=edition.name)return null;
       if(progress.scope!=scope&&(edition==null||edition==EpisodeEdition.unknown||progress.edition!=edition.name))return null;
     }
-    final tolerance=(actualDuration*.02).round().clamp(8,30);
+    final tolerance=exactDuration?2:(actualDuration*.02).round().clamp(8,30);
     return (actualDuration-progress.duration).abs()<=tolerance&&progress.position<actualDuration
       ?progress.position:null;
   }

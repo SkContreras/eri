@@ -115,15 +115,11 @@ class UnifiedEpisodeCatalog {
       tvByKey[key]=List.unmodifiable(targets);
       for(final t in targets)(tvClaims[(t.season,t.episode)]??={}).add(key);
     }
-    for(final release in structure.releases){
-      final placement=mapping[release.id];
-      final external=crosswalk(release);
-      final fallbackSection=placement==null?'release:${release.id}':'season:${placement.season}';
-      if(external==null)sections.putIfAbsent(fallbackSection,()=>CanonicalSection(fallbackSection,placement?.season,release));
-      // Avoid inventing episode rows if a provider has no known count.
-      final count=(release.airing?release.knownCount:(release.count??0)).clamp(0,2000).toInt();
-      for(var n=1;n<=count;n++){
+    void insertRegular(OfficialInstallment release,int n){
         final key=(releaseId:release.id,number:n);
+        if(identities.containsKey(key))return;
+        final placement=mapping[release.id],external=crosswalk(release);
+        final fallbackSection=placement==null?'release:${release.id}':'season:${placement.season}';
         final fallbackNumber=n+(placement?.firstEpisode??1)-1;
         final rawTargets=external?.targets(1,n)??(placement==null?const <TvEpisodeRef>[]:
           [(season:placement.season,episode:fallbackNumber)]);
@@ -134,7 +130,10 @@ class UnifiedEpisodeCatalog {
         sections.putIfAbsent(section,()=>CanonicalSection(section,external==null?placement?.season:season,release));
         identities[key]=(release:release,number:valid.firstOrNull?.episode??(external==null?fallbackNumber:n),section:section);
         claim(key,valid);
-      }
+    }
+    for(final release in structure.releases){
+      final count=(release.airing?release.knownCount:(release.count??0)).clamp(0,2000).toInt();
+      for(var n=1;n<=count;n++)insertRegular(release,n);
     }
     final destinations=<CanonicalEpisodeKey,List<EpisodeDestination>>{};
     CanonicalEpisodeKey? uniqueTvKey(int season,int episode){
@@ -155,8 +154,10 @@ class UnifiedEpisodeCatalog {
       final placement=mapping[release.id];
       for(var g=0;g<groups.length;g++){
         final group=groups[g],label=SeasonTitle.parse(groups[g].title);
-        final specialGroup=label.special||group.seasonNumber==0;
         final expected=group.seasonNumber??label.season;
+        final specialGroup=expected==0||RegExp(r'\b(?:specials?|especial(?:es)?|ova|oad|extras?)\b',caseSensitive:false).hasMatch(group.title);
+        // A movie, remake or recap group is not a numbered special list.
+        if(label.special&&!specialGroup)continue;
         if(group.seasonNumber!=null&&label.season!=null&&group.seasonNumber!=label.season)continue;
         final title=SeasonTitle.parse(source.detail.title,allowRoman:true);
         final count=release.count;
@@ -169,6 +170,9 @@ class UnifiedEpisodeCatalog {
           regularIndices.every((i)=>group.urls[i].url.trim().isNotEmpty)&&
           regularIndices.map((i)=>group.urls[i].url).toSet().length==regularIndices.length;
         final seasonCompatible=expected==null||expected==(placement?.season??title.season);
+        final external=crosswalk(release);
+        final directCompatible=external==null||expected==null||
+          releaseNumbers.every((n){final t=external.targets(1,n);return t.length==1&&t.single.season==expected&&t.single.episode==n;});
         final installmentScoped=release.id!=structure.root.id||structure.releases.length==1||
           (placement!=null&&placement.count==tmdb?.seasonEpisodeCounts[placement.season]&&expected==placement.season);
         final complete=(count!=null&&_completeGroup(group,count))||(release.airing&&known>0&&_completeGroup(group,known));
@@ -197,15 +201,14 @@ class UnifiedEpisodeCatalog {
           }
         }
         if(specialGroup)continue;
-        if(seasonCompatible&&(label.part==null||label.part==title.part)&&
+        if(seasonCompatible&&directCompatible&&(label.part==null||label.part==title.part)&&
             (complete||partial&&installmentScoped)){
-          final section=placement==null?'release:'+release.id.toString():'season:'+placement.season.toString();
           for(final i in regularIndices){
             final n=SeasonResolver.number(group.urls[i])!;
             if(release.airing&&n>known&&!partial)continue;
             final key=(releaseId:release.id,number:n);
             if(release.airing&&partial&&n<=2000){
-              identities.putIfAbsent(key,()=>(release:release,number:n+(placement?.firstEpisode??1)-1,section:section));
+              insertRegular(release,n);
             }
             add(key,g,i);
           }

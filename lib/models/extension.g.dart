@@ -123,7 +123,7 @@ ExtensionEpisodeGroup _$ExtensionEpisodeGroupFromJson(
         Map<String, dynamic> json) =>
     ExtensionEpisodeGroup(
       title: json['title'] as String,
-      seasonNumber: ExtensionListItem.readPositiveInt(json['seasonNumber']),
+      seasonNumber: ExtensionEpisodeGroup.readSeasonNumber(json['seasonNumber']),
       audioLabel: ExtensionDetail.readOptionalText(json['audioLabel']),
       edition: ExtensionDetail.readOptionalText(json['edition']),
       urls: (json['urls'] as List<dynamic>)

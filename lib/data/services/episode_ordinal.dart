@@ -40,7 +40,7 @@ class EpisodeOrdinal {
     final n=int.parse(match.group(1)!);
     if(n>maxRegular)return null;
     final fraction=int.parse((match.group(2)??'0').padRight(3,'0'));
-    if(specialGroup)return fraction==0&&n>0&&n<=9999?fromKey(-_specialBase-n):null;
+    if(specialGroup)return fraction==0&&n==0?fromKey(0):fraction==0&&n<=9999?fromKey(-_specialBase-n):null;
     return fromKey(fraction==0?n:-(n*1000+fraction));
   }
   static EpisodeOrdinal? read(ExtensionEpisode ep,{bool specialGroup=false}){

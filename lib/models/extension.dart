@@ -186,8 +186,9 @@ class ExtensionEpisodeGroup {
   });
   final String title;
   final List<ExtensionEpisode> urls;
-  @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
+  @JsonKey(fromJson: readSeasonNumber)
   final int? seasonNumber;
+  static int? readSeasonNumber(Object? value)=>value is int&&value>=0&&value<=200?value:null;
   @JsonKey(fromJson: ExtensionDetail.readOptionalText)
   final String? audioLabel;
   @JsonKey(fromJson: ExtensionDetail.readOptionalText)

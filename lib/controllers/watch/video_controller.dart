@@ -171,12 +171,12 @@ class VideoPlayerController extends GetxController {
       RouterUtils.pop();
     },
     LogicalKeyboardKey.keyF: () => toggleFullscreen(),
-    LogicalKeyboardKey.mediaPlay: () => player.play(),
+    LogicalKeyboardKey.mediaPlay: () {if(!segmented||_windowReady&&!_segmentFinishing)player.play();},
     LogicalKeyboardKey.mediaPause: () => player.pause(),
-    LogicalKeyboardKey.mediaPlayPause: () => player.playOrPause(),
+    LogicalKeyboardKey.mediaPlayPause: () => playOrPause(),
     LogicalKeyboardKey.mediaTrackNext: () {if(!segmented)player.next();},
     LogicalKeyboardKey.mediaTrackPrevious: () {if(!segmented)player.previous();},
-    LogicalKeyboardKey.space: () => player.playOrPause(),
+    LogicalKeyboardKey.space: () => playOrPause(),
     LogicalKeyboardKey.keyJ: () {
       final rate = position.value +
           Duration(
@@ -1361,7 +1361,7 @@ class VideoPlayerController extends GetxController {
 
   // 播放器相关操作
   playOrPause() async {
-    if (_closing) return;
+    if (_closing||segmented&&(!_windowReady||_segmentFinishing)) return;
     if (dlnaDevice.value == null) {
       player.playOrPause();
       return;

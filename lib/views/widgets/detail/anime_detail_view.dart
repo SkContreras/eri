@@ -613,7 +613,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             if(widget.onEditEquivalences!=null&&tmdb?.mediaType=='tv')
               TextButton.icon(onPressed:widget.onEditEquivalences,icon:const Icon(Icons.edit_outlined),
                 label:Text(Localizations.localeOf(context).languageCode=='es'?'Corregir equivalencias':'Edit episode mappings')),
-            if(widget.onEditTimelines!=null)TextButton.icon(onPressed:widget.onEditTimelines,icon:const Icon(Icons.movie_edit_outlined),
+            if(widget.onEditTimelines!=null)TextButton.icon(onPressed:widget.onEditTimelines,icon:const Icon(Icons.edit_outlined),
               label:Text(Localizations.localeOf(context).languageCode=='es'?'Intervalos de reproducción':'Playback intervals')),
             for(final release in official.releases) Padding(padding:const EdgeInsets.symmetric(vertical:7),
               child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -991,7 +991,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
       final caption=best==null?'detail.catalog-unavailable'.i18n:
         '${best.source.name} · ${quality==null?"detail.catalog-quality-unknown".i18n:"${quality}p"}';
       return _EpisodeCard(key:ValueKey(episode.key),name:"${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
-        title:[if(art?.title!=null)art!.title!,caption,if(best?.edition!=null&&best!.edition!=EpisodeEdition.unknown)editionLabel(best.edition),
+        title:[if(art?.title!=null)art!.title!,caption,if(best!=null&&best.edition!=EpisodeEdition.unknown)editionLabel(best.edition),
           if(best?.timeline!=null)(es?'Intervalos verificados':'Reviewed intervals')].join(' · '),
         thumbnail:art?.still??thumbnail,fallbackThumbnail:art?.still==null?null:thumbnail,
         headers:art?.still==null?best?.source.detail.headers:null,
