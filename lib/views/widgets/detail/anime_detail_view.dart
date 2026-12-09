@@ -33,9 +33,33 @@ abstract final class DetailEpisodeLayout {
   static int columns(double width,double scale) =>
     (width/(265*scale)).floor().clamp(1,5).toInt();
 
-  /// Reserve a 16:9 still and a separate, legible caption.
+  /// Compact cinematic crop and independent caption, as in the reference.
   static double gridHeight(double cardWidth,double scale) =>
-    math.max(64.0,cardWidth*9/16)+86*scale+4;
+    math.max(72.0,cardWidth*.35)+86*scale+4;
+
+  static int? automaticSeason(ExtensionEpisodeGroup? group,List<int> seasons){
+    if(group==null||group.urls.isEmpty)return null;
+    final match=RegExp(r'\b(?:temporada|season|s)\s*([0-9]{1,3})\b',caseSensitive:false).firstMatch(group.title);
+    final named=group.seasonNumber??int.tryParse(match?.group(1)??'');
+    if(named!=null)return seasons.contains(named)?named:null;
+    if(RegExp(r'\b(?:specials?|especial(?:es)?|ova|oad|extras?|pel[ií]culas?|movies?)\b',caseSensitive:false).hasMatch(group.title))return null;
+    final regular=seasons.where((s)=>s>0).toSet();
+    if(regular.length!=1)return null;
+    final numbers=group.urls.map(number).toSet();
+    if(numbers.length!=group.urls.length||numbers.contains(null))return null;
+    for(var n=1;n<=group.urls.length;n++){
+      if(!numbers.contains(n))return null;
+    }
+    return regular.single;
+  }
+
+  static String? audioLabel(ExtensionEpisodeGroup? group){
+    if(group==null)return null;
+    final label=ExtensionDetail.readOptionalText(group.audioLabel);
+    if(label!=null)return label;
+    final title=group.title.trim();
+    return RegExp(r'^(?:subtitulado|subtitulado en español|doblado|latino|castellano|sub|dub|subbed|dubbed)$',caseSensitive:false).hasMatch(title)?title:null;
+  }
 
   /// Preserve source indices; only numerically sort unambiguous numbers.
   static List<int> ordered(List<ExtensionEpisode> episodes,bool descending){
@@ -146,6 +170,24 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   int get _group=>_groups.isEmpty?0:widget.group.clamp(0,_groups.length-1).toInt();
   ExtensionEpisodeGroup? get _selected=>_groups.isEmpty?null:_groups[_group];
 
+  @override
+  void initState(){
+    super.initState();
+    _scheduleAutomaticSeason();
+  }
+
+  void _scheduleAutomaticSeason(){
+    final epoch=_seasonEpoch;
+    final tmdb=widget.tmdb;
+    final season=tmdb?.mediaType=='tv'&&widget.loadSeason!=null
+      ?DetailEpisodeLayout.automaticSeason(_selected,tmdb!.seasonNumbers):null;
+    if(season==null)return;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||epoch!=_seasonEpoch||_season!=null)return;
+      _loadSeason(season,automatic:true);
+    });
+  }
+
   void _clearSeason(){
     ++_seasonEpoch;_season=null;_seasonLoading=false;_seasonFailed=false;_seasonArtwork={};
   }
@@ -157,13 +199,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       _section=DetailSection.episodes;
       _descending=false;
     }
-    if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName||oldWidget.group!=widget.group||oldWidget.loadSeason!=null&&widget.loadSeason==null||
-        oldWidget.tmdb?.id!=widget.tmdb?.id||oldWidget.tmdb?.mediaType!=widget.tmdb?.mediaType){
+    if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName||oldWidget.group!=widget.group||(oldWidget.loadSeason==null)!=(widget.loadSeason==null)||
+        oldWidget.tmdb?.id!=widget.tmdb?.id||oldWidget.tmdb?.mediaType!=widget.tmdb?.mediaType||
+        oldWidget.tmdb?.seasonNumbers.join(',')!=widget.tmdb?.seasonNumbers.join(',')){
       _clearSeason();
+      _scheduleAutomaticSeason();
     }
   }
 
-  Future<void> _loadSeason(int? season)async{
+  Future<void> _loadSeason(int? season,{bool automatic=false})async{
     final tmdb=widget.tmdb,load=widget.loadSeason;
     if(season==null){setState(_clearSeason);return;}
     if(tmdb==null||load==null||!tmdb.seasonNumbers.contains(season))return;
@@ -172,7 +216,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     try{
       final rows=await load(tmdb.id,season);
       if(!mounted||epoch!=_seasonEpoch)return;
-      setState((){_seasonArtwork=rows;_seasonLoading=false;});
+      final selected=_selected;
+      final inferred=automatic&&selected!=null&&selected.seasonNumber==null&&
+        !RegExp(r'\b(?:temporada|season|s)\s*[0-9]{1,3}\b',caseSensitive:false).hasMatch(selected.title);
+      final compatible=!inferred||selected!.urls.every((ep)=>rows.containsKey(DetailEpisodeLayout.number(ep)));
+      setState((){
+        _seasonArtwork=compatible?rows:{};
+        _seasonLoading=false;
+        if(!compatible)_season=null;
+      });
     }catch(_){
       if(mounted&&epoch==_seasonEpoch)setState((){_seasonLoading=false;_seasonFailed=true;});
     }
@@ -190,7 +242,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   Widget _hero(double width){
     final textScale=MediaQuery.textScalerOf(context).scale(14)/14;
     final compact=width<700||width<900&&textScale>1.4;
-    final posterWidth=compact?112.0:width<1000?148.0:184.0;
+    final posterWidth=compact?112.0:width<1000?162.0:214.0;
     final sourceBackdrop=PublicCoverRequest.url(widget.detail.backdrop);
     final tmdbBackdrop=widget.tmdb?.backdrop;
     final panoramic=sourceBackdrop??(tmdbBackdrop==null||tmdbBackdrop.isEmpty?null:
@@ -211,14 +263,14 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       if(widget.tmdb?.mediaType=='movie') 'detail.movie'.i18n,
       if(_selected!=null) '${_selected!.urls.length} ${'video.episodes'.i18n.toLowerCase()}',
       if(date!=null) date.substring(0,4),
-      if(_selected?.audioLabel!=null) _selected!.audioLabel!,
+      if(DetailEpisodeLayout.audioLabel(_selected)!=null) DetailEpisodeLayout.audioLabel(_selected)!,
       if(widget.tmdb?.genres.isNotEmpty==true) widget.tmdb!.genres.join(', '),
     ];
     final actions=Wrap(spacing:12,runSpacing:10,children:[
       FilledButton(
         key:const ValueKey('detail-resume'),
         style:FilledButton.styleFrom(backgroundColor:detailAccent,foregroundColor:const Color(0xFF092921),
-          padding:const EdgeInsets.symmetric(horizontal:20,vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
+          minimumSize:const Size(168,56),padding:const EdgeInsets.symmetric(horizontal:24,vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
         onPressed:target==null?null:()=>widget.onPlay(target.group,target.index),
         child:Row(mainAxisSize:MainAxisSize.min,children:[
           const Icon(Icons.play_arrow_rounded,size:26),const SizedBox(width:9),
@@ -243,18 +295,19 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
           child:Text('Anime',style:const TextStyle(color:detailAccent,fontWeight:FontWeight.w700,fontSize:13)))),
       const SizedBox(height:10),
-      Text(widget.detail.title,style:TextStyle(fontSize:compact?25:32,height:1.15,fontWeight:FontWeight.w800,color:Colors.white)),
+      Text(widget.detail.title,style:TextStyle(fontSize:compact?25:36,height:1.15,fontWeight:FontWeight.w800,color:Colors.white)),
       const SizedBox(height:9),
       if(meta.isNotEmpty)Wrap(spacing:10,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
         const Icon(Icons.tv_rounded,size:17,color:Colors.white),
-        for(final value in meta)Text(value,style:const TextStyle(fontSize:13,color:Colors.white,fontWeight:FontWeight.w500)),
+        for(var i=0;i<meta.length;i++)...[
+          if(i>0)const Text('|',style:TextStyle(color:_muted,fontSize:13)),
+          Text(meta[i],style:const TextStyle(fontSize:15,color:Colors.white,fontWeight:FontWeight.w500)),
+        ],
       ]),
-      const SizedBox(height:7),
-      Text(widget.sourceName,style:const TextStyle(fontSize:12,color:_muted)),
       if(_overview.isNotEmpty)...[
         const SizedBox(height:13),
         Text(_overview,maxLines:4,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(fontSize:14,height:1.42,color:Colors.white)),
+          style:const TextStyle(fontSize:16,height:1.35,color:Colors.white)),
       ],
       const SizedBox(height:18),
       actions,
@@ -266,27 +319,27 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     return Stack(children:[
       Positioned.fill(child:ClipRect(child:Stack(fit:StackFit.expand,children:[
         const ColoredBox(color:_background),
-        if(backdrop!=null)Align(alignment:Alignment.centerRight,child:FractionallySizedBox(widthFactor:compact?1:.90,
+        if(backdrop!=null)Align(alignment:Alignment.centerRight,child:FractionallySizedBox(widthFactor:1,
           heightFactor:1,child:Opacity(opacity:panoramic == null ? 0.30 : 1.0,child:_DetailBackdrop(url:backdrop,
             headers:backdrop==sourceBackdrop||backdrop==sourcePoster?widget.detail.headers:null,
             fallback:panoramic!=null&&posterUrl!=backdrop?posterUrl:null,
             fallbackHeaders:sourcePoster!=null?widget.detail.headers:null,profile:widget.profile)))),
         const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
           begin:Alignment.centerLeft,end:Alignment.centerRight,
-          colors:[Color(0xFA10151F),Color(0xEE10151F),Color(0xB010151F),Color(0x1510151F)],
-          stops:[0,.34,.64,1]))),
+          colors:[Color(0xEF10151F),Color(0xB810151F),Color(0x4510151F),Color(0x0010151F)],
+          stops:[0,.30,.62,1]))),
         DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
           begin:Alignment.topCenter,end:Alignment.bottomCenter,
           colors:compact?const [Color(0x6610151F),Color(0xE810151F),_background]:
-            const [Color(0x1010151F),Color(0x4010151F),_background],stops:const [0,.50,1]))),
+            const [Color(0x0010151F),Color(0x1010151F),Color(0xC010151F)],stops:const [0,.58,1]))),
       ]))),
-      ConstrainedBox(constraints:BoxConstraints(minHeight:compact?0:340),child:Padding(padding:EdgeInsets.fromLTRB(compact?18:56,28,compact?18:40,24),
+      ConstrainedBox(constraints:BoxConstraints(minHeight:compact?0:366),child:Padding(padding:EdgeInsets.fromLTRB(compact?18:width>=1100?84:40,34,compact?18:40,14),
         child:compact?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           poster,const SizedBox(height:18),information,
         ]):Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
-          poster,const SizedBox(width:30),
+          poster,const SizedBox(width:36),
           Expanded(child:Align(alignment:Alignment.centerLeft,child:ConstrainedBox(
-            constraints:const BoxConstraints(maxWidth:650),child:information))),
+            constraints:const BoxConstraints(maxWidth:670),child:information))),
         ]))),
     ]);
   }
@@ -296,7 +349,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       backgroundColor:Colors.white.withValues(alpha:.075),
       disabledForegroundColor:_muted.withValues(alpha:.55),
       side:const BorderSide(color:Color(0xFF78838C)),
-      padding:const EdgeInsets.symmetric(horizontal:18,vertical:15),
+      minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:24,vertical:15),
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
     onPressed:action,icon:Icon(icon,size:20),label:Text(text));
 
@@ -329,68 +382,65 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final group=_selected;
     final seasons=widget.tmdb?.seasonNumbers??const <int>[];
     final seasonAvailable=widget.tmdb?.mediaType=='tv'&&seasons.isNotEmpty&&widget.loadSeason!=null;
-    return Padding(padding:const EdgeInsets.fromLTRB(8,8,8,16),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
-          spacing:16,runSpacing:12,children:[
-          Row(mainAxisSize:MainAxisSize.min,children:[
-            Text('video.episodes'.i18n,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:24)),
-            const SizedBox(width:12),
-            DecoratedBox(decoration:BoxDecoration(color:detailAccent.withValues(alpha:.15),borderRadius:BorderRadius.circular(18)),
-              child:Padding(padding:const EdgeInsets.symmetric(horizontal:11,vertical:4),
-                child:Text('${group?.urls.length??0}',style:const TextStyle(fontWeight:FontWeight.w700)))),
-          ]),
-          Wrap(spacing:9,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-            if(_groups.isNotEmpty)_selector(
-              SizedBox(width:math.max(0.0,math.min(242.0,width-42)),child:DropdownButton<int>(
-                key:const ValueKey('detail-group'),isExpanded:true,underline:const SizedBox(),
-                dropdownColor:_surface,value:_group,
-                items:[for(var i=0;i<_groups.length;i++)DropdownMenuItem(value:i,
-                  child:Text('${_groups[i].title} (${_groups[i].urls.length})',
-                    maxLines:1,overflow:TextOverflow.ellipsis))],
-                onChanged:(value){if(value!=null&&value!=_group)widget.onGroup(value);},
-              ))),
-            if(group!=null&&group.audioLabel!=null) ...[
-              if(group.seasonNumber!=null && _groups.where((g)=>g.seasonNumber==group.seasonNumber&&g.audioLabel!=null).length>1)
-                _selector(SizedBox(width:math.max(0.0,math.min(180.0,width-42)),child:DropdownButton<int>(key:const ValueKey('detail-audio-variant'),
-                  isExpanded:true,dropdownColor:_surface,underline:const SizedBox(),value:_group,
-                  items:[for(var i=0;i<_groups.length;i++)
-                    if(_groups[i].seasonNumber==group.seasonNumber&&_groups[i].audioLabel!=null)
-                      DropdownMenuItem(value:i,child:Text(_groups[i].audioLabel!,overflow:TextOverflow.ellipsis))],
-                  onChanged:(v){if(v!=null&&v!=_group)widget.onGroup(v);})))
-              else _selector(ConstrainedBox(constraints:BoxConstraints(maxWidth:math.max(0.0,width-42)),child:Text(group.audioLabel!,maxLines:1,overflow:TextOverflow.ellipsis))),
-            ],
-            _action(_descending?Icons.south:Icons.north,
-              (_descending?'detail.descending':'detail.ascending').i18n,
-              ()=>setState(()=>_descending=!_descending)),
-            if(widget.onListMode!=null)IconButton(
-              tooltip:'detail.toggle-layout'.i18n,
-              onPressed:()=>widget.onListMode!(!widget.listMode),
-              icon:Icon(widget.listMode?Icons.grid_view_rounded:Icons.view_list_rounded)),
-          ]),
-        ]),
-        if(seasonAvailable)...[
-          const SizedBox(height:8),
-          Wrap(spacing:8,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
-            Text('${'detail.tmdb-season-art'.i18n} · ${widget.tmdb!.title}',style:const TextStyle(fontSize:12,color:_muted)),
-            PopupMenuButton<int>(
-              tooltip:'detail.tmdb-season-art'.i18n,
-              onSelected:(value)=>_loadSeason(value<0?null:value),
-              itemBuilder:(_)=>[
-                PopupMenuItem(value:-1,child:Text('detail.source-artwork'.i18n)),
-                for(final season in seasons)PopupMenuItem(value:season,child:Text('TMDB · ${'detail.season'.i18n} $season')),
-              ],
-              child:_selector(Text(_season==null?'detail.source-artwork'.i18n:'TMDB · ${'detail.season'.i18n} $_season')),
-            ),
-            if(_seasonLoading)const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)),
-            if(_seasonFailed)TextButton(onPressed:()=>_loadSeason(_season),child:Text('search.retry'.i18n)),
-          ]),
-        ],
-      ]));
+    final heading=Row(mainAxisSize:MainAxisSize.min,children:[
+      Text('video.episodes'.i18n,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:27)),
+      const SizedBox(width:12),
+      DecoratedBox(decoration:BoxDecoration(color:detailAccent.withValues(alpha:.15),borderRadius:BorderRadius.circular(18)),
+        child:Padding(padding:const EdgeInsets.symmetric(horizontal:11,vertical:4),
+          child:Text('${group?.urls.length??0}',style:const TextStyle(fontWeight:FontWeight.w700)))),
+    ]);
+    final audio=DetailEpisodeLayout.audioLabel(group);
+    final controls=Wrap(alignment:WrapAlignment.end,spacing:12,runSpacing:8,
+      crossAxisAlignment:WrapCrossAlignment.center,children:[
+        if(_groups.isNotEmpty)_selector(SizedBox(
+          width:math.max(0.0,math.min(196.0,width-42)),
+          child:DropdownButton<int>(key:const ValueKey('detail-group'),isExpanded:true,
+            isDense:true,underline:const SizedBox(),dropdownColor:_surface,value:_group,
+            items:[for(var i=0;i<_groups.length;i++)DropdownMenuItem(value:i,
+              child:Text('${_groups[i].title} (${_groups[i].urls.length})',maxLines:1,overflow:TextOverflow.ellipsis))],
+            onChanged:(value){if(value!=null&&value!=_group)widget.onGroup(value);},
+          ))),
+        if(audio!=null&&group?.seasonNumber!=null&&
+            _groups.where((g)=>g.seasonNumber==group!.seasonNumber&&DetailEpisodeLayout.audioLabel(g)!=null).length>1)
+          _selector(SizedBox(width:math.max(0.0,math.min(155.0,width-42)),child:DropdownButton<int>(
+            key:const ValueKey('detail-audio-variant'),isExpanded:true,isDense:true,
+            dropdownColor:_surface,underline:const SizedBox(),value:_group,
+            items:[for(var i=0;i<_groups.length;i++)
+              if(_groups[i].seasonNumber==group!.seasonNumber&&DetailEpisodeLayout.audioLabel(_groups[i])!=null)
+                DropdownMenuItem(value:i,child:Text(DetailEpisodeLayout.audioLabel(_groups[i])!,overflow:TextOverflow.ellipsis))],
+            onChanged:(v){if(v!=null&&v!=_group)widget.onGroup(v);}))),
+        if(seasonAvailable)PopupMenuButton<int>(
+          tooltip:'detail.tmdb-season-art'.i18n,
+          onSelected:(value)=>_loadSeason(value<0?null:value),
+          itemBuilder:(_)=>[
+            PopupMenuItem(value:-1,child:Text('detail.source-artwork'.i18n)),
+            for(final season in seasons)PopupMenuItem(value:season,child:Text('TMDB · ${'detail.season'.i18n} $season')),
+          ],
+          child:_selector(Row(mainAxisSize:MainAxisSize.min,children:[
+            const Icon(Icons.photo_library_outlined,size:17),const SizedBox(width:8),
+            Text(_season==null?'TMDB':'${'detail.season'.i18n} $_season'),
+            const SizedBox(width:6),const Icon(Icons.keyboard_arrow_down,size:18),
+          ]))),
+        if(_seasonLoading)const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)),
+        if(_seasonFailed)TextButton(onPressed:()=>_loadSeason(_season),child:Text('search.retry'.i18n)),
+        _action(_descending?Icons.south:Icons.north,
+          (_descending?'detail.descending':'detail.ascending').i18n,
+          ()=>setState(()=>_descending=!_descending)),
+        if(widget.onListMode!=null)IconButton(tooltip:'detail.toggle-layout'.i18n,
+          onPressed:()=>widget.onListMode!(!widget.listMode),
+          icon:Icon(widget.listMode?Icons.grid_view_rounded:Icons.view_list_rounded)),
+    ]);
+    return Padding(padding:const EdgeInsets.fromLTRB(8,2,8,18),child:
+      width>=900&&MediaQuery.textScalerOf(context).scale(14)<19
+        ?Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+          heading,const SizedBox(width:18),Expanded(child:controls)])
+        :Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          heading,const SizedBox(height:10),controls,
+        ]));
   }
 
   Widget _selector(Widget child)=>Container(
-    padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+    padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),
     decoration:BoxDecoration(color:Colors.white.withValues(alpha:.035),
       borderRadius:BorderRadius.circular(20),border:Border.all(color:const Color(0xFF58616C))),
     child:child);
@@ -447,6 +497,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       return SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(10),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('detail.overview'.i18n,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700)),
+          Text(widget.sourceName,style:const TextStyle(color:_muted)),
           const SizedBox(height:12),
           SelectableText(_overview.isEmpty?'detail.no-description'.i18n:_overview,style:const TextStyle(height:1.6)),
           if(tmdb!=null)...[
@@ -511,14 +562,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         style:const TextStyle(color:Colors.white),
         child:DiscoverEffectsScope(effects:effects,active:TickerMode.of(context),animations:widget.animations,
           child:LayoutBuilder(builder:(context,constraints){
-            final outer=constraints.maxWidth>=1100?40.0:14.0;
+            final outer=constraints.maxWidth>=1100?46.0:14.0;
             return CustomScrollView(controller:widget.scrollController,
               cacheExtent:effects.cacheExtent,slivers:[
                 SliverToBoxAdapter(child:_hero(constraints.maxWidth)),
                 SliverToBoxAdapter(child:_tabs(outer)),
                 SliverPadding(padding:EdgeInsets.fromLTRB(outer,18,outer,24),
                   sliver:DecoratedSliver(decoration:BoxDecoration(
-                    color:_surface.withValues(alpha:.88),borderRadius:BorderRadius.circular(20),
+                    gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+                      colors:[Color(0xE82C333D),Color(0xE8181D27)]),borderRadius:BorderRadius.circular(20),
                     border:Border.all(color:const Color(0xFF3B444F))),
                     sliver:SliverPadding(padding:const EdgeInsets.all(16),
                       sliver:_body(math.max(0.0,constraints.maxWidth-2*outer-32))))),
@@ -544,7 +596,7 @@ class _DetailBackdrop extends StatelessWidget {
     };
     return Image(image:ResizeImage(NetworkImage(address,headers:PublicCoverRequest.headers(address,headers)),
       width:width,height:(width*9/16).round(),policy:ResizeImagePolicy.fit,allowUpscaling:false),
-      alignment:Alignment.centerRight,fit:BoxFit.cover,filterQuality:FilterQuality.medium,
+      alignment:const Alignment(1,-0.85),fit:BoxFit.cover,filterQuality:FilterQuality.medium,
       errorBuilder:(_,__,___)=>fallback==null?const SizedBox.expand():Opacity(opacity:.30,
         child:_DetailBackdrop(url:fallback!,headers:fallbackHeaders,profile:profile)),excludeFromSemantics:true);
   }
@@ -590,17 +642,17 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
         Row(children:[
           Expanded(child:Text(w.name,maxLines:1,overflow:TextOverflow.ellipsis,
-            style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13,color:Colors.white))),
+            style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15,color:Colors.white))),
           if(progress?.completed==true)const Icon(Icons.check_circle,size:16,color:detailAccent)
           else if(w.current)const Icon(Icons.play_circle_fill,size:17,color:detailAccent),
         ]),
         if(w.title!=null&&w.title!=w.name)Text(w.title!,maxLines:1,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(fontSize:12,color:Colors.white)),
+          style:const TextStyle(fontSize:14,color:Colors.white)),
         const SizedBox(height:3),
         if(w.duration!=null&&w.duration!>0)Row(children:[
           const Icon(Icons.schedule,size:14,color:_muted),const SizedBox(width:5),
           Expanded(child:Text(DetailEpisodeLayout.time(w.duration!),maxLines:1,
-            style:const TextStyle(fontSize:11,color:_muted))),
+            style:const TextStyle(fontSize:12,color:_muted))),
           if(progress!=null&&w.current)Flexible(child:Text(
             '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
             overflow:TextOverflow.ellipsis,maxLines:1,style:const TextStyle(fontSize:10,color:_muted))),
@@ -608,7 +660,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
         const Spacer(),
         ClipRRect(borderRadius:BorderRadius.circular(6),child:LinearProgressIndicator(
           key:const ValueKey('detail-episode-progress'),
-          value:progress?.fraction??0,minHeight:5,
+          value:progress?.fraction??0,minHeight:7,
           color:detailAccent,backgroundColor:const Color(0xFF48505D))),
       ]));
     return Semantics(button:true,selected:w.current,label:[

@@ -57,7 +57,7 @@ void main(){
           'title':'Real title','thumbnail':'https://example.org/still.jpg','durationSeconds':1422}]}],
       'related':[{'title':'Another','url':'/another'},{'title':false,'url':'/bad'}]
     });
-    final row=ExtensionDetail.fromJson(Map<String,dynamic>.from(jsonDecode(jsonEncode(enhanced))));
+    final row=ExtensionDetail.fromJson(Map<String,dynamic>.from(jsonDecode(jsonEncode(enhanced)) as Map));
     expect(row.related.single.url,'/another');
     expect(row.episodes!.single.seasonNumber,2);
     expect(row.episodes!.single.urls.single.durationSeconds,1422);
@@ -88,7 +88,12 @@ void main(){
     expect(DetailEpisodeLayout.columns(1458,1),5);
     expect(DetailEpisodeLayout.columns(320,2),1);
     expect(DetailEpisodeLayout.columns(2500,1),5);
-    expect(DetailEpisodeLayout.gridHeight(320,1),270);
+    expect(DetailEpisodeLayout.gridHeight(320,1),202);
+    expect(DetailEpisodeLayout.automaticSeason(group('Subtitulado',12),[0,1]),1);
+    expect(DetailEpisodeLayout.automaticSeason(group('Subtitulado',12),[0,1,2]),isNull);
+    expect(DetailEpisodeLayout.automaticSeason(group('Temporada 2',12),[0,1,2]),2);
+    expect(DetailEpisodeLayout.automaticSeason(group('Especiales',12),[0,1]),isNull);
+    expect(DetailEpisodeLayout.automaticSeason(group('Temporada 2',12),[0,1]),isNull);
     expect(DetailEpisodeLayout.ordered([ep(3),ep(1),ep(2)],false),[1,2,0]);
     expect(DetailEpisodeLayout.ordered([ep(3),ep(1),ep(2)],true),[0,2,1]);
     expect(DetailEpisodeLayout.ordered([ep(2),ep(2),ep(1)],false),[0,1,2]);
@@ -185,7 +190,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:StatefulBuilder(builder:(context,setState)=>
       AnimeDetailView(detail:detail,sourceName:'Fuente',scrollController:scroll,
         group:selected,onGroup:(v)=>setState(()=>selected=v),favorite:false,onFavorite:(){},
-        listMode:list,onListMode:(v)=>setState(()=>list=v),onPlay:(g,i)=>opened.add((group:g,index:i))))));
+        listMode:list,onListMode:(v)=>setState(()=>list=v),onPlay:(g,i)=>opened.add((group:g,index:i)))))));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('detail-episode-progress')).evaluate().length,lessThan(100));
     await tester.tap(find.byKey(const ValueKey('detail-group')));
@@ -204,7 +209,7 @@ void main(){
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('season lookup only happens by explicit selection; old result cannot update new group', (tester)async{
+  testWidgets('automatic season lookup rejects stale responses after changing groups', (tester)async{
     tester.view.devicePixelRatio=1;tester.view.physicalSize=const Size(1480,950);
     addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
     final scroll=ScrollController();addTearDown(scroll.dispose);
@@ -212,14 +217,11 @@ void main(){
     var selected=0;
     final calls=<int>[];
     final loading=Completer<Map<int,TmdbEpisodeArtwork>>();
+    final next=Completer<Map<int,TmdbEpisodeArtwork>>();
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:StatefulBuilder(builder:(context,setState)=>
       AnimeDetailView(detail:detail,tmdb:metadata,sourceName:'Fuente',scrollController:scroll,
         group:selected,onGroup:(v)=>setState(()=>selected=v),favorite:false,onFavorite:(){},
-        onPlay:(_,__){},loadSeason:(id,season){calls.add(season);return loading.future;})))));
-    await tester.pumpAndSettle();expect(calls,isEmpty);
-    await tester.tap(find.byTooltip('detail.tmdb-season-art'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('TMDB · detail.season 1'));
+        onPlay:(_,__){},loadSeason:(id,season){calls.add(season);return season==1?loading.future:next.future;})))));
     await tester.pump();await tester.pump(const Duration(milliseconds:350));
     expect(calls,[1]);
     await tester.tap(find.byKey(const ValueKey('detail-group')));
@@ -227,9 +229,12 @@ void main(){
     await tester.tap(find.text('Temporada 2 (2)').last);
     await tester.pump();await tester.pump(const Duration(milliseconds:350));
     expect(selected,1);
+    expect(calls,[1,2]);
     loading.complete({1:const TmdbEpisodeArtwork(title:'Old season metadata')});
+    next.complete({1:const TmdbEpisodeArtwork(title:'New season metadata')});
     await tester.pumpAndSettle();
     expect(find.text('Old season metadata'),findsNothing);
+    expect(find.text('New season metadata'),findsOneWidget);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });
