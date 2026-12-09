@@ -63,7 +63,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   bool _preloading = false;
   String? _lastPreload;
   Future<void> _preload() async {
-    if (widget.items.length < 2 || widget.profile.preloadCount == 0 || _preloading || !_controller.active) return;
+    if (widget.items.length < 2 || widget.profile.preloadCount == 0 || _preloading || !_controller.active || _controller.scrollPaused) return;
     final next = _controller.items[(_controller.index + 1) % _controller.count];
     final source = next.backdrop.isNotEmpty ? next.backdrop : next.cover;
     final uri = Uri.tryParse(source ?? '');
@@ -166,6 +166,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             active: _controller.active,
             autoplay: widget.autoplay && _controller.active,
             onView: () => widget.onView(item),
+            onScrollPauseChanged: _controller.setScrollPaused,
             onMediaState: (state) => _controller.setMediaBusy(selection,
               state.holdsCarousel),
           )),

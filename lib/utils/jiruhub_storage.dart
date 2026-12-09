@@ -111,6 +111,7 @@ class JiruHubStorage {
     if (savedUrl != null && savedUrl.toString().contains("jephersonrd.github.io")) {
       await settings.put(SettingKey.jiruhubRepoUrl, correctRepoUrl);
     }
+    await _initSetting(SettingKey.homeTrailerAudio, {'volume': 100, 'muted': false});
     await _initSetting(SettingKey.jiruhubRepoUrl, correctRepoUrl);
     await _initSetting(SettingKey.tmdbKey, "");
     await _initSetting(SettingKey.autoCheckUpdate, true);
@@ -232,6 +233,7 @@ class SettingKey {
   static const homeImdbRatings = 'SameeriHomeImdbRatings';
   static const homeRecommendationHistory = 'SameeriHomeRecommendationHistory';
   static const homePlaybackTaste = 'SameeriHomePlaybackTaste';
+  static const homeTrailerAudio = 'SameeriHomeTrailerAudio';
   static const episodeProgress = 'SameeriEpisodeProgressV1';
   static const homeFeedback = 'SameeriHomeFeedback';
   static const homePerformanceProfile = 'SameeriHomePerformanceProfile';

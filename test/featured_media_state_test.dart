@@ -11,7 +11,43 @@ import 'preview_player_contract_test.dart' show FakeHost;
 import 'package:jiruhub/services/media/preview_player.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 
+class SavedAudioHost extends FakeHost implements PreferredPreviewAudio {
+  SavedAudioHost(this.readMute,this.writeMute);
+  final bool Function() readMute;
+  final void Function(bool) writeMute;
+  @override
+  bool get preferredMuted => readMute();
+  @override
+  Future<void> setMuted(bool muted) async {
+    await super.setMuted(muted);
+    writeMute(muted);
+  }
+}
+
 void main() {
+  testWidgets('preferred audio is applied to every new native session', (tester) async {
+    final gate = PlaybackIsolation();
+    var savedMute = false;
+    final hosts = <SavedAudioHost>[];
+    final media = FeaturedMediaController(isolation:gate,createSession:(_,__){
+      final host = SavedAudioHost(()=>savedMute,(value)=>savedMute=value);
+      hosts.add(host);
+      return PreviewSession(YouTubePreviewPlayer(host));
+    });
+    media.select(TrailerAsset.youtube('abcdefghijk'),enabled:true);
+    await tester.pump(const Duration(seconds:3));await tester.pump();
+    expect(hosts.single.calls.first,'muted:false');
+    expect(media.muted,isFalse);
+    await media.toggleMute();
+    expect(savedMute,isTrue);
+    media.select(TrailerAsset.youtube('abcdefghij2'),enabled:true);
+    await tester.pump(const Duration(seconds:3));await tester.pump();
+    expect(hosts,hasLength(2));
+    expect(hosts.last.calls.first,'muted:true');
+    expect(media.muted,isTrue);
+    media.dispose();await tester.pump();gate.dispose();
+  });
+
   const anime = Featured(title:'Anime', overview:'', meta:[], backdrop:'',
     reason:'', match:null, youtubeId:'abcdefghijk');
   testWidgets('resolution is cancelled on manual selection; late result cannot allocate', (tester) async {
@@ -66,6 +102,58 @@ void main() {
     expect(gate.previewReserved, isFalse);
     media.dispose(); await tester.pump(); gate.dispose();
   });
+  testWidgets('scroll pauses the active trailer, resumes only automatic pause and keeps the original budget', (tester) async {
+    final gate = PlaybackIsolation();
+    final host = FakeHost();
+    final media = FeaturedMediaController(isolation:gate,
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    media.select(TrailerAsset.youtube('abcdefghijk'), enabled:true);
+    await tester.pump(const Duration(seconds:3)); await tester.pump();
+    expect(media.state, FeaturedMediaState.playing);
+    media.setScrollPaused(true);
+    await tester.pump();
+    expect(host.calls,contains('pause'));
+    expect(media.state,FeaturedMediaState.paused);
+    expect(gate.previewReserved,isTrue);
+    final pausedCalls = host.calls.where((c)=>c=='pause').length;
+    media.setScrollPaused(true); await tester.pump();
+    expect(host.calls.where((c)=>c=='pause').length,pausedCalls);
+    media.setScrollPaused(false); await tester.pump();
+    expect(media.state,FeaturedMediaState.playing);
+    await media.togglePlayback(); await tester.pump();
+    expect(media.state,FeaturedMediaState.paused);
+    final plays = host.calls.where((c)=>c=='play').length;
+    media.setScrollPaused(true); await tester.pump();
+    media.setScrollPaused(false); await tester.pump();
+    expect(host.calls.where((c)=>c=='play').length,plays);
+    expect(media.state,FeaturedMediaState.paused);
+    await tester.pump(const Duration(seconds:20)); await tester.pump();
+    expect(media.state,FeaturedMediaState.finished);
+    expect(gate.previewReserved,isFalse);
+    media.dispose(); await tester.pump(); gate.dispose();
+  });
+
+  testWidgets('scroll before allocation cancels pending autoplay and pauses carousel rotation', (tester) async {
+    final gate = PlaybackIsolation();
+    var allocations=0;
+    final media = FeaturedMediaController(isolation:gate,createSession:(_,__){
+      allocations++;return null;
+    });
+    final carousel = FeaturedCarouselController(2,interval:const Duration(seconds:4));
+    media.select(TrailerAsset.youtube('abcdefghijk'),enabled:true);
+    media.setScrollPaused(true);
+    carousel.setScrollPaused(true);
+    await tester.pump(const Duration(seconds:15));
+    expect(allocations,0);
+    expect(carousel.index,0);
+    expect(media.state,FeaturedMediaState.suspended);
+    media.setScrollPaused(false);
+    carousel.setScrollPaused(false);
+    await tester.pump(const Duration(seconds:4));
+    expect(carousel.index,1);
+    carousel.dispose();media.dispose();await tester.pump();gate.dispose();
+  });
+
   test('carousel busy states cover all active phases', () {
     expect(FeaturedMediaState.values.where((s) => s.holdsCarousel).toList(),
       [FeaturedMediaState.waiting, FeaturedMediaState.resolving,

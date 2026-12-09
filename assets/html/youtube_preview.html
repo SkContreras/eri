@@ -21,7 +21,8 @@
   const viewport = document.getElementById('viewport');
   const documentNonce = '__SAMEERI_DOCUMENT_NONCE__';
   const validId = /^[A-Za-z0-9_-]{11}$/;
-  const defaultTrailerVolume = 100; // YouTube's supported 0–100 scale.
+  const defaultAudio = Object.freeze({volume: 100, muted: false});
+  const audioSampleMs = 200;
   const youtubeErrors = new Set([2, 5, 100, 101, 150, 153]);
   let active = null;
   let lastGeneration = -1;
@@ -44,10 +45,51 @@
   const sized = () => viewport.clientWidth >= 200 && viewport.clientHeight >= 200;
   const visible = session => session.visible && !document.hidden && sized();
 
+  function validAudio(audio) {
+    return audio && typeof audio === 'object' && Object.keys(audio).length === 2 &&
+      Number.isInteger(audio.volume) && audio.volume >= 0 && audio.volume <= 100 &&
+      typeof audio.muted === 'boolean';
+  }
+
+  function publishAudio(session, audio) {
+    if (audio.volume === session.audio.volume && audio.muted === session.audio.muted) return;
+    session.audio = audio;
+    notifyFlutter('audioChanged', session.generation, {audio});
+  }
+
+  // The official iframe API does not expose a volume-change event. Sample
+  // only the live, started player and publish only changed values. A policy
+  // fallback is not a user preference and must never save its forced mute.
+  function sampleAudio(session) {
+    if (!current(session) || !session.ready || !session.started) return;
+    try {
+      const volume = Math.round(session.player.getVolume());
+      const actualMuted = session.player.isMuted();
+      if (!Number.isInteger(volume) || volume < 0 || volume > 100 ||
+          typeof actualMuted !== 'boolean') return;
+      if (!actualMuted) session.policyMuted = false;
+      publishAudio(session, {
+        volume, muted: session.policyMuted && actualMuted ? session.audio.muted : actualMuted
+      });
+    } catch (_) { /* Audio sampling must not break playback. */ }
+  }
+
+  function scheduleAudioSample(session) {
+    if (!current(session) || session.audioTimer != null) return;
+    session.audioTimer = setTimeout(() => {
+      session.audioTimer = null;
+      if (!current(session)) return;
+      sampleAudio(session);
+      scheduleAudioSample(session);
+    }, audioSampleMs);
+  }
+
   function finish(session, type, data = {}) {
     if (!current(session)) return;
+    sampleAudio(session);
     session.ended = true;
     active = null;
+    clearTimeout(session.audioTimer);
     clearTimeout(session.deadline);
     clearTimeout(session.limit);
     try { session.player?.destroy(); } catch (_) {}
@@ -67,7 +109,6 @@
         !visible(session) || session.playIssued) return;
     session.playIssued = true;
     invoke(session, () => {
-      if (!session.started) session.player.mute();
       session.player.playVideo();
     });
   }
@@ -83,14 +124,13 @@
         playerVars: {autoplay: 0, controls: 1, playsinline: 1, origin: session.origin},
         events: {
           onReady(event) {
-            if (!current(session)) return;
+            if (!current(session) || session.ready) return;
             session.player = event.target;
             session.ready = true;
             if (!invoke(session, () => {
-              // Set the initial volume while muted. Never change it again
-              // on pause/resume or unmute; respect manual volume adjustments.
-              event.target.mute();
-              event.target.setVolume(defaultTrailerVolume);
+              event.target.setVolume(session.audio.volume);
+              if (session.audio.muted) event.target.mute();
+              else event.target.unMute();
             })) return;
             notifyFlutter('ready', session.generation);
             attemptAutoplay(session);
@@ -105,10 +145,12 @@
             if (state === 1 && !session.started) {
               session.started = true;
               clearTimeout(session.deadline);
+              scheduleAudioSample(session);
               session.limit = setTimeout(() =>
                 finish(session, 'stopped', {reason: 'durationLimit'}), session.limitMs);
             }
             if (state === 2 && session.started) {
+              sampleAudio(session);
               session.playIssued = false;
               session.playRequested = false;
             }
@@ -120,7 +162,20 @@
             finish(session, 'error', {code: youtubeErrors.has(code) ? code : 'unknown'});
           },
           onAutoplayBlocked() {
-            if (current(session)) finish(session, 'autoplayBlocked');
+            if (!current(session)) return;
+            // Audible autoplay is requested first. If the embedded browser
+            // refuses it, retry once silently; user unmute remains available.
+            // Never persist this policy-induced mute as their preference.
+            if (!session.started && !session.audio.muted && !session.policyMuted &&
+                visible(session) && session.playRequested) {
+              session.policyMuted = true;
+              invoke(session, () => {
+                session.player.mute();
+                session.player.playVideo();
+              });
+              return;
+            }
+            finish(session, 'autoplayBlocked');
           }
         }
       });
@@ -187,8 +242,14 @@
       notifyFlutter('error', generation, {code: 'invalidLimit'});
       return false;
     }
+    const audio = command.audio === undefined ? defaultAudio : command.audio;
+    if (!validAudio(audio)) {
+      notifyFlutter('error', generation, {code: 'playerCommand'});
+      return false;
+    }
     const session = {
       generation, videoId: command.videoId, origin, limitMs,
+      audio: {volume: audio.volume, muted: audio.muted}, policyMuted: false, audioTimer: null,
       visible: false, ready: false, started: false, ended: false,
       playRequested: false, playIssued: false, player: null, limit: null
     };
@@ -236,8 +297,9 @@
         return true;
       case 'mute':
         if (typeof message.muted !== 'boolean') return false;
-        // Initial automatic playback is always silent.
-        if (session.ready && (message.muted || session.started)) {
+        session.policyMuted = false;
+        publishAudio(session, {volume: session.audio.volume, muted: message.muted});
+        if (session.ready) {
           invoke(session, () => message.muted ? session.player.mute() : session.player.unMute());
         }
         return true;
