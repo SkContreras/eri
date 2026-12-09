@@ -17,6 +17,8 @@ function harness({lateChannel = false, autoAck = true} = {}) {
     removeEventListener() {}};
   function Player(_, opts) {
     this.events = opts.events; this.calls = []; this.opts = opts;
+    this.volume = 25;
+    this.setVolume = value => { this.volume = value; this.calls.push('volume:' + value); };
     for (const name of ['mute','unMute','playVideo','pauseVideo','destroy']) {
       this[name] = () => this.calls.push(name);
     }
@@ -57,7 +59,7 @@ test('bridge waits for visibility, readiness and play, and starts muted', () => 
   assert.equal(p.opts.playerVars.autoplay, 0);
   assert.deepEqual(p.calls, []);
   h.ready(p);
-  assert.deepEqual(p.calls, ['mute','mute','playVideo']);
+  assert.deepEqual(p.calls, ['mute','volume:100','mute','playVideo']);
   h.show();
   assert.equal(p.calls.filter(c => c === 'playVideo').length, 1);
   p.events.onStateChange({data: 1});
@@ -70,10 +72,41 @@ test('bridge waits for visibility, readiness and play, and starts muted', () => 
 test('ready alone never autoplays; pause and resume are explicit', () => {
   const h = harness(); h.load(); h.show();
   const p = h.players[0]; h.ready(p);
-  assert.deepEqual(p.calls, ['mute']);
+  assert.deepEqual(p.calls, ['mute','volume:100']);
   h.send('play'); p.events.onStateChange({data: 1});
   h.send('pause'); h.send('mute', 1, {muted:false}); h.send('play');
-  assert.deepEqual(p.calls, ['mute','mute','playVideo','pauseVideo','unMute','playVideo']);
+  assert.deepEqual(p.calls, ['mute','volume:100','mute','playVideo','pauseVideo','unMute','playVideo']);
+});
+
+test('new trailers start at full player volume while muted and manual adjustments survive resume', () => {
+  const h = harness();
+  h.load(); h.show(); h.send('play');
+  const first = h.players[0];
+  h.ready(first);
+  assert.equal(first.volume, 100);
+  assert.deepEqual(first.calls, ['mute','volume:100','mute','playVideo']);
+  assert.equal(first.calls.includes('unMute'), false);
+  h.send('mute', 1, {muted:false});
+  assert.equal(first.calls.includes('unMute'), false); // still awaiting playback
+  first.events.onStateChange({data:1});
+  h.send('mute', 1, {muted:false});
+  assert.equal(first.calls.at(-1), 'unMute');
+  first.setVolume(42);
+  h.send('pause');
+  h.send('play');
+  h.send('mute', 1, {muted:true});
+  h.send('mute', 1, {muted:false});
+  assert.equal(first.volume, 42);
+  assert.equal(first.calls.filter(c => c === 'volume:100').length, 1);
+  h.send('reset');
+  h.load(2, {videoId:'abcdefghij2'}); h.show(2); h.send('play',2);
+  const second = h.players[1];
+  h.ready(second);
+  assert.equal(second.volume, 100);
+  assert.deepEqual(second.calls, ['mute','volume:100','mute','playVideo']);
+  assert.equal(second.calls.includes('unMute'), false);
+  h.ready(first);
+  assert.equal(first.volume, 42); // obsolete ready must not alter volume
 });
 
 test('invalid id, origin and limits are rejected; stale events cannot cross generations', () => {
