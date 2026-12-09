@@ -12,9 +12,13 @@ class _Settings extends Fake implements Box<dynamic> {
 }
 
 void main() {
-  test('Spanish synopsis uses the credential and the relevant online permission with images off', () {
-    final settings = _Settings();
+  final settings = _Settings();
+  setUpAll(() {
     JiruHubStorage.settings = settings;
+  });
+  setUp(() => settings.entriesByKey.clear());
+
+  test('Spanish synopsis uses the credential and the relevant online permission with images off', () {
     const local = Featured(title: 'Local', overview: '', meta: [], backdrop: '', reason: '', match: null);
     const remote = Featured(title: 'Remoto', overview: '', meta: [], backdrop: '', reason: '', match: null, anilistId: 1);
     settings.entriesByKey.addAll({
@@ -41,11 +45,7 @@ void main() {
       backdrop: '', reason: '', match: null);
     const remote = Featured(title: 'Remoto', overview: original, meta: [],
       backdrop: '', reason: '', match: null, anilistId: 1);
-    late _Settings settings;
-
     setUp(() {
-      settings = _Settings();
-      JiruHubStorage.settings = settings;
       settings.entriesByKey.addAll({
         SettingKey.tmdbKey: '0' * 32,
         SettingKey.homeTmdbArtwork: false,
