@@ -9,6 +9,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
+import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:path/path.dart' as path;
 
@@ -24,7 +25,30 @@ class _ExtensionTileState extends State<ExtensionTile> {
   final fluent.FlyoutController moreFlyoutController =
       fluent.FlyoutController();
 
+  bool _changingEnabled = false;
+
+  Future<void> _setEnabled(bool value) async {
+    setState(() => _changingEnabled = true);
+    try {
+      await ExtensionUtils.setEnabled(widget.extension.package, value);
+    } catch (_) {
+      if (mounted) {
+        showPlatformSnackbar(
+          context: context,
+          content: 'extension.toggle-error'.i18n,
+          severity: fluent.InfoBarSeverity.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _changingEnabled = false);
+    }
+  }
+
+  String _toggleLabel(bool enabled) =>
+      "${(enabled ? 'extension.disable' : 'extension.enable').i18n} ${widget.extension.name}";
+
   Widget _buildAndroid(BuildContext context) {
+    final enabled = ExtensionUtils.isEnabled(widget.extension.package);
     return ListTile(
       leading: SizedBox(
         width: 35,
@@ -44,42 +68,59 @@ class _ExtensionTileState extends State<ExtensionTile> {
       onTap: () {
         Get.to(ExtensionSettingsPage(package: widget.extension.package));
       },
-      trailing: IconButton(
-        onPressed: () {
-          // 弹出菜单
-          showModalBottomSheet(
-            context: context,
-            builder: (context) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.code),
-                    title: Text('extension.edit-code'.i18n),
-                    onTap: () async {
-                      Get.back();
-                      Get.to(CodeEditPage(extension: widget.extension));
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.delete),
-                    title: Text('common.uninstall'.i18n),
-                    onTap: () {
-                      ExtensionUtils.uninstall(widget.extension.package);
-                      Get.back();
-                    },
-                  ),
-                ],
-              );
-            },
-          );
-        },
-        icon: const Icon(Icons.more_vert),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: _toggleLabel(enabled),
+            child: Switch(
+              value: enabled,
+              onChanged: _changingEnabled ? null : _setEnabled,
+            ),
+          ),
+          _androidMenu(context),
+        ],
       ),
     );
   }
 
+  Widget _androidMenu(BuildContext context) {
+    return IconButton(
+      onPressed: () {
+        // 弹出菜单
+        showModalBottomSheet(
+          context: context,
+          builder: (context) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.code),
+                  title: Text('extension.edit-code'.i18n),
+                  onTap: () async {
+                    Get.back();
+                    Get.to(CodeEditPage(extension: widget.extension));
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.delete),
+                  title: Text('common.uninstall'.i18n),
+                  onTap: () {
+                    ExtensionUtils.uninstall(widget.extension.package);
+                    Get.back();
+                  },
+                ),
+              ],
+            );
+          },
+        );
+      },
+      icon: const Icon(Icons.more_vert),
+    );
+  }
+
   Widget _buildDesktop(BuildContext context) {
+    final enabled = ExtensionUtils.isEnabled(widget.extension.package);
     return fluent.Card(
       child: Row(
         children: [
@@ -131,6 +172,14 @@ class _ExtensionTileState extends State<ExtensionTile> {
             child: Text(ExtensionUtils.typeToString(widget.extension.type)),
           ),
           const Spacer(),
+          fluent.Tooltip(
+            message: _toggleLabel(enabled),
+            child: fluent.ToggleSwitch(
+              checked: enabled,
+              onChanged: _changingEnabled ? null : _setEnabled,
+            ),
+          ),
+          const SizedBox(width: 16),
           fluent.IconButton(
               // child: Padding(
               //   padding: const EdgeInsets.symmetric(

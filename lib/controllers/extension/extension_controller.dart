@@ -1,9 +1,9 @@
 import 'package:get/get.dart';
 import 'package:jiruhub/utils/extension.dart';
-import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/models/extension.dart';
 
 class ExtensionPageController extends GetxController {
-  RxMap<String, ExtensionService> runtimes = <String, ExtensionService>{}.obs;
+  final extensions = <String, Extension>{}.obs;
   RxMap<String, String> errors = <String, String>{}.obs;
   RxBool isInstallloading = false.obs;
   bool needRefresh = true;
@@ -16,10 +16,8 @@ class ExtensionPageController extends GetxController {
   }
 
   onRefresh() async {
-    runtimes.clear();
-    errors.clear();
-    runtimes.addAll(ExtensionUtils.runtimes);
-    errors.addAll(ExtensionUtils.extensionErrorMap);
+    extensions.assignAll(ExtensionUtils.installedExtensions);
+    errors.assignAll(ExtensionUtils.extensionErrorMap);
   }
 
   callRefresh() {

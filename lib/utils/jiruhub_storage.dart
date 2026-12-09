@@ -210,6 +210,7 @@ class SettingKey {
   static const language = 'Language';
   static const novelFontSize = 'NovelFontSize';
   static const enableNSFW = 'EnableNSFW';
+  static const extensionEnabledPrefix = 'ExtensionEnabled:';
   static const videoPlayer = 'VideoPlayer';
   static const episodeRenderMode = 'SameeriEpisodeRenderMode';
   static const databaseVersion = 'DatabaseVersion';

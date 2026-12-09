@@ -210,7 +210,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
         ),
         body: ListView(
           children: [
-            if (c.runtimes.isEmpty)
+            if (c.extensions.isEmpty)
               SizedBox(
                 height: 300,
                 child: Column(
@@ -220,7 +220,8 @@ class _ExtensionPageState extends State<ExtensionPage> {
                   ],
                 ),
               ),
-            for (final ext in c.runtimes.values) ExtensionTile(ext.extension),
+            for (final ext in c.extensions.values)
+              ExtensionTile(ext, key: ValueKey(ext.package)),
           ],
         ),
       );
@@ -261,7 +262,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
               ],
             ),
             const SizedBox(height: 16),
-            if (c.runtimes.isEmpty)
+            if (c.extensions.isEmpty)
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -282,10 +283,11 @@ class _ExtensionPageState extends State<ExtensionPage> {
             Expanded(
               child: ListView(
                 children: [
-                  for (final ext in c.runtimes.values)
+                  for (final ext in c.extensions.values)
                     Container(
+                      key: ValueKey(ext.package),
                       margin: const EdgeInsets.only(bottom: 8),
-                      child: ExtensionTile(ext.extension),
+                      child: ExtensionTile(ext),
                     ),
                 ],
               ),

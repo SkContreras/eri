@@ -49,10 +49,9 @@ class _ExtensionCardState extends State<ExtensionCard> {
   @override
   void initState() {
     setState(() {
-      isInstall = ExtensionUtils.runtimes.containsKey(widget.package);
-      hasUpgrade = isInstall &&
-          ExtensionUtils.runtimes[widget.package]!.extension.version !=
-              widget.version;
+      final installed = ExtensionUtils.installedExtensions[widget.package];
+      isInstall = installed != null;
+      hasUpgrade = installed != null && installed.version != widget.version;
     });
     super.initState();
   }

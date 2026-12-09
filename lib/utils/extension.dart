@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,7 @@ import 'package:jiruhub/controllers/settings_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/router.dart';
 import 'package:jiruhub/views/widgets/button.dart';
@@ -20,6 +22,7 @@ import 'package:path/path.dart' as path;
 
 class ExtensionUtils {
   static Map<String, ExtensionService> runtimes = {};
+  static final installedExtensions = <String, Extension>{};
   static final runtimeChanges = ValueNotifier<int>(0);
   static Map<String, String> extensionErrorMap = {};
 
@@ -40,7 +43,8 @@ class ExtensionUtils {
         debugPrint('extension event: ${event.path} ${event.type}');
         switch (event.type) {
           case FileSystemEvent.delete:
-            runtimes.remove(package);
+            installedExtensions.remove(package);
+            _retireRuntime(package);
             extensionErrorMap.remove(event.path);
             _safeReloadPage();
             break;
@@ -48,7 +52,8 @@ class ExtensionUtils {
           case FileSystemEvent.modify:
             // Skip if this package is already being installed (e.g. by install())
             if (_loading.contains(package)) break;
-            runtimes.remove(package);
+            installedExtensions.remove(package);
+            _retireRuntime(package);
             extensionErrorMap.remove(event.path);
             await installByPath(event.path);
             _safeReloadPage();
@@ -76,6 +81,53 @@ class ExtensionUtils {
     }
   }
 
+  static String _enabledKey(String package) =>
+      '${SettingKey.extensionEnabledPrefix}$package';
+
+  static bool isEnabled(String package) =>
+      JiruHubStorage.getSetting(_enabledKey(package)) != false;
+
+  static Future<void> setEnabled(String package, bool enabled) async {
+    final extension = installedExtensions[package];
+    if (extension == null || isEnabled(package) == enabled) return;
+    if (!_loading.add(package)) {
+      throw StateError('The extension is being updated.');
+    }
+    ExtensionService? started;
+    try {
+      if (enabled) {
+        started = await ExtensionService().initRuntime(extension);
+        if (!identical(installedExtensions[package], extension)) return;
+      }
+      await JiruHubStorage.setSetting(_enabledKey(package), enabled);
+      if (started != null && identical(installedExtensions[package], extension)) {
+        runtimes[package] = started;
+        started = null;
+      } else {
+        _retireRuntime(package);
+      }
+      _safeReloadPage();
+    } finally {
+      _loading.remove(package);
+      if (started != null) await started.retire();
+    }
+  }
+
+  static void _retireRuntime(String package) {
+    final runtime = runtimes.remove(package);
+    if (runtime != null) unawaited(runtime.retire());
+  }
+
+  static Future<void> _loadInstalled(Extension extension) async {
+    final package = extension.package;
+    if (isEnabled(package)) {
+      final runtime = await ExtensionService().initRuntime(extension);
+      _retireRuntime(package);
+      runtimes[package] = runtime;
+    }
+    installedExtensions[package] = extension;
+  }
+
   static install(String url, BuildContext context) async {
     try {
       final res = await dio.get<String>(url);
@@ -85,10 +137,12 @@ class ExtensionUtils {
       final ext = ExtensionUtils.parseExtension(res.data!);
       final savePath = path.join(extensionsDir, '${ext.package}.js');
       // Guard before writing so the file watcher skips this package
-      _loading.add(ext.package);
-      File(savePath).writeAsStringSync(res.data!);
+      if (!_loading.add(ext.package)) {
+        throw StateError('The extension is being updated.');
+      }
       try {
-        runtimes[ext.package] = await ExtensionService().initRuntime(ext);
+        File(savePath).writeAsStringSync(res.data!);
+        await _loadInstalled(ext);
       } finally {
         _loading.remove(ext.package);
       }
@@ -118,11 +172,12 @@ class ExtensionUtils {
       final ext = ExtensionUtils.parseExtension(script);
       final savePath = path.join(extensionsDir, '${ext.package}.js');
       // Mark as loading BEFORE writing the file so the file watcher skips this package
-      _loading.add(ext.package);
-      // 保存文件
-      File(savePath).writeAsStringSync(script);
+      if (!_loading.add(ext.package)) {
+        throw StateError('The extension is being updated.');
+      }
       try {
-        runtimes[ext.package] = await ExtensionService().initRuntime(ext);
+        File(savePath).writeAsStringSync(script);
+        await _loadInstalled(ext);
       } finally {
         _loading.remove(ext.package);
       }
@@ -157,15 +212,14 @@ class ExtensionUtils {
         final ext = ExtensionUtils.parseExtension(content);
         // Skip if already loaded with same version (prevents Isar unique index violation
         // when file watcher fires multiple events during install)
-        if (runtimes.containsKey(ext.package) &&
-            runtimes[ext.package]!.extension.version == ext.version) {
+        if (installedExtensions[ext.package]?.version == ext.version) {
           return;
         }
         // Prevent concurrent loads of the same package
         if (_loading.contains(ext.package)) return;
         _loading.add(ext.package);
         try {
-          runtimes[ext.package] = await ExtensionService().initRuntime(ext);
+          await _loadInstalled(ext);
         } finally {
           _loading.remove(ext.package);
         }

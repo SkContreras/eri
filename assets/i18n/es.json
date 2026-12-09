@@ -104,6 +104,9 @@
     },
     "error-dialog": "Mensaje de error",
     "installed": "Instalado",
+    "enable": "Activar",
+    "disable": "Desactivar",
+    "toggle-error": "No se pudo cambiar el estado de la extensión.",
     "edit-code": "Código de edición"
   },
   "extension-repo": {

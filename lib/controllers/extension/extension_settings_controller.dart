@@ -2,13 +2,13 @@ import 'package:get/get.dart';
 import 'package:jiruhub/models/extension_setting.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
-import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/models/extension.dart';
 
 class ExtensionSettingsPageController extends GetxController {
   ExtensionSettingsPageController(this.package);
   final String package;
 
-  final Rx<ExtensionService?> runtime = Rx(null);
+  final Rx<Extension?> extension = Rx(null);
 
   final List<ExtensionSetting> settings = <ExtensionSetting>[].obs;
 
@@ -19,7 +19,7 @@ class ExtensionSettingsPageController extends GetxController {
   }
 
   onRefresh() async {
-    runtime.value = ExtensionUtils.runtimes[package];
+    extension.value = ExtensionUtils.installedExtensions[package];
     settings.clear();
     settings.addAll(await DatabaseService.getExtensionSettings(package));
   }

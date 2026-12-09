@@ -124,6 +124,9 @@
     },
     "error-dialog": "Error Message",
     "installed": "Installed",
+    "enable": "Enable",
+    "disable": "Disable",
+    "toggle-error": "Could not change the extension status.",
     "edit-code": "Edit Code"
   },
   "extension-repo": {

@@ -32,6 +32,7 @@ class ExtensionService {
   String className = '';
   bool isinit = false;
   final _operations = ExtensionOperationQueue();
+  bool _retired = false;
   DiscoverCancellation? _activeDiscovery;
   Future<ExtensionService> initRuntime(Extension ext) async {
     extension = ext;
@@ -62,6 +63,7 @@ class ExtensionService {
     }
 
     jsRequest(dynamic args) async {
+      _checkActive();
       final scope = _activeDiscovery;
       scope?.throwIfCancelled();
       final url = args[0] as String;
@@ -681,14 +683,16 @@ async function stringify(callback) {
   Future<T> runExtension<T>(Future<T> Function() fun) {
     final scope = DiscoverCancellation.current;
     return _operations.run(() async {
+      _checkActive();
       scope?.throwIfCancelled();
       _activeDiscovery = scope;
       try {
         final result = await fun();
+        _checkActive();
         scope?.throwIfCancelled();
         return result;
       } catch (e) {
-        if (scope?.cancelled != true) {
+        if (!_retired && scope?.cancelled != true) {
           ExtensionUtils.addLog(extension, ExtensionLogLevel.error, e.toString());
         }
         rethrow;
@@ -696,6 +700,16 @@ async function stringify(callback) {
         _activeDiscovery = null;
       }
     });
+  }
+
+  Future<void> retire() async {
+    if (_retired) return;
+    _retired = true;
+    await _operations.run(() async => runtime.dispose());
+  }
+
+  void _checkActive() {
+    if (_retired) throw StateError('The extension is inactive.');
   }
 
   // Keep the runtime occupied until handlePromise settles; the outer
