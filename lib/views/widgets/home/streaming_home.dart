@@ -323,71 +323,90 @@ class _StreamingHomeState extends State<StreamingHome> {
         entry.reason ?? 'Para descubrir', match: entry.affinity == null
           ? null : (entry.affinity! * 100).round());
 
+    LocalCatalogAnime? localFor(Map media) => localById[media['id']] ??
+        AnimeDiscovery.titles(media).map((title) => localByTitle[AnimeDiscovery.normalize(title)])
+          .whereType<LocalCatalogAnime>().firstOrNull;
+    final heroCandidates = RecommendationService.diversify(ranked,
+      limit: _count, franchiseIds: franchises);
+    final hero = heroCandidates.map(feature).toList();
+    if (!current()) return empty();
+
+    // Ranking determines what is displayed. Source verification only enriches
+    // destinations, so an unavailable extension cannot hide recommendations.
+    setState(() {
+      _hero = hero;
+      for (var i = 0; i < heroCandidates.length; i++) {
+        final local = localFor(heroCandidates[i].media);
+        if (local != null) _heroSources[hero[i].identity] = local.source;
+      }
+    });
+    if (sessionKey != null) FeaturedSession.shared.remember(sessionKey, hero, now);
+
     final sequels = online
-        ? _verifyHomePlan(ranked, loadSequels, localById, localByTitle,
-            adultAllowed: adultAllowed, current: current, franchises: franchises,
-            sessionKey: sessionKey, now: now, feature: feature)
+        ? _verifyHomePlan(heroCandidates, loadSequels, localFor,
+            adultAllowed: adultAllowed, current: current, feature: feature)
         : Future.value(const <_VerifiedFeature>[]);
     return (items: personalized.map(feature).toList(), sequels: sequels,
       localSources: {for (final entry in localByTitle.entries) entry.key: entry.value.source});
   }
 
   Future<List<_VerifiedFeature>> _verifyHomePlan(
-      List<RankedAnime> ranked, Future<List<Map>> Function() loadSequels,
-      Map<int, LocalCatalogAnime> localById, Map<String, LocalCatalogAnime> localByTitle, {
+      List<RankedAnime> heroCandidates, Future<List<Map>> Function() loadSequels,
+      LocalCatalogAnime? Function(Map) localFor, {
       required bool adultAllowed, required bool Function() current,
-      required Map<int, int> franchises, required String? sessionKey, required DateTime now,
       required Featured Function(RankedAnime) feature,
   }) async {
     final sources = HomeRecommendationSources.enabledAnimeSources(adultAllowed: adultAllowed);
     if (sources.isEmpty) return [];
-    final clock = Stopwatch()..start();
-    LocalCatalogAnime? localFor(Map media) => localById[media['id']] ?? AnimeDiscovery.titles(media)
-        .map((title) => localByTitle[AnimeDiscovery.normalize(title)]).whereType<LocalCatalogAnime>().firstOrNull;
-    Future<HomeAnimeSource?> verify(Map media, Duration remaining) {
-      const perTitle = Duration(seconds: 7);
-      return HomeRecommendationSources.verify(media, sources: sources, current: current,
+    final confirmed = <_VerifiedFeature>[];
+
+    Future<HomeAnimeSource?> verify(Map media, Duration remaining, bool Function() active) {
+      const perTitle = HomeRecommendationSources.titleVerificationBudget;
+      return HomeRecommendationSources.verify(media, sources: sources, current: active,
           budget: remaining < perTitle ? remaining : perTitle, local: localFor(media)?.source);
     }
 
-    final ready = <int>{};
-    final families = <int>{};
-    // Give the best locally known destination a chance before slow remote searches.
-    final known = ranked.where((entry) => localFor(entry.media) != null).firstOrNull;
-    final candidates = [if (known != null) known, ...ranked.where((entry) => entry != known)];
-    for (final entry in candidates.take(14)) {
-      final remaining = const Duration(seconds: 14) - clock.elapsed;
-      if (!current() || remaining <= Duration.zero) break;
-      final id = entry.media['id'] as int;
-      final family = franchises[id] ?? id;
-      if (families.contains(family)) continue;
-      final source = await verify(entry.media, remaining);
-      if (!current()) return [];
-      if (source == null) continue;
-      ready.add(id);
-      families.add(family);
-      final hero = RecommendationService.diversify(ranked, eligible: ready,
-          limit: _count, franchiseIds: franchises).map(feature).toList();
-      setState(() {
-        _heroSources[feature(entry).identity] = source;
-        _hero = hero;
-      });
-      if (sessionKey != null) FeaturedSession.shared.remember(sessionKey, hero, now);
-      if (hero.length >= _count) break;
-    }
+    return HomeRecommendationSources.withinBudget<List<_VerifiedFeature>>(
+      HomeRecommendationSources.homeVerificationBudget,
+      current: current,
+      fallback: () => current() ? List.of(confirmed) : [],
+      work: (active, remaining) async {
+        final left = remaining();
+        final heroBudget = left < HomeRecommendationSources.heroVerificationBudget
+            ? left : HomeRecommendationSources.heroVerificationBudget;
+        await HomeRecommendationSources.withinBudget<bool>(heroBudget,
+          current: active,
+          fallback: () => false,
+          work: (heroActive, heroRemaining) async {
+            // Check only the displayed candidates, without reordering the carousel.
+            final known = heroCandidates.where((entry) => localFor(entry.media) != null).firstOrNull;
+            final candidates = [if (known != null) known,
+              ...heroCandidates.where((entry) => entry != known)];
+            for (final entry in candidates) {
+              if (!heroActive()) break;
+              final source = await verify(entry.media, heroRemaining(), heroActive);
+              if (!heroActive()) break;
+              if (source != null) _heroSources[feature(entry).identity] = source;
+            }
+            return true;
+          },
+        );
 
-    if (!current()) return [];
-    final sequels = await loadSequels();
-    final confirmed = <_VerifiedFeature>[];
-    clock.reset();
-    for (final media in sequels.take(4)) {
-      final remaining = const Duration(seconds: 8) - clock.elapsed;
-      if (!current() || remaining <= Duration.zero) break;
-      final source = await verify(media, remaining);
-      if (!current()) return [];
-      if (source != null) confirmed.add((item: _catalogFeature(media, 'Siguiente temporada'), source: source));
-    }
-    return confirmed;
+        if (!active()) return List.of(confirmed);
+        // This lookup also counts against the global deadline.
+        final sequels = await loadSequels();
+        if (!active()) return List.of(confirmed);
+        for (final media in sequels.take(4)) {
+          if (!active()) break;
+          final source = await verify(media, remaining(), active);
+          if (!active()) break;
+          if (source != null) {
+            confirmed.add((item: _catalogFeature(media, 'Siguiente temporada'), source: source));
+          }
+        }
+        return List.of(confirmed);
+      },
+    );
   }
 
   Featured _catalogFeature(Map item, String reason, {int? match}) {
@@ -698,11 +717,8 @@ class _StreamingHomeState extends State<StreamingHome> {
                 rotation: rotation, interval: interval, animations: animations,
                 onFeedback: _recordFeedback,
                 onView: (item) {
-                  final source = _heroSources[item.identity];
-                  if (source != null) {
-                    _openedHero = item.identity;
-                    _openSource(source);
-                  }
+                  _openedHero = item.identity;
+                  unawaited(_openRecommended(item));
                 },
               )
             else
