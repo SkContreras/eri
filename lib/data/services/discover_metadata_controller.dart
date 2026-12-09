@@ -8,6 +8,7 @@ import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
@@ -61,7 +62,7 @@ class DiscoverMetadataController extends ChangeNotifier {
   ];
   Map<CatalogDestination, CatalogEvidence> get localEvidence =>
       Map.unmodifiable({for (final entry in _local.entries)
-        if (entry.value.id != null || entry.value.title != null || entry.value.episodes != null)
+        if (entry.value.id != null || entry.value.offlineId!=null || entry.value.title != null || entry.value.episodes != null)
           entry.key: entry.value});
 
   static Future<CatalogEvidence> _readLocal(CatalogDestination source) async {
@@ -162,8 +163,24 @@ class DiscoverMetadataController extends ChangeNotifier {
       for (var start = 0; start < missing.length && current(); start += 8) {
         final batch = missing.skip(start).take(8).toList();
         final values = await Future.wait(batch.map((key) async {
-          try { return await _readEvidence(key); }
-          catch (_) { return const CatalogEvidence(); }
+          CatalogEvidence local;
+          try{local=await _readEvidence(key);}catch(_){local=const CatalogEvidence();}
+          final visible=_visible[key];
+          if(local.id!=null||visible==null||!current())return local;
+          try{
+            final item=visible.item;
+            final match=await OfflineAnimeDatabase.resolve(item.title,
+              year:DiscoverIdentityIndex.itemYear(item),count:item.episodeCount??local.episodes,
+              hint:item.anilistId);
+            if(match?.strong==true&&current()){
+              final cached=local.title==null?null:await OfflineAnimeDatabase.resolve(local.title!,
+                count:local.episodes,verifiedId:match!.identity.anilist);
+              if(local.title==null||cached?.strong==true){
+                return CatalogEvidence(title:local.title,episodes:local.episodes,offlineId:match!.identity.anilist);
+              }
+            }
+          }catch(_){}
+          return local;
         }));
         if (!current()) return;
         var updated = false;
@@ -171,7 +188,7 @@ class DiscoverMetadataController extends ChangeNotifier {
           if (_visible.containsKey(batch[i])) {
             final value = values[i];
             _local[batch[i]] = value;
-            if (value.id != null || value.title != null || value.episodes != null) updated = true;
+            if (value.id != null || value.offlineId!=null || value.title != null || value.episodes != null) updated = true;
           }
         }
         if (updated) notifyListeners();
@@ -185,7 +202,7 @@ class DiscoverMetadataController extends ChangeNotifier {
           final item = entry.value.item;
           if (item.title.length > 200) continue;
           final identity = index.resolve(entry.value.source, item, _local[entry.key]);
-          if (identity.media != null) continue;
+          if (identity.media != null || _local[entry.key]?.offlineId!=null) continue;
           final key = DiscoverIdentityIndex.titleKey(item.title);
           if (!_attempted.contains(key)) titles.putIfAbsent(key, () => item.title);
           if (titles.length >= batchSize ||

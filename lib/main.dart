@@ -11,6 +11,7 @@ import 'package:jiruhub/controllers/application_controller.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/utils/startup_options.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -121,6 +122,7 @@ void main(List<String> args) async {
     Get.put(PaletteController(), permanent: true);
     stderr.writeln('サメeri: starting interface');
     runApp(const MainApp());
+    unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
       try {
         await ExtensionUtils.ensureInitialized();

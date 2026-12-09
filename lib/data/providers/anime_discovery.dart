@@ -9,6 +9,8 @@ import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/discovery_cache_policy.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/offline_anime_index.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
@@ -215,6 +217,24 @@ class AnimeDiscovery {
     relations{edges{relationType node{id type isAdult}}}
   ''';
 
+  /// Augment a verified public AniList row with cross-catalog aliases. Manami
+  /// does not provide reliable adult flags or typed relationships, so those
+  /// fields must never be synthesized from it.
+  static Future<Map<Object?,Object?>> _enrichSeries(Map<Object?,Object?> row)async{
+    final id=row['id'];
+    if(id is! int||row['isAdult']!=false)return row;
+    final local=await OfflineAnimeDatabase.byId('anilist',id);
+    if(local==null)return row;
+    final mal=row['idMal'],date=row['startDate'],format=row['format'];
+    final year=date is Map?date['year']:null;
+    if(mal is int&&local.mal!=null&&mal!=local.mal||
+       year is int&&local.year!=null&&year!=local.year||
+       format=='MOVIE'&&local.type!='MOVIE'||format=='TV'&&local.type!='TV')return row;
+    if(!(mal is int&&mal==local.mal)&&!titles(row).any((a)=>local.aliases.any(
+      (b)=>OfflineAnimeIdentity.key(a)==OfflineAnimeIdentity.key(b))))return row;
+    return {...row,'synonyms':<String>{...titles(row),...local.aliases}.toList()};
+  }
+
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {
     if(id<=0||!metadataEnabled)return null;
     final value=await _cached('series.installment.$id',(token) async {
@@ -222,8 +242,8 @@ class AnimeDiscovery {
         +_seriesFields+'}}',{'id':id},token,stage:'series');
       final row=result?['Media'];
       return row is Map<Object?,Object?> && row['id']==id && row['isAdult']==false?row:null;
-    },recommendation:false);
-    return value is Map<Object?,Object?>?value:null;
+    },recommendation:false,ttl:const Duration(days:7));
+    return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
   }
 
   static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title) async {
@@ -237,8 +257,8 @@ class AnimeDiscovery {
       final matches=rows.whereType<Map<Object?,Object?>>().where((row)=>
         row['isAdult']==false&&titles(row).any((name)=>normalize(name)==normalize(title))).toList();
       return matches.length==1?matches.single:null;
-    },recommendation:false);
-    return value is Map<Object?,Object?>?value:null;
+    },recommendation:false,ttl:const Duration(days:7));
+    return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
   }
 
   static Future<Map?> lookup(String title, {bool recommendation = true}) async {

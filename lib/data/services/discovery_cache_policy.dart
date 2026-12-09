@@ -16,7 +16,7 @@ class DiscoveryCachePolicy {
       if (suffix.startsWith('rec.') || suffix.startsWith('meta.')) {
         suffix = suffix.substring(suffix.indexOf('.') + 1);
       }
-      if (suffix.startsWith('title.') || suffix.startsWith('trailer.') ||
+      if (suffix.startsWith('title.') || suffix.startsWith('trailer.') || suffix.startsWith('series.installment.') || suffix.startsWith('series.title.') ||
           suffix == 'popular' || suffix.startsWith('home.catalog.') ||
           suffix.startsWith('global.trait.frequency.')) return suffix;
     }
@@ -24,7 +24,7 @@ class DiscoveryCachePolicy {
   }
 
   static Duration ttlFor(String key) {
-    if (key.startsWith('global.trait.frequency.')) return const Duration(days: 7);
+    if (key.startsWith('global.trait.frequency.') || key.startsWith('series.')) return const Duration(days: 7);
     if (key.startsWith('home.catalog.')) return const Duration(hours: 1);
     return const Duration(hours: 24);
   }

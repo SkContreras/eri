@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -128,9 +130,23 @@ class HomeAnimeIdentityStore {
         if ((manualId == null || manualId == cachedId) && saved?['aliases'] is List) {
           aliases.addAll((saved!['aliases'] as List).whereType<String>());
         }
+        final counts={...input.counts,...HomeAnimeIdentity.episodeCounts(detail)};
+        int? offline;
+        if(manualId==null&&cachedId==null&&current()){
+          final known=UnifiedCatalogStore.releaseFor(source.package,source.url);
+          if(known!=null)offline=known;
+          else{
+            final match=await OfflineAnimeDatabase.resolve(detail?.title??input.title,
+              year:HomeAnimeIdentity.titleYear(input.title),count:counts.length==1?counts.single:null);
+            if(match?.strong==true&&current()){
+              offline=match!.identity.anilist;
+              aliases.addAll(match.identity.aliases);
+            }
+          }
+        }
         return KnownAnimeDestination(source: source, watched: input.watched,
           titles: aliases.where((title) => title.trim().isNotEmpty).toList(),
-          counts: {...input.counts, ...HomeAnimeIdentity.episodeCounts(detail)}, id: manualId ?? cachedId);
+          counts: counts, id: manualId ?? cachedId ?? offline);
       }));
       if (!current()) break;
       result.addAll(batch);

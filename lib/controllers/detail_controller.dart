@@ -12,6 +12,8 @@ import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_source_discovery.dart';
@@ -105,7 +107,7 @@ class DetailPageController extends GetxController {
     _structurePermission=JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
       ++_structureEpoch;officialStructure.value=null;
       _resetCatalog();
-      if(AnimeDiscovery.metadataEnabled) unawaited(_loadOfficialStructure());
+      unawaited(_loadOfficialStructure());
     });
     onRefresh();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([
@@ -277,20 +279,53 @@ class DetailPageController extends GetxController {
     final linked=int.tryParse(aniListID.value);
     final verified=UnifiedCatalogStore.releaseFor(package,url);
     bool current()=>_sourceAvailable && identical(detail,selected) &&
-      epoch==_structureEpoch && AnimeDiscovery.metadataEnabled &&
+      epoch==_structureEpoch &&
       (int.tryParse(aniListID.value)==linked);
     if(selected==null||type!=ExtensionType.bangumi||extension?.nsfw==true||!current())return;
     try {
-      final known=linked!=null&&linked>0?linked:verified;
-      final raw=known!=null&&known>0
-        ?await AnimeDiscovery.seriesInstallmentById(known)
-        :await AnimeDiscovery.seriesInstallmentByTitle(selected.title);
+      final counts=<int>{
+        for(final group in selected.episodes??const <ExtensionEpisodeGroup>[])
+          if(group.urls.isNotEmpty&&group.urls.map(SeasonResolver.number).whereType<int>().toSet().length==group.urls.length)
+            group.urls.length,
+      };
+      final existing=linked!=null&&linked>0?linked:verified;
+      final local=await OfflineAnimeDatabase.resolve(selected.title,
+        count:counts.length==1?counts.single:null,verifiedId:existing);
       if(!current())return;
+      final known=existing??(local?.strong==true?local!.identity.anilist:null);
+      final permitted=AnimeDiscovery.metadataEnabled;
+      Map<Object?,Object?>? raw;
+      if(permitted){
+        raw=known!=null&&known>0
+          ?await AnimeDiscovery.seriesInstallmentById(known)
+          :await AnimeDiscovery.seriesInstallmentByTitle(selected.title);
+      }
+      if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       final seed=OfficialInstallment.decode(raw);
-      if(seed==null||!seed.regular)return;
+      if(seed==null){
+        // Offline-only identity is deliberately a single release. Manami has
+        // no typed sequel graph/adult flags. Never search other extensions or
+        // persist a series-wide binding using this incomplete structure.
+        final identity=local?.strong==true?local!.identity:null;
+        if(identity==null||identity.anilist==null||!const {'TV','ONA'}.contains(identity.type))return;
+        final release=OfficialInstallment(id:identity.anilist!,title:identity.title,
+          aliases:identity.aliases,format:identity.type,count:identity.episodes,date:null,
+          finished:identity.status=='FINISHED',relationsKnown:false,prequels:const {},
+          sequels:const {},related:const {},malId:identity.mal);
+        final graph=OfficialAnimeStructure.build(release,[release]);
+        if(!graph.corroborates(selected)||!current())return;
+        final origin=_origin(selected,release.id);
+        if(origin==null)return;
+        _resetCatalog();
+        officialStructure.value=graph;_catalogSources[origin.key]=origin;
+        _publishCatalog(localOnly:true);
+        return;
+      }
+      if(!seed.regular)return;
       final structure=await OfficialSeriesLoader.load(seed,(id)async=>
-        OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),current:current);
-      if(!current()||!seed.exactTitle(selected.title))return;
+        OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
+        current:()=>current()&&AnimeDiscovery.metadataEnabled);
+      if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title))return;
       var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id;
       if(!corroborated){
         var meta=tmdbDetail;
@@ -345,12 +380,13 @@ class DetailPageController extends GetxController {
   }
   List<OfficialEpisodeEquivalence> get catalogEquivalences=>UnifiedCatalogStore.equivalences(officialStructure.value,tmdbDetail);
   void refreshCatalogEquivalences()=>_publishCatalog();
-  void _publishCatalog(){
+  void _publishCatalog({bool localOnly=false}){
     final structure=officialStructure.value;
-    if(structure==null||!_sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
-    final catalog=UnifiedEpisodeCatalog.build(structure,tmdbDetail,_catalogSources.values,equivalences:catalogEquivalences);
+    if(structure==null||!_sourceAvailable||(!localOnly&&!AnimeDiscovery.metadataEnabled))return;
+    final catalog=UnifiedEpisodeCatalog.build(structure,localOnly?null:tmdbDetail,_catalogSources.values,
+      equivalences:localOnly?const []:catalogEquivalences);
     unifiedCatalog.value=catalog;
-    if(catalog.playable)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
+    if(catalog.playable&&!localOnly)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
   }
   Future<void> _startCatalog(OfficialAnimeStructure structure,ExtensionDetail selected)async{
     _resetCatalog();

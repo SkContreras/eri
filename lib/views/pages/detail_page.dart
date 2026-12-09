@@ -393,7 +393,7 @@ class _DetailPageState extends State<DetailPage> {
             UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey]),
           builder:(context,box,_)=>AnimeDetailView(
             detail:detail,tmdb:tmdb,history:history,group:group,
-            structure:box.get(SettingKey.homeMetadata)==true?structure:null,
+            structure:structure,
             catalog:box.get(SettingKey.homeMetadata)==true?catalog:null,catalogLoading:catalogLoading,
             canonicalProgress:catalog==null?const {}:EpisodeProgressStore.canonicalSnapshot(catalog,box.get(SettingKey.episodeProgress)),
             originPackage:widget.package,onUnifiedPlay:_playUnified,unifiedBusy:_openingEpisode,

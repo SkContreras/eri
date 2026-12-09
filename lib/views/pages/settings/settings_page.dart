@@ -14,6 +14,8 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/offline_anime_index.dart';
 import 'package:jiruhub/controllers/application_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/log.dart';
@@ -92,6 +94,39 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
+  Widget _offlineIdentitySettings(){
+    final es=Localizations.localeOf(context).languageCode=='es';
+    return SettingsExpanderTile(icon:Icons.storage_outlined,
+      title:es?'Identidad de anime sin conexión':'Offline anime identity',
+      subTitle:es?'Manami · Anime Offline Database':'Manami · Anime Offline Database',
+      content:ValueListenableBuilder<OfflineIndexStatus>(
+        valueListenable:OfflineAnimeDatabase.status,builder:(context,state,_){
+          final ready=state.version!=null;
+          final size=(state.bytes/1024/1024).toStringAsFixed(1);
+          return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text(ready?'Manami ${state.version} · ${state.count} ${es?"registros":"records"} · ${size} MiB (JSONL)':
+              (es?'No instalada. Descarga el catálogo público para reconocer alias e IDs sin Internet.':'Not installed. Download the public catalog to resolve aliases and IDs offline.')),
+            if(state.updating)const Padding(padding:EdgeInsets.symmetric(vertical:10),child:LinearProgressIndicator()),
+            if(state.error!=null)Text(es?'No se pudo completar la operación. Se conserva el índice anterior si existe.':'Operation failed. The previous index is retained if present.'),
+            SettingsTile(title:ready?(es?'Buscar actualización':'Check for update'):(es?'Descargar e indexar':'Download and index'),
+              buildSubtitle:()=>es?'Descarga JSONL oficial (aprox. 60 MiB en la versión consultada), verifica SHA-256 y crea un índice local.':'Download the official JSONL (about 60 MiB in the reviewed release), verify SHA-256 and build a local index.',
+              onTap:state.updating?null:()async{await OfflineAnimeDatabase.update();}),
+            SettingsSwitchTile(title:es?'Actualización automática semanal':'Weekly automatic update',
+              buildSubtitle:()=>es?'Consulta GitHub mientras la aplicación está abierta. No envía tus búsquedas, biblioteca ni historial.':'Checks GitHub while the app is open. Does not send searches, library or history.',
+              buildValue:()=>OfflineAnimeDatabase.auto,onChanged:(value)async{
+                await OfflineAnimeDatabase.setAuto(value);
+                if(mounted)setState((){});
+              }),
+            SettingsTile(title:'Manami — Anime Offline Database',buildSubtitle:()=>OfflineAnimeIndex.license,
+              onTap:null),
+            if(ready)SettingsTile(title:es?'Eliminar índice local':'Remove local index',
+              buildSubtitle:()=>es?'No elimina favoritos ni historial.':'Does not remove favorites or history.',
+              onTap:state.updating?null:()async{await OfflineAnimeDatabase.remove();if(mounted)setState((){});}),
+          ]);
+        }),
+    );
+  }
+
   List<Widget> _buildContent() {
     return [
       if (!Platform.isAndroid) ...[
@@ -101,6 +136,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 16),
       ],
+      _offlineIdentitySettings(),
       if (!Platform.isAndroid) ...[
         SettingsExpanderTile(
           icon: Icons.home_outlined,

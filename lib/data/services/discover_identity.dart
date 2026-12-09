@@ -6,8 +6,10 @@ typedef CatalogDestination = ({String package, String url});
 typedef CatalogMedia = Map<dynamic, dynamic>;
 
 class CatalogEvidence {
-  const CatalogEvidence({this.id, this.title, this.episodes});
+  const CatalogEvidence({this.id, this.title, this.episodes,this.offlineId});
   final int? id;
+  // Local dataset corroboration is not a user-linked tracking ID.
+  final int? offlineId;
   final String? title;
   final int? episodes;
 }
@@ -164,6 +166,13 @@ class DiscoverIdentityIndex {
           ((year != null && year == mediaYear(row)) ||
            (count != null && count == episodes) || _artworkMatches(item, row));
     }).toList();
+    final offline=local?.offlineId;
+    if(offline!=null&&offline>0){
+      if((candidates.isNotEmpty&&(compatibleIds.length!=1||compatibleIds.single!=offline))||
+        (item.anilistId!=null&&item.anilistId!=offline)||(artworkId!=null&&artworkId!=offline)||
+        (_byId[offline]!=null&&!compatible(_byId[offline]!)))return const CatalogIdentity(conflict:true);
+      return CatalogIdentity(id:offline,media:_byId[offline]);
+    }
     if (confirmed.length == 1 && compatibleIds.length == 1) {
       final id = confirmed.single;
       return CatalogIdentity(id: id, media: _byId[id]);

@@ -58,3 +58,9 @@ compares only the bounded candidates and known observations, not every server
 or every stream variant. Special episodes and incomplete or ambiguous source
 numbering remain on the original source view. External mapping import requires
 reviewed/appropriately licensed data; no third-party database is bundled.
+
+## Phase 4 — Manami local identity index
+
+Manami's official public JSONL release is downloaded explicitly (or weekly after opt-in) from GitHub, checked against the release asset SHA-256 and length, then indexed in a worker isolate. Updates compare the digest and skip identical snapshots; upstream publishes whole snapshots, not row deltas. The disk index is separate from Isar/Hive user records. It stores record offsets in 256 immutable shards and retains at most six in RAM. One previous generation survives activation. No new native SQLite dependency or Isar schema migration is required. The initial release can be about 60 MiB uncompressed; temporary space and indexes require additional storage. The app does not bundle Manami data.
+
+Source: https://github.com/manami-project/anime-offline-database . License: ODbL 1.0 + DbCL 1.0 (see the upstream release LICENSE; attribution and source metadata are preserved). Derived index remains local. If redistributed, comply with ODbL/DbCL and provide the corresponding database and license notices as required. Manami identities supply alias, year, episode-count and cross-provider ID evidence, not an adult flag or TV season graph. Exact aliases require unique corroboration; source IDs cannot resolve otherwise ambiguous matches. Discover uses the local index before online title lookup, Home uses it for already-known anime, and Details enriches verified AniList releases or shows an incomplete local-only release when metadata is unavailable. No title is transmitted to GitHub; online provider permissions remain separate. When no typed graph is available, the original playable list remains authoritative.
