@@ -631,8 +631,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           const SizedBox(height: 14),
           Wrap(spacing: 14, runSpacing: 5, children: [
             if (it.match != null)
-              Text('${it.match}% para ti', style: TextStyle(
-                color: c.accentAlt, fontSize: 14, fontWeight: FontWeight.w700)),
+              Tooltip(
+                message: 'Posición relativa de afinidad entre las recomendaciones actuales; no es una probabilidad.',
+                child: Text('Percentil ${it.match} de afinidad', style: TextStyle(
+                  color: c.accentAlt, fontSize: 14, fontWeight: FontWeight.w700)),
+              ),
             for (final m in it.meta)
               Text(m, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           ]),

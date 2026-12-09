@@ -27,9 +27,17 @@ class RecommendationService {
     DateTime? lastWatched,
     DateTime? ratedAt,
     double? rating,
+    int? watchedSeconds,
+    int activeDays = 0,
   }) {
+    // Older histories have no measured playback: retain their legacy weight.
+    // Measured brief visits get less credit, while sustained viewing grows
+    // smoothly toward (but never above) the completed-series bonus.
+    final base = completed ? 3.0 : watchedSeconds == null ? 1.25 :
+        .2 + 1.9 * (1 - math.exp(-math.max(0, watchedSeconds) / 7200)) +
+        .65 * (1 - math.exp(-math.max(0, activeDays) / 4));
     final implicit = watched && lastWatched != null
-        ? implicitWeight(completed ? 3 : 1.25, lastWatched, now) : 0.0;
+        ? implicitWeight(base, lastWatched, now) : 0.0;
     final explicit = rating == null ? 0.0 : (rating - 5) * 1.2;
     // Favorites stay meaningful even when an old watch has decayed.
     final abandoned = dropped ? implicitWeight(1.5, ratedAt ?? now, now) : 0.0;
@@ -41,6 +49,7 @@ class RecommendationService {
     Set<int> knownIds = const {},
     Set<String> knownTitles = const {},
     Map<int, DateTime> exposed = const {},
+    TraitFrequency? traitFrequency,
     required DateTime now,
     bool adultAllowed = false,
   }) {
@@ -70,16 +79,8 @@ class RecommendationService {
 
     final raw = {for (final entry in unique.entries)
       entry.key: UserTasteProfile.features(entry.value)};
-    final frequency = <String, int>{};
-    for (final traits in raw.values) {
-      for (final key in traits.keys) {
-        frequency.update(key, (count) => count + 1, ifAbsent: () => 1);
-      }
-    }
-    Map<String, double> weighted(Map<String, double> traits) => {
-      for (final entry in traits.entries)
-        entry.key: entry.value * (1 + math.log((raw.length + 1) / ((frequency[entry.key] ?? 0) + 1))),
-    };
+    Map<String, double> weighted(Map<String, double> traits) =>
+        traitFrequency?.apply(traits) ?? traits;
 
     final profile = <String, double>{};
     final bySeed = <int, Map<String, double>>{};
@@ -136,12 +137,8 @@ class RecommendationService {
       final votes = _votes(media);
       final quality = rating == null ? null
           : ((rating * votes + average * 50) / (votes + 50)) / 100;
-      var score = 0.0;
-      var weights = 0.0;
-      if (affinity != null) { score += .60 * affinity; weights += .60; }
-      if (endorsed != null) { score += .25 * endorsed; weights += .25; }
-      if (quality != null) { score += .15 * quality; weights += .15; }
-      score = weights == 0 ? .5 : score / weights;
+      var score = combinedScore(affinity: affinity, endorsement: endorsed,
+        quality: quality, personalized: maxSeed > 0);
       final exposure = exposed[id];
       if (exposure != null) {
         final age = now.difference(exposure).inMinutes;
@@ -156,6 +153,49 @@ class RecommendationService {
       if (score != 0) return score;
       return (a.media['id'] as int).compareTo(b.media['id'] as int);
     });
+  }
+
+  /// Fixed per-profile weights: new positive evidence cannot lower the
+  /// candidate's score. Cold start uses the same quality-only scale for every
+  /// candidate, rather than candidate-specific weight renormalization.
+  static double combinedScore({double? affinity, double? endorsement,
+      double? quality, required bool personalized}) {
+    if (!personalized) return quality ?? .5;
+    return .60 * (affinity ?? 0) + .25 * (endorsement ?? 0) +
+        .15 * (quality ?? 0);
+  }
+
+  /// A percentile of measured affinity within this batch, NOT a probability
+  /// the user will like the title. Hide it for sparse or undifferentiated data.
+  static Map<int, int> affinityPercentiles(List<RankedAnime> ranked,
+      Iterable<AnimeTaste> history, {bool adultAllowed = false}) {
+    final positive = <int, double>{};
+    for (final seed in history) {
+      final id = seed.media['id'];
+      if (id is! int || !seed.weight.isFinite || seed.weight <= 0 ||
+          (!adultAllowed && seed.media['isAdult'] != false) ||
+          UserTasteProfile.features(seed.media).isEmpty) continue;
+      positive.update(id, (weight) => math.max(weight, seed.weight),
+        ifAbsent: () => seed.weight);
+    }
+    if (positive.length < 3 ||
+        positive.values.fold<double>(0, (sum, weight) => sum + weight) < 6) return {};
+    final eligible = ranked.where((row) =>
+        row.affinity != null && row.affinity!.isFinite).toList();
+    if (eligible.length < 5) return {};
+    final values = eligible.map((row) => row.affinity!).toList()..sort();
+    if (values.last - values.first < .10) return {};
+    const epsilon = 1e-9;
+    final result = <int, int>{};
+    for (final row in eligible) {
+      final affinity = row.affinity!;
+      if (affinity < .20) continue;
+      final below = values.where((value) => value < affinity - epsilon).length;
+      final tied = values.where((value) => (value - affinity).abs() <= epsilon).length;
+      // Midrank percentile gives identical affinities identical labels.
+      result[row.media['id'] as int] = (100 * (below + tied / 2) / values.length).round();
+    }
+    return result;
   }
 
   static Map<int, int> franchises(Iterable<Map> media) {

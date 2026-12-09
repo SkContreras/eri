@@ -39,4 +39,22 @@ void main() {
     expect(result.days,3);
     expect(result.seconds,1800);
   });
+
+  test('coverage uses clipped, merged ranges and does not sum duplicate servers', () {
+    final episode = {'duration': 1000, 'ranges': [[0, 700], [500, 1200]]};
+    final groups = [
+      {'count': 2, 'episodes': {'0': episode, '1': episode, '2': episode}},
+      {'count': 2, 'episodes': {'0': episode}},
+    ];
+    expect(TasteSignalService.coverageSeconds(groups), 2000);
+    expect(TasteSignalService.coverageSeconds([]), 0);
+  });
+
+  test('progress buckets change at useful intervals, not every playback write', () {
+    expect(TasteSignalService.activityBucket(0), 0);
+    expect(TasteSignalService.activityBucket(59), 0);
+    expect(TasteSignalService.activityBucket(60), 1);
+    expect(TasteSignalService.activityBucket(899), 1);
+    expect(TasteSignalService.activityBucket(900), 2);
+  });
 }

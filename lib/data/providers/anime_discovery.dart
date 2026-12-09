@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
+import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
@@ -178,6 +179,34 @@ class AnimeDiscovery {
       return r?['Page']?['media'] ?? [];
     }, recommendation: true);
     return data is List ? data.whereType<Map>().where((m) => m['isAdult'] == false).toList() : [];
+  }
+
+  /// A fixed public sample across catalog eras, independent of seed IDs,
+  /// selected genres and individual recommendation candidates. Cache only
+  /// aggregate frequencies, never titles or the user's history.
+  static Future<TraitFrequency?> globalTraitFrequency() async {
+    if (!enabled) return null;
+    final raw = await _cached('global.trait.frequency.v1', (token) async {
+      const years = [1995, 2005, 2010, 2015, 2020, 2025];
+      final sections = years.map((year) =>
+          'y$year:Page(page:1,perPage:30){media(type:ANIME,isAdult:false,'
+          'seasonYear:$year,sort:ID){id isAdult genres tags{name rank isAdult '
+          'isMediaSpoiler isGeneralSpoiler}}}').join(' ');
+      final response = await _query('{$sections}', {}, token);
+      if (response == null) throw StateError('Missing reference catalog');
+      final catalog = <Map>[];
+      for (final year in years) {
+        final section = response['y$year'];
+        final rows = section is Map ? section['media'] : null;
+        if (rows is! List) throw StateError('Invalid reference catalog');
+        catalog.addAll(rows.whereType<Map>());
+      }
+      final reference = TraitFrequency.fromCatalog(catalog);
+      if (reference.documents < TraitFrequency.minimumDocuments ||
+          reference.counts.isEmpty) throw StateError('Insufficient reference catalog');
+      return reference.toJson();
+    }, recommendation: true, ttl: const Duration(days: 7));
+    return enabled ? TraitFrequency.fromJson(raw) : null;
   }
 
   // Search several genre-specific pools, not just the global popularity chart.

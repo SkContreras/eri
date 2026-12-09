@@ -1,5 +1,6 @@
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/recommendation_service.dart';
+import 'package:jiruhub/models/user_taste_profile.dart';
 
 typedef LaterAnimeOutcome = ({
   int id,
@@ -24,13 +25,14 @@ class RecommendationEvaluation {
     required Set<int> playableAtCutoff,
     required Iterable<LaterAnimeOutcome> outcomes,
     Map<int, Map<int, int>> communityAtCutoff = const {},
+    TraitFrequency? traitFrequencyAtCutoff,
     bool adultAllowed = false,
     int heroSize = 6,
   }) {
     final history = tasteAtCutoff.toList();
     final ranked = RecommendationService.rank(catalogAtCutoff, history,
       community: communityAtCutoff, knownIds: seenOrSavedAtCutoff,
-      adultAllowed: adultAllowed, now: cutoff);
+      adultAllowed: adultAllowed, now: cutoff, traitFrequency: traitFrequencyAtCutoff);
     int id(RankedAnime entry) => entry.media['id'] as int;
     final eligible = ranked.map(id).toSet();
     final positives = outcomes.where((item) =>

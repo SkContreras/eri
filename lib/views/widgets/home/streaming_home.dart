@@ -150,13 +150,22 @@ class _StreamingHomeState extends State<StreamingHome> {
         ? DateTime.fromMillisecondsSinceEpoch(raw) : null;
     double weightOf(String key, {bool complete = false}) {
       final rating = ratings[key];
-      final last = lastSeen[key] ?? TasteSignalService.activity(coverage[key] ?? [], now).last;
+      final groups = coverage[key] ?? const <Map>[];
+      final activity = TasteSignalService.activity(groups, now);
+      final historical = lastSeen[key];
+      final last = historical == null ||
+          (activity.last != null && activity.last!.isAfter(historical))
+          ? activity.last : historical;
+      final covered = TasteSignalService.coverageSeconds(groups);
+      final watchedSeconds = activity.seconds > covered ? activity.seconds : covered;
       final score = rating is Map ? rating['score'] : null;
       return RecommendationService.seedWeight(
         favorite: liked.contains(key), completed: complete, watched: last != null,
         dropped: rating is Map && rating['dropped'] == true,
         lastWatched: last, ratedAt: rating is Map ? dateOf(rating['at']) : null,
         rating: score is num ? score.toDouble() : null, now: profileDate,
+        watchedSeconds: groups.isEmpty ? null : watchedSeconds,
+        activeDays: activity.days,
       );
     }
 
@@ -336,8 +345,15 @@ class _StreamingHomeState extends State<StreamingHome> {
         final order = b.value.weight.compareTo(a.value.weight);
         return order != 0 ? order : a.key.compareTo(b.key);
       });
-    final pool = await AnimeDiscovery.recommendationPool(representatives.take(5).map((e) => e.key),
-        adultAllowed: adultAllowed);
+    final poolFuture = AnimeDiscovery.recommendationPool(
+        representatives.take(5).map((e) => e.key), adultAllowed: adultAllowed);
+    // Do not make the Hero wait on an unavailable global reference catalog.
+    final frequencyFuture = online && representatives.isNotEmpty
+        ? AnimeDiscovery.globalTraitFrequency()
+            .timeout(const Duration(seconds: 3), onTimeout: () => null)
+            .catchError((Object _) => null)
+        : null;
+    final pool = await poolFuture;
     if (!current()) return empty();
 
     // Reuse metadata already returned by AniList for every unresolved
@@ -400,10 +416,13 @@ class _StreamingHomeState extends State<StreamingHome> {
       .take(25).map((entry) => entry.media).toList();
     final remote = [...pool.media.where((item) => pool.links.containsKey(item['id'])),
       ...pool.media.where((item) => !pool.links.containsKey(item['id']))];
+    final traitFrequency = frequencyFuture == null ? null : await frequencyFuture;
+    if (!current()) return empty();
     final ranked = RecommendationService.rank([
       ...remote.take(100 - localPool.length), ...localPool,
     ], seeds.values, community: pool.links, knownIds: {...knownIds, ...sequelIds},
       knownTitles: titleFallback, adultAllowed: adultAllowed, now: now,
+      traitFrequency: traitFrequency,
       exposed: {for (final entry in exposure.entries)
         if (entry.key is int && dateOf(entry.value) != null)
           entry.key as int: dateOf(entry.value)!});
@@ -412,9 +431,10 @@ class _StreamingHomeState extends State<StreamingHome> {
     ]);
     final personalized = RecommendationService.diversify(ranked,
       limit: 12, franchiseIds: franchises);
+    final percentiles = RecommendationService.affinityPercentiles(ranked, seeds.values,
+      adultAllowed: adultAllowed);
     Featured feature(RankedAnime entry) => _catalogFeature(entry.media,
-        entry.reason ?? 'Para descubrir', match: entry.affinity == null
-          ? null : (entry.affinity! * 100).round());
+        entry.reason ?? 'Para descubrir', match: percentiles[entry.media['id']]);
 
     LocalCatalogAnime? localFor(Map media) => localById[media['id']] ??
         AnimeDiscovery.titles(media).map((title) => localByTitle[AnimeDiscovery.normalize(title)])
@@ -780,8 +800,22 @@ class _StreamingHomeState extends State<StreamingHome> {
     final watchDays = animeHistory.map((item) =>
       '${AnimeDiscovery.normalize(item.title)}:${item.date.toIso8601String().substring(0, 10)}')
         .toSet().toList()..sort();
+    final playbackRows = PlaybackTasteStore.read();
+    final activityGroups = <String, List<Map>>{};
+    for (final row in playbackRows.values.whereType<Map>()) {
+      final title = row['title'];
+      if (title is! String) continue;
+      final key = AnimeDiscovery.normalize(title);
+      if (key.isNotEmpty) (activityGroups[key] ??= []).add(row);
+    }
+    final activityBuckets = <String>[];
+    for (final entry in activityGroups.entries) {
+      final activity = TasteSignalService.activity(entry.value, now);
+      activityBuckets.add('${entry.key}:${TasteSignalService.activityBucket(activity.seconds)}:${activity.days}');
+    }
+    activityBuckets.sort();
     final completedGroups = [
-      for (final entry in PlaybackTasteStore.read().entries)
+      for (final entry in playbackRows.entries)
         if (entry.value is Map && (entry.value as Map)['count'] is int &&
             TasteSignalService.groupComplete(entry.value as Map, (entry.value as Map)['count'] as int))
           entry.key.toString(),
@@ -791,7 +825,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     final profileKey = [
       online, adultAllowed, _count, now.year, now.month, now.day,
       familiar.toList()..sort(), animeFavorites.map((item) => item.title).toSet().toList()..sort(),
-      watchDays, completedGroups, sources, _feedback, picks, ratings,
+      watchDays, activityBuckets, completedGroups, sources, _feedback, picks, ratings,
     ].join('|');
     if (_profileKey != profileKey) {
       _profileKey = profileKey;

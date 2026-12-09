@@ -82,6 +82,34 @@ class TasteSignalService {
       days: perDay.values.where((v) => v >= 60).length, last: last);
   }
 
+  /// Distinct covered media seconds in the best documented source/group.
+  /// Do not sum duplicate copies of the same series across servers.
+  static int coverageSeconds(Iterable<Map> groups) {
+    var best = 0;
+    for (final group in groups) {
+      final count = group['count'];
+      final episodes = group['episodes'];
+      if (count is! int || count < 1 || episodes is! Map) continue;
+      var total = 0;
+      for (final entry in episodes.entries) {
+        final index = int.tryParse(entry.key.toString());
+        final episode = entry.value;
+        if (index == null || index < 0 || index >= count ||
+            episode is! Map || episode['duration'] is! int) continue;
+        final duration = episode['duration'] as int;
+        if (duration <= 0) continue;
+        final ranges = readRanges(episode['ranges']).map((r) =>
+            [r[0].clamp(0, duration).toInt(), r[1].clamp(0, duration).toInt()]);
+        total += coveredSeconds(ranges);
+      }
+      if (total > best) best = total;
+    }
+    return best;
+  }
+
+  /// Re-rank at meaningful progress increments, not every playback write.
+  static int activityBucket(int seconds) => seconds < 60 ? 0 : 1 + seconds ~/ 900;
+
   /// Only a finished AniList work with a matching known episode count and
   /// coverage for every index in one source/group can count as completed.
   static bool seriesComplete(Map media, Iterable<Map> groups) {
