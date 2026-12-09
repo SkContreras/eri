@@ -6,6 +6,8 @@ import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
+import 'package:jiruhub/data/services/discover_pagination.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -25,7 +27,7 @@ class UnifiedCatalog extends StatefulWidget {
     this.localEvidence = const {}, this.metadataEnabled = false,
     this.metadataLoading = false, this.metadataFailed = false,
     this.onMetadataChanged, this.onMetadataRetry,
-    this.filterSelection, this.onFiltersChanged});
+    this.filterSelection, this.onFiltersChanged, this.onOpenDetail});
   final List<SearchResult> sources;
   final Iterable<Map<dynamic, dynamic>> cachedMedia;
   final Map<CatalogDestination, CatalogEvidence> localEvidence;
@@ -33,6 +35,7 @@ class UnifiedCatalog extends StatefulWidget {
   final ValueChanged<bool>? onMetadataChanged;
   final DiscoverFilterSelection? filterSelection;
   final ValueChanged<DiscoverFilterSelection>? onFiltersChanged;
+  final Future<void> Function(CatalogMatch)? onOpenDetail;
   final VoidCallback? onMetadataRetry;
   final String query;
   final ExtensionType? type;
@@ -53,6 +56,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   int? year;
   CatalogOrder order = CatalogOrder.relevance;
   bool bySource = false, filtersOpen = false;
+  bool _opening = false;
   final scroll = ScrollController();
   int get filterCount => (tag == null ? 0 : 1) + (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
 
@@ -90,39 +94,56 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   bool _allowed(Extension source) =>
       widget.canOpenSource?.call(source.package) ?? !source.nsfw;
 
+  bool _available(CatalogMatch match) =>
+      _allowed(match.source) && DiscoverNavigation.valid(match.item.url) &&
+      widget.sources.any((source) =>
+        source.runitme.extension.package == match.source.package &&
+        (source.result?.any((item) => item.url == match.item.url) ?? false));
+
   Future<void> _open(List<CatalogMatch> matches) async {
-    final available = matches.where((match) => _allowed(match.source)).toList();
+    if (_opening || !mounted) return;
+    final available = matches.where(_available).toList();
     if (available.isEmpty) return;
-    Widget dialog(BuildContext context) {
-      final visible = available.where((match) => _allowed(match.source)).toList();
-      if (visible.isEmpty) return SimpleDialog(title: Text('common.no-result'.i18n));
-      return SimpleDialog(
-        title: Text(visible.first.item.title),
-        children: [
-          Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: Text('search.available'.i18n)),
-          for (final match in visible)
-            SimpleDialogOption(onPressed: () {
-              if (_allowed(match.source)) Navigator.pop(context, match);
-            }, child: Row(children: [
-              Expanded(child: Text(match.source.name)), const Icon(Icons.chevron_right, size: 18),
-            ])),
-        ],
+    _opening = true;
+    try {
+      Widget dialog(BuildContext context) {
+        final visible = available.where(_available).toList();
+        if (visible.isEmpty) return SimpleDialog(title: Text('common.no-result'.i18n));
+        return SimpleDialog(
+          title: Text(visible.first.item.title),
+          children: [
+            Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('search.available'.i18n)),
+            for (final match in visible)
+              SimpleDialogOption(onPressed: () {
+                if (_available(match)) Navigator.pop(context, match);
+              }, child: Row(children: [
+                Expanded(child: Text(match.source.name)), const Icon(Icons.chevron_right, size: 18),
+              ])),
+          ],
+        );
+      }
+      final selected = available.length == 1 ? available.first : await showDialog<CatalogMatch>(
+        context: context, builder: (context) {
+          final changes = widget.accessChanges;
+          return changes == null ? dialog(context) : ValueListenableBuilder<int>(
+            valueListenable: changes, builder: (context, _, child) => dialog(context));
+        },
       );
-    }
-    final selected = available.length == 1 ? available.first : await showDialog<CatalogMatch>(
-      context: context, builder: (context) {
-        final changes = widget.accessChanges;
-        return changes == null ? dialog(context) : ValueListenableBuilder<int>(
-          valueListenable: changes, builder: (context, _, child) => dialog(context));
-      },
-    );
-    if (selected == null || !mounted || !_allowed(selected.source)) return;
-    if (Platform.isAndroid) {
-      Get.to<void>(DetailPage(package: selected.source.package, url: selected.item.url, tag: selected.item.url));
-    } else {
-      router.push(Uri(path: '/detail', queryParameters: {
-        'package': selected.source.package, 'url': selected.item.url,
-      }).toString());
+      if (selected == null || !mounted || !_available(selected)) return;
+      final location = DiscoverNavigation.detailLocation(selected.source.package, selected.item.url);
+      if (location == null) return;
+      final open = widget.onOpenDetail;
+      if (open != null) {
+        await open(selected);
+      } else if (Platform.isAndroid) {
+        await Get.to<void>(DetailPage(package: selected.source.package, url: selected.item.url,
+          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url)));
+      } else {
+        await router.push<void>(location);
+      }
+    } finally {
+      _opening = false;
     }
   }
 
@@ -280,7 +301,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     final nativeCount = sources.where((source) => source.nativeApplied.isNotEmpty &&
         (tag == null || source.nativeApplied.containsKey('genre')) &&
         (year == null || source.nativeApplied.containsKey('year'))).length;
-    final hasMore = sources.any((source) => source.hasMore);
+    final hasMore = sources.any((source) => source.hasMore && source.error == null);
+    final stalled = sources.where((source) => source.endReason == DiscoverPageEnd.repeatedPages)
+        .map((source) => source.runitme.extension.name).toList();
     final busy = sources.any((s) => !s.completed);
     final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
     final sections = <String, List<List<CatalogMatch>>>{};
@@ -355,6 +378,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                     TextButton(onPressed: busy ? null : (widget.onRetry ?? widget.onMore),
                       child: Text('search.retry'.i18n)),
                   ])),
+                if (stalled.isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+                    "${'search.repeat-page-limit'.i18n}: ${stalled.join(', ')}",
+                    style: const TextStyle(color: _muted))),
                 if (rows.isNotEmpty && (order == CatalogOrder.popular && rows.every((r) => r.relativePopularity == null) ||
                     (order == CatalogOrder.newest || order == CatalogOrder.oldest) && rows.every((r) => r.releaseDate == null)))
                   Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
@@ -364,7 +391,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
               SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))
             else if (rows.isEmpty && !busy && !bySource)
               SliverToBoxAdapter(child: Center(child: Column(children: [
-                Text((activeFilters && hasMore ? 'search.no-loaded-matches' : 'common.no-result').i18n,
+                Text((failed.isNotEmpty ? 'search.incomplete-results' :
+                  activeFilters && hasMore ? 'search.no-loaded-matches' : 'common.no-result').i18n,
                   style: const TextStyle(color: Colors.white)),
                 if (filterCount > 0) TextButton(onPressed: _reset, child: Text('search.reset'.i18n)),
               ])))
@@ -385,11 +413,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                     SliverPadding(padding: EdgeInsets.fromLTRB(inset + 12, 0, inset, 12),
                       sliver: SliverToBoxAdapter(child: Text('common.no-result'.i18n, style: const TextStyle(color: _muted)))),
                 ],
-            if (sources.any((s) => s.hasMore))
+            if (hasMore)
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(16),
                 child: Center(child: OutlinedButton(onPressed: busy ? null : widget.onMore,
-                  child: Text((activeFilters && rows.isEmpty ? 'search.more-filtered' :
-                    failed.isNotEmpty && rows.isEmpty ? 'search.retry' : 'search.more').i18n))))),
+                  child: Text((activeFilters && rows.isEmpty ? 'search.more-filtered' : 'search.more').i18n))))),
           ]);
         },
       ))),

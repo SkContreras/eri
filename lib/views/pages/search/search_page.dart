@@ -6,6 +6,8 @@ import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/discover_metadata_controller.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/router/router.dart';
 import 'extension_searcher_page.dart';
@@ -25,6 +27,7 @@ class _SearchPageState extends State<SearchPage> {
   late final DiscoverMetadataController _metadata;
   final _workers = <Worker>[];
   final _subscriptions = <StreamSubscription<dynamic>>[];
+  bool _openingSource = false;
 
   void _syncMetadata() => _updateMetadata();
 
@@ -74,6 +77,26 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
+  Future<void> _openSource(String package) async {
+    if (!mounted || _openingSource || !c.canOpenSource(package)) return;
+    final source = c.searchResultList.where((row) => row.runitme.extension.package == package).firstOrNull;
+    if (source == null) return;
+    final filters = DiscoverFilters.copy(source.nativeApplied);
+    final location = DiscoverNavigation.sourceLocation(package, c.search.value, filters: filters);
+    if (location == null) return;
+    _openingSource = true;
+    try {
+      if (Platform.isAndroid) {
+        await Get.to<void>(ExtensionSearcherPage(package: package,
+          keyWord: c.search.value, initialFilters: filters));
+      } else {
+        await router.push<void>(location);
+      }
+    } finally {
+      _openingSource = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final catalog = Obx(() {
@@ -100,16 +123,7 @@ class _SearchPageState extends State<SearchPage> {
       onRetry: c.retryFailed,
       canOpenSource: c.canOpenSource,
       accessChanges: c.accessChanges,
-      onSource: (package) {
-        if (!c.canOpenSource(package)) return;
-        if (Platform.isAndroid) {
-          Get.to<void>(ExtensionSearcherPage(package: package, keyWord: c.search.value));
-        } else {
-          router.push(Uri(path: '/search_extension', queryParameters: {
-            'package': package, 'keyWord': c.search.value,
-          }).toString());
-        }
-      },
+      onSource: _openSource,
     ));
     });
     return Platform.isAndroid ? Scaffold(body: SafeArea(child: catalog)) : catalog;

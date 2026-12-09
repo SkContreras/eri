@@ -168,6 +168,8 @@ void main() {
     expect(find.text('search.local-filter-scope'), findsOneWidget);
     expect(find.text('search.no-loaded-matches'), findsOneWidget);
     expect(find.byType(DiscoverPoster), findsNothing);
+    await tester.ensureVisible(find.text('search.more-filtered'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('search.more-filtered'));
     expect(more, 1);
     expect(tester.takeException(), isNull);

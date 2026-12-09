@@ -42,6 +42,10 @@
     "favorite-all": "Todos los {type}s favoritos"
   },
   "search": {
+    "repeat-page-limit": "Se detuvo la carga tras 3 páginas consecutivas sin títulos nuevos",
+    "incomplete-results": "No hay resultados disponibles de momento; hay fuentes sin respuesta.",
+    "invalid-destination": "El destino solicitado no es válido.",
+    "detail-load-failed": "No se pudo abrir el título. Comprueba la fuente e inténtalo de nuevo.",
     "local-filter-scope": "Filtros sobre resultados cargados; puede haber coincidencias en otras páginas.",
     "native-filter-scope": "fuentes con filtros nativos completos; las demás se filtran localmente. El orden se aplica a los resultados cargados.",
     "relative-popularity": "Popularidad relativa por proveedor y tipo de contenido, entre los resultados cargados.",

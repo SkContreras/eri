@@ -5,21 +5,18 @@ import 'package:easy_refresh/easy_refresh.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:get/get.dart';
 import 'package:jiruhub/models/index.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
+import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/extension_item_card.dart';
 import 'package:jiruhub/views/widgets/infinite_scroller.dart';
-import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/search_appbar.dart';
 
@@ -28,9 +25,11 @@ class ExtensionSearcherPage extends fluent.StatefulWidget {
     super.key,
     required this.package,
     this.keyWord,
+    this.initialFilters = const {},
   });
   final String package;
   final String? keyWord;
+  final Map<String, List<String>> initialFilters;
 
   @override
   fluent.State<ExtensionSearcherPage> createState() =>
@@ -38,7 +37,8 @@ class ExtensionSearcherPage extends fluent.StatefulWidget {
 }
 
 class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
-  late ExtensionService _runtime;
+  ExtensionService? _currentRuntime;
+  ExtensionService get _runtime => _currentRuntime!;
   StreamSubscription<dynamic>? _accessSubscription;
   int _accessGeneration = 0;
   int _queryGeneration = 0;
@@ -46,6 +46,12 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   DiscoverCancellation _filterRequest = DiscoverCancellation();
   bool _pagePending = false;
   bool _pageFailed = false;
+  bool _initializing = false;
+  bool _initialFiltersUsed = false;
+  int _noProgress = 0;
+  DiscoverPageEnd? _end;
+  bool get _hasMore => _end == null;
+  final _scroll = ScrollController();
 
   void _invalidateQuery() {
     ++_queryGeneration;
@@ -53,9 +59,10 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     _queryRequest = DiscoverCancellation();
     _pagePending = false;
   }
-  late bool _lastAccessAllowed;
   bool get _allowed => SearchSourceAccess.canOpen(widget.package);
-  bool _currentAccess(int generation) => mounted && generation == _accessGeneration && _allowed;
+  bool _currentAccess(int generation) => mounted && generation == _accessGeneration &&
+      _allowed && _currentRuntime != null &&
+      identical(_currentRuntime, ExtensionUtils.runtimes[widget.package]);
   late String _keyWord = widget.keyWord ?? '';
   final List<ExtensionListItem> _data = [];
   int _page = 1;
@@ -70,32 +77,73 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   @override
   void initState() {
     super.initState();
-    _lastAccessAllowed = _allowed;
     _accessSubscription = JiruHubStorage.settings.watch(key: SettingKey.enableNSFW)
-        .listen((_) {
-      if (!mounted || _lastAccessAllowed == _allowed) return;
-      _lastAccessAllowed = _allowed;
-      ++_accessGeneration;
-      _invalidateQuery();
-      _filterRequest.cancel();
-      _filterRequest = DiscoverCancellation();
-      setState(() {
-        _data.clear();
-        _pageFailed = false;
-        _page = 1;
-        _filters = null;
-        _selectedFilters = {};
-        _isLoading = _lastAccessAllowed;
-      });
-      if (_lastAccessAllowed) {
-        SchedulerBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _allowed) _initFilters();
-        });
-      }
-    });
+        .listen((_) => _syncRuntime());
+    ExtensionUtils.runtimeChanges.addListener(_syncRuntime);
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _allowed) _initFilters();
+      if (mounted) _syncRuntime();
     });
+  }
+
+  void _syncRuntime() {
+    if (!mounted) return;
+    final runtime = _allowed ? ExtensionUtils.runtimes[widget.package] : null;
+    if (identical(runtime, _currentRuntime)) {
+      if (runtime == null && _isLoading) setState(() => _isLoading = false);
+      return;
+    }
+    ++_accessGeneration;
+    _invalidateQuery();
+    _filterRequest.cancel();
+    _filterRequest = DiscoverCancellation();
+    setState(() {
+      _currentRuntime = runtime;
+      _initializing = runtime != null;
+      _isLoading = runtime != null;
+      _data.clear();
+      _pageFailed = false;
+      _page = 1;
+      _noProgress = 0;
+      _end = null;
+      _filters = null;
+      _selectedFilters = {};
+    });
+    if (runtime != null) unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    final generation = _accessGeneration;
+    final runtime = _runtime;
+    Map<String, ExtensionFilter> filters = {};
+    try {
+      filters = await DiscoverRequestScheduler.shared.schedule(
+        runtime, _filterRequest, () => runtime.createFilter());
+    } catch (_) {
+      // A legacy source may not implement filters. Browsing remains available.
+    }
+    if (!_currentAccess(generation)) return;
+    final native = runtime.extension.discoverFilters;
+    final initial = !_initialFiltersUsed && native ? widget.initialFilters : const <String, List<String>>{};
+    _initialFiltersUsed = true;
+    setState(() {
+      _filters = filters.isEmpty ? null : filters;
+      _selectedFilters = {
+        for (final entry in filters.entries)
+          if (entry.value.options.containsKey(entry.value.defaultOption))
+            entry.key: [entry.value.defaultOption],
+      };
+      if (native) {
+        for (final entry in initial.entries) {
+          if ((entry.key == 'genre' || entry.key == 'year') && entry.value.length == 1 &&
+              DiscoverFilters.validField(filters[entry.key]) &&
+              filters[entry.key]!.options.containsKey(entry.value.single)) {
+            _selectedFilters[entry.key] = List.of(entry.value);
+          }
+        }
+      }
+      _initializing = false;
+    });
+    await _onRefresh();
   }
 
   @override
@@ -104,38 +152,21 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     _queryRequest.cancel();
     _filterRequest.cancel();
     _accessSubscription?.cancel();
+    ExtensionUtils.runtimeChanges.removeListener(_syncRuntime);
     _textEditingController.dispose();
+    _scroll.dispose();
+    _easyRefreshController.dispose();
     super.dispose();
   }
 
-  Future<void> _initFilters() async {
-    if (!mounted || !_allowed) return;
-    final generation = _accessGeneration;
-    try {
-      final filters = await DiscoverRequestScheduler.shared.schedule(
-        _runtime, _filterRequest, () => _runtime.createFilter());
-      if (!_currentAccess(generation)) return;
-      setState(() {
-        _filters = filters.isEmpty ? null : filters;
-        _selectedFilters = {
-          for (final entry in filters.entries) entry.key: [entry.value.defaultOption],
-        };
-      });
-    } catch (_) {
-      // Extensions without native filters remain browsable.
-      if (!_currentAccess(generation)) return;
-      setState(() {
-        _filters = null;
-        _selectedFilters = {};
-      });
-    }
-  }
-
   Future<void> _onRefresh() async {
-    if (!mounted || !_allowed) return;
+    if (!_currentAccess(_accessGeneration) || _initializing) return;
     _invalidateQuery();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       _page = 1;
+      _noProgress = 0;
+      _end = null;
       _pageFailed = false;
       _data.clear();
     });
@@ -143,7 +174,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   }
 
   Future<void> _onLoad() async {
-    if (!mounted || !_allowed || _pagePending) return;
+    if (!_currentAccess(_accessGeneration) || _initializing || _pagePending || !_hasMore) return;
     final access = _accessGeneration;
     final queryGeneration = _queryGeneration;
     final request = _queryRequest;
@@ -151,7 +182,10 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     final keyword = _keyWord.trim();
     final page = _page;
     final filters = {
-      for (final entry in _selectedFilters.entries) entry.key: List<String>.of(entry.value),
+      for (final entry in _selectedFilters.entries)
+        if (!runtime.extension.discoverFilters ||
+            entry.value.any((value) => value != DiscoverFilters.neutral))
+          entry.key: List<String>.of(entry.value),
     };
     bool current() => _currentAccess(access) &&
         queryGeneration == _queryGeneration && !request.cancelled;
@@ -165,15 +199,12 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
         () => keyword.isEmpty && filters.isEmpty
             ? runtime.latest(page) : runtime.search(keyword, page, filter: filters));
       if (!current()) return;
-      if (data.isEmpty) {
-        showPlatformSnackbar(
-          context: context,
-          content: "common.no-more-data".i18n,
-          severity: fluent.InfoBarSeverity.warning,
-        );
-      }
-      _data.addAll(data);
-      _page++;
+      final advance = DiscoverPagination.advance(_data, data,
+        page: page, noProgress: _noProgress);
+      _data..clear()..addAll(advance.items);
+      _page = advance.page + 1;
+      _noProgress = advance.noProgress;
+      _end = advance.end;
     } catch (_) {
       if (!current()) return;
       // Preserve the page number and previously loaded results for retry.
@@ -189,7 +220,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   }
 
   void _onSearch(String keyWord) {
-    if (!_allowed || !mounted) return;
+    if (!_currentAccess(_accessGeneration)) return;
     final normalized = keyWord.trim();
     if (normalized == _keyWord && !_pageFailed) return;
     _keyWord = normalized;
@@ -197,7 +228,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   }
 
   Future<void> _onFilter(BuildContext context) async {
-    if (!_allowed || _filters == null) return;
+    if (!_currentAccess(_accessGeneration) || _initializing || _filters == null) return;
     final generation = _accessGeneration;
     var draft = DiscoverFilters.copy(_selectedFilters);
     var draftSchema = Map<String, ExtensionFilter>.of(_filters!);
@@ -272,6 +303,25 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     await _onRefresh();
   }
 
+  Widget _pageStatus() {
+    if (_initializing || _pagePending) return const LinearProgressIndicator(minHeight: 2);
+    if (_pageFailed) {
+      return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text('search.unavailable'.i18n),
+        TextButton(onPressed: _onLoad, child: Text('search.retry'.i18n)),
+      ]);
+    }
+    if (_end == DiscoverPageEnd.repeatedPages) {
+      return Padding(padding: const EdgeInsets.all(8), child: Text('search.repeat-page-limit'.i18n));
+    }
+    if (!_hasMore) {
+      return Padding(padding: const EdgeInsets.all(8), child: Text(
+        (_data.isEmpty ? 'common.no-result' : 'common.no-more-data').i18n));
+    }
+    return Align(alignment: Alignment.centerRight, child: TextButton(
+      onPressed: _onLoad, child: Text('search.more'.i18n)));
+  }
+
   Widget _buildAndroid(BuildContext context) {
     return Scaffold(
       appBar: SearchAppBar(
@@ -292,17 +342,19 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
         ],
       ),
       body: Column(children: [
-        if (_pageFailed) TextButton(onPressed: _pagePending ? null : _onLoad,
-          child: Text('search.retry'.i18n)),
+        _pageStatus(),
         Expanded(child: InfiniteScroller(
         onRefresh: _onRefresh,
         onLoad: _onLoad,
+        refreshOnStart: false,
+        enableInfiniteScroll: !_initializing && _hasMore && !_pageFailed,
         easyRefreshController: _easyRefreshController,
         child: LayoutBuilder(
           builder: (context, constraints) => GridView.builder(
+            controller: _scroll,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: constraints.maxWidth ~/ 120,
+              crossAxisCount: (constraints.maxWidth ~/ 120).clamp(1, 20).toInt(),
               childAspectRatio: 0.7,
               crossAxisSpacing: 16,
               mainAxisSpacing: 16,
@@ -314,7 +366,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                 title: item.title,
                 url: item.url,
                 package: widget.package,
-                canOpen: () => _allowed,
+                canOpen: () => _currentAccess(_accessGeneration) && _data.any((row) => row.url == item.url),
                 cover: item.cover,
                 update: item.update,
                 headers: item.headers,
@@ -369,8 +421,9 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                   onPressed: () => _onFilter(context),
                 ),
               const SizedBox(width: 8),
-              SizedBox(
-                width: 300,
+              Flexible(
+                flex: 3,
+                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 300),
                 child: fluent.TextBox(
                   controller: _textEditingController,
                   onChanged: (value) {
@@ -382,23 +435,25 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                   suffixMode: fluent.OverlayVisibilityMode.editing,
                   onSubmitted: _onSearch,
                   placeholder: 'search.hint-text'.i18n,
-                ),
+                )),
               )
             ],
           ),
         ),
         const SizedBox(height: 16),
-        if (_pageFailed) fluent.Button(onPressed: _pagePending ? null : _onLoad,
-          child: Text('search.retry'.i18n)),
+        _pageStatus(),
         Expanded(
           child: InfiniteScroller(
             onRefresh: _onRefresh,
             onLoad: _onLoad,
+            refreshOnStart: false,
+            enableInfiniteScroll: !_initializing && _hasMore && !_pageFailed,
             child: LayoutBuilder(
               builder: ((context, constraints) => GridView.builder(
+                    controller: _scroll,
                     padding: const EdgeInsets.all(16),
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: constraints.maxWidth ~/ 160,
+                      crossAxisCount: (constraints.maxWidth ~/ 160).clamp(1, 20).toInt(),
                       childAspectRatio: 0.6,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 16,
@@ -410,7 +465,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                         title: item.title,
                         url: item.url,
                         package: widget.package,
-                        canOpen: () => _allowed,
+                        canOpen: () => _currentAccess(_accessGeneration) && _data.any((row) => row.url == item.url),
                         cover: item.cover,
                         update: item.update,
                         headers: item.headers,
@@ -427,14 +482,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   @override
   Widget build(BuildContext context) {
     final runtime = ExtensionUtils.runtimes[widget.package];
-    final extensionMissing = Text(
-      FlutterI18n.translate(
-        context,
-        'common-extension-missing',
-        translationParams: {'package': widget.package},
-      ),
-    );
     if (runtime == null) {
+      final extensionMissing = Text("${'common.extension-missing'.i18n}: ${widget.package}");
       return PlatformWidget(
         androidWidget: Scaffold(
           body: extensionMissing,
@@ -448,7 +497,9 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       final blocked = Center(child: Text('search.source-blocked'.i18n));
       return PlatformWidget(androidWidget: Scaffold(body: blocked), desktopWidget: blocked);
     }
-    _runtime = runtime;
+    if (!identical(runtime, _currentRuntime)) {
+      return const Center(child: CircularProgressIndicator());
+    }
     return PlatformBuildWidget(
       androidBuilder: _buildAndroid,
       desktopBuilder: _buildDesktop,

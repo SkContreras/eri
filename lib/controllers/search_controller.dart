@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
+import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
@@ -126,6 +127,8 @@ class SearchPageController extends GetxController {
     for (final source in sources) {
       source.page = 0;
       source.hasMore = true;
+      source.noProgress = 0;
+      source.endReason = null;
       source.result = null;
       source.nativeApplied = const {};
     }
@@ -142,7 +145,7 @@ class SearchPageController extends GetxController {
     if (_closed) return;
     searchResultList.removeWhere((source) => !_allowed(source.runitme));
     if (searchResultList.any((s) => !s.completed)) return;
-    await _loadPage(searchResultList.where((s) => s.hasMore).toList(),
+    await _loadPage(searchResultList.where((s) => s.hasMore && s.error == null).toList(),
         search.value.trim(), _generation);
   }
 
@@ -184,12 +187,13 @@ class SearchPageController extends GetxController {
           query.isEmpty && filters.isEmpty ? source.runitme.latest(next) :
             source.runitme.search(query, next, filter: filters.isEmpty ? null : DiscoverFilters.copy(filters)));
         if (!current(source)) return;
-        final previous = source.result ?? <ExtensionListItem>[];
-        final seen = previous.map((item) => item.url).toSet();
-        final added = batch.where((item) => item.url.trim().isNotEmpty && seen.add(item.url)).toList();
-        source.result = [...previous, ...added];
-        source.page = next;
-        source.hasMore = added.isNotEmpty;
+        final advance = DiscoverPagination.advance(source.result ?? const [], batch,
+          page: next, noProgress: source.noProgress);
+        source.result = advance.items;
+        source.page = advance.page;
+        source.noProgress = advance.noProgress;
+        source.endReason = advance.end;
+        source.hasMore = advance.hasMore;
         // Publish the page before fetching optional native filter choices.
         searchResultList.refresh();
         if (next == 1 && !DiscoverFilters.active(selection)) await loadSchema();
@@ -210,6 +214,8 @@ class SearchPageController extends GetxController {
   }
 
   void callRefresh() {
+    if (_closed) return;
+    accessChanges.value++;
     if (isPageOpen) {
       getRuntime(type: cuurentExtensionType.value);
     } else {
@@ -225,6 +231,8 @@ class SearchResult {
   bool completed;
   int page = 0;
   bool hasMore = true;
+  int noProgress = 0;
+  DiscoverPageEnd? endReason;
   Map<String, ExtensionFilter>? nativeSchema;
   Map<String, List<String>> nativeApplied = const {};
   SearchResult({

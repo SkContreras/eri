@@ -61,6 +61,10 @@
     "favorite-all": "All {type} favorites"
   },
   "search": {
+    "repeat-page-limit": "Loading stopped after 3 consecutive pages without new titles",
+    "incomplete-results": "No results available yet; some sources did not respond.",
+    "invalid-destination": "The requested destination is invalid.",
+    "detail-load-failed": "Could not open the title. Check the source and try again.",
     "local-filter-scope": "Filters apply to loaded results; other pages may contain matches.",
     "native-filter-scope": "sources with full native filters; others are filtered locally. Sorting applies to loaded results.",
     "relative-popularity": "Relative popularity by provider and content type among loaded results.",

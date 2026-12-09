@@ -162,7 +162,7 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
         ]),
         trailing: Row(
           children: [
-            const DetailContinuePlay(),
+            DetailContinuePlay(tag: widget.tag),
             const SizedBox(width: 8),
             fluent.ComboBox<int>(
               items: comboBoxItems,
