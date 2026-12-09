@@ -160,7 +160,7 @@ class TmdbApi {
     });
   }
 
-  static String? getImageUrl(String path, {size = ImageSizes.ORIGINAL}) {
+  static String? getImageUrl(String path, {String size = ImageSizes.ORIGINAL}) {
     return _images.getUrl(path, size: size);
   }
 }

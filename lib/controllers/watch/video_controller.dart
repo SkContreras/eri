@@ -131,7 +131,7 @@ class VideoPlayerController extends GetxController {
       final rate = player.state.position +
           Duration(
             milliseconds:
-                (JiruHubStorage.getSetting(SettingKey.keyJ) * 1000).toInt(),
+                (((JiruHubStorage.getSetting(SettingKey.keyJ) as num?) ?? -10) * 1000).toInt(),
           );
       player.seek(rate);
     },
@@ -139,14 +139,14 @@ class VideoPlayerController extends GetxController {
       final rate = player.state.position +
           Duration(
               milliseconds:
-                  (JiruHubStorage.getSetting(SettingKey.keyI) * 1000).toInt());
+                  (((JiruHubStorage.getSetting(SettingKey.keyI) as num?) ?? 10) * 1000).toInt());
       player.seek(rate);
     },
     LogicalKeyboardKey.arrowLeft: () {
       final rate = player.state.position +
           Duration(
               milliseconds:
-                  (JiruHubStorage.getSetting(SettingKey.arrowLeft) * 1000)
+                  (((JiruHubStorage.getSetting(SettingKey.arrowLeft) as num?) ?? -2) * 1000)
                       .toInt());
       player.seek(rate);
     },
@@ -154,7 +154,7 @@ class VideoPlayerController extends GetxController {
       final rate = player.state.position +
           Duration(
               milliseconds:
-                  (JiruHubStorage.getSetting(SettingKey.arrowRight) * 1000)
+                  (((JiruHubStorage.getSetting(SettingKey.arrowRight) as num?) ?? 2) * 1000)
                       .toInt());
       player.seek(rate);
     },
@@ -333,25 +333,17 @@ class VideoPlayerController extends GetxController {
 
   _initSettings() {
     subtitleFontSize.value =
-        JiruHubStorage.getSetting(SettingKey.subtitleFontSize);
+        (JiruHubStorage.getSetting(SettingKey.subtitleFontSize) as num?)?.toDouble() ?? 46.0;
     subtitleFontColor.value = Color(
-      JiruHubStorage.getSetting(
-        SettingKey.subtitleFontColor,
-      ),
+      (JiruHubStorage.getSetting(SettingKey.subtitleFontColor) as int?) ?? 0xffffffff,
     );
     final fontWeightText =
         JiruHubStorage.getSetting(SettingKey.subtitleFontWeight);
     subtitleFontWeight.value =
         fontWeightText == 'bold' ? FontWeight.bold : FontWeight.normal;
-    subtitleBackgroundColor.value = Color(JiruHubStorage.getSetting(
-      SettingKey.subtitleBackgroundColor,
-    ));
-    subtitleBackgroundOpacity.value = JiruHubStorage.getSetting(
-      SettingKey.subtitleBackgroundOpacity,
-    );
-    subtitleTextAlign.value = TextAlign.values[JiruHubStorage.getSetting(
-      SettingKey.subtitleTextAlign,
-    )];
+    subtitleBackgroundColor.value = Color((JiruHubStorage.getSetting(SettingKey.subtitleBackgroundColor) as int?) ?? 0xff000000);
+    subtitleBackgroundOpacity.value = (JiruHubStorage.getSetting(SettingKey.subtitleBackgroundOpacity) as num?)?.toDouble() ?? .5;
+    subtitleTextAlign.value = TextAlign.values[((JiruHubStorage.getSetting(SettingKey.subtitleTextAlign) as int?) ?? TextAlign.center.index).clamp(0,TextAlign.values.length-1).toInt()];
 
     ever(subtitleFontSize, (callback) {
       JiruHubStorage.setSetting(SettingKey.subtitleFontSize, callback);
@@ -601,7 +593,7 @@ class VideoPlayerController extends GetxController {
 
           if (!worked && watchData!.headers != null && watchData!.headers!.containsKey('X-Netu-Alts')) {
             try {
-              final List<dynamic> alts = jsonDecode(watchData!.headers!['X-Netu-Alts']!);
+              final List<dynamic> alts = jsonDecode(watchData!.headers!['X-Netu-Alts']!) as List<dynamic>;
               for (final altUrlDyn in alts) {
                 final altUrl = altUrlDyn.toString();
                 logger.info('Intentando URL alternativa: $altUrl');
@@ -650,7 +642,7 @@ class VideoPlayerController extends GetxController {
                 
                 if (!altWorked && alt.headers != null && alt.headers!.containsKey('X-Netu-Alts')) {
                   try {
-                    final List<dynamic> alts = jsonDecode(alt.headers!['X-Netu-Alts']!);
+                    final List<dynamic> alts = jsonDecode(alt.headers!['X-Netu-Alts']!) as List<dynamic>;
                     for (final altUrlDyn in alts) {
                       final altUrlStr = altUrlDyn.toString();
                       logger.info('Failover probando alternativa: $altUrlStr');
@@ -775,7 +767,7 @@ class VideoPlayerController extends GetxController {
       // Parsear lista de servidores (embed URLs crudos)
       if (headers.containsKey('X-Servers')) {
         try {
-          final Map<String, dynamic> parsed = jsonDecode(headers['X-Servers']!);
+          final Map<String, dynamic> parsed = jsonDecode(headers['X-Servers']!) as Map<String,dynamic>;
           availableServers.value =
               parsed.map((k, v) => MapEntry(k, v.toString()));
         } catch (_) {}
@@ -784,7 +776,7 @@ class VideoPlayerController extends GetxController {
       if (headers.containsKey('X-Server-Referers')) {
         try {
           final Map<String, dynamic> parsed =
-              jsonDecode(headers['X-Server-Referers']!);
+              jsonDecode(headers['X-Server-Referers']!) as Map<String,dynamic>;
           serverReferers.addAll(
               parsed.map((k, v) => MapEntry(k, v.toString())));
         } catch (_) {}
@@ -869,7 +861,7 @@ class VideoPlayerController extends GetxController {
     torrentMediaFileList.clear();
 
     for (final file in files) {
-      if (_isSubtitle(file)) {
+      if (_isSubtitle(file) == true) {
         subtitles.add(
           SubtitleTrack.uri(
             '${BTServerApi.baseApi}/torrent/$_torrenHash/$file',
@@ -883,14 +875,14 @@ class VideoPlayerController extends GetxController {
   }
 
   // 获取画质
-  getQuality() async {
+  Future<void> getQuality() async {
     final url = watchData!.url;
     final headers = watchData!.headers;
     logger.info(url);
 
-    late dynamic response;
+    late Response<ResponseBody> response;
     try {
-      response = await dio.get(
+      response = await dio.get<ResponseBody>(
         url,
         options: Options(
           headers: headers,
@@ -931,24 +923,16 @@ class VideoPlayerController extends GetxController {
       return;
     }
 
-    // 接收数据到变量
-    final completer = Completer<String>();
-    final stream = response.data.stream;
-    final buffer = StringBuffer();
-
-    stream.listen(
-      (data) {
-        buffer.write(utf8.decode(data));
-      },
-      onDone: () {
-        completer.complete(buffer.toString());
-      },
-      onError: (error) {
-        completer.completeError(error);
-      },
-    );
-
-    final m3u8Content = await completer.future;
+    final body = response.data;
+    if(body==null)return;
+    final bytes=<int>[];
+    try {
+      await for(final chunk in body.stream.timeout(const Duration(seconds:5))){
+        if(bytes.length+chunk.length>256*1024)return;
+        bytes.addAll(chunk);
+      }
+    }catch(_){return;}
+    final m3u8Content=utf8.decode(bytes,allowMalformed:true);
     if (m3u8Content.isEmpty) {
       return;
     }

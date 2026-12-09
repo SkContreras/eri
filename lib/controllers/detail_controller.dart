@@ -405,7 +405,7 @@ class DetailPageController extends GetxController {
     final ranked=SourceSelection.rank(candidates,preference,
       (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage,origin:package);
     if(ranked.isEmpty){
-      if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n');
+      if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n);
       return;
     }
     _catalogCancellation?.cancel('Episode selected');
@@ -417,7 +417,7 @@ class DetailPageController extends GetxController {
     final choice=await UnifiedPlaybackSelection.prepare(ranked,preference,token,active:active);
     if(!active())return;
     if(choice==null||!_destinationAvailable(choice.destination)){
-      if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n',
+      if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n,
         severity:fluent.InfoBarSeverity.error);
       return;
     }

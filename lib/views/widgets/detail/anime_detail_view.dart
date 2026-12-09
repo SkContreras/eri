@@ -898,7 +898,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
       child:InputDecorator(decoration:InputDecoration(labelText:label,isDense:true,
         border:OutlineInputBorder(borderRadius:BorderRadius.circular(12))),
         child:DropdownButtonHideUnderline(child:DropdownButton<T>(isDense:true,isExpanded:true,
-          value:selected,items:items,onChanged:widget.busy?null:change)));
+          value:selected,items:items,onChanged:widget.busy?null:change))));
   @override
   Widget build(BuildContext context){
     final catalog=widget.catalog;
