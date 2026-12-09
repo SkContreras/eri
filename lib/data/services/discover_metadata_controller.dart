@@ -29,7 +29,10 @@ class DiscoverMetadataController extends ChangeNotifier {
        _homeCache = homeCache ?? (() => AnimeDiscovery.cachedCatalogMedia),
        _lookup = lookup ?? AnimeDiscovery.discoverMetadataCandidates,
        _readEvidence = readEvidence ?? _readLocal,
-       _debounce = debounce, _spacing = spacing;
+       _debounce = debounce, _spacing = spacing {
+    _offlineVersion=OfflineAnimeDatabase.status.value.version;
+    OfflineAnimeDatabase.status.addListener(_offlineChanged);
+  }
 
   final bool Function() _onlineAllowed;
   final Iterable<CatalogMedia> Function() _homeCache;
@@ -53,6 +56,14 @@ class DiscoverMetadataController extends ChangeNotifier {
   bool _loading = false, _failed = false;
   bool _lastAllowed = false;
   Timer? _timer;
+  String? _offlineVersion;
+  void _offlineChanged(){
+    final version=OfflineAnimeDatabase.status.value.version;
+    if(_closed||_offlineVersion==version)return;
+    _offlineVersion=version;
+    _reset();_dirty=_visible.isNotEmpty;
+    notifyListeners();_schedule();
+  }
 
   bool get enabled => !_closed && _onlineAllowed();
   bool get loading => enabled && _loading;
@@ -258,6 +269,7 @@ class DiscoverMetadataController extends ChangeNotifier {
 
   @override
   void dispose() {
+    OfflineAnimeDatabase.status.removeListener(_offlineChanged);
     _closed = true;
     ++_generation;
     _timer?.cancel();

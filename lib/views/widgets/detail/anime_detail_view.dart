@@ -270,10 +270,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         oldWidget.tmdb?.seasonNumbers.join(',')!=widget.tmdb?.seasonNumbers.join(',')||
         oldWidget.tmdb?.seasonEpisodeCounts.toString()!=widget.tmdb?.seasonEpisodeCounts.toString()||
         oldWidget.tmdb?.seasonAirDates.toString()!=widget.tmdb?.seasonAirDates.toString()||
-        oldWidget.structure!=widget.structure){
-      final oldSlice=oldWidget.detail==widget.detail?_slice:null;
+        oldWidget.structure!=widget.structure||
+        oldWidget.equivalences.map((r)=>r.toJson().toString()).join()!=widget.equivalences.map((r)=>r.toJson().toString()).join()){
+      final oldIndex=_chosenSlice;
+      final oldSlice=oldWidget.detail==widget.detail&&oldIndex!=null&&oldIndex>=0&&oldIndex<_slices.length?_slices[oldIndex]:null;
       _slices=_resolveSlices();
-      if(oldWidget.detail!=widget.detail||oldWidget.tmdb!=widget.tmdb||oldWidget.structure!=widget.structure) {
+      if(oldWidget.detail!=widget.detail||oldWidget.tmdb!=widget.tmdb||oldWidget.structure!=widget.structure||
+        oldWidget.equivalences.map((r)=>r.toJson().toString()).join()!=widget.equivalences.map((r)=>r.toJson().toString()).join()) {
         final same=_slices.indexWhere((s)=>s.group==widget.group&&s.season==oldSlice?.season&&s.part==oldSlice?.part);
         _chosenSlice=same<0?null:same;
       }

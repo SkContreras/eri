@@ -47,12 +47,14 @@ abstract final class OfflineAnimeDatabase {
       String? type,int? verifiedId})async{
     await initialize();
     final index=_index;
-    return index==null?null:await index.resolve(title,year:year,count:count,hint:hint,type:type,verifiedId:verifiedId);
+    final match=index==null?null:await index.resolve(title,year:year,count:count,hint:hint,type:type,verifiedId:verifiedId);
+    return identical(index,_index)?match:null;
   }
   static Future<OfflineAnimeIdentity?> byId(String provider,int id)async{
     await initialize();
     final index=_index;
-    return index==null?null:await index.byId(provider,id);
+    final row=index==null?null:await index.byId(provider,id);
+    return identical(index,_index)?row:null;
   }
   static Future<void> startAuto()async{
     await initialize();

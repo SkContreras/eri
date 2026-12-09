@@ -1,0 +1,36 @@
+name: Comprobar identidad de anime sin conexión
+on:
+  push:
+    branches: ['feat/anime-detail-*']
+    paths:
+      - 'lib/data/services/offline_anime_*.dart'
+      - 'test/offline_anime_index_test.dart'
+      - 'tools/verify_offline_anime.dart'
+      - '.github/workflows/verify-offline-anime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter 3.50.1
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Pruebas del índice local
+        run: flutter test --no-pub --reporter expanded test/offline_anime_index_test.dart
+      - name: Analizador de los servicios offline
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/offline_anime_index.dart lib/data/services/offline_anime_database.dart test/offline_anime_index_test.dart tools/verify_offline_anime.dart
+      - name: Validar una publicación real de Manami
+        run: |
+          curl --fail --location --max-time 180 --retry 2 \
+            https://github.com/manami-project/anime-offline-database/releases/download/2026-27/anime-offline-database.jsonl \
+            -o "$RUNNER_TEMP/manami.jsonl"
+          printf '%s  %s\n' '8a63189782176fe19e00eca275288ba855ce54d6cb4d7ae97ec71450f861b1aa' "$RUNNER_TEMP/manami.jsonl" | sha256sum --check
+          dart run tools/verify_offline_anime.dart "$RUNNER_TEMP/manami.jsonl"

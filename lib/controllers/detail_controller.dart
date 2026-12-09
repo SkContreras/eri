@@ -66,6 +66,17 @@ class DetailPageController extends GetxController {
   DiscoverCancellation? _selectionCancellation;
   int _catalogEpoch=0;
   StreamSubscription<dynamic>? _structurePermission;
+  bool _localCatalogOnly=false;
+  bool get localCatalogOnly=>_localCatalogOnly;
+  String? _offlineVersion;
+  void _offlineChanged(){
+    final version=OfflineAnimeDatabase.status.value.version;
+    if(_closed||_offlineVersion==version)return;
+    _offlineVersion=version;
+    if(detail==null||_refreshing)return;
+    ++_structureEpoch;officialStructure.value=null;_resetCatalog();
+    unawaited(_loadOfficialStructure());
+  }
   final Rx<ExtensionService?> runtime = Rx(null);
   ExtensionType get type =>
       runtime.value?.extension.type ?? ExtensionType.bangumi;
@@ -104,6 +115,8 @@ class DetailPageController extends GetxController {
 
   @override
   void onInit() {
+    _offlineVersion=OfflineAnimeDatabase.status.value.version;
+    OfflineAnimeDatabase.status.addListener(_offlineChanged);
     _structurePermission=JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
       ++_structureEpoch;officialStructure.value=null;
       _resetCatalog();
@@ -317,6 +330,7 @@ class DetailPageController extends GetxController {
         final origin=_origin(selected,release.id);
         if(origin==null)return;
         _resetCatalog();
+        _localCatalogOnly=true;
         officialStructure.value=graph;_catalogSources[origin.key]=origin;
         _publishCatalog(localOnly:true);
         return;
@@ -369,7 +383,7 @@ class DetailPageController extends GetxController {
     ++_catalogEpoch;
     _catalogCancellation?.cancel('Catalog superseded');
     _selectionCancellation?.cancel('Catalog superseded');
-    _catalogSources.clear();_catalogHistory=const [];
+    _catalogSources.clear();_catalogHistory=const [];_localCatalogOnly=false;
     unifiedCatalog.value=null;
     catalogLoading.value=false;
   }
@@ -381,6 +395,7 @@ class DetailPageController extends GetxController {
   List<OfficialEpisodeEquivalence> get catalogEquivalences=>UnifiedCatalogStore.equivalences(officialStructure.value,tmdbDetail);
   void refreshCatalogEquivalences()=>_publishCatalog();
   void _publishCatalog({bool localOnly=false}){
+    localOnly=localOnly||_localCatalogOnly;
     final structure=officialStructure.value;
     if(structure==null||!_sourceAvailable||(!localOnly&&!AnimeDiscovery.metadataEnabled))return;
     final catalog=UnifiedEpisodeCatalog.build(structure,localOnly?null:tmdbDetail,_catalogSources.values,
@@ -425,9 +440,18 @@ class DetailPageController extends GetxController {
   }
   Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{
     final catalog=unifiedCatalog.value;
-    if(catalog==null||!_sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
+    if(catalog==null||!_sourceAvailable||(!AnimeDiscovery.metadataEnabled&&!_localCatalogOnly))return;
     final currentEpisode=catalog.episodes.where((e)=>e.key==episode.key).firstOrNull;
     if(currentEpisode==null)return;
+    if(_localCatalogOnly){
+      // Offline identification does not grant permission to query another
+      // extension or metadata service. Resolve only the already-open source.
+      final target=currentEpisode.destinations.where((d)=>d.source.package==package&&
+        d.source.url==url&&_destinationAvailable(d)).firstOrNull;
+      if(target!=null)await goWatch(context,target.episodeGroup.urls,target.index,target.group,
+        destination:target,canonicalKeys:catalog.playlistKeys(target),releaseId:currentEpisode.release.id);
+      return;
+    }
     final candidates=currentEpisode.destinations.where(_destinationAvailable).toList();
     final coverage=<String,double>{};
     final count=catalog.episodes.length;
@@ -717,6 +741,7 @@ class DetailPageController extends GetxController {
     _closed = true;
     ++_structureEpoch;
     _resetCatalog();
+    OfflineAnimeDatabase.status.removeListener(_offlineChanged);
     unawaited(_structurePermission?.cancel());
     scrollController.dispose();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([]);
