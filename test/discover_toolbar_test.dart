@@ -36,7 +36,10 @@ void main() {
       expect(changes,isEmpty);
       final originalTop = tester.getTopLeft(find.byType(DiscoverPoster).first).dy;
       if(width>1000) {
-        expect(tester.getSize(toolbar).height,lessThan(130));
+        // Unit fixture uses untranslated keys and the test font, making
+        // categories wider than actual Spanish/English labels. The localized
+        // preview independently enforces the tighter desktop height budget.
+        expect(tester.getSize(toolbar).height,lessThan(155));
         expect(tester.getCenter(find.text('search.discover')).dy,
           closeTo(tester.getCenter(find.byType(TextField)).dy,2));
       }

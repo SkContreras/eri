@@ -69,8 +69,11 @@ abstract final class DiscoverGlassTheme {
     ),
   );
 
-  static BoxDecoration posterFrame(Color accent, {Color? alternate, required bool active}) {
-    final bright = active ? .96 : .83;
+  static BoxDecoration posterFrame(Color accent, {Color? alternate, required bool active,
+    double? emphasis}) {
+    final level = (emphasis ?? (active ? 1.0 : 0.0)).clamp(0.0, 1.0).toDouble();
+    double mix(double idle, double focused) => idle + (focused - idle) * level;
+    final bright = mix(.83, .96);
     final opposite = alternate ?? (accent == pink ? cyan : pink);
     return BoxDecoration(
       borderRadius: BorderRadius.circular(posterRadius),
@@ -78,16 +81,16 @@ abstract final class DiscoverGlassTheme {
         begin: Alignment.topLeft, end: Alignment.bottomRight,
         colors: [
           Color.lerp(accent, Colors.white, .5)!.withValues(alpha: bright),
-          accent.withValues(alpha: active ? .80 : .40),
+          accent.withValues(alpha: mix(.40, .80)),
           const Color(0xFF42415B),
-          opposite.withValues(alpha: active ? .92 : .75),
+          opposite.withValues(alpha: mix(.75, .92)),
         ],
         stops: const [0, .25, .62, 1],
       ),
       // A single modest shadow per visible card, not a blurred child layer.
       boxShadow: [
-        BoxShadow(color: accent.withValues(alpha: active ? .32 : .17),
-          blurRadius: active ? 12 : 7, spreadRadius: active ? 0 : -1),
+        BoxShadow(color: accent.withValues(alpha: mix(.17, .32)),
+          blurRadius: mix(7, 12), spreadRadius: mix(-1, 0)),
       ],
     );
   }
@@ -105,13 +108,14 @@ abstract final class DiscoverGlassTheme {
 class DiscoverGlassRim extends CustomPainter {
   const DiscoverGlassRim({
     required this.radius, required this.accent, this.alternate,
-    this.panel = false, this.active = false,
+    this.panel = false, this.active = false, this.emphasis,
   });
 
   final double radius;
   final Color accent;
   final Color? alternate;
   final bool panel, active;
+  final double? emphasis;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -120,6 +124,7 @@ class DiscoverGlassRim extends CustomPainter {
     final shape = RRect.fromRectAndRadius(rect, Radius.circular(radius - .75));
     final opposite = alternate ?? (accent == DiscoverGlassTheme.pink
         ? DiscoverGlassTheme.cyan : DiscoverGlassTheme.pink);
+    final level = (emphasis ?? (active ? 1.0 : 0.0)).clamp(0.0, 1.0).toDouble();
     final base = Paint()
       ..style = PaintingStyle.stroke
       ..isAntiAlias = true
@@ -127,9 +132,9 @@ class DiscoverGlassRim extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft, end: Alignment.bottomRight,
         colors: [
-          accent.withValues(alpha: panel || active ? .90 : .76),
+          accent.withValues(alpha: panel ? .90 : .76 + .14 * level),
           const Color(0x667D83A7),
-          opposite.withValues(alpha: panel || active ? .88 : .76),
+          opposite.withValues(alpha: panel ? .88 : .76 + .12 * level),
         ],
       ).createShader(rect);
     canvas.drawRRect(shape, base);
@@ -140,7 +145,7 @@ class DiscoverGlassRim extends CustomPainter {
       final paint = Paint()
         ..style = PaintingStyle.stroke
         ..isAntiAlias = true
-        ..strokeWidth = active ? 1.6 : 1.25
+        ..strokeWidth = 1.25 + .35 * level
         ..shader = RadialGradient(
           center: center, radius: panel ? .38 : .58,
           colors: [Colors.white.withValues(alpha: .9),
@@ -156,7 +161,8 @@ class DiscoverGlassRim extends CustomPainter {
   @override
   bool shouldRepaint(covariant DiscoverGlassRim oldDelegate) =>
       oldDelegate.radius != radius || oldDelegate.accent != accent ||
-      oldDelegate.panel != panel || oldDelegate.active != active || oldDelegate.alternate != alternate;
+      oldDelegate.panel != panel || oldDelegate.active != active || oldDelegate.alternate != alternate ||
+      oldDelegate.emphasis != emphasis;
 }
 
 /// Viewport-sized ambient lighting, independent from scrolling content.

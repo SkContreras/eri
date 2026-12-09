@@ -69,6 +69,10 @@ void main() {
       expect(find.text('Descubrir'), findsOneWidget);
       expect(find.byTooltip('Preferencias de Descubrir'), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
+      if (width > 1000) {
+        expect(tester.getSize(find.byKey(const ValueKey('discover-toolbar'))).height,
+          lessThan(130));
+      }
       final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
       expect((grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,
         width == 390 ? 2 : 9);

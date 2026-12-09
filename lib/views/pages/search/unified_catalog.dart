@@ -19,6 +19,7 @@ import 'discover_poster.dart';
 import 'discover_grid_layout.dart';
 import 'discover_glass_theme.dart';
 import 'discover_lighting.dart';
+import 'discover_motion.dart';
 
 const _muted = DiscoverGlassTheme.muted;
 
@@ -179,24 +180,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     }
   }
 
-  Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) {
-    return Semantics(selected: selected, child: DecoratedBox(
-      decoration: DiscoverGlassTheme.pillHalo(selected),
-      child: Material(
-      color: Colors.transparent, shape: const StadiumBorder(), clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: DiscoverGlassTheme.pill(selected),
-        child: InkWell(onTap: action, child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (icon != null) ...[Icon(icon, size: 16, color: selected ? const Color(0xFF191828) : _muted), const SizedBox(width: 6)],
-            Flexible(child: Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14,
-                color: selected ? const Color(0xFF191828) : Colors.white))),
-          ]),
-        )),
-      ),
-    )));
-  }
+  Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) =>
+      DiscoverMotionPill(label: label, selected: selected, onTap: action, icon: icon);
 
   Widget _search() => DecoratedBox(
     decoration: DiscoverGlassTheme.searchSurface,
@@ -226,7 +211,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
 
   Widget _preferencesButton() => Semantics(
     selected: preferencesOpen,
-    child: DecoratedBox(
+    child: AnimatedContainer(
+      duration: DiscoverMotion.duration(context, DiscoverMotion.control),
+      curve: DiscoverMotion.curve,
       decoration: DiscoverGlassTheme.pillHalo(preferencesOpen),
       child: Material(
         color: Colors.transparent, shape: const CircleBorder(),

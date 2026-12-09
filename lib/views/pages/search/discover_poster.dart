@@ -6,6 +6,7 @@ import 'package:jiruhub/views/widgets/cover.dart';
 import 'discover_glass_theme.dart';
 import 'discover_lighting.dart';
 import 'discover_poster_caption.dart';
+import 'discover_motion.dart';
 
 class DiscoverPoster extends StatefulWidget {
   const DiscoverPoster({super.key, required this.title, required this.subtitle,
@@ -24,7 +25,7 @@ class DiscoverPoster extends StatefulWidget {
 }
 
 class _DiscoverPosterState extends State<DiscoverPoster> {
-  bool hover = false, focus = false;
+  bool hover = false, focus = false, _pressed = false;
   String? _artKey;
   DiscoverLight? _light;
   int _generation = 0, _paletteRequest = 0;
@@ -69,7 +70,7 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
       widget.ambient?.highlight(this, _current, hover: hover, focus: focus);
 
   void _changeHighlight({bool? hovered, bool? focused}) {
-    if (!mounted) return;
+    if (!mounted || ((hovered ?? hover) == hover && (focused ?? focus) == focus)) return;
     final wasActive = hover || focus;
     setState(() {
       hover = hovered ?? hover;
@@ -79,6 +80,10 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
       if (!wasActive && (hover || focus) && _light == null && !_pending) ++_paletteRequest;
     });
     _publishHighlight();
+  }
+
+  void _changePressed(bool value) {
+    if (mounted && _pressed != value) setState(() => _pressed = value);
   }
 
   void _onDecoded(ui.Image image) {
@@ -106,40 +111,70 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
   @override
   Widget build(BuildContext context) {
     final light = _current;
-    final accent = light.accent;
     final active = hover || focus;
+    final enabled = DiscoverMotion.enabled(context);
+    final target = (light: light, emphasis: active ? 1.0 : 0.0, press: _pressed ? 1.0 : 0.0);
+    final interaction = Material(type: MaterialType.transparency, child: InkWell(
+      onTap: widget.onTap, onHover: (v) => _changeHighlight(hovered: v),
+      onFocusChange: (v) => _changeHighlight(focused: v), onHighlightChanged: _changePressed,
+      splashFactory: enabled ? null : NoSplash.splashFactory,
+      hoverColor: Colors.transparent, focusColor: Colors.transparent,
+      highlightColor: const Color(0x10000000),
+    ));
     return Semantics(
       button: true, label: '${widget.title}, ${widget.subtitle}',
       child: ExcludeSemantics(child: Tooltip(
         message: widget.subtitle.isEmpty ? widget.title : '${widget.title}\n${widget.subtitle}',
         excludeFromSemantics: true, waitDuration: const Duration(milliseconds: 700),
-        child: CustomPaint(
-        foregroundPainter: DiscoverGlassRim(radius: DiscoverGlassTheme.posterRadius,
-          accent: accent, alternate: light.alternate, active: active),
-        child: AnimatedContainer(
-        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 140),
-        padding: const EdgeInsets.all(DiscoverGlassTheme.posterInset),
-        decoration: DiscoverGlassTheme.posterFrame(accent, alternate: light.alternate, active: active),
-        child: ClipRRect(borderRadius: BorderRadius.circular(
-          DiscoverGlassTheme.posterRadius - DiscoverGlassTheme.posterInset), child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const ColoredBox(color: Color(0xFF222239)),
-            Cover(alt: widget.title, url: widget.cover, headers: widget.headers, noText: true, thumbnail: true,
-              onThumbnailDecoded: widget.paletteCache != null && _light == null ? _onDecoded : null,
-              paletteRequest: _paletteRequest),
-            const Positioned(top: 0, left: 0, right: 0, height: 42,
-              child: IgnorePointer(child: DecoratedBox(decoration: DiscoverGlassTheme.posterSheen))),
-            Positioned.fill(child: IgnorePointer(child: DiscoverPosterCaption(
-              title: widget.title, subtitle: widget.subtitle, light: light,
-            ))),
-            Material(type: MaterialType.transparency, child: InkWell(
-              onTap: widget.onTap, onHover: (v) => _changeHighlight(hovered: v),
-              onFocusChange: (v) => _changeHighlight(focused: v),
-            )),
-          ],
-        )),
-      )))),
+        child: TweenAnimationBuilder<DiscoverPosterVisual>(
+          tween: DiscoverPosterVisualTween(target),
+          duration: DiscoverMotion.duration(context, _pressed ? DiscoverMotion.press
+            : active ? DiscoverMotion.enter : DiscoverMotion.leave),
+          curve: DiscoverMotion.curve,
+          // This exact child is reused on animation ticks. Its layout and
+          // image provider remain unchanged, including the H3 sampling probe.
+          child: Cover(alt: widget.title, url: widget.cover, headers: widget.headers,
+            noText: true, thumbnail: true,
+            onThumbnailDecoded: widget.paletteCache != null && _light == null ? _onDecoded : null,
+            paletteRequest: _paletteRequest),
+          builder: (context, value, artwork) {
+            final visual = enabled ? value : target;
+            final emphasis = visual.emphasis;
+            final zoom = enabled
+              ? 1 + (DiscoverMotion.maximumZoom - 1) * emphasis * (1 - .55 * visual.press)
+              : 1.0;
+            return CustomPaint(
+              foregroundPainter: DiscoverGlassRim(radius: DiscoverGlassTheme.posterRadius,
+                accent: visual.light.accent, alternate: visual.light.alternate,
+                active: active, emphasis: emphasis),
+              child: DecoratedBox(
+                decoration: DiscoverGlassTheme.posterFrame(visual.light.accent,
+                  alternate: visual.light.alternate, active: active, emphasis: emphasis),
+                child: Padding(padding: const EdgeInsets.all(DiscoverGlassTheme.posterInset),
+                  child: ClipRRect(borderRadius: BorderRadius.circular(
+                    DiscoverGlassTheme.posterRadius - DiscoverGlassTheme.posterInset),
+                    child: Stack(fit: StackFit.expand, children: [
+                      const ColoredBox(color: Color(0xFF222239)),
+                      Transform.scale(key: const ValueKey('discover-artwork-transform'),
+                        scale: zoom, transformHitTests: false, child: artwork!),
+                      const Positioned(top: 0, left: 0, right: 0, height: 42,
+                        child: IgnorePointer(child: DecoratedBox(
+                          decoration: DiscoverGlassTheme.posterSheen))),
+                      IgnorePointer(child: ColoredBox(
+                        key: const ValueKey('discover-press-feedback'),
+                        color: Colors.black.withValues(alpha: .12 * visual.press))),
+                      Positioned.fill(child: IgnorePointer(child: DiscoverPosterCaption(
+                        title: widget.title, subtitle: widget.subtitle, light: visual.light,
+                      ))),
+                      interaction,
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      )),
       onTap: widget.onTap,
     );
   }
