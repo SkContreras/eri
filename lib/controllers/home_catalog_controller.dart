@@ -14,7 +14,7 @@ class HomeCatalogController extends ChangeNotifier {
   int _retrySeconds = 30;
   Timer? _timer;
 
-  // Called by the owner while building after a permission change.
+  // Called by the owner's lifecycle and permission listeners.
   void setEnabled(bool enabled) {
     if (enabled == _enabled) return;
     _enabled = enabled;
@@ -24,6 +24,7 @@ class HomeCatalogController extends ChangeNotifier {
     loading = false;
     _retrySeconds = 30;
     if (enabled) unawaited(_request(refresh: false));
+    else notifyListeners();
   }
 
   Future<void> refresh() => _request(refresh: true);
@@ -32,6 +33,7 @@ class HomeCatalogController extends ChangeNotifier {
     if (!_enabled || loading) return;
     _timer?.cancel();
     loading = true;
+    notifyListeners();
     final generation = _generation;
     HomeCatalogData? result;
     try {

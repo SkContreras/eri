@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:jiruhub/data/services/recommendation_service.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
+import 'package:jiruhub/data/services/home_catalog_presentation.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
@@ -31,7 +34,7 @@ import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
 typedef _HomeCatalog = ({List<Featured> recent, List<Featured> trending});
 typedef _VerifiedFeature = ({Featured item, HomeAnimeSource source});
 typedef _HomePlan = ({List<Featured> items, Future<List<_VerifiedFeature>> sequels,
-  Map<String, HomeAnimeSource> localSources});
+  Map<String, HomeAnimeSource> localSources, String? notice});
 
 class StreamingHome extends StatefulWidget {
   const StreamingHome({super.key});
@@ -51,6 +54,11 @@ class _StreamingHomeState extends State<StreamingHome> {
   final _catalog = HomeCatalogController();
   String? _profileKey;
   int _generation = 0;
+  bool _loadingRecommendations = false;
+  bool? _planOnline, _planAdultAllowed;
+  Timer? _profileTimer;
+  late final Listenable _recommendationSettings;
+  final _workers = <Worker>[];
   Map _settingMap(String key) {
     final data = JiruHubStorage.getSetting(key);
     return data is Map ? Map.of(data) : {};
@@ -86,18 +94,22 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   }
 
+  static _HomePlan _emptyPlan({String? notice}) => (
+    items: const <Featured>[],
+    sequels: Future.value(const <_VerifiedFeature>[]),
+    localSources: const <String, HomeAnimeSource>{},
+    notice: notice,
+  );
+
   Future<_HomePlan> _recommend(List<History> histories, {
     required bool adultAllowed, required DateTime now,
+    required int generation, bool refresh = false, Set<int> previousHero = const {},
   }) async {
-    final generation = ++_generation;
     final sessionKey = _profileKey;
     final online = AnimeDiscovery.enabled;
-    _hero = const [];
-    _heroSources.clear();
-    _openedHero = null;
     bool current() => mounted && AnimeDiscovery.enabled == online && generation == _generation &&
         (JiruHubStorage.getSetting(SettingKey.enableNSFW) == true) == adultAllowed;
-    _HomePlan empty() => (items: const <Featured>[], sequels: Future.value(const <_VerifiedFeature>[]), localSources: const {});
+    _HomePlan empty() => _emptyPlan();
     if (!current()) return empty();
 
     final feedback = _feedback;
@@ -346,7 +358,7 @@ class _StreamingHomeState extends State<StreamingHome> {
         return order != 0 ? order : a.key.compareTo(b.key);
       });
     final poolFuture = AnimeDiscovery.recommendationPool(
-        representatives.take(5).map((e) => e.key), adultAllowed: adultAllowed);
+        representatives.take(5).map((e) => e.key), adultAllowed: adultAllowed, refresh: refresh);
     // Do not make the Hero wait on an unavailable global reference catalog.
     final frequencyFuture = online && representatives.isNotEmpty
         ? AnimeDiscovery.globalTraitFrequency()
@@ -426,10 +438,13 @@ class _StreamingHomeState extends State<StreamingHome> {
       exposed: {for (final entry in exposure.entries)
         if (entry.key is int && dateOf(entry.value) != null)
           entry.key as int: dateOf(entry.value)!});
+    final displayRanked = refresh
+        ? RecommendationService.renewOrder(ranked, previousHero)
+        : ranked;
     final franchises = RecommendationService.franchises([
       ...ranked.map((item) => item.media), ...seeds.values.map((seed) => seed.media),
     ]);
-    final personalized = RecommendationService.diversify(ranked,
+    final personalized = RecommendationService.diversify(displayRanked,
       limit: 12, franchiseIds: franchises);
     final percentiles = RecommendationService.affinityPercentiles(ranked, seeds.values,
       adultAllowed: adultAllowed);
@@ -439,7 +454,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     LocalCatalogAnime? localFor(Map media) => localById[media['id']] ??
         AnimeDiscovery.titles(media).map((title) => localByTitle[AnimeDiscovery.normalize(title)])
           .whereType<LocalCatalogAnime>().firstOrNull;
-    final heroCandidates = RecommendationService.diversify(ranked,
+    final heroCandidates = RecommendationService.diversify(displayRanked,
       limit: _count, franchiseIds: franchises);
     final hero = heroCandidates.map(feature).toList();
     if (!current()) return empty();
@@ -460,9 +475,16 @@ class _StreamingHomeState extends State<StreamingHome> {
     final sequels = online
         ? _verifyHomePlan(heroCandidates, loadSequels, localFor,
             adultAllowed: adultAllowed, current: current, feature: feature)
+          .catchError((Object error, StackTrace stack) {
+            if (current()) logger.warning('[Home] Source verification failed: ${error.runtimeType}', null, stack);
+            return const <_VerifiedFeature>[];
+          })
         : Future.value(const <_VerifiedFeature>[]);
     return (items: personalized.map(feature).toList(), sequels: sequels,
-      localSources: {for (final entry in localByTitle.entries) entry.key: entry.value.source});
+      localSources: {for (final entry in localByTitle.entries) entry.key: entry.value.source},
+      notice: online && pool.media.isEmpty
+          ? 'No se pudieron cargar recomendaciones de AniList. Puedes volver a intentarlo.'
+          : personalized.isEmpty ? 'No hay recomendaciones nuevas disponibles.' : null);
   }
 
   Future<List<_VerifiedFeature>> _verifyHomePlan(
@@ -531,8 +553,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     final year = item['seasonYear'] as int? ?? (start is Map ? start['year'] as int? : null);
     final id = item['id'] as int;
     return Featured(
-      title: aliases.first,
-      overview: (item['description'] as String? ?? '').replaceAll(RegExp(r'<[^>]+>'), ''),
+      title: HomeCatalogPresentation.title(item, JiruHubStorage.getSetting(SettingKey.language)),
+      overview: HomeCatalogPresentation.overview(item['description']),
       meta: [
         if (start is Map && start['year'] != null && start['month'] != null && start['day'] != null)
           '${start['day']}/${start['month']}/${start['year']}'
@@ -761,36 +783,42 @@ class _StreamingHomeState extends State<StreamingHome> {
   );
 
   @override
-  void dispose() {
-    _catalog.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _recommendationSettings = JiruHubStorage.settings.listenable(keys: [
+      SettingKey.homeOnlineDiscovery, SettingKey.enableNSFW,
+      SettingKey.homeRecommendationCount, SettingKey.homeFeedback,
+      SettingKey.homeTastePicks, SettingKey.homePersonalRatings,
+      SettingKey.homePlaybackTaste, SettingKey.language,
+    ]);
+    _recommendationSettings.addListener(_scheduleProfile);
+    ExtensionUtils.runtimeChanges.addListener(_scheduleProfile);
+    _workers.add(ever(_home.resents, (_) => _scheduleProfile()));
+    _workers.add(ever(_home.favorites, (_) => _scheduleProfile()));
+    _workers.add(ever(Get.find<MainController>().selectedTab, (tab) {
+      if (tab == 0) _scheduleProfile();
+    }));
+    _scheduleProfile();
   }
 
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeConsentAnswered, SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeTastePicks, SettingKey.homePersonalRatings, SettingKey.enableNSFW, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
-    builder: (context, box, _) => Obx(() {
+  // Coalesce bursts (Hive writes, history reloads and extension installs).
+  // The callback runs outside build and is disposed with this widget.
+  void _scheduleProfile() {
+    _profileTimer?.cancel();
+    _profileTimer = Timer(const Duration(milliseconds: 120), () {
+      if (mounted) _syncProfile();
+    });
+  }
+
+  void _syncProfile({bool refresh = false}) {
+    if (!mounted) return;
     final online = AnimeDiscovery.enabled;
-    final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
-    final metadata = AnimeDiscovery.metadataEnabled;
-    final autoplay = AnimeDiscovery.autoplay;
-    final youtubeAllowed = box.get(SettingKey.homeYouTubePreview) == true;
-    final showHomeConsent = box.get(SettingKey.homeConsentAnswered) != true &&
-        !online && !metadata && !youtubeAllowed;
-    final previewSeconds = HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds));
-    final rotation = box.get(SettingKey.homeRotation) != false;
-    final animations = box.get(SettingKey.homeAnimations) != false;
-    final seconds = box.get(SettingKey.homeRotationSeconds);
-    final interval = Duration(seconds: [8,12,20].contains(seconds) ? seconds as int : 12);
-    final performance = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
+    _catalog.setEnabled(online);
     final histories = _home.resents.toList();
-    final favorites = <ExtensionType, List<Favorite>>{
-      for (final entry in _home.favorites.entries) entry.key: List.of(entry.value),
-    };
     final now = DateTime.now();
-    final adultAllowed = box.get(SettingKey.enableNSFW) == true;
+    final adultAllowed = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
     final animeHistory = histories.where((item) => item.type == ExtensionType.bangumi);
-    final animeFavorites = favorites[ExtensionType.bangumi] ?? <Favorite>[];
+    final animeFavorites = _home.favorites[ExtensionType.bangumi] ?? <Favorite>[];
     final familiar = {
       ...animeHistory.map((item) => AnimeDiscovery.normalize(item.title)),
       ...animeFavorites.map((item) => AnimeDiscovery.normalize(item.title)),
@@ -825,14 +853,93 @@ class _StreamingHomeState extends State<StreamingHome> {
     final profileKey = [
       online, adultAllowed, _count, now.year, now.month, now.day,
       familiar.toList()..sort(), animeFavorites.map((item) => item.title).toSet().toList()..sort(),
-      watchDays, activityBuckets, completedGroups, sources, _feedback, picks, ratings,
+      watchDays, activityBuckets, completedGroups, sources, ExtensionUtils.runtimeChanges.value,
+      JiruHubStorage.getSetting(SettingKey.language), _feedback, picks, ratings,
     ].join('|');
-    if (_profileKey != profileKey) {
+    if (!refresh && _profileKey == profileKey) return;
+    final previousHero = refresh
+        ? _hero.map((item) => item.recommendationId).whereType<int>().toSet()
+        : const <int>{};
+    if (!online || refresh) FeaturedSession.shared.clear();
+    if (refresh && online) unawaited(_catalog.refresh());
+    final generation = ++_generation;
+    ++_openGeneration;
+    setState(() {
       _profileKey = profileKey;
-      if (!online) FeaturedSession.shared.clear();
-      _recommendation = _recommend(histories, adultAllowed: adultAllowed, now: now);
-    }
-    _catalog.setEnabled(online);
+      _planOnline = online;
+      _planAdultAllowed = adultAllowed;
+      _hero = const [];
+      _heroSources.clear();
+      _openedHero = null;
+      _loadingRecommendations = true;
+      _recommendation = _recommend(histories, adultAllowed: adultAllowed,
+          now: now, generation: generation, refresh: refresh, previousHero: previousHero)
+        .catchError((Object error, StackTrace stack) {
+          logger.warning('[Home] Recommendation plan failed: ${error.runtimeType}', null, stack);
+          if (mounted && generation == _generation) {
+            setState(() {
+              _hero = const [];
+              _heroSources.clear();
+            });
+          }
+          return _emptyPlan(notice: 'No se pudieron cargar las recomendaciones. Inténtalo de nuevo.');
+        }).whenComplete(() {
+          if (mounted && generation == _generation) {
+            setState(() => _loadingRecommendations = false);
+          }
+        });
+    });
+  }
+
+  void _renewRecommendations() {
+    _profileTimer?.cancel();
+    _syncProfile(refresh: true);
+  }
+
+  @override
+  void dispose() {
+    ++_generation;
+    ++_openGeneration;
+    _profileTimer?.cancel();
+    _recommendationSettings.removeListener(_scheduleProfile);
+    ExtensionUtils.runtimeChanges.removeListener(_scheduleProfile);
+    for (final worker in _workers) { worker.dispose(); }
+    _catalog.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: JiruHubStorage.settings.listenable(keys: [SettingKey.homeConsentAnswered, SettingKey.homeOnlineDiscovery, SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview, SettingKey.homePreviewSeconds, SettingKey.homePerformanceProfile, SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRecommendationCount, SettingKey.homeRotationSeconds, SettingKey.homeFeedback, SettingKey.homeTastePicks, SettingKey.homePersonalRatings, SettingKey.enableNSFW, SettingKey.homePlaybackTaste, SettingKey.homeTmdbArtwork, SettingKey.tmdbKey, SettingKey.language]),
+    builder: (context, box, _) => Obx(() {
+    final online = AnimeDiscovery.enabled;
+    final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
+    final metadata = AnimeDiscovery.metadataEnabled;
+    final autoplay = AnimeDiscovery.autoplay;
+    final youtubeAllowed = box.get(SettingKey.homeYouTubePreview) == true;
+    final showHomeConsent = box.get(SettingKey.homeConsentAnswered) != true &&
+        !online && !metadata && !youtubeAllowed;
+    final previewSeconds = HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds));
+    final rotation = box.get(SettingKey.homeRotation) != false;
+    final animations = box.get(SettingKey.homeAnimations) != false;
+    final seconds = box.get(SettingKey.homeRotationSeconds);
+    final interval = Duration(seconds: [8,12,20].contains(seconds) ? seconds as int : 12);
+    final performance = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
+    final histories = _home.resents.toList();
+    final favorites = <ExtensionType, List<Favorite>>{
+      for (final entry in _home.favorites.entries) entry.key: List.of(entry.value),
+    };
+    final adultAllowed = box.get(SettingKey.enableNSFW) == true;
+    final activePlan = _planOnline == online && _planAdultAllowed == adultAllowed;
+    final visibleHero = activePlan ? _hero : const <Featured>[];
+    final profileKey = _profileKey ?? 'home-loading';
+    final familiar = {
+      ...histories.where((item) => item.type == ExtensionType.bangumi)
+          .map((item) => AnimeDiscovery.normalize(item.title)),
+      ...(favorites[ExtensionType.bangumi] ?? <Favorite>[])
+          .map((item) => AnimeDiscovery.normalize(item.title)),
+    }..remove('');
+    final picks = _settingMap(SettingKey.homeTastePicks);
     return LayoutBuilder(builder: (context, constraints) {
       final horizontalPadding = constraints.maxWidth < 1050 ? 20.0 : 34.0;
       return SingleChildScrollView(
@@ -840,12 +947,12 @@ class _StreamingHomeState extends State<StreamingHome> {
           padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 30),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (showHomeConsent) _homeConsent(),
-            if (_hero.isNotEmpty)
+            if (visibleHero.isNotEmpty)
               FeaturedCarousel(
                 key: ValueKey(profileKey),
-                items: _hero,
+                items: visibleHero,
                 tmdbArtwork: artwork,
-                initialIndex: FeaturedSession.shared.indexFor(profileKey, _hero),
+                initialIndex: FeaturedSession.shared.indexFor(profileKey, visibleHero),
                 onManualSkip: _skipHero,
                 onSelectionChanged: (item) {
                   _openedHero = null;
@@ -873,11 +980,7 @@ class _StreamingHomeState extends State<StreamingHome> {
             if (online)
               Align(alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  onPressed: () => setState(() {
-                    FeaturedSession.shared.clear();
-                    unawaited(_catalog.refresh());
-                    _recommendation = _recommend(histories, adultAllowed: adultAllowed, now: DateTime.now());
-                  }),
+                  onPressed: _loadingRecommendations ? null : _renewRecommendations,
                   icon: const Icon(Icons.refresh_rounded),
                   label: const Text('Renovar recomendaciones'),
                 )),
@@ -893,13 +996,30 @@ class _StreamingHomeState extends State<StreamingHome> {
             ContinueWatching(histories: histories, onRate: _rateHistory),
             FutureBuilder<_HomePlan>(
                 key: ValueKey(_recommendation),
-                future: _recommendation,
+                future: activePlan ? _recommendation : null,
                 builder: (context, snapshot) {
+                  if (!activePlan) return const SizedBox.shrink();
                   final plan = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
-                  if (plan == null) return const SizedBox.shrink();
+                  if (plan == null && !snapshot.hasError) {
+                    return const Padding(padding: EdgeInsets.only(top: 16),
+                      child: Text('Cargando recomendaciones…'));
+                  }
+                  if (snapshot.hasError) {
+                    return Row(children: [
+                      const Expanded(child: Text('No se pudieron cargar las recomendaciones.')),
+                      TextButton(onPressed: _renewRecommendations, child: const Text('Reintentar')),
+                    ]);
+                  }
+                  final ready = plan!;
                   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (ready.notice != null)
+                      Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
+                        Expanded(child: Text(ready.notice!)),
+                        TextButton(onPressed: _loadingRecommendations ? null : _renewRecommendations,
+                          child: const Text('Reintentar')),
+                      ])),
                     FutureBuilder<List<_VerifiedFeature>>(
-                      future: plan.sequels,
+                      future: ready.sequels,
                       builder: (context, verification) {
                         final entries = verification.data ?? const <_VerifiedFeature>[];
                         return AnimeCatalogRail(
@@ -913,10 +1033,10 @@ class _StreamingHomeState extends State<StreamingHome> {
                     AnimeCatalogRail(
                       title: 'Para ti',
                       subtitle: 'Recomendaciones para descubrir',
-                      items: plan.items,
+                      items: ready.items,
                       onOpen: (item) {
                         final local = [item.title, ...item.artworkAliases]
-                            .map((title) => plan.localSources[AnimeDiscovery.normalize(title)])
+                            .map((title) => ready.localSources[AnimeDiscovery.normalize(title)])
                             .whereType<HomeAnimeSource>().firstOrNull;
                         if (local != null && item.anilistId == null) {
                           _openSource(local);

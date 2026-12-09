@@ -226,6 +226,28 @@ class RecommendationService {
   }
 
   /// MMR keeps the top eligible title, then balances relevance and redundancy.
+  /// Manual renewal favors fresh candidates without changing their affinity
+  /// percentiles or permanently penalizing a previously displayed title.
+  static List<RankedAnime> renewOrder(List<RankedAnime> ranked, Set<int> previousHero) {
+    if (ranked.length < 2 || previousHero.isEmpty) return List.of(ranked);
+    final adjusted = <RankedAnime>[
+      for (final row in ranked)
+        (media: row.media,
+          score: row.score - (previousHero.contains(row.media['id']) ? .15 : 0.0),
+          affinity: row.affinity, reason: row.reason, traits: row.traits),
+    ]..sort((a, b) {
+      final score = b.score.compareTo(a.score);
+      return score != 0 ? score : (a.media['id'] as int).compareTo(b.media['id'] as int);
+    });
+    // When the catalog is exhausted, alternate the lead card rather than
+    // repeating the previous lead. The caller's set preserves carousel order.
+    if (adjusted.every((row) => previousHero.contains(row.media['id'])) &&
+        adjusted.first.media['id'] == previousHero.first) {
+      adjusted.add(adjusted.removeAt(0));
+    }
+    return adjusted;
+  }
+
   static List<RankedAnime> diversify(List<RankedAnime> ranked, {
     required int limit,
     Set<int>? eligible,
