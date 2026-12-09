@@ -3,6 +3,7 @@ import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/data/services/episode_ordinal.dart';
+import 'package:jiruhub/data/services/anime_lists_mapping.dart';
 export 'package:jiruhub/data/services/episode_ordinal.dart' show EpisodeOrdinal,EpisodeEdition;
 
 /// Stable across source changes and TV catalog renumbering.
@@ -44,12 +45,14 @@ class EpisodeDestination {
 
 class CanonicalEpisode {
   CanonicalEpisode({required this.key,required this.release,required this.number,
-    required this.section,required this.destinations});
+    required this.section,required this.destinations,this.tvEpisodes=const []});
   final CanonicalEpisodeKey key;
   final OfficialInstallment release;
   final int number;
+  final List<TvEpisodeRef> tvEpisodes;
+  int? get artworkNumber=>tvEpisodes.length==1?tvEpisodes.single.episode:irregular||tvEpisodes.length>1?null:number;
   String get displayNumber=>EpisodeOrdinal.fromKey(key.number)?.irregular==true
-    ?EpisodeOrdinal.fromKey(key.number)!.label:number.toString();
+    ?EpisodeOrdinal.fromKey(key.number)!.label:tvEpisodes.length>1?tvEpisodes.map((e)=>e.episode).join('+'):number.toString();
   bool get irregular=>EpisodeOrdinal.fromKey(key.number)?.irregular==true;
   /// A mapped TV season, otherwise an AniList release section.
   final String section;
@@ -89,25 +92,53 @@ class UnifiedEpisodeCatalog {
 
   static UnifiedEpisodeCatalog build(OfficialAnimeStructure structure,TMDBDetail? tmdb,
       Iterable<CatalogSourceDetail> sources,
-      {Iterable<OfficialEpisodeEquivalence> equivalences=const []}){
+      {Iterable<OfficialEpisodeEquivalence> equivalences=const [],Map<int,AnimeListsMapping> crosswalks=const {}}){
     final mapping=structure.placements(tmdb,equivalences:equivalences);
     final sections=<String,CanonicalSection>{};
     final identities=<CanonicalEpisodeKey,({OfficialInstallment release,int number,String section})>{};
-    final tvKeys=<(int,int),CanonicalEpisodeKey>{};
+    final tvClaims=<(int,int),Set<CanonicalEpisodeKey>>{};
+    final tvByKey=<CanonicalEpisodeKey,List<TvEpisodeRef>>{};
+    final reviewed=equivalences.map((e)=>e.anilistId).toSet();
+    AnimeListsMapping? crosswalk(OfficialInstallment release){
+      final row=crosswalks[release.id];
+      return row!=null&&row.tmdbId==tmdb?.id&&row.anidbId==release.anidbId&&
+        tmdb?.mediaType=='tv'&&!reviewed.contains(release.id)?row:null;
+    }
+    List<TvEpisodeRef> validTargets(Iterable<TvEpisodeRef> targets)=>targets.where((t)=>
+      tmdb?.seasonNumbers.contains(t.season)==true&&t.episode>0&&
+      (tmdb!.seasonEpisodeCounts[t.season]==null||t.episode<=tmdb.seasonEpisodeCounts[t.season]!)).toList();
+    void claim(CanonicalEpisodeKey key,List<TvEpisodeRef> targets){
+      tvByKey[key]=List.unmodifiable(targets);
+      for(final t in targets)(tvClaims[(t.season,t.episode)]??={}).add(key);
+    }
     for(final release in structure.releases){
       final placement=mapping[release.id];
-      final section=placement==null?'release:${release.id}':'season:${placement.season}';
-      sections.putIfAbsent(section,()=>CanonicalSection(section,placement?.season,release));
+      final external=crosswalk(release);
+      final fallbackSection=placement==null?'release:${release.id}':'season:${placement.season}';
+      if(external==null)sections.putIfAbsent(fallbackSection,()=>CanonicalSection(fallbackSection,placement?.season,release));
       // Avoid inventing episode rows if a provider has no known count.
       final count=(release.airing?release.knownCount:(release.count??0)).clamp(0,2000).toInt();
       for(var n=1;n<=count;n++){
         final key=(releaseId:release.id,number:n);
-        final number=n+(placement?.firstEpisode??1)-1;
-        identities[key]=(release:release,number:number,section:section);
-        if(placement!=null)tvKeys[(placement.season,number)]=key;
+        final fallbackNumber=n+(placement?.firstEpisode??1)-1;
+        final rawTargets=external?.targets(1,n)??(placement==null?const <TvEpisodeRef>[]:
+          [(season:placement.season,episode:fallbackNumber)]);
+        final targets=validTargets(rawTargets);
+        final valid=targets.length==rawTargets.length?targets:const <TvEpisodeRef>[];
+        final season=valid.isNotEmpty&&valid.every((t)=>t.season==valid.first.season)?valid.first.season:null;
+        final section=external==null?fallbackSection:season==null?'release:${release.id}':'season:$season';
+        sections.putIfAbsent(section,()=>CanonicalSection(section,external==null?placement?.season:season,release));
+        identities[key]=(release:release,number:valid.firstOrNull?.episode??(external==null?fallbackNumber:n),section:section);
+        claim(key,valid);
       }
     }
     final destinations=<CanonicalEpisodeKey,List<EpisodeDestination>>{};
+    CanonicalEpisodeKey? uniqueTvKey(int season,int episode){
+      final keys=tvClaims[(season,episode)];
+      if(keys?.length!=1)return null;
+      final key=keys!.single;
+      return tvByKey[key]?.length==1?key:null;
+    }
     for(final source in sources){
       final release=identify(structure,source);
       if(release==null)continue;
@@ -149,9 +180,15 @@ class UnifiedEpisodeCatalog {
           }
           for(final e in irregular.entries){
             if(e.value.length!=1)continue;
-            final key=(releaseId:release.id,number:e.key),section='specials:'+release.id.toString();
-            sections.putIfAbsent(section,()=>CanonicalSection(section,null,release));
-            identities.putIfAbsent(key,()=>(release:release,number:e.key,section:section));
+            final key=(releaseId:release.id,number:e.key),ordinal=EpisodeOrdinal.fromKey(e.key)!;
+            final external=crosswalk(release);
+            final mapped=ordinal.specialNumber==null?const <TvEpisodeRef>[]:
+              validTargets(external?.targets(0,ordinal.specialNumber!)??const []);
+            final season=mapped.length==1?mapped.single.season:null;
+            final section='specials:'+release.id.toString()+(season==null?'':':$season');
+            sections.putIfAbsent(section,()=>CanonicalSection(section,season,release));
+            identities.putIfAbsent(key,()=>(release:release,number:mapped.firstOrNull?.episode??e.key,section:section));
+            if(mapped.isNotEmpty)claim(key,mapped);
             add(key,g,e.value.single);
           }
         }
@@ -172,8 +209,8 @@ class UnifiedEpisodeCatalog {
         }
         // Whole-series catalogs must corroborate the *root* and exact
         // TV season boundaries before crossing an installment boundary.
-        if(release.id!=structure.root.id||!structure.complete||mapping.isEmpty)continue;
-        final slices=SeasonResolver.resolve(source.detail,tmdb);
+        if(release.id!=structure.root.id||!structure.complete||tvClaims.isEmpty)continue;
+        final slices=SeasonResolver.resolve(source.detail,tmdb,regularOnly:true);
         for(final slice in slices.where((s)=>s.group==g&&s.season!=null&&s.artworkOffset!=null)){
           final count=tmdb?.seasonEpisodeCounts[slice.season];
           final numbers=slice.indices.map((i)=>slice.episodeNumber(group.urls[i])).whereType<int>().toSet();
@@ -181,7 +218,7 @@ class UnifiedEpisodeCatalog {
           if(count==null||numbers.length!=slice.indices.length||(!explicit&&numbers.length!=count)||
             numbers.any((n)=>n<1||n>count))continue;
           for(final i in slice.indices){
-            final key=tvKeys[(slice.season!,slice.episodeNumber(group.urls[i])!)];
+            final key=uniqueTvKey(slice.season!,slice.episodeNumber(group.urls[i])!);
             if(key!=null&&group.urls[i].url.trim().isNotEmpty)add(key,g,i);
           }
         }
@@ -202,7 +239,8 @@ class UnifiedEpisodeCatalog {
     for(final entry in identities.entries){
       final row=entry.value;
       episodes.add(CanonicalEpisode(key:entry.key,release:row.release,number:row.number,
-        section:row.section,destinations:List.unmodifiable(destinations[entry.key]??const [])));
+        section:row.section,destinations:List.unmodifiable(destinations[entry.key]??const []),
+        tvEpisodes:List.unmodifiable(tvByKey[entry.key]??const [])));
     }
     return UnifiedEpisodeCatalog._(structure,List.unmodifiable(sections.values),
       List.unmodifiable(episodes));

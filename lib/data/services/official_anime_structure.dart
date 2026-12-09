@@ -9,9 +9,9 @@ class OfficialInstallment {
   OfficialInstallment({required this.id,required this.title,required this.aliases,
     required this.format,required this.count,required this.date,required this.finished,
     required this.prequels,required this.sequels,required this.related,
-    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false});
+    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false,this.anidbId});
   final int id;
-  final int? count,malId, airedCount;
+  final int? count,malId, airedCount, anidbId;
   final bool airing;
   int get knownCount=>finished?(count??0):airing?(airedCount??0):0;
   final String title,format;
@@ -63,6 +63,7 @@ class OfficialInstallment {
     return OfficialInstallment(id:id,title:names.first,aliases:List.unmodifiable(names),
       format:format,count:count is int&&count>0?count:null,malId:mal is int&&mal>0?mal:null,
       airing:airing,airedCount:aired,
+      anidbId:value['sameeriAniDbId'] is int?value['sameeriAniDbId'] as int:null,
       date:start,finished:value['status']=='FINISHED',relationsKnown:edges is List<Object?>,
       prequels:Set.unmodifiable(pre),sequels:Set.unmodifiable(next),related:Set.unmodifiable(related));
   }

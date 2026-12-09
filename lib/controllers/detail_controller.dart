@@ -13,6 +13,8 @@ import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/anime_lists_mapping.dart';
+import 'package:jiruhub/data/services/anime_lists_store.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
@@ -61,6 +63,28 @@ class DetailPageController extends GetxController {
   final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
   final RxBool catalogLoading=false.obs;
   final _catalogSources=<CatalogSourceKey,CatalogSourceDetail>{};
+  Map<int,AnimeListsMapping> _crosswalks=const {};
+  String? _crosswalkVersion;
+  void _crosswalkChanged(){
+    final digest=AnimeListsStore.status.value.digest;
+    if(_closed||digest==_crosswalkVersion)return;
+    _crosswalkVersion=digest;
+    unawaited(_refreshCrosswalks());
+  }
+  Future<void> _refreshCrosswalks()async{
+    final graph=officialStructure.value;
+    if(graph==null||_localCatalogOnly||!AnimeDiscovery.metadataEnabled)return;
+    final version=AnimeListsStore.status.value.digest;
+    final result=<int,AnimeListsMapping>{};
+    for(final release in graph.releases){
+      if(release.anidbId==null)continue;
+      final row=await AnimeListsStore.lookup(release.anidbId!);
+      if(row!=null)result[release.id]=row;
+    }
+    if(_closed||!identical(graph,officialStructure.value)||version!=AnimeListsStore.status.value.digest)return;
+    _crosswalks=result;
+    _publishCatalog();
+  }
   List<History> _catalogHistory=const [];
   DiscoverCancellation? _catalogCancellation;
   DiscoverCancellation? _selectionCancellation;
@@ -117,6 +141,9 @@ class DetailPageController extends GetxController {
   void onInit() {
     _offlineVersion=OfflineAnimeDatabase.status.value.version;
     OfflineAnimeDatabase.status.addListener(_offlineChanged);
+    _crosswalkVersion=AnimeListsStore.status.value.digest;
+    AnimeListsStore.status.addListener(_crosswalkChanged);
+    unawaited(AnimeListsStore.initialize());
     _structurePermission=JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
       ++_structureEpoch;officialStructure.value=null;
       _resetCatalog();
@@ -383,7 +410,7 @@ class DetailPageController extends GetxController {
     ++_catalogEpoch;
     _catalogCancellation?.cancel('Catalog superseded');
     _selectionCancellation?.cancel('Catalog superseded');
-    _catalogSources.clear();_catalogHistory=const [];_localCatalogOnly=false;
+    _catalogSources.clear();_catalogHistory=const [];_localCatalogOnly=false;_crosswalks=const {};
     unifiedCatalog.value=null;
     catalogLoading.value=false;
   }
@@ -399,7 +426,7 @@ class DetailPageController extends GetxController {
     final structure=officialStructure.value;
     if(structure==null||!_sourceAvailable||(!localOnly&&!AnimeDiscovery.metadataEnabled))return;
     final catalog=UnifiedEpisodeCatalog.build(structure,localOnly?null:tmdbDetail,_catalogSources.values,
-      equivalences:localOnly?const []:catalogEquivalences);
+      equivalences:localOnly?const []:catalogEquivalences,crosswalks:localOnly?const {}:_crosswalks);
     unifiedCatalog.value=catalog;
     if(catalog.playable&&!localOnly)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
   }
@@ -415,6 +442,7 @@ class DetailPageController extends GetxController {
     _catalogSources[origin.key]=origin;
     catalogLoading.value=true;
     _publishCatalog();
+    unawaited(_refreshCrosswalks());
     try{
       try{
         final histories=await DatabaseService.getHistorysByType(type:ExtensionType.bangumi);
@@ -742,6 +770,7 @@ class DetailPageController extends GetxController {
     ++_structureEpoch;
     _resetCatalog();
     OfflineAnimeDatabase.status.removeListener(_offlineChanged);
+    AnimeListsStore.status.removeListener(_crosswalkChanged);
     unawaited(_structurePermission?.cancel());
     scrollController.dispose();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([]);

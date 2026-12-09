@@ -15,6 +15,8 @@ import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/anime_lists_store.dart';
+import 'package:jiruhub/data/services/anime_lists_mapping.dart';
 import 'package:jiruhub/data/services/offline_anime_index.dart';
 import 'package:jiruhub/controllers/application_controller.dart';
 import 'package:jiruhub/router/router.dart';
@@ -94,6 +96,35 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
+  Widget _episodeCrosswalkSettings(){
+    final es=Localizations.localeOf(context).languageCode=='es';
+    return SettingsExpanderTile(icon:Icons.compare_arrows,
+      title:es?'Equivalencias de episodios':'Episode crosswalks',
+      subTitle:'Anime-Lists · AniDB / TMDB',
+      content:FutureBuilder<void>(future:AnimeListsStore.initialize(),builder:(context,_)=>
+        ValueListenableBuilder<AnimeListsStatus>(valueListenable:AnimeListsStore.status,builder:(context,state,_){
+          return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text(state.digest==null?(es?'Sin índice importado.':'No imported index.'):
+              '${state.count} ${es?"equivalencias":"mappings"} · SHA-256 ${state.digest!.substring(0,12)}'),
+            if(state.busy)const LinearProgressIndicator(),
+            if(state.error!=null)Text(es?'Importación rechazada; se conserva el índice anterior.':'Import rejected; previous index retained.'),
+            SettingsTile(title:es?'Importar o actualizar XML':'Import or update XML',
+              buildSubtitle:()=>es?'Selecciona una copia autorizada de anime-list.xml o anime-list-master.xml. Solo se usan los campos TMDB explícitos.':
+                'Select an authorized copy of anime-list.xml or anime-list-master.xml. Only explicit TMDB fields are used.',
+              onTap:state.busy?null:()async{
+                final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['xml']);
+                final path=picked?.files.single.path;
+                if(path!=null)await AnimeListsStore.importFile(path);
+              }),
+            SettingsTile(title:'Anime-Lists',buildSubtitle:()=>es?'Fuente original; verifica los derechos de uso.':'Original source; verify your usage rights.',
+              onTap:()=>ExternalBrowserService.open(Uri.parse(AnimeListsMapping.repository))),
+            if(state.digest!=null)SettingsTile(title:es?'Eliminar equivalencias importadas':'Remove imported mappings',
+              onTap:state.busy?null:()async{await AnimeListsStore.remove();}),
+          ]);
+        })),
+    );
+  }
+
   Widget _offlineIdentitySettings(){
     final es=Localizations.localeOf(context).languageCode=='es';
     return SettingsExpanderTile(icon:Icons.storage_outlined,
@@ -137,6 +168,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 16),
       ],
       _offlineIdentitySettings(),
+      _episodeCrosswalkSettings(),
       if (!Platform.isAndroid) ...[
         SettingsExpanderTile(
           icon: Icons.home_outlined,

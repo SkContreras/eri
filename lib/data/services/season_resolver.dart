@@ -83,7 +83,7 @@ abstract final class SeasonResolver {
       [tmdb.title, tmdb.originalTitle].where((title) => title.trim().isNotEmpty).toSet().toList();
 
   static List<SeasonSlice> resolve(ExtensionDetail detail, TMDBDetail? tmdb,
-      {Iterable<String> extraAliases = const [],
+      {Iterable<String> extraAliases = const [],bool regularOnly=false,
        ({int season,int firstEpisode,int count})? officialPlacement}) {
     final groups = detail.episodes ?? const <ExtensionEpisodeGroup>[];
     final seasons = tmdb?.mediaType == 'tv' ?
@@ -107,10 +107,11 @@ abstract final class SeasonResolver {
     final result = <SeasonSlice>[];
     for (var g = 0; g < groups.length; g++) {
       final group = groups[g];
-      final indices = List<int>.generate(group.urls.length, (i) => i);
+      final allIndices = List<int>.generate(group.urls.length, (i) => i);
+      final indices=regularOnly?allIndices.where((i)=>number(group.urls[i])!=null).toList():allIndices;
       final label = SeasonTitle.parse(group.title);
       final values = group.urls.map(number).toList();
-      final numbers = values.whereType<int>().toSet();
+      final numbers = indices.map((i)=>values[i]).whereType<int>().toSet();
       final unique = numbers.length == indices.length && numbers.isNotEmpty;
       bool covers(int start, int count) =>
           unique && numbers.length == count &&

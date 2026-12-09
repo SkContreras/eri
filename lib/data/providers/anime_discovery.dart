@@ -232,7 +232,11 @@ class AnimeDiscovery {
        format=='MOVIE'&&local.type!='MOVIE'||format=='TV'&&local.type!='TV')return row;
     if(!(mal is int&&mal==local.mal)&&!titles(row).any((a)=>local.aliases.any(
       (b)=>OfflineAnimeIdentity.key(a)==OfflineAnimeIdentity.key(b))))return row;
-    return {...row,'synonyms':<String>{...titles(row),...local.aliases}.toList()};
+    final count=row['episodes'];
+    final anidb=local.anidb;
+    return {...row,'synonyms':<String>{...titles(row),...local.aliases}.toList(),
+      if(anidb!=null&&mal is int&&mal==local.mal&&count is int&&count==local.episodes)
+        'sameeriAniDbId':anidb};
   }
 
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {

@@ -971,7 +971,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     final cardWidth=math.max(0.0,(widget.width-(columns-1)*12)/columns);
     Widget card(int index){
       final episode=ordered[index], ranked=rank(episode),best=ranked.firstOrNull;
-      final art=episode.irregular?null:_artwork[episode.number],progress=widget.progress[episode.key];
+      final art=episode.artworkNumber==null?null:_artwork[episode.artworkNumber],progress=widget.progress[episode.key];
       final quality=best==null?null:observations[best.source.package]?.height;
       final thumbnail=best==null?null:PublicCoverRequest.url(best.episode.thumbnail);
       final caption=best==null?'detail.catalog-unavailable'.i18n:
