@@ -6,7 +6,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 typedef AnimeDestination = ({String package, String url});
-typedef KnownAnimeInput = ({String title, bool watched});
+typedef KnownAnimeInput = ({String title, bool watched, Set<int> counts});
 
 /// A local destination is not an AniList identity until it has corroboration.
 class HomeAnimeIdentity {
@@ -130,7 +130,7 @@ class HomeAnimeIdentityStore {
         }
         return KnownAnimeDestination(source: source, watched: input.watched,
           titles: aliases.where((title) => title.trim().isNotEmpty).toList(),
-          counts: HomeAnimeIdentity.episodeCounts(detail), id: manualId ?? cachedId);
+          counts: {...input.counts, ...HomeAnimeIdentity.episodeCounts(detail)}, id: manualId ?? cachedId);
       }));
       if (!current()) break;
       result.addAll(batch);

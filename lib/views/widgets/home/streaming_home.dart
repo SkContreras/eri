@@ -173,11 +173,12 @@ class _StreamingHomeState extends State<StreamingHome> {
     // Identity exclusion covers every history/library destination, not just
     // the recent catalog or eight titles selected for taste profiling.
     final inputs = <AnimeDestination, KnownAnimeInput>{};
-    void observe(String package, String url, String title, {required bool watched}) {
+    void observe(String package, String url, String title, {required bool watched, int? count}) {
       if (package.isEmpty || url.isEmpty || title.trim().isEmpty) return;
       final source = (package: package, url: url);
       final previous = inputs[source];
-      inputs[source] = (title: title, watched: watched || (previous?.watched ?? false));
+      inputs[source] = (title: title, watched: watched || (previous?.watched ?? false),
+        counts: {...?previous?.counts, if (count != null && count > 0) count});
     }
     for (final favorite in favorites) {
       observe(favorite.package, favorite.url, favorite.title, watched: false);
@@ -188,13 +189,13 @@ class _StreamingHomeState extends State<StreamingHome> {
     for (final row in PlaybackTasteStore.read().values.whereType<Map>()) {
       final package = row['package'], url = row['url'], title = row['title'];
       if (package is String && url is String && title is String) {
-        observe(package, url, title, watched: true);
+        observe(package, url, title, watched: true, count: HomeAnimeIdentity.positiveId(row['count']));
       }
     }
     final observations = await HomeAnimeIdentityStore.load(inputs, current: current);
     if (!current()) return empty();
     final linkedByTitle = <String, Set<int>>{};
-    final observationsByTitle = <String, List<KnownAnimeDestination>>{};
+    final lookupMedia = <int, Map>{};
     void exclude(KnownAnimeDestination observation, int id, Iterable<String> aliases) {
       knownIds.add(id);
       if (observation.watched) watchedIds.add(id);
@@ -212,7 +213,6 @@ class _StreamingHomeState extends State<StreamingHome> {
         if (key.isEmpty) continue;
         knownTitles.add(key);
         if (observation.watched) watchedTitles.add(key);
-        (observationsByTitle[key] ??= []).add(observation);
       }
       if (observation.id != null) exclude(observation, observation.id!, const []);
     }
@@ -280,11 +280,7 @@ class _StreamingHomeState extends State<StreamingHome> {
         if (!current() || media == null) return;
         final id = media['id'];
         if (id is! int || bound != null && id != bound) return;
-        if (bound == null && online && id > 0) {
-          for (final observation in observationsByTitle[key] ?? const <KnownAnimeDestination>[]) {
-            await reconcile(observation, [media]);
-          }
-        }
+        if (online && id > 0) lookupMedia[id] = media;
         if (!current()) return;
         final complete = TasteSignalService.seriesComplete(media, coverage[key] ?? []);
         if (complete) completed.add(id);
@@ -347,12 +343,28 @@ class _StreamingHomeState extends State<StreamingHome> {
     // Reuse metadata already returned by AniList for every unresolved
     // history destination, without sending the rest of the history to AniList.
     if (online) {
-      final candidates = [...pool.media, ...linkedMedia.values, ...extra];
+      final candidates = [...pool.media, ...linkedMedia.values, ...lookupMedia.values, ...extra];
       for (var i = 0; i < observations.length && current(); i += 16) {
         await Future.wait(observations.skip(i).take(16).map((entry) => reconcile(entry, candidates)));
       }
     }
     if (!current()) return empty();
+
+    // A known ID is authoritative. Do not hide a different season solely
+    // because AniList lists a shared alias. Keep text fallback for unbound titles.
+    final unresolved = <String>{};
+    final unresolvedWatched = <String>{};
+    for (final observation in observations) {
+      if (observation.id != null || newlyLinked.contains(observation.source)) continue;
+      final keys = observation.titles.map(AnimeDiscovery.normalize).where((key) => key.isNotEmpty);
+      unresolved.addAll(keys);
+      if (observation.watched) unresolvedWatched.addAll(keys);
+    }
+    final titleFallback = knownTitles.where((key) => !linkedByTitle.containsKey(key) ||
+        unresolved.contains(key) || ratings[key] is Map && (ratings[key] as Map)['dropped'] == true)
+        .toSet();
+    final watchedFallback = watchedTitles.where((key) => !linkedByTitle.containsKey(key) ||
+        unresolvedWatched.contains(key)).toSet();
 
     final sequelIds = <int>{};
     for (final id in completed) {
@@ -377,19 +389,21 @@ class _StreamingHomeState extends State<StreamingHome> {
       sequelMedia.removeWhere((_, item) => (!adultAllowed && item['isAdult'] != false) ||
         item['status'] == 'NOT_YET_RELEASED' || item['status'] == 'CANCELLED' ||
         AnimeDiscovery.titles(item).isEmpty ||
-        AnimeDiscovery.titles(item).map(AnimeDiscovery.normalize).any(watchedTitles.contains));
+        watchedIds.contains(item['id']) ||
+        AnimeDiscovery.titles(item).map(AnimeDiscovery.normalize).any(watchedFallback.contains));
       return sequelMedia.values.toList();
     }
 
     final localPool = local.where((entry) => !knownIds.contains(entry.media['id']) &&
-        !AnimeDiscovery.titles(entry.media).map(AnimeDiscovery.normalize).any(knownTitles.contains))
+        !AnimeDiscovery.titles(entry.media).map(AnimeDiscovery.normalize).any(
+          (entry.media['id'] as int) < 0 ? knownTitles.contains : titleFallback.contains))
       .take(25).map((entry) => entry.media).toList();
     final remote = [...pool.media.where((item) => pool.links.containsKey(item['id'])),
       ...pool.media.where((item) => !pool.links.containsKey(item['id']))];
     final ranked = RecommendationService.rank([
       ...remote.take(100 - localPool.length), ...localPool,
     ], seeds.values, community: pool.links, knownIds: {...knownIds, ...sequelIds},
-      knownTitles: knownTitles, adultAllowed: adultAllowed, now: now,
+      knownTitles: titleFallback, adultAllowed: adultAllowed, now: now,
       exposed: {for (final entry in exposure.entries)
         if (entry.key is int && dateOf(entry.value) != null)
           entry.key as int: dateOf(entry.value)!});
