@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
+import 'discover_glass_theme.dart';
 
 class DiscoverPoster extends StatefulWidget {
   const DiscoverPoster({super.key, required this.title, required this.subtitle,
@@ -18,26 +19,25 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
 
   @override
   Widget build(BuildContext context) {
-    const accents = [Color(0xFF5AD5E6), Color(0xFFD481DC), Color(0xFF9A97F5)];
-    final accent = accents[widget.title.hashCode % accents.length];
+    final accent = DiscoverGlassTheme.posterAccent(widget.title);
     final active = hover || focus;
-    final radius = BorderRadius.circular(13);
     return Semantics(
       button: true, label: '${widget.title}, ${widget.subtitle}',
-      child: ExcludeSemantics(child: AnimatedContainer(
+      child: ExcludeSemantics(child: CustomPaint(
+        foregroundPainter: DiscoverGlassRim(radius: DiscoverGlassTheme.posterRadius,
+          accent: accent, active: active),
+        child: AnimatedContainer(
         duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 140),
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: active ? 1 : .55),
-          borderRadius: radius,
-          boxShadow: [BoxShadow(color: accent.withValues(alpha: active ? .30 : .09),
-              blurRadius: active ? 12 : 5)],
-        ),
-        child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(
+        padding: const EdgeInsets.all(DiscoverGlassTheme.posterInset),
+        decoration: DiscoverGlassTheme.posterFrame(accent, active: active),
+        child: ClipRRect(borderRadius: BorderRadius.circular(
+          DiscoverGlassTheme.posterRadius - DiscoverGlassTheme.posterInset), child: Stack(
           fit: StackFit.expand,
           children: [
             const ColoredBox(color: Color(0xFF222239)),
             Cover(alt: widget.title, url: widget.cover, headers: widget.headers, noText: true, thumbnail: true),
+            const Positioned(top: 0, left: 0, right: 0, height: 42,
+              child: IgnorePointer(child: DecoratedBox(decoration: DiscoverGlassTheme.posterSheen))),
             const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
               begin: Alignment.topCenter, end: Alignment.bottomCenter,
               colors: [Colors.transparent, Color(0x1A121325), Color(0xE0161425), Color(0xFF151424)],
@@ -59,7 +59,7 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
             )),
           ],
         )),
-      )),
+      ))),
       onTap: widget.onTap,
     );
   }

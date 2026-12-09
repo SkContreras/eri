@@ -16,9 +16,9 @@ import 'package:jiruhub/views/widgets/search/search_all_extension.dart';
 import 'catalog_results.dart';
 import 'discover_poster.dart';
 import 'discover_grid_layout.dart';
+import 'discover_glass_theme.dart';
 
-const _cyan = Color(0xFF75DBED);
-const _muted = Color(0xFFCDC9DE);
+const _muted = DiscoverGlassTheme.muted;
 
 class UnifiedCatalog extends StatefulWidget {
   const UnifiedCatalog({super.key, required this.sources, required this.query, required this.type,
@@ -152,13 +152,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   }
 
   Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) {
-    return Semantics(selected: selected, child: Material(
+    return Semantics(selected: selected, child: DecoratedBox(
+      decoration: DiscoverGlassTheme.pillHalo(selected),
+      child: Material(
       color: Colors.transparent, shape: const StadiumBorder(), clipBehavior: Clip.antiAlias,
       child: Ink(
-        decoration: ShapeDecoration(shape: StadiumBorder(side: BorderSide(
-          color: selected ? _cyan : Colors.white24)),
-          color: selected ? null : const Color(0xAA24223A),
-          gradient: selected ? const LinearGradient(colors: [_cyan, Color(0xFFC0ABF3)]) : null),
+        decoration: DiscoverGlassTheme.pill(selected),
         child: InkWell(onTap: action, child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -168,10 +167,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
           ]),
         )),
       ),
-    ));
+    )));
   }
 
-  Widget _search() => TextField(
+  Widget _search() => DecoratedBox(
+    decoration: DiscoverGlassTheme.searchSurface,
+    child: TextField(
     controller: widget.controller, textInputAction: TextInputAction.search,
     onSubmitted: widget.onSearch,
     onChanged: (value) { if (value.isEmpty && widget.query.isNotEmpty) widget.onSearch(''); },
@@ -184,14 +185,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
           tooltip: 'search.clear-query'.i18n, icon: const Icon(Icons.close, size: 16),
           onPressed: () { widget.controller.clear(); widget.onSearch(''); },
         )),
-      isDense: true, filled: true, fillColor: const Color(0xBE202539),
+      isDense: true, filled: false,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26),
-          borderSide: const BorderSide(color: Color(0xFF716781))),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26),
-          borderSide: const BorderSide(color: _cyan, width: 1.5)),
+      enabledBorder: DiscoverGlassTheme.searchBorder(),
+      focusedBorder: DiscoverGlassTheme.searchBorder(focused: true),
     ),
-  );
+  ));
 
   Widget _header(double width) {
     final types = Wrap(spacing: 7, runSpacing: 6, children: [
@@ -319,12 +318,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     final sections = bySource ? projection.sections : const <String, List<List<CatalogMatch>>>{};
     return Padding(
       padding: DiscoverGridLayout.panelPadding,
-      child: DecoratedBox(decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF68607D)),
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0xDD35263F), Color(0xED15182A), Color(0xE41B3140)], stops: [0, .49, 1]),
-        boxShadow: const [BoxShadow(color: Color(0x3058B9D0), blurRadius: 11)],
-      ), child: ClipRRect(borderRadius: BorderRadius.circular(20), child: LayoutBuilder(
+      child: DiscoverGlassPanel(child: LayoutBuilder(
         builder: (context, box) {
           final layout = DiscoverGridLayout.resolve(box.maxWidth,
             textScaler: MediaQuery.textScalerOf(context));
@@ -419,7 +413,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                   child: Text((activeFilters && rows.isEmpty ? 'search.more-filtered' : 'search.more').i18n))))),
           ]);
         },
-      ))),
+      )),
     );
   }
 }
