@@ -239,7 +239,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     return widget.detail.desc?.trim()??'';
   }
 
-  Widget _hero(double width){
+  Widget _hero(double width,double outer){
     final textScale=MediaQuery.textScalerOf(context).scale(14)/14;
     final compact=width<700||width<900&&textScale>1.4;
     final posterWidth=compact?112.0:width<1000?162.0:214.0;
@@ -270,7 +270,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       FilledButton(
         key:const ValueKey('detail-resume'),
         style:FilledButton.styleFrom(backgroundColor:detailAccent,foregroundColor:const Color(0xFF092921),
-          minimumSize:const Size(168,56),padding:const EdgeInsets.symmetric(horizontal:24,vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
+          minimumSize:Size(compact?150.0:resume==null?190.0:264.0,56),padding:const EdgeInsets.symmetric(horizontal:24,vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
         onPressed:target==null?null:()=>widget.onPlay(target.group,target.index),
         child:Row(mainAxisSize:MainAxisSize.min,children:[
           const Icon(Icons.play_arrow_rounded,size:26),const SizedBox(width:9),
@@ -331,8 +331,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
           begin:Alignment.topCenter,end:Alignment.bottomCenter,
           colors:compact?const [Color(0x6610151F),Color(0xE810151F),_background]:
-            const [Color(0x0010151F),Color(0x1010151F),Color(0xC010151F)],stops:const [0,.58,1]))),
+            const [Color(0x0010151F),Color(0x1010151F),_background],stops:const [0,.60,1]))),
       ]))),
+      Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       ConstrainedBox(constraints:BoxConstraints(minHeight:compact?0:366),child:Padding(padding:EdgeInsets.fromLTRB(compact?18:width>=1100?84:40,34,compact?18:40,14),
         child:compact?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           poster,const SizedBox(height:18),information,
@@ -341,6 +342,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           Expanded(child:Align(alignment:Alignment.centerLeft,child:ConstrainedBox(
             constraints:const BoxConstraints(maxWidth:670),child:information))),
         ]))),
+        _tabs(outer+16),
+      ]),
     ]);
   }
 
@@ -367,7 +370,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             onTap:()=>setState(()=>_section=entry.key),
             child:Container(padding:const EdgeInsets.fromLTRB(12,14,12,13),
               decoration:BoxDecoration(border:Border(bottom:BorderSide(
-                color:_section==entry.key?detailAccent:Colors.transparent,width:4))),
+                color:_section==entry.key?detailAccent:Colors.transparent,width:4)),
+                boxShadow:_section==entry.key?[BoxShadow(color:detailAccent.withValues(alpha:.12),blurRadius:12,spreadRadius:-5,offset:const Offset(0,5))]:const []),
               child:Row(mainAxisSize:MainAxisSize.min,children:[
                 Icon(entry.value.$1,size:21,color:_section==entry.key?detailAccent:_muted),
                 const SizedBox(width:9),
@@ -563,17 +567,17 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         child:DiscoverEffectsScope(effects:effects,active:TickerMode.of(context),animations:widget.animations,
           child:LayoutBuilder(builder:(context,constraints){
             final outer=constraints.maxWidth>=1100?46.0:14.0;
+            final inner=constraints.maxWidth>=1100?26.0:16.0;
             return CustomScrollView(controller:widget.scrollController,
               cacheExtent:effects.cacheExtent,slivers:[
-                SliverToBoxAdapter(child:_hero(constraints.maxWidth)),
-                SliverToBoxAdapter(child:_tabs(outer)),
+                SliverToBoxAdapter(child:_hero(constraints.maxWidth,outer)),
                 SliverPadding(padding:EdgeInsets.fromLTRB(outer,18,outer,24),
                   sliver:DecoratedSliver(decoration:BoxDecoration(
                     gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
                       colors:[Color(0xE82C333D),Color(0xE8181D27)]),borderRadius:BorderRadius.circular(20),
                     border:Border.all(color:const Color(0xFF3B444F))),
-                    sliver:SliverPadding(padding:const EdgeInsets.all(16),
-                      sliver:_body(math.max(0.0,constraints.maxWidth-2*outer-32))))),
+                    sliver:SliverPadding(padding:EdgeInsets.all(inner),
+                      sliver:_body(math.max(0.0,constraints.maxWidth-2*outer-2*inner))))),
               ]);
           })))));
   }
