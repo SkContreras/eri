@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
 import 'discover_glass_theme.dart';
 import 'discover_lighting.dart';
+import 'discover_poster_caption.dart';
 
 class DiscoverPoster extends StatefulWidget {
   const DiscoverPoster({super.key, required this.title, required this.subtitle,
@@ -109,7 +110,10 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
     final active = hover || focus;
     return Semantics(
       button: true, label: '${widget.title}, ${widget.subtitle}',
-      child: ExcludeSemantics(child: CustomPaint(
+      child: ExcludeSemantics(child: Tooltip(
+        message: widget.subtitle.isEmpty ? widget.title : '${widget.title}\n${widget.subtitle}',
+        excludeFromSemantics: true, waitDuration: const Duration(milliseconds: 700),
+        child: CustomPaint(
         foregroundPainter: DiscoverGlassRim(radius: DiscoverGlassTheme.posterRadius,
           accent: accent, alternate: light.alternate, active: active),
         child: AnimatedContainer(
@@ -126,28 +130,16 @@ class _DiscoverPosterState extends State<DiscoverPoster> {
               paletteRequest: _paletteRequest),
             const Positioned(top: 0, left: 0, right: 0, height: 42,
               child: IgnorePointer(child: DecoratedBox(decoration: DiscoverGlassTheme.posterSheen))),
-            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-              begin: Alignment.topCenter, end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Color(0x1A121325), Color(0xE0161425), Color(0xFF151424)],
-              stops: [0, .52, .81, 1],
+            Positioned.fill(child: IgnorePointer(child: DiscoverPosterCaption(
+              title: widget.title, subtitle: widget.subtitle, light: light,
             ))),
-            Positioned(left: 12, right: 10, bottom: 11, child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(widget.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.13, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                Text(widget.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Color(0xFFDDDAEB), fontSize: 12, height: 1.15)),
-              ],
-            )),
             Material(type: MaterialType.transparency, child: InkWell(
               onTap: widget.onTap, onHover: (v) => _changeHighlight(hovered: v),
               onFocusChange: (v) => _changeHighlight(focused: v),
             )),
           ],
         )),
-      ))),
+      )))),
       onTap: widget.onTap,
     );
   }

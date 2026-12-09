@@ -40,8 +40,10 @@ void main() {
     final alt = HSLColor.fromColor(result.alternate);
     expect(main.hue, inInclusiveRange(10,25));
     expect(alt.hue, inInclusiveRange(180,205));
-    expect(main.lightness, inInclusiveRange(.55,.69));
-    expect(alt.lightness, inInclusiveRange(.55,.69));
+    // Conversion through 8-bit RGB may shift HSL lightness by a channel step.
+    const tolerance = 1 / 255;
+    expect(main.lightness, inInclusiveRange(.55-tolerance,.69+tolerance));
+    expect(alt.lightness, inInclusiveRange(.55-tolerance,.69+tolerance));
     expect(DiscoverArtworkColors.fromPixels(Uint8List.fromList([
       255,255,255,255, 0,0,0,255, 110,110,110,255, 255,0,0,0,
     ])), isNull);
@@ -186,6 +188,10 @@ void main() {
   });
 
   testWidgets('decoded thumbnail updates its rim and ambient without a second image provider', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     const url = 'https://example.invalid/colors.png';
     final provider = DiscoverThumbnail.provider(url,null,const Size(156,242),1);
     final imageKey = await provider.obtainKey(ImageConfiguration.empty);
