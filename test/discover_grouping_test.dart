@@ -1,0 +1,166 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/views/pages/search/catalog_results.dart';
+import 'package:jiruhub/views/pages/search/discover_poster.dart';
+import 'package:jiruhub/views/pages/search/unified_catalog.dart';
+
+import 'discover_identity_test.dart' show source, anime;
+
+String cover(int id, {String size = 'medium'}) =>
+    'https://s4.anilist.co/file/anilistcdn/media/anime/cover/$size/bx$id-AbCdEf123.jpg';
+
+ExtensionListItem row(String name, {String? image, String url = '/title',
+    String? date, int? count, int? id, List<String> tags = const []}) =>
+  ExtensionListItem(title:name,url:url,cover:image,releaseDate:date,
+    episodeCount:count,anilistId:id,tags:tags);
+
+CatalogProjection project(CatalogResults catalog) =>
+    CatalogProjection(catalog.titles, allTitles: catalog.titles);
+
+void main() {
+  test('artwork keys recognize AniList size variants and MAL artwork, not arbitrary URLs', () {
+    expect(DiscoverIdentityIndex.artworkKey(cover(120377)), 'anilist:120377');
+    expect(DiscoverIdentityIndex.artworkKey(cover(120377,size:'large')), 'anilist:120377');
+    expect(DiscoverIdentityIndex.artworkKey('https://cdn.myanimelist.net/images/anime/1900/110097.jpg'),
+      'mal:/images/anime/1900/110097.jpg');
+    for (final invalid in [
+      'https://s4.anilist.co.evil.invalid/file/anilistcdn/media/anime/cover/medium/bx42-AbCdEf.jpg',
+      'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/default.jpg',
+      'https://example.invalid/images/anime/1900/110097.jpg',
+      '${cover(42)}?token=private', '${cover(42)}#fragment',
+      cover(42).replaceFirst('/anime/', '/manga/'),
+      cover(42).replaceFirst('https:', 'http:'),
+    ]) { expect(DiscoverIdentityIndex.artworkKey(invalid),isNull,reason:invalid); }
+  });
+
+  test('shared CDN artwork combines matching title cards without inventing an identity', () {
+    final catalog = CatalogResults([
+      source('a',[row('Demons’ Crest',image:cover(101))]),
+      source('b',[row("Demons' Crest",image:cover(101,size:'large'))]),
+      source('c',[row(" DEMONS' CREST ",image:cover(101,size:'extraLarge'))]),
+    ],'');
+    expect(catalog.titles,hasLength(3));
+    expect(catalog.titles.every((title) => title.anilistId == null),isTrue);
+    final projection = project(catalog);
+    final group = projection.groups.single;
+    expect(group.artwork,isTrue);
+    expect(group.possible,isFalse);
+    expect(group.sourceCount,3);
+    expect(projection.sections.values.expand((groups) => groups),hasLength(3));
+  });
+
+  test('exact names alone are presentation-only possibilities, not confirmed metadata', () {
+    final catalog = CatalogResults([
+      source('a',[row('Cyberpunk: Edgerunners 2',tags:['Drama'])]),
+      source('b',[row('Cyberpunk: Edgerunners 2',tags:['Action'])]),
+      source('c',[row('Cyberpunk: Edgerunners')]),
+    ],'');
+    expect(catalog.titles,hasLength(3));
+    final groups = project(catalog).groups;
+    expect(groups,hasLength(2));
+    expect(groups.first.possible,isTrue);
+    expect(groups.first.sourceCount,2);
+    expect(groups.last.possible,isFalse);
+    expect(catalog.titles.first.tags.keys,['drama']);
+    final filtered = CatalogProjection(catalog.select(tag:'Drama'),allTitles:catalog.titles);
+    expect(filtered.groups.single.sourceCount,1);
+    expect(filtered.groups.single.possible,isFalse);
+  });
+
+  test('aliases plus metadata artwork confirm identity without a source year or count', () {
+    final media = {...anime(1), 'coverImage': {'large':cover(1,size:'large')}};
+    final catalog = CatalogResults([
+      source('es',[row('Estrella',image:cover(1))]),
+      source('jp',[row('星',image:cover(1,size:'large'))]),
+      source('wrong',[row('Star',image:cover(2))]),
+    ],'',cachedMedia:[media]);
+    expect(catalog.titles,hasLength(2));
+    expect(catalog.titles.first.anilistId,1);
+    expect(catalog.titles.first.matches,hasLength(2));
+    expect(catalog.titles.last.identityConflict,isTrue);
+  });
+
+  test('known date, episode count, art ID and source conflicts veto all tentative grouping', () {
+    for (final rows in [
+      [source('a',[row('Same',date:'2024')]), source('b',[row('Same',date:'2002')])],
+      [source('a',[row('Same',count:12)]), source('b',[row('Same',count:24)])],
+      [source('a',[row('Same',image:cover(1))]), source('b',[row('Same',image:cover(2))])],
+      [source('a',[row('Same',date:'2024-01')]), source('b',[row('Same',date:'2024-07')])],
+      [source('a',[row('Same'),row('Same',url:'/other')]), source('b',[row('Same')])],
+      [source('a',[row('Same',date:'2024',image:cover(1))]),source('b',[row('Same',date:'2024',image:cover(2))])],
+    ]) {
+      final catalog = CatalogResults(rows,'');
+      expect(project(catalog).groups,hasLength(rows.fold<int>(0,(n,s) => n+s.result!.length)));
+    }
+  });
+
+  test('ambiguous aliases, adult content and other media remain separate', () {
+    final ambiguous = CatalogResults([
+      source('a',[row('Star')]), source('b',[row('Star')]),
+    ],'',cachedMedia:[anime(1),anime(2,year:2002)]);
+    expect(project(ambiguous).groups,hasLength(2));
+    final partitioned = CatalogResults([
+      source('anime',[row('Star')]),
+      source('manga',[row('Star')],type:ExtensionType.manga),
+      source('adult1',[row('Star')],adult:true),
+      source('adult2',[row('Star')],adult:true),
+    ],'');
+    expect(project(partitioned).groups,hasLength(4));
+  });
+
+  test('a hidden conflicting year never enables a merge after filtering', () {
+    final catalog = CatalogResults([
+      source('a',[row('Same',date:'2024',tags:['Drama'])]),
+      source('b',[row('Same',tags:['Drama'])]),
+      source('c',[row('Same',date:'2002',tags:['Action'])]),
+    ],'');
+    final selected = catalog.select(tag:'Drama');
+    expect(selected,hasLength(2));
+    expect(CatalogProjection(selected,allTitles:catalog.titles).groups,hasLength(2));
+  });
+
+  test('year suffix may match an undated title but different season markers remain significant', () {
+    final catalog = CatalogResults([
+      source('a',[row('Dark Machine: The Animation (2026)')]),
+      source('b',[row('Dark Machine: The Animation')]),
+      source('c',[row('Dark Machine: The Animation Season 2')]),
+    ],'');
+    final groups = project(catalog).groups;
+    expect(groups,hasLength(2));
+    expect(groups.first.possible,isTrue);
+    expect(groups.first.sourceCount,2);
+  });
+
+  testWidgets('possible matches show one card, retain the exact destination and offer separate source view', (tester) async {
+    // Both lazy source sections must fit the viewport for this assertion.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1648, 1080);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:UnifiedCatalog(
+      sources:[source('Source A',[row('Shinja Zero no Megami-sama',url:'/original')]),
+        source('Source B',[row('Shinja Zero no Megami-sama',url:'/other?season=1')])],
+      query:'',type:null,controller:controller,onSearch:(_) {},onType:(_) {},
+      onMore:() {},onSource:(_) {},onOpenDetail:(match) async {
+        opened.add('${match.source.package}:${match.item.url}');
+      },
+    ))));
+    final poster = tester.widget<DiscoverPoster>(find.byType(DiscoverPoster));
+    expect(poster.subtitle,'2 search.possible-sources');
+    poster.onTap();
+    await tester.pumpAndSettle();
+    expect(find.text('search.possible-matches-explanation'),findsOneWidget);
+    await tester.tap(find.widgetWithText(SimpleDialogOption,'Source B'));
+    await tester.pumpAndSettle();
+    expect(opened,['Source B:/other?season=1']);
+    await tester.tap(find.text('search.by-source'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DiscoverPoster),findsNWidgets(2));
+    expect(tester.takeException(),isNull);
+  });
+}

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/discover_metadata_controller.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
@@ -28,6 +29,14 @@ class _SearchPageState extends State<SearchPage> {
   final _workers = <Worker>[];
   final _subscriptions = <StreamSubscription<dynamic>>[];
   bool _openingSource = false;
+  late HomePerformanceProfile _performanceProfile;
+  late bool _animationsEnabled;
+
+  void _readPerformance() {
+    _performanceProfile = HomePerformanceProfile.parse(
+      JiruHubStorage.settings.get(SettingKey.homePerformanceProfile));
+    _animationsEnabled = JiruHubStorage.settings.get(SettingKey.homeAnimations) != false;
+  }
 
   void _syncMetadata() => _updateMetadata();
 
@@ -42,6 +51,12 @@ class _SearchPageState extends State<SearchPage> {
     super.initState();
     c = Get.put(SearchPageController());
     _metadata = DiscoverMetadataController();
+    _readPerformance();
+    for (final key in [SettingKey.homePerformanceProfile, SettingKey.homeAnimations]) {
+      _subscriptions.add(JiruHubStorage.settings.watch(key: key).listen((_) {
+        if (mounted) setState(_readPerformance);
+      }));
+    }
     _query = TextEditingController(text: widget.initialQuery ?? c.search.value);
     if (widget.initialQuery != null) c.search.value = _query.text;
     c.isPageOpen = true;
@@ -112,6 +127,10 @@ class _SearchPageState extends State<SearchPage> {
       onFiltersChanged: c.setFilters,
       cachedMedia: _metadata.media,
       localEvidence: _metadata.localEvidence,
+      performanceProfile: _performanceProfile,
+      animationsEnabled: _animationsEnabled,
+      onPerformanceProfileChanged: (profile) => unawaited(JiruHubStorage.setSetting(
+        SettingKey.homePerformanceProfile, profile.name)),
       metadataEnabled: _metadata.enabled,
       metadataLoading: _metadata.loading,
       metadataFailed: _metadata.failed,

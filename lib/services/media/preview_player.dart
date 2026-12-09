@@ -5,6 +5,8 @@ export 'package:jiruhub/models/preview_event.dart';
 /// A backend owns its resources and translates native events. Loading must
 /// not start playback; playing is reported only when the preview is visible.
 abstract class PreviewPlayer {
+  /// Non-owning broadcast event stream. Cancelling a listener stops event
+  /// delivery; native resource ownership belongs to [dispose], not onCancel.
   Stream<PreviewEvent> get events;
   Future<void> load(TrailerAsset asset);
   Future<void> play();

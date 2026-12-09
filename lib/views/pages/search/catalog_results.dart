@@ -16,6 +16,7 @@ class CatalogTitle {
   final int? anilistId;
   final bool identityConflict;
   final matches = <CatalogMatch>[];
+  final episodeCounts = <int>{};
   final tags = <String, String>{};
   final _popularityByProvider = <String, int>{};
   // Raw counts are diagnostic only. Never merge unrelated count scales.
@@ -90,7 +91,15 @@ class CatalogResults {
     final mergeable = <(ExtensionType, bool, String)>{};
     for (final entry in buckets.entries) {
       final rows = entry.value;
-      if (rows.map((r) => r.match.source.package).toSet().length == rows.length &&
+      final artworkIds = <int>{
+        ...rows.map((r) => r.identity.id).whereType<int>(),
+        ...rows.map((r) => DiscoverIdentityIndex.artworkAniListId(r.match.item.cover)).whereType<int>(),
+        ...rows.map((r) => r.match.item.anilistId).whereType<int>(),
+      };
+      final dates = rows.map((r) => ExtensionListItem.readReleaseDate(r.match.item.releaseDate))
+          .whereType<String>().toSet().toList()..sort((a,b) => a.length.compareTo(b.length));
+      final datesAgree = dates.isEmpty || dates.every((date) => dates.last.startsWith(date));
+      if (datesAgree && artworkIds.length <= 1 && rows.map((r) => r.match.source.package).toSet().length == rows.length &&
           rows.map((r) => r.year).whereType<int>().toSet().length <= 1 &&
           rows.map((r) => r.count).whereType<int>().toSet().length <= 1) {
         mergeable.add(entry.key);
@@ -110,6 +119,8 @@ class CatalogResults {
           ? groups.putIfAbsent(key, create) : create();
       final item = entry.match.item;
       group.matches.add(entry.match);
+      final count = entry.count;
+      if (count != null && count > 0) group.episodeCounts.add(count);
       group._addMetadata(item.tags, item.popularity,
         ExtensionListItem.readReleaseDate(item.releaseDate) ?? entry.year?.toString(),
         'source:${entry.match.source.package}');
@@ -227,23 +238,102 @@ class CatalogResultsCache {
   }
 }
 
-/// Keep just the current selection's group projection for lazy SliverGrid.
-class CatalogProjection {
-  CatalogProjection(List<CatalogTitle> rows) : groups = [
-    for (final row in rows) row.matches,
-  ];
-  final List<List<CatalogMatch>> groups;
-  late final Map<String, List<List<CatalogMatch>>> sections = _sections();
+/// A presentation-only association. CatalogTitle identities, metadata,
+/// histories, favorites and destinations are never merged by this fallback.
+class CatalogDisplayGroup {
+  CatalogDisplayGroup(Iterable<CatalogMatch> rows, {
+    this.possible = false, this.artwork = false,
+  }) : matches = List.unmodifiable(rows);
 
-  Map<String, List<List<CatalogMatch>>> _sections() {
-    final result = <String, List<List<CatalogMatch>>>{};
-    for (final group in groups) {
+  final List<CatalogMatch> matches;
+  final bool possible, artwork;
+  int get sourceCount => matches.map((match) => match.source.package).toSet().length;
+}
+
+class _VisualAssociation {
+  const _VisualAssociation({required this.artwork});
+  final bool artwork;
+}
+
+/// Decide from ALL loaded titles before filtering. A filter cannot hide a
+/// conflicting year, duplicate source destination, or ambiguous AniList ID.
+/// We never use fuzzy title matching, image color similarity or unknown CDNs
+/// as evidence of identity.
+class CatalogProjection {
+  CatalogProjection(List<CatalogTitle> rows, {List<CatalogTitle>? allTitles}) : _rows = rows {
+    final buckets = <String, List<CatalogTitle>>{};
+    final namesByTitle = <CatalogTitle, Set<String>>{};
+    for (final title in allTitles ?? rows) {
+      final first = title.matches.first;
+      if (first.source.type != ExtensionType.bangumi || first.source.nsfw) continue;
+      final names = namesByTitle[title] = title.matches.map((match) =>
+        DiscoverIdentityIndex.visualTitleKey(match.item)).where((name) => name.isNotEmpty).toSet();
+      for (final name in names) { (buckets[name] ??= []).add(title); }
+    }
+
+    final associations = <CatalogTitle, _VisualAssociation>{};
+    for (final entry in buckets.entries) {
+      final titles = entry.value;
+      if (titles.length < 2 || titles.any((title) =>
+          title.identityConflict || namesByTitle[title]!.length != 1)) continue;
+      final matches = titles.expand((title) => title.matches).toList();
+      if (matches.map((m) => m.source.package).toSet().length != matches.length) continue;
+      final years = <int>{
+        ...titles.map((t) => t.year).whereType<int>(),
+        ...matches.map((m) => DiscoverIdentityIndex.itemYear(m.item)).whereType<int>(),
+      };
+      final counts = titles.expand((title) => title.episodeCounts).toSet();
+      final ids = <int>{
+        ...titles.map((title) => title.anilistId).whereType<int>(),
+        ...matches.map((m) => m.item.anilistId).whereType<int>(),
+        ...matches.map((m) => DiscoverIdentityIndex.artworkAniListId(m.item.cover)).whereType<int>(),
+      };
+      if (years.length > 1 || counts.length > 1 || ids.length > 1) continue;
+      final dates = matches.map((m) => ExtensionListItem.readReleaseDate(m.item.releaseDate))
+          .whereType<String>().toSet().toList()..sort((a,b) => a.length.compareTo(b.length));
+      if (dates.isNotEmpty && dates.any((date) => !dates.last.startsWith(date))) continue;
+      final artworkKeys = matches.map((m) => DiscoverIdentityIndex.artworkKey(m.item.cover)).toSet();
+      final sharedArtwork = artworkKeys.length == 1 && artworkKeys.single != null;
+      final association = _VisualAssociation(artwork: sharedArtwork);
+      for (final title in titles) { associations[title] = association; }
+    }
+
+    // The selected rows retain their original order, metadata and filter
+    // scope. Do not insert excluded rows into the result or source selector.
+    final selected = <_VisualAssociation, List<CatalogTitle>>{};
+    for (final row in rows) {
+      final association = associations[row];
+      if (association != null) (selected[association] ??= []).add(row);
+    }
+    final emitted = <_VisualAssociation>{};
+    final display = <CatalogDisplayGroup>[];
+    for (final row in rows) {
+      final association = associations[row];
+      if (association == null) {
+        display.add(CatalogDisplayGroup(row.matches));
+      } else if (emitted.add(association)) {
+        final candidates = selected[association]!;
+        display.add(CatalogDisplayGroup(candidates.expand((t) => t.matches),
+          possible: candidates.length > 1 && !association.artwork,
+          artwork: candidates.length > 1 && association.artwork));
+      }
+    }
+    groups = List.unmodifiable(display);
+  }
+
+  final List<CatalogTitle> _rows;
+  late final List<CatalogDisplayGroup> groups;
+  late final Map<String, List<CatalogDisplayGroup>> sections = _sections();
+
+  Map<String, List<CatalogDisplayGroup>> _sections() {
+    final result = <String, List<CatalogDisplayGroup>>{};
+    for (final row in _rows) {
       final byPackage = <String, List<CatalogMatch>>{};
-      for (final match in group) {
+      for (final match in row.matches) {
         (byPackage[match.source.package] ??= []).add(match);
       }
       for (final entry in byPackage.entries) {
-        (result[entry.key] ??= []).add(entry.value);
+        (result[entry.key] ??= []).add(CatalogDisplayGroup(entry.value));
       }
     }
     return result;

@@ -145,7 +145,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     : 'Guardar permiso; integración aún pendiente de validación nativa.',
                   buildValue: () => prefs.youtube,
                   onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeYouTubePreview, v)),
-                SettingsRadiosTile<String>(title: 'Perfil de rendimiento',
+                SettingsRadiosTile<String>(title: 'Perfil de rendimiento (Inicio y Descubrir)',
                   itemNameValue: const {'Económico':'economy','Equilibrado':'balanced','Cinematográfico':'cinematic'},
                   buildGroupValue: () => prefs.profile.name,
                   applyValue: (v) => JiruHubStorage.setSetting(SettingKey.homePerformanceProfile, v)),
@@ -199,7 +199,7 @@ class _SettingsPageState extends State<SettingsPage> {
               },
             ),
             SettingsSwitchTile(
-              title: 'Animaciones cinematográficas',
+              title: 'Animaciones cinematográficas (Inicio y Descubrir)',
               buildValue: () => JiruHubStorage.getSetting(SettingKey.homeAnimations) == true,
               onChanged: (value) async {
                 await JiruHubStorage.setSetting(SettingKey.homeAnimations, value);

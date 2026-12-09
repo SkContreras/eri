@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/media_poster.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 
 class GridItemTile extends StatefulWidget {
@@ -169,6 +170,10 @@ class _GridItemTileState extends State<GridItemTile> {
 
   @override
   Widget build(BuildContext context) {
+    // Individual Discover sources use the same poster as the unified grid.
+    if (widget.thumbnail) return MediaPoster(title:widget.title,
+      subtitle:widget.subtitle ?? '', cover:widget.cover, headers:widget.headers,
+      onTap:()=>widget.onTap?.call());
     return PlatformBuildWidget(
       androidBuilder: _buildAndroid,
       desktopBuilder: _buildDesktop,

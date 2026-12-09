@@ -8,12 +8,13 @@ import 'package:jiruhub/services/media/trailer_cache.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
+import 'package:jiruhub/services/media/serial_task_queue.dart';
 import 'jikan_trailer_provider.dart';
 import 'trailer_provider.dart';
 import 'tmdb_trailer_provider.dart';
 
 class TrailerResolver {
-  static Future<void> _queue = Future.value();
+  static final _queue = SerialTaskQueue();
   static final _providers = <TrailerProvider>[
     TmdbTrailerProvider(), JikanTrailerProvider(),
   ];
@@ -162,7 +163,7 @@ class TrailerResolver {
       }
     }
 
-    _queue = _queue.then((_) async {
+    _queue.enqueue(() async {
       if (!allowed()) { finish([]); return; }
       try {
         final cached = providers == null ? cache.lookup(key) : null;

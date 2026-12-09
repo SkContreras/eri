@@ -111,7 +111,8 @@ class FeaturedMediaController extends ChangeNotifier {
   bool _playbackChanging = false;
   bool _muteChanging = false;
   Duration _limit = const Duration(seconds: 30);
-  static Future<void> _queue = Future.value();
+  // Controllers sharing a playback gate also serialize native operations.
+  // A separate test/session gate never inherits an old pending Future.
 
   void _state(FeaturedMediaState next) {
     if (state != next) {
@@ -150,6 +151,23 @@ class FeaturedMediaController extends ChangeNotifier {
         () => _scheduleStart(asset, generation));
   }
 
+  /// The event stream observes the player; it does not own its native resources.
+  /// Cancel detaches delivery synchronously, and generation checks reject old
+  /// events even during cancellation. Never wait for the subscription's
+  /// bookkeeping Future in the native command queue (a broadcast subscription
+  /// can return the SDK's root-zone completed Future).
+  /// Only the acknowledged reset/stop/dispose operations gate native reuse.
+  void _detachEvents(StreamSubscription<PreviewEvent>? subscription) {
+    if (subscription == null) return;
+    try {
+      unawaited(subscription.cancel().catchError((Object _) {
+        // Disposal remains mandatory even when event bookkeeping fails.
+      }));
+    } catch (_) {
+      // Generation invalidation and native disposal are still required.
+    }
+  }
+
   void _prepareSelection(int generation, bool sameProfile, void Function() start) {
     final player = _player;
     if (reuseYouTubeBetweenSelections && !_reuseDisabled &&
@@ -158,6 +176,7 @@ class FeaturedMediaController extends ChangeNotifier {
         player is ReusablePreviewPlayer && player.supportsReuse) {
       final subscription = _subscription;
       _subscription = null;
+      _detachEvents(subscription);
       _frameTimer?.cancel();
       videoVisible = false;
       playing = false;
@@ -166,9 +185,8 @@ class FeaturedMediaController extends ChangeNotifier {
       _muteChanging = false;
       // Keep the mounted surface and exclusive lease. Old events are already
       // invalidated by the controller generation; reset must acknowledge.
-      _queue = _queue.then((_) async {
+      _isolation.previewCommands.enqueue(() async {
         try {
-          await subscription?.cancel();
           if (!_current(generation)) return;
           if (_reuseDisabled || !player.supportsReuse) {
             throw const TrailerError(TrailerErrorKind.unavailable);
@@ -187,7 +205,7 @@ class FeaturedMediaController extends ChangeNotifier {
   }
 
   void _queueStart(TrailerAsset asset, int generation) {
-    _queue = _queue.then((_) => _start(asset, generation));
+    _isolation.previewCommands.enqueue(() => _start(asset, generation));
   }
 
   void _scheduleStart(TrailerAsset asset, int generation) {
@@ -615,8 +633,9 @@ class FeaturedMediaController extends ChangeNotifier {
     playing = false;
     _playbackChanging = false;
     _muteChanging = false;
-    _queue = _queue.then((_) async {
-      try { await subscription?.cancel(); } catch (_) {}
+    _detachEvents(subscription);
+    if (player == null && lease == null) return;
+    _isolation.previewCommands.enqueue(() async {
       if (player == null) { lease?.release(); return; }
       try { await player.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
       try {

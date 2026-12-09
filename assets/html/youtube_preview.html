@@ -21,6 +21,7 @@
   const viewport = document.getElementById('viewport');
   const documentNonce = '__SAMEERI_DOCUMENT_NONCE__';
   const validId = /^[A-Za-z0-9_-]{11}$/;
+  const defaultTrailerVolume = 100; // YouTube's supported 0–100 scale.
   const youtubeErrors = new Set([2, 5, 100, 101, 150, 153]);
   let active = null;
   let lastGeneration = -1;
@@ -85,7 +86,12 @@
             if (!current(session)) return;
             session.player = event.target;
             session.ready = true;
-            if (!invoke(session, () => event.target.mute())) return;
+            if (!invoke(session, () => {
+              // Set the initial volume while muted. Never change it again
+              // on pause/resume or unmute; respect manual volume adjustments.
+              event.target.mute();
+              event.target.setVolume(defaultTrailerVolume);
+            })) return;
             notifyFlutter('ready', session.generation);
             attemptAutoplay(session);
           },

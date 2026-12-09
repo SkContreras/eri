@@ -8,8 +8,10 @@ import 'package:jiruhub/services/media/preview_player.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 
 class ReusableFake implements ReusablePreviewPlayer {
-  ReusableFake({this.failReset = false});
+  ReusableFake({this.failReset = false, this.disposalBarrier});
   final bool failReset;
+  final Future<void>? disposalBarrier;
+  bool disposalConfirmed = false;
   final calls = <String>[];
   final stream = StreamController<PreviewEvent>.broadcast();
   @override
@@ -37,7 +39,10 @@ class ReusableFake implements ReusablePreviewPlayer {
   @override
   Future<void> dispose() async {
     calls.add('dispose');
+    final barrier = disposalBarrier;
+    if (barrier != null) await barrier;
     await stream.close();
+    disposalConfirmed = true;
   }
 }
 
@@ -82,10 +87,17 @@ void main() {
   testWidgets('failed reset destroys the old player before creating another', (tester) async {
     final gate = PlaybackIsolation();
     final players = <ReusableFake>[];
+    final disposal = Completer<void>();
+    final previousDisposals = <bool>[];
+    final previousLastCommands = <String>[];
     final controller = FeaturedMediaController(isolation: gate,
       reuseYouTubeBetweenSelections: true, createSession: (_, __) {
-        if (players.isNotEmpty) expect(players.last.calls.last, 'dispose');
-        final player = ReusableFake(failReset: players.isEmpty);
+        if (players.isNotEmpty) {
+          previousDisposals.add(players.last.disposalConfirmed);
+          previousLastCommands.add(players.last.calls.lastOrNull ?? '');
+        }
+        final player = ReusableFake(failReset: players.isEmpty,
+          disposalBarrier: players.isEmpty ? disposal.future : null);
         players.add(player);
         return PreviewSession(player, surface: const SizedBox());
       });
@@ -96,8 +108,17 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
-    expect(players.length, 2);
     expect(players.first.calls, containsAllInOrder(['reset','stop','dispose']));
+    expect(players.first.disposalConfirmed, isFalse);
+    expect(players.length, 1, reason: 'The failed reset must wait for confirmed disposal');
+    expect(gate.previewReserved, isTrue);
+    expect(controller.videoVisible, isFalse);
+    disposal.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(players.length, 2, reason: '${controller.error}');
+    expect(previousLastCommands, ['dispose']);
+    expect(previousDisposals, [true]);
     expect(players.last.calls, contains('load:abcdefghij2'));
     controller.select(null, enabled: false);
     await tester.pump();

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/views/widgets/home/home_media_poster.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
@@ -98,9 +102,14 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return PlatformBuildWidget(
-      androidBuilder: _buildAndroidHome,
-      desktopBuilder: _buildDesktopHome,
+    return ValueListenableBuilder(
+      valueListenable:JiruHubStorage.settings.listenable(keys:[
+        SettingKey.homePerformanceProfile,SettingKey.homeAnimations]),
+      child:PlatformBuildWidget(androidBuilder:_buildAndroidHome,
+        desktopBuilder:_buildDesktopHome),
+      builder:(context,box,child)=>HomePosterScope(
+        profile:HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
+        animations:box.get(SettingKey.homeAnimations)!=false,child:child!),
     );
   }
 }

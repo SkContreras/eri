@@ -87,6 +87,38 @@ void main() {
     gate.dispose();
   });
 
+  testWidgets('cancelling during native creation retains the lease until stale session disposal', (tester) async {
+    final gate = PlaybackIsolation();
+    final player = ControlledPreview();
+    final creating = Completer<PreviewSession?>();
+    var created = 0;
+    final controller = FeaturedMediaController(isolation: gate,
+      createSession: (_, __) { created++; return creating.future; });
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    expect(created, 1);
+    expect(gate.previewReserved, isTrue);
+    final episode = gate.reserveEpisode();
+    var ready = false;
+    unawaited(episode.ready.then<void>((_) { ready = true; }));
+    await tester.pump();
+    expect(controller.state, FeaturedMediaState.suspended);
+    creating.complete(PreviewSession(player));
+    await tester.pump();
+    expect(player.calls, ['dispose']);
+    expect(ready, isFalse);
+    expect(gate.tryAcquirePreview(), isNull);
+    player.released.complete();
+    await tester.pump();
+    expect(ready, isTrue);
+    expect(gate.previewReserved, isFalse);
+    expect(controller.videoVisible, isFalse);
+    episode.release();
+    controller.dispose();
+    await tester.pump();
+    gate.dispose();
+  });
+
   testWidgets('opening an episode cancels a pending preview before allocation', (tester) async {
     final gate = PlaybackIsolation();
     var created = 0;
