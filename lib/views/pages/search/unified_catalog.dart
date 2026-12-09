@@ -216,6 +216,15 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
 
   @override
   Widget build(BuildContext context) {
+    final changes = widget.accessChanges;
+    if (changes == null) return _buildCatalog(context);
+    return ValueListenableBuilder<int>(
+      valueListenable: changes,
+      builder: (context, _, child) => _buildCatalog(context),
+    );
+  }
+
+  Widget _buildCatalog(BuildContext context) {
     final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
     final catalog = CatalogResults(sources, widget.query, cachedMedia: widget.cachedMedia);
     final rows = catalog.select(tag: tag, year: year, order: order);

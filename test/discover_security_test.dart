@@ -175,11 +175,44 @@ void main() {
     allowed = false;
     changes.value++;
     stale.onTap();
-    await tester.pumpWidget(screen());
     await tester.pumpAndSettle();
     expect(find.text('Adult fixture'), findsNothing);
     expect(find.byType(DiscoverPoster), findsOneWidget);
     expect(opened, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('open source dialog removes revoked adult choices', (tester) async {
+    final first = _Source('adult one', adult: true);
+    final second = _Source('adult two', adult: true);
+    final safe = _Source('safe');
+    var allowed = true;
+    final changes = ValueNotifier<int>(0);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    addTearDown(changes.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: UnifiedCatalog(
+      sources: [
+        SearchResult(runitme: first, result: [item], completed: true),
+        SearchResult(runitme: second, result: [item], completed: true),
+        SearchResult(runitme: safe, result: [
+          ExtensionListItem(title: 'Safe fixture', url: '/safe'),
+        ], completed: true),
+      ], query: '', type: null, controller: controller,
+      onSearch: (_) {}, onType: (_) {}, onMore: () {}, onSource: (_) {},
+      canOpenSource: (package) => package == 'safe' || allowed,
+      accessChanges: changes,
+    ))));
+    await tester.tap(find.widgetWithText(DiscoverPoster, 'Fixture'));
+    await tester.pumpAndSettle();
+    expect(find.text('adult one'), findsOneWidget);
+    expect(find.text('adult two'), findsOneWidget);
+    allowed = false;
+    changes.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('adult one'), findsNothing);
+    expect(find.text('adult two'), findsNothing);
+    expect(find.byType(SimpleDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
