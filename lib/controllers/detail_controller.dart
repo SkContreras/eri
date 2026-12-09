@@ -531,11 +531,12 @@ class DetailPageController extends GetxController {
         }
       }
       final outcome=target.timeline!=null
-        ?await _playTimeline(context,target,choice.watch,active:active,
+        ?await _playTimeline(context,target,choice,preference.mode,active:active,
           recoverableKeys:recoverable)
         :await goWatch(context,target.episodeGroup.urls,target.index,target.group,destination:target,
           canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),
-          prepared:choice.watch,releaseId:selected.release.id,recoverableKeys:recoverable);
+          prepared:choice.watch,preparedManifest:choice.manifest,extractionMs:choice.extractionMs,
+          sourceMode:preference.mode,releaseId:selected.release.id,recoverableKeys:recoverable);
       if(outcome is! CatalogPlaybackRecovery||!active()||!recoverable.contains(outcome.key))return;
       // Pop completion is NOT native disposal completion.
       try{await outcome.released.timeout(const Duration(seconds:15));}catch(_){break;}
@@ -554,7 +555,7 @@ class DetailPageController extends GetxController {
   }
 
   Future<CatalogPlaybackRecovery?> _playTimeline(BuildContext context,EpisodeDestination target,
-      ExtensionBangumiWatch prepared,{required bool Function() active,
+      PreparedEpisode prepared,SourceMode sourceMode,{required bool Function() active,
       required Set<CanonicalEpisodeKey> recoverableKeys})async{
     final binding=target.timeline!;
     if(!binding.validatesDetail(target.source.detail)||!active())return null;
@@ -568,7 +569,8 @@ class DetailPageController extends GetxController {
       final partTarget=EpisodeDestination(target.source,segment.group,segment.index,timeline:binding);
       if(!context.mounted||!_destinationAvailable(partTarget))return null;
       final result=await goWatch(context,groups[segment.group].urls,segment.index,segment.group,
-        destination:partTarget,prepared:part==0?prepared:null,
+        destination:partTarget,prepared:part==0?prepared.watch:null,
+        preparedManifest:part==0?prepared.manifest:null,extractionMs:part==0?prepared.extractionMs:0,sourceMode:sourceMode,
         canonicalKeys:{segment.index:binding.key},canonicalEditions:{segment.index:binding.edition},
         releaseId:binding.key.releaseId,recoverableKeys:recoverableKeys.contains(binding.key)?{binding.key}:{},
         playbackWindow:window);
@@ -696,6 +698,8 @@ class DetailPageController extends GetxController {
     Map<int,EpisodeEdition> canonicalEditions=const {},
     EpisodePlaybackWindow? playbackWindow,
     ExtensionBangumiWatch? prepared,
+    HlsSourceManifest? preparedManifest,
+    int extractionMs=0,SourceMode sourceMode=SourceMode.auto,
     int? releaseId,
     Set<CanonicalEpisodeKey> recoverableKeys=const {},
   }) async {
@@ -796,7 +800,7 @@ class DetailPageController extends GetxController {
               detailUrl: targetUrl,
               anilistID: releaseId==null||releaseId.toString()==aniListID.value?aniListID.value:'',
               canonicalKeys:canonicalKeys,canonicalEditions:canonicalEditions,playbackWindow:playbackWindow,
-              prepared:prepared,recoverableKeys:recoverableKeys,
+              prepared:prepared,preparedManifest:preparedManifest,extractionMs:extractionMs,sourceMode:sourceMode,recoverableKeys:recoverableKeys,
             ),
           );
         }),

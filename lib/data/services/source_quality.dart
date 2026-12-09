@@ -58,7 +58,7 @@ class SourceObservation {
   double get reliability {
     final opening=(successes+2)/(attempts+4);
     // No playback samples must not be interpreted as perfect stability.
-    final ratio=playedMs+bufferMs==0?.5:1-bufferMs/(playedMs+bufferMs);
+    final ratio=playedMs+bufferMs==0 ? .5:1-bufferMs/(playedMs+bufferMs);
     final survival=(successes-runtimeFailures+2)/(successes+4);
     return (.55*opening+.30*ratio+.15*survival).clamp(0.0,1.0).toDouble();
   }
@@ -177,7 +177,7 @@ class SourceScore {
       density=(bitrate*factor/(w*h*(stream?.fps??24))/.12).clamp(0.0,1.0).toDouble();
     }
     final fps=stream?.fps;
-    final motion=fps==null?.75:(fps/30).clamp(0.0,1.0).toDouble();
+    final motion=fps==null ? .75:(fps/30).clamp(0.0,1.0).toDouble();
     return .78*resolution+.17*density+.05*motion;
   }
   factory SourceScore.evaluate(SourceObservation history,{StreamQuality? advertised,
@@ -185,13 +185,13 @@ class SourceScore {
     // Current per-episode metadata supersedes a provider-wide historical image.
     final stream=advertised??history.stream;
     final height=advertised?.height??history.height;
-    final audio=knownAudio||stream?.hasAudio==true||stream?.hasSubtitles==true?.85:.5;
+    final audio=knownAudio||stream?.hasAudio==true||stream?.hasSubtitles==true ? .85:.5;
     final bits=stream?.bitrate;
     final economy=bits!=null?1/(1+bits/2500000):height!=null
       ?(1-height/2160).clamp(.15,.85).toDouble():.45;
     final latency=history.startMs??extractionMs;
     return SourceScore(image:imageScore(height,stream),stability:history.reliability,
-      speed:latency==null?.5:1/(1+latency/3000),
+      speed:latency==null ? .5:1/(1+latency/3000),
       coverage:coverage.isFinite?coverage.clamp(0.0,1.0).toDouble():.5,
       audio:audio,economy:economy);
   }

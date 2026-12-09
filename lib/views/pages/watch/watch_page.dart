@@ -17,7 +17,7 @@ class WatchPage extends StatelessWidget {
     required this.detailUrl,
     required this.anilistID,
     this.cover,
-    this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.recoverableKeys=const {},
+    this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,this.recoverableKeys=const {},
   });
   final List<ExtensionEpisode> playList;
   final int playerIndex;
@@ -31,6 +31,9 @@ class WatchPage extends StatelessWidget {
   final Map<int,EpisodeEdition> canonicalEditions;
   final EpisodePlaybackWindow? playbackWindow;
   final ExtensionBangumiWatch? prepared;
+  final HlsSourceManifest? preparedManifest;
+  final int extractionMs;
+  final SourceMode sourceMode;
   final Set<CanonicalEpisodeKey> recoverableKeys;
 
   @override
@@ -49,7 +52,7 @@ class WatchPage extends StatelessWidget {
           detailUrl: detailUrl,
           anilistID: anilistID,
           canonicalKeys:canonicalKeys,canonicalEditions:canonicalEditions,playbackWindow:playbackWindow,
-          prepared:prepared,recoverableKeys:recoverableKeys,
+          prepared:prepared,preparedManifest:preparedManifest,extractionMs:extractionMs,sourceMode:sourceMode,recoverableKeys:recoverableKeys,
         );
       case ExtensionType.manga:
         return ComicReader(

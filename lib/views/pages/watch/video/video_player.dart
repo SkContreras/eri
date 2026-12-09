@@ -20,7 +20,7 @@ class VideoPlayer extends StatefulWidget {
     required this.title,
     required this.detailUrl,
     required this.anilistID,
-    this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.recoverableKeys=const {},
+    this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,this.recoverableKeys=const {},
   });
 
   final String title;
@@ -34,6 +34,9 @@ class VideoPlayer extends StatefulWidget {
   final Map<int,EpisodeEdition> canonicalEditions;
   final EpisodePlaybackWindow? playbackWindow;
   final ExtensionBangumiWatch? prepared;
+  final HlsSourceManifest? preparedManifest;
+  final int extractionMs;
+  final SourceMode sourceMode;
   final Set<CanonicalEpisodeKey> recoverableKeys;
 
   @override
@@ -74,7 +77,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
           anilistID: widget.anilistID,
           playbackLease: _lease,
           canonicalKeys:widget.canonicalKeys,canonicalEditions:widget.canonicalEditions,playbackWindow:widget.playbackWindow,
-          prepared:widget.prepared,recoverableKeys:widget.recoverableKeys,
+          prepared:widget.prepared,preparedManifest:widget.preparedManifest,extractionMs:widget.extractionMs,sourceMode:widget.sourceMode,recoverableKeys:widget.recoverableKeys,
           onSegmentComplete:(key)async{
             if(!mounted||!(ModalRoute.of(context)?.isCurrent??false))return false;
             Navigator.of(context,rootNavigator:true).pop(CatalogPlaybackRecovery(key,_lease.released,segmentCompleted:true));

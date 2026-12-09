@@ -60,7 +60,8 @@ class HlsSourceManifest {
       if(line.isEmpty||line.startsWith('#'))continue;
       final a=pending;pending=null;
       if(a==null)continue;
-      final uri=master.resolve(line);
+      Uri uri;
+      try{uri=master.resolve(line);}catch(_){continue;}
       if(!httpUri(uri)||!seen.add(uri))continue;
       final resolution=RegExp(r'^(\d{1,5})x(\d{1,5})$',caseSensitive:false).firstMatch(a['RESOLUTION']??'');
       final width=StreamQuality.boundedInt(int.tryParse(resolution?.group(1)??''),7680),
