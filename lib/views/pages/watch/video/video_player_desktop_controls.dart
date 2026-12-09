@@ -1325,6 +1325,7 @@ class _ServerSelectorState extends State<_ServerSelector> {
                                           size: 16,
                                         ),
                                         title: Text(entry.key),
+                                        subtitle: Text(widget.controller.serverQualityLabel(entry.key)),
                                         onPressed: isCurrent
                                             ? null
                                             : () async {

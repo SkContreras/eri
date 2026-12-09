@@ -487,15 +487,7 @@ class DetailPageController extends GetxController {
       return;
     }
     final candidates=currentEpisode.destinations.where(_destinationAvailable).toList();
-    final coverage=<String,double>{};
-    final count=catalog.episodes.length;
-    if(count>0){
-      for(final e in catalog.episodes){
-        for(final p in e.destinations.where(_destinationAvailable).map((d)=>d.source.package).toSet()){
-          coverage[p]=(coverage[p]??0)+1/count;
-        }
-      }
-    }
+    final coverage=SourceSelection.coverageFor(catalog,preference,available:_destinationAvailable);
     final ranked=SourceSelection.rank(candidates,preference,
       (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage,origin:package);
     if(ranked.isEmpty){

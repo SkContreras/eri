@@ -15,6 +15,11 @@ import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/anime_lists_store.dart';
 import 'package:jiruhub/data/services/anime_lists_mapping.dart';
 import 'package:jiruhub/data/services/offline_anime_index.dart';
@@ -94,6 +99,58 @@ class _SettingsPageState extends State<SettingsPage> {
         TmdbCredentialCheck.unavailable => 'No se pudo comprobar la credencial con TMDB.',
       };
     });
+  }
+
+  Widget _sourceQualitySettings(){
+    final es=Localizations.localeOf(context).languageCode=='es';
+    final pref=UnifiedCatalogStore.preference(null);
+    final sources=<String,String>{
+      for(final e in ExtensionUtils.runtimes.entries)
+        if(e.value.extension.type==ExtensionType.bangumi&&SearchSourceAccess.canOpen(e.key))
+          e.key:e.value.extension.name,
+    };
+    final chosen=pref.package!=null&&sources.containsKey(pref.package)?pref.package:null;
+    final sourceChoices=<String,String>{es?'Sin fuente preferida':'No preferred source':'',for(final e in sources.entries)'${e.value} (${e.key})':e.key};
+    Future<void> save(SourcePreference value)async{
+      await UnifiedCatalogStore.savePreference(null,value);
+      if(mounted)setState((){});
+    }
+    return SettingsExpanderTile(icon:Icons.high_quality_outlined,
+      title:es?'Evaluación y selección de fuentes':'Source evaluation and selection',
+      subTitle:es?'Calidad, estabilidad, consumo y preferencias globales':'Quality, stability, data and global preferences',
+      content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        SettingsRadiosTile<SourceMode>(title:es?'Modo predeterminado':'Default mode',
+          itemNameValue:{for(final m in SourceMode.values)'detail.catalog-mode-${m.name}'.i18n:m},
+          buildGroupValue:()=>pref.mode,applyValue:(mode){
+            if(mode==SourceMode.manual&&chosen==null&&sources.isEmpty)return;
+            save(SourcePreference(mode:mode,package:chosen??(mode==SourceMode.manual||mode==SourceMode.favorite?sources.keys.firstOrNull:null),
+              audio:pref.audio,edition:pref.edition,recover:pref.recover));
+          }),
+        SettingsRadiosTile<String>(title:es?'Fuente favorita':'Preferred source',itemNameValue:sourceChoices,
+          buildGroupValue:()=>chosen??'',applyValue:(value){
+            save(SourcePreference(mode:value.isEmpty&&pref.mode==SourceMode.manual?SourceMode.auto:pref.mode,
+              package:value.isEmpty?null:value,audio:pref.audio,edition:pref.edition,recover:pref.recover));
+          }),
+        SettingsSwitchTile(title:es?'Comparar manifiestos antes de reproducir':'Compare manifests before playback',
+          buildSubtitle:()=>es?'Hasta tres extensiones compatibles y un presupuesto de nueve segundos. No descarga segmentos de video. Al desactivar se utiliza el historial y solo se resuelve la primera fuente.':
+            'Up to three compatible extensions within nine seconds. No video segments downloaded. Off uses history and resolves only the first source.',
+          buildValue:()=>UnifiedCatalogStore.qualityProbeEnabled,onChanged:(value)async{
+            await JiruHubStorage.settings.put(UnifiedCatalogStore.qualityProbeKey,value);
+            if(mounted)setState((){});
+          }),
+        SettingsSwitchTile(title:es?'Aprender de la reproducción local':'Learn from local playback',
+          buildSubtitle:()=>es?'Registra resolución, tiempo de inicio, interrupciones y errores por versión y servidor. No envía datos a terceros. Las mediciones caducan a los 30 días.':
+            'Records resolution, startup time, stalls and errors by version and server. No third-party telemetry. Measurements expire after 30 days.',
+          buildValue:()=>UnifiedCatalogStore.qualityLearningEnabled,onChanged:(value)async{
+            await UnifiedCatalogStore.setQualityLearning(value);
+            if(mounted)setState((){});
+          }),
+        SettingsTile(title:es?'Restablecer mediciones de calidad':'Reset quality measurements',
+          buildSubtitle:()=>es?'Solo elimina estadísticas de fuentes; conserva biblioteca, preferencias e historial de episodios.':
+            'Removes source statistics only; keeps library, preferences and episode history.',
+          onTap:()async{await UnifiedCatalogStore.clearQuality();if(mounted)setState((){});}),
+      ]),
+    );
   }
 
   Widget _episodeCrosswalkSettings(){
@@ -185,6 +242,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
       _offlineIdentitySettings(),
       _episodeCrosswalkSettings(),
+      _sourceQualitySettings(),
       if (!Platform.isAndroid) ...[
         SettingsExpanderTile(
           icon: Icons.home_outlined,

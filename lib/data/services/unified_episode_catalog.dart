@@ -338,13 +338,25 @@ abstract final class SourceSelection {
       coverage:coverage,knownAudio:destination.audio!=CatalogAudio.unknown);
     return result.value(preference.mode)+(preference.mode==SourceMode.favorite&&destination.source.package==preference.package?2:0);
   }
+  static bool matches(EpisodeDestination d,SourcePreference preference)=>
+    (preference.audio==null||d.audio==preference.audio)&&
+    (preference.edition==null||d.edition==preference.edition)&&
+    (preference.mode!=SourceMode.manual||d.source.package==preference.package);
+  static Map<String,double> coverageFor(UnifiedEpisodeCatalog catalog,SourcePreference preference,
+      {bool Function(EpisodeDestination)? available}){
+    final result=<String,double>{},total=catalog.episodes.length;
+    if(total==0)return result;
+    for(final e in catalog.episodes){
+      final seen=e.destinations.where((d)=>matches(d,preference)&&(available?.call(d)??true))
+        .map((d)=>d.source.package).toSet();
+      for(final p in seen){result[p]=(result[p]??0)+1/total;}
+    }
+    return result;
+  }
   static List<EpisodeDestination> rank(Iterable<EpisodeDestination> candidates,
       SourcePreference preference,SourceObservation Function(EpisodeDestination) observation,
       {Map<String,double> coverage=const {},String? origin}){
-    final rows=candidates.where((d)=>
-      (preference.audio==null||d.audio==preference.audio)&&
-      (preference.edition==null||d.edition==preference.edition)&&
-      (preference.mode!=SourceMode.manual||d.source.package==preference.package)).toList();
+    final rows=candidates.where((d)=>matches(d,preference)).toList();
     final scores={for(final d in rows)d:score(d,preference,observation(d),
       coverage:coverage[d.source.package]??.5)};
     rows.sort((a,b){

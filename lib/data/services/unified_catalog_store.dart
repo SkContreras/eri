@@ -225,7 +225,7 @@ abstract final class UnifiedCatalogStore {
     all.remove(key);
     all[key]={'mode':preference.mode.name,'package':preference.package,'audio':preference.audio?.name,'edition':preference.edition?.name,'recover':preference.recover};
     while(all.length>1000){all.remove(all.keys.first);}
-    try{await JiruHubStorage.settings.put(preferencesKey,all);}catch(_){}
+    try{await JiruHubStorage.settings.put(preferencesKey,all);changes.bump();}catch(_){}
   }
 
   static const qualityProbeKey='sameeri.catalog.quality.probe';
@@ -243,6 +243,10 @@ abstract final class UnifiedCatalogStore {
   }
   static int _qualityEpoch=0;
   static int get qualityEpoch=>_qualityEpoch;
+  static Future<void> useGlobalPreference(int root)async{
+    final all=_map(preferencesKey);all.remove(root.toString());
+    try{await JiruHubStorage.settings.put(preferencesKey,all);changes.bump();}catch(_){}
+  }
   static Future<void> setQualityLearning(bool value)async{
     ++_qualityEpoch;
     await _qualityWrite(()=>JiruHubStorage.settings.put(qualityLearningKey,value));

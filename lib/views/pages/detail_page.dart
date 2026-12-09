@@ -405,7 +405,7 @@ class _DetailPageState extends State<DetailPage> {
           valueListenable:JiruHubStorage.settings.listenable(keys:[
             SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
             SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey,
-            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey,UnifiedCatalogStore.timelinesKey]),
+            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.qualityLearningKey,UnifiedCatalogStore.qualityProbeKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey,UnifiedCatalogStore.timelinesKey]),
           builder:(context,box,_)=>AnimeDetailView(
             detail:detail,tmdb:tmdb,history:history,group:group,
             structure:structure,

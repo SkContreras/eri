@@ -907,6 +907,23 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
         border:OutlineInputBorder(borderRadius:BorderRadius.circular(12))),
         child:DropdownButtonHideUnderline(child:DropdownButton<T>(isDense:true,isExpanded:true,
           value:selected,items:items,onChanged:widget.busy?null:change))));
+  Widget _sourceQualityRow(String name,SourceObservation row,double coverage,bool es){
+    final stream=row.stream,ratio=row.bufferRatio;
+    final info=<String>[
+      if(row.height!=null)'${row.height}p (${es?"reproducido":"played"})',
+      if(stream?.label.isNotEmpty==true)'${stream!.label} (${es?"manifiesto":"manifest"})',
+      if(stream?.mbPerHour!=null)'≈${stream!.mbPerHour!.round()} MB/h',
+      if(row.attempts>0)'${row.successes}/${row.attempts} ${es?"inicios correctos":"successful starts"}',
+      if(row.startMs!=null)'${(row.startMs!/1000).toStringAsFixed(1)} s ${es?"inicio":"startup"}',
+      if(ratio!=null)'${(ratio*100).toStringAsFixed(1)}% buffering · ${row.interruptions} ${es?"pausas de red":"stalls"}',
+      '${(coverage*100).round()}% ${es?"cobertura":"coverage"}',
+    ];
+    return Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(name,style:const TextStyle(fontWeight:FontWeight.w700)),
+      if(row.attempts==0)Text(es?'Sin mediciones de reproducción':'No playback measurements',style:const TextStyle(color:_muted)),
+      Text(info.join(' · '),style:const TextStyle(color:_muted)),
+    ]));
+  }
   @override
   Widget build(BuildContext context){
     final catalog=widget.catalog;
@@ -914,14 +931,13 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     final destinations=catalog.episodes.expand((e)=>e.destinations);
     final packages=<String,String>{};
     final observations=<String,SourceObservation>{};
-    final coverage=<String,double>{};
+    final coverage=SourceSelection.coverageFor(catalog,_preference);
     for(final ep in catalog.episodes){
-      final seen=<String>{};
       for(final d in ep.destinations){
         final p=d.source.package;
         packages[p]=d.source.name;
         observations.putIfAbsent(p,()=>UnifiedCatalogStore.observation(p,d.source.version));
-        if(seen.add(p))coverage[p]=(coverage[p]??0)+1/catalog.episodes.length;
+
       }
     }
     final audios=destinations.map((d)=>d.audio).toSet();
@@ -981,6 +997,10 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
         onPressed:()=>widget.onListMode!(!widget.listMode),icon:Icon(widget.listMode?Icons.grid_view:Icons.view_list)),
       TextButton(onPressed:widget.busy?null:()=>UnifiedCatalogStore.savePreference(null,_preference),
         child:Text('detail.catalog-global'.i18n)),
+      TextButton(onPressed:widget.busy?null:()async{
+        await UnifiedCatalogStore.useGlobalPreference(catalog.structure.root.id);
+        if(mounted)setState(()=>_preference=UnifiedCatalogStore.preference(catalog.structure.root.id));
+      },child:Text(es?'Restaurar ajustes globales':'Use global defaults')),
       TextButton(onPressed:widget.busy?null:widget.onLegacy,child:Text('detail.catalog-original'.i18n)),
     ]);
     final scale=(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble();
@@ -992,7 +1012,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
       final quality=best==null?null:observations[best.source.package]?.height;
       final thumbnail=best==null?null:PublicCoverRequest.url(best.episode.thumbnail);
       final caption=best==null?'detail.catalog-unavailable'.i18n:
-        '${best.source.name} · ${quality==null?"detail.catalog-quality-unknown".i18n:"${quality}p"}';
+        '${best.source.name} · ${quality==null?"detail.catalog-quality-unknown".i18n:"${quality}p (${es?"histórico":"history"})"}';
       return _EpisodeCard(key:ValueKey(episode.key),name:"${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
         title:[if(art?.title!=null)art!.title!,caption,if(best!=null&&best.edition!=EpisodeEdition.unknown)editionLabel(best.edition),
           if(best?.timeline!=null)(es?'Intervalos verificados':'Reviewed intervals')].join(' · '),
@@ -1010,6 +1030,9 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
           if(widget.loading||widget.busy||_artLoading)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
           if(_artFailed)TextButton(onPressed:_loadArtwork,child:Text('search.retry'.i18n)),
           const SizedBox(height:12),controls,
+          ExpansionTile(tilePadding:EdgeInsets.zero,title:Text(es?'Comparar fuentes':'Compare sources'),
+            subtitle:Text(es?'Mediciones locales; la calidad de cada episodio puede variar.':'Local measurements; quality varies by episode.'),
+            children:[for(final p in packages.keys) _sourceQualityRow(packages[p]!,observations[p]!,coverage[p]??0,es)],),
         ]))),
       if(ordered.isEmpty)SliverToBoxAdapter(child:Text('video.no-episodes'.i18n))
       else if(widget.listMode)SliverList.builder(itemCount:ordered.length,itemBuilder:(context,i)=>
