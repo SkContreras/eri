@@ -27,6 +27,7 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/bt_server.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
@@ -52,6 +53,8 @@ class VideoPlayerController extends GetxController {
   final String anilistID;
   final EpisodePlaybackLease playbackLease;
   bool _closing = false;
+  int? _progressEpisode;
+  int _progressLoadGeneration=0;
 
   VideoPlayerController({
     required this.title,
@@ -390,7 +393,10 @@ class VideoPlayerController extends GetxController {
     // 自动切换下一集
     player.stream.completed.listen((event) {
       if (_closing) return;
-      if (event) _flushTaste();
+      if (event) {
+        _flushTaste();
+        _recordEpisodeProgress(completed:true);
+      }
       if (!event || playMode.value == PlaylistMode.single) {
         return;
       }
@@ -423,18 +429,20 @@ class VideoPlayerController extends GetxController {
         return;
       }
 
-      // 获取上次播放进度
-      final history = await DatabaseService.getHistoryByPackageAndUrl(
-        runtime.extension.package,
-        detailUrl,
-      );
-
-      if (!_closing && history != null &&
-          history.progress.isNotEmpty &&
-          history.episodeId == index.value &&
-          history.episodeGroupId == episodeGroupId) {
-        _isAutoSeekPosition = true;
-        player.seek(Duration(seconds: int.parse(history.progress)));
+      final requested=index.value, generation=_progressLoadGeneration;
+      if(requested<0||requested>=playList.length)return;
+      final episode=playList[requested];
+      final history=await DatabaseService.getHistoryByPackageAndUrl(runtime.extension.package,detailUrl);
+      if(_closing||_isAutoSeekPosition||generation!=_progressLoadGeneration||requested!=index.value)return;
+      final saved=EpisodeProgressStore.read(runtime.extension.package,detailUrl)[
+        EpisodeProgressStore.episodeKey(episodeGroupId,episode.name,episode.url)];
+      final legacy=history!=null&&history.episodeId==requested&&
+        history.episodeGroupId==episodeGroupId&&history.episodeTitle==episode.name
+          ?int.tryParse(history.progress):null;
+      final seconds=saved!=null?(saved.completed?0:saved.position):legacy;
+      _isAutoSeekPosition=true;
+      if(seconds!=null&&seconds>0&&seconds<event.inSeconds){
+        player.seek(Duration(seconds:seconds));
         sendMessage(Message(Text('video.resume-last-playback'.i18n)));
       }
     });
@@ -520,6 +528,11 @@ class VideoPlayerController extends GetxController {
   // 播放
   play() async {
     if (_closing || !playbackLease.isActive) return;
+    _recordEpisodeProgress();
+    _progressEpisode=null;
+    final progressGeneration=++_progressLoadGeneration;
+    final requestedIndex=index.value;
+    _isAutoSeekPosition=false;
     _flushTaste();
     _resetTaste();
     // 如果已经 delete 当前 controller
@@ -671,6 +684,10 @@ class VideoPlayerController extends GetxController {
           }
         }
 
+      }
+      if(!_closing&&progressGeneration==_progressLoadGeneration&&
+          requestedIndex==index.value&&dlnaDevice.value==null){
+        _progressEpisode=requestedIndex;
       }
       isGettingWatchData.value = false;
       // 添加来自扩展的字幕
@@ -979,6 +996,21 @@ class VideoPlayerController extends GetxController {
     );
   }
 
+  // Capture before stopping or changing episodes: libmpv may reset duration.
+  void _recordEpisodeProgress({bool completed=false}) {
+    final i=_progressEpisode;
+    if(i==null||i<0||i>=playList.length||dlnaDevice.value!=null||
+        isGettingWatchData.value)return;
+    final ep=playList[i];
+    final total=player.state.duration.inSeconds;
+    final position=player.state.position.inSeconds;
+    if(total<=0||(!completed&&position<=0))return;
+    unawaited(EpisodeProgressStore.record(package:runtime.extension.package,url:detailUrl,
+      group:episodeGroupId,episodeName:ep.name,episodeUrl:ep.url,
+      position:completed?total:position,duration:total,completed:completed)
+      .catchError((Object _){}));
+  }
+
   // 保存历史记录
   _saveHistory() async {
     if (duration.value.inSeconds == 0) {
@@ -1232,6 +1264,7 @@ class VideoPlayerController extends GetxController {
   @override
   void onClose() async {
     if (_closing) return;
+    _recordEpisodeProgress();
     _closing = true;
     try {
     _tasteTimer?.cancel();

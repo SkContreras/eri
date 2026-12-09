@@ -1,4 +1,16 @@
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
+import 'package:dio/dio.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/services/media/youtube_preview_player.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
@@ -40,6 +52,52 @@ class DetailPage extends StatefulWidget {
 
 class _DetailPageState extends State<DetailPage> {
   late DetailPageController c;
+  CancelToken? _trailer;
+  bool _openingEpisode=false,_savingFavorite=false;
+
+  Future<void> _openTrailer() async {
+    if (_trailer != null || !c.sourceAvailable || !AnimeDiscovery.metadataEnabled ||
+        PlaybackIsolation.shared.episodeReserved) return;
+    final detail=c.detail;
+    if(detail==null)return;
+    final token=CancelToken();
+    setState(()=>_trailer=token);
+    bool current()=>mounted && identical(_trailer,token) && !token.isCancelled &&
+      identical(c.detail,detail) && c.sourceAvailable && AnimeDiscovery.metadataEnabled &&
+      !PlaybackIsolation.shared.episodeReserved && (ModalRoute.of(context)?.isCurrent??true);
+    try {
+      final tmdb=c.tmdbDetail;
+      final release=ExtensionListItem.readReleaseDate(tmdb?.releaseDate);
+      final asset=await TrailerResolver.youtube(id:null,malId:null,recommendation:false,
+        budget:HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)).previewResolveTimeout,
+        cancelToken:token,stillCurrent:current,titles:[detail.title],
+        anilistId:int.tryParse(c.aniListID.value),year:release==null?null:int.tryParse(release.substring(0,4)));
+      if(!current())return;
+      final opened=asset!=null&&await YouTubePreviewPlayer.openExternal(asset);
+      if(!opened&&current())await _trailerUnavailable();
+    }catch(_){if(current())await _trailerUnavailable();}
+    finally{if(mounted&&identical(_trailer,token))setState(()=>_trailer=null);}
+  }
+
+  Future<void> _trailerUnavailable()=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
+    title:Text('detail.watch-trailer'.i18n),content:Text('detail.trailer-unavailable'.i18n),
+    actions:[TextButton(onPressed:()=>Navigator.of(context).pop(),child:Text('detail.close'.i18n))]));
+
+  Future<void> _playEpisode(int group,int index)async{
+    final groups=c.detail?.episodes;
+    if(_openingEpisode||!c.sourceAvailable||groups==null||group<0||group>=groups.length||
+        index<0||index>=groups[group].urls.length)return;
+    _openingEpisode=true;
+    _trailer?.cancel('Episode selected');
+    try{await c.goWatch(context,groups[group].urls,index,group);}
+    finally{_openingEpisode=false;}
+  }
+
+  Future<void> _favorite()async{
+    if(_savingFavorite||!c.sourceAvailable)return;
+    _savingFavorite=true;
+    try{await c.toggleFavorite();}catch(_){}finally{_savingFavorite=false;}
+  }
 
   @override
   void initState() {
@@ -56,6 +114,7 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   void dispose() {
+    _trailer?.cancel('Detail closed');
     Get.delete<DetailPageController>(
       tag: widget.tag,
     );
@@ -255,6 +314,42 @@ class _DetailPageState extends State<DetailPage> {
         return const Center(
           child: ProgressRing(),
         );
+      }
+      final detail=c.detail;
+      if(detail==null)return _loadFailure();
+      // Keep manga/novel layouts unchanged; this redesign is for anime.
+      if(c.type==ExtensionType.bangumi){
+        final tmdb=c.tmdbDetail,history=c.history.value,group=c.selectEpGroup.value;
+        final favorite=c.isFavorite.value,source=c.extension?.name??widget.package;
+        return ValueListenableBuilder(
+          valueListenable:JiruHubStorage.settings.listenable(keys:[
+            SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
+            SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey]),
+          builder:(context,box,_)=>AnimeDetailView(
+            detail:detail,tmdb:tmdb,history:history,group:group,
+            progress:EpisodeProgressStore.decodeTitle(box.get(SettingKey.episodeProgress),widget.package,widget.url),
+            sourceName:source,scrollController:c.scrollController,
+            onGroup:(value)=>c.selectEpGroup.value=value,
+            onPlay:_playEpisode,favorite:favorite,onFavorite:_favorite,
+            onTrailer:AnimeDiscovery.metadataEnabled?_openTrailer:null,
+            trailerBusy:_trailer!=null,
+            onBind:c.modifyTMDBBinding,
+            tracking:DetailTrackingButton(tag:widget.tag),
+            loadSeason: (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty
+              ? (id,season) {
+                if(!c.sourceAvailable||c.tmdbDetail?.id!=id) return Future.value(<int,TmdbEpisodeArtwork>{});
+                return TmdbApi.getSeasonEpisodes(id,season);
+              }:null,
+            onRelated:(item){
+              if(!c.sourceAvailable)return;
+              final location=DiscoverNavigation.detailLocation(widget.package,item.url);
+              if(location!=null&&item.url!=widget.url)router.push(location);
+            },
+            profile:HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
+            animations:box.get(SettingKey.homeAnimations)!=false,
+            listMode:box.get(SettingKey.listMode)=='list',
+            onListMode:(value)=>JiruHubStorage.setSetting(SettingKey.listMode,value?'list':'grid'),
+          ));
       }
       return Stack(
         children: [

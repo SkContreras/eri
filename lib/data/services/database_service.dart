@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/playback_taste_store.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'dart:convert';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -113,12 +114,14 @@ class DatabaseService {
           .urlEqualTo(url)
           .deleteAll(),
     );
+    await EpisodeProgressStore.remove(package,url);
     await PlaybackTasteStore.remove(package, url);
   }
 
   // 删除全部历史
   static Future<void> deleteAllHistory() async {
     await db.writeTxn(() => db.historys.where().deleteAll());
+    await EpisodeProgressStore.clear();
     await PlaybackTasteStore.clear();
   }
 

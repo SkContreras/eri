@@ -1,0 +1,594 @@
+import 'dart:math' as math;
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/history.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
+import 'package:jiruhub/views/pages/search/discover_effects.dart';
+import 'package:jiruhub/views/pages/search/discover_motion.dart';
+import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
+import 'package:jiruhub/views/widgets/home/home_media_poster.dart' show storedArtworkFile;
+import 'package:jiruhub/views/widgets/media_poster.dart';
+import 'package:jiruhub/views/widgets/home/continue_watching.dart';
+
+const detailAccent = Color(0xFF46E6BC);
+const _background = Color(0xFF10151F);
+const _surface = Color(0xFF222832);
+const _muted = Color(0xFFBBC6CF);
+
+enum DetailSection { episodes, details, cast, related }
+
+typedef DetailPlay = void Function(int group,int index);
+typedef DetailSeasonLoader = Future<Map<int,TmdbEpisodeArtwork>> Function(int id,int season);
+
+/// A source may expose named seasons or audio variants. Preserve the actual
+/// group and episode indices; sorting is presentation-only.
+abstract final class DetailEpisodeLayout {
+  static int columns(double width,double scale) =>
+    (width/(265*scale)).floor().clamp(1,6).toInt();
+
+  static int? number(ExtensionEpisode ep) {
+    if(ep.episodeNumber!=null && ep.episodeNumber!>0)return ep.episodeNumber;
+    final match=RegExp(r'^(?:(?:episodio|episode|ep\.?|cap[ií]tulo|cap\.?)\s*)?(\d{1,4})$',caseSensitive:false).firstMatch(ep.name.trim());
+    final number=int.tryParse(match?.group(1)??'');
+    return number!=null&&number>0?number:null;
+  }
+
+  static ({int group,int index})? resume(List<ExtensionEpisodeGroup> groups,History? h,
+      [Map<String,EpisodeProgress> saved=const {}]){
+    ({int group,int index})? target;
+    var newest=-1;
+    if(h!=null&&h.episodeGroupId>=0&&h.episodeGroupId<groups.length){
+      final urls=groups[h.episodeGroupId].urls;
+      if(h.episodeId>=0&&h.episodeId<urls.length&&urls[h.episodeId].name==h.episodeTitle){
+        target=(group:h.episodeGroupId,index:h.episodeId);
+        newest=h.date.millisecondsSinceEpoch;
+      }
+    }
+    if(saved.isNotEmpty){
+      for(var g=0;g<groups.length;g++){
+        final urls=groups[g].urls;
+        for(var i=0;i<urls.length;i++){
+          final p=saved[EpisodeProgressStore.episodeKey(g,urls[i].name,urls[i].url)];
+          if(p!=null&&p.savedAt>=newest&&(p.position>0||p.completed)){
+            newest=p.savedAt;target=(group:g,index:i);
+          }
+        }
+      }
+    }
+    return target;
+  }
+
+  static ({int group,int index})? first(List<ExtensionEpisodeGroup> groups,int selected){
+    if(selected>=0&&selected<groups.length&&groups[selected].urls.isNotEmpty){
+      return (group:selected,index:0);
+    }
+    final index=groups.indexWhere((g)=>g.urls.isNotEmpty);
+    return index<0?null:(group:index,index:0);
+  }
+
+  static EpisodeProgress? progress(ExtensionEpisode ep,int group,int index,
+      Map<String,EpisodeProgress> progress,History? h){
+    final stored=progress[EpisodeProgressStore.episodeKey(group,ep.name,ep.url)];
+    if(stored!=null)return stored;
+    if(h==null||h.episodeGroupId!=group||h.episodeId!=index||h.episodeTitle!=ep.name)return null;
+    final position=parseVideoProgress(h.progress),duration=parseVideoProgress(h.totalProgress);
+    if(position==null||duration==null||duration.inSeconds<=0)return null;
+    return EpisodeProgress(position.inSeconds.clamp(0,duration.inSeconds).toInt(),duration.inSeconds);
+  }
+
+  static String time(int seconds){
+    final hours=seconds~/3600;
+    final minutes=(seconds~/60)%60;
+    final rest=(seconds%60).toString().padLeft(2,'0');
+    return hours>0?'$hours:${minutes.toString().padLeft(2,'0')}:$rest':'$minutes:$rest';
+  }
+}
+
+class AnimeDetailView extends StatefulWidget {
+  const AnimeDetailView({super.key,required this.detail,required this.sourceName,
+    required this.scrollController,required this.group,required this.onGroup,
+    required this.onPlay,required this.favorite,required this.onFavorite,
+    this.tmdb,this.history,this.progress=const {},this.onTrailer,
+    this.trailerBusy=false,this.onRelated,this.onBind,this.tracking,
+    this.loadSeason,this.profile=HomePerformanceProfile.balanced,
+    this.animations=true,this.listMode=false,this.onListMode});
+  final ExtensionDetail detail;
+  final TMDBDetail? tmdb;
+  final History? history;
+  final Map<String,EpisodeProgress> progress;
+  final String sourceName;
+  final ScrollController scrollController;
+  final int group;
+  final ValueChanged<int> onGroup;
+  final DetailPlay onPlay;
+  final bool favorite,trailerBusy,animations,listMode;
+  final VoidCallback onFavorite;
+  final VoidCallback? onTrailer,onBind;
+  final ValueChanged<ExtensionListItem>? onRelated;
+  final ValueChanged<bool>? onListMode;
+  final Widget? tracking;
+  final DetailSeasonLoader? loadSeason;
+  final HomePerformanceProfile profile;
+
+  @override
+  State<AnimeDetailView> createState()=>_AnimeDetailViewState();
+}
+
+class _AnimeDetailViewState extends State<AnimeDetailView> {
+  DetailSection _section=DetailSection.episodes;
+  bool _descending=false;
+  int _seasonEpoch=0;
+  int? _season;
+  bool _seasonLoading=false,_seasonFailed=false;
+  Map<int,TmdbEpisodeArtwork> _seasonArtwork={};
+  List<ExtensionEpisodeGroup> get _groups=>widget.detail.episodes??const [];
+  int get _group=>_groups.isEmpty?0:widget.group.clamp(0,_groups.length-1).toInt();
+  ExtensionEpisodeGroup? get _selected=>_groups.isEmpty?null:_groups[_group];
+
+  void _clearSeason(){
+    ++_seasonEpoch;_season=null;_seasonLoading=false;_seasonFailed=false;_seasonArtwork={};
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimeDetailView oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.detail!=widget.detail||oldWidget.group!=widget.group||oldWidget.loadSeason!=null&&widget.loadSeason==null||
+        oldWidget.tmdb?.id!=widget.tmdb?.id||oldWidget.tmdb?.mediaType!=widget.tmdb?.mediaType){
+      _clearSeason();
+    }
+  }
+
+  Future<void> _loadSeason(int? season)async{
+    final tmdb=widget.tmdb,load=widget.loadSeason;
+    if(season==null){setState(_clearSeason);return;}
+    if(tmdb==null||load==null||!tmdb.seasonNumbers.contains(season))return;
+    final epoch=++_seasonEpoch;
+    setState((){_season=season;_seasonLoading=true;_seasonFailed=false;_seasonArtwork={};});
+    try{
+      final rows=await load(tmdb.id,season);
+      if(!mounted||epoch!=_seasonEpoch)return;
+      setState((){_seasonArtwork=rows;_seasonLoading=false;});
+    }catch(_){
+      if(mounted&&epoch==_seasonEpoch)setState((){_seasonLoading=false;_seasonFailed=true;});
+    }
+  }
+
+  @override
+  void dispose(){++_seasonEpoch;super.dispose();}
+
+  String get _overview {
+    final overview=widget.tmdb?.overview?.trim();
+    if(overview!=null&&overview.isNotEmpty)return overview;
+    return widget.detail.desc?.trim()??'';
+  }
+
+  Widget _hero(double width){
+    final compact=width<700;
+    final posterWidth=compact?112.0:width<1000?148.0:184.0;
+    final panoramic=PublicCoverRequest.url(widget.detail.backdrop)??
+      (widget.tmdb?.backdrop==null?null:TmdbApi.getImageUrl(widget.tmdb!.backdrop!));
+    final backdrop=panoramic??PublicCoverRequest.url(widget.detail.cover);
+    final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
+    final target=resume??DetailEpisodeLayout.first(_groups,_group);
+    final history=widget.history;
+    final progress=resume==null?null:DetailEpisodeLayout.progress(
+      _groups[resume.group].urls[resume.index],resume.group,resume.index,widget.progress,history);
+    final date=ExtensionListItem.readReleaseDate(widget.tmdb?.releaseDate);
+    final meta=<String>[
+      if(widget.tmdb?.mediaType=='tv') 'TV',
+      if(widget.tmdb?.mediaType=='movie') 'detail.movie'.i18n,
+      if(_selected!=null) '${_selected!.urls.length} ${'video.episodes'.i18n.toLowerCase()}',
+      if(date!=null) date.substring(0,4),
+      if(_selected?.audioLabel!=null) _selected!.audioLabel!,
+      if(widget.tmdb?.genres.isNotEmpty==true) widget.tmdb!.genres.join(', '),
+    ];
+    final actions=Wrap(spacing:12,runSpacing:10,children:[
+      FilledButton(
+        key:const ValueKey('detail-resume'),
+        style:FilledButton.styleFrom(backgroundColor:detailAccent,foregroundColor:const Color(0xFF092921),
+          padding:const EdgeInsets.symmetric(horizontal:20,vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
+        onPressed:target==null?null:()=>widget.onPlay(target.group,target.index),
+        child:Row(mainAxisSize:MainAxisSize.min,children:[
+          const Icon(Icons.play_arrow_rounded,size:26),const SizedBox(width:9),
+          Flexible(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(resume==null?'video.watch-now'.i18n:'detail.resume'.i18n,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15)),
+            if(resume!=null)Text([
+              _groups[resume.group].urls[resume.index].name,
+              if(progress!=null) '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
+            ].join(' · '),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
+          ])),
+        ]),
+      ),
+      _action(widget.favorite?Icons.bookmark:Icons.bookmark_border,
+        (widget.favorite?'detail.favorited':'detail.favorite').i18n,widget.onFavorite),
+      _action(Icons.play_circle_outline,'detail.watch-trailer'.i18n,
+        widget.trailerBusy?null:widget.onTrailer),
+      if(widget.tracking!=null)widget.tracking!,
+    ]);
+    final information=Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+      DecoratedBox(decoration:BoxDecoration(color:detailAccent.withValues(alpha:.12),
+        border:Border.all(color:detailAccent.withValues(alpha:.55)),borderRadius:BorderRadius.circular(22)),
+        child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
+          child:Text('Anime',style:const TextStyle(color:detailAccent,fontWeight:FontWeight.w700,fontSize:13)))),
+      const SizedBox(height:10),
+      Text(widget.detail.title,style:TextStyle(fontSize:compact?25:32,height:1.15,fontWeight:FontWeight.w800,color:Colors.white)),
+      const SizedBox(height:9),
+      if(meta.isNotEmpty)Wrap(spacing:10,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
+        const Icon(Icons.tv_rounded,size:17,color:Colors.white),
+        for(final value in meta)Text(value,style:const TextStyle(fontSize:13,color:Colors.white,fontWeight:FontWeight.w500)),
+      ]),
+      const SizedBox(height:7),
+      Text(widget.sourceName,style:const TextStyle(fontSize:12,color:_muted)),
+      if(_overview.isNotEmpty)...[
+        const SizedBox(height:13),
+        Text(_overview,maxLines:4,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(fontSize:14,height:1.42,color:Colors.white)),
+      ],
+      const SizedBox(height:18),
+      actions,
+    ]);
+    final poster=ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(
+      width:posterWidth,height:posterWidth*1.46,
+      child:Cover(alt:widget.detail.title,url:widget.detail.cover,
+        headers:widget.detail.headers,thumbnail:true)));
+    return Stack(children:[
+      Positioned.fill(child:ClipRect(child:Stack(fit:StackFit.expand,children:[
+        const ColoredBox(color:_background),
+        if(backdrop!=null)Align(alignment:Alignment.centerRight,child:FractionallySizedBox(widthFactor:compact?1:.85,
+          heightFactor:1,child:Opacity(opacity:panoramic==null?.35:1,child:_DetailBackdrop(url:backdrop,
+            headers:backdrop==widget.detail.backdrop||panoramic==null?widget.detail.headers:null,profile:widget.profile)))),
+        const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+          begin:Alignment.centerLeft,end:Alignment.centerRight,
+          colors:[Color(0xF010151F),Color(0xE010151F),Color(0x7010151F),Color(0x0810151F)],
+          stops:[0,.32,.65,1]))),
+        const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+          begin:Alignment.topCenter,end:Alignment.bottomCenter,
+          colors:[Color(0x0510151F),Color(0x2010151F),_background],stops:[0,.50,1]))),
+      ]))),
+      Padding(padding:EdgeInsets.fromLTRB(compact?18:64,28,compact?18:40,18),
+        child:compact?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          poster,const SizedBox(height:18),information,
+        ]):Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+          poster,const SizedBox(width:30),
+          Expanded(child:Align(alignment:Alignment.centerLeft,child:ConstrainedBox(
+            constraints:const BoxConstraints(maxWidth:650),child:information))),
+        ])),
+    ]);
+  }
+
+  Widget _action(IconData icon,String text,VoidCallback? action)=>OutlinedButton.icon(
+    style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
+      backgroundColor:Colors.white.withValues(alpha:.075),
+      disabledForegroundColor:_muted.withValues(alpha:.55),
+      side:const BorderSide(color:Color(0xFF78838C)),
+      padding:const EdgeInsets.symmetric(horizontal:18,vertical:15),
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
+    onPressed:action,icon:Icon(icon,size:20),label:Text(text));
+
+  Widget _tabs()=>Padding(padding:const EdgeInsets.symmetric(horizontal:24),
+    child:DecoratedBox(decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:Color(0xFF414A56)))),
+      child:Wrap(spacing:26,runSpacing:4,children:[
+        for(final entry in const {
+          DetailSection.episodes:(Icons.live_tv_outlined,'video.episodes'),
+          DetailSection.details:(Icons.info_outline,'detail.details-tab'),
+          DetailSection.cast:(Icons.people_outline,'detail.cast'),
+          DetailSection.related:(Icons.auto_awesome_outlined,'detail.related-tab'),
+        }.entries)
+          Semantics(selected:_section==entry.key,button:true,child:InkWell(
+            key:ValueKey('detail-tab-${entry.key.name}'),
+            onTap:()=>setState(()=>_section=entry.key),
+            child:Container(padding:const EdgeInsets.fromLTRB(12,14,12,13),
+              decoration:BoxDecoration(border:Border(bottom:BorderSide(
+                color:_section==entry.key?detailAccent:Colors.transparent,width:4))),
+              child:Row(mainAxisSize:MainAxisSize.min,children:[
+                Icon(entry.value.$1,size:21,color:_section==entry.key?detailAccent:_muted),
+                const SizedBox(width:9),
+                Text(entry.value.$2.i18n,style:TextStyle(
+                  color:_section==entry.key?Colors.white:_muted,fontSize:15,
+                  fontWeight:_section==entry.key?FontWeight.w700:FontWeight.w400)),
+              ])),
+          )),
+      ])));
+
+  Widget _episodesHeader(){
+    final group=_selected;
+    final seasons=widget.tmdb?.seasonNumbers??const <int>[];
+    final seasonAvailable=widget.tmdb?.mediaType=='tv'&&seasons.isNotEmpty&&widget.loadSeason!=null;
+    return Padding(padding:const EdgeInsets.fromLTRB(8,8,8,16),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
+          spacing:16,runSpacing:12,children:[
+          Row(mainAxisSize:MainAxisSize.min,children:[
+            Text('video.episodes'.i18n,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:24)),
+            const SizedBox(width:12),
+            DecoratedBox(decoration:BoxDecoration(color:detailAccent.withValues(alpha:.15),borderRadius:BorderRadius.circular(18)),
+              child:Padding(padding:const EdgeInsets.symmetric(horizontal:11,vertical:4),
+                child:Text('${group?.urls.length??0}',style:const TextStyle(fontWeight:FontWeight.w700)))),
+          ]),
+          Wrap(spacing:9,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            if(_groups.isNotEmpty)_selector(
+              SizedBox(width:math.max(80.0,math.min(242.0,MediaQuery.sizeOf(context).width-100)),child:DropdownButton<int>(
+                key:const ValueKey('detail-group'),isExpanded:true,underline:const SizedBox(),
+                dropdownColor:_surface,value:_group,
+                items:[for(var i=0;i<_groups.length;i++)DropdownMenuItem(value:i,
+                  child:Text('${_groups[i].title} (${_groups[i].urls.length})',
+                    maxLines:1,overflow:TextOverflow.ellipsis))],
+                onChanged:(value){if(value!=null&&value!=_group)widget.onGroup(value);},
+              ))),
+            if(group!=null&&group.audioLabel!=null) ...[
+              if(group.seasonNumber!=null && _groups.where((g)=>g.seasonNumber==group.seasonNumber&&g.audioLabel!=null).length>1)
+                _selector(DropdownButton<int>(key:const ValueKey('detail-audio-variant'),
+                  dropdownColor:_surface,underline:const SizedBox(),value:_group,
+                  items:[for(var i=0;i<_groups.length;i++)
+                    if(_groups[i].seasonNumber==group.seasonNumber&&_groups[i].audioLabel!=null)
+                      DropdownMenuItem(value:i,child:Text(_groups[i].audioLabel!,overflow:TextOverflow.ellipsis))],
+                  onChanged:(v){if(v!=null&&v!=_group)widget.onGroup(v);}))
+              else _selector(Text(group.audioLabel!)),
+            ],
+            _action(_descending?Icons.south:Icons.north,
+              (_descending?'detail.descending':'detail.ascending').i18n,
+              ()=>setState(()=>_descending=!_descending)),
+            if(widget.onListMode!=null)IconButton(
+              tooltip:'detail.toggle-layout'.i18n,
+              onPressed:()=>widget.onListMode!(!widget.listMode),
+              icon:Icon(widget.listMode?Icons.grid_view_rounded:Icons.view_list_rounded)),
+          ]),
+        ]),
+        if(seasonAvailable)...[
+          const SizedBox(height:8),
+          Wrap(spacing:8,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            Text('${'detail.tmdb-season-art'.i18n} · ${widget.tmdb!.title}',style:const TextStyle(fontSize:12,color:_muted)),
+            PopupMenuButton<int>(
+              tooltip:'detail.tmdb-season-art'.i18n,
+              onSelected:(value)=>_loadSeason(value<0?null:value),
+              itemBuilder:(_)=>[
+                PopupMenuItem(value:-1,child:Text('detail.source-artwork'.i18n)),
+                for(final season in seasons)PopupMenuItem(value:season,child:Text('TMDB · ${'detail.season'.i18n} $season')),
+              ],
+              child:_selector(Text(_season==null?'detail.source-artwork'.i18n:'TMDB · ${'detail.season'.i18n} $_season')),
+            ),
+            if(_seasonLoading)const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)),
+            if(_seasonFailed)TextButton(onPressed:()=>_loadSeason(_season),child:Text('search.retry'.i18n)),
+          ]),
+        ],
+      ]));
+  }
+
+  Widget _selector(Widget child)=>Container(
+    padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+    decoration:BoxDecoration(color:Colors.white.withValues(alpha:.035),
+      borderRadius:BorderRadius.circular(20),border:Border.all(color:const Color(0xFF58616C))),
+    child:child);
+
+  Widget _episode(int index,({int group,int index})? resume,Map<int,int> numberCounts){
+    final ep=_selected!.urls[index];
+    final n=DetailEpisodeLayout.number(ep);
+    final artwork=n==null||numberCounts[n]!=1?null:_seasonArtwork[n];
+    final progress=DetailEpisodeLayout.progress(ep,_group,index,widget.progress,widget.history);
+    final current=resume?.group==_group&&resume?.index==index;
+    final title=ep.title??artwork?.title;
+    final h=widget.history;
+    final local=h!=null&&h.episodeGroupId==_group&&h.episodeId==index&&h.episodeTitle==ep.name
+      ?storedArtworkFile(h.cover):null;
+    return _EpisodeCard(key:ValueKey((_group,ep.url,index)),name:ep.name,
+      title:title,thumbnail:PublicCoverRequest.url(ep.thumbnail)??artwork?.still,
+      headers:PublicCoverRequest.url(ep.thumbnail)!=null?widget.detail.headers:null,
+      duration:progress?.duration??ep.durationSeconds??artwork?.durationSeconds,
+      progress:progress,current:current,listMode:widget.listMode,localArtwork:local,
+      onTap:()=>widget.onPlay(_group,index));
+  }
+
+  Widget _body(double width){
+    if(_section==DetailSection.episodes){
+      final count=_selected?.urls.length??0;
+      final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
+      final numberCounts=<int,int>{};
+      if(_seasonArtwork.isNotEmpty){for(final ep in _selected?.urls??const <ExtensionEpisode>[]){
+        final n=DetailEpisodeLayout.number(ep);if(n!=null)numberCounts[n]=(numberCounts[n]??0)+1;
+      }}
+      final scale=(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble();
+      final columns=DetailEpisodeLayout.columns(width-34,scale);
+      final cardWidth=(width-34-(columns-1)*12)/columns;
+      final height=math.max(80.0,cardWidth*.35)+86*scale;
+      return SliverMainAxisGroup(slivers:[
+        SliverToBoxAdapter(child:_episodesHeader()),
+        if(count==0)SliverToBoxAdapter(child:_empty('video.no-episodes'.i18n))
+        else if(widget.listMode)SliverList.builder(itemCount:count,itemBuilder:(context,i)=>
+          Padding(padding:const EdgeInsets.only(bottom:8),
+            child:SizedBox(height:math.max(92.0,84*scale),child:_episode(_descending?count-1-i:i,resume,numberCounts))))
+        else SliverGrid(
+          gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount:columns,mainAxisSpacing:12,crossAxisSpacing:12,mainAxisExtent:height),
+          delegate:SliverChildBuilderDelegate((context,i)=>_episode(_descending?count-1-i:i,resume,numberCounts),
+            childCount:count,addAutomaticKeepAlives:false)),
+      ]);
+    }
+    if(_section==DetailSection.details){
+      final tmdb=widget.tmdb;
+      return SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(10),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('detail.overview'.i18n,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700)),
+          const SizedBox(height:12),
+          SelectableText(_overview.isEmpty?'detail.no-description'.i18n:_overview,style:const TextStyle(height:1.6)),
+          if(tmdb!=null)...[
+            const SizedBox(height:20),
+            for(final pair in [
+              ('tmdb.status',tmdb.status),('tmdb.genres',tmdb.genres.join(', ')),
+              ('tmdb.languages',tmdb.languages.join(', ')),('tmdb.release-date',tmdb.releaseDate),
+              ('tmdb.original-title',tmdb.originalTitle),
+            ])if(pair.$2.isNotEmpty)Padding(padding:const EdgeInsets.only(bottom:10),
+              child:Text('${pair.$1.i18n}: ${pair.$2}')),
+            if(tmdb.images.isNotEmpty)SizedBox(height:140,child:ListView.separated(
+              scrollDirection:Axis.horizontal,itemCount:tmdb.images.take(30).length,
+              separatorBuilder:(_,__)=>const SizedBox(width:10),
+              itemBuilder:(_,i)=>ClipRRect(borderRadius:BorderRadius.circular(9),
+                child:SizedBox(width:248,child:Cover(alt:widget.detail.title,
+                  url:TmdbApi.getImageUrl(tmdb.images[i]),headers:null,noText:true,thumbnail:true))))),
+          ],
+          if(widget.onBind!=null)TextButton(onPressed:widget.onBind,child:Text('detail.modify-tmdb-binding'.i18n)),
+        ])));
+    }
+    if(_section==DetailSection.cast){
+      final cast=widget.tmdb?.casts??const <TMDBCast>[];
+      if(cast.isEmpty)return SliverToBoxAdapter(child:_empty('detail.no-tmdb-data'.i18n));
+      return SliverGrid(
+        gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent:300,mainAxisExtent:104,crossAxisSpacing:12,mainAxisSpacing:12),
+        delegate:SliverChildBuilderDelegate((context,i){
+          final actor=cast[i];
+          return Row(children:[
+            ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:70,height:96,
+              child:Cover(alt:actor.name,url:actor.profilePath==null?null:TmdbApi.getImageUrl(actor.profilePath!),
+                headers:null,thumbnail:true,noText:true))),
+            const SizedBox(width:10),Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
+              crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(actor.name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
+                Text(actor.character,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_muted)),
+              ])),
+          ]);
+        },childCount:cast.take(100).length,addAutomaticKeepAlives:false));
+    }
+    final related=widget.detail.related;
+    if(related.isEmpty||widget.onRelated==null)return SliverToBoxAdapter(child:_empty('detail.no-related'.i18n));
+    return SliverGrid(
+      gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent:195,childAspectRatio:1/1.54,crossAxisSpacing:14,mainAxisSpacing:14),
+      delegate:SliverChildBuilderDelegate((context,i){
+        final item=related[i];
+        return MediaPoster(title:item.title,subtitle:widget.sourceName,
+          cover:item.cover,headers:item.headers,onTap:()=>widget.onRelated!(item));
+      },childCount:related.length,addAutomaticKeepAlives:false));
+  }
+
+  Widget _empty(String label)=>Padding(padding:const EdgeInsets.all(38),
+    child:Center(child:Text(label,style:const TextStyle(color:_muted))));
+
+  @override
+  Widget build(BuildContext context){
+    final effects=DiscoverEffects.fromProfile(widget.profile);
+    return Theme(data:Theme.of(context).copyWith(brightness:Brightness.dark,
+      colorScheme:const ColorScheme.dark(primary:detailAccent,surface:_surface)),
+      child:Material(color:_background,child:DefaultTextStyle.merge(
+        style:const TextStyle(color:Colors.white),
+        child:DiscoverEffectsScope(effects:effects,active:TickerMode.of(context),animations:widget.animations,
+          child:LayoutBuilder(builder:(context,constraints){
+            final outer=constraints.maxWidth>=1100?40.0:14.0;
+            return CustomScrollView(controller:widget.scrollController,
+              cacheExtent:effects.cacheExtent,slivers:[
+                SliverToBoxAdapter(child:_hero(constraints.maxWidth)),
+                SliverToBoxAdapter(child:_tabs()),
+                SliverPadding(padding:EdgeInsets.fromLTRB(outer,18,outer,24),
+                  sliver:DecoratedSliver(decoration:BoxDecoration(
+                    color:_surface.withValues(alpha:.88),borderRadius:BorderRadius.circular(20),
+                    border:Border.all(color:const Color(0xFF3B444F))),
+                    sliver:SliverPadding(padding:const EdgeInsets.all(16),
+                      sliver:_body(constraints.maxWidth-2*outer)))),
+              ]);
+          })))));
+  }
+}
+
+class _DetailBackdrop extends StatelessWidget {
+  const _DetailBackdrop({required this.url,this.headers,required this.profile});
+  final String url;
+  final Map<String,String>? headers;
+  final HomePerformanceProfile profile;
+  @override
+  Widget build(BuildContext context){
+    final address=PublicCoverRequest.url(url);
+    if(address==null)return const SizedBox.expand();
+    final width=switch(profile){
+      HomePerformanceProfile.economy=>768,
+      HomePerformanceProfile.balanced=>1280,
+      HomePerformanceProfile.cinematic=>1600,
+    };
+    return Image(image:ResizeImage(NetworkImage(address,headers:PublicCoverRequest.headers(address,headers)),
+      width:width,height:(width*9/16).round(),policy:ResizeImagePolicy.fit,allowUpscaling:false),
+      alignment:Alignment.centerRight,fit:BoxFit.cover,filterQuality:FilterQuality.medium,
+      errorBuilder:(_,__,___)=>const SizedBox.expand(),excludeFromSemantics:true);
+  }
+}
+
+class _EpisodeCard extends StatefulWidget {
+  const _EpisodeCard({super.key,required this.name,this.title,this.thumbnail,this.headers,
+    this.duration,this.progress,this.localArtwork,required this.current,required this.listMode,required this.onTap});
+  final String name;
+  final String? title,thumbnail;
+  final Map<String,String>? headers;
+  final int? duration;
+  final File? localArtwork;
+  final EpisodeProgress? progress;
+  final bool current,listMode;
+  final VoidCallback onTap;
+  @override
+  State<_EpisodeCard> createState()=>_EpisodeCardState();
+}
+
+class _EpisodeCardState extends State<_EpisodeCard> {
+  bool _hover=false,_focus=false;
+  @override
+  Widget build(BuildContext context){
+    final w=widget;
+    final active=w.current||_hover||_focus;
+    final progress=w.progress;
+    final effects=DiscoverEffectsScope.maybeOf(context)?.effects??DiscoverEffects.balanced;
+    final artwork=Stack(fit:StackFit.expand,children:[
+      const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+        colors:[Color(0xFF293C48),Color(0xFF17212E)],begin:Alignment.topLeft,end:Alignment.bottomRight))),
+      if(w.thumbnail!=null)Cover(alt:w.name,url:w.thumbnail,headers:w.headers,noText:true,thumbnail:true)
+      else if(w.localArtwork!=null)DiscoverThumbnail(url:'',localFile:w.localArtwork)
+      else const Center(child:Icon(Icons.movie_outlined,size:32,color:Color(0xFF8295A4))),
+      if(active)const Align(alignment:Alignment.bottomRight,child:Padding(
+        padding:EdgeInsets.all(9),child:Icon(Icons.play_arrow_rounded,color:Colors.white,size:22))),
+    ]);
+    final caption=Padding(padding:const EdgeInsets.fromLTRB(11,7,11,8),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
+        Row(children:[
+          Expanded(child:Text(w.name,maxLines:1,overflow:TextOverflow.ellipsis,
+            style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13,color:Colors.white))),
+          if(progress?.completed==true)const Icon(Icons.check_circle,size:16,color:detailAccent)
+          else if(w.current)const Icon(Icons.play_circle_fill,size:17,color:detailAccent),
+        ]),
+        if(w.title!=null&&w.title!=w.name)Text(w.title!,maxLines:1,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(fontSize:12,color:Colors.white)),
+        const SizedBox(height:3),
+        if(w.duration!=null&&w.duration!>0)Row(children:[
+          const Icon(Icons.schedule,size:14,color:_muted),const SizedBox(width:5),
+          Expanded(child:Text(DetailEpisodeLayout.time(w.duration!),maxLines:1,
+            style:const TextStyle(fontSize:11,color:_muted))),
+          if(progress!=null&&w.current)Flexible(child:Text(
+            '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
+            overflow:TextOverflow.ellipsis,maxLines:1,style:const TextStyle(fontSize:10,color:_muted))),
+        ])else Text('detail.duration-unknown'.i18n,style:const TextStyle(fontSize:11,color:_muted),maxLines:1,overflow:TextOverflow.ellipsis),
+        const Spacer(),
+        ClipRRect(borderRadius:BorderRadius.circular(6),child:LinearProgressIndicator(
+          key:const ValueKey('detail-episode-progress'),
+          value:progress?.fraction??0,minHeight:5,
+          color:detailAccent,backgroundColor:const Color(0xFF48505D))),
+      ]));
+    return Semantics(button:true,selected:w.current,label:[
+      w.name,if(w.title!=null)w.title!,
+      if(progress?.completed==true)'detail.watched'.i18n,
+      if(progress!=null)'${(progress.fraction*100).round()}%',
+    ].join(', '),child:AnimatedContainer(
+      duration:DiscoverMotion.duration(context,DiscoverMotion.control),curve:DiscoverMotion.curve,
+      decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),
+        border:Border.all(color:active?detailAccent:const Color(0xFF505963),width:active?1.6:1),
+        boxShadow:active&&effects.shadows?[BoxShadow(color:detailAccent.withValues(alpha:.22),blurRadius:10,spreadRadius:-2)]:const []),
+      child:ClipRRect(borderRadius:BorderRadius.circular(10),child:Material(
+        color:const Color(0xFF222833),child:InkWell(
+          onTap:w.onTap,onHover:(v)=>setState(()=>_hover=v),onFocusChange:(v)=>setState(()=>_focus=v),
+          child:w.listMode?Row(children:[SizedBox(width:120,child:artwork),Expanded(child:caption)])
+            :Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Expanded(child:artwork),SizedBox(height:86.0*(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble(),child:caption),
+            ]),
+        )))));
+  }
+}

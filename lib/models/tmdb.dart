@@ -29,6 +29,7 @@ class TMDBDetail {
     required this.releaseDate,
     required this.runtime,
     required this.originalTitle,
+    this.seasonNumbers = const [],
   });
   final int id;
   final String mediaType;
@@ -44,6 +45,7 @@ class TMDBDetail {
   final String releaseDate;
   final int runtime;
   final String originalTitle;
+  final List<int> seasonNumbers;
 
   factory TMDBDetail.fromJson(Map<String, dynamic> json) =>
       _$TMDBDetailFromJson(json);

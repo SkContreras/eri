@@ -1,0 +1,231 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/history.dart';
+import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
+import 'package:jiruhub/views/widgets/media_poster.dart';
+
+ExtensionEpisode ep(int n,{String? title,int? duration})=>ExtensionEpisode(
+  name:'Episodio $n',url:'/episode/$n',title:title,durationSeconds:duration);
+ExtensionEpisodeGroup group(String title,int count)=>ExtensionEpisodeGroup(
+  title:title,urls:[for(var i=1;i<=count;i++)ep(i)]);
+ExtensionDetail anime({int count=12})=>ExtensionDetail(
+  title:'Anime de prueba',desc:'Sinopsis de prueba.',
+  episodes:[group('Temporada 1',count),group('Temporada 2',2)],
+  related:[ExtensionListItem(title:'Otra obra',url:'/related')]);
+History latest({int index=3,int group=0,String title='Episodio 4'})=>History()
+  ..package='source'..url='/anime'..type=ExtensionType.bangumi
+  ..title='Anime de prueba'..episodeTitle=title..episodeGroupId=group..episodeId=index
+  ..progress='756'..totalProgress='1422';
+
+TMDBDetail tmdb()=>TMDBDetail(id:42,mediaType:'tv',title:'Anime de prueba',
+  cover:'',genres:['Romance'],languages:['Japanese'],images:[],status:'Ended',
+  casts:[TMDBCast(id:1,name:'Actor de prueba',character:'Personaje')],
+  releaseDate:'2023-04-01',runtime:24,originalTitle:'Anime de prueba',
+  seasonNumbers:[1,2]);
+
+Widget fixture(ScrollController scroll,ExtensionDetail detail,{
+  History? history,Map<String,EpisodeProgress> progress=const {},
+  DetailPlay? onPlay,VoidCallback? onFavorite,ValueChanged<ExtensionListItem>? onRelated,
+  DetailSeasonLoader? loader,TMDBDetail? metadata,
+})=>MaterialApp(home:Scaffold(body:StatefulBuilder(builder:(context,setState){
+  // Group and list mode are controlled by the wrapper in the dedicated
+  // selection test below; basic fixtures use group zero.
+  return AnimeDetailView(detail:detail,sourceName:'Fuente',
+    scrollController:scroll,group:0,onGroup:(_){},onPlay:onPlay??(_,__){},
+    favorite:false,onFavorite:onFavorite??(){},history:history,progress:progress,
+    tmdb:metadata,onRelated:onRelated,loadSeason:loader,onTrailer:(){});
+})));
+
+void main(){
+  test('old and new extension schemas round trip without inventing episode metadata',(){
+    final legacy=ExtensionDetail.fromJson({'title':'Old','episodes':[{
+      'title':'Capitulos','urls':[{'name':'1','url':'/1'}]}]});
+    expect(legacy.related,isEmpty);
+    expect(legacy.episodes!.single.urls.single.thumbnail,isNull);
+    expect(legacy.episodes!.single.seasonNumber,isNull);
+    final enhanced=ExtensionDetail.fromJson({
+      'title':'New','backdrop':'https://example.org/backdrop.jpg',
+      'episodes':[{'title':'Season 2','seasonNumber':2,'audioLabel':'Subtitulado',
+        'urls':[{'name':'Episodio 1','url':'/1','episodeNumber':1,
+          'title':'Real title','thumbnail':'https://example.org/still.jpg','durationSeconds':1422}]}],
+      'related':[{'title':'Another','url':'/another'},{'title':false,'url':'/bad'}]
+    });
+    final row=ExtensionDetail.fromJson(Map<String,dynamic>.from(jsonDecode(jsonEncode(enhanced))));
+    expect(row.related.single.url,'/another');
+    expect(row.episodes!.single.seasonNumber,2);
+    expect(row.episodes!.single.urls.single.durationSeconds,1422);
+    expect(row.episodes!.single.urls.single.title,'Real title');
+  });
+
+  test('progress matches exact source, title, group, episode name and URL',(){
+    final groups=anime().episodes!;
+    final h=latest();
+    final row=groups[0].urls[3];
+    final key=EpisodeProgressStore.episodeKey(0,row.name,row.url);
+    final all={EpisodeProgressStore.titleKey('source','/anime'):{
+      key:{'position':756,'duration':1422,'completed':false,'savedAt':999}
+    }};
+    final saved=EpisodeProgressStore.decodeTitle(all,'source','/anime');
+    expect(saved[key]!.fraction,closeTo(756/1422,.00001));
+    expect(EpisodeProgressStore.decodeTitle(all,'other','/anime'),isEmpty);
+    expect(DetailEpisodeLayout.progress(groups[0].urls[0],0,0,saved,h),isNull);
+    expect(DetailEpisodeLayout.progress(row,1,3,saved,h),isNull);
+    expect(DetailEpisodeLayout.progress(row,0,3,saved,h)?.position,756);
+    expect(DetailEpisodeLayout.resume(groups,h),(group:0,index:3));
+    expect(DetailEpisodeLayout.resume(groups,latest(title:'Different')),isNull);
+    expect(DetailEpisodeLayout.resume(groups,latest(index:900)),isNull);
+    expect(DetailEpisodeLayout.first([group('Empty',0),group('Playable',2)],0),(group:1,index:0));
+    expect(DetailEpisodeLayout.number(ExtensionEpisode(name:'Special 12.5',url:'/special')),isNull);
+    expect(DetailEpisodeLayout.number(ep(4)),4);
+    expect(DetailEpisodeLayout.time(1422),'23:42');
+    expect(DetailEpisodeLayout.columns(1458,1),5);
+    expect(DetailEpisodeLayout.columns(320,2),1);
+  });
+
+  test('TMDB episode metadata rejects duplicate and malformed numbers',(){
+    final rows=TmdbEpisodeArtwork.decodeRows([
+      {'episode_number':1,'name':'First','runtime':24,'still_path':'/abc.jpg'},
+      {'episode_number':2,'name':'Second','runtime':0},
+      {'episode_number':2,'name':'Duplicate'},
+      {'episode_number':-1,'name':'Invalid'},
+      {'episode_number':3,'runtime':9999,'still_path':'https://evil.invalid/a'},
+    ]);
+    expect(rows.keys,[1,3]);
+    expect(rows[1]?.durationSeconds,1440);
+    expect(rows[1]?.title,'First');
+    expect(rows[3]?.still,isNull);
+    expect(rows[3]?.durationSeconds,isNull);
+  });
+
+  testWidgets('desktop header resumes exact episode and grid presents only saved progress', (tester)async{
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(1648,928);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll=ScrollController();
+    addTearDown(scroll.dispose);
+    final opened=<({int group,int index})>[];
+    var favorite=0;
+    final detail=anime();
+    final progress={EpisodeProgressStore.episodeKey(0,'Episodio 1','/episode/1'):
+      const EpisodeProgress(1422,1422,completed:true)};
+    await tester.pumpWidget(fixture(scroll,detail,history:latest(),progress:progress,
+      onPlay:(g,i)=>opened.add((group:g,index:i)),onFavorite:()=>favorite++));
+    await tester.pumpAndSettle();
+    expect(find.text('Anime de prueba'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('detail-resume')));
+    expect(opened,[(group:0,index:3)]);
+    await tester.tap(find.byIcon(Icons.bookmark_border));expect(favorite,1);
+    final grid=tester.widget<SliverGrid>(find.byType(SliverGrid));
+    expect((grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,5);
+    expect(find.byIcon(Icons.check_circle),findsOneWidget);
+    final bars=tester.widgetList<LinearProgressIndicator>(find.byKey(const ValueKey('detail-episode-progress'))).map((b)=>b.value).toList();
+    expect(bars,contains(1.0));
+    expect(bars,contains(closeTo(756/1422,.00001)));
+    expect(bars,contains(0.0));
+    await tester.tap(find.text('detail.ascending'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Episodio 12').first);
+    expect(opened.last,(group:0,index:11));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tabs keep metadata, cast and related navigation available', (tester)async{
+    final scroll=ScrollController();addTearDown(scroll.dispose);
+    tester.view.devicePixelRatio=1;tester.view.physicalSize=const Size(1400,950);
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final related=<String>[];
+    await tester.pumpWidget(fixture(scroll,anime(),metadata:tmdb(),onRelated:(i)=>related.add(i.url)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('detail-tab-details')));
+    await tester.pumpAndSettle();
+    expect(find.text('tmdb.genres: Romance'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('detail-tab-cast')));
+    await tester.pumpAndSettle();
+    expect(find.text('Actor de prueba'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('detail-tab-related')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MediaPoster),findsOneWidget);
+    await tester.tap(find.byType(MediaPoster));expect(related,['/related']);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('narrow layout wraps controls, empty episode group cannot start playback', (tester)async{
+    tester.view.devicePixelRatio=1;tester.view.physicalSize=const Size(390,850);
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll=ScrollController();addTearDown(scroll.dispose);
+    await tester.pumpWidget(fixture(scroll,ExtensionDetail(title:'Empty',episodes:[group('Empty',0)])));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('detail-resume'))).onPressed,isNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('episode grid builds lazily and preserves selected group/index in list mode', (tester)async{
+    tester.view.devicePixelRatio=1;tester.view.physicalSize=const Size(1480,940);
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll=ScrollController();addTearDown(scroll.dispose);
+    final detail=anime(count:1000);
+    var selected=0;var list=false;
+    final opened=<({int group,int index})>[];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:StatefulBuilder(builder:(context,setState)=>
+      AnimeDetailView(detail:detail,sourceName:'Fuente',scrollController:scroll,
+        group:selected,onGroup:(v)=>setState(()=>selected=v),favorite:false,onFavorite:(){},
+        listMode:list,onListMode:(v)=>setState(()=>list=v),onPlay:(g,i)=>opened.add((group:g,index:i))))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('detail-episode-progress')).evaluate().length,lessThan(100));
+    await tester.tap(find.byKey(const ValueKey('detail-group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Temporada 2 (2)').last);
+    await tester.pumpAndSettle();
+    expect(selected,1);
+    await tester.tap(find.byTooltip('detail.toggle-layout'));
+    await tester.pumpAndSettle();
+    expect(list,isTrue);
+    await tester.tap(find.text('detail.ascending'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Episodio 2').first);
+    expect(opened.last,(group:1,index:1));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('season lookup only happens by explicit selection; old result cannot update new group', (tester)async{
+    tester.view.devicePixelRatio=1;tester.view.physicalSize=const Size(1480,950);
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll=ScrollController();addTearDown(scroll.dispose);
+    final detail=anime();final metadata=tmdb();
+    var selected=0;
+    final calls=<int>[];
+    final loading=Completer<Map<int,TmdbEpisodeArtwork>>();
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:StatefulBuilder(builder:(context,setState)=>
+      AnimeDetailView(detail:detail,tmdb:metadata,sourceName:'Fuente',scrollController:scroll,
+        group:selected,onGroup:(v)=>setState(()=>selected=v),favorite:false,onFavorite:(){},
+        onPlay:(_,__){},loadSeason:(id,season){calls.add(season);return loading.future;})))));
+    await tester.pumpAndSettle();expect(calls,isEmpty);
+    await tester.tap(find.byTooltip('detail.tmdb-season-art'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TMDB · detail.season 1'));
+    await tester.pump();await tester.pump(const Duration(milliseconds:350));
+    expect(calls,[1]);
+    await tester.tap(find.byKey(const ValueKey('detail-group')));
+    await tester.pump();await tester.pump(const Duration(milliseconds:350));
+    await tester.tap(find.text('Temporada 2 (2)').last);
+    await tester.pump();await tester.pump(const Duration(milliseconds:350));
+    expect(selected,1);
+    loading.complete({1:const TmdbEpisodeArtwork(title:'Old season metadata')});
+    await tester.pumpAndSettle();
+    expect(find.text('Old season metadata'),findsNothing);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

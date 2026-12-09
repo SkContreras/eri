@@ -97,6 +97,8 @@ ExtensionDetail _$ExtensionDetailFromJson(Map<String, dynamic> json) =>
       title: json['title'] as String,
       cover: json['cover'] as String?,
       desc: json['desc'] as String?,
+      backdrop: ExtensionDetail.readOptionalText(json['backdrop']),
+      related: ExtensionDetail.readRelated(json['related']),
       episodes: (json['episodes'] as List<dynamic>?)
           ?.map(
               (e) => ExtensionEpisodeGroup.fromJson(e as Map<String, dynamic>))
@@ -111,6 +113,8 @@ Map<String, dynamic> _$ExtensionDetailToJson(ExtensionDetail instance) =>
       'title': instance.title,
       'cover': instance.cover,
       'desc': instance.desc,
+      'backdrop': instance.backdrop,
+      'related': instance.related.map((e) => e.toJson()).toList(),
       'episodes': instance.episodes,
       'headers': instance.headers,
     };
@@ -119,6 +123,8 @@ ExtensionEpisodeGroup _$ExtensionEpisodeGroupFromJson(
         Map<String, dynamic> json) =>
     ExtensionEpisodeGroup(
       title: json['title'] as String,
+      seasonNumber: ExtensionListItem.readPositiveInt(json['seasonNumber']),
+      audioLabel: ExtensionDetail.readOptionalText(json['audioLabel']),
       urls: (json['urls'] as List<dynamic>)
           .map((e) => ExtensionEpisode.fromJson(e as Map<String, dynamic>))
           .toList(),
@@ -128,6 +134,8 @@ Map<String, dynamic> _$ExtensionEpisodeGroupToJson(
         ExtensionEpisodeGroup instance) =>
     <String, dynamic>{
       'title': instance.title,
+      'seasonNumber': instance.seasonNumber,
+      'audioLabel': instance.audioLabel,
       'urls': instance.urls,
     };
 
@@ -135,12 +143,20 @@ ExtensionEpisode _$ExtensionEpisodeFromJson(Map<String, dynamic> json) =>
     ExtensionEpisode(
       name: json['name'] as String,
       url: json['url'] as String,
+      thumbnail: ExtensionDetail.readOptionalText(json['thumbnail']),
+      title: ExtensionDetail.readOptionalText(json['title']),
+      durationSeconds: ExtensionListItem.readPositiveInt(json['durationSeconds']),
+      episodeNumber: ExtensionListItem.readPositiveInt(json['episodeNumber']),
     );
 
 Map<String, dynamic> _$ExtensionEpisodeToJson(ExtensionEpisode instance) =>
     <String, dynamic>{
       'name': instance.name,
       'url': instance.url,
+      'thumbnail': instance.thumbnail,
+      'title': instance.title,
+      'durationSeconds': instance.durationSeconds,
+      'episodeNumber': instance.episodeNumber,
     };
 
 ExtensionBangumiWatch _$ExtensionBangumiWatchFromJson(

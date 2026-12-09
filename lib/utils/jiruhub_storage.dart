@@ -232,6 +232,7 @@ class SettingKey {
   static const homeImdbRatings = 'SameeriHomeImdbRatings';
   static const homeRecommendationHistory = 'SameeriHomeRecommendationHistory';
   static const homePlaybackTaste = 'SameeriHomePlaybackTaste';
+  static const episodeProgress = 'SameeriEpisodeProgressV1';
   static const homeFeedback = 'SameeriHomeFeedback';
   static const homePerformanceProfile = 'SameeriHomePerformanceProfile';
   static const homeTastePicks = 'SameeriHomeTastePicks';

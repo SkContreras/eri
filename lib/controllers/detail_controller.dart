@@ -75,6 +75,7 @@ class DetailPageController extends GetxController {
       SearchSourceAccess.allows(runtime.value?.extension,
         adultAllowed: SearchSourceAccess.adultAllowed());
 
+  bool get sourceAvailable => _sourceAvailable;
   final _flyoutController = fluent.FlyoutController();
 
   @override
@@ -294,8 +295,10 @@ class DetailPageController extends GetxController {
           !_closed) {
         history.value = history_;
         selectEpGroup.value = history_.episodeGroupId;
+        return;
       }
     }
+    if (!_closed) history.value = null;
   }
 
   refreshFavorite() async {
@@ -396,7 +399,7 @@ class DetailPageController extends GetxController {
     }
 
     if (!_sourceAvailable || !context.mounted) return;
-    Navigator.of(context, rootNavigator: true).push(
+    await Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
         pageBuilder: ((context, animation, secondaryAnimation) {
@@ -424,6 +427,9 @@ class DetailPageController extends GetxController {
         }),
       ),
     );
+    if (!_closed && _sourceAvailable) {
+      try { await getHistory(); } catch (_) {}
+    }
   }
 
   @override

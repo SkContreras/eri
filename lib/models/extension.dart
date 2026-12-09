@@ -139,12 +139,34 @@ class ExtensionDetail {
     this.desc,
     this.episodes,
     this.headers,
+    this.backdrop,
+    this.related = const [],
   });
 
   final String title;
   final String? cover;
   final String? desc;
   final List<ExtensionEpisodeGroup>? episodes;
+  @JsonKey(fromJson: readOptionalText)
+  final String? backdrop;
+  @JsonKey(fromJson: readRelated)
+  final List<ExtensionListItem> related;
+
+  static String? readOptionalText(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+  static List<ExtensionListItem> readRelated(Object? value) {
+    if (value is! List) return const [];
+    final result = <ExtensionListItem>[];
+    for (final row in value.take(60)) {
+      if (row is! Map) continue;
+      try {
+        final item = ExtensionListItem.fromJson(Map<String,dynamic>.from(row));
+        if (item.title.trim().isNotEmpty && item.url.trim().isNotEmpty) result.add(item);
+      } catch (_) {}
+    }
+    return result;
+  }
   late Map<String, String>? headers;
 
   factory ExtensionDetail.fromJson(Map<String, dynamic> json) =>
@@ -158,9 +180,15 @@ class ExtensionEpisodeGroup {
   ExtensionEpisodeGroup({
     required this.title,
     required this.urls,
+    this.seasonNumber,
+    this.audioLabel,
   });
   final String title;
   final List<ExtensionEpisode> urls;
+  @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
+  final int? seasonNumber;
+  @JsonKey(fromJson: ExtensionDetail.readOptionalText)
+  final String? audioLabel;
 
   factory ExtensionEpisodeGroup.fromJson(Map<String, dynamic> json) =>
       _$ExtensionEpisodeGroupFromJson(json);
@@ -173,9 +201,21 @@ class ExtensionEpisode {
   ExtensionEpisode({
     required this.name,
     required this.url,
+    this.thumbnail,
+    this.title,
+    this.durationSeconds,
+    this.episodeNumber,
   });
   final String name;
   final String url;
+  @JsonKey(fromJson: ExtensionDetail.readOptionalText)
+  final String? thumbnail;
+  @JsonKey(fromJson: ExtensionDetail.readOptionalText)
+  final String? title;
+  @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
+  final int? durationSeconds;
+  @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
+  final int? episodeNumber;
 
   factory ExtensionEpisode.fromJson(Map<String, dynamic> json) =>
       _$ExtensionEpisodeFromJson(json);

@@ -109,7 +109,19 @@ class TmdbApi {
           List.from(data["episode_run_time"]).firstOrNull ??
           0,
       originalTitle: data["original_title"] ?? data["original_name"],
+      seasonNumbers: (data['seasons'] is List ? data['seasons'] as List : const [])
+        .whereType<Map>().map((s)=>s['season_number']).whereType<int>()
+        .where((n)=>n>=0).toSet().toList()..sort(),
     );
+  }
+
+  /// Requested only after the user chooses the matching season. Do not
+  /// send the extension's episode URLs, headers or playback history to TMDB.
+  static Future<Map<int, TmdbEpisodeArtwork>> getSeasonEpisodes(int id, int season) async {
+    if(id<=0||season<0) return {};
+    final data=await _get('tv/$id/season/$season',{});
+    if(data['season_number']!=season||data['episodes'] is! List)return {};
+    return TmdbEpisodeArtwork.decodeRows(data['episodes']);
   }
 
   static Future<Map> search(String keyword, {int page = 1}) {
@@ -122,5 +134,32 @@ class TmdbApi {
 
   static String? getImageUrl(String path, {size = ImageSizes.ORIGINAL}) {
     return _images.getUrl(path, size: size);
+  }
+}
+
+
+class TmdbEpisodeArtwork {
+  const TmdbEpisodeArtwork({this.title,this.still,this.durationSeconds});
+  final String? title,still;
+  final int? durationSeconds;
+
+  static Map<int,TmdbEpisodeArtwork> decodeRows(Object? raw) {
+    if(raw is! List)return {};
+    final result=<int,TmdbEpisodeArtwork>{};
+    final duplicates=<int>{};
+    for(final row in raw.take(2000)){
+      if(row is! Map)continue;
+      final n=row['episode_number'];
+      if(n is! int||n<=0)continue;
+      if(result.containsKey(n)){duplicates.add(n);continue;}
+      final name=row['name'],path=row['still_path'],runtime=row['runtime'];
+      result[n]=TmdbEpisodeArtwork(
+        title:name is String&&name.trim().isNotEmpty?name.trim():null,
+        still:path is String&&RegExp(r'^/[A-Za-z0-9_.-]+$').hasMatch(path)
+          ?TmdbApi.getImageUrl(path):null,
+        durationSeconds:runtime is int&&runtime>0&&runtime<=600?runtime*60:null);
+    }
+    for(final n in duplicates){result.remove(n);}
+    return result;
   }
 }
