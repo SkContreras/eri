@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/views/pages/search/discover_effects.dart';
 
 /// Decode only what a catalog card needs; full-size detail/fullscreen artwork
 /// retains the original loader. Bucket sizes prevent new cache keys for every
@@ -23,14 +24,15 @@ class DiscoverThumbnail extends StatelessWidget {
         .clamp(64, maximum).toInt();
   }
 
-  static ({int width, int height}) decodeSize(Size size, double ratio) => (
-    width: _bucket(size.width, ratio, maxWidth),
-    height: _bucket(size.height, ratio, maxHeight),
+  static ({int width, int height}) decodeSize(Size size, double ratio,
+      {DiscoverEffects? effects}) => (
+    width: _bucket(size.width, ratio, effects?.thumbnailWidth ?? maxWidth),
+    height: _bucket(size.height, ratio, effects?.thumbnailHeight ?? maxHeight),
   );
 
   static ImageProvider<Object> provider(String url, Map<String, String>? headers,
-      Size size, double ratio) {
-    final dimensions = decodeSize(size, ratio);
+      Size size, double ratio, {DiscoverEffects? effects}) {
+    final dimensions = decodeSize(size, ratio, effects: effects);
     return ResizeImage(
       ExtendedNetworkImageProvider(url, headers: headers, cache: true),
       width: dimensions.width,
@@ -43,16 +45,19 @@ class DiscoverThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
     if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return const SizedBox.shrink();
-    final imageProvider = provider(url, headers, constraints.biggest, MediaQuery.devicePixelRatioOf(context));
+    final scope = DiscoverEffectsScope.maybeOf(context);
+    final effects = scope?.effects;
+    final imageProvider = provider(url, headers, constraints.biggest,
+      MediaQuery.devicePixelRatioOf(context), effects: effects);
     return Image(
       image: imageProvider,
       width: double.infinity, height: double.infinity, fit: BoxFit.cover,
-      filterQuality: FilterQuality.medium,
+      filterQuality: effects == DiscoverEffects.economy ? FilterQuality.low : FilterQuality.medium,
       excludeFromSemantics: true,
       errorBuilder: (_, error, stack) => const Center(child: Icon(Icons.broken_image_outlined)),
       frameBuilder: (_, child, frame, synchronous) {
         if (!synchronous && frame == null) return const SizedBox.expand();
-        final callback = onDecoded;
+        final callback = scope?.active == false || effects?.dynamicLighting == false ? null : onDecoded;
         return callback == null ? child : _DecodedCoverProbe(
           provider: imageProvider, request: paletteRequest, onDecoded: callback, child: child);
       },

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'discover_glass_theme.dart';
+import 'discover_effects.dart';
 import 'discover_lighting.dart';
 
 /// One finite transition per mounted poster. No repeating animation,
@@ -13,8 +14,12 @@ abstract final class DiscoverMotion {
   static const curve = Curves.easeOutCubic;
   static const maximumZoom = 1.028;
 
-  static bool enabled(BuildContext context) =>
+  static bool enabled(BuildContext context) {
+    final scope = DiscoverEffectsScope.maybeOf(context);
+    return (scope?.active ?? true) && (scope?.animations ?? true) &&
+      scope?.effects != DiscoverEffects.economy &&
       !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context);
+  }
 
   static Duration duration(BuildContext context, Duration normal) =>
       enabled(context) ? normal : Duration.zero;
@@ -73,10 +78,12 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
     final selected = widget.selected;
     final active = _hover || _focus;
     final foreground = selected ? const Color(0xFF191828) : Colors.white;
-    final decoration = DiscoverGlassTheme.pillHalo(selected).copyWith(
+    final scope = DiscoverEffectsScope.maybeOf(context);
+    final shadows = (scope?.active ?? true) && (scope?.effects.shadows ?? true);
+    final decoration = DiscoverGlassTheme.pillHalo(selected, shadows: shadows).copyWith(
       boxShadow: [
-        ...?DiscoverGlassTheme.pillHalo(selected).boxShadow,
-        if (active && !_pressed) const BoxShadow(
+        ...?DiscoverGlassTheme.pillHalo(selected, shadows: shadows).boxShadow,
+        if (shadows && active && !_pressed) const BoxShadow(
           color: Color(0x4878E5FF), blurRadius: 9, spreadRadius: -1),
       ],
     );

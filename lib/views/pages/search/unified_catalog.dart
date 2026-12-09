@@ -9,6 +9,7 @@ import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
@@ -20,6 +21,7 @@ import 'discover_grid_layout.dart';
 import 'discover_glass_theme.dart';
 import 'discover_lighting.dart';
 import 'discover_motion.dart';
+import 'discover_effects.dart';
 
 const _muted = DiscoverGlassTheme.muted;
 
@@ -31,7 +33,12 @@ class UnifiedCatalog extends StatefulWidget {
     this.localEvidence = const {}, this.metadataEnabled = false,
     this.metadataLoading = false, this.metadataFailed = false,
     this.onMetadataChanged, this.onMetadataRetry,
-    this.filterSelection, this.onFiltersChanged, this.onOpenDetail});
+    this.filterSelection, this.onFiltersChanged, this.onOpenDetail,
+    this.performanceProfile = HomePerformanceProfile.balanced,
+    this.animationsEnabled = true, this.onPerformanceProfileChanged});
+  final HomePerformanceProfile performanceProfile;
+  final bool animationsEnabled;
+  final ValueChanged<HomePerformanceProfile>? onPerformanceProfileChanged;
   final List<SearchResult> sources;
   final Iterable<Map<dynamic, dynamic>> cachedMedia;
   final Map<CatalogDestination, CatalogEvidence> localEvidence;
@@ -55,7 +62,12 @@ class UnifiedCatalog extends StatefulWidget {
   State<UnifiedCatalog> createState() => _UnifiedCatalogState();
 }
 
-class _UnifiedCatalogState extends State<UnifiedCatalog> {
+class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObserver {
+  bool _foreground = true;
+  bool _tickerActive = true;
+  bool get _catalogActive => _foreground && _tickerActive;
+  DiscoverEffects get _effects => DiscoverEffects.fromProfile(widget.performanceProfile);
+  bool get _paletteEnabled => _catalogActive && _effects.dynamicLighting;
   String? tag;
   int? year;
   CatalogOrder order = CatalogOrder.relevance;
@@ -68,15 +80,37 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   Object? _lightingSession;
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
-  bool get _hasPreferences => widget.onMetadataChanged != null &&
+  bool get _hasMetadataPreferences => widget.onMetadataChanged != null &&
       (widget.type == null || widget.type == ExtensionType.bangumi);
+  bool get _hasPreferences => _hasMetadataPreferences || widget.onPerformanceProfileChanged != null;
   int get filterCount => (tag == null ? 0 : 1) + (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     tag = widget.filterSelection?.tag;
     year = widget.filterSelection?.year;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerActive = TickerMode.of(context);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    final foreground = state == AppLifecycleState.resumed;
+    if (_foreground == foreground) return;
+    setState(() => _foreground = foreground);
+    if (!foreground) {
+      _paletteCache.configure(capacity: 0, maxPending: 0);
+      _ambient.reset();
+    }
   }
 
   @override
@@ -100,6 +134,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     scroll.dispose();
     _paletteCache.dispose();
     _ambient.dispose();
@@ -212,9 +247,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   Widget _preferencesButton() => Semantics(
     selected: preferencesOpen,
     child: AnimatedContainer(
-      duration: DiscoverMotion.duration(context, DiscoverMotion.control),
+      duration: _catalogActive && widget.animationsEnabled && _effects != DiscoverEffects.economy
+        ? DiscoverMotion.duration(context, DiscoverMotion.control) : Duration.zero,
       curve: DiscoverMotion.curve,
-      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen),
+      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen,
+        shadows: _catalogActive && _effects.shadows),
       child: Material(
         color: Colors.transparent, shape: const CircleBorder(),
         child: Ink(
@@ -288,14 +325,39 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('search.preferences'.i18n, style: const TextStyle(
         color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 4),
-      Row(children: [
-        Expanded(child: Text('search.metadata-opt-in'.i18n,
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
-        Switch(value: widget.metadataEnabled, onChanged: widget.onMetadataChanged),
-      ]),
-      Text('search.metadata-explanation'.i18n,
-        style: const TextStyle(color: _muted, fontSize: 12, height: 1.4)),
+      if (widget.onPerformanceProfileChanged != null) ...[
+        const SizedBox(height: 8),
+        Text('search.performance-profile'.i18n, style: const TextStyle(
+          color: Colors.white, fontWeight: FontWeight.w600)),
+        DropdownButton<HomePerformanceProfile>(
+          key: const ValueKey('discover-performance-profile'),
+          isExpanded: true, value: widget.performanceProfile,
+          dropdownColor: const Color(0xFF22243C),
+          style: const TextStyle(color: Colors.white, fontSize: 14),
+          items: [for (final profile in HomePerformanceProfile.values)
+            DropdownMenuItem(value: profile, child: Text(
+              'search.performance-${profile.name}'.i18n))],
+          onChanged: (value) {
+            if (value != null && value != widget.performanceProfile) {
+              widget.onPerformanceProfileChanged?.call(value);
+            }
+          },
+        ),
+        Text('search.performance-${widget.performanceProfile.name}-description'.i18n,
+          style: const TextStyle(color: _muted, fontSize: 12, height: 1.4)),
+        Text('search.performance-shared'.i18n,
+          style: const TextStyle(color: _muted, fontSize: 12)),
+      ],
+      if (_hasMetadataPreferences) ...[
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(child: Text('search.metadata-opt-in'.i18n,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+          Switch(value: widget.metadataEnabled, onChanged: widget.onMetadataChanged),
+        ]),
+        Text('search.metadata-explanation'.i18n,
+          style: const TextStyle(color: _muted, fontSize: 12, height: 1.4)),
+      ],
     ]),
   );
 
@@ -410,7 +472,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
       final count = group.sourceCount;
       return DiscoverPoster(key: ValueKey((first.source.package, first.item.url)),
         title: first.item.title, cover: art.item.cover, headers: art.item.headers,
-        paletteCache: _paletteCache, ambient: _ambient, lightingSession: _lightingSession,
+        paletteCache: _paletteEnabled ? _paletteCache : null,
+        ambient: _paletteEnabled ? _ambient : null, lightingSession: _lightingSession,
         subtitle: count > 1
           ? '$count ${(group.possible ? 'search.possible-sources' : 'search.sources').i18n}'
           : first.source.name, onTap: () => _open(group));
@@ -428,7 +491,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   }
 
   Widget _buildCatalog(BuildContext context) {
-    final session = (widget.query, widget.type, tag, year, widget.accessChanges?.value);
+    _paletteCache.configure(capacity: _paletteEnabled ? _effects.paletteCapacity : 0,
+      maxPending: _paletteEnabled ? _effects.maxPendingPalettes : 0);
+    final session = (widget.query, widget.type, tag, year, widget.accessChanges?.value,
+      widget.performanceProfile, _catalogActive);
     if (_lightingSession != session) {
       _lightingSession = session;
       _paletteCache.cancelPending();
@@ -454,7 +520,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     final busy = sources.any((s) => !s.completed);
     final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
     final sections = bySource ? projection.sections : const <String, List<CatalogDisplayGroup>>{};
-    return Padding(
+    return DiscoverEffectsScope(effects: _effects, active: _catalogActive,
+      animations: widget.animationsEnabled,
+      child: Padding(
       padding: DiscoverGridLayout.panelPadding,
       child: DiscoverGlassPanel(ambient: _ambient, child: LayoutBuilder(
         builder: (context, box) {
@@ -463,12 +531,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
           final inset = layout.inset;
           final width = layout.contentWidth;
           final delegate = layout.delegate;
-          return CustomScrollView(controller: scroll, cacheExtent: DiscoverGridLayout.cacheExtent, slivers: [
+          return CustomScrollView(controller: scroll, cacheExtent: _effects.cacheExtent, slivers: [
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 14, inset, 12), sliver: SliverToBoxAdapter(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _header(width),
                 if (_hasPreferences && preferencesOpen) _preferencePanel(),
-                if (_hasPreferences && widget.metadataEnabled &&
+                if (_hasMetadataPreferences && widget.metadataEnabled &&
                     (widget.metadataLoading || widget.metadataFailed)) _metadataStatus(),
                 if (filtersOpen) _filters(catalog, sources)
                 else if (filterCount > 0) _activeFilterSummary(catalog),
@@ -534,6 +602,6 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
           ]);
         },
       )),
-    );
+    ));
   }
 }

@@ -97,11 +97,26 @@ class _PaletteJob {
 /// Clones share the existing thumbnail allocation and are always disposed.
 class DiscoverPaletteCache {
   DiscoverPaletteCache({DiscoverLightExtractor? extractor,
-    this.capacity = 96, this.maxPending = 32})
-    : assert(capacity > 0), assert(maxPending > 0),
+    int capacity = 96, int maxPending = 32})
+    : assert(capacity >= 0), assert(maxPending >= 0),
+      _capacity = capacity, _maxPending = maxPending,
       _extract = extractor ?? DiscoverArtworkColors.extract;
 
-  final int capacity, maxPending;
+  int _capacity, _maxPending;
+  int get capacity => _capacity;
+  int get maxPending => _maxPending;
+
+  /// Reuse the same serialized worker across profile and visibility changes.
+  /// A native readback already running may finish, but its obsolete result
+  /// is discarded and it still occupies the sole extraction slot.
+  void configure({required int capacity, required int maxPending}) {
+    assert(capacity >= 0 && maxPending >= 0);
+    if (_closed || (_capacity == capacity && _maxPending == maxPending)) return;
+    cancelPending();
+    _capacity = capacity;
+    _maxPending = maxPending;
+    while (_colors.length > _capacity) { _colors.remove(_colors.keys.first); }
+  }
   final DiscoverLightExtractor _extract;
   final _colors = LinkedHashMap<String, DiscoverLight?>();
   final _pending = <String, _PaletteJob>{};
@@ -123,7 +138,7 @@ class DiscoverPaletteCache {
   }
 
   Future<DiscoverLight?> request(String key, ui.Image image) {
-    if (_closed) return Future.value(null);
+    if (_closed || capacity == 0 || maxPending == 0) return Future.value(null);
     if (_colors.containsKey(key)) return Future.value(lookup(key));
     final pending = _pending[key];
     if (pending != null) return pending.result.future;
