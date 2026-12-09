@@ -87,6 +87,11 @@ void main(){
     expect(DetailEpisodeLayout.time(1422),'23:42');
     expect(DetailEpisodeLayout.columns(1458,1),5);
     expect(DetailEpisodeLayout.columns(320,2),1);
+    expect(DetailEpisodeLayout.columns(2500,1),5);
+    expect(DetailEpisodeLayout.gridHeight(320,1),270);
+    expect(DetailEpisodeLayout.ordered([ep(3),ep(1),ep(2)],false),[1,2,0]);
+    expect(DetailEpisodeLayout.ordered([ep(3),ep(1),ep(2)],true),[0,2,1]);
+    expect(DetailEpisodeLayout.ordered([ep(2),ep(2),ep(1)],false),[0,1,2]);
   });
 
   test('TMDB episode metadata rejects duplicate and malformed numbers',(){

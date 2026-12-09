@@ -10,10 +10,11 @@ import 'package:jiruhub/views/pages/search/discover_effects.dart';
 /// pixel of a window resize, and ResizeImagePolicy.fit preserves aspect ratio.
 class DiscoverThumbnail extends StatelessWidget {
   const DiscoverThumbnail({super.key, required this.url, this.headers,
-    this.onDecoded, this.paletteRequest = 0, this.localFile});
+    this.onDecoded, this.paletteRequest = 0, this.localFile,this.errorFallback});
   final String url;
   // Only callers handling stored local library/history records provide this.
   final File? localFile;
+  final Widget? errorFallback;
   final Map<String, String>? headers;
   final ValueChanged<ui.Image>? onDecoded;
   final int paletteRequest;
@@ -66,7 +67,7 @@ class DiscoverThumbnail extends StatelessWidget {
       width: double.infinity, height: double.infinity, fit: BoxFit.cover,
       filterQuality: effects == DiscoverEffects.economy ? FilterQuality.low : FilterQuality.medium,
       excludeFromSemantics: true,
-      errorBuilder: (_, error, stack) => const Center(child: Icon(Icons.broken_image_outlined)),
+      errorBuilder: (_, error, stack) => errorFallback??const Center(child: Icon(Icons.broken_image_outlined)),
       frameBuilder: (_, child, frame, synchronous) {
         if (!synchronous && frame == null) return const SizedBox.expand();
         final callback = scope?.active == false || effects?.dynamicLighting == false ? null : onDecoded;

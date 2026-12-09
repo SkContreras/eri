@@ -31,7 +31,21 @@ typedef DetailSeasonLoader = Future<Map<int,TmdbEpisodeArtwork>> Function(int id
 /// group and episode indices; sorting is presentation-only.
 abstract final class DetailEpisodeLayout {
   static int columns(double width,double scale) =>
-    (width/(265*scale)).floor().clamp(1,6).toInt();
+    (width/(265*scale)).floor().clamp(1,5).toInt();
+
+  /// Reserve a 16:9 still and a separate, legible caption.
+  static double gridHeight(double cardWidth,double scale) =>
+    math.max(64.0,cardWidth*9/16)+86*scale+4;
+
+  /// Preserve source indices; only numerically sort unambiguous numbers.
+  static List<int> ordered(List<ExtensionEpisode> episodes,bool descending){
+    final indices=List<int>.generate(episodes.length,(i)=>i);
+    final numbers=episodes.map(number).toList();
+    if(numbers.every((n)=>n!=null)&&numbers.toSet().length==numbers.length){
+      indices.sort((a,b)=>numbers[a]!.compareTo(numbers[b]!));
+    }
+    return descending?indices.reversed.toList():indices;
+  }
 
   static int? number(ExtensionEpisode ep) {
     if(ep.episodeNumber!=null && ep.episodeNumber!>0)return ep.episodeNumber;
@@ -139,7 +153,11 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   @override
   void didUpdateWidget(covariant AnimeDetailView oldWidget){
     super.didUpdateWidget(oldWidget);
-    if(oldWidget.detail!=widget.detail||oldWidget.group!=widget.group||oldWidget.loadSeason!=null&&widget.loadSeason==null||
+    if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName){
+      _section=DetailSection.episodes;
+      _descending=false;
+    }
+    if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName||oldWidget.group!=widget.group||oldWidget.loadSeason!=null&&widget.loadSeason==null||
         oldWidget.tmdb?.id!=widget.tmdb?.id||oldWidget.tmdb?.mediaType!=widget.tmdb?.mediaType){
       _clearSeason();
     }
@@ -170,11 +188,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   }
 
   Widget _hero(double width){
-    final compact=width<700;
+    final textScale=MediaQuery.textScalerOf(context).scale(14)/14;
+    final compact=width<700||width<900&&textScale>1.4;
     final posterWidth=compact?112.0:width<1000?148.0:184.0;
-    final panoramic=PublicCoverRequest.url(widget.detail.backdrop)??
-      (widget.tmdb?.backdrop==null?null:TmdbApi.getImageUrl(widget.tmdb!.backdrop!));
-    final backdrop=panoramic??PublicCoverRequest.url(widget.detail.cover);
+    final sourceBackdrop=PublicCoverRequest.url(widget.detail.backdrop);
+    final tmdbBackdrop=widget.tmdb?.backdrop;
+    final panoramic=sourceBackdrop??(tmdbBackdrop==null||tmdbBackdrop.isEmpty?null:
+      PublicCoverRequest.url(TmdbApi.getImageUrl(tmdbBackdrop)));
+    final sourcePoster=PublicCoverRequest.url(widget.detail.cover);
+    final tmdbPoster=widget.tmdb?.cover;
+    final posterUrl=sourcePoster??(tmdbPoster==null||tmdbPoster.isEmpty?null:
+      PublicCoverRequest.url(TmdbApi.getImageUrl(tmdbPoster)));
+    final backdrop=panoramic??posterUrl;
     final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
     final target=resume??DetailEpisodeLayout.first(_groups,_group);
     final history=widget.history;
@@ -236,30 +261,33 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     ]);
     final poster=ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(
       width:posterWidth,height:posterWidth*1.46,
-      child:Cover(alt:widget.detail.title,url:widget.detail.cover,
-        headers:widget.detail.headers,thumbnail:true)));
+      child:Cover(alt:widget.detail.title,url:posterUrl,
+        headers:sourcePoster!=null?widget.detail.headers:null,thumbnail:true)));
     return Stack(children:[
       Positioned.fill(child:ClipRect(child:Stack(fit:StackFit.expand,children:[
         const ColoredBox(color:_background),
-        if(backdrop!=null)Align(alignment:Alignment.centerRight,child:FractionallySizedBox(widthFactor:compact?1:.85,
-          heightFactor:1,child:Opacity(opacity:panoramic==null?.35:1,child:_DetailBackdrop(url:backdrop,
-            headers:backdrop==widget.detail.backdrop||panoramic==null?widget.detail.headers:null,profile:widget.profile)))),
+        if(backdrop!=null)Align(alignment:Alignment.centerRight,child:FractionallySizedBox(widthFactor:compact?1:.90,
+          heightFactor:1,child:Opacity(opacity:panoramic==null?.30:1,child:_DetailBackdrop(url:backdrop,
+            headers:backdrop==sourceBackdrop||backdrop==sourcePoster?widget.detail.headers:null,
+            fallback:panoramic!=null&&posterUrl!=backdrop?posterUrl:null,
+            fallbackHeaders:sourcePoster!=null?widget.detail.headers:null,profile:widget.profile)))),
         const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
           begin:Alignment.centerLeft,end:Alignment.centerRight,
-          colors:[Color(0xF010151F),Color(0xE010151F),Color(0x7010151F),Color(0x0810151F)],
-          stops:[0,.32,.65,1]))),
-        const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+          colors:[Color(0xFA10151F),Color(0xEE10151F),Color(0xB010151F),Color(0x1510151F)],
+          stops:[0,.34,.64,1]))),
+        DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
           begin:Alignment.topCenter,end:Alignment.bottomCenter,
-          colors:[Color(0x0510151F),Color(0x2010151F),_background],stops:[0,.50,1]))),
+          colors:compact?const [Color(0x6610151F),Color(0xE810151F),_background]:
+            const [Color(0x1010151F),Color(0x4010151F),_background],stops:const [0,.50,1]))),
       ]))),
-      Padding(padding:EdgeInsets.fromLTRB(compact?18:64,28,compact?18:40,18),
+      ConstrainedBox(constraints:BoxConstraints(minHeight:compact?0:340),child:Padding(padding:EdgeInsets.fromLTRB(compact?18:56,28,compact?18:40,24),
         child:compact?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           poster,const SizedBox(height:18),information,
         ]):Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
           poster,const SizedBox(width:30),
           Expanded(child:Align(alignment:Alignment.centerLeft,child:ConstrainedBox(
             constraints:const BoxConstraints(maxWidth:650),child:information))),
-        ])),
+        ]))),
     ]);
   }
 
@@ -272,7 +300,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
     onPressed:action,icon:Icon(icon,size:20),label:Text(text));
 
-  Widget _tabs()=>Padding(padding:const EdgeInsets.symmetric(horizontal:24),
+  Widget _tabs(double outer)=>Padding(padding:EdgeInsets.symmetric(horizontal:outer),
     child:DecoratedBox(decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:Color(0xFF414A56)))),
       child:Wrap(spacing:26,runSpacing:4,children:[
         for(final entry in const {
@@ -297,7 +325,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           )),
       ])));
 
-  Widget _episodesHeader(){
+  Widget _episodesHeader(double width){
     final group=_selected;
     final seasons=widget.tmdb?.seasonNumbers??const <int>[];
     final seasonAvailable=widget.tmdb?.mediaType=='tv'&&seasons.isNotEmpty&&widget.loadSeason!=null;
@@ -314,7 +342,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           ]),
           Wrap(spacing:9,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
             if(_groups.isNotEmpty)_selector(
-              SizedBox(width:math.max(80.0,math.min(242.0,MediaQuery.sizeOf(context).width-100)),child:DropdownButton<int>(
+              SizedBox(width:math.max(0.0,math.min(242.0,width-42)),child:DropdownButton<int>(
                 key:const ValueKey('detail-group'),isExpanded:true,underline:const SizedBox(),
                 dropdownColor:_surface,value:_group,
                 items:[for(var i=0;i<_groups.length;i++)DropdownMenuItem(value:i,
@@ -324,13 +352,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
               ))),
             if(group!=null&&group.audioLabel!=null) ...[
               if(group.seasonNumber!=null && _groups.where((g)=>g.seasonNumber==group.seasonNumber&&g.audioLabel!=null).length>1)
-                _selector(DropdownButton<int>(key:const ValueKey('detail-audio-variant'),
-                  dropdownColor:_surface,underline:const SizedBox(),value:_group,
+                _selector(SizedBox(width:math.max(0.0,math.min(180.0,width-42)),child:DropdownButton<int>(key:const ValueKey('detail-audio-variant'),
+                  isExpanded:true,dropdownColor:_surface,underline:const SizedBox(),value:_group,
                   items:[for(var i=0;i<_groups.length;i++)
                     if(_groups[i].seasonNumber==group.seasonNumber&&_groups[i].audioLabel!=null)
                       DropdownMenuItem(value:i,child:Text(_groups[i].audioLabel!,overflow:TextOverflow.ellipsis))],
-                  onChanged:(v){if(v!=null&&v!=_group)widget.onGroup(v);}))
-              else _selector(Text(group.audioLabel!)),
+                  onChanged:(v){if(v!=null&&v!=_group)widget.onGroup(v);})))
+              else _selector(ConstrainedBox(constraints:BoxConstraints(maxWidth:math.max(0.0,width-42)),child:Text(group.audioLabel!,maxLines:1,overflow:TextOverflow.ellipsis))),
             ],
             _action(_descending?Icons.south:Icons.north,
               (_descending?'detail.descending':'detail.ascending').i18n,
@@ -368,21 +396,24 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     child:child);
 
   Widget _episode(int index,({int group,int index})? resume,Map<int,int> numberCounts){
-    final ep=_selected!.urls[index];
+    final group=_group;
+    final ep=_groups[group].urls[index];
     final n=DetailEpisodeLayout.number(ep);
     final artwork=n==null||numberCounts[n]!=1?null:_seasonArtwork[n];
     final progress=DetailEpisodeLayout.progress(ep,_group,index,widget.progress,widget.history);
     final current=resume?.group==_group&&resume?.index==index;
-    final title=ep.title??artwork?.title;
+    final title=ExtensionDetail.readOptionalText(ep.title)??artwork?.title;
+    final sourceThumbnail=PublicCoverRequest.url(ep.thumbnail);
     final h=widget.history;
     final local=h!=null&&h.episodeGroupId==_group&&h.episodeId==index&&h.episodeTitle==ep.name
       ?storedArtworkFile(h.cover):null;
     return _EpisodeCard(key:ValueKey((_group,ep.url,index)),name:ep.name,
-      title:title,thumbnail:PublicCoverRequest.url(ep.thumbnail)??artwork?.still,
-      headers:PublicCoverRequest.url(ep.thumbnail)!=null?widget.detail.headers:null,
+      title:title,thumbnail:sourceThumbnail??artwork?.still,
+      fallbackThumbnail:sourceThumbnail!=null&&sourceThumbnail!=artwork?.still?artwork?.still:null,
+      headers:sourceThumbnail!=null?widget.detail.headers:null,
       duration:progress?.duration??ep.durationSeconds??artwork?.durationSeconds,
       progress:progress,current:current,listMode:widget.listMode,localArtwork:local,
-      onTap:()=>widget.onPlay(_group,index));
+      onTap:()=>widget.onPlay(group,index));
   }
 
   Widget _body(double width){
@@ -394,19 +425,20 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         final n=DetailEpisodeLayout.number(ep);if(n!=null)numberCounts[n]=(numberCounts[n]??0)+1;
       }}
       final scale=(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble();
-      final columns=DetailEpisodeLayout.columns(width-34,scale);
-      final cardWidth=(width-34-(columns-1)*12)/columns;
-      final height=math.max(80.0,cardWidth*.35)+86*scale;
+      final columns=DetailEpisodeLayout.columns(width,scale);
+      final cardWidth=math.max(0.0,(width-(columns-1)*12)/columns);
+      final height=DetailEpisodeLayout.gridHeight(cardWidth,scale);
+      final ordered=DetailEpisodeLayout.ordered(_selected?.urls??const [],_descending);
       return SliverMainAxisGroup(slivers:[
-        SliverToBoxAdapter(child:_episodesHeader()),
+        SliverToBoxAdapter(child:_episodesHeader(width)),
         if(count==0)SliverToBoxAdapter(child:_empty('video.no-episodes'.i18n))
         else if(widget.listMode)SliverList.builder(itemCount:count,itemBuilder:(context,i)=>
           Padding(padding:const EdgeInsets.only(bottom:8),
-            child:SizedBox(height:math.max(92.0,84*scale),child:_episode(_descending?count-1-i:i,resume,numberCounts))))
+            child:SizedBox(height:math.max(92.0,84*scale),child:_episode(ordered[i],resume,numberCounts))))
         else SliverGrid(
           gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount:columns,mainAxisSpacing:12,crossAxisSpacing:12,mainAxisExtent:height),
-          delegate:SliverChildBuilderDelegate((context,i)=>_episode(_descending?count-1-i:i,resume,numberCounts),
+          delegate:SliverChildBuilderDelegate((context,i)=>_episode(ordered[i],resume,numberCounts),
             childCount:count,addAutomaticKeepAlives:false)),
       ]);
     }
@@ -483,22 +515,23 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             return CustomScrollView(controller:widget.scrollController,
               cacheExtent:effects.cacheExtent,slivers:[
                 SliverToBoxAdapter(child:_hero(constraints.maxWidth)),
-                SliverToBoxAdapter(child:_tabs()),
+                SliverToBoxAdapter(child:_tabs(outer)),
                 SliverPadding(padding:EdgeInsets.fromLTRB(outer,18,outer,24),
                   sliver:DecoratedSliver(decoration:BoxDecoration(
                     color:_surface.withValues(alpha:.88),borderRadius:BorderRadius.circular(20),
                     border:Border.all(color:const Color(0xFF3B444F))),
                     sliver:SliverPadding(padding:const EdgeInsets.all(16),
-                      sliver:_body(constraints.maxWidth-2*outer)))),
+                      sliver:_body(math.max(0.0,constraints.maxWidth-2*outer-32))))),
               ]);
           })))));
   }
 }
 
 class _DetailBackdrop extends StatelessWidget {
-  const _DetailBackdrop({required this.url,this.headers,required this.profile});
+  const _DetailBackdrop({required this.url,this.headers,this.fallback,this.fallbackHeaders,required this.profile});
   final String url;
-  final Map<String,String>? headers;
+  final String? fallback;
+  final Map<String,String>? headers,fallbackHeaders;
   final HomePerformanceProfile profile;
   @override
   Widget build(BuildContext context){
@@ -512,15 +545,16 @@ class _DetailBackdrop extends StatelessWidget {
     return Image(image:ResizeImage(NetworkImage(address,headers:PublicCoverRequest.headers(address,headers)),
       width:width,height:(width*9/16).round(),policy:ResizeImagePolicy.fit,allowUpscaling:false),
       alignment:Alignment.centerRight,fit:BoxFit.cover,filterQuality:FilterQuality.medium,
-      errorBuilder:(_,__,___)=>const SizedBox.expand(),excludeFromSemantics:true);
+      errorBuilder:(_,__,___)=>fallback==null?const SizedBox.expand():Opacity(opacity:.30,
+        child:_DetailBackdrop(url:fallback!,headers:fallbackHeaders,profile:profile)),excludeFromSemantics:true);
   }
 }
 
 class _EpisodeCard extends StatefulWidget {
-  const _EpisodeCard({super.key,required this.name,this.title,this.thumbnail,this.headers,
+  const _EpisodeCard({super.key,required this.name,this.title,this.thumbnail,this.fallbackThumbnail,this.headers,
     this.duration,this.progress,this.localArtwork,required this.current,required this.listMode,required this.onTap});
   final String name;
-  final String? title,thumbnail;
+  final String? title,thumbnail,fallbackThumbnail;
   final Map<String,String>? headers;
   final int? duration;
   final File? localArtwork;
@@ -539,12 +573,16 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     final active=w.current||_hover||_focus;
     final progress=w.progress;
     final effects=DiscoverEffectsScope.maybeOf(context)?.effects??DiscoverEffects.balanced;
+    const placeholder=Center(child:Icon(Icons.movie_outlined,size:32,color:Color(0xFF8295A4)));
+    final local=w.localArtwork==null?placeholder:
+      DiscoverThumbnail(url:'',localFile:w.localArtwork,errorFallback:placeholder);
+    final fallback=w.fallbackThumbnail==null?local:
+      DiscoverThumbnail(url:w.fallbackThumbnail!,errorFallback:local);
     final artwork=Stack(fit:StackFit.expand,children:[
       const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
         colors:[Color(0xFF293C48),Color(0xFF17212E)],begin:Alignment.topLeft,end:Alignment.bottomRight))),
-      if(w.thumbnail!=null)Cover(alt:w.name,url:w.thumbnail,headers:w.headers,noText:true,thumbnail:true)
-      else if(w.localArtwork!=null)DiscoverThumbnail(url:'',localFile:w.localArtwork)
-      else const Center(child:Icon(Icons.movie_outlined,size:32,color:Color(0xFF8295A4))),
+      if(w.thumbnail!=null)DiscoverThumbnail(url:w.thumbnail!,headers:PublicCoverRequest.headers(w.thumbnail,w.headers),errorFallback:fallback)
+      else local,
       if(active)const Align(alignment:Alignment.bottomRight,child:Padding(
         padding:EdgeInsets.all(9),child:Icon(Icons.play_arrow_rounded,color:Colors.white,size:22))),
     ]);
@@ -585,7 +623,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       child:ClipRRect(borderRadius:BorderRadius.circular(10),child:Material(
         color:const Color(0xFF222833),child:InkWell(
           onTap:w.onTap,onHover:(v)=>setState(()=>_hover=v),onFocusChange:(v)=>setState(()=>_focus=v),
-          child:w.listMode?Row(children:[SizedBox(width:120,child:artwork),Expanded(child:caption)])
+          child:w.listMode?LayoutBuilder(builder:(context,constraints)=>Row(children:[SizedBox(width:math.min(120.0,constraints.maxWidth*.36),child:artwork),Expanded(child:caption)]))
             :Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               Expanded(child:artwork),SizedBox(height:86.0*(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble(),child:caption),
             ]),
