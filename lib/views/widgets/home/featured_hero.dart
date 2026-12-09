@@ -44,6 +44,21 @@ double featuredHeroHeight(double width, double viewportHeight, double textScale)
   return base + (textScale.clamp(1.0, 3.0) - 1) * 190;
 }
 
+/// Prefer an available, permitted Spanish translation without hiding the source.
+String featuredHeroOverview(Featured item, {
+  required Object? locale,
+  required bool showPreviewActions,
+  required String? spanishSynopsis,
+}) {
+  if (showPreviewActions &&
+      spanishSynopsis != null &&
+      spanishSynopsis.trim().isNotEmpty &&
+      HeroTmdbSynopsis.permitted(item, locale)) {
+    return spanishSynopsis;
+  }
+  return item.overview;
+}
+
 class FeaturedHero extends StatefulWidget {
   const FeaturedHero({
     super.key, required this.item, this.onView, this.onFavorite,
@@ -187,13 +202,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     }));
   }
 
-  String _displayOverview(Featured item) {
-    if (widget.showPreviewActions &&
-        HeroTmdbSynopsis.usesSpanish(JiruHubStorage.getSetting(SettingKey.language))) {
-      return _spanishSynopsis ?? 'Sinopsis en español no disponible.';
-    }
-    return item.overview;
-  }
+  String _displayOverview(Featured item) => featuredHeroOverview(
+    item,
+    locale: JiruHubStorage.getSetting(SettingKey.language),
+    showPreviewActions: widget.showPreviewActions,
+    spanishSynopsis: _spanishSynopsis,
+  );
 
   void _resolveArtwork() {
     _resolveSynopsis();
