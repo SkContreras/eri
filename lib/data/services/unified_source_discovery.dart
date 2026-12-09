@@ -3,6 +3,7 @@ import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 
@@ -28,6 +29,20 @@ abstract final class UnifiedSourceDiscovery {
         final runtime=queue.current;
         if(!active(runtime))return;
         var requests=0;
+        final cached=UnifiedCatalogStore.knownSources(structure.root.id,runtime.extension.package);
+        for(final row in cached){
+          if(!active(runtime)||requests>=6)break;
+          final key=(package:runtime.extension.package,url:row.url);
+          if(!seen.add(key))continue;
+          try{
+            requests++;
+            final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()=>runtime.detail(row.url));
+            if(!active(runtime))continue;
+            final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
+              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.release);
+            if(UnifiedEpisodeCatalog.identify(structure,source)!=null)onFound(source);
+          }catch(_){seen.remove(key);}
+        }
         for(final release in releases){
           if(!active(runtime)||requests>=12)break;
           final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(2);

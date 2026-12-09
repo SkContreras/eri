@@ -1301,10 +1301,12 @@ class VideoPlayerController extends GetxController {
     await _tastePermission?.cancel();
     _flushTaste();
     _resetTaste();
-    if (JiruHubStorage.getSetting(SettingKey.autoTracking) && anilistID != "") {
+    final tracking=canonicalKeys[index.value];
+    if (JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
+      (canonicalKeys.isEmpty||tracking?.releaseId.toString()==anilistID)) {
       AniListProvider.editList(
         status: AnilistMediaListStatus.current,
-        progress: playIndex + 1,
+        progress: tracking?.number??playIndex + 1,
         mediaId: anilistID,
       );
     }

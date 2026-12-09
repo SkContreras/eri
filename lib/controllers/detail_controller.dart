@@ -12,6 +12,12 @@ import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/unified_source_discovery.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/unified_playback_selection.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/dialogs/tmdb_binding.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
@@ -50,6 +56,12 @@ class DetailPageController extends GetxController {
   final Rx<TMDBDetail?> tmdb = Rx(null);
   final Rx<OfficialAnimeStructure?> officialStructure = Rx(null);
   int _structureEpoch=0;
+  final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
+  final RxBool catalogLoading=false.obs;
+  final _catalogSources=<CatalogSourceKey,CatalogSourceDetail>{};
+  DiscoverCancellation? _catalogCancellation;
+  DiscoverCancellation? _selectionCancellation;
+  int _catalogEpoch=0;
   StreamSubscription<dynamic>? _structurePermission;
   final Rx<ExtensionService?> runtime = Rx(null);
   ExtensionType get type =>
@@ -60,7 +72,10 @@ class DetailPageController extends GetxController {
   set detail(ExtensionDetail? value) => data.value = value;
 
   TMDBDetail? get tmdbDetail => tmdb.value;
-  set tmdbDetail(TMDBDetail? value) => tmdb.value = value;
+  set tmdbDetail(TMDBDetail? value) {
+    tmdb.value=value;
+    if(officialStructure.value!=null&&_catalogSources.isNotEmpty)_publishCatalog();
+  }
 
   String? get backgorund {
     String? bg;
@@ -88,6 +103,7 @@ class DetailPageController extends GetxController {
   void onInit() {
     _structurePermission=JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
       ++_structureEpoch;officialStructure.value=null;
+      _resetCatalog();
       if(AnimeDiscovery.metadataEnabled) unawaited(_loadOfficialStructure());
     });
     onRefresh();
@@ -160,6 +176,7 @@ class DetailPageController extends GetxController {
     if (_closed || _refreshing) return;
     _refreshing = true;
     ++_structureEpoch;officialStructure.value=null;
+    _resetCatalog();
     error.value = '';
     isLoading.value = true;
     runtime.value = ExtensionUtils.runtimes[package];
@@ -257,21 +274,38 @@ class DetailPageController extends GetxController {
   Future<void> _loadOfficialStructure() async {
     final selected=detail, epoch=++_structureEpoch;
     final linked=int.tryParse(aniListID.value);
+    final verified=UnifiedCatalogStore.releaseFor(package,url);
     bool current()=>_sourceAvailable && identical(detail,selected) &&
       epoch==_structureEpoch && AnimeDiscovery.metadataEnabled &&
       (int.tryParse(aniListID.value)==linked);
     if(selected==null||type!=ExtensionType.bangumi||extension?.nsfw==true||!current())return;
     try {
-      final raw=linked!=null&&linked>0
-        ?await AnimeDiscovery.seriesInstallmentById(linked)
+      final known=linked!=null&&linked>0?linked:verified;
+      final raw=known!=null&&known>0
+        ?await AnimeDiscovery.seriesInstallmentById(known)
         :await AnimeDiscovery.seriesInstallmentByTitle(selected.title);
       if(!current())return;
       final seed=OfficialInstallment.decode(raw);
       if(seed==null||!seed.regular)return;
       final structure=await OfficialSeriesLoader.load(seed,(id)async=>
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),current:current);
-      if(!current() || (!structure.corroborates(selected) && (linked==null||linked!=seed.id)))return;
+      if(!current()||!seed.exactTitle(selected.title))return;
+      var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id;
+      if(!corroborated){
+        var meta=tmdbDetail;
+        if(meta==null){
+          try{meta=await TmdbApi.getAnimeSeriesDetail(structure.root.title,aliases:structure.root.aliases);}catch(_){}
+        }
+        if(!current())return;
+        final origin=_origin(selected,seed.id);
+        if(origin!=null&&meta!=null&&UnifiedEpisodeCatalog.build(structure,meta,[origin]).playable){
+          corroborated=true;
+          if(tmdbDetail==null)tmdbDetail=meta;
+        }
+      }
+      if(!corroborated||!current())return;
       officialStructure.value=structure;
+      unawaited(_startCatalog(structure,selected));
       // Only resolve by the verified root if no cached/user TMDB binding.
       // No tracking ID is changed during metadata enrichment.
       if(tmdbDetail==null && _tmdbID<=0 && current()) {
@@ -288,6 +322,101 @@ class DetailPageController extends GetxController {
     } catch (_) {
       // Metadata is optional. Existing source playback remains available.
     }
+  }
+
+  CatalogSourceDetail? _origin(ExtensionDetail selected,int? hint){
+    final ext=extension;
+    return ext==null?null:CatalogSourceDetail(package:package,version:ext.version,name:ext.name,
+      url:url,detail:selected,releaseHint:hint);
+  }
+  void _resetCatalog(){
+    ++_catalogEpoch;
+    _catalogCancellation?.cancel('Catalog superseded');
+    _selectionCancellation?.cancel('Catalog superseded');
+    _catalogSources.clear();
+    unifiedCatalog.value=null;
+    catalogLoading.value=false;
+  }
+  bool _destinationAvailable(EpisodeDestination d){
+    final rt=ExtensionUtils.runtimes[d.source.package];
+    return rt!=null&&rt.isinit&&rt.extension.type==ExtensionType.bangumi&&
+      !rt.extension.nsfw&&rt.extension.version==d.source.version&&SearchSourceAccess.canOpen(d.source.package);
+  }
+  void _publishCatalog(){
+    final structure=officialStructure.value;
+    if(structure==null||!_sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
+    final catalog=UnifiedEpisodeCatalog.build(structure,tmdbDetail,_catalogSources.values);
+    unifiedCatalog.value=catalog;
+    if(catalog.playable)unawaited(EpisodeProgressStore.migrate(catalog).catchError((Object _){}));
+  }
+  Future<void> _startCatalog(OfficialAnimeStructure structure,ExtensionDetail selected)async{
+    _resetCatalog();
+    final origin=_origin(selected,structure.seedId);
+    if(origin==null)return;
+    final token=DiscoverCancellation();
+    _catalogCancellation=token;
+    final epoch=_catalogEpoch;
+    bool current()=>!_closed&&_sourceAvailable&&AnimeDiscovery.metadataEnabled&&
+      epoch==_catalogEpoch&&identical(officialStructure.value,structure)&&identical(detail,selected);
+    _catalogSources[origin.key]=origin;
+    catalogLoading.value=true;
+    _publishCatalog();
+    try{
+      await UnifiedSourceDiscovery.discover(structure,origin:origin,cancellation:token,current:current,
+        onFound:(source){
+          if(!current())return;
+          _catalogSources[source.key]=source;
+          _publishCatalog();
+        });
+    }catch(_){}finally{
+      if(current()){
+        catalogLoading.value=false;
+        final catalog=unifiedCatalog.value;
+        if(catalog!=null&&catalog.playable){
+          await UnifiedCatalogStore.remember(catalog);
+          if(current())try{await refreshFavorite();}catch(_){}
+        }
+      }
+    }
+  }
+  Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{
+    final catalog=unifiedCatalog.value;
+    if(catalog==null||!_sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
+    final currentEpisode=catalog.episodes.where((e)=>e.key==episode.key).firstOrNull;
+    if(currentEpisode==null)return;
+    final candidates=currentEpisode.destinations.where(_destinationAvailable).toList();
+    final coverage=<String,double>{};
+    final count=catalog.episodes.length;
+    if(count>0){
+      for(final e in catalog.episodes){
+        for(final p in e.destinations.where(_destinationAvailable).map((d)=>d.source.package).toSet()){
+          coverage[p]=(coverage[p]??0)+1/count;
+        }
+      }
+    }
+    final ranked=SourceSelection.rank(candidates,preference,
+      (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage,origin:package);
+    if(ranked.isEmpty){
+      if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n');
+      return;
+    }
+    _catalogCancellation?.cancel('Episode selected');
+    final token=DiscoverCancellation();
+    _selectionCancellation?.cancel('New playback selection');
+    _selectionCancellation=token;
+    bool active()=>!_closed&&context.mounted&&_sourceAvailable&&AnimeDiscovery.metadataEnabled&&
+      identical(_selectionCancellation,token)&&!token.cancelled;
+    final choice=await UnifiedPlaybackSelection.prepare(ranked,preference,token,active:active);
+    if(!active())return;
+    if(choice==null||!_destinationAvailable(choice.destination)){
+      if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n',
+        severity:fluent.InfoBarSeverity.error);
+      return;
+    }
+    final target=choice.destination;
+    await goWatch(context,target.episodeGroup.urls,target.index,target.group,destination:target,
+      canonicalKeys:catalog.playlistKeys(target),prepared:choice.watch,
+      releaseId:currentEpisode.release.id);
   }
 
   Future<void> getTMDBDetail() async {
@@ -331,6 +460,7 @@ class DetailPageController extends GetxController {
       anilistID: aniListID.value,
     );
     officialStructure.value=null;
+    _resetCatalog();
     unawaited(_loadOfficialStructure());
   }
 
@@ -389,8 +519,12 @@ class DetailPageController extends GetxController {
     BuildContext context,
     List<ExtensionEpisode> urls,
     int index,
-    int selectEpGroup,
-  ) async {
+    int selectEpGroup, {
+    EpisodeDestination? destination,
+    Map<int,CanonicalEpisodeKey> canonicalKeys=const {},
+    ExtensionBangumiWatch? prepared,
+    int? releaseId,
+  }) async {
     if (index < 0 || index >= urls.length || detail == null || _closed) return;
     if (!_sourceAvailable) {
       showPlatformSnackbar(
@@ -407,6 +541,14 @@ class DetailPageController extends GetxController {
       return;
     }
 
+    final targetPackage=destination?.source.package??package;
+    final targetUrl=destination?.source.url??url;
+    final targetDetail=destination?.source.detail??detail!;
+    final targetRuntime=ExtensionUtils.runtimes[targetPackage];
+    bool targetAvailable()=>_sourceAvailable&&targetRuntime!=null&&
+      identical(ExtensionUtils.runtimes[targetPackage],targetRuntime)&&
+      SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
+    if(!targetAvailable())return;
     if (type == ExtensionType.bangumi) {
       final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
@@ -423,8 +565,7 @@ class DetailPageController extends GetxController {
         );
         late ExtensionBangumiWatch watchData;
         try {
-          watchData = await runtime.value!.watch(urls[index].url)
-              as ExtensionBangumiWatch;
+          watchData = prepared??(await targetRuntime!.watch(urls[index].url) as ExtensionBangumiWatch);
         } catch (e) {
           showPlatformSnackbar(
             context: currentContext,
@@ -434,7 +575,7 @@ class DetailPageController extends GetxController {
           return;
         }
         try {
-          if (!_sourceAvailable || !context.mounted) return;
+          if (!targetAvailable() || !context.mounted) return;
           if (GetPlatform.isMobile) {
             await launchMobileExternalPlayer(watchData.url, player);
             return;
@@ -452,7 +593,7 @@ class DetailPageController extends GetxController {
       }
     }
 
-    if (!_sourceAvailable || !context.mounted) return;
+    if (!targetAvailable() || !context.mounted) return;
     await Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
@@ -468,14 +609,15 @@ class DetailPageController extends GetxController {
               ),
             ),
             child: WatchPage(
-              cover: detail!.cover,
+              cover: targetDetail.cover,
               playList: urls,
-              package: package,
+              package: targetPackage,
               playerIndex: index,
-              title: detail!.title,
+              title: targetDetail.title,
               episodeGroupId: selectEpGroup,
-              detailUrl: url,
-              anilistID: aniListID.value,
+              detailUrl: targetUrl,
+              anilistID: releaseId==null||releaseId.toString()==aniListID.value?aniListID.value:'',
+              canonicalKeys:canonicalKeys,prepared:prepared,
             ),
           );
         }),
@@ -490,6 +632,7 @@ class DetailPageController extends GetxController {
   void onClose() {
     _closed = true;
     ++_structureEpoch;
+    _resetCatalog();
     unawaited(_structurePermission?.cancel());
     scrollController.dispose();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([]);

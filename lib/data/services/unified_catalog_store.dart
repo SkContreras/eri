@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/extension.dart';
 
 /// Derived catalog records are local, bounded and versioned. No credentials,
 /// private history or stream URLs are used as online metadata queries.
@@ -17,15 +18,22 @@ abstract final class UnifiedCatalogStore {
     return {};
   }
   static String destination(String package,String url)=>jsonEncode([package,url]);
-  static int? rootFor(String package,String url){
+  static Map<Object?,Object?>? _binding(String package,String url){
     final raw=_map(bindingsKey)[destination(package,url)];
     if(raw is! Map<Object?,Object?>||raw['conflict']==true)return null;
+    final installed=ExtensionUtils.runtimes[package];
+    if(installed!=null&&raw['version']!=installed.extension.version)return null;
+    return raw;
+  }
+  static int? rootFor(String package,String url){
+    final raw=_binding(package,url);
+    if(raw==null)return null;
     final id=raw['root'];
     return id is int&&id>0?id:null;
   }
   static int? releaseFor(String package,String url){
-    final raw=_map(bindingsKey)[destination(package,url)];
-    if(raw is! Map<Object?,Object?>||raw['conflict']==true)return null;
+    final raw=_binding(package,url);
+    if(raw==null)return null;
     final id=raw['release'];
     return id is int&&id>0?id:null;
   }
@@ -39,7 +47,20 @@ abstract final class UnifiedCatalogStore {
     return roots.length==1?roots.single:null;
   }
 
+  static List<({String url,int release})> knownSources(int root,String package){
+    final result=<({String url,int release})>[];
+    for(final key in _map(bindingsKey).keys){
+      try{
+        final decoded=jsonDecode(key);
+        if(decoded is! List<Object?>||decoded.length!=2||decoded.first!=package||decoded[1] is! String)continue;
+        final url=decoded[1] as String,raw=_binding(package,url);
+        if(raw!=null&&raw['root']==root&&raw['release'] is int)result.add((url:url,release:raw['release'] as int));
+      }catch(_){}
+    }
+    return result.take(12).toList();
+  }
   static Future<void> remember(UnifiedEpisodeCatalog catalog)async{
+    if(!catalog.structure.complete)return;
     final all=_map(bindingsKey);
     final seen=<String>{};
     for(final episode in catalog.episodes){
@@ -50,7 +71,7 @@ abstract final class UnifiedCatalogStore {
         if(release==null)continue;
         final old=all[key];
         final conflict=old is Map<Object?,Object?>&&(old['conflict']==true||
-          old['root']!=catalog.structure.root.id||old['release']!=release.id);
+          old['version']==d.source.version&&(old['root']!=catalog.structure.root.id||old['release']!=release.id));
         all.remove(key);
         all[key]=conflict?{'conflict':true}:{'root':catalog.structure.root.id,'release':release.id,
           'version':d.source.version,'title':catalog.structure.root.title};
