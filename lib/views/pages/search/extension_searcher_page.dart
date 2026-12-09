@@ -13,6 +13,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/button.dart';
@@ -195,92 +196,80 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
     unawaited(_onRefresh());
   }
 
-  _onFilter(BuildContext context) {
+  Future<void> _onFilter(BuildContext context) async {
     if (!_allowed || _filters == null) return;
-    final fiterWidget = _ExtensionFilterWidget(
+    final generation = _accessGeneration;
+    var draft = DiscoverFilters.copy(_selectedFilters);
+    var draftSchema = Map<String, ExtensionFilter>.of(_filters!);
+    var dialogOpen = true;
+    final ready = ValueNotifier<bool>(true);
+    final filterWidget = _ExtensionFilterWidget(
       runtime: _runtime,
       accessRequest: _filterRequest,
-      canUse: () => mounted && _allowed,
-      filters: _filters!,
-      selectedFilters: _selectedFilters,
-      onSelectFilter: (selectedFilters, filters) {
-        if (!mounted || !_allowed) return;
-        _selectedFilters = selectedFilters;
-        _filters = filters;
+      canUse: () => _currentAccess(generation),
+      filters: draftSchema,
+      selectedFilters: draft,
+      onPendingChanged: (pending) {
+        if (dialogOpen) ready.value = !pending && _currentAccess(generation);
+      },
+      onSelectFilter: (selected, filters) {
+        if (!dialogOpen || !_currentAccess(generation)) return;
+        draft = DiscoverFilters.copy(selected);
+        draftSchema = Map.of(filters);
       },
     );
-
-    if (Platform.isAndroid) {
-      showModalBottomSheet(
-        context: context,
-        builder: (context) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 16,
-              ),
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      Get.back();
-                    },
-                    child: Text("common.cancel".i18n),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: () {
-                      Get.back();
-                      _easyRefreshController.callRefresh();
-                    },
-                    child: Text("common.confirm".i18n),
-                  )
-                ],
-              ),
-            ),
-            const Divider(),
-            Expanded(
-                child: Padding(
-              padding: const EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 16,
-              ),
-              child: fiterWidget,
-            ))
-          ],
-        ),
-      );
-      return;
+    void confirm(BuildContext dialogContext) {
+      if (ready.value && _currentAccess(generation)) Navigator.of(dialogContext).pop(true);
     }
 
-    fluent.showDialog(
-      context: context,
-      builder: (context) {
-        return fluent.ContentDialog(
-          title: Text('search.filter'.i18n),
-          content: fiterWidget,
-          actions: [
-            fluent.Button(
-              child: Text('common.cancel'.i18n),
-              onPressed: () {
-                router.pop();
-              },
-            ),
-            fluent.FilledButton(
-              child: Text('common.confirm'.i18n),
-              onPressed: () {
-                router.pop();
-                _onRefresh();
-              },
-            ),
-          ],
+    bool? confirmed;
+    try {
+      if (Platform.isAndroid) {
+        confirmed = await showModalBottomSheet<bool>(
+          context: context,
+          builder: (dialogContext) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Row(children: [
+                  TextButton(onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: Text('common.cancel'.i18n)),
+                  const Spacer(),
+                  ValueListenableBuilder<bool>(valueListenable: ready, builder: (_, enabled, child) =>
+                    FilledButton(onPressed: enabled ? () => confirm(dialogContext) : null,
+                      child: Text('common.confirm'.i18n))),
+                ])),
+              const Divider(),
+              Expanded(child: Padding(padding: const EdgeInsets.all(16), child: filterWidget)),
+            ],
+          ),
         );
-      },
-    );
+      } else {
+        confirmed = await fluent.showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => fluent.ContentDialog(
+            title: Text('search.filter'.i18n),
+            content: filterWidget,
+            actions: [
+              fluent.Button(onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text('common.cancel'.i18n)),
+              ValueListenableBuilder<bool>(valueListenable: ready, builder: (_, enabled, child) =>
+                fluent.FilledButton(onPressed: enabled ? () => confirm(dialogContext) : null,
+                  child: Text('common.confirm'.i18n))),
+            ],
+          ),
+        );
+      }
+    } finally {
+      dialogOpen = false;
+      ready.dispose();
+    }
+    if (confirmed != true || !_currentAccess(generation)) return;
+    setState(() {
+      _selectedFilters = DiscoverFilters.copy(draft);
+      _filters = draftSchema.isEmpty ? null : draftSchema;
+    });
+    await _onRefresh();
   }
 
   Widget _buildAndroid(BuildContext context) {
@@ -474,6 +463,7 @@ class _ExtensionFilterWidget extends StatefulWidget {
     required this.canUse,
     required this.selectedFilters,
     required this.onSelectFilter,
+    required this.onPendingChanged,
     required this.filters,
   });
   final ExtensionService runtime;
@@ -481,6 +471,7 @@ class _ExtensionFilterWidget extends StatefulWidget {
   final bool Function() canUse;
   final Map<String, ExtensionFilter> filters;
   final Map<String, List<String>> selectedFilters;
+  final ValueChanged<bool> onPendingChanged;
   final Function(
     Map<String, List<String>> selectedFilters,
     Map<String, ExtensionFilter> filters,
@@ -506,7 +497,10 @@ class _ExtensionFilterWidgetState extends State<_ExtensionFilterWidget> {
     super.initState();
     _detach = widget.accessRequest.onCancel((reason) {
       _request.cancel(reason);
-      if (mounted) setState(() {});
+      if (mounted) {
+        widget.onPendingChanged(true);
+        setState(() {});
+      }
     });
   }
 
@@ -533,6 +527,7 @@ class _ExtensionFilterWidgetState extends State<_ExtensionFilterWidget> {
       values.add(value);
     }
     setState(() { _pending = true; _failed = false; });
+    widget.onPendingChanged(true);
     try {
       final filters = await DiscoverRequestScheduler.shared.schedule(
         _runtime, _request, () => _runtime.createFilter(filter: selected));
@@ -552,7 +547,10 @@ class _ExtensionFilterWidgetState extends State<_ExtensionFilterWidget> {
         setState(() => _failed = true);
       }
     } finally {
-      if (mounted && !_request.cancelled) setState(() => _pending = false);
+      if (mounted && !_request.cancelled) {
+        setState(() => _pending = false);
+        widget.onPendingChanged(false);
+      }
     }
   }
 

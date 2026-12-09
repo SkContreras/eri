@@ -16,6 +16,7 @@ Extension _$ExtensionFromJson(Map<String, dynamic> json) => Extension(
       webSite: json['webSite'] as String,
       name: json['name'] as String,
       nsfw: json['nsfw'] as bool? ?? false,
+      discoverFilters: json['discoverFilters'] as bool? ?? false,
       icon: json['icon'] as String?,
       url: json['url'] as String?,
       description: json['description'] as String?,
@@ -23,6 +24,7 @@ Extension _$ExtensionFromJson(Map<String, dynamic> json) => Extension(
 
 Map<String, dynamic> _$ExtensionToJson(Extension instance) => <String, dynamic>{
       'nsfw': instance.nsfw,
+      'discoverFilters': instance.discoverFilters,
       'package': instance.package,
       'author': instance.author,
       'version': instance.version,

@@ -38,7 +38,7 @@ void main() {
   test('grouping, tags, year and ordering keep real sources and put unknowns last', () {
     final catalog = CatalogResults([
       result('A', [first, unknown]),
-      result('B', [ExtensionListItem(title: ' vela ', url: 'other', releaseDate: '2024', tags: ['DRAMA', 'Mar']), second]),
+      result('B', [ExtensionListItem(title: ' vela ', url: 'other', releaseDate: '2024', popularity: 8, tags: ['DRAMA', 'Mar']), second]),
       result('C', [ExtensionListItem(title: 'Vela', url: '/comic')], type: ExtensionType.manga),
     ], '');
     expect(catalog.titles, hasLength(4));

@@ -23,12 +23,15 @@ class Extension {
     required this.webSite,
     required this.name,
     this.nsfw = false,
+    this.discoverFilters = false,
     this.icon,
     this.url,
     this.description,
   });
 
   final bool nsfw;
+  /// Explicit opt-in to the unified genre/year filter contract.
+  final bool discoverFilters;
   final String package;
   final String author;
   final String version;

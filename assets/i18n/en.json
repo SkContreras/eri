@@ -61,6 +61,11 @@
     "favorite-all": "All {type} favorites"
   },
   "search": {
+    "local-filter-scope": "Filters apply to loaded results; other pages may contain matches.",
+    "native-filter-scope": "sources with full native filters; others are filtered locally. Sorting applies to loaded results.",
+    "relative-popularity": "Relative popularity by provider and content type among loaded results.",
+    "no-loaded-matches": "No matches in loaded results yet.",
+    "more-filtered": "Search more pages",
     "tag": "Category or tag",
     "year": "Release year",
     "sort": "Sort",

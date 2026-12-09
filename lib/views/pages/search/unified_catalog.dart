@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -23,12 +24,15 @@ class UnifiedCatalog extends StatefulWidget {
     this.canOpenSource, this.accessChanges, this.onRetry,
     this.localEvidence = const {}, this.metadataEnabled = false,
     this.metadataLoading = false, this.metadataFailed = false,
-    this.onMetadataChanged, this.onMetadataRetry});
+    this.onMetadataChanged, this.onMetadataRetry,
+    this.filterSelection, this.onFiltersChanged});
   final List<SearchResult> sources;
   final Iterable<Map<dynamic, dynamic>> cachedMedia;
   final Map<CatalogDestination, CatalogEvidence> localEvidence;
   final bool metadataEnabled, metadataLoading, metadataFailed;
   final ValueChanged<bool>? onMetadataChanged;
+  final DiscoverFilterSelection? filterSelection;
+  final ValueChanged<DiscoverFilterSelection>? onFiltersChanged;
   final VoidCallback? onMetadataRetry;
   final String query;
   final ExtensionType? type;
@@ -53,8 +57,23 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
   int get filterCount => (tag == null ? 0 : 1) + (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
 
   @override
+  void initState() {
+    super.initState();
+    tag = widget.filterSelection?.tag;
+    year = widget.filterSelection?.year;
+  }
+
+  @override
   void didUpdateWidget(covariant UnifiedCatalog oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final selection = widget.filterSelection;
+    if (selection != null) {
+      tag = selection.tag;
+      year = selection.year;
+    } else if (oldWidget.type != widget.type) {
+      tag = null;
+      year = null;
+    }
     if (oldWidget.type != widget.type || oldWidget.query != widget.query) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && scroll.hasClients) scroll.jumpTo(0);
@@ -188,18 +207,34 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
             avatar: const Icon(Icons.expand_more, size: 16)),
       );
 
-  Widget _filters(CatalogResults catalog) {
-    final tags = catalog.tags.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+  void _setFilters(String? nextTag, int? nextYear) {
+    if (tag == nextTag && year == nextYear) return;
+    setState(() { tag = nextTag; year = nextYear; });
+    widget.onFiltersChanged?.call((tag: nextTag, year: nextYear));
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  Widget _filters(CatalogResults catalog, List<SearchResult> sources) {
+    final choices = <String, String>{...catalog.tags};
+    final years = <int>{...catalog.years};
+    for (final source in sources) {
+      final schema = source.nativeSchema;
+      if (schema == null) continue;
+      choices.addAll(DiscoverFilters.tags(schema));
+      years.addAll(DiscoverFilters.years(schema));
+    }
+    final tags = choices.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    final orderedYears = years.toList()..sort((a,b) => b.compareTo(a));
     return Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(
       spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _menu<String>('search.tag'.i18n, tag ?? '', {
-          '': 'search.any'.i18n, if (tag != null) tag!: catalog.tags[tag] ?? tag!,
+          '': 'search.any'.i18n, if (tag != null) tag!: choices[tag] ?? tag!,
           for (final item in tags) item.key: item.value,
-        }, (v) => setState(() => tag = v.isEmpty ? null : v)),
+        }, (v) => _setFilters(v.isEmpty ? null : v, year)),
         _menu<int>('search.year'.i18n, year ?? 0, {
           0: 'search.any'.i18n, if (year != null) year!: '$year',
-          for (final y in catalog.years) y: '$y',
-        }, (v) => setState(() => year = v == 0 ? null : v)),
+          for (final y in orderedYears) y: '$y',
+        }, (v) => _setFilters(tag, v == 0 ? null : v)),
         _menu<CatalogOrder>('search.sort'.i18n, order, {
           for (final value in CatalogOrder.values) value: 'search.${value.name}'.i18n,
         }, (v) => setState(() => order = v)),
@@ -208,7 +243,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     ));
   }
 
-  void _reset() => setState(() { tag = null; year = null; order = CatalogOrder.relevance; });
+  void _reset() {
+    setState(() => order = CatalogOrder.relevance);
+    _setFilters(null, null);
+  }
 
   Widget _grid(List<List<CatalogMatch>> groups, SliverGridDelegate delegate) => SliverGrid(
     gridDelegate: delegate,
@@ -238,6 +276,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
     final catalog = CatalogResults(sources, widget.query, cachedMedia: widget.cachedMedia,
       localEvidence: widget.localEvidence);
     final rows = catalog.select(tag: tag, year: year, order: order);
+    final activeFilters = tag != null || year != null;
+    final nativeCount = sources.where((source) => source.nativeApplied.isNotEmpty &&
+        (tag == null || source.nativeApplied.containsKey('genre')) &&
+        (year == null || source.nativeApplied.containsKey('year'))).length;
+    final hasMore = sources.any((source) => source.hasMore);
     final busy = sources.any((s) => !s.completed);
     final failed = sources.where((s) => s.error != null).map((s) => s.runitme.extension.name);
     final sections = <String, List<List<CatalogMatch>>>{};
@@ -294,7 +337,16 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                           child: Text('search.retry'.i18n)),
                       ]),
                   ])),
-                if (filtersOpen) _filters(catalog),
+                if (filtersOpen || filterCount > 0) _filters(catalog, sources),
+                if (activeFilters)
+                  Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+                    nativeCount == 0 ? 'search.local-filter-scope'.i18n :
+                      '$nativeCount/${sources.length} · ${'search.native-filter-scope'.i18n}',
+                    style: const TextStyle(color: _muted, fontSize: 12))),
+                if (order == CatalogOrder.popular)
+                  Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+                    'search.relative-popularity'.i18n,
+                    style: const TextStyle(color: _muted, fontSize: 12))),
                 if (busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(minHeight: 2)),
                 if (failed.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
                   child: Row(children: [
@@ -303,7 +355,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
                     TextButton(onPressed: busy ? null : (widget.onRetry ?? widget.onMore),
                       child: Text('search.retry'.i18n)),
                   ])),
-                if (rows.isNotEmpty && (order == CatalogOrder.popular && rows.every((r) => r.popularity == null) ||
+                if (rows.isNotEmpty && (order == CatalogOrder.popular && rows.every((r) => r.relativePopularity == null) ||
                     (order == CatalogOrder.newest || order == CatalogOrder.oldest) && rows.every((r) => r.releaseDate == null)))
                   Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
               ]),
@@ -312,7 +364,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
               SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))
             else if (rows.isEmpty && !busy && !bySource)
               SliverToBoxAdapter(child: Center(child: Column(children: [
-                Text('common.no-result'.i18n, style: const TextStyle(color: Colors.white)),
+                Text((activeFilters && hasMore ? 'search.no-loaded-matches' : 'common.no-result').i18n,
+                  style: const TextStyle(color: Colors.white)),
                 if (filterCount > 0) TextButton(onPressed: _reset, child: Text('search.reset'.i18n)),
               ])))
             else if (!bySource)
@@ -335,7 +388,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> {
             if (sources.any((s) => s.hasMore))
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(16),
                 child: Center(child: OutlinedButton(onPressed: busy ? null : widget.onMore,
-                  child: Text((failed.isNotEmpty && rows.isEmpty ? 'search.retry' : 'search.more').i18n))))),
+                  child: Text((activeFilters && rows.isEmpty ? 'search.more-filtered' :
+                    failed.isNotEmpty && rows.isEmpty ? 'search.retry' : 'search.more').i18n))))),
           ]);
         },
       ))),

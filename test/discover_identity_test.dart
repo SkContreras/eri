@@ -144,21 +144,21 @@ void main() {
       source('manga', [item('Comic')], type: ExtensionType.manga),
     ];
     controller.update(sources, 'session');
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(requests, isEmpty);
     allowed = true;
     controller.update(sources, 'session', permissionsChanged: true);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(requests, [['Estrella']]);
     expect(controller.loading, isTrue);
     pending.complete([anime(1)]);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(CatalogResults(sources, '', cachedMedia: controller.media)
       .titles.first.anilistId, 1);
     expect(controller.loading, isFalse);
     allowed = false;
     controller.update(sources, 'session', permissionsChanged: true);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(controller.media, isEmpty);
     controller.dispose();
   });
@@ -175,12 +175,12 @@ void main() {
     );
     final sources = [source('safe', [item('Estrella', date: '2024')])];
     controller.update(sources, 'old');
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     allowed = false;
     controller.update(sources, 'old', permissionsChanged: true);
     expect(token?.isCancelled, isTrue);
     pending.complete([anime(1)]);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(controller.media, isEmpty);
     expect(controller.loading, isFalse);
     controller.dispose();
@@ -197,7 +197,7 @@ void main() {
     controller.update([source('safe', [
       for (var i = 0; i < 35; i++) item('Title $i', url: '/$i'),
     ])], 'session');
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(requests.length, 6);
     expect(requests.every((batch) => batch.length <= 4), isTrue);
     expect(requests.expand((batch) => batch).toSet(), hasLength(24));
@@ -217,11 +217,11 @@ void main() {
     );
     final sources = [source('safe', [item('Estrella', date: '2024')])];
     controller.update(sources, 'session');
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(controller.failed, isTrue);
     expect(CatalogResults(sources, '', cachedMedia: controller.media).titles, hasLength(1));
     controller.retry();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(calls, 2);
     expect(controller.failed, isFalse);
     expect(controller.media, hasLength(1));

@@ -1,5 +1,6 @@
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/models/extension.dart';
 
 typedef CatalogMatch = ({Extension source, ExtensionListItem item});
@@ -13,17 +14,21 @@ class CatalogTitle {
   final bool identityConflict;
   final matches = <CatalogMatch>[];
   final tags = <String, String>{};
-  int? popularity;
+  final _popularityByProvider = <String, int>{};
+  // Raw counts are diagnostic only. Never merge unrelated count scales.
+  int? get popularity => _popularityByProvider['anilist'] ??
+      (_popularityByProvider.length == 1 ? _popularityByProvider.values.single : null);
+  double? relativePopularity;
   String? releaseDate;
   int? get year => releaseDate == null ? null : int.tryParse(releaseDate!.substring(0, 4));
 
-  void _addMetadata(Iterable<String> names, int? followers, String? date) {
+  void _addMetadata(Iterable<String> names, int? followers, String? date, String provider) {
     for (final label in names) {
       final trimmed = label.trim();
-      if (trimmed.isNotEmpty) tags.putIfAbsent(trimmed.toLowerCase(), () => trimmed);
+      if (trimmed.isNotEmpty) tags.putIfAbsent(DiscoverFilters.tagKey(trimmed), () => trimmed);
     }
-    if (followers != null && followers >= 0 && (popularity == null || followers > popularity!)) {
-      popularity = followers;
+    if (followers != null && followers >= 0) {
+      _popularityByProvider[provider] = followers;
     }
     if (date != null && (releaseDate == null || date.length > releaseDate!.length)) releaseDate = date;
   }
@@ -99,14 +104,16 @@ class CatalogResults {
       final item = entry.match.item;
       group.matches.add(entry.match);
       group._addMetadata(item.tags, item.popularity,
-        ExtensionListItem.readReleaseDate(item.releaseDate) ?? entry.year?.toString());
+        ExtensionListItem.readReleaseDate(item.releaseDate) ?? entry.year?.toString(),
+        'source:${entry.match.source.package}');
       final media = identity.media;
       if (media != null) {
         group._addMetadata(DiscoverIdentityIndex.safeTags(media),
-          ExtensionListItem.readPopularity(media['popularity']), DiscoverIdentityIndex.release(media));
+          ExtensionListItem.readPopularity(media['popularity']), DiscoverIdentityIndex.release(media), 'anilist');
       }
     }
 
+    _normalizePopularity();
     final text = _titleKey(query);
     if (text.isNotEmpty) {
       int rank(CatalogTitle group) {
@@ -124,15 +131,48 @@ class CatalogResults {
   }
 
   final titles = <CatalogTitle>[];
+
+  // Relative position among loaded, comparable observations. Midranks avoid
+  // breaking ties artificially. A single sample cannot support a ranking.
+  void _normalizePopularity() {
+    final providers = <(ExtensionType, String), List<({CatalogTitle title, int count})>>{};
+    for (final title in titles) {
+      final type = title.matches.first.source.type;
+      for (final entry in title._popularityByProvider.entries) {
+        (providers[(type, entry.key)] ??= []).add((title: title, count: entry.value));
+      }
+    }
+    final ranks = <CatalogTitle, Map<String, double>>{};
+    for (final entry in providers.entries) {
+      final rows = entry.value;
+      if (rows.length < 2) continue;
+      rows.sort((a,b) => a.count.compareTo(b.count));
+      for (var i = 0; i < rows.length;) {
+        var end = i + 1;
+        while (end < rows.length && rows[end].count == rows[i].count) { end++; }
+        final percentile = (i + (end - i) / 2) / rows.length;
+        for (var j = i; j < end; j++) {
+          (ranks[rows[j].title] ??= {})[entry.key.$2] = percentile;
+        }
+        i = end;
+      }
+    }
+    for (final title in titles) {
+      final values = ranks[title];
+      if (values == null || values.isEmpty) continue;
+      title.relativePopularity = values['anilist'] ??
+          values.values.fold<double>(0, (sum, value) => sum + value) / values.length;
+    }
+  }
   Map<String, String> get tags => {for (final item in titles) ...item.tags};
   List<int> get years => (titles.map((t) => t.year).whereType<int>().toSet().toList()..sort((a, b) => b.compareTo(a)));
 
   List<CatalogTitle> select({String? tag, int? year, CatalogOrder order = CatalogOrder.relevance}) {
     final rows = titles.where((item) =>
-        (tag == null || item.tags.containsKey(tag)) && (year == null || item.year == year)).toList();
+        (tag == null || item.tags.containsKey(DiscoverFilters.tagKey(tag))) && (year == null || item.year == year)).toList();
     if (order == CatalogOrder.relevance) return rows;
     final positions = {for (int i = 0; i < rows.length; i++) rows[i]: i};
-    int? value(CatalogTitle item) => order == CatalogOrder.popular ? item.popularity :
+    num? value(CatalogTitle item) => order == CatalogOrder.popular ? item.relativePopularity :
         item.releaseDate == null ? null : int.parse(item.releaseDate!.replaceAll('-', '').padRight(8, '0'));
     rows.sort((a, b) {
       final left = value(a), right = value(b);

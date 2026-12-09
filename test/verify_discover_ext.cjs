@@ -54,5 +54,40 @@ function extension(file) {
   malformed.request = async () => ({unexpected: []});
   await assert.rejects(malformed.latest(1), /Invalid catalog/);
   assert.equal(malformed.animeList,null);
-  console.log('MangaDex/JiruHub metadata, offline initialization, retries and coalescing passed.');
+  const full = extension('jiruhublatino');
+  full._catalog = async () => [
+    ...Array.from({length: 25}, (_, i) => ({id:'d'+i,title:'Drama '+i,genres:'Drama',year:2021})),
+    {id:'f1',title:'Magic one',genres:'Fantasy',year:2024},
+    {id:'f2',title:'Magic two',genres:'Fantasy',releaseDate:'2024-08-01'},
+    {id:'f3',title:'Magic three',genres:'Fantasy',year:2023}
+  ];
+  const native = await full.createFilter();
+  assert.equal(native.genre.options['tag:Fantasy'],'Fantasy');
+  assert.equal(native.year.options['2024'],'2024');
+  assert.equal((await full.latest(1)).length,20);
+  assert.equal((await full.search('',1,{genre:['tag:Fantasy'],year:['2024']})).map(x=>x.id || x.url).join(','),'f1,f2');
+  assert.equal((await full.search('Magic two',1,{genre:['tag:Fantasy']}))[0].title,'Magic two');
+  assert.equal((await full.search('',2,{genre:['tag:Drama']})).length,5);
+  assert.equal((await full.search('',1,{genre:['any'],year:['any']})).length,20);
+  const tagId = '12345678-1234-1234-1234-123456789abc';
+  let requested = '';
+  manga.req = async path => {
+    if (path === '/manga/tag') return {data:[{id:tagId,attributes:{name:{es:'Aventura'}}}]};
+    if (path.startsWith('/statistics')) return {statistics:{}};
+    requested = path;
+    return {data:[row]};
+  };
+  const mangaFilters = await manga.createFilter();
+  assert.equal(mangaFilters.genre.options[tagId],'Aventura');
+  assert.equal(mangaFilters.year.options['2021'],'2021');
+  await manga.search('',2,{genre:[tagId],year:['2021']});
+  assert.ok(requested.includes('offset=30'));
+  assert.ok(requested.includes('includedTags[]='+tagId));
+  assert.ok(requested.includes('year=2021'));
+  assert.ok(!requested.includes('title='));
+  await manga.search('Mar',1,{genre:['any'],year:['any']});
+  assert.ok(requested.includes('title=Mar'));
+  assert.ok(!requested.includes('includedTags'));
+  await assert.rejects(manga.search('',1,{genre:['invalid']}),/Invalid tag/);
+  console.log('MangaDex/JiruHub metadata, offline recovery, and native filters passed.');
 })().catch(e => {console.error(e);process.exitCode=1;});

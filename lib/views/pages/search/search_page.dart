@@ -31,7 +31,7 @@ class _SearchPageState extends State<SearchPage> {
   void _updateMetadata({bool permissionsChanged = false}) {
     if (!mounted) return;
     _metadata.update(c.searchResultList.toList(),
-      (c.search.value, c.cuurentExtensionType.value), permissionsChanged: permissionsChanged);
+      (c.search.value, c.cuurentExtensionType.value, c.filterSelection), permissionsChanged: permissionsChanged);
   }
 
   @override
@@ -85,6 +85,8 @@ class _SearchPageState extends State<SearchPage> {
       query: query,
       type: type,
       controller: _query,
+      filterSelection: c.filterSelection,
+      onFiltersChanged: c.setFilters,
       cachedMedia: _metadata.media,
       localEvidence: _metadata.localEvidence,
       metadataEnabled: _metadata.enabled,

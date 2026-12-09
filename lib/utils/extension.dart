@@ -279,6 +279,7 @@ class ExtensionUtils {
       result[match.group(1)!] = match.group(2);
     }
     result['nsfw'] = result['nsfw'] == "true";
+    result['discoverFilters'] = result['discoverFilters'] == "true";
     return Extension.fromJson(result);
   }
 }

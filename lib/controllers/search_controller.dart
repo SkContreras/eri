@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
@@ -29,6 +30,13 @@ class SearchPageController extends GetxController {
   bool _closed = false;
   final DiscoverRequestScheduler _scheduler;
   DiscoverCancellation _request = DiscoverCancellation();
+  DiscoverFilterSelection filterSelection = DiscoverFilters.empty;
+
+  void setFilters(DiscoverFilterSelection selection) {
+    if (_closed || filterSelection == selection) return;
+    filterSelection = selection;
+    unawaited(getResult(_nextGeneration()));
+  }
 
   int _nextGeneration() {
     ++_generation;
@@ -98,6 +106,7 @@ class SearchPageController extends GetxController {
   void getRuntime({ExtensionType? type}) {
     if (_closed) return;
     final generation = _nextGeneration();
+    if (cuurentExtensionType.value != type) filterSelection = DiscoverFilters.empty;
     cuurentExtensionType.value = type;
     final exts = _runtimes().toList();
     if (type != null) {
@@ -118,6 +127,7 @@ class SearchPageController extends GetxController {
       source.page = 0;
       source.hasMore = true;
       source.result = null;
+      source.nativeApplied = const {};
     }
     await _loadPage(sources, query, generation);
   }
@@ -139,6 +149,7 @@ class SearchPageController extends GetxController {
   Future<void> _loadPage(List<SearchResult> sources, String query, int generation) async {
     if (_closed || generation != _generation) return;
     final request = _request;
+    final selection = filterSelection;
     bool current(SearchResult source) => !_closed && generation == _generation &&
         !request.cancelled && _allowed(source.runitme);
     for (final source in sources) {
@@ -150,8 +161,28 @@ class SearchPageController extends GetxController {
       if (!current(source)) return;
       final next = source.page + 1;
       try {
+        Future<void> loadSchema() async {
+          if (!source.runitme.extension.discoverFilters || source.nativeSchema != null ||
+              !current(source)) return;
+          try {
+            final schema = await _scheduler.schedule(source.runitme, request,
+              () => source.runitme.createFilter());
+            if (current(source)) source.nativeSchema = DiscoverFilters.compatible(schema);
+          } catch (_) {
+            // A failed capability probe is not a failed catalog request.
+            // Keep local filtering available, and retry the probe on renewal.
+          }
+        }
+
+        if (next == 1 && DiscoverFilters.active(selection)) {
+          await loadSchema();
+          if (!current(source)) return;
+          source.nativeApplied = DiscoverFilters.native(source.nativeSchema ?? const {}, selection);
+        }
+        final filters = source.nativeApplied;
         final batch = await _scheduler.schedule(source.runitme, request, () =>
-          query.isEmpty ? source.runitme.latest(next) : source.runitme.search(query, next));
+          query.isEmpty && filters.isEmpty ? source.runitme.latest(next) :
+            source.runitme.search(query, next, filter: filters.isEmpty ? null : DiscoverFilters.copy(filters)));
         if (!current(source)) return;
         final previous = source.result ?? <ExtensionListItem>[];
         final seen = previous.map((item) => item.url).toSet();
@@ -159,6 +190,9 @@ class SearchPageController extends GetxController {
         source.result = [...previous, ...added];
         source.page = next;
         source.hasMore = added.isNotEmpty;
+        // Publish the page before fetching optional native filter choices.
+        searchResultList.refresh();
+        if (next == 1 && !DiscoverFilters.active(selection)) await loadSchema();
       } catch (error) {
         if (current(source)) source.error = error is TimeoutException
             ? 'Timeout' : error.runtimeType.toString();
@@ -191,6 +225,8 @@ class SearchResult {
   bool completed;
   int page = 0;
   bool hasMore = true;
+  Map<String, ExtensionFilter>? nativeSchema;
+  Map<String, List<String>> nativeApplied = const {};
   SearchResult({
     required this.runitme,
     this.error,

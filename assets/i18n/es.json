@@ -42,6 +42,11 @@
     "favorite-all": "Todos los {type}s favoritos"
   },
   "search": {
+    "local-filter-scope": "Filtros sobre resultados cargados; puede haber coincidencias en otras páginas.",
+    "native-filter-scope": "fuentes con filtros nativos completos; las demás se filtran localmente. El orden se aplica a los resultados cargados.",
+    "relative-popularity": "Popularidad relativa por proveedor y tipo de contenido, entre los resultados cargados.",
+    "no-loaded-matches": "No hay coincidencias entre los resultados cargados todavía.",
+    "more-filtered": "Buscar en más páginas",
     "tag": "Categoría o etiqueta",
     "year": "Año de estreno",
     "sort": "Orden",

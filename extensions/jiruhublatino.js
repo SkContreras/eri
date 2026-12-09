@@ -1,6 +1,7 @@
 // ==MiruExtension==
 // @name         JiruHub Latino
-// @version      v0.3.7
+// @version      v0.3.8
+// @discoverFilters true
 // @author       jephMD
 // @lang         es
 // @license      MIT
@@ -59,12 +60,24 @@ function hmacSha1Hex(key, msg) {
   return hex;
 }
 
+function catalogGenres(anime) {
+  return typeof anime.genres === "string" ? anime.genres.split(",").map(tag => tag.trim()).filter(Boolean) : [];
+}
+function catalogYear(anime) {
+  const value = String(anime.releaseDate || anime.year || "");
+  const match = /^(\d{4})(?:-\d{2}(?:-\d{2})?)?$/.exec(value);
+  const year = match ? Number(match[1]) : 0;
+  return year >= 1900 && year <= 2100 ? String(year) : null;
+}
+function nativeField(title, options) {
+  return {title, min: 0, max: 1, default: "any", options: {any: "Todos", ...options}};
+}
 function catalogCard(anime) {
   return {
     title: anime.title,
     url: anime.id,
     cover: anime.cover,
-    tags: typeof anime.genres === "string" ? anime.genres.split(",").map(tag => tag.trim()) : [],
+    tags: catalogGenres(anime),
     releaseDate: anime.releaseDate || anime.year || null,
     popularity: Number.isInteger(anime.popularity) ? anime.popularity : null
   };
@@ -133,15 +146,30 @@ export default class extends Extension {
     return list.slice(start, start + PAGE_SIZE).map(catalogCard);
   }
 
-  async search(kw, page) {
+  async createFilter() {
+    const list = await this._catalog();
+    const genres = [...new Set(list.flatMap(catalogGenres))].sort((a,b) => a.localeCompare(b));
+    const years = [...new Set(list.map(catalogYear).filter(Boolean))].sort((a,b) => Number(b)-Number(a));
+    return {
+      genre: nativeField("Género", Object.fromEntries(genres.map(tag => ["tag:" + tag, tag]))),
+      year: nativeField("Año", Object.fromEntries(years.map(year => [year, year])))
+    };
+  }
+
+  async search(kw, page, filter) {
     const list = await this._catalog();
     const q = (kw || "").toLowerCase().trim();
-    if (!q) return [];
+    const genre = filter?.genre?.[0];
+    const year = filter?.year?.[0];
     const filtered = list.filter(a => {
       const title = (a.title || "").toLowerCase();
-      const genres = (a.genres || "").toLowerCase();
+      const genres = catalogGenres(a);
       const desc = (a.description || "").toLowerCase();
-      return title.includes(q) || genres.includes(q) || desc.includes(q);
+      if (q && !title.includes(q) && !genres.some(tag => tag.toLowerCase().includes(q)) && !desc.includes(q)) return false;
+      if (genre && genre !== "any" &&
+          (!genre.startsWith("tag:") || !genres.includes(genre.slice(4)))) return false;
+      if (year && year !== "any" && catalogYear(a) !== year) return false;
+      return true;
     });
     const p = Math.max(1, parseInt(page) || 1);
     const start = (p - 1) * PAGE_SIZE;
