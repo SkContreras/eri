@@ -347,7 +347,8 @@ abstract final class SourceSelection {
     final result=<String,double>{},total=catalog.episodes.length;
     if(total==0)return result;
     for(final e in catalog.episodes){
-      final seen=e.destinations.where((d)=>matches(d,preference)&&(available?.call(d)??true))
+      final seen=e.destinations.where((d)=>(preference.audio==null||d.audio==preference.audio)&&
+        (preference.edition==null||d.edition==preference.edition)&&(available?.call(d)??true))
         .map((d)=>d.source.package).toSet();
       for(final p in seen){result[p]=(result[p]??0)+1/total;}
     }

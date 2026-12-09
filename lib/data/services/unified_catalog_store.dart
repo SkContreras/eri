@@ -14,7 +14,10 @@ abstract final class UnifiedCatalogStore {
   static const bindingsKey='sameeri.catalog.v1.bindings';
   static const seriesKey='sameeri.catalog.v1.series';
   static const preferencesKey='sameeri.catalog.v1.preferences';
-  static const qualityKey='sameeri.catalog.v1.quality';
+  // v1 counted URL opens as successes. Do not relabel that legacy data
+  // as measured advancing playback in the new model.
+  static const qualityKey='sameeri.catalog.v2.quality';
+  static const legacyQualityKey='sameeri.catalog.v1.quality';
   static const equivalencesKey='sameeri.catalog.v1.equivalences';
   static const timelinesKey='sameeri.catalog.v1.timelines';
   static List<EpisodeTimelineBinding> timelines(int root){
@@ -253,7 +256,8 @@ abstract final class UnifiedCatalogStore {
   }
   static Future<void> clearQuality()async{
     ++_qualityEpoch;
-    await _qualityWrite(()async{await JiruHubStorage.settings.delete(qualityKey);changes.bump();});
+    await _qualityWrite(()async{await JiruHubStorage.settings.delete(qualityKey);
+      await JiruHubStorage.settings.delete(legacyQualityKey);changes.bump();});
   }
   static String _qualityKey(String package,String version,{String? server})=>jsonEncode([
     package,version,if(server!=null&&server.trim().isNotEmpty)sha256.convert(utf8.encode(server.trim())).toString(),

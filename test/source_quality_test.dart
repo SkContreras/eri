@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/unified_playback_selection.dart';
+import 'package:jiruhub/models/extension.dart';
 
 const master='''#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=9000000,AVERAGE-BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS="hvc1.1.6.L120.90,mp4a.40.2",FRAME-RATE=23.976,VIDEO-RANGE=PQ
@@ -13,7 +15,46 @@ audio.m3u8
 ''';
 final uri=Uri.parse('https://example.test/path/master.m3u8');
 
+EpisodeDestination destination(String package,{String audio='Subtitulado',String edition='TV',int index=0}){
+  final group=ExtensionEpisodeGroup(title:audio,edition:edition,
+    urls:[ExtensionEpisode(name:'Episode 1',url:'/e1'),ExtensionEpisode(name:'Episode 2',url:'/e2')]);
+  return EpisodeDestination(CatalogSourceDetail(package:package,version:'1',name:package,url:'/anime',
+    detail:ExtensionDetail(title:'Example',episodes:[group])),0,index);
+}
+PreparedEpisode prepared(EpisodeDestination d,HlsSourceManifest? m)=>(
+  destination:d,watch:ExtensionBangumiWatch(type:ExtensionWatchBangumiType.hls,url:uri.toString()),
+  manifest:m,extractionMs:500);
+
 void main(){
+  test('preflight slots are distinct, strict manual and edition/language filters are enforced',(){
+    final a=destination('A'),duplicate=destination('A',index:1),b=destination('B'),
+      c=destination('C',audio:'Latino'),d=destination('D',edition:'Blu-ray'),e=destination('E'),f=destination('F');
+    final list=[a,duplicate,b,c,d,e,f];
+    expect(UnifiedPlaybackSelection.candidatesFor(list,const SourcePreference()).map((d)=>d.source.package),['A','B','E']);
+    expect(UnifiedPlaybackSelection.candidatesFor(list,const SourcePreference(),probes:false),[a]);
+    expect(UnifiedPlaybackSelection.candidatesFor(list,const SourcePreference(mode:SourceMode.manual,package:'B')),[b]);
+    expect(UnifiedPlaybackSelection.candidatesFor(list,const SourcePreference(audio:CatalogAudio.latino)),[c]);
+    expect(UnifiedPlaybackSelection.candidatesFor(list,const SourcePreference(mode:SourceMode.manual,package:'missing')),isEmpty);
+  });
+  test('selection combines current manifest and history without overriding favorite/manual',(){
+    final a=destination('A'),b=destination('B'),other=destination('dub',audio:'Latino');
+    final low=HlsSourceManifest.parse('''#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720,CODECS="avc1,mp4a"
+low.m3u8
+''',uri)!;
+    final high=HlsSourceManifest.parse('''#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS="hvc1,mp4a"
+high.m3u8
+''',uri)!;
+    final rows=[prepared(a,low),prepared(b,high),prepared(other,high)];
+    SourceObservation history(EpisodeDestination d)=>const SourceObservation(attempts:12,successes:11,startMs:1000);
+    expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.quality),history)?.destination,b);
+    expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.data),history)?.destination,a);
+    expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.favorite,package:'A'),history)?.destination,a);
+    expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.manual,package:'A'),history)?.destination,a);
+    expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.manual,package:'missing'),history),isNull);
+  });
+
   test('HLS pairs variant URI with quoted codecs, average bitrate, FPS and HDR',(){
     final m=HlsSourceManifest.parse(master,uri)!;
     expect(m.variants.length,2);

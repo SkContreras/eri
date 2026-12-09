@@ -481,9 +481,10 @@ class DetailPageController extends GetxController {
       // Offline identification does not grant permission to query another
       // extension or metadata service. Resolve only the already-open source.
       final target=currentEpisode.destinations.where((d)=>d.source.package==package&&
-        d.source.url==url&&_destinationAvailable(d)).firstOrNull;
+        d.source.url==url&&_destinationAvailable(d)&&SourceSelection.matches(d,preference)).firstOrNull;
       if(target!=null)await goWatch(context,target.episodeGroup.urls,target.index,target.group,
-        destination:target,canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),releaseId:currentEpisode.release.id);
+        destination:target,canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),sourceMode:preference.mode,releaseId:currentEpisode.release.id);
+      else if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n);
       return;
     }
     final candidates=currentEpisode.destinations.where(_destinationAvailable).toList();

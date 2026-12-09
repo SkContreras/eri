@@ -63,19 +63,31 @@ abstract final class UnifiedPlaybackSelection {
   /// from one extension. Manual mode resolves exactly the chosen source.
   static List<EpisodeDestination> candidatesFor(List<EpisodeDestination> ranked,SourcePreference preference,
       {bool probes=true}){
-    if(ranked.isEmpty)return const [];
-    final eligible=ranked.where((d)=>sameEdition(ranked.first,d));
+    final compatible=ranked.where((d)=>SourceSelection.matches(d,preference)).toList();
+    if(compatible.isEmpty)return const [];
+    final eligible=compatible.where((d)=>sameEdition(compatible.first,d));
     final seen=<String>{};
     return eligible.where((d)=>seen.add(d.source.package)).take(
       preference.mode==SourceMode.manual||!probes?1:3).toList();
   }
   static PreparedEpisode? choose(List<PreparedEpisode> found,SourcePreference preference,
       SourceObservation Function(EpisodeDestination) history,{Map<String,double> coverage=const {}}){
-    if(found.isEmpty)return null;
-    final scores={for(final row in found)row:SourceSelection.score(row.destination,preference,history(row.destination),
-      advertised:row.manifest?.best(preference.mode)?.quality,extractionMs:row.extractionMs,
+    final eligible=found.where((r)=>SourceSelection.matches(r.destination,preference)).toList();
+    if(eligible.isEmpty)return null;
+    final compatible=eligible.where((r)=>sameEdition(eligible.first.destination,r.destination)).toList();
+    StreamQuality? advertised(PreparedEpisode row){
+      // A lower declared bitrate is only actionable if the variant can be
+      // selected without breaking rendition dependencies or a reviewed cut.
+      if(preference.mode==SourceMode.data){
+        if(row.destination.timeline!=null||row.watch.audioTrack!=null)return null;
+        return row.manifest?.preferredVariant(SourceMode.data)?.quality;
+      }
+      return row.manifest?.best(preference.mode)?.quality;
+    }
+    final scores={for(final row in compatible)row:SourceSelection.score(row.destination,preference,history(row.destination),
+      advertised:advertised(row),extractionMs:row.extractionMs,
       coverage:coverage[row.destination.source.package]??.5)};
-    final ordered=List<PreparedEpisode>.of(found)..sort((a,b){
+    final ordered=List<PreparedEpisode>.of(compatible)..sort((a,b){
       final score=scores[b]!.compareTo(scores[a]!);
       return score!=0?score:found.indexOf(a).compareTo(found.indexOf(b));
     });

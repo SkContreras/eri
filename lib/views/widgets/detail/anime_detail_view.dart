@@ -912,7 +912,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     final info=<String>[
       if(row.height!=null)'${row.height}p (${es?"reproducido":"played"})',
       if(stream?.label.isNotEmpty==true)'${stream!.label} (${es?"manifiesto":"manifest"})',
-      if(stream?.mbPerHour!=null)'≈${stream!.mbPerHour!.round()} MB/h',
+      if(stream?.mbPerHour!=null)'${stream!.averageBandwidth!=null?"≈":(es?"Pico estimado: ":"Estimated peak: ")}${stream.mbPerHour!.round()} MB/h',
       if(row.attempts>0)'${row.successes}/${row.attempts} ${es?"inicios correctos":"successful starts"}',
       if(row.startMs!=null)'${(row.startMs!/1000).toStringAsFixed(1)} s ${es?"inicio":"startup"}',
       if(ratio!=null)'${(ratio*100).toStringAsFixed(1)}% buffering · ${row.interruptions} ${es?"pausas de red":"stalls"}',
