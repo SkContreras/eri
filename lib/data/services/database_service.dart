@@ -23,10 +23,8 @@ class DatabaseService {
         url: url,
       )) {
         return db.favorites
-            .filter()
-            .packageEqualTo(package)
-            .and()
-            .urlEqualTo(url)
+            .where()
+            .packageUrlEqualTo(package, url)
             .deleteAll();
       } else {
         final runtime = ExtensionUtils.runtimes[package];
@@ -55,10 +53,8 @@ class DatabaseService {
     required String url,
   }) async {
     return (await db.favorites
-            .filter()
-            .packageEqualTo(package)
-            .and()
-            .urlEqualTo(url)
+            .where()
+            .packageUrlEqualTo(package, url)
             .findFirst()) !=
         null;
   }
@@ -91,12 +87,17 @@ class DatabaseService {
 
   static Future<History?> getHistoryByPackageAndUrl(
       String package, String url) async {
-    return db.historys
-        .filter()
-        .packageEqualTo(package)
-        .and()
-        .urlEqualTo(url)
-        .findFirst();
+    final matches = await db.historys
+        .where()
+        .packageUrlEqualTo(package, url)
+        .findAll();
+    // Preserve the first primary ID from the old scan, including duplicate
+    // legacy destinations. Only indexed matches are materialized here.
+    History? first;
+    for (final match in matches) {
+      if (first == null || match.id < first.id) first = match;
+    }
+    return first;
   }
 
   static Future<List<JiruHubDetail>> getRecentCatalogDetails() =>
@@ -113,9 +114,8 @@ class DatabaseService {
       String package, String url) async {
     await db.writeTxn(
       () => db.historys
-          .filter()
-          .packageEqualTo(package)
-          .urlEqualTo(url)
+          .where()
+          .packageUrlEqualTo(package, url)
           .deleteAll(),
     );
     await EpisodeProgressStore.remove(package,url);
@@ -131,8 +131,11 @@ class DatabaseService {
 
   // 扩展设置
   // 获取扩展设置
-  static Future<List<ExtensionSetting>> getExtensionSettings(String package) {
-    return db.extensionSettings.filter().packageEqualTo(package).findAll();
+  static Future<List<ExtensionSetting>> getExtensionSettings(String package) async {
+    final settings = await db.extensionSettings.where()
+        .packageEqualToAnyKey(package).findAll();
+    settings.sort((a, b) => a.id.compareTo(b.id));
+    return settings;
   }
 
   // 更新扩展设置
@@ -151,10 +154,8 @@ class DatabaseService {
   static Future<ExtensionSetting?> getExtensionSetting(
       String package, String key) async {
     return db.extensionSettings
-        .filter()
-        .packageEqualTo(package)
-        .and()
-        .keyEqualTo(key)
+        .where()
+        .packageKeyEqualTo(package, key)
         .findFirst();
   }
 
@@ -191,13 +192,6 @@ class DatabaseService {
     );
   }
 
-  // 删除扩展设置
-  static Future<void> deleteExtensionSetting(String package) async {
-    return db.writeTxn(
-      () => db.extensionSettings.filter().packageEqualTo(package).deleteAll(),
-    );
-  }
-
   // 清理不需要的扩展设置
   static Future<void> cleanExtensionSettings(
     String package,
@@ -207,7 +201,7 @@ class DatabaseService {
     final ids = <int>[];
 
     final extSettings =
-        await db.extensionSettings.filter().packageEqualTo(package).findAll();
+        await db.extensionSettings.where().packageEqualToAnyKey(package).findAll();
 
     for (final extSetting in extSettings) {
       if (!keys.contains(extSetting.key)) {
@@ -221,7 +215,7 @@ class DatabaseService {
   // 获取漫画阅读模式
   static Future<MangaReadMode> getMnagaReaderType(
       String url, MangaReadMode defaultMode) {
-    return db.mangaSettings.filter().urlEqualTo(url).findFirst().then(
+    return db.mangaSettings.where().urlEqualTo(url).findFirst().then(
           (value) => value?.readMode ?? defaultMode,
         );
   }
@@ -287,14 +281,14 @@ class DatabaseService {
 
   // 获取 TMDB 数据
   static Future<TMDBDetail?> getTMDBDetail(int tmdbID) async {
-    final tmdb = await db.tMDBs.filter().idEqualTo(tmdbID).findFirst();
+    final tmdb = await db.tMDBs.get(tmdbID);
     if (tmdb == null) {
       return null;
     }
     try {
       return TMDBDetail.fromJson(
         Map<String, dynamic>.from(
-          jsonDecode(tmdb.data),
+          jsonDecode(tmdb.data) as Map<String, dynamic>,
         ),
       );
     } catch (e) {

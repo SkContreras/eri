@@ -75,7 +75,9 @@ abstract final class UnifiedCatalogStore {
     try{await JiruHubStorage.settings.put(equivalencesKey,all);changes.bump();return true;}catch(_){return false;}
   }
   static Map<Object?,Object?>? _binding(String package,String url){
-    final raw=_map(bindingsKey)[destination(package,url)];
+    return _bindingValue(package,_map(bindingsKey)[destination(package,url)]);
+  }
+  static Map<Object?,Object?>? _bindingValue(String package,Object? raw){
     if(raw is! Map<Object?,Object?>||raw['conflict']==true)return null;
     final installed=ExtensionUtils.runtimes[package];
     if(installed!=null&&raw['version']!=installed.extension.version)return null;
@@ -163,27 +165,22 @@ abstract final class UnifiedCatalogStore {
     });
     return rows.firstOrNull?.key??origin;
   }
-  static int? rootForRelease(int release){
-    final roots=<int>{};
-    for(final value in _map(bindingsKey).values){
-      if(value is Map<Object?,Object?>&&value['conflict']!=true&&value['release']==release&&value['root'] is int){
-        roots.add(value['root'] as int);
-      }
-    }
-    return roots.length==1?roots.single:null;
-  }
-
   static List<({String url,int release})> knownSources(int root,String package){
     final result=<({String url,int release})>[];
-    for(final key in _map(bindingsKey).keys){
+    // Read one snapshot. Calling _binding for every key copied the entire
+    // persisted map repeatedly, even though only twelve matches are returned.
+    final bindings=_map(bindingsKey);
+    for(final key in bindings.keys){
       try{
         final decoded=jsonDecode(key);
         if(decoded is! List<Object?>||decoded.length!=2||decoded.first!=package||decoded[1] is! String)continue;
-        final url=decoded[1] as String,raw=_binding(package,url);
+        final url=decoded[1] as String;
+        final raw=_bindingValue(package,bindings[destination(package,url)]);
         if(raw!=null&&raw['root']==root&&raw['release'] is int)result.add((url:url,release:raw['release'] as int));
+        if(result.length==12)break;
       }catch(_){}
     }
-    return result.take(12).toList();
+    return result;
   }
   static Future<void> remember(UnifiedEpisodeCatalog catalog)async{
     if(!catalog.structure.complete)return;

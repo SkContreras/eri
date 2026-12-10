@@ -103,6 +103,7 @@ class OfflineAnimeIndex {
   static const license='Open Data Commons Open Database License (ODbL) v1.0 + Database Contents License (DbCL) v1.0';
   static const maxCachedShards=6;
   final _cache=LinkedHashMap<int,Map<String,List<(int,int)>>>();
+  final _pending=<int,Future<Map<String,List<(int,int)>>>>{};
   static int shard(String key){
     var h=2166136261;
     for(final c in key.codeUnits){h=((h^c)*16777619)&0xffffffff;}
@@ -168,6 +169,9 @@ class OfflineAnimeIndex {
   Future<Map<String,List<(int,int)>>> _readShard(int n)async{
     final cached=_cache.remove(n);
     if(cached!=null){_cache[n]=cached;return cached;}
+    return _pending.putIfAbsent(n,()=>_loadShard(n).whenComplete((){_pending.remove(n);}));
+  }
+  Future<Map<String,List<(int,int)>>> _loadShard(int n)async{
     final result=<String,List<(int,int)>>{};
     final file=_indexFile(directory,n);
     if(await file.exists()){

@@ -334,22 +334,6 @@ class AnimeDiscovery {
     return result.values.take(24).toList(growable: false);
   }
 
-  static Future<String?> trailerFor(Map m, {bool recommendation = true}) async {
-    if (!_allowed(recommendation)) return null;
-    final direct = trailer(m);
-    if (direct != null) return direct;
-    final mal = m['idMal'];
-    if (mal is! int) return null;
-    final value = await _cached('trailer.$mal', (token) async {
-      if (!_allowed(recommendation) || token.isCancelled) return null;
-      final r = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.jikan,
-        () => _dio.get('https://api.jikan.moe/v4/anime/$mal', cancelToken: token));
-      final id = r.data['data']?['trailer']?['youtube_id'];
-      return id is String && _youtube.hasMatch(id) ? id : null;
-    }, recommendation: recommendation);
-    return value is String && _youtube.hasMatch(value) ? value : null;
-  }
-
   static Future<List<Map>> popular() async {
     final data = await _cached('popular', (token) async {
       final r = await _query(
@@ -678,24 +662,4 @@ class AnimeDiscovery {
     }
   }
 
-  // Weighted Dice similarity penalizes both missing interests and unrelated genres.
-  static int matchPercent(List<String> gs, Map<String, int> taste) {
-    final unique = gs.toSet();
-    if (unique.isEmpty || taste.isEmpty) return 0;
-    final peak = taste.values.reduce((a,b) => a > b ? a : b);
-    if (peak <= 0) return 0;
-    final total = taste.values.fold<double>(0, (a,b) => a + b / peak);
-    final hit = unique.fold<double>(0, (a,g) => a + (taste[g] ?? 0) / peak);
-    return (200 * hit / (total + unique.length)).round().clamp(0, 99).toInt();
-  }
-
-  static String reasonFor(List<String> gs, Map<String, int> taste) {
-    final matching = gs.where((g) => (taste[g] ?? 0) > 0).toList()
-      ..sort((a,b) => (taste[b] ?? 0).compareTo(taste[a] ?? 0));
-    if (matching.isEmpty) return 'Popular en AniList';
-    const es = {'Sci-Fi':'la ciencia ficción','Action':'la acción','Fantasy':'la fantasía',
-      'Comedy':'la comedia','Drama':'el drama','Romance':'el romance',
-      'Adventure':'la aventura','Mystery':'el misterio','Thriller':'el suspenso'};
-    return 'Porque te gusta ${es[matching.first] ?? matching.first}';
-  }
 }

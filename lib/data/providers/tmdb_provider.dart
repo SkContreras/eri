@@ -38,7 +38,7 @@ class TmdbApi {
   }
 
   static Future<Map<String, dynamic>> _get(
-      String path, Map<String, dynamic> query) async {
+      String path, Map<String, dynamic> query, {CancelToken? cancelToken}) async {
     final credential = TmdbCredential.parse(
       JiruHubStorage.getSetting(SettingKey.tmdbKey));
     if (credential == null) {
@@ -47,11 +47,12 @@ class TmdbApi {
     final language = JiruHubStorage.getSetting(SettingKey.language) as String? ?? 'en-US';
     try {
       final response = await credential.get<Map<String, dynamic>>(
-        _dio, path, query: {'language': language, ...query});
+        _dio, path, query: {'language': language, ...query}, cancelToken: cancelToken);
       final data = response.data;
       if (data == null) throw StateError('TMDB devolvió una respuesta vacía.');
       return data;
     } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) rethrow;
       // Forward only the status, never the authenticated request or its URL.
       final status = error.response?.statusCode;
       throw StateError(status == null
@@ -89,7 +90,7 @@ class TmdbApi {
       final response = await search(query);
       final rows = response['results'];
       if (rows is! List) continue;
-      for (final row in rows.whereType<Map>()) {
+      for (final row in rows.whereType<Map<dynamic, dynamic>>()) {
         final type = row['media_type'], id = row['id'];
         if ((type != 'tv' && type != 'movie') || id is! int || id <= 0) continue;
         final titles = [row['name'],row['original_name'],row['title'],row['original_title']].whereType<String>();
@@ -162,7 +163,7 @@ class TmdbApi {
     List<String> images(String field, String size) {
       final rows = responses.first[field];
       if (rows is! List) return const [];
-      return rows.whereType<Map>().map((row) => DetailWork.image(row['file_path'], size: size))
+      return rows.whereType<Map<dynamic, dynamic>>().map((row) => DetailWork.image(row['file_path'], size: size))
           .whereType<String>().toSet().take(16).toList(growable: false);
     }
     var related = DetailWork.fromTmdb(responses.last['results'], mediaType: type, limit: 20);
@@ -211,12 +212,12 @@ class TmdbApi {
     return TmdbEpisodeArtwork.decodeRows(data['episodes']);
   }
 
-  static Future<Map> search(String keyword, {int page = 1}) {
+  static Future<Map<String, dynamic>> search(String keyword, {int page = 1, CancelToken? cancelToken}) {
     return _get('search/multi', {
       'query': keyword,
       'page': page,
       'include_adult': false,
-    });
+    }, cancelToken: cancelToken);
   }
 
   static String? getImageUrl(String path, {String size = ImageSizes.ORIGINAL}) {

@@ -8,23 +8,29 @@ class DiscoverCancelled implements Exception {
 
 /// A generation or individual operation can be cancelled without waiting for JS.
 class DiscoverCancellation {
+  DiscoverCancellation({bool Function()? isCurrent}) : _isCurrent = isCurrent;
+
   static final _zoneKey = Object();
   static DiscoverCancellation? get current =>
       Zone.current[_zoneKey] as DiscoverCancellation?;
 
   Object? _reason;
+  final bool Function()? _isCurrent;
   final _listeners = <void Function(Object)>{};
-  bool get cancelled => _reason != null;
+  bool get cancelled {
+    // A queued operation may outlive its screen without an explicit event.
+    // Check at execution boundaries instead of keeping a polling timer alive.
+    if (_reason == null && _isCurrent?.call() == false) cancel();
+    return _reason != null;
+  }
 
   void throwIfCancelled() {
-    final reason = _reason;
-    if (reason != null) throw reason;
+    if (cancelled) throw _reason!;
   }
 
   void Function() onCancel(void Function(Object) listener) {
-    final reason = _reason;
-    if (reason != null) {
-      listener(reason);
+    if (cancelled) {
+      listener(_reason!);
       return () {};
     }
     _listeners.add(listener);
@@ -32,7 +38,7 @@ class DiscoverCancellation {
   }
 
   void cancel([Object reason = const DiscoverCancelled()]) {
-    if (cancelled) return;
+    if (_reason != null) return;
     _reason = reason;
     final listeners = _listeners.toList();
     _listeners.clear();

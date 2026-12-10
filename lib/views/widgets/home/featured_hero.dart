@@ -6,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 import 'preview_visibility.dart';
+import 'preview_visibility_observer.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'dart:ui' show ImageFilter;
 
@@ -21,7 +22,6 @@ import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
-import 'featured_media_controls.dart';
 import 'youtube_preview_view.dart';
 import 'youtube_preview_layout.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -93,9 +93,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   bool get _previewVisible => _visible && _windowVisible && _heroVisible;
   final _heroBounds = GlobalKey();
   final _youtubeBounds = GlobalKey();
-  Timer? _visibilityTimer;
+  late final _visibilityObserver = PreviewVisibilityObserver(_checkGeometry);
+  Size? _visibilityLayoutSize;
   ScrollPosition? _homeScroll;
-  bool _scrollPaused = false, _scrollCheckQueued = false;
+  bool _scrollPaused = false;
 
   void _observeHomeScroll() {
     final next = Scrollable.maybeOf(context,axis:Axis.vertical)?.position;
@@ -106,25 +107,29 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _scheduleScrollCheck();
   }
 
-  void _scheduleScrollCheck() {
-    if (!mounted || _scrollCheckQueued) return;
-    _scrollCheckQueued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollCheckQueued = false;
-      if (!mounted) return;
-      final position = _homeScroll;
-      // Small hysteresis ignores pixel rounding and elastic overscroll.
-      final distance = position != null && position.hasContentDimensions
-        ? position.pixels-position.minScrollExtent : 0.0;
-      final paused = distance > (_scrollPaused ? 4 : 12);
-      if (paused == _scrollPaused) return;
-      if (!paused) _checkVisibility();
+  void _scheduleScrollCheck() => _visibilityObserver.request();
+
+  void _checkGeometry() {
+    if (!mounted) return;
+    final position = _homeScroll;
+    // Preserve the existing hysteresis and preview/carousel pause behavior.
+    final distance = position != null && position.hasContentDimensions
+      ? position.pixels-position.minScrollExtent : 0.0;
+    final paused = distance > (_scrollPaused ? 4 : 12);
+    final changed = paused != _scrollPaused;
+    if (changed) {
       setState(() => _scrollPaused = paused);
       _mediaController.setScrollPaused(paused);
       widget.onScrollPauseChanged?.call(paused);
-      if (!paused) _syncPreview();
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
+    }
+    _checkVisibility();
+    if (changed && !paused) _syncPreview();
+    _syncVisibilityWatchdog();
+  }
+
+  void _syncVisibilityWatchdog() {
+    _visibilityObserver.watchNativeSurface(
+      _visible && _windowVisible && _youtubeSurface);
   }
   int _windowEpoch = 0;
   bool _manualPreview = false;
@@ -170,6 +175,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _mediaController.setSurfaceVisible(false);
     _mediaController.suspend();
     _previewKey = null;
+    _syncVisibilityWatchdog();
   }
 
   Future<void> _refreshWindow() async {
@@ -185,7 +191,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     PreviewDiagnostics.trace(PreviewTraceStage.windowCheck, focused: visible, active: _visible);
     if (!visible) { _windowUnavailable(); return; }
     if (!_windowVisible) setState(() => _windowVisible = true);
-    _checkVisibility();
+    _visibilityObserver.request();
   }
 
   @override
@@ -199,7 +205,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void onWindowFocus() { unawaited(_refreshWindow()); }
   @override
-  void onWindowResize() { WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisibility()); }
+  void onWindowResize() => _visibilityObserver.request();
+  @override
+  void didChangeMetrics() => _visibilityObserver.request();
   bool get _reduceMotion => _systemReduceMotion || !widget.profile.animations || !widget.animations || !_visible;
   int _imageIndex = 0;
   int _artworkGeneration = 0;
@@ -295,10 +303,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   }
   late final _mediaController = widget.mediaController ?? FeaturedMediaController();
   bool get _youtubeSurface => _mediaController.surfaceSource == TrailerSource.youtube;
-  bool get _videoReady => !_youtubeSurface && _mediaController.videoVisible;
-  bool get _playing => _mediaController.playing;
-  bool get _muted => _mediaController.muted;
-  Widget? get _video => _youtubeSurface ? null : _mediaController.surface;
   String? _previewKey;
   bool _openingTrailer = false;
   int _trailerGeneration = 0;
@@ -336,6 +340,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _mediaChanged() {
     if (!mounted) return;
     setState(() {});
+    _syncVisibilityWatchdog();
+    _visibilityObserver.request();
     final callback = widget.onMediaState;
     final state = _mediaController.state;
     final key = _previewKey;
@@ -354,7 +360,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     WidgetsBinding.instance.addObserver(this);
     if (_desktop) windowManager.addListener(this);
     _windowVisible = !_desktop;
-    _visibilityTimer = Timer.periodic(const Duration(milliseconds: 150), (_) => _checkVisibility());
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_refreshWindow()); });
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
@@ -377,7 +382,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _invalidateTrailer(); _manualPreview = false; _heroVisible = false;
       _mediaController.setSurfaceVisible(false);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisibility());
+    _visibilityObserver.request();
+    _syncVisibilityWatchdog();
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
     _resolveArtwork();
@@ -425,6 +431,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _syncPreview();
     }
     _resolveArtwork();
+    _visibilityObserver.request();
+    _syncVisibilityWatchdog();
   }
 
   void _episodeReservationChanged() {
@@ -434,6 +442,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _nativeVisible = false;
       _mediaController.setSurfaceVisible(false);
       _previewKey = null;
+      _syncVisibilityWatchdog();
       return;
     }
     // The home route may become visible while the episode is still disposing.
@@ -537,7 +546,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     ++_artworkGeneration;
     _synopsisToken?.cancel('Featured title disposed');
     ++_windowEpoch;
-    _visibilityTimer?.cancel();
+    _visibilityObserver.dispose();
     _homeScroll?.removeListener(_scheduleScrollCheck);
     if (_desktop) windowManager.removeListener(this);
     WidgetsBinding.instance.removeObserver(this);
@@ -561,6 +570,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         final heroHeight = constraints.constrainHeight(
           featuredHeroHeight(constraints.maxWidth, viewportHeight, scale),
         );
+        final layoutSize = Size(constraints.maxWidth, heroHeight);
+        if (_visibilityLayoutSize != layoutSize) {
+          _visibilityLayoutSize = layoutSize;
+          _visibilityObserver.request();
+        }
         final geometry = YouTubePreviewGeometry.calculate(
           constraints.maxWidth, math.min(heroHeight, viewportHeight),
         );
@@ -606,7 +620,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
                 colors: [Colors.transparent, Colors.transparent, c.background.withOpacity(.94)],
                 stops: const [0, .48, 1],
               ))),
-              if (!_videoReady && _imageIndex < _images.length &&
+              if (_imageIndex < _images.length &&
                   _images[_imageIndex].poster && !compact && constraints.maxWidth >= 900 && scale <= 1.3)
                 Positioned(right: 46, top: 42, bottom: 42,
                   width: (constraints.maxWidth * .23).clamp(130.0, 280.0).toDouble(),
@@ -625,16 +639,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           onClose: _mediaController.skip,
           fallback: Stack(fit: StackFit.expand, children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, _videoReady ? 76 : 36),
+              padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, 36),
               child: FadeTransition(opacity: _entrance, child: info),
             ),
-            if (_videoReady)
-              Positioned(right: 12, bottom: 12, child: FeaturedMediaControls(
-                playing: _playing, muted: _muted,
-                onPlayback: () async { await _mediaController.togglePlayback(); },
-                onMute: () async { await _mediaController.toggleMute(); },
-                onSkip: _mediaController.skip,
-              )),
           ]),
         );
       });
@@ -662,15 +669,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         current.poster && widget.profile.animations
           ? ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: image))
           : image,
-      if (_video != null)
-        IgnorePointer(
-          ignoring: !_videoReady,
-          child: AnimatedOpacity(
-            opacity: _videoReady ? 1 : 0,
-            duration: !_videoReady || _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
-            child: _video!,
-          ),
-        ),
     ]);
   }
 

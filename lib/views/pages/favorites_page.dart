@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:hive/hive.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/extension_item_card.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
@@ -19,49 +23,92 @@ class FavoritesPage extends fluent.StatefulWidget {
 }
 
 class _FavoritesPageState extends fluent.State<FavoritesPage> {
+  late Future<List<Favorite>> _favorites;
+  late final StreamSubscription<void> _favoritesChanges;
+  late final StreamSubscription<BoxEvent> _catalogChanges;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFavorites();
+    _favoritesChanges = DatabaseService.db.favorites.watchLazy().listen((_) {
+      if (mounted) setState(_loadFavorites);
+    });
+    _catalogChanges = JiruHubStorage.settings.watch().listen((event) {
+      if (mounted &&
+          (event.key == UnifiedCatalogStore.bindingsKey ||
+              event.key == UnifiedCatalogStore.preferencesKey)) {
+        // Recompute grouping/destinations using the existing query result.
+        setState(() {});
+      }
+    });
+  }
+
+  void _loadFavorites() {
+    _favorites = DatabaseService.getFavoritesByType(type: widget.type);
+  }
+
+  @override
+  void didUpdateWidget(covariant FavoritesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.type != widget.type) _loadFavorites();
+  }
+
+  @override
+  void dispose() {
+    _favoritesChanges.cancel();
+    _catalogChanges.cancel();
+    super.dispose();
+  }
+
   Widget _buildAndroid(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.type == null ? 'Mi biblioteca' : FlutterI18n.translate(
-            context,
-            "home.favorite-all",
-            translationParams: {
-              "type": ExtensionUtils.typeToString(widget.type!).toLowerCase(),
-            },
-          ),
+          widget.type == null
+              ? 'Mi biblioteca'
+              : FlutterI18n.translate(
+                  context,
+                  "home.favorite-all",
+                  translationParams: {
+                    "type": ExtensionUtils.typeToString(widget.type!)
+                        .toLowerCase(),
+                  },
+                ),
         ),
       ),
       body: FutureBuilder(
-        future: DatabaseService.getFavoritesByType(type: widget.type),
+        future: _favorites,
         builder: ((context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: Text("${snapshot.error}"),
-            );
+            return Center(child: Text("${snapshot.error}"));
           }
 
           if (!snapshot.hasData) {
             return const SizedBox(
               height: 300,
-              child: Center(
-                child: ProgressRing(),
-              ),
+              child: Center(child: ProgressRing()),
             );
           }
-          final raw=snapshot.data;
-          final data=raw==null?null:UnifiedCatalogStore.collapse(raw,type:(f)=>f.type,source:(f)=>(package:f.package,url:f.url));
+          final raw = snapshot.data;
+          final data = raw == null
+              ? null
+              : UnifiedCatalogStore.collapse(
+                  raw,
+                  type: (f) => f.type,
+                  source: (f) => (package: f.package, url: f.url),
+                );
 
           if (data != null && data.isEmpty) {
-            return Center(
-              child: Text("common.no-result".i18n),
-            );
+            return Center(child: Text("common.no-result".i18n));
           }
           return LayoutBuilder(
             builder: (context, constraints) => GridView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: (constraints.maxWidth ~/ 120).clamp(1, 100).toInt(),
+                crossAxisCount: (constraints.maxWidth ~/ 120)
+                    .clamp(1, 100)
+                    .toInt(),
                 childAspectRatio: 0.7,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
@@ -69,7 +116,10 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
               itemCount: data!.length,
               itemBuilder: (context, index) {
                 final item = data[index];
-                final target=UnifiedCatalogStore.playableDestination(item.package,item.url);
+                final target = UnifiedCatalogStore.playableDestination(
+                  item.package,
+                  item.url,
+                );
                 return ExtensionItemCard(
                   title: item.title,
                   url: target.url,
@@ -95,14 +145,16 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
               Expanded(
                 flex: 2,
                 child: Text(
-                  widget.type == null ? 'Mi biblioteca' : FlutterI18n.translate(
-                    context,
-                    "home.favorite-all",
-                    translationParams: {
-                      "type": ExtensionUtils.typeToString(widget.type!)
-                          .toLowerCase(),
-                    },
-                  ),
+                  widget.type == null
+                      ? 'Mi biblioteca'
+                      : FlutterI18n.translate(
+                          context,
+                          "home.favorite-all",
+                          translationParams: {
+                            "type": ExtensionUtils.typeToString(widget.type!)
+                                .toLowerCase(),
+                          },
+                        ),
                   style: fluent.FluentTheme.of(context).typography.subtitle,
                 ),
               ),
@@ -112,57 +164,59 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
           const SizedBox(height: 16),
           Expanded(
             child: FutureBuilder(
-              future: DatabaseService.getFavoritesByType(type: widget.type),
+              future: _favorites,
               builder: ((context, snapshot) {
                 if (snapshot.hasError) {
-                  return Center(
-                    child: Text(
-                      snapshot.error.toString(),
-                    ),
-                  );
+                  return Center(child: Text(snapshot.error.toString()));
                 }
 
                 if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
+                  return const Center(child: CircularProgressIndicator());
                 }
 
-                final raw=snapshot.data;
-          final data=raw==null?null:UnifiedCatalogStore.collapse(raw,type:(f)=>f.type,source:(f)=>(package:f.package,url:f.url));
+                final raw = snapshot.data;
+                final data = raw == null
+                    ? null
+                    : UnifiedCatalogStore.collapse(
+                        raw,
+                        type: (f) => f.type,
+                        source: (f) => (package: f.package, url: f.url),
+                      );
 
                 if (data == null) {
-                  return const Center(
-                    child: Text('No data'),
-                  );
+                  return const Center(child: Text('No data'));
                 }
 
                 return LayoutBuilder(
                   builder: ((context, constraints) => GridView.builder(
-                        padding:
-                            const EdgeInsets.only(right: 8, bottom: 8, top: 8),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: (constraints.maxWidth ~/ 160).clamp(1, 100).toInt(),
-                          childAspectRatio: 0.6,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
-                        ),
-                        itemCount: data.length,
-                        itemBuilder: (context, index) {
-                          final item = data[index];
-                final target=UnifiedCatalogStore.playableDestination(item.package,item.url);
-                          return ExtensionItemCard(
-                            title: item.title,
-                            url: target.url,
-                            package: target.package,
-                            cover: item.cover,
-                          );
-                        },
-                      )),
+                    padding: const EdgeInsets.only(right: 8, bottom: 8, top: 8),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: (constraints.maxWidth ~/ 160)
+                          .clamp(1, 100)
+                          .toInt(),
+                      childAspectRatio: 0.6,
+                      crossAxisSpacing: 16,
+                      mainAxisSpacing: 16,
+                    ),
+                    itemCount: data.length,
+                    itemBuilder: (context, index) {
+                      final item = data[index];
+                      final target = UnifiedCatalogStore.playableDestination(
+                        item.package,
+                        item.url,
+                      );
+                      return ExtensionItemCard(
+                        title: item.title,
+                        url: target.url,
+                        package: target.package,
+                        cover: item.cover,
+                      );
+                    },
+                  )),
                 );
               }),
             ),
-          )
+          ),
         ],
       ),
     );

@@ -22,15 +22,18 @@ class ComicReaderContent extends StatefulWidget {
 }
 
 class _ComicReaderContentState extends State<ComicReaderContent> {
-  @override
-  void initState() {
-    super.initState();
-  }
+  final FocusNode _focusNode = FocusNode();
 
   late final _c = Get.find<ComicController>(tag: widget.tag);
 
   // 按下数量
   final List<int> _pointer = [];
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   Widget _buildPlaceholder(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
@@ -75,7 +78,7 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
       backgroundColor = fluent.FluentTheme.of(context).micaBackgroundColor;
     }
     return RawKeyboardListener(
-      focusNode: FocusNode(),
+      focusNode: _focusNode,
       autofocus: true,
       onKey: _c.onKey,
       child: Container(

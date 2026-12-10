@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart';
 import 'package:jiruhub/data/services/extension_jscore_plugin.dart';
+import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -17,14 +18,13 @@ import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:quickjs_engine/quickjs_engine.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
 
 class ExtensionService {
   static const bool _useLegacyJscBridge = false;
-  late JavascriptRuntime runtime;
+  late ExtensionJavascriptRuntime runtime;
   late Extension extension;
   String _cuurentRequestUrl = '';
   String evalString = '';
@@ -35,7 +35,7 @@ class ExtensionService {
   final _operations = ExtensionOperationQueue();
   bool _retired = false;
   DiscoverCancellation? _activeDiscovery;
-  Future<ExtensionService> initRuntime(Extension ext) async {
+  Future<ExtensionService> initRuntime(Extension ext, {String? script}) async {
     extension = ext;
     className = extension.package.replaceAll('.', '');
     // example: if the package name is com.example.extension the class name will be comexampleextension
@@ -47,11 +47,30 @@ class ExtensionService {
     // 读取文件
     final file =
         File('${ExtensionUtils.extensionsDir}/${extension.package}.js');
-    final content = file.readAsStringSync();
+    final content = script ?? await file.readAsString();
 
     // 初始化runtime
     // Experimental branch: use the same QuickJS-NG engine and direct bridge.
-    runtime = getJavascriptRuntime(xhr: false);
+    runtime = ExtensionJavascriptRuntime();
+    final initialization = DiscoverCancellation();
+    _activeDiscovery = initialization;
+    try {
+      await runtime.run(() => _initializeRuntime(content));
+      return this;
+    } catch (_) {
+      // No caller owns this runtime until initialization succeeds. Cancel any
+      // load() requests before releasing the partially initialized native VM.
+      initialization.cancel('Extension initialization failed');
+      _retired = true;
+      isinit = false;
+      try { await runtime.close(); } catch (_) {}
+      rethrow;
+    } finally {
+      _activeDiscovery = null;
+    }
+  }
+
+  Future<void> _initializeRuntime(String content) async {
     await runtime.enableFetch();
 
     jsLog(dynamic args) {
@@ -299,7 +318,6 @@ class ExtensionService {
     }
     // 初始化运行扩展
     await _initRunExtension(content);
-    return this;
   }
 
   _initRunExtension(String extScript) async {
@@ -706,7 +724,7 @@ async function stringify(callback) {
   Future<void> retire() async {
     if (_retired) return;
     _retired = true;
-    await _operations.run(() async => runtime.dispose());
+    await _operations.run(runtime.close);
   }
 
   void _checkActive() {

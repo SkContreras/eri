@@ -16,19 +16,15 @@ class I18nUtils {
       useCountryCode: false,
       fallbackFile: 'en',
       basePath: 'assets/i18n',
-      forcedLocale: Locale(JiruHubStorage.getSetting(SettingKey.language)),
+      forcedLocale: Locale(
+        JiruHubStorage.getSetting(SettingKey.language) as String,
+      ),
       decodeStrategies: [JsonDecodeStrategy()],
     ),
   );
 
-// 获取当前语言
-  static Locale? get currentLanguage {
-    final context = _context;
-    return context == null ? null : FlutterI18n.currentLocale(context);
-  }
-
-// 切换语言
-  static Future changeLanguage(String locale) async {
+  // 切换语言
+  static Future<void> changeLanguage(String locale) async {
     final context = _context;
     if (context == null) return;
     await FlutterI18n.refresh(context, Locale(locale));

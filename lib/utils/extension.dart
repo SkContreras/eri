@@ -35,7 +35,7 @@ class ExtensionUtils {
   // 初始化扩展
   static ensureInitialized() async {
     // 创建目录
-    Directory(extensionsDir).createSync(recursive: true);
+    await Directory(extensionsDir).create(recursive: true);
     if (Platform.isWindows) await _seedPackagedExtensions();
     await _loadExtensions();
     // 监听目录变化
@@ -81,7 +81,7 @@ class ExtensionUtils {
 
   static _loadExtensions() async {
     // 获取扩展列表
-    final extensionsList = Directory(extensionsDir).listSync();
+    final extensionsList = await Directory(extensionsDir).list().toList();
     // 遍历扩展列表
     for (final extension in extensionsList) {
       await installByPath(extension.path);
@@ -134,10 +134,10 @@ class ExtensionUtils {
     if (runtime != null) unawaited(runtime.retire());
   }
 
-  static Future<void> _loadInstalled(Extension extension) async {
+  static Future<void> _loadInstalled(Extension extension, {String? script}) async {
     final package = extension.package;
     if (isEnabled(package)) {
-      final runtime = await ExtensionService().initRuntime(extension);
+      final runtime = await ExtensionService().initRuntime(extension, script: script);
       _retireRuntime(package);
       runtimes[package] = runtime;
     }
@@ -157,8 +157,8 @@ class ExtensionUtils {
         throw StateError('The extension is being updated.');
       }
       try {
-        File(savePath).writeAsStringSync(res.data!);
-        await _loadInstalled(ext);
+        await File(savePath).writeAsString(res.data!);
+        await _loadInstalled(ext, script: res.data!);
       } finally {
         _loading.remove(ext.package);
       }
@@ -192,8 +192,8 @@ class ExtensionUtils {
         throw StateError('The extension is being updated.');
       }
       try {
-        File(savePath).writeAsStringSync(script);
-        await _loadInstalled(ext);
+        await File(savePath).writeAsString(script);
+        await _loadInstalled(ext, script: script);
       } finally {
         _loading.remove(ext.package);
       }
@@ -235,7 +235,7 @@ class ExtensionUtils {
         if (_loading.contains(ext.package)) return;
         _loading.add(ext.package);
         try {
-          await _loadInstalled(ext);
+          await _loadInstalled(ext, script: content);
         } finally {
           _loading.remove(ext.package);
         }

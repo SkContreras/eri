@@ -112,11 +112,13 @@ class _GridItemTileState extends State<GridItemTile> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onHover: (event) {
+        if (_isHover) return;
         setState(() {
           _isHover = true;
         });
       },
       onExit: (event) {
+        if (!_isHover) return;
         setState(() {
           _isHover = false;
         });

@@ -4,15 +4,25 @@ import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/buffered_log_writer.dart';
 import 'package:path/path.dart' as path;
 
 final logger = Logger('Miru');
 
 class MiruLog {
-  static final logFilePath = path.join(JiruHubDirectory.getDirectory, 'jiruhub.log');
+  static final logFilePath = path.join(
+    JiruHubDirectory.getDirectory,
+    'jiruhub.log',
+  );
 
   static bool _initialized = false;
   static bool _storageReady = false;
+  static final _writer = BufferedLogWriter(
+    File(logFilePath),
+    onError: (error, stack) => debugPrint('Unable to write log: $error'),
+  );
+
+  static Future<void> flush() => _writer.flush();
 
   static void enableFileLogging() => _storageReady = true;
 
@@ -40,13 +50,10 @@ class MiruLog {
 
   // 写入日志到文件
   static void writeLogToFile(String log) {
-    if (!_storageReady || JiruHubStorage.getSetting(SettingKey.saveLog) != true) {
+    if (!_storageReady ||
+        JiruHubStorage.getSetting(SettingKey.saveLog) != true) {
       return;
     }
-    final file = File(logFilePath);
-    file.writeAsStringSync('$log\n', mode: FileMode.append);
-    if (file.lengthSync() > 1024 * 1024 * 10) {
-      file.deleteSync();
-    }
+    _writer.add(log);
   }
 }

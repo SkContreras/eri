@@ -873,8 +873,9 @@ class _SettingsPageState extends State<SettingsPage> {
               buildSubtitle: () => 'settings.export-log-subtitle'.i18n,
               trailing: PlatformWidget(
                 androidWidget: TextButton(
-                  onPressed: () {
-                    Share.shareXFiles([XFile(MiruLog.logFilePath)]);
+                  onPressed: () async {
+                    await MiruLog.flush();
+                    await Share.shareXFiles([XFile(MiruLog.logFilePath)]);
                   },
                   child: Text('common.export'.i18n),
                 ),
@@ -886,7 +887,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       fileName: 'jiruhub.log',
                     );
                     if (path != null) {
-                      File(MiruLog.logFilePath).copy(path);
+                      await MiruLog.flush();
+                      await File(MiruLog.logFilePath).copy(path);
                     }
                   },
                   child: Text('common.export'.i18n),

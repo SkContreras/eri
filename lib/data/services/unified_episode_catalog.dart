@@ -5,7 +5,6 @@ import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/data/services/episode_ordinal.dart';
 import 'package:jiruhub/data/services/anime_lists_mapping.dart';
 import 'package:jiruhub/data/services/episode_timeline.dart';
-import 'dart:convert';
 import 'package:jiruhub/data/services/source_quality.dart';
 export 'package:jiruhub/data/services/source_quality.dart';
 export 'package:jiruhub/data/services/hls_source_manifest.dart';
@@ -42,7 +41,6 @@ class EpisodeDestination {
   final CatalogSourceDetail source;
   final int group,index;
   final EpisodeTimelineBinding? timeline;
-  String get progressScope=>timeline?.scope??jsonEncode([source.package,source.version,source.url,group,episode.url]);
   ExtensionEpisodeGroup get episodeGroup=>source.detail.episodes![group];
   ExtensionEpisode get episode=>episodeGroup.urls[index];
   CatalogAudio get audio=>catalogAudio(episodeGroup);
@@ -155,6 +153,18 @@ class UnifiedEpisodeCatalog {
         (candidates[key]??=[]).add(EpisodeDestination(source,group,index));
       }
       final placement=mapping[release.id];
+      Map<int,List<SeasonSlice>>? resolvedSeasons;
+      List<SeasonSlice> slicesFor(int group){
+        var byGroup=resolvedSeasons;
+        if(byGroup==null){
+          byGroup=<int,List<SeasonSlice>>{};
+          for(final slice in SeasonResolver.resolve(source.detail,tmdb,regularOnly:true)){
+            (byGroup[slice.group]??=[]).add(slice);
+          }
+          resolvedSeasons=byGroup;
+        }
+        return byGroup[group]??const [];
+      }
       for(var g=0;g<groups.length;g++){
         final group=groups[g],label=SeasonTitle.parse(groups[g].title);
         final expected=group.seasonNumber??label.season;
@@ -220,8 +230,7 @@ class UnifiedEpisodeCatalog {
         // Whole-series catalogs must corroborate the *root* and exact
         // TV season boundaries before crossing an installment boundary.
         if(release.id!=structure.root.id||!structure.complete||tvClaims.isEmpty)continue;
-        final slices=SeasonResolver.resolve(source.detail,tmdb,regularOnly:true);
-        for(final slice in slices.where((s)=>s.group==g&&s.season!=null&&s.artworkOffset!=null)){
+        for(final slice in slicesFor(g).where((s)=>s.season!=null&&s.artworkOffset!=null)){
           final count=tmdb?.seasonEpisodeCounts[slice.season];
           final numbers=slice.indices.map((i)=>slice.episodeNumber(group.urls[i])).whereType<int>().toSet();
           final explicit=expected!=null&&expected==slice.season&&label.part==null&&source.verifiedRelease;

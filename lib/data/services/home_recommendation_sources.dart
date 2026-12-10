@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
@@ -20,8 +21,8 @@ class HomeRecommendationSources {
   static const titleVerificationBudget = Duration(seconds: 7);
 
   /// Bounds a complete phase, including awaits outside individual source probes.
-  /// A timed-out extension Future cannot be cancelled here; the active guard
-  /// prevents its eventual result from starting more work or changing the plan.
+  /// Cancel transport and queued extension work when this phase finishes.
+  /// Running JS still owns its serial runtime slot until it settles.
   static Future<T> withinBudget<T>(Duration budget, {
     required bool Function() current,
     required T Function() fallback,
@@ -29,17 +30,22 @@ class HomeRecommendationSources {
   }) async {
     final clock = Stopwatch()..start();
     var finished = false;
-    bool active() => !finished && current() && clock.elapsed < budget;
+    final scope = DiscoverCancellation(isCurrent: current);
+    final detach = DiscoverCancellation.current?.onCancel(scope.cancel);
+    bool active() => !finished && !scope.cancelled && clock.elapsed < budget;
     Duration remaining() {
       final left = budget - clock.elapsed;
       return active() && left > Duration.zero ? left : Duration.zero;
     }
     try {
       if (!active()) return fallback();
-      final value = await work(active, remaining).timeout(budget, onTimeout: fallback);
+      final value = await scope.run(() => work(active, remaining))
+          .timeout(budget, onTimeout: fallback);
       return active() ? value : fallback();
     } finally {
       finished = true;
+      detach?.call();
+      scope.cancel('Home phase completed');
       clock.stop();
     }
   }
@@ -107,6 +113,9 @@ class HomeRecommendationSources {
     final ordered=packages.toSet().where(sources.containsKey).where((p)=>
       preference.mode!=SourceMode.manual||p==preference.package).toList();
     if(ordered.isEmpty)return null;
+    final scope = DiscoverCancellation(
+      isCurrent: () => !result.isCompleted && current());
+    final detach = DiscoverCancellation.current?.onCancel(scope.cancel);
     final scores=<String,double>{};
     for(final p in ordered){
       final runtime=sources[p]!;
@@ -119,7 +128,7 @@ class HomeRecommendationSources {
     final queue=ordered.iterator;
     HomeAnimeSource? best;
     Timer? grace;
-    bool active()=>!result.isCompleted&&current();
+    bool active()=>!scope.cancelled;
     void finish(){if(!result.isCompleted)result.complete(current()?best:null);}
     void accept(HomeAnimeSource row){
       if(best==null||score(row.package)>score(best!.package))best=row;
@@ -134,7 +143,7 @@ class HomeRecommendationSources {
         final runtime = sources[package];
         if (runtime == null) continue;
         try {
-          final url = await probe(package, runtime, active);
+          final url = await scope.run(() => probe(package, runtime, active));
           if (url != null && active()) accept((package:package,url:url));
         } catch (_) {
           // Continue with the next enabled extension.
@@ -149,6 +158,37 @@ class HomeRecommendationSources {
       return await result.future;
     } finally {
       timer.cancel();grace?.cancel();
+      detach?.call();
+      scope.cancel('Home source selection completed');
+    }
+  }
+
+  // Future.timeout alone only stops waiting. Give each request its own scope
+  // so a slow alias is cancelled without cancelling the remaining aliases.
+  static Future<T> _request<T>(Future<T> Function() work,
+      bool Function() active) async {
+    final operation = DiscoverCancellation(isCurrent: active);
+    final result = Completer<T>();
+    final stop = operation.onCancel((reason) {
+      if (!result.isCompleted) result.completeError(reason);
+    });
+    final detach = DiscoverCancellation.current?.onCancel(operation.cancel);
+    final timer = Timer(_requestTimeout, () => operation.cancel(
+      TimeoutException('Home source request timed out', _requestTimeout)));
+    try {
+      if (!operation.cancelled) {
+        unawaited(Future<T>.sync(() => operation.run(work)).then((value) {
+          if (!result.isCompleted) result.complete(value);
+        }, onError: (Object error, StackTrace stack) {
+          if (!result.isCompleted) result.completeError(error, stack);
+        }));
+      }
+      return await result.future;
+    } finally {
+      timer.cancel();
+      detach?.call();
+      stop();
+      operation.cancel('Home source request completed');
     }
   }
 
@@ -159,7 +199,7 @@ class HomeRecommendationSources {
     for (final query in aliases.values) {
       if (!active()) return null;
       try {
-        final results = await runtime.search(query, 1).timeout(_requestTimeout);
+        final results = await _request(() => runtime.search(query, 1), active);
         if (!active()) return null;
         final matches = results.where((r) => matchesTitle?.call(r.title) ??
             aliases.containsKey(AnimeDiscovery.normalize(r.title)))
@@ -232,7 +272,7 @@ class HomeRecommendationSources {
         Future<bool> accept(String url) async {
           if (!active() || url.trim().isEmpty || !checked.add(url)) return false;
           try {
-            final detail = await runtime.detail(url).timeout(_requestTimeout);
+            final detail = await _request(() => runtime.detail(url), active);
             if (!active() || !titleMatches(detail.title) || !_hasEpisodes(detail)) return false;
             final source = (package: package, url: url);
             if (rememberIdentity && id != null &&

@@ -14,15 +14,6 @@ typedef PreparedEpisode=({EpisodeDestination destination,ExtensionBangumiWatch w
 abstract final class UnifiedPlaybackSelection {
   static final _http=Dio(BaseOptions(connectTimeout:const Duration(seconds:2),
     receiveTimeout:const Duration(seconds:2),followRedirects:false));
-  static int? manifestHeight(String manifest){
-    // Legacy helper: parse the highest explicit resolution (without inventing
-    // a bandwidth value for older callers/tests that supply abbreviated rows).
-    if(!manifest.trimLeft().startsWith('#EXTM3U'))return null;
-    final rows=RegExp(r'(?:^|\n)#EXT-X-STREAM-INF:[^\n]*?\bRESOLUTION=\d{1,5}x(\d{1,5})(?:,|\r?\n|$)')
-      .allMatches(manifest).map((m)=>int.tryParse(m.group(1)??'')).whereType<int>()
-      .where((n)=>n>0&&n<=4320).toList()..sort();
-    return rows.lastOrNull;
-  }
   /// Inspect only the master of a stream already returned by an enabled
   /// extension. No segments, no MP4 download, no redirect or second player.
   static Future<HlsSourceManifest?> inspect(ExtensionBangumiWatch watch,DiscoverCancellation cancellation)async{

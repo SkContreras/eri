@@ -1,0 +1,132 @@
+name: Comprobar optimizaciones
+
+on:
+  push:
+    branches: [codex/performance-cleanup]
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'Web/**'
+      - 'pubspec.*'
+      - '.github/workflows/verify-performance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter fijado por el proyecto
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Preparar el motor QuickJS para las pruebas nativas
+        run: |
+          tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-native-test"
+          echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-native-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
+      - name: Pruebas de regresión y comportamiento
+        run: |
+          mapfile -t suites < <(find test -maxdepth 1 -name '*_test.dart' ! -name 'preview_discover_test.dart' | sort)
+          flutter test --no-pub --reporter expanded "${suites[@]}"
+      - name: Análisis de archivos modificados en esta optimización
+        if: success() || failure()
+        run: |
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings \
+            lib/controllers/application_controller.dart \
+            lib/controllers/binding_search_controller.dart \
+            lib/controllers/search_controller.dart \
+            lib/controllers/tracking_page_controller.dart \
+            lib/controllers/watch/video_controller.dart \
+            lib/data/providers/anilist_provider.dart \
+            lib/data/providers/anime_discovery.dart \
+            lib/data/providers/bt_server_provider.dart \
+            lib/data/providers/tmdb_provider.dart \
+            lib/data/services/database_service.dart \
+            lib/data/services/discover_request_scheduler.dart \
+            lib/data/services/extension_javascript_runtime.dart \
+            lib/data/services/extension_service.dart \
+            lib/data/services/home_recommendation_sources.dart \
+            lib/data/services/offline_anime_index.dart \
+            lib/data/services/source_quality.dart \
+            lib/data/services/unified_catalog_store.dart \
+            lib/data/services/unified_episode_catalog.dart \
+            lib/data/services/unified_playback_selection.dart \
+            lib/main.dart \
+            lib/services/media/playback_lifecycle.dart \
+            lib/services/media/torrent_lease.dart \
+            lib/utils/buffered_log_writer.dart \
+            lib/utils/extension.dart \
+            lib/utils/i18n.dart \
+            lib/utils/log.dart \
+            lib/views/dialogs/anilist_binding_dialog.dart \
+            lib/views/dialogs/tmdb_binding.dart \
+            lib/views/pages/favorites_page.dart \
+            lib/views/pages/settings/settings_page.dart \
+            lib/views/pages/tracking/anilist_more_page.dart \
+            lib/views/pages/tracking/anilist_tracking_page.dart \
+            lib/views/pages/watch/reader/comic/comic_reader_content.dart \
+            lib/views/pages/watch/video/video_player_cast.dart \
+            lib/views/pages/watch/video/video_player_desktop_controls.dart \
+            lib/views/pages/watch/video/video_player_mobile_controls.dart \
+            lib/views/pages/watch/video/video_player_subtitles.dart \
+            lib/views/widgets/detail/detail_appbar_flexible_space.dart \
+            lib/views/widgets/detail/detail_appbar_title.dart \
+            lib/views/widgets/detail/detail_background_color.dart \
+            lib/views/widgets/grid_item_tile.dart \
+            lib/views/widgets/home/featured_hero.dart \
+            lib/views/widgets/home/preview_visibility_observer.dart \
+            test/binding_search_controller_test.dart \
+            test/buffered_log_writer_test.dart \
+            test/data_storage_performance_test.dart \
+            test/detail_scroll_lifecycle_test.dart \
+            test/extension_javascript_runtime_native_test.dart \
+            test/extension_javascript_runtime_test.dart \
+            test/favorites_data_lifecycle_test.dart \
+            test/home_recommendation_sources_test.dart \
+            test/offline_anime_index_test.dart \
+            test/playback_resource_lifecycle_test.dart \
+            test/preview_visibility_observer_test.dart \
+            test/tracking_data_lifecycle_test.dart \
+            test/unified_episode_catalog_test.dart
+      - name: Contrato del puente de previews
+        if: success() || failure()
+        run: node --test tools/youtube_preview_probe/bridge.test.cjs
+      - name: Contratos de extensiones
+        if: success() || failure()
+        run: node test/verify_discover_ext.cjs
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run build
+      - run: node --test test/developer-profile.test.mjs

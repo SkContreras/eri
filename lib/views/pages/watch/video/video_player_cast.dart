@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:dlna_dart/dlna.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -17,6 +18,7 @@ class VideoPlayerCast extends StatefulWidget {
 
 class _VideoPlayerCastState extends State<VideoPlayerCast> {
   late DLNAManager searcher;
+  StreamSubscription<dynamic>? _devices;
   Map<String, DLNADevice> deviceList = {};
 
   @override
@@ -28,18 +30,30 @@ class _VideoPlayerCastState extends State<VideoPlayerCast> {
   _init() async {
     searcher = DLNAManager();
     logger.info('DLNA searching devices...');
-    final m = await searcher.start();
-    m.devices.stream.listen((deviceList) {
-      logger.info('DLNA devices: $deviceList');
-      setState(() {
-        this.deviceList = deviceList;
+    try {
+      final m = await searcher.start();
+      if (!mounted) {
+        // start() can finish after dispose() already called stop().
+        searcher.stop();
+        return;
+      }
+      _devices = m.devices.stream.listen((deviceList) {
+        if (!mounted) return;
+        logger.info('DLNA devices: $deviceList');
+        setState(() {
+          this.deviceList = deviceList;
+        });
       });
-    });
+    } catch (error) {
+      logger.warning('DLNA discovery failed: $error');
+    }
   }
 
   @override
   void dispose() {
     logger.info('DLNA stop searching devices...');
+    _devices?.cancel();
+    _devices = null;
     searcher.stop();
     super.dispose();
   }

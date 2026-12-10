@@ -8,10 +8,7 @@ import 'package:jiruhub/views/widgets/cache_network_image.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
 
 class DetailAppbarflexibleSpace extends StatefulWidget {
-  const DetailAppbarflexibleSpace({
-    super.key,
-    this.tag,
-  });
+  const DetailAppbarflexibleSpace({super.key, this.tag});
 
   final String? tag;
 
@@ -23,30 +20,37 @@ class DetailAppbarflexibleSpace extends StatefulWidget {
 class _DetailAppbarflexibleSpaceState extends State<DetailAppbarflexibleSpace> {
   late DetailPageController c = Get.find(tag: widget.tag);
 
-  double _offset = 1;
-  // static const anlistExtensionMap = <ExtensionType, String>{
-  //   ExtensionType.bangumi: "ANIME",
-  //   ExtensionType.manga: "MANGA",
-  // };
+  final _opacity = ValueNotifier<double>(299 / 300);
 
   @override
   void initState() {
-    c.scrollController.addListener(() {
-      setState(() {
-        _offset = c.scrollController.offset;
-      });
-    });
     super.initState();
+    c.scrollController.addListener(_onScroll);
+    _onScroll();
   }
 
-  double _scrollListener() {
-    if (_offset <= 0) {
-      return 1;
-    } else if (_offset >= 300) {
-      return 0;
-    } else {
-      return (_offset - 300) / (0 - 300);
+  void _onScroll() {
+    if (c.scrollController.hasClients) {
+      _opacity.value = (1 - c.scrollController.offset / 300).clamp(0.0, 1.0);
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant DetailAppbarflexibleSpace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tag != widget.tag) {
+      c.scrollController.removeListener(_onScroll);
+      c = Get.find(tag: widget.tag);
+      c.scrollController.addListener(_onScroll);
+      _onScroll();
+    }
+  }
+
+  @override
+  void dispose() {
+    c.scrollController.removeListener(_onScroll);
+    _opacity.dispose();
+    super.dispose();
   }
 
   @override
@@ -61,10 +65,12 @@ class _DetailAppbarflexibleSpaceState extends State<DetailAppbarflexibleSpace> {
       return false;
     }
 
-    return Obx(
-      () => Opacity(
-        opacity: _scrollListener(),
-        child: Stack(
+    return ValueListenableBuilder<double>(
+      valueListenable: _opacity,
+      builder: (context, opacity, child) =>
+          Opacity(opacity: opacity, child: child),
+      child: Obx(
+        () => Stack(
           children: [
             SizedBox(
               height: 400,
@@ -131,13 +137,11 @@ class _DetailAppbarflexibleSpaceState extends State<DetailAppbarflexibleSpace> {
                             style: Get.theme.textTheme.titleLarge,
                           ),
                           const SizedBox(height: 10),
-                          DetailExtensionTile(
-                            tag: widget.tag,
-                          ),
+                          DetailExtensionTile(tag: widget.tag),
                         ],
                       ),
                     ),
-                  )
+                  ),
                 ],
               ),
             ),
@@ -148,19 +152,9 @@ class _DetailAppbarflexibleSpaceState extends State<DetailAppbarflexibleSpace> {
               bottom: 40,
               child: Row(
                 children: [
-                  Expanded(
-                    child: DetailContinuePlay(
-                      tag: widget.tag,
-                    ),
-                  ),
-                  const SizedBox(
-                    width: 20,
-                  ),
-                  Expanded(
-                    child: DetailFavoriteButton(
-                      tag: widget.tag,
-                    ),
-                  )
+                  Expanded(child: DetailContinuePlay(tag: widget.tag)),
+                  const SizedBox(width: 20),
+                  Expanded(child: DetailFavoriteButton(tag: widget.tag)),
                 ],
               ),
             ),

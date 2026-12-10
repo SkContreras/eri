@@ -4,7 +4,8 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:jiruhub/services/media/playback_lifecycle.dart';
+import 'video_player_subtitles.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -28,37 +29,25 @@ class _VideoPlayerDesktopControlsState
     extends State<VideoPlayerDesktopControls> {
   late final _c = widget.controller;
   final FocusNode _focusNode = FocusNode();
-  Timer? _timer;
-  bool _showControls = true;
-  final _subtitleViewKey = GlobalKey<SubtitleViewState>();
+  final _visibility = PlaybackControlsVisibility();
+  bool get _showControls => _visibility.visible;
 
-  _updateTimer() {
-    _timer?.cancel();
-    _timer = null;
-    setState(() {
-      _showControls = true;
-    });
-    _timer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) {
-        if (mounted) {
-          setState(() {
-            _showControls = false;
-          });
-        }
-      },
-    );
+  void _updateTimer() => _visibility.show();
+
+  void _visibilityChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void initState() {
     super.initState();
+    _visibility.addListener(_visibilityChanged);
     _updateTimer();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _visibility.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -85,30 +74,7 @@ class _VideoPlayerDesktopControlsState
             children: [
               // subtitle
               Positioned.fill(
-                child: Obx(
-                  () {
-                    final textStyle = TextStyle(
-                      height: 1.4,
-                      fontSize: _c.subtitleFontSize.value,
-                      letterSpacing: 0.0,
-                      wordSpacing: 0.0,
-                      color: _c.subtitleFontColor.value,
-                      fontWeight: _c.subtitleFontWeight.value,
-                      backgroundColor:
-                          _c.subtitleBackgroundColor.value.withOpacity(
-                        _c.subtitleBackgroundOpacity.value,
-                      ),
-                    );
-                    return SubtitleView(
-                      controller: _c.videoController,
-                      configuration: SubtitleViewConfiguration(
-                        style: textStyle,
-                        textAlign: _c.subtitleTextAlign.value,
-                      ),
-                      key: _subtitleViewKey,
-                    );
-                  },
-                ),
+                child: VideoPlayerSubtitles(controller: _c),
               ),
               Positioned.fill(
                 child: SizedBox.expand(
@@ -1189,15 +1155,23 @@ class _SeekBarState extends State<_SeekBar> {
   @override
   void initState() {
     super.initState();
+    position = widget.controller.displayPosition(widget.controller.player.state.position);
+    duration = widget.controller.displayDuration(widget.controller.player.state.duration);
     positionSubscription =
         widget.controller.player.stream.position.listen((event) {
-      if (!_isDrag) {
-        position = widget.controller.displayPosition(event);
+      final next = widget.controller.displayPosition(event);
+      // This slider renders whole seconds. Rebuild only its own subtree, not
+      // the controls overlay, and never overwrite an active drag.
+      if (mounted && !_isDrag && next.inSeconds != position.inSeconds) {
+        setState(() => position = next);
       }
     });
     durationSubscription =
         widget.controller.player.stream.duration.listen((event) {
-      duration = widget.controller.displayDuration(event);
+      final next = widget.controller.displayDuration(event);
+      if (mounted && next.inSeconds != duration.inSeconds) {
+        setState(() => duration = next);
+      }
     });
   }
 

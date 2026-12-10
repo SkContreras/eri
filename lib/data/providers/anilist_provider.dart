@@ -20,12 +20,14 @@ enum AnilistMediaListStatus {
 }
 
 class AniListProvider {
+  static final collectionChanges = ValueNotifier<int>(0);
+
   static String get anilistToken {
-    return JiruHubStorage.getSetting(SettingKey.aniListToken);
+    return JiruHubStorage.getSetting(SettingKey.aniListToken) as String;
   }
 
   static String get userid {
-    return JiruHubStorage.getSetting(SettingKey.aniListUserId);
+    return JiruHubStorage.getSetting(SettingKey.aniListUserId) as String;
   }
 
   static const headers = <String, String>{
@@ -34,6 +36,11 @@ class AniListProvider {
   };
 
   static const String apiUrl = 'https://graphql.anilist.co';
+
+  static void _throwIfCancelled(CancelToken? token) {
+    final error = token?.cancelError;
+    if (error != null) throw error;
+  }
 
   static String _typeToQuery(AnilistType type) {
     return (type == AnilistType.anime) ? "ANIME" : "MANGA";
@@ -102,22 +109,28 @@ class AniListProvider {
     }
   }
 
-  static postRequest({
+  static Future<dynamic> postRequest({
     Map<String, dynamic>? varibale,
     required String queryString,
+    CancelToken? cancelToken,
   }) async {
+    _throwIfCancelled(cancelToken);
+    final sessionToken = anilistToken;
     try {
-      final response = await dio.post(
+      final response = await dio.post<dynamic>(
         apiUrl,
         options: Options(headers: {
-          "Authorization": "Bearer $anilistToken",
+          "Authorization": "Bearer $sessionToken",
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         }),
         data: {"query": queryString},
+        cancelToken: cancelToken,
       );
       return response.data;
     } on DioException catch (e) {
+      _throwIfCancelled(cancelToken);
+      if (sessionToken != anilistToken) rethrow;
       if (e.response != null) {
         if (e.response!.statusCode == 400 &&
             e.response!.data
@@ -137,13 +150,18 @@ class AniListProvider {
     }
   }
 
-  static Future<Map<String, dynamic>> getuserData() async {
+  static Future<Map<String, dynamic>> getuserData({CancelToken? cancelToken}) async {
+    final sessionToken = anilistToken;
     const userDataQuery =
         """{Viewer {name  id avatar{medium} statistics{anime{episodesWatched}manga{chaptersRead}}}}""";
 
-    final response = await postRequest(queryString: userDataQuery);
+    final response = await postRequest(queryString: userDataQuery, cancelToken: cancelToken);
+    _throwIfCancelled(cancelToken);
+    if (sessionToken != anilistToken) throw StateError('AniList session changed');
     final userId = response["data"]["Viewer"]["id"].toString();
-    JiruHubStorage.setSetting(SettingKey.aniListUserId, userId);
+    await JiruHubStorage.setSetting(SettingKey.aniListUserId, userId);
+    _throwIfCancelled(cancelToken);
+    if (sessionToken != anilistToken) throw StateError('AniList session changed');
     final data = response["data"]["Viewer"];
     return {
       "UserAvatar": data["avatar"]["medium"],
@@ -155,8 +173,9 @@ class AniListProvider {
   }
 
   static Future<Map<String, dynamic>> getCollection(
-    AnilistType anilistType,
-  ) async {
+    AnilistType anilistType, {
+    CancelToken? cancelToken,
+  }) async {
     final query = """
       {
         MediaListCollection(userId: $userid, type : ${_typeToQuery(anilistType)}) {
@@ -186,16 +205,18 @@ class AniListProvider {
       }
 
       """;
-    final res = await postRequest(queryString: query);
-    final collectionData = <String, List>{};
-    final lists = res["data"]["MediaListCollection"]["lists"];
+    final res = await postRequest(queryString: query, cancelToken: cancelToken);
+    _throwIfCancelled(cancelToken);
+    final collectionData = <String, List<dynamic>>{};
+    final lists = res["data"]["MediaListCollection"]["lists"] as List<dynamic>;
     int length = lists.length;
     for (int i = 0; i < length; i++) {
-      String key = lists[i]["status"];
+      final key = lists[i]["status"] as String;
+      final entries = lists[i]["entries"] as List<dynamic>;
       if (collectionData.containsKey(key)) {
-        collectionData[key]!.addAll(lists[i]["entries"]);
+        collectionData[key]!.addAll(entries);
       } else {
-        collectionData[key] = lists[i]["entries"];
+        collectionData[key] = entries;
       }
     }
     return collectionData;
@@ -207,6 +228,7 @@ class AniListProvider {
     required String searchString,
     required AnilistType type,
     int? page,
+    CancelToken? cancelToken,
   }) async {
     final String nameQuery = """{Page(page:${page ?? 1}){
     media(search:"$searchString",type:${_typeToQuery(type)}){
@@ -239,8 +261,8 @@ class AniListProvider {
     }
   }}
   """;
-    final res = await postRequest(queryString: nameQuery);
-    return res["data"]["Page"]["media"];
+    final res = await postRequest(queryString: nameQuery, cancelToken: cancelToken);
+    return res["data"]["Page"]["media"] as List<dynamic>;
   }
 
   static Future<String> editList({
@@ -253,7 +275,7 @@ class AniListProvider {
     DateTime? endDate,
     bool? isPrivate,
   }) async {
-    final queryList = [];
+    final queryList = <String>[];
     if (id == null) {
       queryList.add("mediaId:$mediaId");
     } else {
@@ -290,19 +312,10 @@ class AniListProvider {
 
     debugPrint(queryString);
     final res = await postRequest(queryString: queryString);
-    return res["data"]["SaveMediaListEntry"]["id"].toString();
-  }
-
-  static Future<bool> deleteList({required String id}) async {
-    final String deleteMutation = """
-    mutation{
-        DeleteMediaListEntry(id:$id){
-              deleted
-      }
-    }
-    """;
-    final res = await postRequest(queryString: deleteMutation);
-    return res["data"]["DeleteMediaListEntry"]["deleted"];
+    final savedId = res["data"]?["SaveMediaListEntry"]?["id"];
+    if (savedId == null) throw StateError('AniList did not confirm the saved entry');
+    collectionChanges.value++;
+    return savedId.toString();
   }
 
   static Future<dynamic> getMediaList(String id) async {

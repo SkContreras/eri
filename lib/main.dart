@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -151,11 +152,27 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   late ApplicationController c;
+  late final AppLifecycleListener _logLifecycle;
 
   @override
   void initState() {
     c = Get.put(ApplicationController());
+    _logLifecycle = AppLifecycleListener(
+      onPause: () => unawaited(MiruLog.flush()),
+      onDetach: () => unawaited(MiruLog.flush()),
+      onExitRequested: () async {
+        await MiruLog.flush();
+        return AppExitResponse.exit;
+      },
+    );
     super.initState();
+  }
+
+  @override
+  void dispose() {
+    _logLifecycle.dispose();
+    unawaited(MiruLog.flush());
+    super.dispose();
   }
 
   Widget _buildMobileMain(BuildContext context) {

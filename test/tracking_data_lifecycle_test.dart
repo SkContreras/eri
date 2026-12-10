@@ -1,0 +1,375 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:fluent_ui/fluent_ui.dart' as fluent;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/controllers/tracking_page_controller.dart';
+import 'package:jiruhub/data/providers/anilist_provider.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/request.dart' as network;
+import 'package:jiruhub/views/pages/tracking/anilist_more_page.dart';
+import 'package:jiruhub/views/pages/tracking/anilist_tracking_page.dart';
+import 'package:jiruhub/views/widgets/grid_item_tile.dart';
+
+class _Settings extends Fake implements Box<dynamic> {
+  final valuesByKey = <dynamic, dynamic>{};
+  final writes = <dynamic>[];
+  final events = StreamController<BoxEvent>.broadcast();
+
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) =>
+      valuesByKey.containsKey(key) ? valuesByKey[key] : defaultValue;
+
+  @override
+  Future<void> put(dynamic key, dynamic value) async {
+    valuesByKey[key] = value;
+    writes.add(key);
+    events.add(BoxEvent(key, value, false));
+  }
+
+  @override
+  Future<void> putAll(Map<dynamic, dynamic> entries) async {
+    valuesByKey.addAll(entries);
+    writes.addAll(entries.keys);
+    for (final entry in entries.entries) {
+      events.add(BoxEvent(entry.key, entry.value, false));
+    }
+  }
+
+  @override
+  Stream<BoxEvent> watch({dynamic key}) =>
+      events.stream.where((event) => key == null || key == event.key);
+
+  void reset() {
+    valuesByKey
+      ..clear()
+      ..addAll({
+        SettingKey.aniListToken: 'token-A',
+        SettingKey.aniListUserId: '42',
+        SettingKey.language: 'en',
+      });
+    writes.clear();
+  }
+}
+
+class _Request {
+  _Request(this.options);
+  final RequestOptions options;
+  final result = Completer<ResponseBody>();
+  bool cancelled = false;
+  String get query => (options.data as Map)['query'] as String;
+
+  void answer(Object data) {
+    result.complete(
+      ResponseBody.fromString(
+        jsonEncode(data),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      ),
+    );
+  }
+}
+
+class _Adapter implements HttpClientAdapter {
+  final requests = <_Request>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    final request = _Request(options);
+    requests.add(request);
+    cancelFuture?.then((_) {
+      if (request.result.isCompleted) return;
+      request.cancelled = true;
+      request.result.completeError(
+        DioException(requestOptions: options, type: DioExceptionType.cancel),
+      );
+    });
+    return request.result.future;
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Object _viewer(int id) => {
+  'data': {
+    'Viewer': {
+      'id': id,
+      'name': 'Viewer $id',
+      'avatar': {'medium': ''},
+      'statistics': {
+        'anime': {'episodesWatched': 12},
+        'manga': {'chaptersRead': 3},
+      },
+    },
+  },
+};
+
+Object _collection({int current = 0, int completed = 0}) => {
+  'data': {
+    'MediaListCollection': {
+      'lists': [
+        for (final entry in {
+          'CURRENT': current,
+          'COMPLETED': completed,
+        }.entries)
+          {
+            'status': entry.key,
+            'entries': [
+              for (var i = 0; i < entry.value; i++)
+                {
+                  'media': {
+                    'id': i + 1,
+                    'title': {'userPreferred': '${entry.key} $i'},
+                    'coverImage': {'large': ''},
+                  },
+                },
+            ],
+          },
+      ],
+    },
+  },
+};
+
+Widget _app(Widget child, {Brightness brightness = Brightness.light}) =>
+    fluent.FluentApp(
+      theme: fluent.FluentThemeData(brightness: brightness),
+      home: Material(child: child),
+    );
+
+Future<void> _pumpRequests(WidgetTester tester) async {
+  // Dio schedules interceptor dispatch with event-queue futures, not only
+  // microtasks. Advance the fake clock without settling the loading spinner.
+  for (var turn = 0; turn < 8; turn++) {
+    await tester.pump(const Duration(milliseconds: 1));
+  }
+}
+
+Future<void> _flushRequestEvents() async {
+  for (var turn = 0; turn < 8; turn++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final settings = _Settings();
+  late _Adapter adapter;
+
+  setUpAll(() {
+    Get.testMode = true;
+    JiruHubStorage.settings = settings;
+    network.dio = Dio()..transformer = SyncTransformer();
+  });
+  setUp(() {
+    settings.reset();
+    adapter = _Adapter();
+    network.dio.httpClientAdapter = adapter;
+  });
+  tearDown(() {
+    Get.reset();
+  });
+  tearDownAll(() async {
+    network.dio.close(force: true);
+    await settings.events.close();
+  });
+
+  testWidgets(
+    'tracking rebuilds share data and a saved edit invalidates once',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(AniListTrackingPage(key: const ValueKey('tracking'))),
+      );
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(1));
+      final state = tester.state(find.byType(AniListTrackingPage));
+      await tester.pumpWidget(
+        _app(
+          AniListTrackingPage(key: const ValueKey('tracking')),
+          brightness: Brightness.dark,
+        ),
+      );
+      await _pumpRequests(tester);
+      expect(tester.state(find.byType(AniListTrackingPage)), same(state));
+      expect(adapter.requests, hasLength(1));
+
+      final saved = AniListProvider.editList(
+        status: AnilistMediaListStatus.planning,
+        mediaId: '7',
+      );
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(2));
+      adapter.requests[1].answer({
+        'data': {
+          'SaveMediaListEntry': {'id': 7},
+        },
+      });
+      await _pumpRequests(tester);
+      await saved;
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(3));
+      expect(adapter.requests.first.cancelled, isTrue);
+      expect(adapter.requests.last.query, contains('Viewer'));
+
+      await tester.pumpWidget(const SizedBox());
+      await _pumpRequests(tester);
+      expect(adapter.requests.last.cancelled, isTrue);
+      AniListProvider.collectionChanges.value++;
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(3));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'changing an authenticated token replaces work and logout cancels it',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(AniListTrackingPage(key: const ValueKey('tracking'))),
+      );
+      await _pumpRequests(tester);
+      await settings.put(SettingKey.aniListToken, 'token-B');
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(2));
+      expect(adapter.requests.first.cancelled, isTrue);
+      expect(
+        adapter.requests.last.options.headers['Authorization'],
+        'Bearer token-B',
+      );
+      Get.find<TrackingPageController>().logoutAniList();
+      await _pumpRequests(tester);
+      expect(adapter.requests.last.cancelled, isTrue);
+      expect(adapter.requests, hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+      await _pumpRequests(tester);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'large desktop collections build visible cards and retain spacing',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        _app(const AnilistMorePage(anilistType: AnilistType.anime)),
+      );
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(1));
+      adapter.requests.single.answer(_collection(current: 1000, completed: 3));
+      await tester.pumpAndSettle();
+      final cards = find.byType(GridItemTile);
+      expect(cards.evaluate().length, greaterThan(4));
+      expect(cards.evaluate().length, lessThan(60));
+      expect(tester.widget<GridItemTile>(cards.first).title, 'CURRENT 0');
+      final first = tester.getRect(cards.at(0));
+      final second = tester.getRect(cards.at(1));
+      final secondRow = tester.getRect(cards.at(4));
+      expect(first.left, 30);
+      expect(first.width, closeTo(173, .01));
+      expect(first.height, closeTo(173 / .6, .01));
+      expect(second.left - first.right, closeTo(16, .01));
+      expect(secondRow.top - first.bottom, closeTo(16, .01));
+      final tabs = find.byType(fluent.ToggleButton);
+      final headerBottom = tabs
+          .evaluate()
+          .map(
+            (element) => tester.getBottomLeft(find.byWidget(element.widget)).dy,
+          )
+          .reduce((a, b) => a > b ? a : b);
+      expect(first.top - headerBottom, closeTo(20, .01));
+
+      await tester.tap(tabs.at(1));
+      await tester.pumpAndSettle();
+      expect(adapter.requests, hasLength(1));
+      expect(
+        tester.widget<GridItemTile>(find.byType(GridItemTile).first).title,
+        'COMPLETED 0',
+      );
+
+      AniListProvider.collectionChanges.value++;
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(2));
+      Get.find<TrackingPageController>().logoutAniList();
+      await _pumpRequests(tester);
+      expect(adapter.requests.last.cancelled, isTrue);
+      expect(find.byType(GridItemTile), findsNothing);
+      expect(adapter.requests, hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+      await _pumpRequests(tester);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a new account resolves its viewer before opening a saved collection',
+    (tester) async {
+      final controller = Get.put(TrackingPageController());
+      await controller.updateAniListToken('token-B');
+      expect(settings.get(SettingKey.aniListUserId), '');
+      await tester.pumpWidget(
+        _app(const AnilistMorePage(anilistType: AnilistType.anime)),
+      );
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(1));
+      expect(adapter.requests.single.query, contains('Viewer'));
+      expect(
+        adapter.requests.single.options.headers['Authorization'],
+        'Bearer token-B',
+      );
+      adapter.requests.single.answer(_viewer(99));
+      await _pumpRequests(tester);
+      expect(adapter.requests, hasLength(2));
+      expect(adapter.requests.last.query, contains('userId: 99'));
+      adapter.requests.last.answer(_collection());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await _pumpRequests(tester);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'a stale viewer response cannot overwrite the new session user ID',
+    () async {
+      final result = AniListProvider.getuserData();
+      await _flushRequestEvents();
+      expect(adapter.requests, hasLength(1));
+      await settings.put(SettingKey.aniListToken, 'token-B');
+      final rejected = expectLater(result, throwsStateError);
+      adapter.requests.single.answer(_viewer(999));
+      await rejected;
+      expect(settings.get(SettingKey.aniListUserId), '42');
+      expect(settings.writes, isNot(contains(SettingKey.aniListUserId)));
+    },
+  );
+
+  test('collections use the newly saved viewer ID in their request', () async {
+    final controller = TrackingPageController();
+    final result = controller.initAnilistData();
+    await _flushRequestEvents();
+    adapter.requests.single.answer(_viewer(99));
+    await _flushRequestEvents();
+    expect(adapter.requests, hasLength(2));
+    expect(adapter.requests[1].query, contains('userId: 99'));
+    adapter.requests[1].answer(_collection());
+    await _flushRequestEvents();
+    expect(adapter.requests, hasLength(3));
+    expect(adapter.requests[2].query, contains('userId: 99'));
+    adapter.requests[2].answer(_collection());
+    expect((await result)['userData']['User'], 'Viewer 99');
+  });
+}

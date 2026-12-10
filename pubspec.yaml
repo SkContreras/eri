@@ -43,7 +43,6 @@ dependencies:
   xml: ^6.5.0
   path_provider: ^2.1.0
   file_picker: ^6.1.1
-  screenshot: ^2.1.0
   scrollable_positioned_list: ^0.3.8
   tmdb_api: ^2.1.5
   url_launcher: ^6.1.5
@@ -66,7 +65,6 @@ dependencies:
   android_intent_plus: ^4.0.2
   crypto: ^3.0.3
   extended_image: ^8.2.0
-  flutter_hls_parser: ^2.0.1
   image_gallery_saver: ^2.0.3
   flutter_socks_proxy: ^0.0.3
   logging: ^1.2.0

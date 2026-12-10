@@ -1,7 +1,28 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/offline_anime_index.dart';
+import 'package:path/path.dart' as p;
+
+class _TrackedShard implements File {
+  _TrackedShard(this.delegate, this.read);
+  final File delegate;
+  final Stream<List<int>> Function(File, int?, int?) read;
+  @override
+  String get path => delegate.path;
+  @override
+  Future<bool> exists() => delegate.exists();
+  @override
+  Future<int> length() => delegate.length();
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) =>
+      delegate.open(mode: mode);
+  @override
+  Stream<List<int>> openRead([int? start, int? end]) => read(delegate, start, end);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Map<String,Object?> row(String title,List<String> aliases,int id,int mal,int year,int count)=> {
  'title':title,'synonyms':aliases,'type':'TV','status':'FINISHED','episodes':count,
@@ -51,5 +72,48 @@ void main(){
     final file=File('${temp.path}/bad.jsonl');
     await file.writeAsString('{"repository":"invalid"}\n');
     await expectLater(OfflineAnimeIndex.build(file,Directory('${temp.path}/bad')),throwsFormatException);
+  });
+
+  test('concurrent identity requests share one shard read', () async {
+    final parent = Zone.current;
+    final target = p.join(index.directory.path,
+      'i${OfflineAnimeIndex.shard('title:original')}.jsonl');
+    var reads = 0;
+    await IOOverrides.runZoned(() async {
+      final matches = await Future.wait(List.generate(8,
+        (_) => index.resolve('Original', count: 12)));
+      expect(matches.map((match) => match?.identity.anilist), everyElement(1));
+      expect(reads, 1);
+      expect((await index.resolve('Original', count: 12))?.identity.anilist, 1);
+      expect(reads, 1);
+    }, createFile: (path) {
+      final file = parent.run(() => File(path));
+      return path != target ? file : _TrackedShard(file, (file, start, end) {
+        reads++;
+        return file.openRead(start, end);
+      });
+    });
+  });
+
+  test('failed shard reads are removed from the in-flight cache and can retry', () async {
+    final parent = Zone.current;
+    final target = p.join(index.directory.path,
+      'i${OfflineAnimeIndex.shard('title:original')}.jsonl');
+    var reads = 0;
+    await IOOverrides.runZoned(() async {
+      expect(await index.resolve('Original', count: 12), isNull);
+      final matches = await Future.wait(List.generate(8,
+        (_) => index.resolve('Original', count: 12)));
+      expect(matches.map((match) => match?.identity.anilist), everyElement(1));
+      expect(reads, 2);
+    }, createFile: (path) {
+      final file = parent.run(() => File(path));
+      return path != target ? file : _TrackedShard(file, (file, start, end) {
+        reads++;
+        return reads == 1
+          ? Stream<List<int>>.error(const FileSystemException('Transient read failure'))
+          : file.openRead(start, end);
+      });
+    });
   });
 }

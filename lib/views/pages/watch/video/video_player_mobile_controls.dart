@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:jiruhub/services/media/playback_lifecycle.dart';
+import 'video_player_subtitles.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/layout.dart';
@@ -27,8 +28,7 @@ class VideoPlayerMobileControls extends StatefulWidget {
 
 class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
   late final VideoPlayerController _c = widget.controller;
-  final _subtitleViewKey = GlobalKey<SubtitleViewState>();
-  bool _showControls = true;
+  bool get _showControls => _visibility.visible;
   double _currentBrightness = 0;
   double _currentVolume = 0;
   // 是否是调整亮度
@@ -42,42 +42,34 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
   // 是否长按加速
   bool _isLongPress = false;
   // 定时器
-  Timer? _timer;
+  final _visibility = PlaybackControlsVisibility();
 
-  _updateTimer() {
-    _timer?.cancel();
-    _timer = null;
-    setState(() {
-      _showControls = true;
-    });
-    _timer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) {
-        if (mounted) {
-          setState(() {
-            _showControls = false;
-          });
-        }
-      },
-    );
+  void _updateTimer() => _visibility.show();
+
+  void _visibilityChanged() {
+    if (mounted) setState(() {});
   }
 
   _init() async {
     _updateTimer();
     VolumeController().showSystemUI = false;
-    _currentBrightness = await ScreenBrightness().current;
-    _currentVolume = await VolumeController().getVolume();
+    final brightness = await ScreenBrightness().current;
+    if (!mounted) return;
+    _currentBrightness = brightness;
+    final volume = await VolumeController().getVolume();
+    if (mounted) _currentVolume = volume;
   }
 
   @override
   void initState() {
-    _init();
     super.initState();
+    _visibility.addListener(_visibilityChanged);
+    _init();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _visibility.dispose();
     super.dispose();
   }
 
@@ -93,30 +85,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
           children: [
             // 字幕
             Positioned.fill(
-              child: Obx(
-                () {
-                  final textStyle = TextStyle(
-                    height: 1.4,
-                    fontSize: _c.subtitleFontSize.value,
-                    letterSpacing: 0.0,
-                    wordSpacing: 0.0,
-                    color: _c.subtitleFontColor.value,
-                    fontWeight: _c.subtitleFontWeight.value,
-                    backgroundColor:
-                        _c.subtitleBackgroundColor.value.withOpacity(
-                      _c.subtitleBackgroundOpacity.value,
-                    ),
-                  );
-                  return SubtitleView(
-                    controller: _c.videoController,
-                    configuration: SubtitleViewConfiguration(
-                      style: textStyle,
-                      textAlign: _c.subtitleTextAlign.value,
-                    ),
-                    key: _subtitleViewKey,
-                  );
-                },
-              ),
+              child: VideoPlayerSubtitles(controller: _c),
             ),
             // 顶部提示
             Positioned(
@@ -187,8 +156,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
                   if (_showControls) {
-                    _showControls = false;
-                    setState(() {});
+                    _visibility.hide();
                     return;
                   }
                   _updateTimer();

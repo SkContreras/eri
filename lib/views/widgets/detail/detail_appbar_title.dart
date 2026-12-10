@@ -1,11 +1,7 @@
 import 'package:flutter/material.dart';
 
 class DetailAppbarTitle extends StatefulWidget {
-  const DetailAppbarTitle(
-    this.text, {
-    super.key,
-    required this.controller,
-  });
+  const DetailAppbarTitle(this.text, {super.key, required this.controller});
   final String text;
   final ScrollController controller;
 
@@ -14,24 +10,35 @@ class DetailAppbarTitle extends StatefulWidget {
 }
 
 class _DetailAppbarTitleState extends State<DetailAppbarTitle> {
-  double _offset = 0;
+  bool _visible = false;
 
   @override
   void initState() {
-    widget.controller.addListener(() {
-      setState(() {
-        _offset = widget.controller.offset;
-      });
-    });
     super.initState();
+    _visible = widget.controller.hasClients && widget.controller.offset > 300;
+    widget.controller.addListener(_onScroll);
   }
 
-  double _scrollListener() {
-    if (_offset <= 300) {
-      return 0;
-    } else {
-      return 1;
+  void _onScroll() {
+    final visible =
+        widget.controller.hasClients && widget.controller.offset > 300;
+    if (visible != _visible) setState(() => _visible = visible);
+  }
+
+  @override
+  void didUpdateWidget(covariant DetailAppbarTitle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onScroll);
+      widget.controller.addListener(_onScroll);
+      _visible = widget.controller.hasClients && widget.controller.offset > 300;
     }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onScroll);
+    super.dispose();
   }
 
   @override
@@ -39,11 +46,8 @@ class _DetailAppbarTitleState extends State<DetailAppbarTitle> {
     return Text(
       widget.text,
       style: TextStyle(
-        color: Theme.of(context)
-            .textTheme
-            .bodyMedium
-            ?.color!
-            .withOpacity(_scrollListener()),
+        color: Theme.of(context).textTheme.bodyMedium?.color!
+            .withOpacity(_visible ? 1 : 0),
       ),
     );
   }

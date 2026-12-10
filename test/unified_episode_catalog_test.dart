@@ -39,6 +39,24 @@ void main(){
     ]);
     expect(catalog.playable,isFalse);
   });
+  test('whole-series fallback keeps each audio group and its original episode indices', () {
+    final catalog = UnifiedEpisodeCatalog.build(structure, metadata, [
+      source('multi-audio', 'Anime', [
+        group('Subtitulado', 1, 5), group('Latino', 1, 5),
+      ]),
+    ]);
+    expect(catalog.episodes.map((episode) => episode.key), [
+      (releaseId: 1, number: 1), (releaseId: 1, number: 2),
+      (releaseId: 2, number: 1), (releaseId: 2, number: 2),
+      (releaseId: 2, number: 3),
+    ]);
+    for (var i = 0; i < catalog.episodes.length; i++) {
+      expect(catalog.episodes[i].destinations.map((destination) =>
+        (destination.group, destination.index, destination.audio)), [
+          (0, i, CatalogAudio.sub), (1, i, CatalogAudio.latino),
+        ]);
+    }
+  });
   test('verified incomplete release preserves known episode numbers',(){
     final partial=CatalogSourceDetail(package:'partial',version:'1',name:'Partial',url:'/partial',
       detail:ExtensionDetail(title:'Anime Season 2',episodes:[group('Subtitulado',2,2)]),

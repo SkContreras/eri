@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
@@ -11,13 +12,21 @@ class TrackingPageController extends GetxController {
   final anilistOauthUrl = "".obs;
   final anilistUserData = {}.obs;
 
-  Future<Map<String, dynamic>> initAnilistData() async {
+  Future<Map<String, dynamic>> initAnilistData({
+    CancelToken? cancelToken,
+  }) async {
     final Map<String, dynamic> result = {};
-    result["userData"] = await AniListProvider.getuserData();
-    result["animeData"] =
-        await AniListProvider.getCollection(AnilistType.anime);
-    result["mangaData"] =
-        await AniListProvider.getCollection(AnilistType.manga);
+    result["userData"] = await AniListProvider.getuserData(
+      cancelToken: cancelToken,
+    );
+    result["animeData"] = await AniListProvider.getCollection(
+      AnilistType.anime,
+      cancelToken: cancelToken,
+    );
+    result["mangaData"] = await AniListProvider.getCollection(
+      AnilistType.manga,
+      cancelToken: cancelToken,
+    );
     return result;
   }
 
@@ -30,15 +39,21 @@ class TrackingPageController extends GetxController {
     }
   }
 
-  updateAniListToken(String accessToken) {
-    JiruHubStorage.setSetting(SettingKey.aniListToken, accessToken);
+  Future<void> updateAniListToken(String accessToken) async {
+    final changed = accessToken != AniListProvider.anilistToken;
+    await JiruHubStorage.settings.putAll({
+      SettingKey.aniListToken: accessToken,
+      if (changed) SettingKey.aniListUserId: '',
+    });
     anilistIsLogin.value = true;
-    initAnilistData();
   }
 
-  logoutAniList() {
-    JiruHubStorage.setSetting(SettingKey.aniListToken, "");
+  Future<void> logoutAniList() async {
     anilistIsLogin.value = false;
+    await JiruHubStorage.settings.putAll({
+      SettingKey.aniListToken: '',
+      SettingKey.aniListUserId: '',
+    });
   }
 
   loginAniList() async {
@@ -48,28 +63,31 @@ class TrackingPageController extends GetxController {
       final result = await Get.to(
         () => const AnilistWebViewPage(url: loginUrl),
       );
-      _saveAnilistToken(result);
+      if (result is String) _saveAnilistToken(result);
       return;
     }
     final webview = FlutterWindowsWebview();
-    webview.launchWebview(loginUrl, WebviewOptions(
-      onNavigation: (url) {
-        if (url.contains("jiruhub")) {
-          _saveAnilistToken(url);
-          webview.getCookies("https://anilist.co").then((cookies) async {
-            for (final cookie in cookies.entries) {
-              await webview.setCookie(
-                name: cookie.key,
-                value: "",
-                domain: "anilist.co",
-              );
-            }
-            webview.close();
-          });
-        }
-        return false;
-      },
-    ));
+    webview.launchWebview(
+      loginUrl,
+      WebviewOptions(
+        onNavigation: (url) {
+          if (url.contains("jiruhub")) {
+            _saveAnilistToken(url);
+            webview.getCookies("https://anilist.co").then((cookies) async {
+              for (final cookie in cookies.entries) {
+                await webview.setCookie(
+                  name: cookie.key,
+                  value: "",
+                  domain: "anilist.co",
+                );
+              }
+              webview.close();
+            });
+          }
+          return false;
+        },
+      ),
+    );
   }
 
   @override

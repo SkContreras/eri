@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -40,6 +41,15 @@ class _Source extends ExtensionService {
     episodes.add(url);
     throw StateError('Home verification must never resolve a stream');
   }
+}
+
+class _QueuedSource extends _Source {
+  _QueuedSource(super.package, super.lookup);
+
+  @override
+  Future<List<ExtensionListItem>> search(String kw, int page,
+      {Map<String, List<String>>? filter}) =>
+      runExtension(() => super.search(kw, page, filter: filter));
 }
 
 void main() {
@@ -178,11 +188,13 @@ void main() {
     final completed = <int>[1];
     var done = false;
     List<int>? result;
+    DiscoverCancellation? scope;
     final work = HomeRecommendationSources.withinBudget<List<int>>(
       const Duration(seconds: 2),
       current: () => true,
       fallback: () => List.of(completed),
       work: (active, remaining) async {
+        scope = DiscoverCancellation.current;
         expect(remaining(), greaterThan(Duration.zero));
         await pending.future;
         if (active()) completed.add(2);
@@ -193,6 +205,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(done, isTrue);
     expect(result, [1]);
+    expect(scope?.cancelled, isTrue);
     pending.complete();
     await work;
     await tester.pump();
@@ -227,5 +240,73 @@ void main() {
     current = false;
     pending.complete([match]);
     expect(await attempt, isNull);
+  });
+
+  testWidgets('timed out Home aliases cancel transport and never run later in the runtime queue', (tester) async {
+    final pending = Completer<List<ExtensionListItem>>();
+    var transportCancelled = false;
+    final source = _QueuedSource('queued-timeout', (_) {
+      DiscoverCancellation.current!.onCancel((_) => transportCancelled = true);
+      return pending.future;
+    });
+    var done = false;
+    final result = HomeRecommendationSources.verify({
+      'id': 9001, 'title': {'romaji': 'Alias'}, 'synonyms': ['Other', 'Third'],
+    }, sources: {'queued-timeout': source}, current: () => true,
+      budget: const Duration(seconds: 7)).then((value) {
+        done = true;
+        return value;
+      });
+
+    await tester.pump();
+    expect(source.queries, ['Alias']);
+    await tester.pump(const Duration(seconds: 3));
+    expect(transportCancelled, isTrue);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 1));
+    expect(done, isTrue);
+    expect(await result, isNull);
+
+    var playbackStarted = false;
+    final playback = source.runExtension(() async {
+      playbackStarted = true;
+      return 'playback';
+    });
+    expect(playbackStarted, isFalse);
+    // The native operation retains its lock until it actually settles. The
+    // expired aliases must be skipped before the next real operation begins.
+    pending.complete([]);
+    await tester.pump();
+    expect(await playback, 'playback');
+    expect(source.queries, ['Alias']);
+  });
+
+  test('navigation invalidates Home work already waiting for a runtime', () async {
+    final source = _QueuedSource('queued-navigation', (_) async => [match]);
+    final busy = Completer<void>();
+    final preceding = source.runExtension(() => busy.future);
+    var current = true;
+    final search = HomeRecommendationSources.resolveTitle(['Alias'],
+      sources: {'queued-navigation': source}, current: () => current);
+    current = false;
+    busy.complete();
+    await preceding;
+    expect(await search, isNull);
+    expect(source.queries, isEmpty);
+  });
+
+  test('selecting an exact result cancels outstanding source transport', () async {
+    final pending = Completer<List<ExtensionListItem>>();
+    var transportCancelled = false;
+    final slow = _Source('cancel-slow', (_) {
+      DiscoverCancellation.current!.onCancel((_) => transportCancelled = true);
+      return pending.future;
+    });
+    final good = _Source('cancel-good', (_) async => [match]);
+    final result = await HomeRecommendationSources.resolveTitle(['Alias'],
+      sources: {'cancel-slow': slow, 'cancel-good': good}, current: () => true);
+    expect(result, (package: 'cancel-good', url: '/detail'));
+    expect(transportCancelled, isTrue);
+    pending.complete([]);
   });
 }

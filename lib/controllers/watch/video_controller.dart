@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:dio/dio.dart' show CancelToken;
 
 import 'package:auto_orientation/auto_orientation.dart';
 import 'package:dlna_dart/dlna.dart';
@@ -35,6 +36,8 @@ import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
+import 'package:jiruhub/services/media/playback_lifecycle.dart';
+import 'package:jiruhub/services/media/torrent_lease.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -285,8 +288,13 @@ class VideoPlayerController extends GetxController {
   bool _isAutoSeekPosition = false;
 
   // 信息列队
-  final messageQueue = <Message>[];
   final Rx<Widget?> cuurentMessageWidget = Rx(null);
+  late final _messages = PlaybackMessages<Message>(
+    duration: (message) => message.time,
+    onChanged: (message) {
+      if (!_closing) cuurentMessageWidget.value = message?.child;
+    },
+  );
 
   // 播放速度
   final currentSpeed = 1.0.obs;
@@ -296,6 +304,25 @@ class VideoPlayerController extends GetxController {
   final torrentMediaFileList = <String>[].obs;
   final currentTorrentFile = ''.obs;
   String _torrenHash = "";
+  CancelToken? _torrentCancellation;
+  TorrentLease? _torrentLease;
+
+  void _cancelTorrentLoad(String reason) {
+    _torrentCancellation?.cancel(reason);
+    _torrentCancellation = null;
+  }
+
+  Future<void> _releaseTorrent() async {
+    final lease = _torrentLease;
+    _torrentLease = null;
+    _torrenHash = '';
+    if (torrentMediaFileList.isNotEmpty) torrentMediaFileList.clear();
+    currentTorrentFile.value = '';
+    if (lease != null) {
+      try { await lease.release(); }
+      catch (error) { logger.warning('Torrent cleanup failed: $error'); }
+    }
+  }
 
   // 调用 watch 方法获取到的数据
   ExtensionBangumiWatch? watchData;
@@ -339,7 +366,10 @@ class VideoPlayerController extends GetxController {
   final dlnaDevice = Rx<DLNADevice?>(null);
 
   // 定时器
-  Timer? _dlnaTimer;
+  final _dlnaPoller = PlaybackPoller();
+  int _dlnaGeneration = 0;
+  Future<void> _dlnaCommands = Future<void>.value();
+  DLNADevice? _activeDLNADevice;
   Timer? _tasteTimer;
   StreamSubscription<dynamic>? _tastePermission;
   int? _tasteEpisode, _tasteLastPosition;
@@ -669,13 +699,15 @@ class VideoPlayerController extends GetxController {
   // 播放
   play() async {
     if (_closing || _recovering || !playbackLease.isActive) return;
+    final progressGeneration = ++_progressLoadGeneration;
+    final requestedIndex = index.value;
+    _cancelTorrentLoad('Episode changed');
     _recoveryTimer?.cancel();
     await _recordEpisodeProgress();
     await _finishQuality();
-    if(_closing||_recovering||!playbackLease.isActive)return;
+    if(_closing||_recovering||!playbackLease.isActive||
+      progressGeneration!=_progressLoadGeneration||requestedIndex!=index.value)return;
     _progressEpisode=null;
-    final progressGeneration=++_progressLoadGeneration;
-    final requestedIndex=index.value;
     _beginQuality(extracted:prepared!=null&&requestedIndex==playIndex?extractionMs:0);
     _isAutoSeekPosition=false;
     _flushTaste();
@@ -685,6 +717,8 @@ class VideoPlayerController extends GetxController {
       return;
     }
     await player.stop();
+    if (_closing || progressGeneration != _progressLoadGeneration) return;
+    unawaited(_releaseTorrent());
     browserPlaybackUrl.value = null;
     isGettingWatchData.value = true;
     _windowReady=false;_segmentCompleted=false;_segmentFinishing=false;
@@ -718,21 +752,21 @@ class VideoPlayerController extends GetxController {
         return;
       } else if (watchData!.type == ExtensionWatchBangumiType.torrent) {
         try {
-          await getTorrentMediaFile();
+          if (!await getTorrentMediaFile()) return;
         } catch (e) {
+          if (_closing || progressGeneration != _progressLoadGeneration) return;
           logger.severe(e);
           error.value = e.toString();
           return;
         }
 
-        if (_closing) return;
+        if (_closing || progressGeneration != _progressLoadGeneration) return;
         playTorrentFile(torrentMediaFileList.first);
       } else {
         if (dlnaDevice.value != null) {
           if (_closing) return;
-          await dlnaDevice.value!.setUrl(watchData!.url);
-          if (_closing) return;
-          await dlnaDevice.value!.play();
+          await connectDLNADevice(dlnaDevice.value!);
+          if (_closing || progressGeneration != _progressLoadGeneration) return;
         } else {
           final opened = await _openEpisodeServers(
             playList[requestedIndex].url,
@@ -1067,38 +1101,62 @@ class VideoPlayerController extends GetxController {
   }
 
   // 获取 torrent 媒体文件
-  getTorrentMediaFile() async {
-    if (Get.find<MainController>().btServerisRunning.value == false) {
-      await BTServerUtils.startServer();
-    }
-    sendMessage(
-      Message(
-        Text('video.torrent-downloading'.i18n),
-      ),
-    );
-    // 下载 torrent
-    final torrentFile = path.join(
-      JiruHubDirectory.getCacheDirectory,
-      'temp.torrent',
-    );
-    await dio.download(watchData!.url, torrentFile);
-
-    final file = File(torrentFile);
-    _torrenHash = await BTServerApi.addTorrent(file.readAsBytesSync());
-    final files = await BTServerApi.getFileList(_torrenHash);
-
-    torrentMediaFileList.clear();
-
-    for (final file in files) {
-      if (_isSubtitle(file) == true) {
-        subtitles.add(
-          SubtitleTrack.uri(
+  Future<bool> getTorrentMediaFile() async {
+    _cancelTorrentLoad('New torrent request');
+    final token = CancelToken();
+    final generation = _progressLoadGeneration;
+    final source = watchData!.url;
+    _torrentCancellation = token;
+    bool current() => !_closing && generation == _progressLoadGeneration &&
+      identical(_torrentCancellation, token) && !token.isCancelled;
+    Directory? temporary;
+    TorrentLease? acquired;
+    try {
+      if (Get.find<MainController>().btServerisRunning.value == false) {
+        await BTServerUtils.startServer();
+      }
+      if (!current()) return false;
+      sendMessage(Message(Text('video.torrent-downloading'.i18n)));
+      // Each request owns its temporary file; overlapping canceled requests
+      // cannot overwrite another episode's torrent metadata.
+      temporary = await Directory(JiruHubDirectory.getCacheDirectory)
+          .createTemp('episode-torrent-');
+      if (!current()) return false;
+      final file = File(path.join(temporary.path, 'media.torrent'));
+      await dio.download(source, file.path, cancelToken: token);
+      if (!current()) return false;
+      final bytes = await file.readAsBytes();
+      if (!current()) return false;
+      acquired = await BTServerApi.acquireTorrent(bytes, isActive: current);
+      if (!current()) return false;
+      final files = await BTServerApi.getFileList(acquired.infoHash, cancelToken: token);
+      if (!current()) return false;
+      _torrentLease = acquired;
+      _torrenHash = acquired.infoHash;
+      acquired = null;
+      torrentMediaFileList.clear();
+      for (final file in files) {
+        if (_isSubtitle(file) == true) {
+          subtitles.add(SubtitleTrack.uri(
             '${BTServerApi.baseApi}/torrent/$_torrenHash/$file',
             title: path.basename(file),
-          ),
-        );
-      } else {
-        torrentMediaFileList.add(file);
+          ));
+        } else {
+          torrentMediaFileList.add(file);
+        }
+      }
+      return true;
+    } catch (_) {
+      if (!current()) return false;
+      rethrow;
+    } finally {
+      if (identical(_torrentCancellation, token)) _torrentCancellation = null;
+      if (acquired != null) {
+        try { await acquired.release(); }
+        catch (error) { logger.warning('Torrent cleanup failed: $error'); }
+      }
+      if (temporary != null) {
+        try { await temporary.delete(recursive: true); } catch (_) {}
       }
     }
   }
@@ -1278,27 +1336,8 @@ class VideoPlayerController extends GetxController {
   }
 
   // 发送消息
-  sendMessage(Message message) {
-    messageQueue.add(message);
-
-    if (messageQueue.length == 1) {
-      _processNextMessage();
-    }
-  }
-
-  // 处理消息提示
-  _processNextMessage() async {
-    if (messageQueue.isEmpty) {
-      cuurentMessageWidget.value = null;
-      return;
-    }
-
-    final message = messageQueue.first;
-    cuurentMessageWidget.value = message.child;
-    // 等待消息显示完毕
-    await Future.delayed(message.time);
-    messageQueue.removeAt(0);
-    _processNextMessage();
+  void sendMessage(Message message) {
+    if (!_closing) _messages.add(message);
   }
 
   // 切换侧边栏
@@ -1330,56 +1369,83 @@ class VideoPlayerController extends GetxController {
     );
   }
 
-  // 连接 DLNA 设备
-  connectDLNADevice(DLNADevice device) async {
+  Future<void> _queueDLNA(Future<void> Function() action) {
+    final work = _dlnaCommands.then((_) => action()).catchError((Object error) {
+      logger.warning('DLNA operation failed: $error');
+    });
+    _dlnaCommands = work;
+    return work;
+  }
+
+  // Serialize connection changes so a late connect cannot restart polling or
+  // leave the previous remote device playing after disconnect/close.
+  Future<void> connectDLNADevice(DLNADevice device) async {
+    if (_closing) return;
     if(segmented){sendMessage(Message(const Text('Los intervalos verificados no admiten DLNA.')));return;}
     if (watchData == null) {
       sendMessage(Message(Text('等待视频加载'.i18n)));
       return;
     }
     final url = watchData!.url;
+    final generation = ++_dlnaGeneration;
+    _dlnaPoller.stop();
     dlnaDevice.value = device;
-    await device.setUrl(url);
-    await device.play();
-    await player.stop();
-    _dlnaTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      _getDLNAStatus();
+    bool current() => !_closing && generation == _dlnaGeneration &&
+      identical(dlnaDevice.value, device);
+    await _queueDLNA(() async {
+      if (!current()) return;
+      final previous = _activeDLNADevice;
+      _activeDLNADevice = null;
+      if (previous != null && !identical(previous, device)) {
+        try { await previous.stop(); } catch (_) {}
+      }
+      if (!current()) return;
+      var connected = false;
+      try {
+        await device.setUrl(url);
+        if (!current()) return;
+        await device.play();
+        if (!current()) return;
+        await player.stop();
+        if (!current()) return;
+        _activeDLNADevice = device;
+        connected = true;
+        _dlnaPoller.start((pollCurrent) => _getDLNAStatus(
+          device, () => current() && pollCurrent()));
+      } finally {
+        if (!connected) {
+          try { await device.stop(); } catch (_) {}
+          if (current()) dlnaDevice.value = null;
+        }
+      }
     });
   }
 
-  // 断开 DLNA 设备
-  disconnectDLNADevice() async {
-    if (dlnaDevice.value == null) {
-      return;
-    }
-    final device = dlnaDevice.value!;
+  Future<void> disconnectDLNADevice() {
+    ++_dlnaGeneration;
+    _dlnaPoller.stop();
     dlnaDevice.value = null;
-    device.stop();
-    _dlnaTimer?.cancel();
+    return _queueDLNA(() async {
+      final device = _activeDLNADevice;
+      _activeDLNADevice = null;
+      if (device != null) await device.stop();
+    });
   }
 
-  // 获取 DLNA 播放状态
-  _getDLNAStatus() async {
-    final device = dlnaDevice.value;
-    if (device == null) {
-      return;
-    }
+  Future<void> _getDLNAStatus(DLNADevice device, bool Function() current) async {
+    if (!current()) return;
     final transportInfo = await device.getTransportInfo();
-    if (transportInfo.contains("PLAYING")) {
-      isPlaying.value = true;
-    } else {
-      isPlaying.value = false;
-    }
+    if (!current()) return;
+    isPlaying.value = transportInfo.contains('PLAYING');
     final dlnaPosition = await device.position();
+    if (!current()) return;
     final positionParser = PositionParser(dlnaPosition);
-    final absTimeArr = positionParser.AbsTime.split(":");
-    final absTime = Duration(
+    final absTimeArr = positionParser.AbsTime.split(':');
+    position.value = Duration(
       hours: int.parse(absTimeArr[0]),
       minutes: int.parse(absTimeArr[1]),
       seconds: int.parse(absTimeArr[2]),
     );
-    position.value = absTime;
-    positionParser.TrackDurationInt;
     duration.value = Duration(seconds: positionParser.TrackDurationInt);
   }
 
@@ -1527,6 +1593,13 @@ class VideoPlayerController extends GetxController {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
+    _cancelTorrentLoad('Player closed');
+    _messages.dispose();
+    cuurentMessageWidget.value = null;
+    _dlnaPoller.dispose();
+    // Remote cleanup has its own serialized, error-handled queue. A slow LAN
+    // device must not delay native teardown or the next home preview.
+    unawaited(disconnectDLNADevice());
     _qualityTimer?.cancel();_manifestCancellation?.cancel('Player closed');
     _recoveryTimer?.cancel();
     try {
@@ -1557,15 +1630,10 @@ class VideoPlayerController extends GetxController {
         ]);
       }
     }
-    _dlnaTimer?.cancel();
-    final remote = dlnaDevice.value;
-    if (remote != null) {
-      try { await remote.stop(); } catch (_) {}
-      dlnaDevice.value = null;
-    }
     try { await player.pause(); } catch (_) {}
     try {
       await player.stop();
+      unawaited(_releaseTorrent());
       // Dar tiempo a libmpv para liquidar su estado antes de dispose
       await Future.delayed(const Duration(milliseconds: 400));
     } catch (_) {}
@@ -1573,6 +1641,7 @@ class VideoPlayerController extends GetxController {
       await _saveHistory();
     } catch (_) {}
     } finally {
+      unawaited(_releaseTorrent());
       try {
         await player.dispose();
         playbackLease.release();

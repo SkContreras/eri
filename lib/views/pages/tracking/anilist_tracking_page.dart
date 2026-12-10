@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
+import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
 import 'package:jiruhub/views/widgets/anilist_horizontal_list.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/card.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -23,50 +27,94 @@ class AniListTrackingPage extends StatefulWidget {
 
 class _AniListTrackingPageState extends State<AniListTrackingPage> {
   final TrackingPageController c = Get.put(TrackingPageController());
+  Future<Map<String, dynamic>>? _data;
+  CancelToken? _loadCancellation;
+  late final Worker _loginWorker;
+  late final StreamSubscription<BoxEvent> _tokenChanges;
+  (bool, String)? _loadedSession;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+    _loginWorker = ever(c.anilistIsLogin, (_) => _authChanged());
+    _tokenChanges = JiruHubStorage.settings
+        .watch(key: SettingKey.aniListToken)
+        .listen((_) => _authChanged());
+    AniListProvider.collectionChanges.addListener(_refreshData);
+  }
+
+  void _loadData() {
+    _loadCancellation?.cancel('Tracking data is no longer current');
+    _loadedSession = (c.anilistIsLogin.value, AniListProvider.anilistToken);
+    if (c.anilistIsLogin.value) {
+      _loadCancellation = CancelToken();
+      _data = c.initAnilistData(cancelToken: _loadCancellation);
+    } else {
+      _loadCancellation = null;
+      _data = null;
+    }
+  }
+
+  void _refreshData() {
+    if (mounted) setState(_loadData);
+  }
+
+  void _authChanged() {
+    if (_loadedSession !=
+        (c.anilistIsLogin.value, AniListProvider.anilistToken)) {
+      _refreshData();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loginWorker.dispose();
+    _tokenChanges.cancel();
+    AniListProvider.collectionChanges.removeListener(_refreshData);
+    _loadCancellation?.cancel('Tracking page closed');
+    super.dispose();
+  }
 
   Widget _buildAndroid(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text('anilist.title'.i18n),
         actions: [
-          Obx(
-            () {
-              if (!c.anilistIsLogin.value) {
-                return const SizedBox.shrink();
-              }
-              return PopupMenuButton(
-                itemBuilder: (context) {
-                  return [
-                    PopupMenuItem(
-                      child: Text("common.logout".i18n),
-                      onTap: () {
-                        c.logoutAniList();
-                      },
-                    )
-                  ];
-                },
-              );
-            },
-          )
+          Obx(() {
+            if (!c.anilistIsLogin.value) {
+              return const SizedBox.shrink();
+            }
+            return PopupMenuButton(
+              itemBuilder: (context) {
+                return [
+                  PopupMenuItem(
+                    child: Text("common.logout".i18n),
+                    onTap: () {
+                      c.logoutAniList();
+                    },
+                  ),
+                ];
+              },
+            );
+          }),
         ],
       ),
-      body: Obx(
-        () {
-          final isLogin = c.anilistIsLogin.value;
-          if (isLogin) {
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: _buildContent(context),
-            );
-          }
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: _buildContent(context),
-            ),
+      body: Obx(() {
+        final isLogin = c.anilistIsLogin.value;
+        if (isLogin) {
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: _buildContent(context),
           );
-        },
-      ),
+        }
+        return Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: _buildContent(context),
+          ),
+        );
+      }),
     );
   }
 
@@ -104,17 +152,14 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
         const SizedBox(height: 20),
         Text("anilist.login-hint-1".i18n),
         const SizedBox(height: 20),
-        Text(
-          "anilist.login-hint-2".i18n,
-          style: const TextStyle(fontSize: 13),
-        ),
+        Text("anilist.login-hint-2".i18n, style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 20),
         PlatformFilledButton(
           onPressed: () {
             c.loginAniList();
           },
           child: Text("common.login".i18n),
-        )
+        ),
       ];
     }
 
@@ -127,7 +172,7 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
         const SizedBox(height: 20),
       ],
       FutureBuilder(
-        future: c.initAnilistData(),
+        future: _data,
         builder: (context, snapshot) {
           final data = snapshot.data;
           if (snapshot.hasError) {
@@ -136,28 +181,22 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
                 Text(snapshot.error.toString()),
                 PlatformButton(
                   child: Text("common.retry".i18n),
-                  onPressed: () {
-                    setState(() {});
-                  },
-                )
+                  onPressed: _refreshData,
+                ),
               ],
             );
           }
           if (!snapshot.hasData) {
-            return const Center(
-              child: ProgressRing(),
-            );
+            return const Center(child: ProgressRing());
           }
 
           if (data == null) {
-            return Center(
-              child: Text("common.no-data".i18n),
-            );
+            return Center(child: Text("common.no-data".i18n));
           }
 
-          final userData = data["userData"];
-          final animeData = data["animeData"];
-          final mangaData = data["mangaData"];
+          final userData = Map<String, String>.from(data["userData"] as Map);
+          final animeData = data["animeData"] as Map<dynamic, dynamic>;
+          final mangaData = data["mangaData"] as Map<dynamic, dynamic>;
 
           return Column(
             children: [
@@ -190,7 +229,7 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
                               context,
                               "anilist.manga-chapter-read",
                               translationParams: {
-                                "chapters": userData['MangaChapterRead']
+                                "chapters": userData['MangaChapterRead']!,
                               },
                             ),
                           ),
@@ -199,7 +238,7 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
                               context,
                               "anilist.anime-episode-watch",
                               translationParams: {
-                                "episodes": userData['AnimeEpWatched']
+                                "episodes": userData['AnimeEpWatched']!,
                               },
                             ),
                           ),
@@ -225,7 +264,7 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
               AnilistHorizontalList(
                 anilistType: AnilistType.manga,
                 data: mangaData,
-              )
+              ),
             ],
           );
         },

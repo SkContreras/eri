@@ -1,10 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 class DetailBackgroundColor extends StatefulWidget {
-  const DetailBackgroundColor({
-    super.key,
-    required this.controller,
-  });
+  const DetailBackgroundColor({super.key, required this.controller});
   final ScrollController controller;
 
   @override
@@ -13,17 +10,37 @@ class DetailBackgroundColor extends StatefulWidget {
 
 class _DetailBackgroundColorState extends State<DetailBackgroundColor> {
   double scrollOffset = 0;
+
+  double get _offset => widget.controller.hasClients
+      ? widget.controller.offset.clamp(0.0, 255.0)
+      : 0;
+
   @override
   void initState() {
-    widget.controller.addListener(() {
-      setState(() {
-        scrollOffset = widget.controller.offset;
-        if (scrollOffset >= 255) {
-          scrollOffset = 255;
-        }
-      });
-    });
     super.initState();
+    scrollOffset = _offset;
+    widget.controller.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    final offset = _offset;
+    if (scrollOffset != offset) setState(() => scrollOffset = offset);
+  }
+
+  @override
+  void didUpdateWidget(covariant DetailBackgroundColor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onScroll);
+      widget.controller.addListener(_onScroll);
+      scrollOffset = _offset;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onScroll);
+    super.dispose();
   }
 
   @override
@@ -34,9 +51,8 @@ class _DetailBackgroundColorState extends State<DetailBackgroundColor> {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            FluentTheme.of(context).micaBackgroundColor.withOpacity(
-                  scrollOffset / 255,
-                ),
+            FluentTheme.of(context).micaBackgroundColor
+                .withOpacity(scrollOffset / 255),
             FluentTheme.of(context).micaBackgroundColor,
           ],
         ),

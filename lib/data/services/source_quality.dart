@@ -13,7 +13,6 @@ class StreamQuality {
   final bool? hasAudio,hasSubtitles;
   int? get bitrate=>averageBandwidth??bandwidth;
   double? get mbPerHour=>bitrate==null?null:bitrate!*3600/8/1000000;
-  bool get hasVideoEvidence=>height!=null||bitrate!=null||codec!=null||fps!=null;
   static int? boundedInt(Object? v,int max)=>v is int&&v>0&&v<=max?v:null;
   static double? boundedDouble(Object? v,double max)=>v is num&&v.isFinite&&v>0&&v<=max?v.toDouble():null;
   static String? codecFamily(String? value){

@@ -77,8 +77,6 @@ class SearchPageController extends GetxController {
   final search = ''.obs;
   final searchResultList = <SearchResult>[].obs;
   int _generation = 0;
-  int get finishCount =>
-      searchResultList.where((element) => element.completed).length;
   bool needRefresh = true;
   bool isPageOpen = false;
   // 是否打开了这个页面
@@ -213,10 +211,6 @@ class SearchPageController extends GetxController {
         }
       }
     }));
-  }
-
-  String getPackgeByIndex(int index) {
-    return searchResultList[index].runitme.extension.package;
   }
 
   void callRefresh() {

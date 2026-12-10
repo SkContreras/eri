@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useDeveloperProfile } from '../hooks/useDeveloperProfile';
 import { ArrowUpRight } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -8,14 +8,7 @@ function formatFollowers(n: number): string {
 }
 
 export default function BottomLeftCard() {
-  const [followers, setFollowers] = useState<number | null>(null);
-
-  useEffect(() => {
-    fetch('https://api.github.com/users/jephersonRD')
-      .then(r => r.json())
-      .then(d => setFollowers(d.followers))
-      .catch(() => setFollowers(null));
-  }, []);
+  const followers = useDeveloperProfile()?.followers ?? null;
 
   return (
     <motion.div

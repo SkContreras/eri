@@ -1,20 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useDeveloperProfile } from '../hooks/useDeveloperProfile';
 import { motion } from 'motion/react';
 import Navbar from '../components/Navbar';
 
 export default function Developers() {
-  const [followers, setFollowers] = useState<number | null>(null);
-  const [avatar, setAvatar] = useState('');
-
-  useEffect(() => {
-    fetch('https://api.github.com/users/jephersonRD')
-      .then(r => r.json())
-      .then(d => {
-        setFollowers(d.followers);
-        setAvatar(d.avatar_url);
-      })
-      .catch(() => {});
-  }, []);
+  const profile = useDeveloperProfile();
+  const followers = profile?.followers ?? null;
+  const avatar = profile?.avatarUrl ?? '';
 
   const socials = [
     { name: 'TikTok', user: '@jephMD', url: 'https://www.tiktok.com/@jephMD', icon: 'https://img.icons8.com/fluency/96/tiktok.png' },

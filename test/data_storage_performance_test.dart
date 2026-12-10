@@ -1,0 +1,299 @@
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:isar/isar.dart';
+import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/models/index.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:path/path.dart' as p;
+
+class _Settings implements Box<dynamic> {
+  final stored = <String, Object?>{};
+  int reads = 0;
+
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) {
+    reads++;
+    return stored[key] ?? defaultValue;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+ExtensionService _source(String package, String version) =>
+    ExtensionService()
+      ..extension = Extension(
+        package: package,
+        name: package,
+        version: version,
+        author: '',
+        lang: '',
+        license: '',
+        type: ExtensionType.bangumi,
+        webSite: '',
+      );
+
+History _history(int id, String package, String url) => History()
+  ..id = id
+  ..package = package
+  ..url = url
+  ..type = ExtensionType.bangumi
+  ..episodeGroupId = 0
+  ..episodeId = 0
+  ..title = 'History $id'
+  ..episodeTitle = 'Episode 1'
+  ..progress = '0'
+  ..totalProgress = '100';
+
+Favorite _favorite(int id, String package, String url) => Favorite()
+  ..id = id
+  ..package = package
+  ..url = url
+  ..type = ExtensionType.bangumi
+  ..title = 'Favorite $id';
+
+ExtensionSetting _setting(int id, String package, String key) =>
+    ExtensionSetting()
+      ..id = id
+      ..package = package
+      ..key = key
+      ..title = key
+      ..type = ExtensionSettingType.input
+      ..defaultValue = '';
+
+void main() {
+  final settings = _Settings();
+  final nativeLibrary = File(
+    p.join(Directory.current.path, 'app', 'lib', 'libisar.so'),
+  );
+  final nativeAvailable =
+      Platform.isLinux &&
+      Abi.current() == Abi.linuxX64 &&
+      nativeLibrary.existsSync();
+  final nativeSkip = nativeAvailable
+      ? false
+      : 'Bundled Linux x64 Isar core required';
+  Directory? databaseDirectory;
+
+  setUpAll(() async {
+    JiruHubStorage.settings = settings;
+    if (nativeAvailable) {
+      await Isar.initializeIsarCore(
+        libraries: {Abi.linuxX64: nativeLibrary.absolute.path},
+      );
+      databaseDirectory = await Directory.systemTemp.createTemp(
+        'sameeri-storage-regression-',
+      );
+      JiruHubStorage.database = await Isar.open(
+        [
+          FavoriteSchema,
+          HistorySchema,
+          ExtensionSettingSchema,
+          MangaSettingSchema,
+          JiruHubDetailSchema,
+          TMDBSchema,
+        ],
+        directory: databaseDirectory!.path,
+        name: 'data-storage-regression',
+      );
+    }
+  });
+
+  setUp(() {
+    settings.stored.clear();
+    settings.reads = 0;
+    ExtensionUtils.runtimes.clear();
+  });
+
+  tearDownAll(() async {
+    ExtensionUtils.runtimes.clear();
+    if (databaseDirectory != null) {
+      await JiruHubStorage.database.close(deleteFromDisk: true);
+      await databaseDirectory!.delete(recursive: true);
+    }
+  });
+
+  test('known sources retain ordering, version checks and twelve-result bound with one snapshot', () {
+    ExtensionUtils.runtimes['target'] = _source('target', '2');
+    final bindings = <String, Object?>{
+      'malformed': {},
+      jsonEncode(['target', '/conflict']): {
+        'conflict': true,
+        'root': 1,
+        'release': 1,
+        'version': '2',
+      },
+      jsonEncode(['target', '/old']): {'root': 1, 'release': 1, 'version': '1'},
+      jsonEncode(['target', '/other-root']): {
+        'root': 2,
+        'release': 1,
+        'version': '2',
+      },
+      jsonEncode(['target', '/invalid-release']): {
+        'root': 1,
+        'release': '1',
+        'version': '2',
+      },
+      for (var i = 0; i < 20; i++) ...{
+        jsonEncode(['other', '/$i']): {
+          'root': 1,
+          'release': i + 1,
+          'version': '2',
+        },
+        jsonEncode(['target', '/$i']): {
+          'root': 1,
+          'release': i + 1,
+          'version': '2',
+        },
+      },
+    };
+    settings.stored[UnifiedCatalogStore.bindingsKey] = bindings;
+
+    expect(UnifiedCatalogStore.knownSources(1, 'target'), [
+      for (var i = 0; i < 12; i++) (url: '/$i', release: i + 1),
+    ]);
+    expect(settings.reads, 1);
+    expect(bindings.length, 45); // The snapshot does not mutate persisted data.
+  });
+
+  test('known sources preserve missing-runtime behavior and reject stale installed versions', () {
+    settings.stored[UnifiedCatalogStore.bindingsKey] = {
+      jsonEncode(['missing', '/saved']): {
+        'root': 7,
+        'release': 8,
+        'version': '1',
+      },
+    };
+    expect(UnifiedCatalogStore.knownSources(7, 'missing'), [
+      (url: '/saved', release: 8),
+    ]);
+    ExtensionUtils.runtimes['missing'] = _source('missing', '2');
+    expect(UnifiedCatalogStore.knownSources(7, 'missing'), isEmpty);
+  });
+
+  test('known sources preserve normalized-key lookup for legacy aliases', () {
+    settings.stored[UnifiedCatalogStore.bindingsKey] = {
+      '["target", "/saved"]': {'root': 9, 'release': 99},
+      jsonEncode(['target', '/saved']): {'root': 7, 'release': 8},
+      '["target", "/orphan"]': {'root': 7, 'release': 10},
+    };
+    expect(UnifiedCatalogStore.knownSources(7, 'target'), [
+      (url: '/saved', release: 8),
+      (url: '/saved', release: 8),
+    ]);
+    expect(settings.reads, 1);
+  });
+
+  test('indexed history lookup preserves the first primary ID for legacy duplicate destinations', () async {
+    final db = JiruHubStorage.database;
+    await db.writeTxn(
+      () => db.historys.putAll([
+        _history(90, 'target', '/anime'),
+        _history(3, 'target', '/anime'),
+        _history(80, 'target', '/anime'),
+        _history(1, 'other', '/anime'),
+      ]),
+    );
+    final previous = await db.historys
+        .filter()
+        .packageEqualTo('target')
+        .urlEqualTo('/anime')
+        .findFirst();
+    final indexed = await DatabaseService.getHistoryByPackageAndUrl(
+      'target',
+      '/anime',
+    );
+    expect(previous?.id, 3);
+    expect(indexed?.id, previous?.id);
+    expect(
+      await DatabaseService.getHistoryByPackageAndUrl('target', '/missing'),
+      isNull,
+    );
+  }, skip: nativeSkip);
+
+  test(
+    'indexed favorite lookup and deletion preserve all matching destinations',
+    () async {
+      final db = JiruHubStorage.database;
+      await db.writeTxn(
+        () => db.favorites.putAll([
+          _favorite(15, 'target', '/anime'),
+          _favorite(2, 'target', '/anime'),
+          _favorite(1, 'other', '/anime'),
+        ]),
+      );
+      expect(
+        await DatabaseService.isFavorite(package: 'target', url: '/anime'),
+        isTrue,
+      );
+      await DatabaseService.toggleFavorite(
+        package: 'target',
+        url: '/anime',
+        name: 'Anime',
+      );
+      expect(
+        await DatabaseService.isFavorite(package: 'target', url: '/anime'),
+        isFalse,
+      );
+      expect(
+        await DatabaseService.isFavorite(package: 'other', url: '/anime'),
+        isTrue,
+      );
+    },
+    skip: nativeSkip,
+  );
+
+  test('indexed extension settings retain primary ID ordering', () async {
+    final db = JiruHubStorage.database;
+    await db.writeTxn(
+      () => db.extensionSettings.putAll([
+        _setting(13, 'target', 'b'),
+        _setting(2, 'target', 'a'),
+        _setting(9, 'other', 'a'),
+      ]),
+    );
+    final rows = await DatabaseService.getExtensionSettings('target');
+    expect(rows.map((row) => row.id), [2, 13]);
+    expect((await DatabaseService.getExtensionSetting('target', 'b'))?.id, 13);
+    expect(
+      await DatabaseService.getExtensionSetting('target', 'missing'),
+      isNull,
+    );
+  }, skip: nativeSkip);
+
+  test('TMDB storage lookup continues to use the local ID rather than the remote ID', () async {
+    final metadata = TMDBDetail(
+      id: 7,
+      mediaType: 'tv',
+      title: 'Anime',
+      cover: '',
+      genres: [],
+      languages: [],
+      images: [],
+      status: '',
+      casts: [],
+      releaseDate: '',
+      runtime: 24,
+      originalTitle: 'Anime',
+    );
+    final db = JiruHubStorage.database;
+    await db.writeTxn(
+      () => db.tMDBs.put(
+        TMDB()
+          ..id = 31
+          ..tmdbID = 7
+          ..mediaType = 'tv'
+          ..data = jsonEncode(metadata.toJson()),
+      ),
+    );
+    expect((await DatabaseService.getTMDBDetail(31))?.id, 7);
+    expect(await DatabaseService.getTMDBDetail(7), isNull);
+  }, skip: nativeSkip);
+}
