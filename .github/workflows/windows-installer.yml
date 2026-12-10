@@ -43,24 +43,38 @@ jobs:
 
       - name: Crear el instalador
         run: |
+          $bootstrap = 'build/windows/MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+          $signature = Get-AuthenticodeSignature $bootstrap
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+            throw 'La firma del instalador de WebView2 no es válida.'
+          }
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           & $compiler "/DMyAppVersion=$env:APP_VERSION" inno_setup.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $installer = Get-Item "build/windows/sameeri-$env:APP_VERSION-windows-x64-setup.exe"
+          $installer = Get-Item "build/windows/sameeri-$env:APP_VERSION-windows-x64-autosetup.exe"
           $digest = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii
 
       - name: Instalar, abrir y desinstalar en Windows
         run: |
-          $installer = Get-Item "build/windows/sameeri-$env:APP_VERSION-windows-x64-setup.exe"
+          $installer = Get-Item "build/windows/sameeri-$env:APP_VERSION-windows-x64-autosetup.exe"
           $argsSetup = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
-          $setup = Start-Process $installer.FullName -ArgumentList $argsSetup -PassThru -Wait
+          $setup = Start-Process $installer.FullName -PassThru
+          if (!$setup.WaitForExit(180000)) { throw 'El instalador no terminó sin intervención.' }
           if ($setup.ExitCode -ne 0) { throw "Instalación fallida ($($setup.ExitCode))." }
           $installed = Join-Path $env:LOCALAPPDATA 'Programs/Sameeri'
           $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sameeri/Sameeri.lnk'
           if (!(Test-Path $shortcut)) { throw 'Falta el acceso directo del menú Inicio.' }
           $dataDir = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub'
-          $app = Start-Process "$installed/sameeri.exe" -WorkingDirectory $installed -PassThru
+          $appDeadline = [DateTime]::UtcNow.AddSeconds(20)
+          do {
+            $app = Get-Process -Name sameeri -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq [IO.Path]::GetFullPath("$installed/sameeri.exe") } |
+              Select-Object -First 1
+            if (!$app) { Start-Sleep -Milliseconds 250 }
+          } until ($app -or [DateTime]::UtcNow -ge $appDeadline)
+          if (!$app) { throw 'El instalador no abrió Sameeri.' }
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(60)
             do {
@@ -84,6 +98,6 @@ jobs:
         with:
           name: sameeri-windows-installer
           path: |
-            build/windows/*-windows-x64-setup.exe
-            build/windows/*-windows-x64-setup.exe.sha256
+            build/windows/*-windows-x64-autosetup.exe
+            build/windows/*-windows-x64-autosetup.exe.sha256
           if-no-files-found: error

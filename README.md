@@ -4,7 +4,7 @@ Versión personalizada de [JiruHub](https://github.com/jephersonRD/JiruHub) para
 
 ## Windows 10 y 11 (x64)
 
-Descarga el instalador de [GitHub Releases](https://github.com/SkContreras/eri/releases), ejecútalo y abre **Sameeri** desde el menú Inicio. La instalación es para tu usuario.
+Descarga el instalador automático de [GitHub Releases](https://github.com/SkContreras/eri/releases) y haz doble clic. Instala Sameeri para tu usuario, añade el acceso directo a Inicio y abre la aplicación. Si falta WebView2, el instalador lo descarga de Microsoft y lo instala.
 
 Para usar la edición portátil, extrae todo el ZIP de Windows y abre `sameeri.exe` desde la carpeta extraída. Conserva `data/` y las DLL junto al ejecutable. Para actualizar, cierra la app y extrae el paquete nuevo en otra carpeta. El perfil y las extensiones se guardan en `%APPDATA%\SkContreras\Sameeri\jiruhub`. Las vistas web integradas requieren el [runtime de Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
 
