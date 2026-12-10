@@ -1,0 +1,89 @@
+name: Preparar instalador de Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Etiqueta de la Release que contiene el ZIP de Windows
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verificar y extraer el paquete publicado
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Etiqueta de versión inválida.' }
+          $version = $env:RELEASE_TAG.Substring(1)
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+          $asset = 'sameeri-windows-x86_64.zip'
+          gh release download $env:RELEASE_TAG --pattern $asset --pattern "$asset.sha256" --dir build/windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = "build/windows/$asset"
+          $expected = ((Get-Content "$archive.sha256" -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'El SHA-256 del ZIP es incorrecto.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath build/windows/installer-input
+          $exe = Get-Item build/windows/installer-input/sameeri.exe
+          if ($exe.VersionInfo.ProductVersion.Split('+')[0] -ne $version) { throw "La versión de $exe no corresponde a $version." }
+
+      - name: Crear el instalador
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $compiler "/DMyAppVersion=$env:APP_VERSION" inno_setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = Get-Item "build/windows/sameeri-$env:APP_VERSION-windows-x64-setup.exe"
+          $digest = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii
+
+      - name: Instalar, abrir y desinstalar en Windows
+        run: |
+          $installer = Get-Item "build/windows/sameeri-$env:APP_VERSION-windows-x64-setup.exe"
+          $argsSetup = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          $setup = Start-Process $installer.FullName -ArgumentList $argsSetup -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw "Instalación fallida ($($setup.ExitCode))." }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/Sameeri'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sameeri/Sameeri.lnk'
+          if (!(Test-Path $shortcut)) { throw 'Falta el acceso directo del menú Inicio.' }
+          $dataDir = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub'
+          $app = Start-Process "$installed/sameeri.exe" -WorkingDirectory $installed -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            do {
+              $app.Refresh()
+              if ($app.HasExited) { throw "La aplicación se cerró ($($app.ExitCode))." }
+              $ready = $app.MainWindowHandle -ne 0 -and
+                (Test-Path "$dataDir/default.isar") -and (Test-Path "$dataDir/extensions/katanime.net.js")
+              if (!$ready) { Start-Sleep -Milliseconds 500 }
+            } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+            if (!$ready) { throw 'El arranque de Sameeri no se completó.' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id; $app.WaitForExit() }
+          }
+          $uninstall = Start-Process "$installed/unins000.exe" -ArgumentList $argsSetup -PassThru -Wait
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path "$installed/sameeri.exe") -or
+              (Test-Path $shortcut) -or !(Test-Path "$dataDir/default.isar")) {
+            throw 'No se pudo verificar la desinstalación y la conservación del perfil.'
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-windows-installer
+          path: |
+            build/windows/*-windows-x64-setup.exe
+            build/windows/*-windows-x64-setup.exe.sha256
+          if-no-files-found: error
