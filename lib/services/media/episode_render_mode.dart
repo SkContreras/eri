@@ -1,4 +1,4 @@
-/// Linux episode texture-rendering policy. This does not change decoding.
+/// Preferences for texture rendering in the desktop episode player.
 enum EpisodeRenderMode {
   auto,
   hardware,
@@ -10,9 +10,8 @@ enum EpisodeRenderMode {
         orElse: () => EpisodeRenderMode.auto,
       );
 
-  /// Auto is intentionally conservative during the EGL migration: the
-  /// software path was validated on the affected machine, hardware was not.
-  /// The native plugin may still fall back if a hardware request fails.
+  /// Auto uses the software texture path for desktop compatibility.
+  /// The native plugin may fall back to software if a hardware request fails.
   bool get requestHardware => this == EpisodeRenderMode.hardware;
 }
 

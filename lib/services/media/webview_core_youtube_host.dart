@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -11,7 +10,7 @@ import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'preview_player.dart';
-import 'linux_release_webview_events.dart';
+import 'desktop_release_webview_events.dart';
 import 'preview_diagnostics.dart';
 import 'youtube_preview_player.dart';
 import 'youtube_bridge_protocol.dart';
@@ -19,15 +18,13 @@ import 'youtube_bridge_protocol.dart';
 /// The upstream 1.1.0 controller invokes this only after native creation.
 class _PreviewWebViewController extends WebViewController {
   _PreviewWebViewController() {
-    if (!kDebugMode && Platform.isLinux) {
-      LinuxReleaseWebViewEvents.register(this);
-    }
+    DesktopReleaseWebViewEvents.register(this);
   }
   final nativeCreated = Completer<void>();
 
   @override
   Future<void> dispose() async {
-    LinuxReleaseWebViewEvents.unregister(controllerId);
+    DesktopReleaseWebViewEvents.unregister(controllerId);
     await super.dispose();
   }
 

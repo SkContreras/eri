@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_core/webview_core.dart';
 import 'preview_diagnostics.dart';
@@ -5,12 +8,13 @@ import 'preview_diagnostics.dart';
 /// Compatibility adapter for the pinned webview_core 1.1.0 release/profile
 /// build. Upstream skips channel registration when debugBindingType is null.
 /// Only ERI-owned preview controllers register here; debug uses upstream.
-class LinuxReleaseWebViewEvents {
+class DesktopReleaseWebViewEvents {
   static const _channel = MethodChannel('com.infradise.webview_core');
   static final _controllers = <int, WebViewController>{};
   static bool _installed = false;
 
   static void register(WebViewController controller) {
+    if (kDebugMode || !(Platform.isLinux || Platform.isWindows)) return;
     _controllers[controller.controllerId] = controller;
     if (_installed) return;
     _channel.setMethodCallHandler(dispatch);

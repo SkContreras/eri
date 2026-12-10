@@ -2,7 +2,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:quickjs_engine/quickjs_engine.dart';
@@ -16,7 +15,7 @@ import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:webview_core/webview_core.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
-import 'package:jiruhub/services/media/linux_release_webview_events.dart';
+import 'package:jiruhub/services/media/desktop_release_webview_events.dart';
 import 'package:jiruhub/services/media/webview_core_youtube_host.dart';
 import 'package:jiruhub/services/media/preview_player.dart';
 import 'package:jiruhub/services/media/youtube_bridge_protocol.dart';
@@ -35,7 +34,7 @@ if(announce()||++n>=20)clearInterval(t);},200);}
 
 class _Controller extends WebViewController {
   _Controller() {
-    if (!kDebugMode && Platform.isLinux) LinuxReleaseWebViewEvents.register(this);
+    DesktopReleaseWebViewEvents.register(this);
   }
   final created = Completer<void>();
   @override
@@ -45,7 +44,7 @@ class _Controller extends WebViewController {
   }
   @override
   Future<void> dispose() async {
-    LinuxReleaseWebViewEvents.unregister(controllerId);
+    DesktopReleaseWebViewEvents.unregister(controllerId);
     await super.dispose();
   }
 }

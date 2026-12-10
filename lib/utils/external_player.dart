@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/request.dart';
+import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
@@ -27,7 +28,6 @@ Future<void> launchDesktopExternalPlayer(
     String player,
     Map<String, String> headers,
     List<ExtensionBangumiWatchSubtitle> subs) async {
-  final subLink = subs.map((e) => e.url).toList();
   //windows
   if (Platform.isWindows) {
     switch (player) {
@@ -50,36 +50,50 @@ Future<void> launchDesktopExternalPlayer(
         return;
     }
   }
-  //linux
+  // Shared desktop players.
   switch (player) {
     case "vlc":
       await Process.run("vlc", [playUrl]);
       break;
     case "mpv":
-      final sub = [];
-      var directory = await getTemporaryDirectory();
-      for (final s in subs) {
-        final fileName = Uri.parse(s.url).pathSegments.last;
-        final response = await dio.get(s.url);
-        final targetPath = '${directory.path}/$fileName';
-        await File(targetPath).writeAsString(response.data);
-        sub.add(targetPath);
-      }
-
-      final uA = headers.remove("User-Agent");
-      final headerFields =
-          headers.entries.map((e) => '${e.key}: ${e.value}').join(', ');
-      await Process.run("mpv", [
-        playUrl,
-        '--user-agent=$uA',
-        if (headerFields.isNotEmpty) '--http-header-fields="$headerFields"',
-        if (subLink.isNotEmpty) '--sub-files=${sub.join(":")}',
-      ]);
+      await _launchMpv(playUrl, headers, subs);
       break;
   }
 }
 
-_launchExternalPlayer(String url) async {
+Future<void> _launchMpv(String url, Map<String, String> headers,
+    List<ExtensionBangumiWatchSubtitle> subtitles) async {
+  final arguments = [
+    for (final header in headers.entries)
+      if (header.key.toLowerCase() == 'user-agent')
+        '--user-agent=${header.value}'
+      else
+        '--http-header-fields-append=${header.key}: ${header.value}',
+  ];
+  final subtitleDirectory = subtitles.isEmpty
+      ? null
+      : await (await getTemporaryDirectory()).createTemp('sameeri-mpv-');
+  try {
+    for (final (index, subtitle) in subtitles.indexed) {
+      final suffix = path.url.extension(Uri.parse(subtitle.url).path);
+      final extension = RegExp(r'^\.[a-zA-Z0-9]{1,8}$').hasMatch(suffix)
+          ? suffix
+          : '';
+      final file =
+          path.join(subtitleDirectory!.path, 'subtitle-$index$extension');
+      await dio.download(subtitle.url, file);
+      arguments.add('--sub-file=$file');
+    }
+    await Process.run(
+      Platform.isWindows ? 'mpv.exe' : 'mpv',
+      [...arguments, '--', url],
+    );
+  } finally {
+    await subtitleDirectory?.delete(recursive: true);
+  }
+}
+
+Future<void> _launchExternalPlayer(String url) async {
   if (!await launchUrlString(url, mode: LaunchMode.externalApplication)) {
     throw Exception("Failed to launch $url");
   }

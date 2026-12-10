@@ -8,6 +8,7 @@ import 'package:dio/dio.dart' show DioException;
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/linux_updater.dart';
+import 'package:jiruhub/utils/windows_updater.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -84,7 +85,11 @@ class ApplicationUtils {
         return;
       }
 
-      final automatic = LinuxUpdater.supported && LinuxUpdater.hasAssets(data['assets']);
+      final canUpdateLinux =
+          LinuxUpdater.supported && LinuxUpdater.hasAssets(data['assets']);
+      final canUpdateWindows = WindowsUpdater.supported &&
+          WindowsUpdater.hasAssets(data['assets'], tag);
+      final automatic = canUpdateLinux || canUpdateWindows;
       final release = Uri(
         scheme: 'https',
         host: 'github.com',
@@ -112,7 +117,7 @@ class ApplicationUtils {
             onPressed: () async {
               Navigator.of(dialogContext).pop();
               if (automatic) {
-                await _installLinux(context, tag);
+                await _installDesktopUpdate(context, tag);
                 return;
               }
               try {
@@ -152,8 +157,8 @@ class ApplicationUtils {
       );
     }
   }
-  static Future<void> _installLinux(BuildContext context, String tag) async {
-    if (LinuxUpdater.busy || !context.mounted) return;
+  static Future<void> _installDesktopUpdate(BuildContext context, String tag) async {
+    if (LinuxUpdater.busy || WindowsUpdater.busy || !context.mounted) return;
     final progress = ValueNotifier<double?>(null);
     final navigator = Navigator.of(context, rootNavigator: true);
     final dialog = fluent.showDialog<void>(
@@ -176,7 +181,8 @@ class ApplicationUtils {
       ),
     );
     try {
-      await LinuxUpdater.install(tag, (received, total) {
+      final install = Platform.isWindows ? WindowsUpdater.install : LinuxUpdater.install;
+      await install(tag, (received, total) {
         progress.value = total > 0 ? (received / total).clamp(0.0, 1.0).toDouble() : null;
       });
     } catch (error) {

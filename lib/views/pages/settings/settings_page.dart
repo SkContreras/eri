@@ -602,6 +602,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 return {
                   "settings.external-player-builtin".i18n: "built-in",
                   "VLC": "vlc",
+                  if (Platform.isWindows) "mpv": "mpv",
                   "PotPlayer": "potplayer",
                 };
               }(),
@@ -619,7 +620,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 return _setting(SettingKey.videoPlayer,'built-in');
               },
             ),
-            if (Platform.isLinux)
+            if (Platform.isLinux || Platform.isWindows)
               SettingsRadiosTile<String>(
                 title: 'settings.episode-render-mode'.i18n,
                 buildSubtitle: () => 'settings.episode-render-mode-subtitle'.i18n,
@@ -958,7 +959,9 @@ class _SettingsPageState extends State<SettingsPage> {
       const SizedBox(height: 10),
       SettingsExpanderTile(
         leading: Image(
-          image: AssetImage(Platform.isLinux ? 'assets/icon/sameeri.png' : 'assets/icon/logo.png'),
+          image: AssetImage(Platform.isLinux || Platform.isWindows
+              ? 'assets/icon/sameeri.png'
+              : 'assets/icon/logo.png'),
           width: 24,
           height: 24,
         ),

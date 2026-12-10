@@ -192,19 +192,23 @@ class VideoPlayerController extends GetxController {
   late final videoController = _createVideoController();
 
   VideoController _createVideoController() {
-    if (!Platform.isLinux) return VideoController(player);
+    if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
     final mode = resolveEpisodeRenderMode(
       saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
       environment: Platform.environment,
     );
+    // Auto uses pixel buffers on both platforms. Windows shared GPU textures
+    // can have presentation issues with the Flutter Impeller renderer.
     final hardware = mode.requestHardware;
+    final hwdec = Platform.isLinux || !hardware ? 'no' : null;
     logger.info('[EpisodeProbe] mode=${mode.name} '
-        'render=${hardware ? 'hardware-requested' : 'software'} hwdec=no');
+        'render=${hardware ? 'hardware-requested' : 'software'} '
+        'hwdec=${hwdec ?? 'auto'}');
     return VideoController(
       player,
       configuration: VideoControllerConfiguration(
         enableHardwareAcceleration: hardware,
-        hwdec: 'no',
+        hwdec: hwdec,
       ),
     );
   }

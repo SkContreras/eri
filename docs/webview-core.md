@@ -20,7 +20,7 @@ Install GStreamer playback plugins if the distribution lacks required video code
 
 Ubuntu/Debian: install libwebkit2gtk-4.1-dev in addition to the standard GTK3 Flutter desktop build dependencies.
 
-Windows: use Windows 10 21H1 or later / Windows 11 with the Evergreen WebView2 Runtime and Visual Studio C++ desktop tooling. The current main project tree has no windows/ runner; do not claim a Windows production build until a runner is restored or generated and validated. The isolated probe supports generating a Windows runner independently.
+Windows: use Windows 10 21H1 or later / Windows 11 with the Evergreen WebView2 Runtime and Visual Studio C++ desktop tooling. The project includes a Windows runner. The Windows build script and the Linux release script provide the same application identity to the preview host.
 
 ## Validation
 
@@ -92,8 +92,8 @@ La fábrica del Hero puede montar el host de producción en una compilación de 
 
 Comprueba que los controles oficiales respondan y que se vea vídeo durante el desplazamiento y tras redimensionar la ventana. Registra el resultado por plataforma y por sesión gráfica. Una señal `playing` por sí sola solo verifica el estado comunicado por JavaScript.
 
-## Linux release compatibility (December 2026)
-The pinned 1.1.0 IO bridge uses debugBindingType to guard handler registration, which skips registration in release/profile builds. ERI installs a dedicated Linux non-debug callback adapter for its preview controllers only. The strict document nonce, generation and navigation guards remain. Linux 1.1.0 mislabels iframe actions as main frame; only the exact active embed path is additionally permitted, and unexpected top-level load events still terminate the host. Validate native security and playback before claiming production readiness.
+## Desktop release compatibility
+The pinned 1.1.0 IO bridge uses `debugBindingType` to guard handler registration, which skips registration in release/profile builds. Sameeri registers a callback adapter for its preview controllers in those builds on Linux and Windows. The adapter validates navigation requests, the controller and the message channel. Linux 1.1.0 mislabels iframe actions as main frame. The Linux host additionally permits the exact active embed path, and unexpected top-level load events still terminate the host. Windows uses WebView2 navigation events.
 The launcher defaults to X11 when DISPLAY is available and GDK_BACKEND is unset. SAMEERI_GRAPHICS_BACKEND=auto|native|x11|wayland selects the backend; native preserves the incoming GTK setting. Impeller remains unchanged. External browser launches restore the original backend. The WebView plugin uses a relative $ORIGIN RPATH. Validate with readelf, release logs and real video playback. No sandbox bypass or software rendering is forced.
 
 ## Staged integration probe

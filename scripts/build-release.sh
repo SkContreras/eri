@@ -7,8 +7,8 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
   exit 1
 fi
 
-flutter pub get
-flutter build linux --release \
+flutter pub get --enforce-lockfile
+flutter build linux --release --no-pub \
   --dart-define=SAMEERI_YOUTUBE_APP_ID=com.skcontreras.sameeri
 
 release_dir=build/linux/x64/release

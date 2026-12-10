@@ -6,6 +6,10 @@ Versión personalizada de [JiruHub](https://github.com/jephersonRD/JiruHub) para
 
 Descarga el instalador automático de [GitHub Releases](https://github.com/SkContreras/eri/releases) y haz doble clic. Instala Sameeri para tu usuario, añade el acceso directo a Inicio y abre la aplicación. Si falta WebView2, el instalador lo descarga de Microsoft y lo instala.
 
+**Corrección de Windows en v0.1.6.** Si tienes la primera compilación de Windows, cierra Sameeri y vuelve a ejecutar el [instalador actualizado de v0.1.6](https://github.com/SkContreras/eri/releases/download/v0.1.6/sameeri-0.1.6-windows-x64-autosetup.exe). Conserva tu biblioteca, tu historial y tus ajustes. El modo **Automático** del reproductor integrado usa renderizado por software para evitar el parpadeo y los tirones observados en Windows. Si habías seleccionado **Hardware**, vuelve a **Automático** o **Software** en **Ajustes → Reproductor de vídeo → Renderizado de episodios** y abre el episodio de nuevo.
+
+Los avances integrados de YouTube se habilitan en **Ajustes → Página de inicio → Reproducción de avances**. Selecciona el perfil **Equilibrado** o **Cinematográfico** para reproducirlos dentro de Sameeri.
+
 Para usar la edición portátil, extrae todo el ZIP de Windows y abre `sameeri.exe` desde la carpeta extraída. Conserva `data/` y las DLL junto al ejecutable. Para actualizar, cierra la app y extrae el paquete nuevo en otra carpeta. El perfil y las extensiones se guardan en `%APPDATA%\SkContreras\Sameeri\jiruhub`. Las vistas web integradas requieren el [runtime de Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 Para compilar desde el código fuente, usa el SDK indicado en `.fvmrc` y Visual Studio 2022 con la carga **Desarrollo para el escritorio con C++**. Ejecuta desde PowerShell:
@@ -15,6 +19,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
 El script genera `build/windows/sameeri-windows-x86_64.zip` y su SHA-256. El flujo **Compilar Windows** de GitHub Actions también empaqueta y comprueba el arranque en Windows x64.
+
+La edición instalada puede descargar y abrir el instalador de una versión nueva desde **Ajustes** cuando GitHub Releases publica el archivo `sameeri-<versión>-windows-x64-autosetup.exe` y su SHA-256. La edición portátil abre la página de la versión.
+
+Windows y Linux permiten usar VLC o mpv como reproductor externo. Para usar mpv, instala el ejecutable y añádelo al `PATH`. Windows también ofrece PotPlayer.
 
 ## Linux (x86-64)
 
@@ -41,13 +49,13 @@ bash scripts/build-release.sh
 
 El script compila con el identificador de escritorio `com.skcontreras.sameeri` para YouTube integrado. En `build/linux/x64/release/` deja el directorio `bundle/` y los archivos `sameeri-linux-x86_64.tar.gz` y `sameeri-linux-x86_64.tar.gz.sha256`, listos para adjuntar a una Release. Los avances requieren el permiso del usuario en Ajustes. Un paquete anterior conserva las opciones con las que se compiló.
 
-El instalador usa el paquete que recibe y añade las diez extensiones de esta edición incluidas en `extensions/`.
+El instalador usa el paquete que recibe y añade las mismas diez extensiones que instala Windows al iniciar por primera vez. Para comparar los cambios recientes en ambas plataformas, compila los dos paquetes desde el mismo commit. El paquete histórico de `app/` conserva las funciones de su compilación original.
 
 En **Extensiones → Agregar fuente**, pega un enlace de video, de episodio o del catálogo de AnimeYT. El reproductor integrado prueba los servidores publicados y puede abrir el episodio en el navegador cuando falta un flujo compatible.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 
-La dependencia de avances de YouTube está fijada a `webview_core: 1.1.0`. Consulta [D4.1: requisitos y validación](docs/webview-core.md) antes de compilar. El reproductor integrado no se activa hasta validar el host nativo.
+La dependencia de avances de YouTube está fijada a `webview_core: 1.1.0`. Los scripts de distribución de Windows y Linux configuran el reproductor integrado. Consulta [los requisitos y las pruebas de WebView](docs/webview-core.md) antes de compilar.
 
 ## Sitio web (Vite/React)
 
