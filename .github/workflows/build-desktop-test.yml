@@ -1,0 +1,247 @@
+name: Compilar escritorio para pruebas
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/performance-cleanup]
+    paths:
+      - '.github/workflows/build-desktop-test.yml'
+      - 'scripts/**'
+      - 'lib/**'
+      - 'windows/**'
+      - 'linux/**'
+      - 'assets/**'
+      - 'extensions/**'
+      - 'pubspec.*'
+      - '.fvmrc'
+      - 'inno_setup.iss'
+      - 'install.sh'
+      - 'launch-sameeri.sh'
+      - 'update-sameeri.sh'
+      - 'uninstall.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar dependencias nativas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config \
+            libgtk-3-dev libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev \
+            xdg-user-dirs xvfb xauth dbus-x11 x11-utils \
+            libgl1-mesa-dri libegl-mesa0
+      - name: Preparar Flutter fijado por el proyecto
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Compilar el paquete Linux
+        run: |
+          bash scripts/build-release.sh
+          git diff --exit-code -- pubspec.lock
+      - name: Identificar y empaquetar la actualización
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, pathlib, re
+          info = {
+              "application": "Sameeri",
+              "version": re.search(r"^version:\s*(\S+)", pathlib.Path("pubspec.yaml").read_text(), re.M).group(1),
+              "source_commit": os.environ["GITHUB_SHA"],
+              "source_branch": os.environ["GITHUB_REF_NAME"],
+              "flutter": json.loads(pathlib.Path(".fvmrc").read_text())["flutter"],
+              "platform": "linux-x64",
+              "build_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          pathlib.Path("build/linux/x64/release/bundle/build-info.json").write_text(json.dumps(info, indent=2) + "\n")
+          PY
+          (
+            cd build/linux/x64/release
+            tar --dereference --hard-dereference -czf sameeri-linux-x86_64.tar.gz bundle
+            sha256sum sameeri-linux-x86_64.tar.gz > sameeri-linux-x86_64.tar.gz.sha256
+          )
+          bash scripts/package-linux-update.sh
+      - name: Comprobar las bibliotecas del paquete
+        run: |
+          bundle=build/linux/x64/release/bundle
+          ldd "$bundle/sameeri" > "$RUNNER_TEMP/linux-libraries.txt"
+          for library in "$bundle/lib/libisar.so" "$bundle/lib/libquickjs_c_bridge_plugin.so"; do
+            ldd "$library" >> "$RUNNER_TEMP/linux-libraries.txt"
+          done
+          cat "$RUNNER_TEMP/linux-libraries.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/linux-libraries.txt"; then exit 1; fi
+          LIBQUICKJSC_TEST_PATH="$PWD/$bundle/lib/libquickjs_c_bridge_plugin.so" \
+            flutter test --no-pub --reporter expanded test/extension_javascript_runtime_native_test.dart
+      - name: Comprobar instalación y arranque en un perfil temporal
+        run: |
+          export XDG_DATA_HOME="$RUNNER_TEMP/sameeri-install-test"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/sameeri-runtime"
+          export TMPDIR="$RUNNER_TEMP/sameeri-temp"
+          mkdir -p "$XDG_RUNTIME_DIR" "$TMPDIR"
+          chmod 700 "$XDG_RUNTIME_DIR" "$TMPDIR"
+          mkdir "$RUNNER_TEMP/linux-update-kit"
+          tar -xzf build/linux/x64/release/sameeri-linux-update-kit.tar.gz -C "$RUNNER_TEMP/linux-update-kit"
+          bash "$RUNNER_TEMP/linux-update-kit/sameeri-update/install.sh" "$RUNNER_TEMP/linux-update-kit/sameeri-update/bundle"
+          printf '%s\n' profile-preserved > "$XDG_DATA_HOME/sameeri-profile/update-marker.txt"
+          bash "$RUNNER_TEMP/linux-update-kit/sameeri-update/install.sh" "$RUNNER_TEMP/linux-update-kit/sameeri-update/bundle"
+          test "$(cat "$XDG_DATA_HOME/sameeri-profile/update-marker.txt")" = profile-preserved
+          python3 - <<'PY'
+          import json, os, pathlib
+          info = json.loads((pathlib.Path(os.environ["XDG_DATA_HOME"]) / "sameeri/build-info.json").read_text())
+          assert info["source_commit"] == os.environ["GITHUB_SHA"]
+          PY
+          cat > "$RUNNER_TEMP/sameeri-startup-smoke.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          "$XDG_DATA_HOME/sameeri/launch-sameeri" > "$RUNNER_TEMP/linux-startup.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..45}; do
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/linux-startup.log"
+              exit 1
+            fi
+            if [[ -f "$XDG_DATA_HOME/sameeri-profile/documents/jiruhub/default.isar" ]] &&
+               grep -q 'サメeri: starting interface' "$RUNNER_TEMP/linux-startup.log" &&
+               xwininfo -root -tree | grep -Eq 'サメeri|Sameeri'; then
+              sleep 5
+              kill -0 "$app_pid"
+              if grep -Eq 'サメeri: startup failed:|サメeri: Flutter error:' "$RUNNER_TEMP/linux-startup.log"; then
+                cat "$RUNNER_TEMP/linux-startup.log"
+                exit 1
+              fi
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/linux-startup.log"
+          exit 1
+          SH
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x720x24' \
+            dbus-run-session -- bash "$RUNNER_TEMP/sameeri-startup-smoke.sh"
+      - name: Guardar diagnóstico de arranque
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-linux-build-diagnostics
+          path: |
+            ${{ runner.temp }}/linux-libraries.txt
+            ${{ runner.temp }}/linux-startup.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-linux-x86_64-test
+          path: |
+            build/linux/x64/release/sameeri-linux-x86_64.tar.gz
+            build/linux/x64/release/sameeri-linux-x86_64.tar.gz.sha256
+            build/linux/x64/release/sameeri-linux-update-kit.tar.gz
+            build/linux/x64/release/sameeri-linux-update-kit.tar.gz.sha256
+            build/linux/x64/release/bundle/build-info.json
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter fijado por el proyecto
+        run: |
+          $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
+          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+      - name: Compilar el paquete Windows
+        run: |
+          ./scripts/build-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- pubspec.lock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Identificar el paquete y crear su instalador
+        run: |
+          $release = 'build/windows/x64/runner/Release'
+          $info = [ordered]@{
+            application = 'Sameeri'
+            version = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version:\s*(\S+)').Groups[1].Value
+            source_commit = $env:GITHUB_SHA
+            source_branch = $env:GITHUB_REF_NAME
+            flutter = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
+            platform = 'windows-x64'
+            build_utc = [DateTime]::UtcNow.ToString('o')
+          }
+          $info | ConvertTo-Json | Set-Content "$release/build-info.json" -Encoding utf8
+          $archive = 'build/windows/sameeri-windows-x86_64.zip'
+          $files = Get-ChildItem -LiteralPath $release |
+            Where-Object { $_.Extension -notin '.pdb', '.lib', '.exp', '.ilk' }
+          Compress-Archive -LiteralPath $files.FullName -DestinationPath $archive -Force
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $(Split-Path $archive -Leaf)" | Set-Content "$archive.sha256" -Encoding ascii
+          ./scripts/package-windows-installer.ps1
+      - name: Comprobar arranque y actualización conservando el perfil
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dataDirectory = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub'
+          function Assert-AppStarts([string] $directory) {
+            $process = Start-Process -FilePath (Join-Path $directory 'sameeri.exe') -WorkingDirectory $directory -PassThru
+            try {
+              $deadline = [DateTime]::UtcNow.AddSeconds(60)
+              do {
+                $process.Refresh()
+                if ($process.HasExited) { throw "Sameeri terminó con código $($process.ExitCode)" }
+                $ready = $process.MainWindowHandle -ne 0 -and
+                  (Test-Path "$dataDirectory/default.isar") -and
+                  (Test-Path "$dataDirectory/extensions/katanime.net.js")
+                if (!$ready) { Start-Sleep -Milliseconds 500 }
+              } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+              if (!$ready) { throw 'No se completó el arranque del paquete.' }
+            } finally {
+              if (!$process.HasExited) {
+                $process.CloseMainWindow() | Out-Null
+                if (!$process.WaitForExit(10000)) { Stop-Process -Id $process.Id; $process.WaitForExit() }
+              }
+            }
+          }
+          Assert-AppStarts ([IO.Path]::GetFullPath('build/windows/installer-input'))
+          'profile-preserved' | Set-Content "$dataDirectory/update-marker.txt"
+          $installers = @(Get-ChildItem 'build/windows/*-windows-x64-autosetup.exe')
+          if ($installers.Count -ne 1) { throw 'Se esperaba un único instalador de esta compilación.' }
+          $installer = $installers[0]
+          $setup = Start-Process $installer.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (!$setup.WaitForExit(180000) -or $setup.ExitCode -ne 0) { throw 'La instalación no terminó correctamente.' }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/Sameeri'
+          $info = Get-Content "$installed/build-info.json" -Raw | ConvertFrom-Json
+          if ($info.source_commit -ne $env:GITHUB_SHA) { throw 'La instalación no contiene el commit compilado.' }
+          if ((Get-Content "$dataDirectory/update-marker.txt" -Raw).Trim() -ne 'profile-preserved') { throw 'El perfil no se conservó.' }
+          Assert-AppStarts $installed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-windows-x86_64-test
+          path: |
+            build/windows/sameeri-windows-x86_64.zip
+            build/windows/sameeri-windows-x86_64.zip.sha256
+            build/windows/*-windows-x64-autosetup.exe
+            build/windows/*-windows-x64-autosetup.exe.sha256
+            build/windows/x64/runner/Release/build-info.json
+          if-no-files-found: error
+          compression-level: 0
