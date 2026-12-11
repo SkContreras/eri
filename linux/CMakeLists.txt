@@ -104,6 +104,7 @@ if(SYSTEM_MIMALLOC)
   set(MIMALLOC_USE_STATIC_LIBS OFF CACHE BOOL "Use system mimalloc")
 endif()
 include(flutter/generated_plugins.cmake)
+include(media_kit_software_frames.cmake)
 
 # The secure storage plugin bundles an older JSON header whose literal
 # operators trigger a Clang deprecation warning.

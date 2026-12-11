@@ -1,0 +1,224 @@
+diff --git a/include/media_kit_video/texture_sw.h b/include/media_kit_video/texture_sw.h
+index 706ae34..1cb810c 100644
+--- a/include/media_kit_video/texture_sw.h
++++ b/include/media_kit_video/texture_sw.h
+@@ -26,3 +26,9 @@ G_DECLARE_FINAL_TYPE(TextureSW,
+
+-TextureSW* texture_sw_new(VideoOutput* video_output);
++TextureSW* texture_sw_new();
++
++gboolean texture_sw_render(TextureSW* self,
++                           mpv_render_context* context,
++                           gint width,
++                           gint height,
++                           gboolean* dimensions_changed);
+
+diff --git a/include/media_kit_video/video_output.h b/include/media_kit_video/video_output.h
+index 2c7a930..fc80364 100644
+--- a/include/media_kit_video/video_output.h
++++ b/include/media_kit_video/video_output.h
+@@ -100,4 +100,2 @@ EGLSurface video_output_get_egl_surface(VideoOutput* self);
+
+-guint8* video_output_get_pixel_buffer(VideoOutput* self);
+-
+ gint64 video_output_get_width(VideoOutput* self);
+diff --git a/texture_sw.cc b/texture_sw.cc
+index 3e46739..17e2a4c 100644
+--- a/texture_sw.cc
++++ b/texture_sw.cc
+@@ -10,7 +10,15 @@
+
++struct SoftwareFrame {
++  guint8* pixels;
++  guint32 width;
++  guint32 height;
++};
++
+ struct _TextureSW {
+   FlPixelBufferTexture parent_instance;
+-  guint32 current_width;
+-  guint32 current_height;
+-  VideoOutput* video_output;
++  GMutex frames_mutex;
++  SoftwareFrame frames[3];
++  gint latest;
++  gint raster;
++  guint8 blank[4];
+ };
+@@ -20,9 +28,15 @@ G_DEFINE_TYPE(TextureSW, texture_sw, fl_pixel_buffer_texture_get_type())
+ static void texture_sw_init(TextureSW* self) {
+-  self->current_width = 1;
+-  self->current_height = 1;
+-  self->video_output = NULL;
++  g_mutex_init(&self->frames_mutex);
++  self->latest = -1;
++  self->raster = -1;
++  self->blank[3] = 255;
+ }
+
+-static void texture_sw_dispose(GObject* object) {
+-  G_OBJECT_CLASS(texture_sw_parent_class)->dispose(object);
++static void texture_sw_finalize(GObject* object) {
++  TextureSW* self = TEXTURE_SW(object);
++  for (const auto& frame : self->frames) {
++    g_free(frame.pixels);
++  }
++  g_mutex_clear(&self->frames_mutex);
++  G_OBJECT_CLASS(texture_sw_parent_class)->finalize(object);
+ }
+@@ -31,9 +45,56 @@ static void texture_sw_class_init(TextureSWClass* klass) {
+   FL_PIXEL_BUFFER_TEXTURE_CLASS(klass)->copy_pixels = texture_sw_copy_pixels;
+-  G_OBJECT_CLASS(klass)->dispose = texture_sw_dispose;
++  G_OBJECT_CLASS(klass)->finalize = texture_sw_finalize;
+ }
+
+-TextureSW* texture_sw_new(VideoOutput* video_output) {
+-  TextureSW* self = TEXTURE_SW(g_object_new(texture_sw_get_type(), NULL));
+-  self->video_output = video_output;
+-  return self;
++TextureSW* texture_sw_new() {
++  return TEXTURE_SW(g_object_new(TEXTURE_SW_TYPE, NULL));
++}
++
++gboolean texture_sw_render(TextureSW* self,
++                           mpv_render_context* context,
++                           gint width,
++                           gint height,
++                           gboolean* dimensions_changed) {
++  if (width <= 0 || width > SW_RENDERING_MAX_WIDTH ||
++      height <= 0 || height > SW_RENDERING_MAX_HEIGHT) {
++    return FALSE;
++  }
++
++  // mpv renders on the GTK thread. The other two slots can be held by
++  // Flutter's raster thread and by the latest completed frame.
++  g_mutex_lock(&self->frames_mutex);
++  gint next = 0;
++  while (next == self->latest || next == self->raster) {
++    ++next;
++  }
++  g_mutex_unlock(&self->frames_mutex);
++
++  auto& frame = self->frames[next];
++  gint size[]{width, height};
++  gsize pitch = static_cast<gsize>(width) * 4;
++  if (frame.pixels == nullptr) {
++    // Keep the allocation valid until the texture is unregistered, including
++    // when the next episode changes resolution.
++    frame.pixels = static_cast<guint8*>(g_malloc(SW_RENDERING_PIXEL_BUFFER_SIZE));
++  }
++  mpv_render_param params[]{
++      {MPV_RENDER_PARAM_SW_SIZE, size},
++      {MPV_RENDER_PARAM_SW_FORMAT, (void*)"rgb0"},
++      {MPV_RENDER_PARAM_SW_STRIDE, &pitch},
++      {MPV_RENDER_PARAM_SW_POINTER, frame.pixels},
++      {MPV_RENDER_PARAM_INVALID, nullptr},
++  };
++  if (mpv_render_context_render(context, params) < 0) {
++    return FALSE;
++  }
++
++  g_mutex_lock(&self->frames_mutex);
++  *dimensions_changed = self->latest < 0 ||
++      self->frames[self->latest].width != static_cast<guint32>(width) ||
++      self->frames[self->latest].height != static_cast<guint32>(height);
++  frame.width = width;
++  frame.height = height;
++  self->latest = next;
++  g_mutex_unlock(&self->frames_mutex);
++  return TRUE;
+ }
+@@ -46,18 +107,17 @@ gboolean texture_sw_copy_pixels(FlPixelBufferTexture* texture,
+   TextureSW* self = TEXTURE_SW(texture);
+-  VideoOutput* video_output = self->video_output;
+-  gint32 required_width = (guint32)video_output_get_width(video_output);
+-  gint32 required_height = (guint32)video_output_get_height(video_output);
+-  if (required_width > 0 && required_height > 0) {
+-    guint8* pixel_buffer = video_output_get_pixel_buffer(video_output);
+-    if (self->current_width != required_width ||
+-        self->current_height != required_height) {
+-      self->current_width = required_width;
+-      self->current_height = required_height;
+-      // Notify Flutter about the change in texture's dimensions.
+-      video_output_notify_texture_update(video_output);
+-    }
+-    *buffer = pixel_buffer;
+-    *width = required_width;
+-    *height = required_height;
++  g_mutex_lock(&self->frames_mutex);
++  self->raster = self->latest;
++  if (self->raster >= 0) {
++    const auto& frame = self->frames[self->raster];
++    // Flutter uploads this memory after copy_pixels returns. Keep this slot
++    // untouched until the raster thread asks for its next frame.
++    *buffer = frame.pixels;
++    *width = frame.width;
++    *height = frame.height;
++  } else {
++    *buffer = self->blank;
++    *width = 1;
++    *height = 1;
+   }
++  g_mutex_unlock(&self->frames_mutex);
+   return TRUE;
+diff --git a/video_output.cc b/video_output.cc
+index 2d907e4..2fd09db 100644
+--- a/video_output.cc
++++ b/video_output.cc
+@@ -23,3 +23,2 @@ struct _VideoOutput {
+   EGLSurface egl_surface; /* Place holder surface for activating egl context */
+-  guint8* pixel_buffer;
+   TextureSW* texture_sw;
+@@ -85,4 +84,2 @@ static void video_output_dispose(GObject* object) {
+                                             FL_TEXTURE(self->texture_sw));
+-    g_free(self->pixel_buffer);
+-    g_object_unref(self->texture_sw);
+     if (self->render_context != NULL) {
+@@ -91,2 +88,3 @@ static void video_output_dispose(GObject* object) {
+     }
++    g_clear_object(&self->texture_sw);
+   }
+@@ -107,3 +105,2 @@ static void video_output_init(VideoOutput* self) {
+   self->texture_sw = NULL;
+-  self->pixel_buffer = NULL;
+   self->handle = NULL;
+@@ -259,5 +256,4 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
+     // H/W rendering failed. Fallback to S/W rendering.
+-    self->pixel_buffer = g_new0(guint8, SW_RENDERING_PIXEL_BUFFER_SIZE);
+     self->texture_gl = NULL;
+-    self->texture_sw = texture_sw_new(self);
++    self->texture_sw = texture_sw_new();
+     if (fl_texture_registrar_register_texture(texture_registrar,
+@@ -282,16 +278,12 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
+                     gint64 height = video_output_get_height(self);
+-                    if (width > 0 && height > 0) {
+-                      gint32 size[]{(gint32)width, (gint32)height};
+-                      gint32 pitch = 4 * (gint32)width;
+-                      mpv_render_param params[]{
+-                          {MPV_RENDER_PARAM_SW_SIZE, size},
+-                          {MPV_RENDER_PARAM_SW_FORMAT, (void*)"rgb0"},
+-                          {MPV_RENDER_PARAM_SW_STRIDE, &pitch},
+-                          {MPV_RENDER_PARAM_SW_POINTER, self->pixel_buffer},
+-                          {MPV_RENDER_PARAM_INVALID, (void*)0},
+-                      };
+-                      mpv_render_context_render(self->render_context, params);
++                    gboolean dimensions_changed = FALSE;
++                    if (texture_sw_render(self->texture_sw, self->render_context,
++                                          width, height, &dimensions_changed)) {
++                      if (dimensions_changed && self->texture_update_callback) {
++                        self->texture_update_callback(
++                            video_output_get_texture_id(self), width, height,
++                            self->texture_update_callback_context);
++                      }
+                       fl_texture_registrar_mark_texture_frame_available(
+-                          self->texture_registrar,
+-                          FL_TEXTURE(self->texture_sw));
++                          self->texture_registrar, FL_TEXTURE(self->texture_sw));
+                     }
+@@ -366,6 +358,2 @@ EGLSurface video_output_get_egl_surface(VideoOutput* self) {
+
+-guint8* video_output_get_pixel_buffer(VideoOutput* self) {
+-  return self->pixel_buffer;
+-}
+-
+ gint64 video_output_get_width(VideoOutput* self) {
