@@ -76,10 +76,15 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Obx(() => _SideRail(
-                        selected: _routes.contains(widget.state.uri.path) ? _routes.indexOf(widget.state.uri.path) : c.selectedTab.value,
-                        onSelect: _go,
-                      )),
+                  Obx(() {
+                    // Always subscribe before selecting the route-derived value.
+                    final fallback = c.selectedTab.value;
+                    final routeIndex = _routes.indexOf(widget.state.uri.path);
+                    return _SideRail(
+                      selected: routeIndex >= 0 ? routeIndex : fallback,
+                      onSelect: _go,
+                    );
+                  }),
                   Expanded(child: widget.child),
                 ],
               ),

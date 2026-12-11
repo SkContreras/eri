@@ -37,10 +37,12 @@ void main() {
   late EpisodeDownloadTransport transport;
   var hits = <String,int>{};
   String? rangeHeader;
+  late Completer<void> releaseRange;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('episode-download-test');
     hits = {}; rangeHeader = null;
+    releaseRange = Completer<void>();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = Uri.parse('http://127.0.0.1:' + server.port.toString() + '/');
     transport = EpisodeDownloadTransport(allowLoopbackForTests: true, maxBytes: 1024 * 1024);
@@ -89,10 +91,12 @@ void main() {
             response.headers.contentType = ContentType('video', 'mp4');
             final range = req.headers.value('range');
             if (range == null) {
+              // Do not let HTTP buffering or platform timing hide the partial.
+              response.bufferOutput = false;
               response.contentLength = mp4.length;
               response.add(mp4.take(20).toList());
               await response.flush();
-              await Future<void>.delayed(const Duration(seconds: 2));
+              await releaseRange.future;
               response.add(mp4.skip(20).toList());
             } else {
               rangeHeader = range;
@@ -122,6 +126,7 @@ void main() {
   });
 
   tearDown(() async {
+    if (!releaseRange.isCompleted) releaseRange.complete();
     await server.close(force: true);
     if (temp.existsSync()) await temp.delete(recursive: true);
   });
@@ -261,6 +266,7 @@ void main() {
     manager.stop(r.id, pause:true);
     await until(() => manager.entryFor(r.id)?.state == DownloadState.paused && manager.canRetry(r.id));
     expect(manager.entryFor(r.id)!.received, 20);
+    releaseRange.complete();
     await manager.retry(r.id);
     await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
     expect(rangeHeader, 'bytes=20-');

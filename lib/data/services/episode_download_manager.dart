@@ -386,7 +386,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
               _type(file.path) == FileSystemEntityType.file &&
               staging.listSync(followLinks: false).length == 1) {
             final bytes = await file.length();
-            if (bytes > 0 && bytes < partial.total) {
+            if (bytes > 0 && bytes < partial.total && bytes == e.received) {
               partial.bytes = bytes;
               partial.partialDigest = (await sha256.bind(file.openRead()).first).toString();
               e.received = bytes; e.total = partial.total;
@@ -401,7 +401,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
         }
         _state(e, _stopStates[e.id] ?? DownloadState.failed,
           error: token.cancelled ? null : err is FileSystemException
-            ? 'storageError' : 'transferError');
+            ? 'storageError' : err is DownloadFailure ? err.code : 'transferError');
       } catch (_) {
         _resume.remove(e.id);
         e.state = _stopStates[e.id] ?? DownloadState.failed;

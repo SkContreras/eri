@@ -325,13 +325,6 @@ class EpisodeDownloadTransport {
       await _discard(response);
       throw const DownloadFailure('invalidMedia');
     }
-    if (kind == 'mp4') {
-      final etag = _strongEtag(response);
-      onResume?.call(etag != null && total > 0 && mediaHash != null
-        ? Mp4Resume(mediaHash: mediaHash, effectiveHash: _digest(actual.uri.toString()),
-            etagHash: etag, total: total)
-        : null);
-    }
     final prefix = <int>[];
     if (offset > 0) {
       final f = await file.open();
@@ -339,21 +332,35 @@ class EpisodeDownloadTransport {
       finally { await f.close(); }
     }
     var count = offset;
-    final sink = file.openWrite(mode: offset > 0 ? FileMode.append : FileMode.write);
+    // Open/truncate before publishing the validator: an old partial must
+    // never be described by the ETag of a replacement response.
+    _check(media, token);
+    if (kind == 'mp4' && offset == 0) onResume?.call(null);
+    final sink = await file.open(mode: offset > 0 ? FileMode.append : FileMode.write);
     try {
+      if (kind == 'mp4') {
+        final etag = _strongEtag(response);
+        onResume?.call(etag != null && total > 0 && mediaHash != null
+          ? Mp4Resume(mediaHash: mediaHash, effectiveHash: _digest(actual.uri.toString()),
+              etagHash: etag, total: total)
+          : null);
+      }
+      _check(media, token);
       progress(count, total > 0 ? total : null);
       await for (final chunk in response.timeout(_timeout)) {
         _check(media, token);
-        count += chunk.length;
-        if (count > limit) throw const DownloadFailure('sizeLimit');
+        if (count + chunk.length > limit) throw const DownloadFailure('sizeLimit');
         if (prefix.length < 512) prefix.addAll(chunk.take(512 - prefix.length));
-        sink.add(chunk);
-        await sink.flush();
+        // A completed write is the only progress eligible for resuming.
+        await sink.writeFrom(chunk);
+        count += chunk.length;
         progress(count, total > 0 ? total : null);
       }
     } finally {
-      await sink.close();
+      try { await sink.flush(); }
+      finally { await sink.close(); }
     }
+    _check(media, token);
     if (count == 0 || (total >= 0 && count != total)) {
       throw const DownloadFailure('incomplete');
     }
