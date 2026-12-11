@@ -194,20 +194,17 @@ class VideoPlayerController extends GetxController {
 
   // 播放器
   final player = Player();
-  // Read the persisted preference only when creating a new player.
-  // Keep Linux decoding on CPU while independently testing texture rendering.
+  late final _episodeRenderMode = resolveEpisodeRenderMode(
+    saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
+    environment: Platform.environment,
+  );
   late final videoController = _createVideoController();
 
   VideoController _createVideoController() {
     if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
-    final mode = resolveEpisodeRenderMode(
-      saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
-      environment: Platform.environment,
-    );
-    // Auto uses pixel buffers on both platforms. Windows shared GPU textures
-    // can have presentation issues with the Flutter Impeller renderer.
+    final mode = _episodeRenderMode;
     final hardware = mode.requestHardware;
-    final hwdec = Platform.isLinux || !hardware ? 'no' : null;
+    final hwdec = Platform.isLinux ? mode.linuxHwdec : (hardware ? null : 'no');
     logger.info('[EpisodeProbe] mode=${mode.name} '
         'render=${hardware ? 'hardware-requested' : 'software'} '
         'hwdec=${hwdec ?? 'auto'}');
@@ -481,15 +478,14 @@ class VideoPlayerController extends GetxController {
       _tasteResetGeneration = PlaybackTasteStore.resetGeneration;
     });
     _syncSamplingTimers(player.state.playing);
-    // Configurar libmpv para evitar crashes en Linux:
-    // - hwdec=no: evita error vaapi not supported by libswscale
-    // - reconnect=0: evita SIGSEGV ~16s post-EHOSTUNREACH cuando
-    //   libmpv intenta reconectar HLS y falla en la limpieza interna
-    // - network-timeout=5: fallo rápido
+    // Disable HLS reconnects to avoid native cleanup crashes after a network error.
     if (player.platform is NativePlayer) {
       final np = player.platform as NativePlayer;
       if (_closing) return;
-      await np.setProperty('hwdec', 'no');
+      await np.setProperty(
+        'hwdec',
+        Platform.isLinux ? _episodeRenderMode.linuxHwdec : 'no',
+      );
       if (_closing) return;
       await np.setProperty('network-timeout', '5');
       if (_closing) return;

@@ -627,8 +627,12 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             if (Platform.isLinux || Platform.isWindows)
               SettingsRadiosTile<String>(
-                title: 'settings.episode-render-mode'.i18n,
-                buildSubtitle: () => 'settings.episode-render-mode-subtitle'.i18n,
+                title: (Platform.isLinux
+                    ? 'settings.episode-acceleration-mode'
+                    : 'settings.episode-render-mode').i18n,
+                buildSubtitle: () => (Platform.isLinux
+                    ? 'settings.episode-acceleration-mode-subtitle'
+                    : 'settings.episode-render-mode-subtitle').i18n,
                 itemNameValue: {
                   'settings.episode-render-auto'.i18n: EpisodeRenderMode.auto.name,
                   'settings.episode-render-hardware'.i18n: EpisodeRenderMode.hardware.name,

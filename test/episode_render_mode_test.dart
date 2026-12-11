@@ -14,6 +14,12 @@ void main() {
     expect(resolveEpisodeRenderMode(saved: 'software').requestHardware, isFalse);
   });
 
+  test('Linux uses copy-back decoding only in Hardware mode', () {
+    expect(EpisodeRenderMode.hardware.linuxHwdec, 'vaapi-copy');
+    expect(EpisodeRenderMode.auto.linuxHwdec, 'no');
+    expect(EpisodeRenderMode.software.linuxHwdec, 'no');
+  });
+
   test('diagnostic override takes precedence over stored mode and legacy flag', () {
     expect(resolveEpisodeRenderMode(saved: 'software', environment: {
       'SAMEERI_EPISODE_RENDER_MODE': 'hardware',
