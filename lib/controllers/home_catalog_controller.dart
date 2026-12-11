@@ -12,6 +12,8 @@ class HomeCatalogController extends ChangeNotifier {
   HomeCatalogData? data;
   bool loading = false;
   bool _enabled = false;
+  bool _refreshing = false;
+  Completer<void>? _queuedRefresh;
   int _generation = 0;
   int _retrySeconds = 30;
   Timer? _timer;
@@ -22,21 +24,34 @@ class HomeCatalogController extends ChangeNotifier {
     _enabled = enabled;
     _generation++;
     _timer?.cancel();
+    _cancelQueuedRefresh();
     data = enabled ? readCached() : null;
     loading = false;
+    _refreshing = false;
     _retrySeconds = 30;
     if (enabled) unawaited(_request(refresh: false));
     else notifyListeners();
   }
 
-  Future<void> refresh() => _request(refresh: true);
+  Future<void> refresh() async {
+    if (!_enabled || _refreshing) return;
+    if (loading) return (_queuedRefresh ??= Completer<void>()).future;
+    await _request(refresh: true);
+  }
+
+  void _cancelQueuedRefresh() {
+    _queuedRefresh?.complete();
+    _queuedRefresh = null;
+  }
 
   Future<void> _request({required bool refresh}) async {
     if (!_enabled || loading) return;
     _timer?.cancel();
-    loading = true;
-    notifyListeners();
     final generation = _generation;
+    loading = true;
+    _refreshing = refresh;
+    notifyListeners();
+    if (generation != _generation) return;
     HomeCatalogData? result;
     try {
       result = await load(refresh: refresh);
@@ -45,7 +60,18 @@ class HomeCatalogController extends ChangeNotifier {
     }
     if (generation != _generation) return;
     loading = false;
+    _refreshing = false;
     if (result != null) data = result;
+    final queued = _queuedRefresh;
+    if (queued != null) {
+      _queuedRefresh = null;
+      try {
+        await _request(refresh: true);
+      } finally {
+        queued.complete();
+      }
+      return;
+    }
     final fresh = result != null && !result.stale;
     final delay = fresh ? AnimeDiscovery.homeCatalogTtl : Duration(seconds: _retrySeconds);
     _retrySeconds = fresh ? 30 : (_retrySeconds * 2).clamp(30, 300).toInt();
@@ -58,6 +84,7 @@ class HomeCatalogController extends ChangeNotifier {
     _generation++;
     _enabled = false;
     _timer?.cancel();
+    _cancelQueuedRefresh();
     super.dispose();
   }
 }

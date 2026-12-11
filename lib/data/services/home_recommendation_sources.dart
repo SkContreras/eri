@@ -117,6 +117,15 @@ class HomeRecommendationSources {
         entry.key: entry.value,
   };
 
+  static bool _allowsPackage(String package, SourcePreference preference) =>
+      preference.mode != SourceMode.manual || package == preference.package;
+
+  static ExtensionService? selectableSource(
+    String package, Map<String, ExtensionService> sources,
+  ) => _allowsPackage(package, UnifiedCatalogStore.preference(null))
+      ? sources[package]
+      : null;
+
   static Future<List<LocalCatalogAnime>> localCatalog({required bool adultAllowed}) async {
     final sources = enabledAnimeSources(adultAllowed: adultAllowed);
     final rows = await DatabaseService.getRecentCatalogDetails();
@@ -172,7 +181,7 @@ class HomeRecommendationSources {
     final result = Completer<HomeAnimeSource?>();
     final preference=UnifiedCatalogStore.preference(null);
     final ordered=packages.toSet().where(sources.containsKey).where((p)=>
-      preference.mode!=SourceMode.manual||p==preference.package).toList();
+      _allowsPackage(p, preference)).toList();
     if(ordered.isEmpty)return null;
     final scope = DiscoverCancellation(
       isCurrent: () => !result.isCompleted && current());

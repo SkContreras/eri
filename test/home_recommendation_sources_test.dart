@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/featured.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
 import 'package:jiruhub/views/widgets/home/home_catalog_details.dart';
@@ -56,6 +59,25 @@ class _QueuedSource extends _Source {
 }
 
 void main() {
+  final settings = _SourceSettings();
+  setUpAll(() => JiruHubStorage.settings = settings);
+
+  test('cached and searched destinations agree on the current manual source', () async {
+    final cached = _Source('cached', (_) async => throw StateError('excluded source'));
+    final selected = _Source('selected', (_) async => [
+      ExtensionListItem(title: 'Alias', url: '/selected'),
+    ]);
+    final sources = {'cached': cached, 'selected': selected};
+    expect(HomeRecommendationSources.selectableSource('cached', sources), cached);
+    settings.manualPackage = 'selected';
+    addTearDown(() => settings.manualPackage = null);
+    expect(HomeRecommendationSources.selectableSource('cached', sources), isNull);
+    expect(HomeRecommendationSources.selectableSource('selected', sources), selected);
+    expect(HomeRecommendationSources.selectableSource('selected', {'cached': cached}), isNull);
+    expect(await HomeRecommendationSources.resolveTitle(['Alias'],
+      sources: sources, current: () => true), (package: 'selected', url: '/selected'));
+    expect(cached.queries, isEmpty);
+  });
   final match = ExtensionListItem(title: 'Alias', url: '/detail');
   testWidgets('rail keeps the selected item and its aliases', (tester) async {
     const item = Featured(title: 'Visible', overview: '', meta: [], backdrop: '',
@@ -418,4 +440,16 @@ void main() {
     expect(transportCancelled, isTrue);
     pending.complete([]);
   });
+}
+
+class _SourceSettings extends Fake implements Box<dynamic> {
+  String? manualPackage;
+
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) {
+    if (key == UnifiedCatalogStore.preferencesKey && manualPackage != null) {
+      return {'global': {'mode': 'manual', 'package': manualPackage}};
+    }
+    return defaultValue;
+  }
 }

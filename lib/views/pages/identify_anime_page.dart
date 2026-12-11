@@ -311,7 +311,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
       await Get.to<void>(() => SearchPage(initialQuery: match.searchTitle, initialType: ExtensionType.bangumi,initialAnimeId:match.anilistId));
     } else {
       await router.push<void>(
-        Uri(path: '/search', queryParameters: {'q': match.searchTitle, 'type': 'anime','animeId':match.anilistId.toString()}).toString(),
+        DiscoverNavigation.searchLocation(match.searchTitle, animeOnly: true, animeId: match.anilistId),
       );
     }
   }

@@ -37,6 +37,7 @@
   },
   "home": {
     "continue-watching": "Continuar",
+    "saved-season-unavailable": "Ninguna fuente habilitada tiene disponible la temporada guardada.",
     "favorite": "Favorito",
     "no-record": "Sin favoritos ni registros de visualización",
     "watched": "Visto {ep}",

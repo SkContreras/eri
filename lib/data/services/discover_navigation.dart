@@ -7,6 +7,13 @@ class DiscoverNavigation {
       !valid(package) || !valid(url) ? null : Uri(path: '/detail',
         queryParameters: {'package': package!, 'url': url!}).toString();
 
+  static String searchLocation(String query, {bool animeOnly = false, int? animeId}) =>
+      Uri(path: '/search', queryParameters: {
+        'q': query,
+        if (animeOnly || animeId != null && animeId > 0) 'type': 'anime',
+        if (animeId != null && animeId > 0) 'animeId': animeId.toString(),
+      }).toString();
+
   static String? sourceLocation(String? package, String query,
       {Map<String, List<String>> filters = const {}}) {
     if (!valid(package)) return null;

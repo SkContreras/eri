@@ -56,6 +56,7 @@
   },
   "home": {
     "continue-watching": "Continue",
+    "saved-season-unavailable": "The saved season is unavailable from your enabled sources.",
     "favorite": "Favorite",
     "no-record": "No favorites or viewing records",
     "watched": "Watched {ep}",

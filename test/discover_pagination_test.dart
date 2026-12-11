@@ -35,6 +35,15 @@ class _Source extends ExtensionService {
 Future<void> tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('anime search carries its known release ID and preserves the title', () {
+    const title = 'Alias: segunda temporada & especial';
+    final route = Uri.parse(DiscoverNavigation.searchLocation(title, animeId: 102));
+    expect(route.path, '/search');
+    expect(route.queryParameters, {'q': title, 'type': 'anime', 'animeId': '102'});
+    expect(Uri.parse(DiscoverNavigation.searchLocation(title, animeOnly: true))
+      .queryParameters, {'q': title, 'type': 'anime'});
+    expect(Uri.parse(DiscoverNavigation.searchLocation('')).queryParameters, {'q': ''});
+  });
   final a = item('A', '/a');
   final b = item('B', '/b');
 

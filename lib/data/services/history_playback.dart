@@ -22,8 +22,13 @@ int? parseHistorySeconds(String value) {
   return parts.fold<int>(0, (total, part) => total * 60 + part!);
 }
 
-/// A local, one-opening request for the exact source episode shown on Home.
-/// Do not move progress to another source, dub, season or unverified index.
+typedef HistorySourceReplacement = ({
+  CatalogSourceKey source,
+  int releaseId,
+  ExtensionDetail? originalDetail,
+});
+
+/// A local, one-opening request for the episode shown on Home.
 class HistoryPlaybackIntent {
   const HistoryPlaybackIntent({
     required this.package,
@@ -35,11 +40,13 @@ class HistoryPlaybackIntent {
     this.episodeUrl,
     this.ambiguous = false,
     this.timeline,
+    this.replacement,
   });
 
   factory HistoryPlaybackIntent.fromHistory(
     History history, {
     Map<String, EpisodeProgress>? progress,
+    HistorySourceReplacement? replacement,
   }) {
     final entries =
         progress ?? EpisodeProgressStore.read(history.package, history.url);
@@ -80,6 +87,7 @@ class HistoryPlaybackIntent {
           : null,
       ambiguous: history is! RestoredPlaybackHistory && newest.length > 1,
       timeline: history is RestoredPlaybackHistory ? history.timeline : null,
+      replacement: replacement,
     );
   }
 
@@ -88,6 +96,11 @@ class HistoryPlaybackIntent {
   final String? episodeUrl;
   final bool ambiguous;
   final EpisodeTimelineBinding? timeline;
+  final HistorySourceReplacement? replacement;
+
+  bool opens(String package, String url) =>
+      (this.package == package && this.url == url) ||
+      replacement?.source == (package: package, url: url);
 
   static String _title(String value) =>
       value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
@@ -136,7 +149,15 @@ class HistoryPlaybackIntent {
     required String version,
     UnifiedEpisodeCatalog? catalog,
   }) {
-    if (this.package != package || this.url != url) return null;
+    if (this.package != package || this.url != url) {
+      final alternate = replacement;
+      if (alternate == null ||
+          alternate.source != (package: package, url: url) ||
+          catalog == null) {
+        return null;
+      }
+      return _resolveReplacement(alternate, detail, version, catalog);
+    }
     final binding = timeline;
     if (binding != null) {
       if (!binding.matches(package, version, url) ||
@@ -195,6 +216,96 @@ class HistoryPlaybackIntent {
       if (matches.length > 1) return null;
     }
     return HistoryPlaybackSelection(source.group, source.index);
+  }
+
+  HistoryPlaybackSelection? _resolveReplacement(
+    HistorySourceReplacement alternate,
+    ExtensionDetail detail,
+    String version,
+    UnifiedEpisodeCatalog catalog,
+  ) {
+    final original = alternate.originalDetail;
+    if (original == null ||
+        ambiguous ||
+        catalog.structure.seedId != alternate.releaseId) {
+      return null;
+    }
+    final binding = timeline;
+    final savedUrl = episodeUrl;
+    String? scope;
+    int? originalGroup;
+    if (binding != null) {
+      if (binding.package != package ||
+          binding.detailUrl != url ||
+          binding.key.releaseId != alternate.releaseId ||
+          !binding.validatesDetail(original)) {
+        return null;
+      }
+      scope = binding.scope;
+      originalGroup = binding.segments.first.group;
+    } else if (savedUrl != null) {
+      originalGroup = episodeFor(original, package: package, url: url)?.group;
+      scope = EpisodeProgressStore.read(
+        package,
+        url,
+      )[EpisodeProgressStore.episodeKey(group, episodeName, savedUrl)]?.scope;
+    }
+    if (scope == null || originalGroup == null) return null;
+    final originalPlaylist = original.episodes![originalGroup];
+    final audio = catalogAudio(originalPlaylist);
+    if (audio == CatalogAudio.unknown) return null;
+
+    HistoryPlaybackSelection? selection;
+    for (final episode in catalog.episodes) {
+      if (episode.key.releaseId != alternate.releaseId ||
+          binding != null && episode.key != binding.key) {
+        continue;
+      }
+      // Only progress saved against the original episode or its reviewed
+      // timeline can identify the episode to resume on another source.
+      final progress = EpisodeProgressStore.canonical(episode.key);
+      if (progress == null ||
+          progress.scope != scope ||
+          progress.completed ||
+          progress.position <= 0 ||
+          progress.position >= progress.duration) {
+        continue;
+      }
+      for (final destination in episode.destinations) {
+        if (destination.source.key != alternate.source ||
+            destination.source.version != version ||
+            !identical(destination.source.detail, detail) ||
+            destination.edition == EpisodeEdition.unknown ||
+            destination.edition.name != progress.edition ||
+            destination.audio != audio ||
+            audio == CatalogAudio.other &&
+                destination.audioLabel != originalPlaylist.audioLabel) {
+          continue;
+        }
+        final duration =
+            destination.timeline?.canonicalDuration ??
+            destination.episode.durationSeconds;
+        if (duration != null &&
+            EpisodeProgressStore.compatibleResume(
+                  progress,
+                  duration,
+                  edition: destination.edition,
+                  scope: destination.timeline?.scope,
+                  exactDuration: destination.timeline != null,
+                ) ==
+                null) {
+          continue;
+        }
+        if (selection != null) return null;
+        selection = HistoryPlaybackSelection(
+          destination.group,
+          destination.index,
+          canonical: episode,
+          destination: destination,
+        );
+      }
+    }
+    return selection;
   }
 }
 

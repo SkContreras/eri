@@ -22,6 +22,38 @@ void main() {
     }
   });
 
+  testWidgets('an unavailable season keeps its title and shows its availability', (tester) async {
+    Get.testMode = true;
+    Get.put(PaletteController());
+    addTearDown(() {
+      Get.reset();
+      Get.testMode = false;
+    });
+    final saved = History()
+      ..package = 'removed-source'
+      ..url = '/season-2'
+      ..title = 'Anime Season 2'
+      ..type = ExtensionType.bangumi
+      ..episodeTitle = 'Episode 2'
+      ..episodeGroupId = 0
+      ..episodeId = 1
+      ..progress = '300'
+      ..totalProgress = '1200';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: ContinueWatching(histories: [saved])),
+    ));
+    await tester.tap(find.byType(MediaPoster));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    expect(find.descendant(of: dialog, matching: find.text(saved.title)), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('home.saved-season-unavailable')),
+      findsOneWidget);
+    await tester.tap(find.text('common.close'));
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(find.byType(MediaPoster), findsOneWidget);
+  });
+
   testWidgets(
     'recent rail keeps the newest episode per source and scrolls beyond three anime',
     (tester) async {

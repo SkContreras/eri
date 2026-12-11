@@ -76,6 +76,54 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('manual refresh queued during loading runs once and publishes its data', (tester) async {
+    final initial = Completer<HomeCatalogData?>();
+    final manual = Completer<HomeCatalogData?>();
+    final calls = <bool>[];
+    final controller = HomeCatalogController(
+      load: ({bool refresh = false}) {
+        calls.add(refresh);
+        return refresh ? manual.future : initial.future;
+      },
+    );
+    controller.setEnabled(true);
+    final first = controller.refresh();
+    final second = controller.refresh();
+    expect(calls, [false]);
+    initial.complete(data);
+    await tester.pump();
+    expect(calls, [false, true]);
+    expect(controller.data, data);
+    expect(controller.loading, isTrue);
+    final updated = (recent: <Map<dynamic, dynamic>>[{'id': 9}], trending: data.trending,
+      announced: data.announced, stale: false);
+    manual.complete(updated);
+    await Future.wait([first, second]);
+    expect(controller.data, updated);
+    expect(controller.loading, isFalse);
+    controller.dispose();
+  });
+
+  testWidgets('revoking permission cancels a queued manual refresh', (tester) async {
+    final initial = Completer<HomeCatalogData?>();
+    final calls = <bool>[];
+    final controller = HomeCatalogController(
+      load: ({bool refresh = false}) {
+        calls.add(refresh);
+        return initial.future;
+      },
+    );
+    controller.setEnabled(true);
+    final queued = controller.refresh();
+    controller.setEnabled(false);
+    await queued;
+    initial.complete(data);
+    await tester.pump();
+    expect(calls, [false]);
+    expect(controller.data, isNull);
+    controller.dispose();
+  });
+
   testWidgets('an empty failure retries without a rebuild and manual refresh bypasses the cache', (tester) async {
     final requests = <bool>[];
     final controller = HomeCatalogController(load: ({bool refresh = false}) async {

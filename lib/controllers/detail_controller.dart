@@ -156,7 +156,7 @@ class DetailPageController extends GetxController {
   bool _historyPlaybackTaken = false;
 
   bool historyPlaybackPending(HistoryPlaybackIntent intent) {
-    if (intent.package != package || intent.url != url || !_sourceAvailable ||
+    if (!intent.opens(package, url) || !_sourceAvailable ||
         error.value.isNotEmpty) return false;
     final selected = detail, catalog = unifiedCatalog.value;
     // The original verified source is sufficient; do not wait for probes of
@@ -164,7 +164,8 @@ class DetailPageController extends GetxController {
     if (selected != null && catalog != null && intent.resolve(selected,
         package: package, url: url, version: extension!.version,
         catalog: catalog)?.canonical != null) return false;
-    return (intent.timeline != null || (int.tryParse(aniListID.value) ?? 0) > 0 ||
+    return (intent.replacement?.originalDetail != null || intent.timeline != null ||
+        (int.tryParse(aniListID.value) ?? 0) > 0 ||
         UnifiedCatalogStore.releaseFor(package, url) != null) &&
         (structureLoading.value || catalogLoading.value);
   }

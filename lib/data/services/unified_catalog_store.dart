@@ -163,12 +163,17 @@ abstract final class UnifiedCatalogStore {
     }
     return result;
   }
-  static CatalogSourceKey playableDestination(String package,String url){
+  static CatalogSourceKey playableDestination(String package,String url,
+      {bool sameReleaseOnly=false}){
+    bool available(String source)=>SearchSourceAccess.canOpen(source,requireAvailable:sameReleaseOnly);
     final origin=(package:package,url:url);
-    if(SearchSourceAccess.canOpen(package))return origin;
+    if(available(package))return origin;
     final index=destinationIndex(),binding=index[origin];
     if(binding==null)return origin;
-    final rows=index.entries.where((e)=>e.value.root==binding.root&&SearchSourceAccess.canOpen(e.key.package)).toList();
+    final rows=index.entries.where((e)=>(sameReleaseOnly
+      ? binding.release>0&&e.value.release==binding.release
+      : e.value.root==binding.root)&&
+      available(e.key.package)).toList();
     rows.sort((a,b){
       final ap=a.value.release==binding.release,bp=b.value.release==binding.release;
       if(ap!=bp)return ap?-1:1;

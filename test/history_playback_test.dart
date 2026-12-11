@@ -1,14 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/home_playback_history.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 History history({String name = 'Episode 2', int index = 1}) => History()
   ..package = 'source'
@@ -70,9 +73,9 @@ CatalogSourceDetail source(ExtensionDetail data) => CatalogSourceDetail(
 );
 
 class Runtime extends ExtensionService {
-  Runtime() {
+  Runtime([String package = 'source']) {
     extension = Extension(
-      package: 'source',
+      package: package,
       name: 'Source',
       version: '1',
       author: '',
@@ -85,8 +88,146 @@ class Runtime extends ExtensionService {
   }
 }
 
+class _HistorySettings extends Fake implements Box<dynamic> {
+  final data = <Object?, Object?>{};
+
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) => data[key] ?? defaultValue;
+
+  @override
+  Future<void> put(dynamic key, dynamic value) async {
+    data[key] = value;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final settings = _HistorySettings();
+  setUpAll(() => JiruHubStorage.settings = settings);
+  setUp(settings.data.clear);
+
+  test('history alternatives stay on the same verified season', () {
+    final runtime = Runtime('backup');
+    final old = ExtensionUtils.runtimes;
+    ExtensionUtils.runtimes = {'backup': runtime};
+    addTearDown(() => ExtensionUtils.runtimes = old);
+    Map<String, Object> binding(int release) => {
+      'root': 1,
+      'release': release,
+      'title': 'Anime',
+      'version': '1',
+    };
+    final bindings = {
+      UnifiedCatalogStore.destination('missing', '/season-2'): binding(2),
+      UnifiedCatalogStore.destination('backup', '/season-1'): binding(1),
+    };
+    settings.data[UnifiedCatalogStore.bindingsKey] = bindings;
+    expect(
+      UnifiedCatalogStore.playableDestination(
+        'missing',
+        '/season-2',
+        sameReleaseOnly: true,
+      ),
+      (package: 'missing', url: '/season-2'),
+    );
+    bindings[UnifiedCatalogStore.destination('backup', '/season-2')] = binding(
+      2,
+    );
+    expect(
+      UnifiedCatalogStore.playableDestination(
+        'missing',
+        '/season-2',
+        sameReleaseOnly: true,
+      ),
+      (package: 'backup', url: '/season-2'),
+    );
+  });
+
+  test(
+    'a replacement resumes the verified episode only in compatible audio and edition',
+    () async {
+      await EpisodeProgressStore.record(
+        package: 'source',
+        url: '/anime',
+        group: 0,
+        episodeName: 'Episode 2',
+        episodeUrl: '/2',
+        position: 300,
+        duration: 1200,
+        canonicalKey: (releaseId: 1, number: 2),
+        edition: EpisodeEdition.television,
+        scope: '["source","1","/anime",0,"/2"]',
+      );
+      final request = HistoryPlaybackIntent.fromHistory(
+        history(),
+        replacement: (
+          source: (package: 'backup', url: '/official'),
+          releaseId: 1,
+          originalDetail: detail([1, 2]),
+        ),
+      );
+      expect(request.opens('backup', '/official'), isTrue);
+      expect(request.opens('backup', '/other-season'), isFalse);
+      HistoryPlaybackSelection? resolve({
+        String audio = 'Subtitulado',
+        String edition = 'TV',
+        int duration = 1200,
+      }) {
+        final data = ExtensionDetail(
+          title: 'Anime',
+          episodes: [
+            ExtensionEpisodeGroup(
+              title: audio,
+              edition: edition,
+              urls: [
+                ExtensionEpisode(
+                  name: 'Episode 1',
+                  url: '/first',
+                  durationSeconds: 1200,
+                ),
+                ExtensionEpisode(
+                  name: 'Episode 2',
+                  url: '/second',
+                  durationSeconds: duration,
+                ),
+              ],
+            ),
+          ],
+        );
+        final catalog = UnifiedEpisodeCatalog.build(
+          OfficialAnimeStructure.build(release, []),
+          null,
+          [
+            CatalogSourceDetail(
+              package: 'backup',
+              version: '1',
+              name: 'Backup',
+              url: '/official',
+              detail: data,
+              releaseHint: 1,
+              verifiedRelease: true,
+            ),
+          ],
+        );
+        return request.resolve(
+          data,
+          package: 'backup',
+          url: '/official',
+          version: '1',
+          catalog: catalog,
+        );
+      }
+
+      final selected = resolve();
+      expect(selected?.canonical?.key, (releaseId: 1, number: 2));
+      expect(selected?.destination?.episode.url, '/second');
+      expect(resolve(audio: 'Latino'), isNull);
+      expect(resolve(edition: 'Blu-ray'), isNull);
+      expect(resolve(duration: 1400), isNull);
+      settings.data.clear();
+      expect(resolve(), isNull);
+    },
+  );
 
   test(
     'stable saved URL follows an episode reordered within its audio group',
@@ -351,7 +492,8 @@ void main() {
         controller.catalogLoading.value = true;
         expect(controller.historyPlaybackPending(intent()), isTrue);
         controller.unifiedCatalog.value = UnifiedEpisodeCatalog.build(
-          OfficialAnimeStructure.build(release, []), null,
+          OfficialAnimeStructure.build(release, []),
+          null,
           [source(controller.detail!)],
         );
         // The exact original source is ready; optional metadata/probes must not

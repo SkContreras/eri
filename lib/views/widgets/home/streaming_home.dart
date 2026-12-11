@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_recommendation_service.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/data/services/home_catalog_presentation.dart';
@@ -208,12 +210,22 @@ class _StreamingHomeState extends State<StreamingHome> {
     );
   }
 
-  Future<HomeAnimeSource?> _findFeaturedSource(Featured item, bool Function() current) async {
-    final sources = HomeRecommendationSources.enabledAnimeSources(
-      adultAllowed: JiruHubStorage.getSetting(SettingKey.enableNSFW) == true,
-    );
-    final known = _heroSources[item.identity];
-    if (known != null && sources.containsKey(known.package)) return known;
+  Map<String, ExtensionService> _recommendationSources() =>
+      HomeRecommendationSources.enabledAnimeSources(
+        adultAllowed: JiruHubStorage.getSetting(SettingKey.enableNSFW) == true,
+      );
+
+  Future<HomeAnimeSource?> _findFeaturedSource(
+    Featured item, bool Function() current, {
+    HomeAnimeSource? local,
+  }) async {
+    if (!current()) return null;
+    final sources = _recommendationSources();
+    final known = local ?? _heroSources[item.identity];
+    if (known != null &&
+        HomeRecommendationSources.selectableSource(known.package, sources) != null) {
+      return known;
+    }
     if (item.anilistId == null) {
       return HomeRecommendationSources.resolveTitle([item.title, ...item.artworkAliases],
         sources: sources, current: current);
@@ -241,51 +253,51 @@ class _StreamingHomeState extends State<StreamingHome> {
     final source = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
       HomeCatalogDetails(item: item, findSource: announced ? null :
         (active) => _findFeaturedSource(item, () => active() && current())));
-    if (source != null && current() && (ModalRoute.of(context)?.isCurrent ?? true)) {
-      final sources = HomeRecommendationSources.enabledAnimeSources(
-        adultAllowed: JiruHubStorage.getSetting(SettingKey.enableNSFW) == true,
-      );
-      if (sources.containsKey(source.package)) _openSource(source, item: item);
+    if (mounted && source != null && current() && (ModalRoute.of(context)?.isCurrent ?? true)) {
+      if (!_openSource(source, item: item)) {
+        showPlatformSnackbar(context: context, content: 'detail.catalog-unavailable'.i18n);
+      }
     }
   }
 
-  Future<void> _openRecommended(Featured item) async {
+  Future<void> _openRecommended(Featured item, {HomeAnimeSource? local}) async {
     _recordInteraction(item, 'open');
     final attempt = ++_openGeneration;
     final generation = _generation;
     bool current() => mounted && attempt == _openGeneration && generation == _generation &&
         Get.find<MainController>().selectedTab.value == 0 &&
         (ModalRoute.of(context)?.isCurrent ?? true);
-    final match = await _findFeaturedSource(item, current);
-    if (!current()) return;
-    if (match != null) {
-      _openSource(match, item:item);
-    } else {
+    final match = await _findFeaturedSource(item, current, local: local);
+    if (!mounted || !current()) return;
+    if (match == null || !_openSource(match, item: item)) {
       showPlatformSnackbar(context: context, title: 'Disponibilidad',
         content: 'No se pudo confirmar un destino para este anime. Puedes buscarlo en las fuentes manualmente.',
         severity: fluent.InfoBarSeverity.warning);
-      _searchTitle(item.title);
+      _searchTitle(item.title, animeOnly: true, animeId: item.anilistId);
     }
   }
 
-  void _searchTitle(String title) {
+  void _searchTitle(String title, {bool animeOnly = false, int? animeId}) {
     ++_openGeneration;
     Get.find<MainController>().changeTab(1);
-    router.go(Uri(path: '/search', queryParameters: {'q': title}).toString());
+    router.go(DiscoverNavigation.searchLocation(title, animeOnly: animeOnly, animeId: animeId));
   }
 
-  void _openSource(HomeAnimeSource source, {Featured? item}) {
+  bool _openSource(HomeAnimeSource source, {required Featured item}) {
+    final runtime = HomeRecommendationSources.selectableSource(
+      source.package, _recommendationSources(),
+    );
+    if (runtime == null) return false;
     ++_openGeneration;
-    final runtime = ExtensionUtils.runtimes[source.package];
-    final id = item?.anilistId;
-    final hint = runtime == null || runtime.extension.nsfw
+    final id = item.anilistId;
+    final hint = runtime.extension.nsfw
         ? null
         : HomeRecommendationSources.navigationHint(
             runtime,
             source.url,
             releaseId: id,
           ) ??
-          (item != null && id != null && id > 0
+          (id != null && id > 0
               ? SearchCatalogHint.lookup(
                   source: runtime.extension,
                   url: source.url,
@@ -296,6 +308,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     router.push(Uri(path: '/detail', queryParameters: {
       'package': source.package, 'url': source.url,
     }).toString(),extra:hint);
+    return true;
   }
 
   void _skipHero(Featured item) {
@@ -780,10 +793,8 @@ class _StreamingHomeState extends State<StreamingHome> {
                     title: 'Siguiente temporada',
                     subtitle: 'Continúa las series que terminaste',
                     items: [for (final entry in entries) entry.item],
-                    onOpen: (item) {
-                      _recordInteraction(item, 'open');
-                      _openSource(entries.firstWhere((e) => e.item == item).source, item:item);
-                    },
+                    onOpen: (item) => _openRecommended(item,
+                      local: entries.firstWhere((e) => e.item == item).source),
                   );
                 },
               ),
@@ -795,12 +806,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                   final local = [item.title, ...item.artworkAliases]
                       .map((title) => ready.localSources[AnimeDiscovery.normalize(title)])
                       .whereType<HomeAnimeSource>().firstOrNull;
-                  if (local != null && item.anilistId == null) {
-                    _recordInteraction(item, 'open');
-                    _openSource(local, item:item);
-                  } else {
-                    _openRecommended(item);
-                  }
+                  _openRecommended(item, local: item.anilistId == null ? local : null);
                 },
               ),
             ]);
