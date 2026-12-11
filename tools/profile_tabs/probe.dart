@@ -52,6 +52,7 @@ Future<void> seed() async {
   final db = DatabaseService.db;
   if (await db.favorites.count() != 0) throw StateError('Nonempty library');
   await JiruHubStorage.settings.putAll({
+    if (Platform.environment['ERI_LANGUAGE'] == 'es') SettingKey.language: 'es',
     SettingKey.autoCheckUpdate: false,
     SettingKey.homeConsentAnswered: true,
   });

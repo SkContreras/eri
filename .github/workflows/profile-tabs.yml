@@ -4,7 +4,7 @@ on:
     branches: [codex/diagnostico-pestanas-linux]
     paths: ['.github/workflows/profile-tabs.yml', 'tools/profile_tabs/**']
 env:
-  APP_REF: 0fc6275360ce5bcd2d81733f914e9f0bf3e14e82
+  APP_REF: c6466ca674c92f7e614f614e0f5987936d7d0ca9
 permissions:
   contents: read
 jobs:
@@ -78,7 +78,16 @@ jobs:
       - name: Comprobar la navegación y la geometría de la ventana
         if: success() || failure()
         run: flutter test --no-pub --reporter expanded test/retained_tabs_test.dart
+      - name: Dependencias para las pruebas con MPV y FFmpeg
+        run: |
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends libmpv-dev ffmpeg
       - name: Ejecutar las pruebas de regresión
+        env:
+          ERI_NATIVE_OFFLINE_TEST: '1'
+          ERI_NATIVE_SHUTDOWN_TEST: '1'
+
         if: success() || failure()
         run: |
           mapfile -t suites < <(find test -maxdepth 1 -name '*_test.dart' ! -name 'preview_discover_test.dart' ! -name 'retained_tabs_test.dart' | sort)
