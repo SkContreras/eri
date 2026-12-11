@@ -4,12 +4,11 @@ on:
     branches: [codex/diagnostico-pestanas-linux]
     paths: ['.github/workflows/profile-tabs.yml', 'tools/profile_tabs/**']
 env:
-  APP_REF: ac40fd706e9a5bc2a85ebb416c1c0f617bddb5c7
+  APP_REF: 0fc6275360ce5bcd2d81733f914e9f0bf3e14e82
 permissions:
   contents: read
 jobs:
   profile:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -35,8 +34,8 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Preparar una copia instrumentada para la medición
         run: |
-          git restore --source="$APP_REF" -- lib linux pubspec.lock
-          git diff --exit-code "$APP_REF" -- lib linux pubspec.lock
+          git restore --source="$APP_REF" --staged --worktree -- lib linux pubspec.lock assets/i18n
+          git diff --exit-code "$APP_REF" -- lib linux pubspec.lock assets/i18n
           echo "App $APP_REF"
           flutter pub get --enforce-lockfile
           python3 tools/profile_tabs/instrument.py
