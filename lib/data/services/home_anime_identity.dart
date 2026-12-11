@@ -104,7 +104,8 @@ class HomeAnimeIdentityStore {
       HomeAnimeIdentity.positiveId(manualId) ?? HomeAnimeIdentity.positiveId(cached(source)?['id']);
 
   static Future<List<KnownAnimeDestination>> load(
-      Map<AnimeDestination, KnownAnimeInput> inputs, {required bool Function() current}) async {
+      Map<AnimeDestination, KnownAnimeInput> inputs, {required bool Function() current,
+      Map<AnimeDestination, List<String>> aliasesByDestination = const {}}) async {
     final result = <KnownAnimeDestination>[];
     final entries = inputs.entries.toList();
     for (var i = 0; i < entries.length && current(); i += 16) {
@@ -112,7 +113,7 @@ class HomeAnimeIdentityStore {
         final source = entry.key;
         final input = entry.value;
         final saved = cached(source);
-        final aliases = <String>{input.title};
+        final aliases = <String>{input.title, ...?aliasesByDestination[source]};
         int? manualId;
         ExtensionDetail? detail;
         try {

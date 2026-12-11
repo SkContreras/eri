@@ -46,6 +46,10 @@ import 'package:jiruhub/views/widgets/settings/settings_tile.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
+import 'package:jiruhub/data/services/recommendation_diagnostics.dart';
+import 'package:jiruhub/data/services/recommendation_interaction_store.dart';
+import 'package:jiruhub/data/services/recommendation_presentation_cache.dart';
+import 'package:jiruhub/views/widgets/settings/recommendation_evaluation_view.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -855,10 +859,10 @@ class _SettingsPageState extends State<SettingsPage> {
         onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.discoverOnlineMetadata,v)),
       SettingsSwitchTile(title:_t('Catálogo y recomendaciones en línea','Online catalog and recommendations'),
         buildSubtitle:()=>_t(
-          'Muestra estrenos y tendencias, y consulta recomendaciones para hasta cinco títulos representativos. AniList puede recibir hasta ocho nombres del historial y favoritos para identificarlos. Las notas y el progreso permanecen en el dispositivo. Al desactivar, Para ti usa solo el catálogo local y se eliminan los datos adicionales de reproducción.',
-          'Shows releases and trends, and looks up recommendations for up to five representative titles. AniList may receive up to eight titles from history and favorites for identification. Ratings and progress stay on-device. Turning it off uses only local recommendations and removes additional playback activity data.'),
+          'Muestra estrenos y tendencias, y consulta recomendaciones para hasta cinco títulos representativos. AniList puede recibir hasta veinte nombres del historial y la biblioteca para identificarlos, metadatos de IDs conocidos y hasta tres géneros o etiquetas derivados de tus gustos. Las notas, el progreso y los contadores de clics permanecen en el dispositivo. Al desactivar, Para ti usa solo el catálogo local y se eliminan los datos adicionales de reproducción.',
+          'Shows releases and trends, and looks up recommendations for up to five representative titles. AniList may receive up to twenty titles from history and library for identification, known media IDs, and up to three genres or tags derived from your interests. Ratings, progress and click counters stay on-device. Turning it off uses only local recommendations and removes additional playback activity data.'),
         buildValue:()=>AnimeDiscovery.enabled,
-        onChanged:(value)async{await AnimeDiscovery.setEnabled(value);if(!value)HeroTmdbArtwork.clear();}),
+        onChanged:(value)async{await AnimeDiscovery.setEnabled(value);if(!value){HeroTmdbArtwork.clear();RecommendationDiagnostics.clear();}}),
       SettingsSwitchTile(title:_t('Imágenes de TMDB','TMDB images'),
         buildSubtitle:()=>_t('Carga imágenes y logotipos con tu credencial de TMDB. La sinopsis en español requiere esa credencial y el permiso de catálogo.',
           'Loads images and logos using your TMDB credential. Spanish synopsis requires that credential and catalog permission.'),
@@ -870,7 +874,10 @@ class _SettingsPageState extends State<SettingsPage> {
         onTap:()async{
           if(!await _confirm(_t('Restablecer recomendaciones','Reset recommendations'),_t('Se eliminarán tus preferencias aprendidas.','Your learned preferences will be deleted.')))return;
           await Future.wait<void>([PlaybackTasteStore.clear(),
+            RecommendationInteractionStore.clear(),
+            RecommendationPresentationCache.clear(),
             if(JiruHubStorage.homeActivity!=null)JiruHubStorage.homeActivity!.clearMap(HomeActivityStore.feedbackKey)]);
+          RecommendationDiagnostics.clear();
           _notice('common.save-success'.i18n);
         }),
     ]));
@@ -897,6 +904,64 @@ class _SettingsPageState extends State<SettingsPage> {
       ]);
     }));
   }
+  Future<void> _showRecommendationEvaluation() async {
+    final snapshot = RecommendationDiagnostics.current.value;
+    if (snapshot == null) {
+      _notice(_t('Abre Inicio para preparar el perfil local y después vuelve a evaluar.',
+        'Open Home to prepare the local profile, then evaluate again.'));
+      return;
+    }
+    final report = snapshot.evaluate();
+    Map interactions;
+    try { interactions = await RecommendationInteractionStore.read(); }
+    catch (_) { interactions = {}; }
+    if (!mounted) return;
+    Widget content() => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .65),
+      child: SingleChildScrollView(child: RecommendationEvaluationView(
+        snapshot: snapshot, report: report, interactions: interactions, spanish: _spanish)),
+    );
+    final title = _t('Evaluación local de recomendaciones', 'Local recommendation evaluation');
+    if (Platform.isAndroid) {
+      await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+        title: Text(title), content: content(), actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(_t('Cerrar', 'Close'))),
+        ],
+      ));
+    } else {
+      await fluent.showDialog<void>(context: context, builder: (dialogContext) => fluent.ContentDialog(
+        constraints: const BoxConstraints(maxWidth: 780),
+        title: Text(title), content: content(), actions: [
+          fluent.Button(onPressed: () => Navigator.pop(dialogContext), child: Text(_t('Cerrar', 'Close'))),
+        ],
+      ));
+    }
+  }
+
+  Widget _recommendationDiagnosticsSection() => SettingsSection(
+    icon: Icons.insights_outlined,
+    title: _t('Recomendaciones', 'Recommendations'),
+    subTitle: _t('Medición local del perfil y las recomendaciones', 'Local profile and recommendation measurements'),
+    content: ValueListenableBuilder(valueListenable: RecommendationDiagnostics.current,
+      builder: (context, snapshot, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SettingsTile(title: _t('Títulos reconocidos', 'Recognized titles'),
+          buildSubtitle: () => snapshot == null
+            ? _t('Abre Inicio para preparar el perfil.', 'Open Home to prepare the profile.')
+            : '${snapshot.recognizedTitles} / ${snapshot.totalTitles}'),
+        SettingsTile(title: _t('Evaluar con mis valoraciones', 'Evaluate using my ratings'),
+          buildSubtitle: () => _t('Compara Hit@10 y nDCG@10 con el catálogo actual, sin enviar tus notas ni tu historial.',
+            'Compare Hit@10 and nDCG@10 using the current catalog without uploading your ratings or history.'),
+          trailing: const Icon(Icons.analytics_outlined), onTap: _showRecommendationEvaluation),
+        SettingsTile(title: _t('Borrar contadores de clics', 'Clear click counters'),
+          buildSubtitle: () => _t('Borra solo las estadísticas agregadas de interacción con recomendaciones.',
+            'Clear only aggregate recommendation interaction counters.'),
+          onTap: () async {
+            await RecommendationInteractionStore.clear();
+            _notice('common.save-success'.i18n);
+          }),
+      ])),
+  );
+
   Widget _debugSection()=>SettingsSection(icon:Icons.bug_report_outlined,
     title:'settings.extension-log'.i18n,subTitle:'settings.extension-log-subtitle'.i18n,
     content:Obx((){
@@ -920,7 +985,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory('storage','settings.storage-category'.i18n,Icons.folder_open_outlined,()=>[_downloadSection(),_offlineIdentitySettings(),_episodeCrosswalkSettings()]),
     SettingsCategory('network','settings.network-category'.i18n,Icons.language,()=>[_extensionsSection(),_networkSection()]),
     SettingsCategory('account','settings.tracking'.i18n,Icons.account_circle_outlined,()=>[_trackingSection()]),
-    SettingsCategory('diagnostics','settings.diagnostics-category'.i18n,Icons.bug_report_outlined,()=>[_logsSection(),if(Platform.isLinux||Platform.isWindows)_debugSection()]),
+    SettingsCategory('diagnostics','settings.diagnostics-category'.i18n,Icons.bug_report_outlined,()=>[_recommendationDiagnosticsSection(),_logsSection(),if(Platform.isLinux||Platform.isWindows)_debugSection()]),
     SettingsCategory('about','settings.about'.i18n,Icons.info_outline,()=>[_aboutSection()]),
   ];
   @override

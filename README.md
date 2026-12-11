@@ -63,6 +63,14 @@ La dependencia de avances de YouTube está fijada a `webview_core: 1.1.0`. Los s
 
 **Mi biblioteca** se abre desde el corazón de la barra lateral; en Android también tiene un destino de navegación propio. Las recomendaciones usan una sola fila de iconos: pulgar abajo, ojo tachado, pulgar arriba y renovar. Los nombres permanecen como ayudas al pasar el cursor y etiquetas accesibles.
 
+### Cómo aprende el recomendador
+
+Guardar un anime sin verlo aporta una señal débil de 0.75. El pulgar arriba aporta 6 y el pulgar abajo −6; las notas bajas y el abandono conservan su señal negativa aunque el anime siga guardado. El perfil separa afinidades positivas y negativas, protege los géneros amplios frente a un rechazo aislado y combina la afinidad con recomendaciones comunitarias y calidad.
+
+Renovar cambia representantes y páginas consultadas. El pool mezcla recomendaciones comunitarias, tendencias, populares y hasta tres búsquedas por géneros o etiquetas del perfil. Los candidatos y sus metadatos se guardan en la caché local; una instantánea pequeña permite mostrar Inicio al reabrir mientras se actualiza. El consentimiento de AniList describe las consultas de hasta veinte nombres para identificar el perfil, IDs conocidos y los rasgos derivados; las notas, el progreso y los contadores de interacción permanecen en el dispositivo.
+
+En **Ajustes → Diagnóstico → Recomendaciones** puedes comprobar los títulos reconocidos, comparar configuraciones con Hit@10, recall@10 y nDCG@10, y consultar o borrar los contadores locales. La prueba reserva hasta tres animes bien valorados y usa el mismo catálogo actual para todas las variantes; no es una predicción temporal ni una medición de cuántos títulos nuevos puede encontrar. Consulta [el algoritmo, sus límites y su evaluación](docs/recommendations.md).
+
 ## Sitio web (Vite/React)
 
 El único proyecto web está en `Web/`. Desde la raíz del repositorio:

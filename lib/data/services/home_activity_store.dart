@@ -13,6 +13,7 @@ class HomeActivityStore {
   static const playbackPrefix = 'playback:';
   static const feedbackKey = 'feedback';
   static const exposureKey = 'exposure';
+  static const recommendationInteractionsKey = 'recommendation_interactions';
 
   // Hive string keys are length-limited; source URLs are not.
   static String _storageKey(String key) =>
