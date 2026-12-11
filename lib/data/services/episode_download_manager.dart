@@ -122,6 +122,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
   Future<void>? _initialization;
   late Directory _root;
   bool ready = false;
+  bool _switching = false;
+  bool get canChangeFolder => ready && !_switching && _entries.isEmpty && _active.isEmpty;
   String? storageError;
   final _changed = Stopwatch()..start();
 
@@ -243,8 +245,27 @@ class EpisodeDownloadManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> chooseFolder(Directory folder, Future<void> Function(String) persist) async {
+    if (!canChangeFolder) throw const DownloadFailure('storageError');
+    _switching = true;
+    notifyListeners();
+    try {
+      final type = _type(folder.path);
+      if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.directory) {
+        throw const DownloadFailure('storageError');
+      }
+      await folder.create(recursive: true);
+      if (!await folder.list(followLinks: false).isEmpty) {
+        throw const DownloadFailure('storageError');
+      }
+      await persist(folder.path);
+      _root = folder;
+    } finally { _switching = false; notifyListeners(); }
+  }
+
   Future<void> enqueue(EpisodeDownloadRequest request) async {
     await initialize();
+    if (_switching) throw const DownloadFailure('storageError');
     if (!ready) throw const DownloadFailure('storageError');
     if (_deleting.contains(request.id) || _active.containsKey(request.id) ||
         _playing.contains(request.id)) return;
@@ -401,8 +422,16 @@ class EpisodeDownloadManager extends ChangeNotifier {
         final digest = (await sha256.bind(file.openRead()).first).toString();
         if (digest != f.value.digest) throw const DownloadFailure('missingFile');
       }
-      // A modified local manifest is never opened; all files were verified.
-      return LocalDownload(File(p.join(dir.path, e.entry!)),
+      final media = File(p.join(dir.path, e.entry!));
+      if (e.entry == 'episode.m3u8') {
+        if (media.lengthSync() > 1024 * 1024 || !EpisodeDownloadTransport.validLocalPlaylist(
+            await media.readAsString(), e.files.keys.toSet())) {
+          throw const DownloadFailure('missingFile');
+        }
+      } else if (!await EpisodeDownloadTransport.validMp4(media)) {
+        throw const DownloadFailure('missingFile');
+      }
+      return LocalDownload(media,
         {for (final sub in e.subtitles.entries) File(p.join(dir.path, sub.key)): sub.value});
     } catch (_) {
       _playing.remove(id);

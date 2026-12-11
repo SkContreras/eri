@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as paths;
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
@@ -79,6 +82,24 @@ class _DownloadsPageState extends State<DownloadsPage> {
   void initState() {
     super.initState();
     unawaited(manager.initialize());
+  }
+
+  Future<void> _chooseFolder() async {
+    try {
+      final parent = await FilePicker.platform.getDirectoryPath();
+      if (parent == null || !mounted) return;
+      await manager.chooseFolder(Directory(paths.join(parent, 'SameeriDownloads')),
+        (path) => JiruHubStorage.settings.put(episodeDownloadFolderKey, path));
+    } catch (_) {
+      if (mounted) {
+        await showDialog<void>(context: context, builder: (c) => AlertDialog(
+          title: Text(downloadErrorLabel(c, 'storageError')),
+          content: Text(downloadsText(c, 'Elige una carpeta vacía; cambia la ubicación solo con la biblioteca vacía.',
+            'Choose an empty folder; change location only with an empty library.')),
+          actions: [TextButton(onPressed: () => Navigator.of(c).pop(),
+            child: Text(downloadsText(c, 'Cerrar', 'Close')))]));
+      }
+    }
   }
 
   bool _matches(DownloadEntry entry) => switch (filter) {
@@ -171,6 +192,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
             const SizedBox(height: 8),
             Text(downloadsText(context, 'Almacenamiento: ', 'Storage: ') + downloadSize(manager.totalBytes)),
             if (manager.folder != null) SelectableText(manager.folder!, style: Theme.of(context).textTheme.bodySmall),
+            TextButton.icon(onPressed: manager.canChangeFolder ? _chooseFolder : null,
+              icon: const Icon(Icons.folder_open), label: Text(downloadsText(context,'Cambiar carpeta','Change folder'))),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 4, children: [
               for (var i = 0; i < labels.length; i++)
@@ -264,7 +287,8 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         episodeDownloads.savePosition(widget.entry.id, p.state.position);
         await p.dispose();
       }
-    } finally {
+    } catch (_) { /* Always release the local lease. */ }
+    finally {
       lease.release();
       episodeDownloads.close(widget.entry.id);
     }

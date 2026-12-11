@@ -1,0 +1,271 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:jiruhub/data/services/episode_download_manager.dart';
+import 'package:jiruhub/data/services/episode_download_transport.dart';
+import 'package:jiruhub/models/extension.dart';
+
+// Protocol fixture, not a playable movie. The native decoder needs separate
+// smoke testing with a genuine authorized video.
+List<int> box(String name, List<int> data) =>
+  [0, 0, 0, data.length + 8, ...ascii.encode(name), ...data];
+final mp4 = [...box('ftyp', ascii.encode('isom0000')),
+  ...box('moov', [1,2,3,4]), ...box('mdat', [1,2,3,4])];
+final segment = [0x47, ...List<int>.filled(187, 0)];
+
+EpisodeDownloadRequest request([String id = '1']) => EpisodeDownloadRequest(
+  identity: ['fixture', id], title: 'Fixture', group: 'Season 1',
+  episode: id, candidates: const []);
+
+Future<void> until(bool Function() check) async {
+  final watch = Stopwatch()..start();
+  while (!check()) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('Timed out waiting for download state');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+void main() {
+  late Directory temp;
+  late HttpServer server;
+  late Uri base;
+  late EpisodeDownloadTransport transport;
+  var hits = <String,int>{};
+
+  setUp(() async {
+    temp = await Directory.systemTemp.createTemp('episode-download-test');
+    hits = {};
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    base = Uri.parse('http://127.0.0.1:' + server.port.toString() + '/');
+    transport = EpisodeDownloadTransport(allowLoopbackForTests: true, maxBytes: 1024 * 1024);
+    server.listen((req) async {
+      final path = req.uri.path;
+      hits[path] = (hits[path] ?? 0) + 1;
+      final response = req.response;
+      try {
+        switch (path) {
+          case '/mp4':
+            response.headers.contentType = ContentType('video', 'mp4');
+            response.contentLength = mp4.length;
+            response.add(mp4);
+            break;
+          case '/html':
+            response.headers.contentType = ContentType.html;
+            response.write('<html>not a movie</html>');
+            break;
+          case '/truncated':
+            response.add(mp4.take(20).toList());
+            break;
+          case '/master':
+            response.write('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360\nlow\n'
+              '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nvod\n');
+            break;
+          case '/vod':
+          case '/low':
+            response.write('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n'
+              '#EXTINF:4,secret-title\nsegment?secret=token\n#EXT-X-ENDLIST\n');
+            break;
+          case '/encrypted':
+            response.write('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n'
+              '#EXTINF:4,\nsegment\n#EXT-X-ENDLIST\n');
+            break;
+          case '/live':
+            response.write('#EXTM3U\n#EXTINF:4,\nsegment\n');
+            break;
+          case '/segment':
+            response.add(segment);
+            break;
+          case '/sub':
+            response.write('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nText\n');
+            break;
+          case '/slow':
+            response.headers.contentType = ContentType('video', 'mp4');
+            response.add(mp4);
+            await response.flush();
+            await Future<void>.delayed(const Duration(seconds: 2));
+            break;
+          default:
+            response.statusCode = 404;
+            break;
+        }
+      } finally {
+        try { await response.close(); } catch (_) {}
+      }
+    });
+  });
+
+  tearDown(() async {
+    await server.close(force: true);
+    if (temp.existsSync()) await temp.delete(recursive: true);
+  });
+
+  Directory destination(String name) => Directory(p.join(temp.path, name))..createSync();
+
+  test('explicit opt in; browser and alternatives are not implicitly permitted', () {
+    final data = ExtensionBangumiWatch.fromJson({
+      'url': 'https://example.org/video.mp4', 'type': 'mp4',
+      'downloadAlternatives': [
+        {'url':'https://example.org/no.mp4','type':'mp4'},
+        {'url':'https://example.org/yes.mp4','type':'mp4','downloadAllowed':true},
+      ],
+    });
+    expect(data.downloadAllowed, isFalse);
+    expect(data.downloadAlternatives.single.downloadAllowed, isTrue);
+    expect(data.toJson()['downloadAllowed'], false);
+  });
+
+  test('private addresses and unsafe URLs are rejected', () {
+    for (final s in ['127.0.0.1','10.0.0.1','169.254.169.254','192.168.1.1',
+      '::1','::ffff:127.0.0.1','fc00::1','fe80::1']) {
+      expect(EpisodeDownloadTransport.publicAddress(InternetAddress(s)), isFalse);
+    }
+    expect(EpisodeDownloadTransport.publicAddress(InternetAddress('8.8.8.8')), isTrue);
+    expect(EpisodeDownloadTransport.validUri(Uri.parse('file:///tmp/video')), isFalse);
+    expect(EpisodeDownloadTransport.validUri(Uri.parse('https://a:b@example.org/video')), isFalse);
+  });
+
+  test('MP4 is streamed and verified with local subtitle', () async {
+    final dir = destination('direct');
+    final result = await transport.transfer(
+      DownloadMedia(base.resolve('mp4?token=secret'), hls: false,
+        subtitles: [DownloadSubtitle(base.resolve('sub'), 'English')]),
+      dir, DownloadToken(), (_, __) {});
+    expect(result.entry, 'episode.mp4');
+    expect(await File(p.join(dir.path, result.entry)).readAsBytes(), mp4);
+    expect(result.files.keys, containsAll(['episode.mp4','sub-0.vtt']));
+    expect(result.files['episode.mp4']!.digest.length, 64);
+    expect(await EpisodeDownloadTransport.validMp4(File(p.join(dir.path,result.entry))), true);
+  });
+
+  test('reject HTML and incomplete MP4', () async {
+    for (final path in ['html','truncated']) {
+      await expectLater(transport.transfer(DownloadMedia(base.resolve(path), hls: false),
+        destination(path), DownloadToken(), (_, __) {}), throwsA(isA<DownloadFailure>()));
+    }
+  });
+
+  test('HLS master selects quality, local playlist contains only generated files', () async {
+    final dir = destination('hls');
+    final result = await transport.transfer(DownloadMedia(base.resolve('master'), hls: true),
+      dir, DownloadToken(), (_, __) {});
+    expect(result.entry, 'episode.m3u8');
+    expect(hits['/vod'], 1);
+    final manifest = await File(p.join(dir.path,result.entry)).readAsString();
+    expect(manifest, contains('seg-00000.ts'));
+    expect(manifest, isNot(contains('secret')));
+    expect(EpisodeDownloadTransport.validLocalPlaylist(manifest,result.files.keys.toSet()), true);
+    expect(EpisodeDownloadTransport.validLocalPlaylist(
+      manifest.replaceFirst('seg-00000.ts','https://example.org/a.ts'),
+      result.files.keys.toSet()), false);
+  });
+
+  test('low-data HLS selects smaller independent rendition', () async {
+    await transport.transfer(DownloadMedia(base.resolve('master'), hls: true, lowData: true),
+      destination('low'), DownloadToken(), (_, __) {});
+    expect(hits['/low'], 1);
+    expect(hits['/vod'], isNull);
+  });
+
+  test('encrypted and non-final HLS do not request segments or keys', () async {
+    for (final path in ['encrypted','live']) {
+      await expectLater(transport.transfer(DownloadMedia(base.resolve(path), hls: true),
+        destination(path), DownloadToken(), (_, __) {}),
+        throwsA(isA<DownloadFailure>().having((e)=>e.unsupported,'unsupported',true)));
+    }
+    expect(hits['/key'], isNull);
+    expect(hits['/segment'], isNull);
+  });
+
+  test('duplicate clicks, fallback, persisted metadata, local open and delete', () async {
+    final root = destination('library');
+    var resolutions = 0;
+    Stream<DownloadMedia> resolve(EpisodeDownloadRequest r, DownloadToken t) async* {
+      resolutions++;
+      yield DownloadMedia(base.resolve('html'), hls: false);
+      yield DownloadMedia(base.resolve('mp4?token=secret'), hls: false,
+        headers: {'Authorization': 'secret'});
+    }
+    final manager = EpisodeDownloadManager(directory: () => root, resolver: resolve, transport: transport);
+    final r = request();
+    await Future.wait([manager.enqueue(r),manager.enqueue(r)]);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
+    expect(resolutions, 1);
+    expect(hits['/mp4'], 1);
+    final record = File(p.join(root.path,r.id,'record.json'));
+    expect(await record.readAsString(), isNot(contains('secret')));
+    final restored = EpisodeDownloadManager(directory: () => root, resolver: (_,__) async* {});
+    await restored.initialize();
+    final entry = restored.entryFor(r.id)!;
+    expect(entry.state, DownloadState.completed);
+    final local = await restored.open(r.id);
+    expect(local, isNotNull);
+    await restored.delete(r.id);
+    expect(local!.file.existsSync(), isTrue); // in-use entry cannot be deleted
+    restored.close(r.id);
+    await restored.delete(r.id);
+    expect(restored.entries, isEmpty);
+  });
+
+  test('pause then restart in session, interrupted transfer never becomes ready', () async {
+    final root = destination('pause');
+    var attempts = 0;
+    final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
+      resolver: (_,__) async* {
+        yield DownloadMedia(base.resolve(attempts++ == 0 ? 'slow' : 'mp4'), hls:false);
+      });
+    final r = request();
+    await manager.enqueue(r);
+    await until(() => hits['/slow'] == 1);
+    manager.stop(r.id, pause: true);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.paused && manager.canRetry(r.id));
+    expect(Directory(p.join(root.path,r.id,'staging')).existsSync(), isFalse);
+    await manager.retry(r.id);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
+    expect(hits['/mp4'], 1);
+  });
+
+  test('no authorized source is a clear unavailable state', () async {
+    final root = destination('unavailable');
+    final manager = EpisodeDownloadManager(directory: () => root,
+      transport: transport,resolver: (_,__) async* {});
+    final r = request();
+    await manager.enqueue(r);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.unavailable);
+    expect(manager.entryFor(r.id)?.error, 'noAuthorizedSource');
+    expect(await manager.open(r.id), isNull);
+  });
+
+  test('same-size corruption is detected before local playback', () async {
+    final root = destination('corruption');
+    final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
+      resolver: (_,__) async* { yield DownloadMedia(base.resolve('mp4'), hls:false); });
+    final r = request();
+    await manager.enqueue(r);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
+    final file = File(p.join(root.path,r.id,'media','episode.mp4'));
+    await file.writeAsBytes(List<int>.filled(mp4.length, 0));
+    expect(await manager.open(r.id), isNull);
+    expect(manager.entryFor(r.id)?.state, DownloadState.failed);
+    expect(manager.entryFor(r.id)?.error, 'missingFile');
+  });
+
+  test('only an empty library can change to a dedicated empty folder', () async {
+    final root = destination('folder');
+    final next = destination('newfolder');
+    final manager = EpisodeDownloadManager(directory: () => root,
+      transport: transport,resolver: (_,__) async* {});
+    await manager.initialize();
+    String? saved;
+    await manager.chooseFolder(next, (path) async { saved = path; });
+    expect(saved,next.path);
+    expect(manager.folder,next.path);
+    await manager.enqueue(request());
+    await until(() => manager.entries.single.state == DownloadState.unavailable);
+    expect(manager.canChangeFolder,false);
+  });
+}

@@ -1,7 +1,19 @@
 # Descarga de episodios y biblioteca sin conexión
 
-Estado: propuesta técnica inicial (no implementada). Rama `feat/episode-downloads`.
+Estado: primera implementación en la rama; validación CI y reproducción nativa pendientes. Rama `feat/episode-downloads`.
 Base revisada: `8651be6bb57c26df4397b1ac443f57ae6e5e675e` de main.
+
+## Implementación incorporada
+
+Motor HTTP MP4 y HLS VOD de una sola variante independiente sin cifrado; WebVTT externos; cola de dos tareas; índice JSON versionado por episodio, archivos temporales, verificación SHA-256, selección compatible y reproductor local. UI de descarga en la ficha y biblioteca con filtros, pausa, cancelación, reintento, eliminación, tamaño, progreso local y carpeta configurable cuando la biblioteca está vacía. Se usa JSON por entrada en vez de Hive para evitar una migración de base de datos y mantener índice y archivos dentro del mismo volumen.
+
+**Contrato de proveedor:** `watch()` debe devolver `downloadAllowed: true` únicamente para medios autorizados. `downloadAlternatives` puede contener hasta ocho objetos de la misma forma, cada uno con su propia autorización explícita y audio equivalente. No se activó el permiso en extensiones existentes sin confirmar la autorización de los proveedores. No se usan resultados de extracción del navegador ni cabeceras internas `X-Servers` como permiso de descarga. Ejemplo de prueba (URL ficticia):
+
+```json
+{"type":"mp4","url":"https://example.org/authorized-video.mp4","downloadAllowed":true,"downloadAlternatives":[{"type":"hls","url":"https://example.org/authorized-vod.m3u8","downloadAllowed":true}]}
+```
+
+**Límites actuales:** reanudar vuelve a resolver y reinicia la transferencia en vez de mezclar bytes; tras reiniciar la app, abrir de nuevo la ficha para reintentar (no se guardan URLs de origen o credenciales). HLS con rendiciones externas, byte ranges, cifrado, contenido en vivo, cortes canónicos y P2P no están implementados. No hay migración de una biblioteca no vacía ni medición preventiva del espacio libre; se detectan errores de escritura. Los tests usan fixtures locales, no prueban decodificación ni servidores comerciales. La reproducción nativa requiere comprobar archivos genuinos en Linux y Windows. No fusionar hasta completar las validaciones.
 
 ## Objetivo y alcance
 

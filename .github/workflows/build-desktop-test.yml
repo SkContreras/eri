@@ -3,7 +3,7 @@ name: Compilar escritorio para pruebas
 on:
   workflow_dispatch:
   push:
-    branches: [codex/performance-cleanup]
+    branches: [codex/performance-cleanup, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'

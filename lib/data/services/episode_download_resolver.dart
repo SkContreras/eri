@@ -4,13 +4,20 @@ import 'package:path/path.dart' as p;
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'episode_download_manager.dart';
 import 'episode_download_transport.dart';
 
+const episodeDownloadFolderKey = 'episode_download_folder_v1';
+
 final episodeDownloads = EpisodeDownloadManager(
-  directory: () => Directory(p.join(JiruHubDirectory.getDirectory, 'episode-downloads')),
+  directory: () {
+    final saved = JiruHubStorage.settings.get(episodeDownloadFolderKey);
+    return Directory(saved is String && p.isAbsolute(saved) ? saved :
+      p.join(JiruHubDirectory.getDirectory, 'episode-downloads'));
+  },
   resolver: resolveEpisodeDownloads,
 );
 

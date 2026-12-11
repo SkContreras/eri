@@ -77,7 +77,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Obx(() => _SideRail(
-                        selected: widget.state.uri.path == '/downloads' ? 5 : c.selectedTab.value,
+                        selected: _routes.contains(widget.state.uri.path) ? _routes.indexOf(widget.state.uri.path) : c.selectedTab.value,
                         onSelect: _go,
                       )),
                   Expanded(child: widget.child),
