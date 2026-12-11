@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   profile:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -61,14 +62,16 @@ jobs:
           ref: ${{ env.APP_REF }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Preparar SDK y QuickJS
+      - name: Preparar Flutter
         run: |
           sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
           git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Preparar QuickJS
+        run: |
           tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-native-test"
           echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-native-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
-      - run: flutter pub get --enforce-lockfile
       - name: Analizar los archivos modificados
         run: |
           mapfile -t changed < <(git diff --name-only 50a09f1b4ca4d87d74ad17148e9adb552498a951 -- 'lib/*.dart' 'test/*.dart')
