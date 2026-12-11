@@ -37,7 +37,8 @@ class UnifiedCatalog extends StatefulWidget {
     this.metadataLoading = false, this.metadataFailed = false,
     this.onMetadataChanged, this.onMetadataRetry,
     this.filterSelection, this.onFiltersChanged, this.onOpenDetail,this.onOpenVerifiedDetail,
-    this.preferredAnimeId,this.episodeEngineEnabled=false,this.onEpisodeEngineChanged,
+    this.preferredAnimeId, this.preferredMangaId,
+    this.episodeEngineEnabled=false,this.onEpisodeEngineChanged,
     this.performanceProfile = HomePerformanceProfile.balanced,
     this.animationsEnabled = true, this.onPerformanceProfileChanged});
   final HomePerformanceProfile performanceProfile;
@@ -53,6 +54,7 @@ class UnifiedCatalog extends StatefulWidget {
   final Future<void> Function(CatalogMatch)? onOpenDetail;
   final Future<void> Function(CatalogMatch,SearchCatalogHint)? onOpenVerifiedDetail;
   final int? preferredAnimeId;
+  final int? preferredMangaId;
   final bool episodeEngineEnabled;
   final ValueChanged<bool>? onEpisodeEngineChanged;
   final VoidCallback? onMetadataRetry;
@@ -172,14 +174,28 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     _opening = true;
     try {
       final wanted = widget.preferredAnimeId;
-      final exact = wanted == null
-          ? available
-          : available.where((match) => group.releaseFor(match) == wanted).toList();
-      final candidates = exact.isEmpty ? available : exact;
+      final hasPreferredRelease = wanted != null &&
+          group.matches.any((match) => group.releaseFor(match) == wanted);
+      final candidates = hasPreferredRelease
+          ? available.where((match) => group.releaseFor(match) == wanted).toList()
+          : available;
+      if (candidates.isEmpty) {
+        await _showUnavailable('detail.catalog-unavailable'.i18n);
+        return;
+      }
       final preference = UnifiedCatalogStore.preference(
         group.canonicalRoot ??
             (group.verified ? group.releaseFor(candidates.first) : null),
       );
+      final manual = !bySource && candidates.first.source.type == ExtensionType.bangumi &&
+          preference.mode == SourceMode.manual;
+      final eligible = manual
+          ? candidates.where((match) => match.source.package == preference.package).toList()
+          : candidates;
+      if (eligible.isEmpty) {
+        await _showUnavailable('search.manual-source-unavailable'.i18n);
+        return;
+      }
 
       double score(CatalogMatch match) {
         final source = match.source;
@@ -188,15 +204,14 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           source.version,
         );
         final preferred = source.package == preference.package &&
-            (preference.mode == SourceMode.favorite ||
-                preference.mode == SourceMode.manual);
+            preference.mode == SourceMode.favorite;
         return SourceScore.evaluate(observation).value(preference.mode) +
             (preferred ? 2 : 0);
       }
 
-      var selected = candidates.first;
+      var selected = eligible.first;
       var bestScore = score(selected);
-      for (final candidate in candidates.skip(1)) {
+      for (final candidate in eligible.skip(1)) {
         final candidateScore = score(candidate);
         if (candidateScore > bestScore) {
           selected = candidate;
@@ -249,6 +264,17 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       _opening = false;
     }
   }
+
+  Future<void> _showUnavailable(String message) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      content: Text(message),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(),
+          child: Text('common.close'.i18n)),
+      ],
+    ),
+  );
 
   Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) =>
       DiscoverMotionPill(label: label, selected: selected, onTap: action, icon: icon);
@@ -547,7 +573,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     }
     final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
     final catalog = _catalogCache.resolve(sources, widget.query, media: widget.cachedMedia,
-      evidence: widget.localEvidence,preferredAnimeId:widget.preferredAnimeId);
+      evidence: widget.localEvidence, preferredAnimeId: widget.preferredAnimeId,
+      preferredMangaId: widget.preferredMangaId);
     final rows = catalog.select(tag: tag, year: year, order: order);
     final bindingGeneration=UnifiedCatalogStore.changes.value;
     if (!identical(_projectedRows, rows)||_bindingGeneration!=bindingGeneration) {
@@ -561,6 +588,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         (tag == null || source.nativeApplied.containsKey('genre')) &&
         (year == null || source.nativeApplied.containsKey('year'))).length;
     final hasMore = sources.any((source) => source.hasMore && source.error == null);
+    final canLoadMore = sources.any((source) => source.canLoadMore);
+    final canRetry = sources.any((source) => source.canRetry);
     final limited = sources.any((source) => source.endReason == DiscoverPageEnd.memoryLimit);
     final stalled = sources.where((source) => source.endReason == DiscoverPageEnd.repeatedPages)
         .map((source) => source.runitme.extension.name).toList();
@@ -607,7 +636,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                   child: Row(children: [
                     Expanded(child: Text("${'search.unavailable'.i18n}: ${failed.join(', ')}",
                       style: const TextStyle(color: _muted))),
-                    TextButton(onPressed: busy ? null : (widget.onRetry ?? widget.onMore),
+                    TextButton(onPressed: canRetry ? (widget.onRetry ?? widget.onMore) : null,
                       child: Text('search.retry'.i18n)),
                   ])),
                 if (limited)
@@ -650,7 +679,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                 ],
             if (hasMore)
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(16),
-                child: Center(child: OutlinedButton(onPressed: busy ? null : widget.onMore,
+                child: Center(child: OutlinedButton(onPressed: canLoadMore ? widget.onMore : null,
                   child: Text((activeFilters && rows.isEmpty ? 'search.more-filtered' : 'search.more').i18n))))),
           ]);
         },

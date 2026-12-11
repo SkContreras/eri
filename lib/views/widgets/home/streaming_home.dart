@@ -280,7 +280,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   void _searchTitle(String title, {bool animeOnly = false, int? animeId}) {
     ++_openGeneration;
     Get.find<MainController>().changeTab(1);
-    router.go(DiscoverNavigation.searchLocation(title, animeOnly: animeOnly, animeId: animeId));
+    router.go(DiscoverNavigation.searchLocation(title,
+      type: animeOnly ? ExtensionType.bangumi : null, mediaId: animeId));
   }
 
   bool _openSource(HomeAnimeSource source, {required Featured item}) {

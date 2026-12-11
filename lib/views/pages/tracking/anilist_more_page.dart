@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -7,14 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/layout.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:get/get.dart';
-import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/widgets/grid_item_tile.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
 
@@ -27,6 +25,14 @@ class AnilistMorePage extends StatefulWidget {
 }
 
 class _AnilistMorePageState extends State<AnilistMorePage> {
+  void _openWork(String title, Object? id) {
+    SearchPage.openWork(
+      title,
+      type: widget.anilistType == AnilistType.anime ? ExtensionType.bangumi : ExtensionType.manga,
+      mediaId: ExtensionListItem.readPositiveInt(id),
+    );
+  }
+
   Map<String, AnilistMediaListStatus> get anilistStatusMap => {
     for (final child in AnilistMediaListStatus.values)
       AniListProvider.mediaListStatusToTranslate(child, widget.anilistType):
@@ -168,15 +174,7 @@ class _AnilistMorePageState extends State<AnilistMorePage> {
                     final title = item["title"]["userPreferred"] as String;
                     final cover = item["coverImage"]["large"] as String?;
                     return GridItemTile(
-                      onTap: () {
-                        if (Platform.isAndroid) {
-                          Get.to(() => const SearchPage());
-                        } else {
-                          router.push("/search");
-                        }
-                        final c = Get.put(SearchPageController());
-                        c.search.value = title;
-                      },
+                      onTap: () => _openWork(title, item['id']),
                       title: title,
                       cover: cover,
                     );
@@ -268,15 +266,7 @@ class _AnilistMorePageState extends State<AnilistMorePage> {
                       final title = item["title"]["userPreferred"] as String;
                       final cover = item["coverImage"]["large"] as String?;
                       return GridItemTile(
-                        onTap: () {
-                          if (Platform.isAndroid) {
-                            Get.to(() => const SearchPage());
-                          } else {
-                            router.push("/search");
-                          }
-                          final c = Get.put(SearchPageController());
-                          c.search.value = title;
-                        },
+                        onTap: () => _openWork(title, item['id']),
                         title: title,
                         cover: cover,
                       );

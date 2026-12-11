@@ -307,13 +307,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
 
   Future<void> _search(SceneMatch match) async {
     if (_busy) return;
-    if (Platform.isAndroid) {
-      await Get.to<void>(() => SearchPage(initialQuery: match.searchTitle, initialType: ExtensionType.bangumi,initialAnimeId:match.anilistId));
-    } else {
-      await router.push<void>(
-        DiscoverNavigation.searchLocation(match.searchTitle, animeOnly: true, animeId: match.anilistId),
-      );
-    }
+    await SearchPage.openWork(match.searchTitle, type: ExtensionType.bangumi, mediaId: match.anilistId);
   }
 
   Future<void> _anilist(SceneMatch match) async {

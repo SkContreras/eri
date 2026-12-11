@@ -10,16 +10,26 @@ import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/discover_metadata_controller.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
+import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/router/router.dart';
 import 'extension_searcher_page.dart';
 import 'unified_catalog.dart';
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.initialQuery, this.initialType,this.initialAnimeId});
+  const SearchPage({super.key, this.initialQuery, this.initialType, this.initialMediaId});
   final String? initialQuery;
   final ExtensionType? initialType;
-  final int? initialAnimeId;
+  final int? initialMediaId;
+
+  static Future<void> openWork(String title, {required ExtensionType type, int? mediaId}) async {
+    if (Platform.isAndroid) {
+      await Get.to<void>(() => SearchPage(initialQuery: title,
+        initialType: type, initialMediaId: mediaId));
+    } else {
+      await router.push<void>(DiscoverNavigation.searchLocation(title, type: type, mediaId: mediaId));
+    }
+  }
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -32,7 +42,7 @@ class _SearchPageState extends State<SearchPage> {
   final _workers = <Worker>[];
   final _subscriptions = <StreamSubscription<dynamic>>[];
   bool _openingSource = false;
-  int? _preferredAnimeId;
+  int? _preferredMediaId;
   late HomePerformanceProfile _performanceProfile;
   late bool _animationsEnabled;
 
@@ -53,7 +63,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
-    c = Get.put(SearchPageController());
+    c = SearchPageController();
     _metadata = DiscoverMetadataController();
     _readPerformance();
     for (final key in [SettingKey.homePerformanceProfile, SettingKey.homeAnimations]) {
@@ -61,13 +71,13 @@ class _SearchPageState extends State<SearchPage> {
         if (mounted) setState(_readPerformance);
       }));
     }
-    _preferredAnimeId=widget.initialAnimeId;
+    _preferredMediaId = widget.initialMediaId;
     _query = TextEditingController(text: widget.initialQuery ?? c.search.value);
     if (widget.initialQuery != null) c.search.value = _query.text;
     c.isPageOpen = true;
-    if (widget.initialType != null) {
-      c.getRuntime(type: widget.initialType, resetFilters: true);
-    } else if (c.needRefresh) c.getRuntime(type: c.cuurentExtensionType.value);
+    c.onStart();
+    c.getRuntime(type: widget.initialType);
+    ExtensionUtils.runtimeChanges.addListener(c.callRefresh);
     _workers.add(ever(c.searchResultList, (_) => _syncMetadata()));
     _workers.add(ever(c.search, (_) => _syncMetadata()));
     _workers.add(ever(c.cuurentExtensionType, (_) => _syncMetadata()));
@@ -85,8 +95,10 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void didUpdateWidget(covariant SearchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if(widget.initialAnimeId!=oldWidget.initialAnimeId||widget.initialQuery!=oldWidget.initialQuery){
-      _preferredAnimeId=widget.initialAnimeId;
+    if (widget.initialMediaId != oldWidget.initialMediaId ||
+        widget.initialQuery != oldWidget.initialQuery ||
+        widget.initialType != oldWidget.initialType) {
+      _preferredMediaId = widget.initialMediaId;
     }
     if (widget.initialQuery != oldWidget.initialQuery && widget.initialQuery != null) {
       _query.text = widget.initialQuery!;
@@ -103,9 +115,10 @@ class _SearchPageState extends State<SearchPage> {
     for (final worker in _workers) { worker.dispose(); }
     for (final subscription in _subscriptions) { unawaited(subscription.cancel()); }
     AnimeDiscovery.catalogChanges.removeListener(_syncMetadata);
+    ExtensionUtils.runtimeChanges.removeListener(c.callRefresh);
     _metadata.dispose();
     _query.dispose();
-    c.pause();
+    c.onDelete();
     super.dispose();
   }
 
@@ -148,7 +161,8 @@ class _SearchPageState extends State<SearchPage> {
       animationsEnabled: _animationsEnabled,
       onPerformanceProfileChanged: (profile) => unawaited(JiruHubStorage.setSetting(
         SettingKey.homePerformanceProfile, profile.name)),
-      preferredAnimeId:_preferredAnimeId,
+      preferredAnimeId: widget.initialType == ExtensionType.bangumi ? _preferredMediaId : null,
+      preferredMangaId: widget.initialType == ExtensionType.manga ? _preferredMediaId : null,
       episodeEngineEnabled:AnimeDiscovery.metadataEnabled,
       onEpisodeEngineChanged:(value)=>unawaited(AnimeDiscovery.setMetadataEnabled(value)),
       metadataEnabled: _metadata.enabled,
@@ -158,11 +172,15 @@ class _SearchPageState extends State<SearchPage> {
       onMetadataRetry: _metadata.retry,
       onSearch: (value) {
         final query=value.trim();
-        if(query!=c.search.value&&_preferredAnimeId!=null)setState(()=>_preferredAnimeId=null);
+        if (query != c.search.value && _preferredMediaId != null) {
+          setState(() => _preferredMediaId = null);
+        }
         c.search.value=query;
       },
       onType: (type) {
-        if(type!=null&&type!=ExtensionType.bangumi&&_preferredAnimeId!=null)setState(()=>_preferredAnimeId=null);
+        if (type != null && type != widget.initialType && _preferredMediaId != null) {
+          setState(() => _preferredMediaId = null);
+        }
         c.getRuntime(type:type);
       },
       onMore: c.loadMore,

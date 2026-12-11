@@ -6,6 +6,7 @@ import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/models/detail_media.dart';
+import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
@@ -31,22 +32,23 @@ Future<void> openDetailWork(BuildContext context, DetailWork work) async {
   final location = match != null && SearchSourceAccess.canOpen(match.package)
       ? DiscoverNavigation.detailLocation(match.package, match.url)
       : null;
-  if (Platform.isAndroid) {
-    if (location != null && match != null) {
-      Get.to(
-        () => DetailPage(
-          package: match.package,
-          url: match.url,
-          tag: DiscoverNavigation.detailTag(match.package, match.url),
-        ),
-      );
-    } else {
-      Get.to(() => SearchPage(initialQuery: work.title));
-    }
+  if (location == null || match == null) {
+    await SearchPage.openWork(
+      work.title,
+      type: ExtensionType.bangumi,
+      mediaId: work.anilistId,
+    );
     return;
   }
-  router.push(
-    location ??
-        Uri(path: '/search', queryParameters: {'q': work.title}).toString(),
-  );
+  if (Platform.isAndroid) {
+    await Get.to<void>(
+      () => DetailPage(
+        package: match.package,
+        url: match.url,
+        tag: DiscoverNavigation.detailTag(match.package, match.url),
+      ),
+    );
+    return;
+  }
+  await router.push<void>(location);
 }

@@ -115,36 +115,35 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   Future<void> _initialize() async {
     final generation = _accessGeneration;
     final runtime = _runtime;
+    final initial = !_initialFiltersUsed && runtime.extension.discoverFilters
+        ? widget.initialFilters
+        : const <String, List<String>>{};
+    if (initial.isEmpty) {
+      setState(() => _initializing = false);
+      await _onRefresh();
+      if (!_currentAccess(generation)) return;
+    }
     Map<String, ExtensionFilter> filters = {};
     try {
       filters = await DiscoverRequestScheduler.shared.schedule(
-        runtime, _filterRequest, () => runtime.createFilter());
+        runtime, _filterRequest, () => runtime.createFilter(), background: initial.isEmpty);
     } catch (_) {
       // A legacy source may not implement filters. Browsing remains available.
     }
     if (!_currentAccess(generation)) return;
-    final native = runtime.extension.discoverFilters;
-    final initial = !_initialFiltersUsed && native ? widget.initialFilters : const <String, List<String>>{};
     _initialFiltersUsed = true;
     setState(() {
       _filters = filters.isEmpty ? null : filters;
-      _selectedFilters = {
-        for (final entry in filters.entries)
-          if (entry.value.options.containsKey(entry.value.defaultOption))
-            entry.key: [entry.value.defaultOption],
-      };
-      if (native) {
-        for (final entry in initial.entries) {
-          if ((entry.key == 'genre' || entry.key == 'year') && entry.value.length == 1 &&
-              DiscoverFilters.validField(filters[entry.key]) &&
-              filters[entry.key]!.options.containsKey(entry.value.single)) {
-            _selectedFilters[entry.key] = List.of(entry.value);
-          }
+      for (final entry in initial.entries) {
+        if ((entry.key == 'genre' || entry.key == 'year') && entry.value.length == 1 &&
+            DiscoverFilters.validField(filters[entry.key]) &&
+            filters[entry.key]!.options.containsKey(entry.value.single)) {
+          _selectedFilters[entry.key] = List.of(entry.value);
         }
       }
       _initializing = false;
     });
-    await _onRefresh();
+    if (initial.isNotEmpty) await _onRefresh();
   }
 
   @override
@@ -231,8 +230,13 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
   Future<void> _onFilter(BuildContext context) async {
     if (!_currentAccess(_accessGeneration) || _initializing || _filters == null) return;
     final generation = _accessGeneration;
-    var draft = DiscoverFilters.copy(_selectedFilters);
     var draftSchema = Map<String, ExtensionFilter>.of(_filters!);
+    var draft = {
+      for (final entry in draftSchema.entries)
+        if (entry.value.options.containsKey(entry.value.defaultOption))
+          entry.key: [entry.value.defaultOption],
+      ...DiscoverFilters.copy(_selectedFilters),
+    };
     var dialogOpen = true;
     final ready = ValueNotifier<bool>(true);
     final filterWidget = _ExtensionFilterWidget(

@@ -64,6 +64,7 @@
     "invalid-destination": "El destino solicitado no es válido.",
     "detail-load-failed": "No se pudo abrir el título. Comprueba la fuente e inténtalo de nuevo.",
     "local-filter-scope": "Filtros sobre resultados cargados; puede haber coincidencias en otras páginas.",
+    "manual-source-unavailable": "La fuente seleccionada en modo manual no tiene este título. Puedes elegir otra explícitamente en «Por fuente».",
     "native-filter-scope": "fuentes con filtros nativos completos; las demás se filtran localmente. El orden se aplica a los resultados cargados.",
     "relative-popularity": "Popularidad relativa por proveedor y tipo de contenido, entre los resultados cargados.",
     "no-loaded-matches": "No hay coincidencias entre los resultados cargados todavía.",

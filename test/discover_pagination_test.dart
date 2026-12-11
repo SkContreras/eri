@@ -37,12 +37,22 @@ Future<void> tick() => Future<void>.delayed(Duration.zero);
 void main() {
   test('anime search carries its known release ID and preserves the title', () {
     const title = 'Alias: segunda temporada & especial';
-    final route = Uri.parse(DiscoverNavigation.searchLocation(title, animeId: 102));
+    final route = Uri.parse(DiscoverNavigation.searchLocation(title,
+      type: ExtensionType.bangumi, mediaId: 102));
     expect(route.path, '/search');
     expect(route.queryParameters, {'q': title, 'type': 'anime', 'animeId': '102'});
-    expect(Uri.parse(DiscoverNavigation.searchLocation(title, animeOnly: true))
+    expect(DiscoverNavigation.searchTarget(route), (type: ExtensionType.bangumi, mediaId: 102));
+    expect(Uri.parse(DiscoverNavigation.searchLocation(title, type: ExtensionType.bangumi))
       .queryParameters, {'q': title, 'type': 'anime'});
     expect(Uri.parse(DiscoverNavigation.searchLocation('')).queryParameters, {'q': ''});
+  });
+
+  test('manga search round trips its own category and AniList ID', () {
+    const title = 'Alias: edición & extra';
+    final route = Uri.parse(DiscoverNavigation.searchLocation(title,
+      type: ExtensionType.manga, mediaId: 73));
+    expect(route.queryParameters, {'q': title, 'type': 'manga', 'mediaId': '73'});
+    expect(DiscoverNavigation.searchTarget(route), (type: ExtensionType.manga, mediaId: 73));
   });
   final a = item('A', '/a');
   final b = item('B', '/b');

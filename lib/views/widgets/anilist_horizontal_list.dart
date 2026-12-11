@@ -8,7 +8,7 @@ import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/views/widgets/horizontal_list.dart';
 import 'package:jiruhub/views/widgets/grid_item_tile.dart';
 import 'package:get/get.dart';
-import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/pages/tracking/anilist_more_page.dart';
 
 class AnilistHorizontalList extends StatefulWidget {
@@ -46,15 +46,11 @@ class _AnilistHorizontalListState extends State<AnilistHorizontalList> {
         final cover = artwork is Map<String, Object?> ? artwork['large'] : null;
 
         return GridItemTile(
-          onTap: () {
-            if (Platform.isAndroid) {
-              Get.to(() => const SearchPage());
-            } else {
-              router.push("/search");
-            }
-            final c = Get.put(SearchPageController());
-            c.search.value = title;
-          },
+          onTap: () => SearchPage.openWork(
+            title,
+            type: type == AnilistType.anime ? ExtensionType.bangumi : ExtensionType.manga,
+            mediaId: ExtensionListItem.readPositiveInt(media['id']),
+          ),
           title: title,
           cover: cover is String ? cover : null,
         );

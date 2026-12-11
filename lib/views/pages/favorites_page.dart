@@ -86,26 +86,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   void _openAniListEntry(AniListLibraryEntry entry) {
-    if (Platform.isAndroid) {
-      Get.to<void>(
-        () => SearchPage(
-          initialQuery: entry.title,
-          initialAnimeId: entry.id,
-          initialType: ExtensionType.bangumi,
-        ),
-      );
-    } else {
-      router.push<void>(
-        Uri(
-          path: '/search',
-          queryParameters: {
-            'q': entry.title,
-            'type': 'anime',
-            'animeId': '${entry.id}',
-          },
-        ).toString(),
-      );
-    }
+    SearchPage.openWork(entry.title, type: ExtensionType.bangumi, mediaId: entry.id);
   }
 
   int? _aniListId(Favorite item) =>

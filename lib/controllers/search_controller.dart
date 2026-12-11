@@ -142,26 +142,26 @@ class SearchPageController extends GetxController {
       source.error = null;
       source.result = null;
       source.nativeApplied = const {};
+      source.nativeSelection = DiscoverFilters.empty;
     }
     await _loadPage(sources.where((source) => source.hasMore).toList(), query, generation);
   }
 
   Future<void> retryFailed() async {
-    if (_closed || searchResultList.any((source) => !source.completed)) return;
-    await _loadPage(searchResultList.where((source) => source.error != null &&
-      source.hasMore && _allowed(source.runitme)).toList(), search.value.trim(), _generation);
+    if (_closed) return;
+    await _loadPage(searchResultList.where((source) => source.canRetry &&
+      _allowed(source.runitme)).toList(), search.value.trim(), _generation);
   }
 
   Future<void> loadMore() async {
     if (_closed) return;
     searchResultList.removeWhere((source) => !_allowed(source.runitme));
-    if (searchResultList.any((s) => !s.completed)) return;
-    await _loadPage(searchResultList.where((s) => s.hasMore && s.error == null).toList(),
+    await _loadPage(searchResultList.where((s) => s.canLoadMore).toList(),
         search.value.trim(), _generation);
   }
 
   Future<void> _loadPage(List<SearchResult> sources, String query, int generation) async {
-    if (_closed || generation != _generation) return;
+    if (_closed || generation != _generation || sources.isEmpty) return;
     final request = _request;
     final selection = filterSelection;
     bool current(SearchResult source) => !_closed && generation == _generation &&
@@ -195,6 +195,10 @@ class SearchPageController extends GetxController {
           await loadSchema(source);
           if (!current(source)) return;
           source.nativeApplied = DiscoverFilters.native(source.nativeSchema ?? const {}, selection);
+          source.nativeSelection = (
+            tag: source.nativeApplied.containsKey('genre') ? selection.tag : null,
+            year: source.nativeApplied.containsKey('year') ? selection.year : null,
+          );
         }
         final filters = source.nativeApplied;
         // Keep only successful, unfiltered first pages in the short-lived
@@ -259,6 +263,9 @@ class SearchResult {
   DiscoverPageEnd? endReason;
   Map<String, ExtensionFilter>? nativeSchema;
   Map<String, List<String>> nativeApplied = const {};
+  DiscoverFilterSelection nativeSelection = DiscoverFilters.empty;
+  bool get canLoadMore => completed && hasMore && error == null;
+  bool get canRetry => completed && hasMore && error != null;
   SearchResult({
     required this.runitme,
     this.resultLimit = DiscoverPagination.maxSourceItems,

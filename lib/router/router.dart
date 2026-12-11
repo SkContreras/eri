@@ -79,9 +79,11 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/search',
-          builder: (context, state) => _animation(SearchPage(initialQuery: state.uri.queryParameters['q'],
-            initialType: state.uri.queryParameters['type']=='anime' ? ExtensionType.bangumi : null,
-            initialAnimeId: int.tryParse(state.uri.queryParameters['animeId']??''))),
+          builder: (context, state) {
+            final target = DiscoverNavigation.searchTarget(state.uri);
+            return _animation(SearchPage(initialQuery: state.uri.queryParameters['q'],
+              initialType: target.type, initialMediaId: target.mediaId));
+          },
         ),
         GoRoute(
           path: '/search_extension',

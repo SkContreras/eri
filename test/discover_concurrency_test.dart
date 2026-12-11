@@ -244,6 +244,32 @@ void main() {
     controller.onClose();
   });
 
+  test('ready sources paginate and retry independently while another is pending', () async {
+    final fast = _Source('fast'), slow = _Source('slow'), failed = _Source('failed');
+    final c = SearchPageController(adultPermission: () => false,
+      permissionChanges: const Stream<void>.empty(), runtimes: () => [fast, slow, failed],
+      scheduler: DiscoverRequestScheduler());
+    c.onInit();
+    addTearDown(c.onClose);
+    c.getRuntime();
+    fast.pending.single.complete([ExtensionListItem(title: 'One', url: '/one')]);
+    failed.pending.single.completeError(StateError('temporarily unavailable'));
+    await tick();
+    final more = c.loadMore();
+    final retry = c.retryFailed();
+    await c.loadMore();
+    expect(fast.calls, ['latest:1', 'latest:2']);
+    expect(failed.calls, ['latest:1', 'latest:1']);
+    expect(slow.calls, ['latest:1']);
+    fast.pending.last.complete([ExtensionListItem(title: 'Two', url: '/two')]);
+    failed.pending.last.complete([]);
+    await Future.wait([more, retry]);
+    expect(c.searchResultList.first.result, hasLength(2));
+    expect(c.searchResultList[1].completed, isFalse);
+    slow.pending.single.complete([]);
+    await tick();
+  });
+
   test('reopening a recent search reuses the first page but explicit refresh fetches', () async {
     final source=_Source('cache');
     final controller=SearchPageController(adultPermission:()=>false,

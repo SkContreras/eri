@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -28,6 +27,17 @@ CatalogProjection project(CatalogResults catalog) =>
     CatalogProjection(catalog.titles, allTitles: catalog.titles);
 
 void main() {
+  test('manga ID prioritizes the related result without confirming an anime identity', () {
+    final catalog = CatalogResults([
+      source('comics', [
+        row('Shared title', url: '/first', id: 10),
+        row('Shared title', url: '/second', id: 20),
+      ], type: ExtensionType.manga),
+    ], 'Shared title', preferredMangaId: 20);
+    expect(catalog.titles.first.matches.single.item.url, '/second');
+    expect(catalog.titles.first.anilistId, isNull);
+  });
+
   test('verified single release retains its own ID without a cached series root', () {
     final c=CatalogResults([source('A',[row('Hoshi',date:'2024-04-03',count:12,url:'/a')]),
       source('B',[row('Estrella',date:'2024-04-03',count:12,url:'/b')])],'Hoshi',cachedMedia:[anime(42)]);
@@ -271,6 +281,30 @@ void main() {
     tester.widget<DiscoverPoster>(find.byType(DiscoverPoster).first).onTap();
     await tester.pumpAndSettle();
     expect(opened,['Source B:/other?season=1','Source A:/original']);
+    await tester.tap(find.text('search.by-source'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => UnifiedCatalogStore.savePreference(
+      null, const SourcePreference(mode: SourceMode.manual, package: 'Source B'),
+    ));
+    await tester.pumpAndSettle();
+    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
+    await tester.pumpAndSettle();
+    expect(opened, ['Source B:/other?season=1', 'Source A:/original', 'Source B:/other?season=1']);
+    await tester.runAsync(() => UnifiedCatalogStore.savePreference(
+      null, const SourcePreference(mode: SourceMode.manual, package: 'Missing'),
+    ));
+    await tester.pumpAndSettle();
+    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
+    await tester.pumpAndSettle();
+    expect(find.text('search.manual-source-unavailable'), findsOneWidget);
+    expect(opened, hasLength(3));
+    await tester.tap(find.text('common.close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('search.by-source'));
+    await tester.pumpAndSettle();
+    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster).first).onTap();
+    await tester.pumpAndSettle();
+    expect(opened.last, 'Source A:/original');
     expect(tester.takeException(),isNull);
   });
 }

@@ -14,7 +14,6 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
-import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/controllers/settings_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -394,10 +393,6 @@ class ExtensionUtils {
     // 重载扩展页面
     if (Get.isRegistered<ExtensionPageController>()) {
       Get.find<ExtensionPageController>().callRefresh();
-    }
-    // 重载搜索页面
-    if (Get.isRegistered<SearchPageController>()) {
-      Get.find<SearchPageController>().callRefresh();
     }
   }
 

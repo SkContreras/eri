@@ -83,6 +83,7 @@
     "invalid-destination": "The requested destination is invalid.",
     "detail-load-failed": "Could not open the title. Check the source and try again.",
     "local-filter-scope": "Filters apply to loaded results; other pages may contain matches.",
+    "manual-source-unavailable": "The source selected in manual mode does not have this title. You can explicitly choose another under By source.",
     "native-filter-scope": "sources with full native filters; others are filtered locally. Sorting applies to loaded results.",
     "relative-popularity": "Relative popularity by provider and content type among loaded results.",
     "no-loaded-matches": "No matches in loaded results yet.",

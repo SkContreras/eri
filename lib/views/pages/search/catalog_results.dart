@@ -18,6 +18,7 @@ class CatalogTitle {
   final matches = <CatalogMatch>[];
   final episodeCounts = <int>{};
   final tags = <String, String>{};
+  final _nativeSelections = <DiscoverFilterSelection>{};
   final _popularityByProvider = <String, int>{};
   // Raw counts are diagnostic only. Never merge unrelated count scales.
   int? get popularity => _popularityByProvider['anilist'] ??
@@ -25,6 +26,19 @@ class CatalogTitle {
   double? relativePopularity;
   String? releaseDate;
   int? get year => releaseDate == null ? null : int.tryParse(releaseDate!.substring(0, 4));
+
+  bool _matchesFilters(String? tag, int? selectedYear) {
+    final knownYear = year;
+    if (selectedYear != null && knownYear != null && knownYear != selectedYear) return false;
+    // A list of tags may be partial. A known but different year vetoes a match.
+    final missingTag = tag != null && !tags.containsKey(tag) ? tag : null;
+    final missingYear = knownYear == null ? selectedYear : null;
+    if (missingTag == null && missingYear == null) return true;
+    return _nativeSelections.any((selection) =>
+        (missingTag == null || selection.tag != null &&
+          DiscoverFilters.tagKey(selection.tag!) == missingTag) &&
+        (missingYear == null || selection.year == missingYear));
+  }
 
   void _addMetadata(Iterable<String> names, int? followers, String? date, String provider) {
     for (final label in names) {
@@ -43,6 +57,7 @@ class CatalogResults {
     Iterable<CatalogMedia> cachedMedia = const [],
     Map<CatalogDestination, CatalogEvidence> localEvidence = const {},
     int? preferredAnimeId,
+    int? preferredMangaId,
   }) {
     final index = DiscoverIdentityIndex(cachedMedia);
     final buckets = <(ExtensionType, bool, String), List<({
@@ -50,7 +65,7 @@ class CatalogResults {
     })>>{};
     final entries = <({
       CatalogMatch match, int? year, int? count, CatalogIdentity identity,
-      (ExtensionType, bool, String)? key
+      (ExtensionType, bool, String)? key, DiscoverFilterSelection nativeSelection
     })>[];
     final seen = <CatalogDestination>{};
     // Round-robin in O(total items + sources), including uneven catalogs.
@@ -80,7 +95,8 @@ class CatalogResults {
         final key = identity.id != null ? 'id:${identity.id}' :
             !identity.conflict && year != null ? 'title:$name:$year' : null;
         final bucket = key == null ? null : (ext.type, ext.nsfw, key);
-        entries.add((match: match, year: year, count: count, identity: identity, key: bucket));
+        entries.add((match: match, year: year, count: count, identity: identity,
+          key: bucket, nativeSelection: source.nativeSelection));
         if (bucket != null) {
           (buckets[bucket] ??= []).add((match: match, year: year, count: count, identity: identity));
         }
@@ -126,6 +142,9 @@ class CatalogResults {
           ? groups.putIfAbsent(key, create) : create();
       final item = entry.match.item;
       group.matches.add(entry.match);
+      if (DiscoverFilters.active(entry.nativeSelection)) {
+        group._nativeSelections.add(entry.nativeSelection);
+      }
       final count = entry.count;
       if (count != null && count > 0) group.episodeCounts.add(count);
       group._addMetadata(item.tags, item.popularity,
@@ -140,9 +159,14 @@ class CatalogResults {
 
     _normalizePopularity();
     final text = _titleKey(query);
-    if (text.isNotEmpty || preferredAnimeId!=null) {
+    if (text.isNotEmpty || preferredAnimeId != null || preferredMangaId != null) {
       int rank(CatalogTitle group) {
         if(preferredAnimeId!=null&&group.anilistId==preferredAnimeId&&!group.identityConflict)return -1;
+        if (preferredMangaId != null && group.matches.any((match) =>
+            match.source.type == ExtensionType.manga && match.item.anilistId == preferredMangaId)) {
+          // The ID only orders manga results. It does not verify an identity.
+          return -1;
+        }
         final keys = group.matches.map((m) => _titleKey(m.item.title));
         if (keys.contains(text)) return 0;
         if (keys.any((key) => key.startsWith(text))) return 1;
@@ -201,8 +225,7 @@ class CatalogResults {
     final key = (tag == null ? null : DiscoverFilters.tagKey(tag), year, order);
     if (_selection == key && _selected != null) return _selected!;
     _selection = key;
-    final rows = titles.where((item) =>
-        (key.$1 == null || item.tags.containsKey(key.$1)) && (year == null || item.year == year)).toList();
+    final rows = titles.where((item) => item._matchesFilters(key.$1, year)).toList();
     if (order == CatalogOrder.relevance) return _selected = List.unmodifiable(rows);
     final positions = {for (int i = 0; i < rows.length; i++) rows[i]: i};
     num? value(CatalogTitle item) => order == CatalogOrder.popular ? item.relativePopularity :
@@ -223,32 +246,37 @@ class CatalogResults {
 /// lists on successful page changes. Busy/error notifications preserve their
 /// identity, so they do not rerun matching, grouping, and ranking.
 class CatalogResultsCache {
-  List<({Extension source, List<ExtensionListItem>? rows})>? _sources;
+  List<({Extension source, List<ExtensionListItem>? rows, DiscoverFilterSelection nativeSelection})>? _sources;
   List<CatalogMedia>? _media;
   Map<CatalogDestination, CatalogEvidence>? _evidence;
   String? _query;
   int? _preferredAnimeId;
+  int? _preferredMangaId;
   CatalogResults? _catalog;
 
   CatalogResults resolve(List<SearchResult> sources, String query, {
     Iterable<CatalogMedia> media = const [],
     Map<CatalogDestination, CatalogEvidence> evidence = const {},
     int? preferredAnimeId,
+    int? preferredMangaId,
   }) {
     final snapshot = [
       for (final source in sources)
-        (source: source.runitme.extension, rows: source.result),
+        (source: source.runitme.extension, rows: source.result,
+          nativeSelection: source.nativeSelection),
     ];
     final rows = media.toList(growable: false);
-    if (_catalog != null && _query == query && _preferredAnimeId==preferredAnimeId && listEquals(_sources, snapshot) &&
+    if (_catalog != null && _query == query && _preferredAnimeId==preferredAnimeId &&
+        _preferredMangaId == preferredMangaId && listEquals(_sources, snapshot) &&
         listEquals(_media, rows) && mapEquals(_evidence, evidence)) return _catalog!;
     _sources = snapshot;
     _media = rows;
     _evidence = Map.of(evidence);
     _query = query;
     _preferredAnimeId=preferredAnimeId;
+    _preferredMangaId = preferredMangaId;
     return _catalog = CatalogResults(sources, query, cachedMedia: rows, localEvidence: evidence,
-      preferredAnimeId:preferredAnimeId);
+      preferredAnimeId:preferredAnimeId, preferredMangaId: preferredMangaId);
   }
 }
 

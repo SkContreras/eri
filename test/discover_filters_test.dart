@@ -132,6 +132,7 @@ void main() {
     await tick();
     await tick();
     expect(native.calls.last.filter, {'genre': ['g1'], 'year': ['2024']});
+    expect(controller.searchResultList.first.nativeSelection, (tag: 'fantasy', year: 2024));
     expect(local.calls.last.filter, isNull);
     expect(broken.calls.last.filter, isNull);
     expect(controller.searchResultList.every((s) => s.error == null), isTrue);
@@ -142,6 +143,26 @@ void main() {
     expect(controller.filterSelection, DiscoverFilters.empty);
     expect(controller.searchResultList, isEmpty);
     controller.onClose();
+  });
+
+  test('results retain native evidence for missing metadata and reject conflicts', () {
+    final native = result('native', [
+      item('Verified by the source'),
+      item('Wrong year', date: '2022'),
+      item('Partial tags', tags: ['Drama']),
+    ])..nativeSelection = (tag: 'Fantasy', year: 2024);
+    final partial = result('partial', [
+      item('Unknown year'),
+      item('Year from metadata', date: '2024'),
+    ])..nativeSelection = (tag: 'fantasy', year: null);
+    final legacy = result('legacy', [item('Unverified')]);
+    final cache = CatalogResultsCache();
+    List<String> names() => cache.resolve([native, partial, legacy], '')
+      .select(tag: 'Fantasy', year: 2024)
+      .map((row) => row.matches.single.item.title).toList();
+    expect(names(), ['Verified by the source', 'Year from metadata', 'Partial tags']);
+    native.nativeSelection = DiscoverFilters.empty;
+    expect(names(), ['Year from metadata']);
   });
 
   test('relative popularity does not compare raw follower counts across providers', () {
