@@ -1,0 +1,4 @@
+** Message: 15:29:24.904: ERI X11 renderer: Skia
+** Message: 15:29:24.904: ERI X11 UI: separate thread
+media_kit: VideoOutput: H/W rendering with isolated EGL context (X11, Mesa Intel(R) Graphics (ADL-N)).
+** Message: 15:30:33.639: ERI Linux shutdown: Flutter engines stopped before main returns
