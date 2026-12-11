@@ -4,6 +4,7 @@ import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:flutter_socks_proxy/socks_proxy.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/settings_validation.dart';
 
 late final Dio dio;
 
@@ -25,9 +26,7 @@ class MiruRequest {
 
   static refreshProxy() {
     final Object? type = JiruHubStorage.getSetting(SettingKey.proxyType);
-    final proxy = type is String && type != 'DIRECT'
-        ? '$type ${JiruHubStorage.getSetting(SettingKey.proxy)}'
-        : 'DIRECT';
+    final proxy = SettingsValidation.proxyDirective(type,JiruHubStorage.getSetting(SettingKey.proxy));
 
     if (!_isInitialized) {
       SocksProxy.initProxy(proxy: proxy);

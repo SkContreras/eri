@@ -200,13 +200,8 @@ class JiruHubStorage {
     return value is String ? value : null;
   }
 
-  static setUASetting(String value) async {
-    if (Platform.isAndroid) {
-      setSetting(SettingKey.androidWebviewUA, value);
-    } else {
-      setSetting(SettingKey.windowsWebviewUA, value);
-    }
-  }
+  static Future<void> setUASetting(String value) => setSetting(
+    Platform.isAndroid?SettingKey.androidWebviewUA:SettingKey.windowsWebviewUA,value);
 }
 
 class SettingKey {

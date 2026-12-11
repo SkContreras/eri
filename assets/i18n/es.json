@@ -127,6 +127,9 @@
     "upgrade": "Actualizar"
   },
   "settings": {
+    "save-failed": "No se pudo guardar. Revisa el valor e inténtalo de nuevo.",
+    "action-failed": "No se pudo completar la acción. Inténtalo de nuevo.",
+    "choice-unavailable": "La opción guardada ya no está disponible. Elige otra.",
     "general": "General",
     "general-subtitle": "TMDB, idioma, tema, buscar actualizaciones...",
     "extension": "Extensiones",

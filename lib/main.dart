@@ -194,7 +194,7 @@ class _MainAppState extends State<MainApp> {
       debugShowCheckedModeBanner: false,
       themeMode: c.theme,
       theme: _buildTheme(Brightness.light, cjkFontFallback),
-      darkTheme: _buildTheme(Brightness.dark, cjkFontFallback),
+      darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
       home: const AndroidMainPage(),
       localizationsDelegates: [
         I18nUtils.flutterI18nDelegate,
@@ -202,12 +202,14 @@ class _MainAppState extends State<MainApp> {
     );
   }
 
-  ThemeData _buildTheme(Brightness brightness, List<String> fallback) {
+  ThemeData _buildTheme(Brightness brightness, List<String> fallback,{bool black=false}) {
     final base = brightness == Brightness.dark 
         ? ThemeData.dark(useMaterial3: true) 
         : ThemeData.light(useMaterial3: true);
     return base.copyWith(
       textTheme: _buildTextTheme(brightness, fallback),
+      scaffoldBackgroundColor:black?Colors.black:null,
+      colorScheme:black?base.colorScheme.copyWith(surface:Colors.black):null,
     );
   }
 

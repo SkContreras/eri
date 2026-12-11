@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
+import 'package:jiruhub/utils/i18n.dart';
 
 class SettingsTile extends StatefulWidget {
   const SettingsTile({
@@ -24,37 +25,49 @@ class SettingsTile extends StatefulWidget {
 }
 
 class _SettingsTileState extends State<SettingsTile> {
+  bool _busy=false,_failed=false;
+  Future<void> _tap()async{
+    if(_busy||widget.onTap==null)return;
+    setState((){_busy=true;_failed=false;});
+    try{await widget.onTap!();}catch(_){if(mounted)setState(()=>_failed=true);}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  String? get _subtitle{
+    final original=widget.buildSubtitle?.call();
+    if(!_failed)return original==null||original.isEmpty?null:original;
+    return [if(original!=null&&original.isNotEmpty)original,'settings.action-failed'.i18n].join('\n');
+  }
+  Widget? get _trailing=>_busy?const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2)):
+    widget.trailing??(widget.onTap==null?null:const Icon(Icons.chevron_right,size:20));
   Widget _buildAndroid(BuildContext context) {
     return ListTile(
       leading: widget.icon,
       title: Text(widget.title),
-      subtitle: widget.buildSubtitle != null
-          ? Text(widget.buildSubtitle!.call())
-          : null,
-      trailing: widget.trailing,
-      onTap: widget.onTap,
+      subtitle: _subtitle==null?null:Text(_subtitle!),
+      trailing: _trailing,
+      onTap: widget.onTap==null||_busy?null:_tap,
     );
   }
 
   Widget _buildDesktop(BuildContext context) {
-    final subtitle = widget.buildSubtitle?.call();
+    final subtitle = _subtitle;
     final description = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.title, softWrap: true),
+        Text(widget.title, softWrap: true,style:const TextStyle(fontWeight:FontWeight.w600)),
         if (subtitle != null) ...[
           const SizedBox(height: 4),
-          Text(subtitle, softWrap: true, style: const TextStyle(fontSize: 12)),
+          Text(subtitle, softWrap: true, style: TextStyle(fontSize: 12,height:1.4,color:Theme.of(context).colorScheme.onSurfaceVariant)),
         ],
       ],
     );
     Widget content = LayoutBuilder(
       builder: (context, constraints) {
-        final trailing = widget.trailing;
+        final trailing = _trailing;
         // Keep controls inside the available width, including nested expanders.
         // At narrow widths use a second line rather than hiding consent text.
-        final stacked = constraints.maxWidth < 420;
+        final stacked = constraints.maxWidth < 380 || MediaQuery.textScalerOf(context).scale(14)>19;
         final label = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -91,14 +104,9 @@ class _SettingsTileState extends State<SettingsTile> {
     );
 
     if (widget.onTap != null) {
-      content = MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: content,
-        ),
-      );
+      content=Material(type:MaterialType.transparency,child:InkWell(
+        onTap:_busy?null:_tap,borderRadius:BorderRadius.circular(8),child:Padding(
+          padding:const EdgeInsets.symmetric(vertical:10,horizontal:4),child:content)));
     }
 
     if (widget.isCard) {

@@ -147,6 +147,9 @@
     "upgrade": "Update"
   },
   "settings": {
+    "save-failed": "Could not save. Check the value and try again.",
+    "action-failed": "The action failed. Try again.",
+    "choice-unavailable": "The saved option is unavailable. Choose another.",
     "general": "General",
     "general-subtitle": "TMDB, Language, Theme, check for updates...",
     "extension": "Extensions",

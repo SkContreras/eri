@@ -9,7 +9,8 @@ class ApplicationController extends GetxController {
 
   @override
   void onInit() {
-    themeText.value = JiruHubStorage.getSetting(SettingKey.theme) as String;
+    final stored=JiruHubStorage.getSetting(SettingKey.theme);
+    themeText.value=stored is String&&const {'system','light','dark','black'}.contains(stored)?stored:'system';
     super.onInit();
   }
 
@@ -20,14 +21,14 @@ class ApplicationController extends GetxController {
       case "dark":
         return ThemeMode.dark;
       case "black":
-        return ThemeMode.light;
+        return ThemeMode.dark;
       default:
         return ThemeMode.system;
     }
   }
 
-  void changeTheme(String mode) {
-    JiruHubStorage.setSetting(SettingKey.theme, mode);
+  Future<void> changeTheme(String mode) async {
+    await JiruHubStorage.setSetting(SettingKey.theme, mode);
     themeText.value = mode;
     Get.forceAppUpdate();
   }
