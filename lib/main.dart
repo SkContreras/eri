@@ -158,7 +158,28 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> {
-  static final _desktopMaterialTheme = ThemeData.dark();
+  static final _desktopMaterialTheme = ThemeData(
+    brightness: Brightness.dark,
+    colorScheme: const ColorScheme.dark(
+      primary: Color(0xFFFF9ECB),
+      onPrimary: Color(0xFF2C1020),
+      secondary: Color(0xFF77E4DA),
+      surface: Color(0xFF171A2D),
+      surfaceContainer: Color(0xFF202438),
+      surfaceContainerHighest: Color(0xFF30354D),
+      onSurface: Color(0xFFF6F5FC),
+      onSurfaceVariant: Color(0xFFCACBDC),
+      outline: Color(0xFF74798F),
+    ),
+    tooltipTheme: const TooltipThemeData(
+      waitDuration: Duration(milliseconds: 450),
+      textStyle: TextStyle(color: Colors.white, fontSize: 13),
+      decoration: BoxDecoration(
+        color: Color(0xFF2B3046),
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+      ),
+    ),
+  );
 
   late ApplicationController c;
   late final AppLifecycleListener _logLifecycle;
@@ -335,7 +356,7 @@ class _StartupScreen extends StatelessWidget {
     home: Scaffold(backgroundColor: const Color(0xff14172b),
       body: Center(child: Padding(padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Image.asset('assets/icon/sameeri.png', width: 96, height: 96),
+          Image.asset('assets/icon/sameeri.png', width: 96, height: 96, cacheWidth: 256),
           const SizedBox(height: 16),
           const Text('サメeri', style: TextStyle(fontSize: 26)),
           const SizedBox(height: 16),

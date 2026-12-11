@@ -55,6 +55,16 @@
     "disconnect": "Disconnect"
   },
   "home": {
+    "explore-title": "What will you watch next?",
+    "explore-hint": "Search your sources for anime, manga and novels.",
+    "sources-title": "Build your library",
+    "sources-hint": "Add a source to browse titles and save your favorites.",
+    "saved-label": "SAVED FOR LATER",
+    "empty-library": "Your library is empty",
+    "empty-library-hint": "Save titles from their detail page to find them here.",
+    "offline-note": "Online catalog and recommendations are off.",
+    "privacy-link": "Privacy",
+    "view-all": "View all",
     "continue-watching": "Continue",
     "saved-season-unavailable": "The saved season is unavailable from your enabled sources.",
     "favorite": "Favorite",

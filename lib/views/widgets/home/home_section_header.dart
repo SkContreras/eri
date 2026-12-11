@@ -1,3 +1,4 @@
+import 'package:jiruhub/utils/i18n.dart';
 import 'package:flutter/material.dart';
 
 class HomeSectionHeader extends StatelessWidget {
@@ -24,7 +25,7 @@ class HomeSectionHeader extends StatelessWidget {
       TextButton(onPressed: onMore, child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Ver todo', style: TextStyle(color: Colors.white70)),
+          Text('home.view-all'.i18n, style: const TextStyle(color: Colors.white70)),
           Icon(Icons.chevron_right_rounded, color: accent, size: 22),
         ],
       )),

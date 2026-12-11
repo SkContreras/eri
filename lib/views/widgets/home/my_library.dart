@@ -1,3 +1,4 @@
+import 'package:jiruhub/utils/i18n.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -39,13 +40,13 @@ class _MyLibraryState extends State<MyLibrary>
     final items = _rows.items;
     final pc = Get.find<PaletteController>();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Obx(() => HomeSectionHeader(label: 'GUARDADO PARA DESPUÉS', title: 'Mi biblioteca',
+        Obx(() => HomeSectionHeader(label: 'home.saved-label'.i18n, title: 'common.library'.i18n,
           accent: pc.palette.value.accent, onMore: () => router.push('/favorites'))),
         const SizedBox(height: 14),
         if (items.isEmpty)
-          const Padding(padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text('Aún no tienes títulos guardados.',
-              style: TextStyle(color: Colors.white60)))
+          Padding(padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text('home.empty-library'.i18n,
+              style: const TextStyle(color: Colors.white60)))
         else
           HomePosterRail(itemCount:items.length,itemBuilder:(context,i){
             final item=items[i];

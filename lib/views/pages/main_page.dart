@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
 import 'dart:async';
@@ -101,28 +102,20 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
         height: 56,
         child: Row(
           children: [
-            const SizedBox(width: 12),
-            IconButton(
-              tooltip: Localizations.of<MaterialLocalizations>(context, MaterialLocalizations)?.backButtonTooltip ?? 'Atrás',
-              color: Colors.white,
-              icon: const Icon(Icons.arrow_back_rounded, size: 22),
-              onPressed: () {
-                if (router.canPop()) context.pop();
-              },
-            ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 18),
+            if (router.canPop()) ...[
+              IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back_rounded, size: 22),
+                onPressed: () { if (router.canPop()) context.pop(); },
+              ),
+              const SizedBox(width: 8),
+            ],
             const Expanded(
               child: DragToMoveArea(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    'サメeri',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -.5,
-                    ),
-                  ),
+                  child: EriWordmark(),
                 ),
               ),
             ),
@@ -201,23 +194,19 @@ class _SideRail extends StatelessWidget {
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final compact = constraints.maxHeight < 340;
+                  final compact = constraints.maxHeight < 485;
                   return Column(
                     children: [
-                      if (!compact) ...[
-                        const SizedBox(height: 14),
-                        const Icon(Icons.menu_rounded,
-                            size: 22, color: Colors.white70),
-                        const SizedBox(height: 18),
-                      ],
+                      SizedBox(height: compact ? 4 : 10),
                       Expanded(
                         child: SingleChildScrollView(
+                          primary: false,
                           child: Column(
                             children: [
                               item(Icons.home_outlined, 0, 'common.home'.i18n),
                               item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
                               item(Icons.library_music_outlined, 8, 'music.library'.i18n),
-                              item(Icons.search_rounded, 1, 'common.search'.i18n),
+                              item(Icons.search_rounded, 1, 'search.discover'.i18n),
                               item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
                               item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
                               item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
@@ -288,7 +277,7 @@ class _RailButton extends StatelessWidget {
               child: Tooltip(
                 message: label,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
@@ -304,7 +293,7 @@ class _RailButton extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                       onTap: onTap,
                       child: Icon(icon, size: 22,
-                          color: active ? Colors.white : Colors.white70),
+                          color: active ? Colors.white : const Color(0xFFC2C6D7)),
                     ),
                   ),
                 ),

@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/empty_section.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
 import 'dart:async';
@@ -273,7 +274,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   String _title(BuildContext context) => widget.type == null
-      ? 'Mi biblioteca'
+      ? 'common.library'.i18n
       : FlutterI18n.translate(
           context,
           'home.favorite-all',
@@ -345,10 +346,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       }
       final imported = remote.values.toList(growable: false);
       if (local.isEmpty && imported.isEmpty) {
-        return Center(
-          child: _syncing
-              ? const ProgressRing()
-              : Text('common.no-result'.i18n),
+        if (_syncing) return const Center(child: ProgressRing());
+        return EmptySection(
+          icon: Icons.favorite_border_rounded,
+          title: 'home.empty-library'.i18n,
+          description: 'home.empty-library-hint'.i18n,
         );
       }
       return LayoutBuilder(
@@ -361,43 +363,43 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
           final captions = localLinks.isNotEmpty || imported.isNotEmpty;
           final textHeight = MediaQuery.textScalerOf(context).scale(15) * 1.35;
           return GridView.builder(
-          key: PageStorageKey(('library', widget.type)),
-          padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: layout.columns,
-            mainAxisExtent: layout.cardWidth * 1.5 +
-                (desktop ? 10 + textHeight * (captions ? 2 : 1) : 0),
-            crossAxisSpacing: layout.horizontalGap,
-            mainAxisSpacing: layout.verticalGap,
-          ),
-          itemCount: local.length + imported.length,
-          itemBuilder: (context, index) {
-            if (index >= local.length) {
-              final item = imported[index - local.length];
-              return GridItemTile(
-                key: ValueKey(('remote', item.id)),
-                title: item.title,
-                cover: item.cover,
-                subtitle: _aniListStatus(item),
-                onTap: () => _openAniListEntry(item),
+            key: PageStorageKey(('library', widget.type)),
+            padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: layout.columns,
+              mainAxisExtent: layout.cardWidth * 1.5 +
+                  (desktop ? 10 + textHeight * (captions ? 2 : 1) : 0),
+              crossAxisSpacing: layout.horizontalGap,
+              mainAxisSpacing: layout.verticalGap,
+            ),
+            itemCount: local.length + imported.length,
+            itemBuilder: (context, index) {
+              if (index >= local.length) {
+                final item = imported[index - local.length];
+                return GridItemTile(
+                  key: ValueKey(('remote', item.id)),
+                  title: item.title,
+                  cover: item.cover,
+                  subtitle: _aniListStatus(item),
+                  onTap: () => _openAniListEntry(item),
+                );
+              }
+              final item = local[index];
+              final target = UnifiedCatalogStore.playableDestination(
+                item.package,
+                item.url,
               );
-            }
-            final item = local[index];
-            final target = UnifiedCatalogStore.playableDestination(
-              item.package,
-              item.url,
-            );
-            final linked = localLinks[item.id];
-            return ExtensionItemCard(
-              key: ValueKey(('local', item.id)),
-              title: item.title,
-              url: target.url,
-              package: target.package,
-              cover: item.cover,
-              update: linked == null ? null : _aniListStatus(linked),
-            );
-          },
-        );
+              final linked = localLinks[item.id];
+              return ExtensionItemCard(
+                key: ValueKey(('local', item.id)),
+                title: item.title,
+                url: target.url,
+                package: target.package,
+                cover: item.cover,
+                update: linked == null ? null : _aniListStatus(linked),
+              );
+            },
+          );
         },
       );
     },

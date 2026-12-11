@@ -36,6 +36,16 @@
     "export": "Exportar"
   },
   "home": {
+    "explore-title": "¿Qué quieres ver hoy?",
+    "explore-hint": "Busca anime, manga y novelas en tus fuentes.",
+    "sources-title": "Crea tu biblioteca",
+    "sources-hint": "Añade una fuente para explorar títulos y guardar tus favoritos.",
+    "saved-label": "GUARDADO PARA DESPUÉS",
+    "empty-library": "Tu biblioteca está vacía",
+    "empty-library-hint": "Guarda títulos desde su ficha para encontrarlos aquí.",
+    "offline-note": "Catálogo y recomendaciones en línea desactivados.",
+    "privacy-link": "Privacidad",
+    "view-all": "Ver todo",
     "continue-watching": "Continuar",
     "saved-season-unavailable": "Ninguna fuente habilitada tiene disponible la temporada guardada.",
     "favorite": "Favorito",

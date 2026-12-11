@@ -1,3 +1,5 @@
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/views/widgets/shell/empty_section.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:io';
 
@@ -260,6 +262,18 @@ class _ExtensionPageState extends State<ExtensionPage> {
     });
   }
 
+  Widget _installedExtensions(List<Extension> items) => ListView.builder(
+    itemCount: items.length,
+    itemBuilder: (context, i) {
+      final item = items[i];
+      return Padding(
+        key: ValueKey(item.package),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: ExtensionTile(item),
+      );
+    },
+  );
+
   Widget _buildDesktop(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 16),
@@ -271,9 +285,10 @@ class _ExtensionPageState extends State<ExtensionPage> {
                 Expanded(
                   child: SectionHeading('common.extension'.i18n),
                 ),
-                PlatformFilledButton(
+                FilledButton.icon(
                   onPressed: _addSource,
-                  child: Text('extension.add-source.title'.i18n),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text('extension.add-source.title'.i18n),
                 ),
                 const SizedBox(width: 8),
                 // 错误按钮
@@ -294,36 +309,20 @@ class _ExtensionPageState extends State<ExtensionPage> {
               ],
             ),
             const SizedBox(height: 16),
-            if (c.extensions.isEmpty)
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text('common.no-extension'.i18n),
-                    const SizedBox(height: 8),
-                    fluent.FilledButton(
-                      child: Text(
-                        'common.extension-repo'.i18n,
-                      ),
-                      onPressed: () {
-                        router.push('/extension_repo');
-                      },
-                    )
-                  ],
-                ),
-              ),
             Expanded(
-              child: ListView(
-                children: [
-                  for (final ext in c.extensions.values)
-                    Container(
-                      key: ValueKey(ext.package),
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ExtensionTile(ext),
-                    ),
-                ],
-              ),
-            )
+              child: c.extensions.isEmpty
+                  ? EmptySection(
+                      icon: Icons.extension_outlined,
+                      title: 'common.no-extension'.i18n,
+                      description: 'home.sources-hint'.i18n,
+                      action: OutlinedButton.icon(
+                        icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                        onPressed: () => router.push('/extension_repo'),
+                        label: Text('common.extension-repo'.i18n),
+                      ),
+                    )
+                  : _installedExtensions(c.extensions.values.toList(growable: false)),
+            ),
           ],
         ),
       ),

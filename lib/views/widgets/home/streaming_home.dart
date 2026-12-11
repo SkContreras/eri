@@ -17,6 +17,8 @@ import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
+import 'package:jiruhub/views/widgets/home/catalog_welcome.dart';
+import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/featured_feedback_controls.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -714,6 +716,15 @@ class _StreamingHomeState extends State<StreamingHome> {
     final continueWatching = histories.any((h) => h.type == ExtensionType.bangumi)
         ? ContinueWatching(key: const ValueKey('home-continue-watching'), histories: histories, onRate: _rateHistory)
         : null;
+    final hasSources = ExtensionUtils.runtimes.values.any(
+      (source) => adultAllowed || !source.extension.nsfw,
+    );
+    final saved = visibleHero.isEmpty && !online
+        ? favorites.values.expand((items) => items).where((item) {
+            final source = ExtensionUtils.runtimes[item.package];
+            return source != null && (adultAllowed || !source.extension.nsfw);
+          }).toList(growable: false)
+        : const <Favorite>[];
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (visibleHero.isEmpty && continueWatching != null) ...[
         continueWatching,
@@ -745,13 +756,16 @@ class _StreamingHomeState extends State<StreamingHome> {
           },
         )
       else
-        FeaturedHero(
-          profile: performance, animations: animations,
-          showPreviewActions: false,
-          item: const Featured(
-            title: 'サメeri', overview: 'Explora el catálogo de anime.',
-            meta: [], backdrop: '', reason: 'Inicio', match: null),
-          onView: () => _searchTitle(''),
+        CatalogWelcome(
+          hasSources: hasSources,
+          onExplore: () {
+            if (hasSources) {
+              _searchTitle('');
+            } else {
+              Get.find<MainController>().changeTab(2);
+              router.go('/extension');
+            }
+          },
         ),
       if (visibleHero.isNotEmpty && continueWatching != null) ...[
         const SizedBox(height: 24),
@@ -766,13 +780,17 @@ class _StreamingHomeState extends State<StreamingHome> {
           )),
       if (!online && !showHomeConsent)
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
-          const Expanded(child: Text('Catálogo y recomendaciones en línea desactivados.', style: TextStyle(color: Colors.white60))),
+          Expanded(child: Text('home.offline-note'.i18n, style: const TextStyle(color: Colors.white70))),
           TextButton(onPressed: () {
             Get.find<MainController>().changeTab(4);
             router.go('/settings');
-          }, child: const Text('Privacidad')),
+          }, child: Text('home.privacy-link'.i18n)),
         ])),
       const SizedBox(height: 23),
+      if (saved.isNotEmpty) ...[
+        MyLibrary(favorites: saved),
+        const SizedBox(height: 24),
+      ],
       if (kDebugMode)
         ValueListenableBuilder(
           valueListenable: RecommendationDiagnostics.current,
@@ -798,7 +816,7 @@ class _StreamingHomeState extends State<StreamingHome> {
             }
             final ready = plan!;
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (ready.notice != null)
+              if (ready.notice != null && (online || ready.items.isNotEmpty))
                 Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
                   Expanded(child: Text(ready.notice!)),
                   TextButton(onPressed: _loadingRecommendations ? null : _renewRecommendations,
