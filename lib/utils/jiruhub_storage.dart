@@ -5,12 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:hive_flutter/adapters.dart';
 import 'package:isar/isar.dart';
 import 'package:jiruhub/models/index.dart';
+import 'package:jiruhub/data/services/home_activity_store.dart';
+import 'package:jiruhub/data/services/discovery_response_cache.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:path/path.dart' as p;
 
 class JiruHubStorage {
   static late final Isar database;
   static late final Box settings;
+  static HomeActivityStore? homeActivity;
+  static DiscoveryResponseCache? discoveryResponses;
   static const int _lastDatabaseVersion = 2;
   static late String _path;
 
@@ -20,6 +24,13 @@ class JiruHubStorage {
     // The path is already resolved by JiruHubDirectory, including probe overrides.
     Hive.init(_path);
     settings = await Hive.openBox("settings");
+    final activity = HomeActivityStore(await Hive.openLazyBox("home_activity"));
+    await activity.migrate(settings);
+    homeActivity = activity;
+    // Remote responses are disposable; a damaged optional cache must not prevent startup.
+    try {
+      discoveryResponses=DiscoveryResponseCache(await Hive.openLazyBox('discovery_responses'));
+    }catch(_){discoveryResponses=null;}
     await _initSettings();
 
     // 初始化数据库
@@ -56,39 +67,35 @@ class JiruHubStorage {
     await settings.put(SettingKey.databaseVersion, _lastDatabaseVersion);
   }
 
-  static migrateV1ToV2() async {
-    // 获取所有的 TMDB 数据
-    final tmdbList = await database.tMDBs.where().findAll();
-    database.writeTxn(() async {
-      // 给所有的 TMDB 数据添加 mediaType 字段
+  static Future<void> migrateV1ToV2() async {
+    // Both collections are updated in one awaited transaction. A decoding or
+    // write failure rolls back all database changes before the version advances.
+    await database.writeTxn(() async {
+      final tmdbList = await database.tMDBs.where().findAll();
+      final localIds = <int, int>{};
       for (final tmdb in tmdbList) {
-        final tmdbdetail = TMDBDetail.fromJson(jsonDecode(tmdb.data));
-        tmdb.mediaType = tmdbdetail.mediaType;
-        await database.tMDBs.put(tmdb);
+        final metadata = TMDBDetail.fromJson(jsonDecode(tmdb.data) as Map<String, dynamic>);
+        tmdb.mediaType = metadata.mediaType;
+        localIds[tmdb.tmdbID] = tmdb.id;
       }
-    });
-
-    // 修改所有 miruDetail 的 tmdbId 字段为本地的 TMDB id
-    final miruList = await database.jiruHubDetails.where().findAll();
-    database.writeTxn(() async {
-      for (final detail in miruList) {
-        final tmdb = await database.tMDBs
-            .where()
-            .filter()
-            .tmdbIDEqualTo(detail.tmdbID!)
-            .findFirst();
-        if (tmdb != null) {
-          detail.tmdbID = tmdb.id;
-          await database.jiruHubDetails.put(detail);
+      final details = await database.jiruHubDetails.where().findAll();
+      final changed = <JiruHubDetail>[];
+      for (final detail in details) {
+        final localId = localIds[detail.tmdbID];
+        if (localId != null && localId != detail.tmdbID) {
+          detail.tmdbID = localId;
+          changed.add(detail);
         }
       }
+      if (tmdbList.isNotEmpty) await database.tMDBs.putAll(tmdbList);
+      if (changed.isNotEmpty) await database.jiruHubDetails.putAll(changed);
     });
   }
 
   // 获取数据库版本
   static Future<int> getDatabaseVersion() async {
     // 先获取数据库版本
-    final version = await settings.get(SettingKey.databaseVersion);
+    final Object? version = settings.get(SettingKey.databaseVersion);
     // 如果没有版本号，并且没有数据库文件说明是第一次使用，返回最新的数据库版本
     if (version == null) {
       final path = JiruHubDirectory.getDirectory;
@@ -101,7 +108,8 @@ class JiruHubStorage {
       return _lastDatabaseVersion;
     }
     // 如果有版本号，返回版本号
-    return version;
+    if (version is int) return version;
+    throw FormatException('Invalid database version', version);
   }
 
   static _initSettings() async {
@@ -186,11 +194,10 @@ class JiruHubStorage {
     return settings.get(key);
   }
 
-  static getUASetting() {
-    if (Platform.isAndroid) {
-      return settings.get(SettingKey.androidWebviewUA);
-    }
-    return settings.get(SettingKey.windowsWebviewUA);
+  static String? getUASetting() {
+    final key = Platform.isAndroid ? SettingKey.androidWebviewUA : SettingKey.windowsWebviewUA;
+    final Object? value = settings.get(key);
+    return value is String ? value : null;
   }
 
   static setUASetting(String value) async {

@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
@@ -42,11 +43,19 @@ class DiscoverIdentityIndex {
       for (final title in AnimeDiscovery.titles(entry.value)) {
         final key = titleKey(title);
         if (key.isNotEmpty) (_aliases[key] ??= <int>{}).add(entry.key);
+        final variant=AnimeTitleEvidence.variant(title);
+        if(variant.isNotEmpty)(_variants[variant]??=<int>{}).add(entry.key);
+        final suffix=AnimeTitleEvidence.year(title);
+        if(suffix!=null&&suffix==mediaYear(entry.value)){
+          final base=AnimeTitleEvidence.variant(AnimeTitleEvidence.withoutYear(title));
+          if(base.isNotEmpty)(_variants[base]??=<int>{}).add(entry.key);
+        }
       }
     }
   }
   final _byId = <int, CatalogMedia>{};
   final _aliases = <String, Set<int>>{};
+  final _variants = <String, Set<int>>{};
   static final _yearSuffix = RegExp(r'\s*[\[(](19\d{2}|20\d{2})[\])]\s*$');
 
   // Keep punctuation and season/part numbers significant. No fuzzy matching.
@@ -132,30 +141,58 @@ class DiscoverIdentityIndex {
     }
     final count = ExtensionListItem.readPositiveInt(item.episodeCount ?? local?.episodes);
     final artworkId = artworkAniListId(item.cover);
+    final date=ExtensionListItem.readReleaseDate(item.releaseDate)??year?.toString();
+    if(item.anilistId!=null&&artworkId!=null&&item.anilistId!=artworkId){
+      return const CatalogIdentity(conflict:true);
+    }
+    bool countCompatible(CatalogMedia row,int? episodes){
+      if(count==null||episodes==null||count==episodes)return true;
+      // Ongoing sources can list fewer episodes than the announced total.
+      return row['status']=='RELEASING'&&count<episodes;
+    }
     bool compatible(CatalogMedia row) {
       final candidateYear = mediaYear(row);
       final episodes = ExtensionListItem.readPositiveInt(row['episodes']);
+      final candidateDate=release(row);
       return (year == null || candidateYear == null || year == candidateYear) &&
-          (count == null || episodes == null || count == episodes) &&
+          (date==null||candidateDate==null||AnimeTitleEvidence.datesAgree(date,candidateDate))&&
+          countCompatible(row,episodes) &&
           (artworkId == null || artworkId == row['id']);
     }
 
+    Set<int> candidatesFor(String title){
+      final result=<int>{};
+      for(final key in keys(title,year)){
+        result.addAll(_aliases[key]??const <int>{});
+        result.addAll(_variants[AnimeTitleEvidence.variant(key)]??const <int>{});
+      }
+      return result;
+    }
+    final listed = candidatesFor(item.title);
+    final cachedTitle = local?.title;
+    final cached = <int>{};
+    if (cachedTitle != null) {
+      cached.addAll(candidatesFor(cachedTitle));
+    }
+    final candidates = <int>{...listed, ...cached};
+    if (listed.isNotEmpty && cached.isNotEmpty) {
+      candidates.retainAll(listed.intersection(cached));
+      if (candidates.isEmpty) {
+        return const CatalogIdentity(conflict: true);
+      }
+    }
     final linked = local?.id;
     if (linked != null && linked > 0) {
       final row = _byId[linked];
-      if ((row != null && !compatible(row)) || (artworkId != null && artworkId != linked)) {
+      if ((row != null && !compatible(row)) || (artworkId != null && artworkId != linked) ||
+          (item.anilistId!=null&&item.anilistId!=linked)||
+          (row!=null&&candidates.isNotEmpty&&!candidates.contains(linked))) {
         return const CatalogIdentity(conflict: true);
       }
       return CatalogIdentity(id: linked, media: row);
     }
 
-    final candidates = <int>{};
-    for (final title in [item.title, if (local?.title != null) local!.title!]) {
-      for (final key in keys(title, year)) {
-        candidates.addAll(_aliases[key] ?? const <int>{});
-      }
-    }
-    final compatibleIds = candidates.where((id) => compatible(_byId[id]!)).toList();
+     final compatibleIds = candidates.where((id) => compatible(_byId[id]!)).toList();
     final confirmed = compatibleIds.where((id) {
       final row = _byId[id]!;
       final episodes = ExtensionListItem.readPositiveInt(row['episodes']);
@@ -168,7 +205,7 @@ class DiscoverIdentityIndex {
     }).toList();
     final offline=local?.offlineId;
     if(offline!=null&&offline>0){
-      if((candidates.isNotEmpty&&(compatibleIds.length!=1||compatibleIds.single!=offline))||
+      if((candidates.isNotEmpty&&!compatibleIds.contains(offline))||
         (item.anilistId!=null&&item.anilistId!=offline)||(artworkId!=null&&artworkId!=offline)||
         (_byId[offline]!=null&&!compatible(_byId[offline]!)))return const CatalogIdentity(conflict:true);
       return CatalogIdentity(id:offline,media:_byId[offline]);

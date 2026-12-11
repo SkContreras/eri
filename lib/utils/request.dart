@@ -24,13 +24,10 @@ class MiruRequest {
   }
 
   static refreshProxy() {
-    String proxy = "";
-    final type = JiruHubStorage.getSetting(SettingKey.proxyType);
-    if (type == "DIRECT") {
-      proxy = type;
-    } else {
-      proxy = '$type ${JiruHubStorage.getSetting(SettingKey.proxy)}';
-    }
+    final Object? type = JiruHubStorage.getSetting(SettingKey.proxyType);
+    final proxy = type is String && type != 'DIRECT'
+        ? '$type ${JiruHubStorage.getSetting(SettingKey.proxy)}'
+        : 'DIRECT';
 
     if (!_isInitialized) {
       SocksProxy.initProxy(proxy: proxy);

@@ -31,8 +31,9 @@ class JsBridge {
     });
   }
 
-  _onMessage(dynamic message) async {
-    if (message['isRequest']) {
+  Future<void> _onMessage(Object? message) async {
+    if (message is! Map<Object?, Object?> || message['isRequest'] is! bool) return;
+    if (message['isRequest'] == true) {
       final handler = _handlers[message['name']];
       if (handler == null) {
         logger.info('Error: no handlers for message $message');

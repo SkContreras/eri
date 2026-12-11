@@ -12,10 +12,10 @@ import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/anime_lists_mapping.dart';
 import 'package:jiruhub/data/services/anime_lists_store.dart';
-import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_source_discovery.dart';
@@ -64,6 +64,7 @@ class DetailPageController extends GetxController {
   final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
   final RxBool catalogLoading=false.obs;
   final _catalogSources=<CatalogSourceKey,CatalogSourceDetail>{};
+  final _catalogProjections=CatalogProjectionCache();
   Map<int,AnimeListsMapping> _crosswalks=const {};
   String? _crosswalkVersion;
   void _crosswalkChanged(){
@@ -86,7 +87,9 @@ class DetailPageController extends GetxController {
     _crosswalks=result;
     _publishCatalog();
   }
-  List<History> _catalogHistory=const [];
+  final _catalogHistory=<CatalogSourceKey,Future<History?>>{};
+  Timer? _catalogPublishTimer;
+  int _catalogMigrationGeneration=0;
   DiscoverCancellation? _catalogCancellation;
   DiscoverCancellation? _selectionCancellation;
   int _catalogEpoch=0;
@@ -226,8 +229,10 @@ class DetailPageController extends GetxController {
     runtime.value = ExtensionUtils.runtimes[package];
     try {
       if (!_sourceAvailable) throw StateError('search.source-blocked'.i18n);
-      await refreshFavorite();
-      if (!_sourceAvailable) return;
+      // Favorite state is optional; never serialize it ahead of details.
+      final favorite=refreshFavorite().catchError((Object _){});
+      final historyRequest=DatabaseService.getHistoryByPackageAndUrl(package,url)
+        .catchError((Object _)=>null);
       _miruDetail = await DatabaseService.getJiruHubDetail(package, url);
       if (!_sourceAvailable) return;
       _tmdbID = _miruDetail?.tmdbID ?? -1;
@@ -239,7 +244,11 @@ class DetailPageController extends GetxController {
       getTMDBDetail().catchError((Object _) {});
       unawaited(_loadOfficialStructure());
       if (!_sourceAvailable) return;
-      try { await getHistory(); } catch (_) {}
+      // These local queries started before remote detail extraction. Commit
+      // their results before user interaction, so late history cannot change
+      // the episode group that the user just selected.
+      await favorite;
+      try{await getHistory(pending:historyRequest);}catch(_){}
     } catch (_) {
       if (!_closed) error.value = 'search.detail-load-failed'.i18n;
     } finally {
@@ -324,22 +333,23 @@ class DetailPageController extends GetxController {
       (int.tryParse(aniListID.value)==linked);
     if(selected==null||type!=ExtensionType.bangumi||extension?.nsfw==true||!current())return;
     try {
-      final counts=<int>{
-        for(final group in selected.episodes??const <ExtensionEpisodeGroup>[])
-          if(group.urls.isNotEmpty&&group.urls.map(SeasonResolver.number).whereType<int>().toSet().length==group.urls.length)
-            group.urls.length,
-      };
+      final counts=OfficialInstallment.detailCounts(selected);
+      final artworkId=DiscoverIdentityIndex.artworkAniListId(selected.cover);
       final existing=linked!=null&&linked>0?linked:verified;
-      final local=await OfflineAnimeDatabase.resolve(selected.title,
-        count:counts.length==1?counts.single:null,verifiedId:existing);
-      if(!current())return;
-      final known=existing??(local?.strong==true?local!.identity.anilist:null);
       final permitted=AnimeDiscovery.metadataEnabled;
+      final localFuture=OfflineAnimeDatabase.resolve(selected.title,
+        count:counts.length==1?counts.single:null,verifiedId:existing);
+      // Existing IDs do not depend on the optional local index lookup.
+      final remoteFuture=permitted&&existing!=null&&existing>0
+        ?AnimeDiscovery.seriesInstallmentById(existing):null;
+      final local=await localFuture;
+      if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
+      final known=existing??(local?.strong==true?local!.identity.anilist:null);
       Map<Object?,Object?>? raw;
       if(permitted){
-        raw=known!=null&&known>0
+        raw=remoteFuture!=null?await remoteFuture:known!=null&&known>0
           ?await AnimeDiscovery.seriesInstallmentById(known)
-          :await AnimeDiscovery.seriesInstallmentByTitle(selected.title);
+          :await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
       }
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       final seed=OfficialInstallment.decode(raw);
@@ -350,7 +360,7 @@ class DetailPageController extends GetxController {
         final identity=local?.strong==true?local!.identity:null;
         if(identity==null||identity.anilist==null||!const {'TV','ONA'}.contains(identity.type))return;
         final release=OfficialInstallment(id:identity.anilist!,title:identity.title,
-          aliases:identity.aliases,format:identity.type,count:identity.episodes,date:null,
+          aliases:identity.aliases,format:identity.type,count:identity.episodes,date:identity.year?.toString(),
           finished:identity.status=='FINISHED',relationsKnown:false,prequels:const {},
           sequels:const {},related:const {},malId:identity.mal);
         final graph=OfficialAnimeStructure.build(release,[release]);
@@ -367,7 +377,8 @@ class DetailPageController extends GetxController {
       final structure=await OfficialSeriesLoader.load(seed,(id)async=>
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
-      if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title))return;
+      if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title)||
+        artworkId!=null&&artworkId!=seed.id)return;
       var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id;
       if(!corroborated){
         var meta=tmdbDetail;
@@ -411,13 +422,16 @@ class DetailPageController extends GetxController {
     ++_catalogEpoch;
     _catalogCancellation?.cancel('Catalog superseded');
     _selectionCancellation?.cancel('Catalog superseded');
-    _catalogSources.clear();_catalogHistory=const [];_localCatalogOnly=false;_crosswalks=const {};
+    _catalogPublishTimer?.cancel();_catalogPublishTimer=null;
+    ++_catalogMigrationGeneration;
+    _catalogProjections.clear();
+    _catalogSources.clear();_catalogHistory.clear();_localCatalogOnly=false;_crosswalks=const {};
     unifiedCatalog.value=null;
     catalogLoading.value=false;
   }
   bool _destinationAvailable(EpisodeDestination d){
     final rt=ExtensionUtils.runtimes[d.source.package];
-    return rt!=null&&rt.isinit&&rt.extension.type==ExtensionType.bangumi&&
+    return rt!=null&&rt.isAvailable&&rt.extension.type==ExtensionType.bangumi&&
       !rt.extension.nsfw&&rt.extension.version==d.source.version&&SearchSourceAccess.canOpen(d.source.package);
   }
   List<CatalogSourceDetail> get catalogSources=>List.unmodifiable(_catalogSources.values);
@@ -427,15 +441,43 @@ class DetailPageController extends GetxController {
   }
   List<OfficialEpisodeEquivalence> get catalogEquivalences=>UnifiedCatalogStore.equivalences(officialStructure.value,tmdbDetail);
   void refreshCatalogEquivalences()=>_publishCatalog();
+  void _scheduleCatalogPublish(){
+    if(_catalogPublishTimer!=null)return;
+    final epoch=_catalogEpoch;
+    _catalogPublishTimer=Timer(const Duration(milliseconds:80),(){
+      _catalogPublishTimer=null;
+      if(!_closed&&epoch==_catalogEpoch)_publishCatalog();
+    });
+  }
+  Future<void> _migrateCatalogProgress(UnifiedEpisodeCatalog catalog)async{
+    final generation=++_catalogMigrationGeneration;
+    bool current()=>!_closed&&generation==_catalogMigrationGeneration&&
+      identical(unifiedCatalog.value,catalog)&&_sourceAvailable&&AnimeDiscovery.metadataEnabled;
+    try{
+      final keys=<CatalogSourceKey>{
+        for(final ep in catalog.episodes)
+          for(final d in ep.destinations)if(d.timeline==null)d.source.key,
+      };
+      final histories=await Future.wait([
+        for(final key in keys)_catalogHistory.putIfAbsent(key,()async{
+          try{return await DatabaseService.getLatestAnimeHistory(key.package,key.url);}
+          catch(_){return null;}
+        }),
+      ]);
+      if(current())await EpisodeProgressStore.migrate(catalog,
+        histories:histories.whereType<History>(),current:current);
+    }catch(_){}
+  }
   void _publishCatalog({bool localOnly=false}){
+    _catalogPublishTimer?.cancel();_catalogPublishTimer=null;
     localOnly=localOnly||_localCatalogOnly;
     final structure=officialStructure.value;
     if(structure==null||!_sourceAvailable||(!localOnly&&!AnimeDiscovery.metadataEnabled))return;
     final catalog=UnifiedEpisodeCatalog.build(structure,localOnly?null:tmdbDetail,_catalogSources.values,
       equivalences:localOnly?const []:catalogEquivalences,crosswalks:localOnly?const {}:_crosswalks,
-      timelines:localOnly?const []:catalogTimelines);
+      timelines:localOnly?const []:catalogTimelines,projectionCache:_catalogProjections);
     unifiedCatalog.value=catalog;
-    if(catalog.playable&&!localOnly)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
+    if(catalog.playable&&!localOnly)unawaited(_migrateCatalogProgress(catalog));
   }
   Future<void> _startCatalog(OfficialAnimeStructure structure,ExtensionDetail selected)async{
     _resetCatalog();
@@ -451,19 +493,16 @@ class DetailPageController extends GetxController {
     _publishCatalog();
     unawaited(_refreshCrosswalks());
     try{
-      try{
-        final histories=await DatabaseService.getHistorysByType(type:ExtensionType.bangumi);
-        if(current()){_catalogHistory=histories;_publishCatalog();}
-      }catch(_){}
       if(!current())return;
       await UnifiedSourceDiscovery.discover(structure,origin:origin,cancellation:token,current:current,
         onFound:(source){
           if(!current())return;
           _catalogSources[source.key]=source;
-          _publishCatalog();
+          _scheduleCatalogPublish();
         });
     }catch(_){}finally{
       if(current()){
+        if(_catalogPublishTimer!=null)_publishCatalog();
         catalogLoading.value=false;
         final catalog=unifiedCatalog.value;
         if(catalog!=null&&catalog.playable){
@@ -474,9 +513,10 @@ class DetailPageController extends GetxController {
     }
   }
   Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{
+    if(_catalogPublishTimer!=null)_publishCatalog();
     final catalog=unifiedCatalog.value;
     if(catalog==null||!_sourceAvailable||(!AnimeDiscovery.metadataEnabled&&!_localCatalogOnly))return;
-    final currentEpisode=catalog.episodes.where((e)=>e.key==episode.key).firstOrNull;
+    final currentEpisode=catalog.episodeFor(episode.key);
     if(currentEpisode==null)return;
     if(_localCatalogOnly){
       // Offline identification does not grant permission to query another
@@ -537,7 +577,7 @@ class DetailPageController extends GetxController {
       if(!active())return;
       excluded.add(target.source.package);
       previous=target;
-      final next=catalog.episodes.where((e)=>e.key==outcome.key).firstOrNull;
+      final next=catalog.episodeFor(outcome.key);
       if(next==null)break;
       selected=next;
       options=SourceSelection.rank(next.destinations.where((d)=>!excluded.contains(d.source.package)&&
@@ -622,12 +662,12 @@ class DetailPageController extends GetxController {
     unawaited(_loadOfficialStructure());
   }
 
-  getHistory() async {
-    // 获取历史记录
-    final history_ = await DatabaseService.getHistoryByPackageAndUrl(
+  Future<void> getHistory({Future<History?>? pending}) async {
+    final history_ = await (pending??DatabaseService.getHistoryByPackageAndUrl(
       package,
       url,
-    );
+    ));
+    if(!_sourceAvailable)return;
     if (history_ != null) {
       // 并且剧集的数量大于历史记录的剧集列表数量 防止历史记录超出剧集列表数量
       final groups = detail?.episodes;

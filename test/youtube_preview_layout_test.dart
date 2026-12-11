@@ -21,6 +21,28 @@ void main() {
     expect(YouTubePreviewGeometry.calculate(double.infinity, 500).fits, isFalse);
   });
 
+  testWidgets('responsive layout keeps the same native viewport element', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const key=ValueKey('native-surface');
+    Future<void> show(double width) => tester.pumpWidget(MaterialApp(home:
+      Scaffold(body: Align(alignment:Alignment.topLeft,child:SizedBox(width:width,
+        child: YouTubePreviewLayout(height:500,
+          geometry:YouTubePreviewGeometry.calculate(width,500),
+          backdrop:const ColoredBox(color:Colors.amber),
+          surface:const ColoredBox(key:key,color:Colors.black),
+          information:const SizedBox(height:50,width:200),
+          fallback:const SizedBox(),onClose:(){}))))));
+    await show(1100);
+    final element=tester.element(find.byKey(key));
+    await show(420);
+    expect(tester.element(find.byKey(key)),same(element));
+    expect(tester.getSize(find.byKey(key)).height,greaterThanOrEqualTo(200));
+    await show(1100);
+    expect(tester.element(find.byKey(key)),same(element));
+    expect(tester.takeException(),isNull);
+  });
+
   for (final width in [1100.0, 420.0, 350.0]) {
     testWidgets('artwork and Hero bounds survive a preview attempt at width $width', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));

@@ -39,6 +39,8 @@ import 'package:jiruhub/views/widgets/settings/settings_numberbox_button.dart';
 import 'package:jiruhub/views/widgets/settings/settings_tile.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/data/services/home_activity_store.dart';
+import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/list_title.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -398,8 +400,11 @@ class _SettingsPageState extends State<SettingsPage> {
               buildSubtitle: () => 'Elimina los votos, títulos ocultos y datos adicionales de actividad; no modifica biblioteca ni historial.',
               trailing: const Icon(Icons.refresh),
               onTap: () async {
-                await JiruHubStorage.setSetting(SettingKey.homeFeedback, <String, dynamic>{});
-                await JiruHubStorage.settings.delete(SettingKey.homePlaybackTaste);
+                await Future.wait<void>([
+                  PlaybackTasteStore.clear(),
+                  if (JiruHubStorage.homeActivity != null)
+                    JiruHubStorage.homeActivity!.clearMap(HomeActivityStore.feedbackKey),
+                ]);
                 if (mounted) setState(() {});
               },
             ),

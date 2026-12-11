@@ -47,6 +47,22 @@ void main(){
     index=OfflineAnimeIndex(out);
   });
   tearDown(()async{await temp.delete(recursive:true);});
+  test('batched record writes retain exact UTF-8 offsets across flushes',()async{
+    final file=File('${temp.path}/many.jsonl');
+    await file.writeAsString([
+      {'repository':OfflineAnimeIndex.repository,'lastUpdate':'2026-07-04','license':{
+        'name':OfflineAnimeIndex.license,'url':'${OfflineAnimeIndex.repository}/blob/2026-27/LICENSE'}},
+      for(var i=1;i<=1500;i++)row('Title $i',['日本語 $i','Título $i'],i,10000+i,2024,12),
+    ].map(jsonEncode).join('\n'));
+    final out=Directory('${temp.path}/many-index');
+    expect(await OfflineAnimeIndex.build(file,out),1500);
+    final built=OfflineAnimeIndex(out);
+    for(final id in [1,500,1000,1500]){
+      expect((await built.byId('anilist',id))?.title,'Title $id');
+      expect((await built.resolve('日本語 $id',count:12))?.identity.anilist,id);
+    }
+  });
+
   test('identities are retrieved locally in multiple languages',()async{
     expect((await index.resolve('日本語',count:12))?.identity.anilist,1);
     expect((await index.resolve('English',year:2021))?.identity.mal,11);

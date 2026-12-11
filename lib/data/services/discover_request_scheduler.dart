@@ -51,8 +51,9 @@ class DiscoverCancellation {
 }
 
 class _QueuedRequest {
-  _QueuedRequest(this.key, this.start);
+  _QueuedRequest(this.key, this.start, this.background);
   final Object key;
+  final bool background;
   final void Function() start;
 }
 
@@ -70,12 +71,13 @@ class DiscoverRequestScheduler {
   final Duration operationTimeout, queueTimeout;
   final _pending = <_QueuedRequest>[];
   final _active = Set<Object>.identity();
+  int _backgroundActive=0;
 
   int get activeCount => _active.length;
   int get queuedCount => _pending.length;
 
   Future<T> schedule<T>(Object runtime, DiscoverCancellation generation,
-      Future<T> Function() work) {
+      Future<T> Function() work,{bool background=false}) {
     if (generation.cancelled) return Future<T>.error(const DiscoverCancelled());
     final result = Completer<T>();
     final operation = DiscoverCancellation();
@@ -114,11 +116,12 @@ class DiscoverRequestScheduler {
       } finally {
         cleanup();
         _active.remove(runtime);
+        if(background)_backgroundActive--;
         _pump();
       }
     }
 
-    job = _QueuedRequest(runtime, () => unawaited(execute()));
+    job = _QueuedRequest(runtime, () => unawaited(execute()),background);
     _pending.add(job);
     timer = Timer(queueTimeout, () =>
         cancel(TimeoutException('Extension queue timed out', queueTimeout)));
@@ -129,10 +132,12 @@ class DiscoverRequestScheduler {
 
   void _pump() {
     while (_active.length < concurrency) {
-      final index = _pending.indexWhere((job) => !_active.contains(job.key));
+      var index = _pending.indexWhere((job) => !job.background&&!_active.contains(job.key));
+      if(index<0&&_backgroundActive==0)index=_pending.indexWhere((job)=>!_active.contains(job.key));
       if (index < 0) return;
       final job = _pending.removeAt(index);
       _active.add(job.key);
+      if(job.background)_backgroundActive++;
       job.start();
     }
   }

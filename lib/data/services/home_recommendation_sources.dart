@@ -53,7 +53,7 @@ class HomeRecommendationSources {
 
   static Map<String, ExtensionService> enabledAnimeSources({required bool adultAllowed}) => {
     for (final entry in ExtensionUtils.runtimes.entries)
-      if (entry.value.isinit && entry.value.extension.type == ExtensionType.bangumi &&
+      if (entry.value.isAvailable && entry.value.extension.type == ExtensionType.bangumi &&
           (adultAllowed || !entry.value.extension.nsfw))
         entry.key: entry.value,
   };
@@ -61,6 +61,8 @@ class HomeRecommendationSources {
   static Future<List<LocalCatalogAnime>> localCatalog({required bool adultAllowed}) async {
     final sources = enabledAnimeSources(adultAllowed: adultAllowed);
     final rows = await DatabaseService.getRecentCatalogDetails();
+    final metadata=await DatabaseService.getTMDBDetails(rows
+      .where((row)=>sources.containsKey(row.package)).map((row)=>row.tmdbID).whereType<int>());
     final catalog = <LocalCatalogAnime>[];
     for (final row in rows) {
       final runtime = sources[row.package];
@@ -72,8 +74,8 @@ class HomeRecommendationSources {
         if (detail.title.trim().isEmpty ||
             !(detail.episodes?.any((group) => group.urls.any((e) => e.url.trim().isNotEmpty)) ?? false)) continue;
         final tmdbId = row.tmdbID;
-        final tmdb = tmdbId != null && tmdbId >= 0
-            ? await DatabaseService.getTMDBDetail(tmdbId) : null;
+        final tmdb = metadata[tmdbId];
+        final counts=HomeAnimeIdentity.episodeCounts(detail);
         final source = (package: row.package, url: row.url);
         final saved = HomeAnimeIdentityStore.cached(source);
         final id = HomeAnimeIdentityStore.idFor(source, row.aniListID);
@@ -82,8 +84,7 @@ class HomeRecommendationSources {
           'title': {'romaji': detail.title},
           if (id != null && id == saved?['id'] && saved?['aliases'] is List)
             'synonyms': saved!['aliases'],
-          if (HomeAnimeIdentity.episodeCounts(detail).length == 1)
-            'episodes': HomeAnimeIdentity.episodeCounts(detail).single,
+          if (counts.length == 1) 'episodes': counts.single,
           'isAdult': runtime.extension.nsfw,
           'description': tmdb?.overview ?? detail.desc,
           'coverImage': {'large': detail.cover},

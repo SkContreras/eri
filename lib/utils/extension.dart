@@ -1,6 +1,10 @@
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart';
@@ -26,6 +30,8 @@ class ExtensionUtils {
   static final installedExtensions = <String, Extension>{};
   static final runtimeChanges = ValueNotifier<int>(0);
   static Map<String, String> extensionErrorMap = {};
+  static final _scriptDigests = <String, Digest>{};
+  static final _fileChanges = ExtensionFileDebouncer(_applyFileChange);
 
   static String get extensionsDir => path.join(
         JiruHubDirectory.getDirectory,
@@ -39,30 +45,38 @@ class ExtensionUtils {
     if (Platform.isWindows) await _seedPackagedExtensions();
     await _loadExtensions();
     // 监听目录变化
-    Directory(extensionsDir).watch().listen((event) async {
-      if (path.extension(event.path) == '.js') {
-        final package = path.basenameWithoutExtension(event.path);
-        debugPrint('extension event: ${event.path} ${event.type}');
-        switch (event.type) {
-          case FileSystemEvent.delete:
-            installedExtensions.remove(package);
-            _retireRuntime(package);
-            extensionErrorMap.remove(event.path);
-            _safeReloadPage();
-            break;
-          case FileSystemEvent.create:
-          case FileSystemEvent.modify:
-            // Skip if this package is already being installed (e.g. by install())
-            if (_loading.contains(package)) break;
-            installedExtensions.remove(package);
-            _retireRuntime(package);
-            extensionErrorMap.remove(event.path);
-            await installByPath(event.path);
-            _safeReloadPage();
-            break;
-        }
+    Directory(extensionsDir).watch().listen((event) {
+      _fileChanges.schedule(event.path);
+      if (event is FileSystemMoveEvent && event.destination != null) {
+        _fileChanges.schedule(event.destination!);
       }
     });
+  }
+
+  static Future<void> _applyFileChange(String filePath) async {
+    final package = path.basenameWithoutExtension(filePath);
+    if (_loading.contains(package)) {
+      // A write from install()/setEnabled() may still be in progress.
+      _fileChanges.schedule(filePath);
+      return;
+    }
+    final file = File(filePath);
+    if (!await file.exists()) {
+      if (_loading.contains(package)) {
+        _fileChanges.schedule(filePath);
+        return;
+      }
+      final removed = installedExtensions.remove(package);
+      _scriptDigests.remove(package);
+      final hadRuntime = runtimes.containsKey(package);
+      _retireRuntime(package);
+      final hadError = extensionErrorMap.remove(filePath) != null;
+      if (removed != null || hadRuntime || hadError) _safeReloadPage();
+      return;
+    }
+    // installByPath compares the parsed version and script before replacing
+    // anything. A delete/create burst from an atomic save is one update.
+    if (await installByPath(filePath)) _safeReloadPage();
   }
 
   static Future<void> _seedPackagedExtensions() async {
@@ -84,7 +98,7 @@ class ExtensionUtils {
     final extensionsList = await Directory(extensionsDir).list().toList();
     // 遍历扩展列表
     for (final extension in extensionsList) {
-      await installByPath(extension.path);
+      await installByPath(extension.path, deferRuntime: true);
     }
 
     _reloadPage();
@@ -131,17 +145,27 @@ class ExtensionUtils {
 
   static void _retireRuntime(String package) {
     final runtime = runtimes.remove(package);
+    CatalogPageCache.shared.invalidatePackage(package);
+    CatalogDetailCache.shared.invalidatePackage(package);
     if (runtime != null) unawaited(runtime.retire());
   }
 
-  static Future<void> _loadInstalled(Extension extension, {String? script}) async {
+  static Future<void> _loadInstalled(Extension extension, {
+    required String script, bool deferRuntime = false,
+  }) async {
     final package = extension.package;
+    final digest = sha256.convert(utf8.encode(script));
+    ExtensionService? service;
     if (isEnabled(package)) {
-      final runtime = await ExtensionService().initRuntime(extension, script: script);
-      _retireRuntime(package);
-      runtimes[package] = runtime;
+      service = deferRuntime
+          ? ExtensionService.deferred(extension, script: script)
+          : await ExtensionService().initRuntime(extension, script: script);
     }
+    // Preserve the old runtime until the replacement has been prepared.
+    _retireRuntime(package);
+    if (service != null) runtimes[package] = service;
     installedExtensions[package] = extension;
+    _scriptDigests[package] = digest;
   }
 
   static install(String url, BuildContext context) async {
@@ -220,28 +244,39 @@ class ExtensionUtils {
 
   static final Set<String> _loading = {};
 
-  static installByPath(String p) async {
-    if (path.extension(p) == '.js') {
-      try {
-        final file = File(p);
-        final content = await file.readAsString();
-        final ext = ExtensionUtils.parseExtension(content);
-        // Skip if already loaded with same version (prevents Isar unique index violation
-        // when file watcher fires multiple events during install)
-        if (installedExtensions[ext.package]?.version == ext.version) {
-          return;
-        }
-        // Prevent concurrent loads of the same package
-        if (_loading.contains(ext.package)) return;
-        _loading.add(ext.package);
-        try {
-          await _loadInstalled(ext, script: content);
-        } finally {
-          _loading.remove(ext.package);
-        }
-      } catch (e) {
-        extensionErrorMap[p] = e.toString();
+  /// Returns true only when the installed state or visible error changed.
+  static Future<bool> installByPath(String p, {bool deferRuntime = false}) async {
+    if (path.extension(p) != '.js') return false;
+    try {
+      final content = await File(p).readAsString();
+      final ext = ExtensionUtils.parseExtension(content);
+      final package = ext.package;
+      if (_loading.contains(package)) {
+        _fileChanges.schedule(p);
+        return false;
       }
+      final digest = sha256.convert(utf8.encode(content));
+      if (installedExtensions[package]?.version == ext.version &&
+          _scriptDigests[package] == digest) {
+        return extensionErrorMap.remove(p) != null;
+      }
+      _loading.add(package);
+      try {
+        // Cold sources stay cold after a file update. An already active source
+        // is validated before replacing its runtime.
+        final previous = runtimes[package];
+        await _loadInstalled(ext, script: content,
+          deferRuntime: deferRuntime || previous == null || !previous.isinit);
+        extensionErrorMap.remove(p);
+        return true;
+      } finally {
+        _loading.remove(package);
+      }
+    } catch (e) {
+      final message = e.toString();
+      final changed = extensionErrorMap[p] != message;
+      extensionErrorMap[p] = message;
+      return changed;
     }
   }
 
@@ -344,14 +379,62 @@ class ExtensionUtils {
 
   // 解析扩展为元数据
   static Extension parseExtension(String extension) {
-    Map<String, dynamic> result = {};
-    RegExp exp = RegExp(r'@(\w+)\s+(.*)');
-    Iterable<RegExpMatch> matches = exp.allMatches(extension);
+    final opening = RegExp(r'==(MiruExtension|JiruHubExtension)==').firstMatch(extension);
+    if (opening == null) {
+      throw const FormatException('Missing extension metadata block');
+    }
+    final end = extension.indexOf('==/${opening[1]}==', opening.end);
+    if (end < 0) {
+      throw const FormatException('Unclosed extension metadata block');
+    }
+    final header = extension.substring(opening.end, end);
+    final result = <String, dynamic>{};
+    final exp = RegExp(r'@(\w+)[ \t]+([^\r\n]*)');
+    final matches = exp.allMatches(header);
     for (RegExpMatch match in matches) {
-      result[match.group(1)!] = match.group(2);
+      result[match.group(1)!] = match.group(2)!.trim();
     }
     result['nsfw'] = result['nsfw'] == "true";
     result['discoverFilters'] = result['discoverFilters'] == "true";
     return Extension.fromJson(result);
+  }
+}
+
+/// Coalesce file system notifications per package, including atomic saves.
+class ExtensionFileDebouncer {
+  ExtensionFileDebouncer(this.onChange, {
+    this.delay = const Duration(milliseconds: 300),
+  });
+
+  final Future<void> Function(String) onChange;
+  final Duration delay;
+  final _timers = <String, Timer>{};
+  final _running = <String>{};
+
+  void schedule(String filePath) {
+    if (path.extension(filePath) != '.js') return;
+    final package = path.basenameWithoutExtension(filePath);
+    _timers.remove(package)?.cancel();
+    _timers[package] = Timer(delay, () async {
+      _timers.remove(package);
+      if (!_running.add(package)) {
+        schedule(filePath);
+        return;
+      }
+      try {
+        await onChange(filePath);
+      } catch (error) {
+        debugPrint('Extension file update failed: $error');
+      } finally {
+        _running.remove(package);
+      }
+    });
+  }
+
+  void dispose() {
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
   }
 }

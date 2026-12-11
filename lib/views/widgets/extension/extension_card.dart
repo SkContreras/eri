@@ -62,8 +62,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
     try {
       // Use direct url from index.json if available, otherwise fallback to repo convention
       final url = widget.url ??
-          JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl) +
-              "/repo/${widget.package}.js";
+          '${JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl)}/repo/${widget.package}.js';
       debugPrint(url);
       final res = await dio.get<String>(url);
       if (res.data == null) throw Exception("Does not seem to be an extension");

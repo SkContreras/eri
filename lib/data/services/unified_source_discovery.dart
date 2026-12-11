@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
@@ -16,75 +19,147 @@ abstract final class UnifiedSourceDiscovery {
     required bool Function() current,required void Function(CatalogSourceDetail) onFound,
   })async{
     final clock=Stopwatch()..start();
-    final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isinit&&
+    final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
       runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).take(12).toList();
+    CatalogPageCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
+    CatalogDetailCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
     final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
-    bool active(ExtensionService runtime)=>!cancellation.cancelled&&current()&&
-      clock.elapsed<const Duration(seconds:25)&&identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)
-      &&!runtime.extension.nsfw;
+    final total=structure.complete&&releases.every((r)=>r.finished&&r.count!=null)
+      ?releases.fold<int>(0,(sum,r)=>sum+r.count!):null;
+    int? comparableCount(OfficialInstallment release,ExtensionListItem item)=>
+      release.id==structure.root.id&&item.episodeCount==total?null:item.episodeCount;
+    bool matchingArtwork(ExtensionListItem item,OfficialInstallment release){
+      final id=DiscoverIdentityIndex.artworkAniListId(item.cover);
+      return id==null||id==release.id;
+    }
+    bool running()=>!cancellation.cancelled&&current()&&
+      clock.elapsed<const Duration(seconds:25);
+    bool active(ExtensionService runtime)=>running()&&runtime.isAvailable&&
+      identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)&&!runtime.extension.nsfw;
+    final cachedByPackage=UnifiedCatalogStore.knownSourcesByPackage(
+      structure.root.id,runtimes.map((r)=>r.extension.package));
     final seen=<CatalogSourceKey>{origin.key};
     final queue=runtimes.iterator;
     Future<void> worker()async{
       while(queue.moveNext()){
         final runtime=queue.current;
-        if(!active(runtime))return;
+        if(!running())return;
+        if(!active(runtime))continue;
         var requests=0;
-        final cached=UnifiedCatalogStore.knownSources(structure.root.id,runtime.extension.package);
+        final detailRevision=CatalogDetailCache.shared.revision;
+        final pageRevision=CatalogPageCache.shared.revision;
+        final searchCache=<String,List<ExtensionListItem>>{};
+        final detailCache=<String,ExtensionDetail>{};
+        Future<ExtensionDetail> detailFor(String url)async{
+          final cached=detailCache[url]??CatalogDetailCache.shared.read(runtime,url);
+          if(cached!=null){detailCache[url]=cached;return cached;}
+          requests++;
+          final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()async{
+            if(!active(runtime))throw const DiscoverCancelled();
+            return runtime.detail(url);
+          });
+          detailCache[url]=detail;
+          return detail;
+        }
+        final cached=cachedByPackage[runtime.extension.package]??const [];
         for(final row in cached){
           if(!active(runtime)||requests>=6)break;
           final key=(package:runtime.extension.package,url:row.url);
-          if(!seen.add(key))continue;
+          if(seen.contains(key))continue;
           try{
-            requests++;
-            final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()=>runtime.detail(row.url));
+            final detail=await detailFor(row.url);
             if(!active(runtime))continue;
+            final artwork=DiscoverIdentityIndex.artworkAniListId(detail.cover);
+            if(artwork!=null&&artwork!=row.release)continue;
             final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
               name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.release,verifiedRelease:true);
-            if(UnifiedEpisodeCatalog.identify(structure,source)!=null)onFound(source);
-          }catch(_){seen.remove(key);}
+            final identified=UnifiedEpisodeCatalog.identify(structure,source);
+            if(identified!=null&&seen.add(key)){
+              if(detailRevision==CatalogDetailCache.shared.revision)CatalogDetailCache.shared.put(runtime,row.url,detail,finished:identified.finished);
+              onFound(source);
+            }
+          }catch(_){}
         }
         for(final release in releases){
           if(!active(runtime)||requests>=12)break;
-          final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(2);
+          final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(3);
           final matches=<String,ExtensionListItem>{};
           for(final alias in queries){
             if(!active(runtime)||requests>=12)break;
             try{
-              requests++;
-              final result=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,
-                ()=>runtime.search(alias,1));
+              var result=searchCache[alias];
+              if(result==null){
+                final cachedPage = CatalogPageCache.shared.read(runtime, alias);
+                final List<ExtensionListItem> fetched;
+                if (cachedPage != null) {
+                  fetched = cachedPage;
+                } else {
+                  requests++;
+                  fetched = await DiscoverRequestScheduler.shared.schedule<List<ExtensionListItem>>(
+                    runtime, cancellation, () async {
+                      if (!active(runtime)) throw const DiscoverCancelled();
+                      return runtime.search(alias, 1);
+                    });
+                  if (active(runtime) && pageRevision == CatalogPageCache.shared.revision) {
+                    CatalogPageCache.shared.put(runtime, alias, fetched);
+                  }
+                }
+                result = fetched.take(50).toList(growable: false);
+                searchCache[alias]=result;
+              }
               if(!active(runtime))break;
               for(final item in result.take(50)){
                 if(!release.exactTitle(item.title)||item.url.trim().isEmpty||
-                  item.anilistId!=null&&item.anilistId!=release.id)continue;
-                final date=ExtensionListItem.readReleaseDate(item.releaseDate);
-                if(date!=null&&release.date!=null&&!release.date!.startsWith(date))continue;
-                matches[item.url]=item;
+                  item.anilistId!=null&&item.anilistId!=release.id||!matchingArtwork(item,release)||
+                  !release.agreesWithDate(item.releaseDate)||!release.agreesWithCount(comparableCount(release,item)))continue;
+                matches.putIfAbsent(item.url,()=>item);
               }
             }catch(_){}
-            if(matches.isNotEmpty)break;
+            // Inspect ambiguous search results instead of trusting their order.
+            if(matches.length==1)break;
           }
-          if(matches.length!=1||!active(runtime)||requests>=12)continue;
-          final item=matches.values.single;
-          final key=(package:runtime.extension.package,url:item.url);
-          if(!seen.add(key))continue;
-          try{
-            requests++;
-            final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()=>runtime.detail(item.url));
-            if(!active(runtime))continue;
-            final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
-              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:release.id,verifiedRelease:()
-                {
-                  final date=ExtensionListItem.readReleaseDate(item.releaseDate);
-                  return date!=null&&release.date!=null&&release.date!.startsWith(date)&&
-                    (item.episodeCount==null||item.episodeCount==release.count||
-                     release.airing&&item.episodeCount!<= (release.count??release.knownCount));
-                }());
-            if(UnifiedEpisodeCatalog.identify(structure,source)!=null)onFound(source);
-          }catch(_){}
+          if(matches.isEmpty||matches.length>3||!active(runtime))continue;
+          final accepted=<CatalogSourceDetail>[];
+          var inspected=0;
+          for(final item in matches.values){
+            if(!active(runtime)||requests>=12)break;
+            final key=(package:runtime.extension.package,url:item.url);
+            if(seen.contains(key)){inspected++;continue;}
+            try{
+              final detail=await detailFor(item.url);
+              if(!active(runtime))break;
+              inspected++;
+              final detailArt=DiscoverIdentityIndex.artworkAniListId(detail.cover);
+              if(detailArt!=null&&detailArt!=release.id)continue;
+              final date=ExtensionListItem.readReleaseDate(item.releaseDate);
+              final counts=OfficialInstallment.detailCounts(detail);
+              final selected=OfficialInstallment.resolveTitle(structure.releases,detail.title,
+                date:date,count:comparableCount(release,item),hint:item.anilistId,detailCounts:counts);
+              if(selected?.id!=release.id)continue;
+              // For an ambiguous listing, a complete playlist, a compatible
+              // date or whole-series count must corroborate the detail.
+              final complete=counts.contains(release.count)||release.id==structure.root.id&&counts.contains(total);
+              if(matches.length>1&&!complete&&!release.confirmsDate(date))continue;
+              final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
+                name:runtime.extension.name,url:key.url,detail:detail,releaseHint:release.id,
+                releaseDate:date,reportedCount:comparableCount(release,item),reportedId:item.anilistId,
+                verifiedRelease:release.confirmsDate(date));
+              if(UnifiedEpisodeCatalog.identify(structure,source)!=null)accepted.add(source);
+            }catch(_){}
+          }
+          // Never choose arbitrarily when two destinations remain plausible,
+          // or another plausible candidate could not be inspected.
+          if(inspected==matches.length&&accepted.length==1&&active(runtime)){
+            final source=accepted.single;
+            if(seen.add(source.key)){
+              if(detailRevision==CatalogDetailCache.shared.revision)CatalogDetailCache.shared.put(runtime,source.url,source.detail,finished:release.finished);
+              onFound(source);
+            }
+          }
         }
       }
     }
+    if(runtimes.isEmpty)return;
     final timer=Timer(const Duration(seconds:25),()=>cancellation.cancel('Catalog budget exhausted'));
     try{await Future.wait(List.generate(runtimes.length.clamp(1,3).toInt(),(_)=>worker()));}
     finally{timer.cancel();}

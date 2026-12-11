@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -16,17 +19,22 @@ typedef CatalogSourceKey = ({String package,String url});
 
 class CatalogSourceDetail {
   const CatalogSourceDetail({required this.package,required this.version,
-    required this.name,required this.url,required this.detail,this.releaseHint,this.verifiedRelease=false});
+    required this.name,required this.url,required this.detail,this.releaseHint,this.verifiedRelease=false,
+    this.releaseDate,this.reportedCount,this.reportedId});
   final String package,version,name,url;
   final ExtensionDetail detail;
-  final int? releaseHint;
+  final int? releaseHint,reportedCount,reportedId;
+  final String? releaseDate;
   final bool verifiedRelease;
   CatalogSourceKey get key=>(package:package,url:url);
 }
 
 enum CatalogAudio { unknown, sub, dub, latino, castellano, japanese, other }
 
-CatalogAudio catalogAudio(ExtensionEpisodeGroup group){
+final _groupAudio=Expando<CatalogAudio>();
+CatalogAudio catalogAudio(ExtensionEpisodeGroup group)=>
+  _groupAudio[group]??= _readCatalogAudio(group);
+CatalogAudio _readCatalogAudio(ExtensionEpisodeGroup group){
   final value=(group.audioLabel??group.title).toLowerCase();
   if(RegExp(r'\b(?:latino|latin american)\b').hasMatch(value))return CatalogAudio.latino;
   if(RegExp(r'\bcastellano\b').hasMatch(value))return CatalogAudio.castellano;
@@ -37,14 +45,14 @@ CatalogAudio catalogAudio(ExtensionEpisodeGroup group){
 }
 
 class EpisodeDestination {
-  const EpisodeDestination(this.source,this.group,this.index,{this.timeline});
+  EpisodeDestination(this.source,this.group,this.index,{this.timeline});
   final CatalogSourceDetail source;
   final int group,index;
   final EpisodeTimelineBinding? timeline;
   ExtensionEpisodeGroup get episodeGroup=>source.detail.episodes![group];
   ExtensionEpisode get episode=>episodeGroup.urls[index];
-  CatalogAudio get audio=>catalogAudio(episodeGroup);
-  EpisodeEdition get edition=>timeline?.edition??episodeEdition(episode,episodeGroup,source.detail.title);
+  late final CatalogAudio audio=catalogAudio(episodeGroup);
+  late final EpisodeEdition edition=timeline?.edition??episodeEdition(episode,episodeGroup,source.detail.title);
   String get audioLabel=>episodeGroup.audioLabel??audio.name;
 }
 
@@ -71,39 +79,74 @@ class CanonicalSection {
   bool get specials=>id.startsWith('specials:');
 }
 
+/// Screen-owned cache for source projections over the fixed official graph.
+/// A source that introduces extra canonical keys or TV claims is replayed
+/// normally, as are all subsequent sources (their mapping can depend on it).
+class CatalogProjectionCache {
+  OfficialAnimeStructure? _structure;
+  TMDBDetail? _tmdb;
+  Map<int,AnimeListsMapping>? _crosswalks;
+  String? _equivalences;
+  final _rows=<CatalogSourceDetail,Map<CanonicalEpisodeKey,List<EpisodeDestination>>>{};
+  int hits=0, misses=0;
+
+  void clear(){
+    _rows.clear();
+    _structure=null;_tmdb=null;_crosswalks=null;_equivalences=null;
+    hits=0;misses=0;
+  }
+
+  void _prepare(OfficialAnimeStructure structure,TMDBDetail? tmdb,
+      Iterable<OfficialEpisodeEquivalence> equivalences,Map<int,AnimeListsMapping> crosswalks,
+      List<CatalogSourceDetail> sources){
+    final signature=jsonEncode(equivalences.map((e)=>e.toJson()).toList());
+    if(!identical(_structure,structure)||!identical(_tmdb,tmdb)||
+        !identical(_crosswalks,crosswalks)||_equivalences!=signature){
+      clear();
+      _structure=structure;_tmdb=tmdb;_crosswalks=crosswalks;_equivalences=signature;
+    }
+    final active=sources.toSet();
+    _rows.removeWhere((source,_)=>!active.contains(source));
+  }
+}
+
 class UnifiedEpisodeCatalog {
   UnifiedEpisodeCatalog._(this.structure,this.sections,this.episodes);
   final OfficialAnimeStructure structure;
   final List<CanonicalSection> sections;
   final List<CanonicalEpisode> episodes;
 
-  static bool _completeGroup(ExtensionEpisodeGroup group,int count){
-    final regular=group.urls.where((e)=>SeasonResolver.number(e)!=null).toList();
-    final numbers=regular.map(SeasonResolver.number).whereType<int>().toSet();
-    return count>0&&numbers.length==count&&regular.length==count&&
-      numbers.every((n)=>n<=count)&&regular.map((e)=>e.url.trim())
-        .where((u)=>u.isNotEmpty).toSet().length==count;
-  }
+  static bool _completeGroup(Set<int> numbers,int regularCount,Set<String> urls,int count)=>
+    count>0&&numbers.length==count&&regularCount==count&&
+      numbers.every((n)=>n<=count)&&urls.length==count;
 
   /// Exact aliases must identify one release. A hint never overrides a
   /// conflicting title or a conflicting group/episode count.
   static OfficialInstallment? identify(OfficialAnimeStructure structure,CatalogSourceDetail source){
-    final matches=structure.releases.where((r)=>r.exactTitle(source.detail.title)).toList();
-    if(matches.length!=1)return null;
-    final release=matches.single;
-    if(source.releaseHint!=null&&source.releaseHint!=release.id)return null;
+    OfficialInstallment? resolve(Set<int> counts)=>OfficialInstallment.resolveTitle(
+      structure.releases,source.detail.title,date:source.releaseDate,
+      count:source.reportedCount,hint:source.reportedId,
+      verifiedId:source.verifiedRelease?source.releaseHint:null,detailCounts:counts);
+    // The playlist is only needed to disambiguate otherwise unresolved aliases.
+    final release=resolve(const {})??resolve(OfficialInstallment.detailCounts(source.detail));
+    if(release==null||source.releaseHint!=null&&source.releaseHint!=release.id)return null;
     return release;
   }
 
   static UnifiedEpisodeCatalog build(OfficialAnimeStructure structure,TMDBDetail? tmdb,
       Iterable<CatalogSourceDetail> sources,
-      {Iterable<OfficialEpisodeEquivalence> equivalences=const [],Map<int,AnimeListsMapping> crosswalks=const {},Iterable<EpisodeTimelineBinding> timelines=const []}){
-    final mapping=structure.placements(tmdb,equivalences:equivalences);
+      {Iterable<OfficialEpisodeEquivalence> equivalences=const [],Map<int,AnimeListsMapping> crosswalks=const {},
+        Iterable<EpisodeTimelineBinding> timelines=const [],CatalogProjectionCache? projectionCache}){
+    final sourceList=sources.toList(growable:false);
+    final reviewedEquivalences=equivalences.toList(growable:false);
+    projectionCache?._prepare(structure,tmdb,reviewedEquivalences,crosswalks,sourceList);
+    final mapping=structure.placements(tmdb,equivalences:reviewedEquivalences);
     final sections=<String,CanonicalSection>{};
     final identities=<CanonicalEpisodeKey,({OfficialInstallment release,int number,String section})>{};
     final tvClaims=<(int,int),Set<CanonicalEpisodeKey>>{};
     final tvByKey=<CanonicalEpisodeKey,List<TvEpisodeRef>>{};
-    final reviewed=equivalences.map((e)=>e.anilistId).toSet();
+    final reviewed=reviewedEquivalences.map((e)=>e.anilistId).toSet();
+    var claimRevision=0;
     AnimeListsMapping? crosswalk(OfficialInstallment release){
       final row=crosswalks[release.id];
       return row!=null&&row.tmdbId==tmdb?.id&&row.anidbId==release.anidbId&&
@@ -113,6 +156,7 @@ class UnifiedEpisodeCatalog {
       tmdb?.seasonNumbers.contains(t.season)==true&&t.episode>0&&
       (tmdb!.seasonEpisodeCounts[t.season]==null||t.episode<=tmdb.seasonEpisodeCounts[t.season]!)).toList();
     void claim(CanonicalEpisodeKey key,List<TvEpisodeRef> targets){
+      claimRevision++;
       tvByKey[key]=List.unmodifiable(targets);
       for(final t in targets)(tvClaims[(t.season,t.episode)]??={}).add(key);
     }
@@ -143,9 +187,23 @@ class UnifiedEpisodeCatalog {
       final key=keys!.single;
       return tvByKey[key]?.length==1?key:null;
     }
-    for(final source in sources){
-      final release=identify(structure,source);
+    final identified=<CatalogSourceDetail,OfficialInstallment?>{};
+    OfficialInstallment? releaseFor(CatalogSourceDetail source)=>
+      identified.putIfAbsent(source,()=>identify(structure,source));
+    var fixedGraph=true;
+    for(final source in sourceList){
+      final cached=fixedGraph?projectionCache?._rows[source]:null;
+      if(cached!=null){
+        projectionCache!.hits++;
+        for(final entry in cached.entries){
+          (destinations[entry.key]??=[]).addAll(entry.value);
+        }
+        continue;
+      }
+      if(projectionCache!=null)projectionCache.misses++;
+      final release=releaseFor(source);
       if(release==null)continue;
+      final beforeKeys=identities.length,beforeSections=sections.length,beforeClaims=claimRevision;
       final groups=source.detail.episodes??const <ExtensionEpisodeGroup>[];
       final candidates=<CanonicalEpisodeKey,List<EpisodeDestination>>{};
       void add(CanonicalEpisodeKey key,int group,int index){
@@ -153,6 +211,7 @@ class UnifiedEpisodeCatalog {
         (candidates[key]??=[]).add(EpisodeDestination(source,group,index));
       }
       final placement=mapping[release.id];
+      final title=SeasonTitle.parse(AnimeTitleEvidence.withoutYear(source.detail.title),allowRoman:true);
       Map<int,List<SeasonSlice>>? resolvedSeasons;
       List<SeasonSlice> slicesFor(int group){
         var byGroup=resolvedSeasons;
@@ -172,14 +231,16 @@ class UnifiedEpisodeCatalog {
         // A movie, remake or recap group is not a numbered special list.
         if(label.special&&!specialGroup)continue;
         if(group.seasonNumber!=null&&label.season!=null&&group.seasonNumber!=label.season)continue;
-        final title=SeasonTitle.parse(source.detail.title,allowRoman:true);
         final count=release.count;
         final known=release.knownCount;
-        final regularIndices=[for(var i=0;i<group.urls.length;i++)if(SeasonResolver.number(group.urls[i])!=null)i];
-        final releaseNumbers=regularIndices.map((i)=>SeasonResolver.number(group.urls[i])!).toList();
+        final ordinals=group.urls.map(EpisodeOrdinal.read).toList(growable:false);
+        final regularIndices=[for(var i=0;i<ordinals.length;i++)if(ordinals[i]?.regular==true)i];
+        final releaseNumbers=regularIndices.map((i)=>ordinals[i]!.key).toList();
+        final numbers=releaseNumbers.toSet();
+        final urls=regularIndices.map((i)=>group.urls[i].url.trim()).where((u)=>u.isNotEmpty).toSet();
         final limit=count??(release.airing?known:null);
         final partial=source.verifiedRelease&&limit!=null&&releaseNumbers.isNotEmpty&&
-          releaseNumbers.every((n)=>n>0&&n<=limit)&&releaseNumbers.toSet().length==regularIndices.length&&
+          releaseNumbers.every((n)=>n>0&&n<=limit)&&numbers.length==regularIndices.length&&
           regularIndices.every((i)=>group.urls[i].url.trim().isNotEmpty)&&
           regularIndices.map((i)=>group.urls[i].url).toSet().length==regularIndices.length;
         final seasonCompatible=expected==null||expected==(placement?.season??title.season);
@@ -188,14 +249,15 @@ class UnifiedEpisodeCatalog {
           releaseNumbers.every((n){final t=external.targets(1,n);return t.length==1&&t.single.season==expected&&t.single.episode==n;});
         final installmentScoped=release.id!=structure.root.id||structure.releases.length==1||
           (placement!=null&&placement.count==tmdb?.seasonEpisodeCounts[placement.season]&&expected==placement.season);
-        final complete=(count!=null&&_completeGroup(group,count))||(release.airing&&known>0&&_completeGroup(group,known));
+        final complete=(count!=null&&_completeGroup(numbers,regularIndices.length,urls,count))||
+          (release.airing&&known>0&&_completeGroup(numbers,regularIndices.length,urls,known));
         // Specials with an explicit release scope may be projected; a generic
         // root catalog containing several releases cannot assign them safely.
         if(installmentScoped&&(source.verifiedRelease||complete)&&
             (seasonCompatible||specialGroup&&expected==0||specialGroup&&expected==null)){
           final irregular=<int,List<int>>{};
           for(var i=0;i<group.urls.length;i++){
-            final ordinal=EpisodeOrdinal.read(group.urls[i],specialGroup:specialGroup);
+            final ordinal=specialGroup?EpisodeOrdinal.read(group.urls[i],specialGroup:true):ordinals[i];
             if(ordinal==null||!ordinal.irregular||group.urls[i].url.trim().isEmpty)continue;
             (irregular[ordinal.key]??=[]).add(i);
           }
@@ -217,7 +279,7 @@ class UnifiedEpisodeCatalog {
         if(seasonCompatible&&directCompatible&&(label.part==null||label.part==title.part)&&
             (complete||partial&&installmentScoped)){
           for(final i in regularIndices){
-            final n=SeasonResolver.number(group.urls[i])!;
+            final n=ordinals[i]!.key;
             if(release.airing&&n>known&&!partial)continue;
             final key=(releaseId:release.id,number:n);
             if(release.airing&&partial&&n<=2000){
@@ -242,6 +304,7 @@ class UnifiedEpisodeCatalog {
           }
         }
       }
+      final projected=<CanonicalEpisodeKey,List<EpisodeDestination>>{};
       for(final entry in candidates.entries){
         // Duplicate same-language groups are not silently chosen. Different
         // known audio variants remain independent candidates.
@@ -250,18 +313,24 @@ class UnifiedEpisodeCatalog {
           (byAudio['${row.audio.name}:${row.audio==CatalogAudio.other?row.audioLabel.toLowerCase():''}:${row.edition.name}']??=[]).add(row);
         }
         for(final rows in byAudio.values){
-          if(rows.length==1)(destinations[entry.key]??=[]).add(rows.single);
+          if(rows.length==1){
+            (destinations[entry.key]??=[]).add(rows.single);
+            if(fixedGraph&&projectionCache!=null)(projected[entry.key]??=[]).add(rows.single);
+          }
         }
       }
+      final stable=beforeKeys==identities.length&&beforeSections==sections.length&&beforeClaims==claimRevision;
+      if(fixedGraph&&stable&&projectionCache!=null)projectionCache._rows[source]=projected;
+      if(!stable)fixedGraph=false;
     }
     // Reviewed timeline bindings take precedence only for the exact source
     // version and physical entries the user checked. Never infer cut times.
-    final availableSources={for(final s in sources)s.key:s};
+    final availableSources={for(final s in sourceList)s.key:s};
     final valid=<EpisodeTimelineBinding>[];
     for(final binding in timelines.take(500)){
       final source=availableSources[(package:binding.package,url:binding.detailUrl)];
       if(source==null||!binding.matches(source.package,source.version,source.url)||
-        identify(structure,source)==null||!binding.validatesDetail(source.detail))continue;
+        releaseFor(source)==null||!binding.validatesDetail(source.detail))continue;
       final release=structure.releases.where((r)=>r.id==binding.key.releaseId).firstOrNull;
       if(release==null)continue;
       final ordinal=EpisodeOrdinal.fromKey(binding.key.number)!;
@@ -271,10 +340,14 @@ class UnifiedEpisodeCatalog {
       valid.add(binding);
     }
     final accepted=valid.where((a)=>!valid.any((b)=>!identical(a,b)&&a.conflicts(b))).toList();
-    for(final b in accepted){
-      final source=availableSources[(package:b.package,url:b.detailUrl)]!;
+    final replaced=<(CatalogSourceKey,int,int)>{
+      for(final b in accepted)
+        for(final segment in b.segments)
+          ((package:b.package,url:b.detailUrl),segment.group,segment.index),
+    };
+    if(replaced.isNotEmpty){
       for(final rows in destinations.values){
-        rows.removeWhere((d)=>d.source.key==source.key&&b.segments.any((s)=>s.group==d.group&&s.index==d.index));
+        rows.removeWhere((d)=>replaced.contains((d.source.key,d.group,d.index)));
       }
     }
     for(final b in accepted){
@@ -299,21 +372,44 @@ class UnifiedEpisodeCatalog {
       List.unmodifiable(episodes));
   }
 
-  List<CanonicalEpisode> forSection(String id)=>episodes.where((e)=>e.section==id).toList()
-    ..sort((a,b)=>a.irregular&&b.irregular
-      ?EpisodeOrdinal.fromKey(a.key.number)!.order.compareTo(EpisodeOrdinal.fromKey(b.key.number)!.order)
-      :a.number.compareTo(b.number));
-  bool get playable=>episodes.any((e)=>e.destinations.isNotEmpty);
+  late final _byKey={for(final e in episodes)e.key:e};
+  CanonicalEpisode? episodeFor(CanonicalEpisodeKey key)=>_byKey[key];
+  final _sectionsCache=<String,List<CanonicalEpisode>>{};
+  List<CanonicalEpisode> forSection(String id)=>_sectionsCache.putIfAbsent(id,()=>
+    List.unmodifiable(episodes.where((e)=>e.section==id).toList()
+      ..sort((a,b)=>a.irregular&&b.irregular
+        ?EpisodeOrdinal.fromKey(a.key.number)!.order.compareTo(EpisodeOrdinal.fromKey(b.key.number)!.order)
+        :a.number.compareTo(b.number))));
+  late final bool playable=episodes.any((e)=>e.destinations.isNotEmpty);
+  late final sourceSummary=_sourceSummary();
+  ({Map<String,CatalogSourceDetail> sources,Set<CatalogAudio> audios,Set<EpisodeEdition> editions}) _sourceSummary(){
+    final sources=<String,CatalogSourceDetail>{};
+    final audios=<CatalogAudio>{},editions=<EpisodeEdition>{};
+    for(final e in episodes){
+      for(final d in e.destinations){
+        sources.putIfAbsent(d.source.package,()=>d.source);
+        audios.add(d.audio);editions.add(d.edition);
+      }
+    }
+    return (sources:Map.unmodifiable(sources),audios:Set.unmodifiable(audios),editions:Set.unmodifiable(editions));
+  }
 
-  Map<int,EpisodeEdition> playlistEditions(EpisodeDestination target)=>{
-    for(final e in episodes)for(final d in e.destinations)
-      if(d.timeline==null&&d.source.key==target.source.key&&d.group==target.group)d.index:d.edition,
-  };
-  Map<int,CanonicalEpisodeKey> playlistKeys(EpisodeDestination target)=>{
-    for(final e in episodes)
-      for(final d in e.destinations)
-        if(d.timeline==null&&d.source.key==target.source.key&&d.group==target.group)d.index:e.key,
-  };
+  final _playlists=<(CatalogSourceKey,int),({Map<int,CanonicalEpisodeKey> keys,Map<int,EpisodeEdition> editions})>{};
+  ({Map<int,CanonicalEpisodeKey> keys,Map<int,EpisodeEdition> editions}) _playlist(EpisodeDestination target)=>
+    _playlists.putIfAbsent((target.source.key,target.group),(){
+      final keys=<int,CanonicalEpisodeKey>{},editions=<int,EpisodeEdition>{};
+      for(final e in episodes){
+        for(final d in e.destinations){
+          if(d.timeline!=null||d.source.key!=target.source.key||d.group!=target.group)continue;
+          keys[d.index]=e.key;editions[d.index]=d.edition;
+        }
+      }
+      return (keys:Map.unmodifiable(keys),editions:Map.unmodifiable(editions));
+    });
+  Map<int,EpisodeEdition> playlistEditions(EpisodeDestination target)=>_playlist(target).editions;
+  Map<int,CanonicalEpisodeKey> playlistKeys(EpisodeDestination target)=>_playlist(target).keys;
+
+  final _coverageCache=<(CatalogAudio?,EpisodeEdition?),Map<String,double>>{};
 }
 
 class SourcePreference {
@@ -352,6 +448,20 @@ abstract final class SourceSelection {
     (preference.edition==null||d.edition==preference.edition)&&
     (preference.mode!=SourceMode.manual||d.source.package==preference.package);
   static Map<String,double> coverageFor(UnifiedEpisodeCatalog catalog,SourcePreference preference,
+      {bool Function(EpisodeDestination)? available}){
+    if(available==null){
+      final key=(preference.audio,preference.edition);
+      final hit=catalog._coverageCache[key];
+      if(hit!=null)return hit;
+      final result=Map<String,double>.unmodifiable(_coverage(catalog,preference));
+      // Only a few combinations are useful while the user changes filters.
+      if(catalog._coverageCache.length>=8)catalog._coverageCache.remove(catalog._coverageCache.keys.first);
+      catalog._coverageCache[key]=result;
+      return result;
+    }
+    return _coverage(catalog,preference,available:available);
+  }
+  static Map<String,double> _coverage(UnifiedEpisodeCatalog catalog,SourcePreference preference,
       {bool Function(EpisodeDestination)? available}){
     final result=<String,double>{},total=catalog.episodes.length;
     if(total==0)return result;

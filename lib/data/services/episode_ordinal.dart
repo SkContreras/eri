@@ -66,14 +66,21 @@ class EpisodeOrdinal {
 
 enum EpisodeEdition { unknown, television, bluray, uncut, censored, extended }
 
+final _editionPatterns=<EpisodeEdition,RegExp>{
+  EpisodeEdition.bluray:RegExp(r'\b(?:blu[ -]?ray|bd)\b'),
+  EpisodeEdition.television:RegExp(r'\b(?:tv|television|televisi[oó]n)\b'),
+  EpisodeEdition.uncut:RegExp(r'\b(?:uncut|uncensored|sin censura)\b'),
+  EpisodeEdition.censored:RegExp(r'\b(?:censored|censurada|censurado)\b'),
+  EpisodeEdition.extended:RegExp(r'\b(?:extended|extendida|extendido)\b'),
+};
+
 EpisodeEdition episodeEdition(ExtensionEpisode episode,ExtensionEpisodeGroup group,String title){
   final value=(episode.edition??group.edition??'${group.title} $title').toLowerCase();
-  final found=<EpisodeEdition>{
-    if(RegExp(r'\b(?:blu[ -]?ray|bd)\b').hasMatch(value))EpisodeEdition.bluray,
-    if(RegExp(r'\b(?:tv|television|televisi[oó]n)\b').hasMatch(value))EpisodeEdition.television,
-    if(RegExp(r'\b(?:uncut|uncensored|sin censura)\b').hasMatch(value))EpisodeEdition.uncut,
-    if(RegExp(r'\b(?:censored|censurada|censurado)\b').hasMatch(value))EpisodeEdition.censored,
-    if(RegExp(r'\b(?:extended|extendida|extendido)\b').hasMatch(value))EpisodeEdition.extended,
-  };
-  return found.length==1?found.single:EpisodeEdition.unknown;
+  var found=EpisodeEdition.unknown;
+  for(final entry in _editionPatterns.entries){
+    if(!entry.value.hasMatch(value))continue;
+    if(found!=EpisodeEdition.unknown)return EpisodeEdition.unknown;
+    found=entry.key;
+  }
+  return found;
 }

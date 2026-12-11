@@ -1,3 +1,5 @@
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'dart:convert';
@@ -100,6 +102,11 @@ class DatabaseService {
     return first;
   }
 
+  /// Only the latest matching anime history is needed for legacy migration.
+  static Future<History?> getLatestAnimeHistory(String package,String url) =>
+      db.historys.where().packageUrlEqualTo(package,url)
+          .filter().typeEqualTo(ExtensionType.bangumi).sortByDateDesc().findFirst();
+
   static Future<List<JiruHubDetail>> getRecentCatalogDetails() =>
       db.jiruHubDetails.where().sortByUpdateTimeDesc().limit(60).findAll();
 
@@ -145,9 +152,12 @@ class DatabaseService {
     if (extensionSetting == null) {
       return null;
     }
+    if(extensionSetting.value==value)return extensionSetting.id;
     extensionSetting.value = value;
-    debugPrint(extensionSetting.value);
-    return db.writeTxn(() => db.extensionSettings.put(extensionSetting));
+    final id=await db.writeTxn(() => db.extensionSettings.put(extensionSetting));
+    CatalogPageCache.shared.invalidatePackage(package);
+    CatalogDetailCache.shared.invalidatePackage(package);
+    return id;
   }
 
   // 获取扩展设置
@@ -279,20 +289,21 @@ class DatabaseService {
     );
   }
 
-  // 获取 TMDB 数据
-  static Future<TMDBDetail?> getTMDBDetail(int tmdbID) async {
-    final tmdb = await db.tMDBs.get(tmdbID);
-    if (tmdb == null) {
-      return null;
-    }
-    try {
-      return TMDBDetail.fromJson(
-        Map<String, dynamic>.from(
-          jsonDecode(tmdb.data) as Map<String, dynamic>,
-        ),
-      );
-    } catch (e) {
-      return null;
-    }
+  // Read distinct local IDs in one Isar operation, not one query per anime.
+  static Future<Map<int,TMDBDetail>> getTMDBDetails(Iterable<int> ids) async {
+    final keys=ids.where((id)=>id>=0).toSet().toList();
+    if(keys.isEmpty)return {};
+    final rows=await db.tMDBs.getAll(keys);
+    return {for(var i=0;i<keys.length;i++)
+      if(_decodeTMDB(rows[i]) case final detail?)keys[i]:detail};
   }
+
+  static TMDBDetail? _decodeTMDB(TMDB? tmdb){
+    if(tmdb==null)return null;
+    try{return TMDBDetail.fromJson(
+      Map<String,dynamic>.from(jsonDecode(tmdb.data) as Map<String,dynamic>));}
+    catch(_){return null;}
+  }
+  static Future<TMDBDetail?> getTMDBDetail(int tmdbID) async =>
+    _decodeTMDB(await db.tMDBs.get(tmdbID));
 }

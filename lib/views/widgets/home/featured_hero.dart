@@ -97,6 +97,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   final _youtubeBounds = GlobalKey();
   late final _visibilityObserver = PreviewVisibilityObserver(_checkGeometry);
   Size? _visibilityLayoutSize;
+  bool _geometryFits = false;
+  bool _layoutFits = false;
   ScrollPosition? _homeScroll;
   bool _scrollPaused = false;
 
@@ -124,8 +126,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _mediaController.setScrollPaused(paused);
       widget.onScrollPauseChanged?.call(paused);
     }
+    final geometryChanged = _geometryFits != _layoutFits;
+    _geometryFits = _layoutFits;
     _checkVisibility();
-    if (changed && !paused) _syncPreview();
+    if (geometryChanged || changed && !paused) _syncPreview();
     _syncVisibilityWatchdog();
   }
 
@@ -142,7 +146,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _checkVisibility() {
     if (!mounted) return;
     final visible = _visible && _windowVisible && PreviewVisibility.check(_heroBounds.currentContext);
-    final native = visible && _youtubeSurface && PreviewVisibility.check(_youtubeBounds.currentContext, youtube: true);
+    final native = visible && _geometryFits && _youtubeSurface &&
+        PreviewVisibility.check(_youtubeBounds.currentContext, youtube: true);
     if (native != _nativeVisible || visible != _heroVisible) {
       PreviewDiagnostics.trace(PreviewTraceStage.visibility, visible: visible,
         nativeVisible: native, active: _visible, focused: _windowVisible);
@@ -156,7 +161,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       if (!visible) { _manualPreview = false; _invalidateTrailer(); }
       _syncPreview();
     }
-    if (visible && _youtubeSurface && _youtubeBounds.currentContext != null && !native) {
+    if (visible && _geometryFits && _youtubeSurface && _youtubeBounds.currentContext != null && !native) {
       _manualPreview = false;
       if (!_scrollPaused) _blockedUntilSelection = true;
       _mediaController.suspend();
@@ -350,7 +355,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (callback != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && key == _previewKey && state == _mediaController.state) {
-          callback(state);
+          widget.onMediaState?.call(state);
         }
       });
     }
@@ -432,6 +437,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         oldWidget.youtubeAllowed != widget.youtubeAllowed ||
         oldWidget.previewSeconds != widget.previewSeconds || oldWidget.item.youtubeId != widget.item.youtubeId ||
         oldWidget.item.malId != widget.item.malId ||
+        oldWidget.item.trailerAniListId != widget.item.trailerAniListId ||
+        oldWidget.item.trailerSeasonNumber != widget.item.trailerSeasonNumber ||
+        oldWidget.item.trailerHasPrequel != widget.item.trailerHasPrequel ||
+        oldWidget.item.artworkYear != widget.item.artworkYear ||
+        oldWidget.item.artworkFormat != widget.item.artworkFormat ||
         oldWidget.item.identity != widget.item.identity) {
       _syncPreview();
     }
@@ -461,20 +471,21 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _syncPreview() {
     // Keep a paused, safe native session in place. Visibility/lifecycle
     // loss still releases it and prevents background audio.
-    if (_scrollPaused && _previewVisible && !PlaybackIsolation.shared.episodeReserved &&
+    if (_scrollPaused && _geometryFits && _previewVisible && !PlaybackIsolation.shared.episodeReserved &&
         widget.profile.autoplay && widget.youtubeAllowed && (widget.autoplay || _manualPreview)) return;
     final enabled = !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
-        (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) && _previewVisible && !_scrollPaused;
-    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.youtubeId}|${widget.item.malId}|${widget.youtubeAllowed}|${widget.previewSeconds}';
+        (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) &&
+        _previewVisible && _geometryFits && !_scrollPaused;
+    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.youtubeId}|${widget.item.malId}|${widget.item.trailerAniListId}|${widget.item.trailerSeasonNumber}|${widget.item.trailerHasPrequel}|${widget.item.artworkYear}|${widget.item.artworkFormat}|${widget.youtubeAllowed}|${widget.previewSeconds}';
     if (_previewKey == key && _mediaController.state != FeaturedMediaState.suspended) return;
     _previewKey = key;
     _nativeVisible = false;
     _mediaController.setSurfaceVisible(false);
-    if (!_previewVisible || PlaybackIsolation.shared.episodeReserved) {
+    if (!_previewVisible || !_geometryFits || PlaybackIsolation.shared.episodeReserved) {
       _mediaController.suspend();
     } else {
       _mediaController.selectAnime(widget.item, enabled: enabled, profile: widget.profile,
-        allowYouTube: _canEmbed, limit: _previewLimit);
+        allowYouTube: _canEmbed, limit: _previewLimit, immediate: _manualPreview);
     }
   }
 
@@ -487,6 +498,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (!_windowVisible) return 'Activa la ventana de Sameeri para reproducir.';
     if (_scrollPaused) return 'Vuelve al inicio de la página para reproducir el avance.';
     if (!_heroVisible) return 'Muestra más de la mitad del área destacada.';
+    if (!_geometryFits) return 'Amplía la ventana para reproducir el avance.';
     if (!_allowsTrailerLookup(item)) return _previewPermissionRequired;
     if (!_hasYouTube(item)) return 'No hay una fuente de avance disponible.';
     if (!widget.youtubeAllowed) return _previewPermissionRequired;
@@ -537,9 +549,10 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
     setState(() => _foreground = _canCheckWindow(state));
-    // On desktop, Flutter can report inactive during a focus transition.
-    // Suspend immediately and let the native focus check decide on recovery.
-    if (state != AppLifecycleState.resumed) _windowUnavailable();
+    // Desktop inactive also occurs while focus moves into the embedded
+    // WebView. Native blur/minimize still suspend immediately; verify focus
+    // instead of destroying a valid player on this transient Flutter event.
+    if (!_foreground) _windowUnavailable();
     if (_foreground) unawaited(_refreshWindow());
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
@@ -583,15 +596,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         final geometry = YouTubePreviewGeometry.calculate(
           constraints.maxWidth, math.min(heroHeight, viewportHeight),
         );
-        final youtube = _previewVisible && _youtubeSurface ? _mediaController.surface : null;
-        if (youtube != null && !geometry.fits) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && identical(_mediaController.surface, youtube)) {
-              PreviewDiagnostics.trace(PreviewTraceStage.geometryRejected);
-              _mediaController.skip();
-            }
-          });
+        if (_layoutFits != geometry.fits) {
+          _layoutFits = geometry.fits;
+          _visibilityObserver.request();
         }
+        final youtube = _previewVisible && _youtubeSurface && geometry.fits
+            ? _mediaController.surface : null;
         final backdrop = AnimatedContainer(
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
           padding: const EdgeInsets.all(1.4),
@@ -659,7 +669,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final identity = widget.item.identity;
     final imageIndex = _imageIndex;
     final image = current == null ? const SizedBox.expand() : HeroArtwork(
-      key: ValueKey('$identity|${current.source}'),
+      key: ValueKey(identity), gapless: true,
       provider: _provider(current.source),
       alignment: current.poster ? Alignment.center : Alignment.centerRight,
       onFailure: () {
@@ -671,9 +681,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     );
     return Stack(fit: StackFit.expand, children: [
       if (current != null)
-        current.poster && widget.profile.animations
-          ? ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: image))
-          : image,
+        ClipRect(child: ImageFiltered(
+          enabled: current.poster && widget.profile.animations,
+          imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9), child: image)),
     ]);
   }
 

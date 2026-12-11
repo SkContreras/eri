@@ -7,6 +7,48 @@ import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'package:jiruhub/services/media/torrent_lease.dart';
 
 void main() {
+  test('metric sampling has no timers while paused and resumes once', () {
+    fakeAsync((clock) {
+      var quality = 0;
+      var taste = 0;
+      final samples = PlaybackSamplingTimers(
+        onQuality: () { quality++; },
+        onTaste: () { taste++; },
+      );
+
+      expect(samples.setPlaying(false), isFalse);
+      expect(clock.pendingTimers, isEmpty);
+      clock.elapse(const Duration(minutes: 1));
+      expect(quality, 0);
+      expect(taste, 0);
+
+      expect(samples.setPlaying(true), isTrue);
+      expect(samples.setPlaying(true), isFalse);
+      expect(clock.pendingTimers, hasLength(2));
+      clock.elapse(const Duration(seconds: 4));
+      expect(quality, 4);
+      expect(taste, 2);
+
+      expect(samples.setPlaying(false), isTrue);
+      expect(samples.setPlaying(false), isFalse);
+      expect(clock.pendingTimers, isEmpty);
+      clock.elapse(const Duration(minutes: 1));
+      expect(quality, 4);
+      expect(taste, 2);
+
+      expect(samples.setPlaying(true), isTrue);
+      clock.elapse(const Duration(seconds: 2));
+      expect(quality, 6);
+      expect(taste, 3);
+      samples.dispose();
+      expect(samples.setPlaying(true), isFalse);
+      expect(clock.pendingTimers, isEmpty);
+      clock.elapse(const Duration(minutes: 1));
+      expect(quality, 6);
+      expect(taste, 3);
+    });
+  });
+
   test(
     'pointer activity preserves three-second hiding without idle rebuilds',
     () {

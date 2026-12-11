@@ -20,9 +20,9 @@ void main() {
 
   test('cache pruning respects per-entry TTL and preserves persistent identities', () {
     final entries = <String, Object>{
-      'sameeri.discovery.v3.rec.title.old': cached(const Duration(hours: 24)),
-      'sameeri.discovery.v3.meta.trailer.5': cached(const Duration(hours: 25)),
-      'sameeri.discovery.v3.rec.home.catalog.v1': cached(const Duration(hours: 1)),
+      'sameeri.discovery.v3.rec.title.old': cached(const Duration(days: 7)),
+      'sameeri.discovery.v3.meta.trailer.5': cached(const Duration(days: 8)),
+      'sameeri.discovery.v3.rec.home.catalog.v1': cached(const Duration(days: 1)),
       'sameeri.discovery.v3.rec.global.trait.frequency.v1': cached(const Duration(days: 6)),
       'sameeri.discovery.v2.rec.title.fresh': cached(const Duration(hours: 2)),
       'sameeri.discovery.v3.rec.identity.source': {'id': 42},

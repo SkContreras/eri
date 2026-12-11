@@ -19,7 +19,7 @@ class DateTileDialog extends StatefulWidget {
 }
 
 class _DateTileDialogState extends State<DateTileDialog> {
-  _buildContent() {
+  Widget _buildContent() {
     if (widget.value == null) {
       return Text(widget.title);
     }

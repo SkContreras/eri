@@ -99,9 +99,15 @@ class CatalogResults {
       final dates = rows.map((r) => ExtensionListItem.readReleaseDate(r.match.item.releaseDate))
           .whereType<String>().toSet().toList()..sort((a,b) => a.length.compareTo(b.length));
       final datesAgree = dates.isEmpty || dates.every((date) => dates.last.startsWith(date));
+      final counts=rows.map((r)=>r.count).whereType<int>().toSet();
+      // Different published counts are expected for ongoing anime with a
+      // corroborated common identity, never for an unverified title bucket.
+      final ongoing=rows.every((r)=>r.identity.id!=null&&r.identity.media?['status']=='RELEASING'&&
+        (r.count==null||r.count!>0&&
+          (r.identity.media!['episodes'] is! int||r.count!<=(r.identity.media!['episodes'] as int))));
       if (datesAgree && artworkIds.length <= 1 && rows.map((r) => r.match.source.package).toSet().length == rows.length &&
           rows.map((r) => r.year).whereType<int>().toSet().length <= 1 &&
-          rows.map((r) => r.count).whereType<int>().toSet().length <= 1) {
+          (counts.length<=1||ongoing)) {
         mergeable.add(entry.key);
       }
     }
@@ -141,8 +147,9 @@ class CatalogResults {
         return 2;
       }
       final positions = {for (var i = 0; i < titles.length; i++) titles[i]: i};
+      final ranks = {for (final title in titles) title: rank(title)};
       titles.sort((a, b) {
-        final order = rank(a).compareTo(rank(b));
+        final order = ranks[a]!.compareTo(ranks[b]!);
         return order == 0 ? positions[a]!.compareTo(positions[b]!) : order;
       });
     }
@@ -198,8 +205,9 @@ class CatalogResults {
     final positions = {for (int i = 0; i < rows.length; i++) rows[i]: i};
     num? value(CatalogTitle item) => order == CatalogOrder.popular ? item.relativePopularity :
         item.releaseDate == null ? null : int.parse(item.releaseDate!.replaceAll('-', '').padRight(8, '0'));
+    final values = {for(final row in rows) row:value(row)};
     rows.sort((a, b) {
-      final left = value(a), right = value(b);
+      final left = values[a], right = values[b];
       if (left == null && right != null) return 1;
       if (right == null && left != null) return -1;
       final cmp = (left ?? 0).compareTo(right ?? 0);
@@ -249,7 +257,7 @@ class CatalogDisplayGroup {
   final bool possible, artwork;
   final int? canonicalRoot;
   final String? canonicalTitle;
-  int get sourceCount => matches.map((match) => match.source.package).toSet().length;
+  late final int sourceCount = matches.map((match) => match.source.package).toSet().length;
 }
 
 class _VisualAssociation {

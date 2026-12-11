@@ -85,7 +85,12 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
         ));
       }
       if (setting.type == ExtensionSettingType.radio) {
-        final map = Map<String, String>.from(jsonDecode(setting.options!));
+        final Object? options = jsonDecode(setting.options ?? '{}');
+        if (options is! Map<String, Object?>) continue;
+        final map = {
+          for (final entry in options.entries)
+            if (entry.value case final String value) entry.key: value,
+        };
         list.add(SettingsRadiosTile(
           isCard: true,
           title: setting.title,

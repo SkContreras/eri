@@ -39,7 +39,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   @override
   void initState() {
     c = Get.put(MainController());
-    if (JiruHubStorage.getSetting(SettingKey.autoCheckUpdate)) {
+    if (JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
       ApplicationUtils.checkUpdate(context);
     }
     windowManager.addListener(this);
@@ -315,7 +315,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
   @override
   void initState() {
     c = Get.put(MainController());
-    if (JiruHubStorage.getSetting(SettingKey.autoCheckUpdate)) {
+    if (JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
       ApplicationUtils.checkUpdate(context);
     }
     super.initState();

@@ -90,7 +90,8 @@ class HeroTmdbArtwork {
         });
         if (epoch != _epoch || !_allowed(recommendation) || response.data is! Map) return empty;
         final rows = response.data['results'];
-        if (rows is! List || (response.data['total_pages'] is num && response.data['total_pages'] > 1)) return empty;
+        final Object? totalPages = response.data['total_pages'];
+        if (rows is! List || (totalPages is num && totalPages > 1)) return empty;
         final id = exactMatch(rows, titles, year, type);
         if (id == null) return empty;
         final images = await credential.get<dynamic>(dio ?? _dio, '$type/$id/images', cancelToken: token, query: {

@@ -6,6 +6,8 @@ import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
@@ -20,7 +22,8 @@ class SearchPageController extends GetxController {
   }) : _readAdultPermission = adultPermission ?? SearchSourceAccess.adultAllowed,
        _permissionChanges = permissionChanges,
        _runtimes = runtimes ?? (() => ExtensionUtils.runtimes.values),
-       _scheduler = scheduler ?? DiscoverRequestScheduler.shared;
+       _scheduler = scheduler ?? DiscoverRequestScheduler.shared,
+       _pageCache = runtimes==null?CatalogPageCache.shared:CatalogPageCache();
 
   final bool Function() _readAdultPermission;
   final Stream<dynamic>? _permissionChanges;
@@ -30,6 +33,7 @@ class SearchPageController extends GetxController {
   Worker? _searchWorker;
   bool _closed = false;
   final DiscoverRequestScheduler _scheduler;
+  final CatalogPageCache _pageCache;
   DiscoverCancellation _request = DiscoverCancellation();
   DiscoverFilterSelection filterSelection = DiscoverFilters.empty;
 
@@ -62,6 +66,8 @@ class SearchPageController extends GetxController {
 
   void _permissionChanged() {
     if (_closed) return;
+    _pageCache.clear();
+    CatalogDetailCache.shared.clear();
     // Invalidate BEFORE publishing a filtered list. An in-flight adult
     // response can never repopulate the list after the setting is revoked.
     _nextGeneration();
@@ -109,6 +115,7 @@ class SearchPageController extends GetxController {
     if (cuurentExtensionType.value != type) filterSelection = DiscoverFilters.empty;
     cuurentExtensionType.value = type;
     final exts = _runtimes().toList();
+    _pageCache.retainRuntimes(exts);
     if (type != null) {
       exts.removeWhere((element) => element.extension.type != type);
     }
@@ -158,39 +165,49 @@ class SearchPageController extends GetxController {
     final request = _request;
     final selection = filterSelection;
     bool current(SearchResult source) => !_closed && generation == _generation &&
-        !request.cancelled && _allowed(source.runitme);
+        !request.cancelled && _allowed(source.runitme) &&
+        _runtimes().any((r)=>identical(r,source.runitme));
     for (final source in sources) {
       source.completed = false;
       source.error = null;
     }
     searchResultList.refresh();
+    Future<void> loadSchema(SearchResult source,{bool optional=false}) async {
+      if (!source.runitme.extension.discoverFilters || source.nativeSchema != null ||
+          !current(source)) return;
+      try {
+        final schema = await _scheduler.schedule(source.runitme, request,
+          () => source.runitme.createFilter(), background:optional);
+        if (current(source)) {
+          source.nativeSchema = DiscoverFilters.compatible(schema);
+          if(optional)searchResultList.refresh();
+        }
+      } catch (_) {
+        // A failed capability probe must not block the catalog.
+      }
+    }
+    final firstPages=sources.where((source)=>source.page==0).toList();
     await Future.wait(sources.map((source) async {
       if (!current(source)) return;
       final next = source.page + 1;
       try {
-        Future<void> loadSchema() async {
-          if (!source.runitme.extension.discoverFilters || source.nativeSchema != null ||
-              !current(source)) return;
-          try {
-            final schema = await _scheduler.schedule(source.runitme, request,
-              () => source.runitme.createFilter());
-            if (current(source)) source.nativeSchema = DiscoverFilters.compatible(schema);
-          } catch (_) {
-            // A failed capability probe is not a failed catalog request.
-            // Keep local filtering available, and retry the probe on renewal.
-          }
-        }
-
         if (next == 1 && DiscoverFilters.active(selection)) {
-          await loadSchema();
+          await loadSchema(source);
           if (!current(source)) return;
           source.nativeApplied = DiscoverFilters.native(source.nativeSchema ?? const {}, selection);
         }
         final filters = source.nativeApplied;
-        final batch = await _scheduler.schedule(source.runitme, request, () =>
+        // Keep only successful, unfiltered first pages in the short-lived
+        // session cache. Pagination and explicit retries always hit the source.
+        final cacheable=next==1&&!DiscoverFilters.active(selection)&&
+          !source.runitme.extension.nsfw;
+        final cacheRevision=_pageCache.revision;
+        final hit=cacheable?_pageCache.read(source.runitme,query):null;
+        final batch = hit ?? await _scheduler.schedule<List<ExtensionListItem>>(source.runitme, request, () =>
           query.isEmpty && filters.isEmpty ? source.runitme.latest(next) :
             source.runitme.search(query, next, filter: filters.isEmpty ? null : DiscoverFilters.copy(filters)));
         if (!current(source)) return;
+        if(cacheable&&hit==null&&cacheRevision==_pageCache.revision)_pageCache.put(source.runitme,query,batch);
         final advance = DiscoverPagination.advance(source.result ?? const [], batch,
           page: next, noProgress: source.noProgress, limit: source.resultLimit);
         source.result = advance.items;
@@ -198,9 +215,8 @@ class SearchPageController extends GetxController {
         source.noProgress = advance.noProgress;
         source.endReason = advance.end;
         source.hasMore = advance.hasMore;
-        // Publish the page before fetching optional native filter choices.
-        searchResultList.refresh();
-        if (next == 1 && !DiscoverFilters.active(selection)) await loadSchema();
+        // The finally block publishes data and completion together. Optional
+        // filters must never occupy slots ahead of the other first pages.
       } catch (error) {
         if (current(source)) source.error = error is TimeoutException
             ? 'Timeout' : error.runtimeType.toString();
@@ -211,10 +227,17 @@ class SearchPageController extends GetxController {
         }
       }
     }));
+    if(!DiscoverFilters.active(selection)&&!request.cancelled){
+      for(final source in firstPages){
+        if(source.error==null&&current(source))unawaited(loadSchema(source,optional:true));
+      }
+    }
   }
 
   void callRefresh() {
     if (_closed) return;
+    _pageCache.clear();
+    CatalogDetailCache.shared.retainRuntimes(_runtimes());
     accessChanges.value++;
     if (isPageOpen) {
       getRuntime(type: cuurentExtensionType.value);

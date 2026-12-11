@@ -78,9 +78,10 @@ void main() {
   });
 
   test('pagination deduplicates repeats, retries failed pages and ignores an obsolete load', () async {
-    final c = SearchPageController(adultPermission: () => false,
-      permissionChanges: const Stream<void>.empty(), scheduler: DiscoverRequestScheduler());
     final a = Source('A');
+    final c = SearchPageController(adultPermission: () => false,
+      runtimes: () => [a],
+      permissionChanges: const Stream<void>.empty(), scheduler: DiscoverRequestScheduler());
     c.searchResultList.add(SearchResult(runitme: a));
     final initial = c.getResult(0);
     a.pages[1]!.complete([first]);

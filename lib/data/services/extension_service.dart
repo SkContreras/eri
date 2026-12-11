@@ -23,6 +23,21 @@ import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
 
 class ExtensionService {
+  ExtensionService();
+
+  /// Register metadata without constructing a QuickJS VM. The script snapshot
+  /// matches the installed version even if a watcher update is still pending.
+  ExtensionService.deferred(Extension ext, {required String script})
+      : _deferredScript = script, _deferred = true {
+    _configure(ext);
+  }
+
+  String? _deferredScript;
+  bool _deferred = false;
+  bool _runtimeCreated = false;
+
+  bool get isAvailable => !_retired && (isinit || _deferred);
+
   static const bool _useLegacyJscBridge = false;
   late ExtensionJavascriptRuntime runtime;
   late Extension extension;
@@ -35,7 +50,7 @@ class ExtensionService {
   final _operations = ExtensionOperationQueue();
   bool _retired = false;
   DiscoverCancellation? _activeDiscovery;
-  Future<ExtensionService> initRuntime(Extension ext, {String? script}) async {
+  void _configure(Extension ext) {
     extension = ext;
     className = extension.package.replaceAll('.', '');
     // example: if the package name is com.example.extension the class name will be comexampleextension
@@ -44,26 +59,35 @@ class ExtensionService {
     if (!className.isAlphabetOnly) {
       className = "${className.replaceAll(RegExp(r'[^a-zA-z]'), '')}Renamed";
     }
-    // 读取文件
-    final file =
-        File('${ExtensionUtils.extensionsDir}/${extension.package}.js');
-    final content = script ?? await file.readAsString();
+  }
 
+  Future<ExtensionService> initRuntime(Extension ext, {String? script}) async {
+    _configure(ext);
+    final content = script ?? await File(
+      '${ExtensionUtils.extensionsDir}/${extension.package}.js',
+    ).readAsString();
+    await _startRuntime(content);
+    return this;
+  }
+
+  Future<void> _startRuntime(String content) async {
+    _checkActive();
     // 初始化runtime
     // Experimental branch: use the same QuickJS-NG engine and direct bridge.
     runtime = ExtensionJavascriptRuntime();
+    _runtimeCreated = true;
     final initialization = DiscoverCancellation();
     _activeDiscovery = initialization;
     try {
       await runtime.run(() => _initializeRuntime(content));
-      return this;
     } catch (_) {
       // No caller owns this runtime until initialization succeeds. Cancel any
       // load() requests before releasing the partially initialized native VM.
       initialization.cancel('Extension initialization failed');
-      _retired = true;
+      if (!_deferred) _retired = true;
       isinit = false;
       try { await runtime.close(); } catch (_) {}
+      _runtimeCreated = false;
       rethrow;
     } finally {
       _activeDiscovery = null;
@@ -704,8 +728,17 @@ async function stringify(callback) {
     return _operations.run(() async {
       _checkActive();
       scope?.throwIfCancelled();
-      _activeDiscovery = scope;
       try {
+        if (_deferred && !isinit) {
+          // The same operation queue serializes initialization and all JS work.
+          // A second caller never creates another VM for this service.
+          await _startRuntime(_deferredScript!);
+          _deferredScript = null;
+          _deferred = false;
+        }
+        _checkActive();
+        scope?.throwIfCancelled();
+        _activeDiscovery = scope;
         final result = await fun();
         _checkActive();
         scope?.throwIfCancelled();
@@ -721,10 +754,22 @@ async function stringify(callback) {
     });
   }
 
+  /// Settings must run load() before querying the registered fields.
+  Future<void> ensureReady() => runExtension(() async {});
+
   Future<void> retire() async {
     if (_retired) return;
     _retired = true;
-    await _operations.run(runtime.close);
+    _deferredScript = null;
+    // A cold service owns no native resources. An in-flight initialization
+    // or operation is allowed to settle before its VM is closed.
+    await _operations.run(() async {
+      if (_runtimeCreated) {
+        await runtime.close();
+        _runtimeCreated = false;
+      }
+      isinit = false;
+    });
   }
 
   void _checkActive() {

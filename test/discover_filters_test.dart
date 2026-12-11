@@ -52,6 +52,15 @@ class _Source extends ExtensionService {
 SearchResult result(String package, List<ExtensionListItem> rows,
     {ExtensionType type = ExtensionType.bangumi}) => SearchResult(
     runitme: _Source(package, type: type), result: rows, completed: true);
+class _SlowSchema extends _Source {
+  _SlowSchema():super('slow',native:true);
+  final pending=Completer<Map<String,ExtensionFilter>>();
+  @override
+  Future<Map<String,ExtensionFilter>> createFilter({Map<String,List<String>>? filter}){
+    probes++;return pending.future;
+  }
+}
+
 Future<void> tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
@@ -70,6 +79,7 @@ void main() {
 
   test('native flag is opt-in and backwards compatible with legacy manifests', () {
     const legacy = '''
+// ==MiruExtension==
 // @name Demo
 // @package demo
 // @author Demo
@@ -78,11 +88,30 @@ void main() {
 // @license MIT
 // @type bangumi
 // @webSite https://example.invalid
+// ==/MiruExtension==
 ''';
     expect(ExtensionUtils.parseExtension(legacy).discoverFilters, isFalse);
-    final native = ExtensionUtils.parseExtension('$legacy\n// @discoverFilters true');
+    final native = ExtensionUtils.parseExtension(legacy.replaceFirst(
+      '// ==/MiruExtension==', '// @discoverFilters true\n// ==/MiruExtension=='));
     expect(native.discoverFilters, isTrue);
     expect(Extension.fromJson(native.toJson()).discoverFilters, isTrue);
+  });
+
+  test('slow optional filter schema does not block first-page completion',()async{
+    final source=_SlowSchema();
+    final controller=SearchPageController(adultPermission:()=>false,
+      permissionChanges:const Stream<void>.empty(),runtimes:()=>[source],
+      scheduler:DiscoverRequestScheduler());
+    controller.onInit();controller.getRuntime();
+    await tick();
+    expect(source.probes,1);
+    expect(controller.searchResultList.single.completed,isTrue);
+    expect(controller.searchResultList.single.result,isNotEmpty);
+    expect(controller.searchResultList.single.nativeSchema,isNull);
+    source.pending.complete(schema);
+    await tick();
+    expect(controller.searchResultList.single.nativeSchema,isNotNull);
+    controller.onClose();
   });
 
   test('selected filters restart native and local sources; pagination preserves mapped values', () async {

@@ -1,17 +1,25 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
+import 'package:jiruhub/data/services/home_activity_store.dart';
+import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/discovery_cache_policy.dart';
+import 'package:jiruhub/data/services/discovery_response_cache.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/offline_anime_index.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
@@ -69,12 +77,18 @@ class AnimeDiscovery {
       final prefix = recommendation ? 'sameeri.discovery.v2.rec.' : 'sameeri.discovery.v2.meta.';
       final keys = box.keys.whereType<String>().where((k) =>
           k.startsWith(prefix) || k.startsWith(prefix.replaceFirst('.v2.', '.v3.')) || k.startsWith('sameeri.discovery.v1.')).toList();
-      await box.deleteAll(keys);
-      if (recommendation) {
-        await box.delete(SettingKey.homeLastRecommendation);
-        await box.delete(SettingKey.homeRecommendationHistory);
-        await box.delete(SettingKey.homePlaybackTaste);
-      }
+      // Queue privacy deletion immediately, before other disk awaits.
+      await Future.wait<void>([
+        if (recommendation) ...[
+          PlaybackTasteStore.clear(),
+          if (JiruHubStorage.homeActivity != null)
+            JiruHubStorage.homeActivity!.clearMap(HomeActivityStore.exposureKey),
+          box.delete(SettingKey.homeLastRecommendation),
+        ],
+        box.deleteAll(keys),
+        if(JiruHubStorage.discoveryResponses!=null)
+          JiruHubStorage.discoveryResponses!.clearScope(recommendation),
+      ]);
     }
     await write;
   }
@@ -122,16 +136,75 @@ class AnimeDiscovery {
   }
 
   static DateTime? _lastPruned;
+  static const _homeCacheKey='sameeri.discovery.v3.rec.home.catalog.v1';
+  static final _flights=CacheSingleFlight<(String,CancelToken),({dynamic data,bool stale})>();
+
+  static Future<Map?> _readResponse(String key)async{
+    final disk=JiruHubStorage.discoveryResponses;
+    if(disk!=null&&key!=_homeCacheKey){
+      try{
+        final saved=await disk.read(key,DateTime.now());
+        if(saved!=null)return saved;
+      }catch(_){}
+    }
+    final saved=JiruHubStorage.settings.get(key);
+    return saved is Map?saved:null;
+  }
+
+  static Future<void> _writeResponse(String key,Map saved,CancelToken token,bool recommendation)async{
+    bool active()=>_allowed(recommendation)&&!token.isCancelled;
+    if(!active())return;
+    final disk=JiruHubStorage.discoveryResponses;
+    if(disk!=null&&key!=_homeCacheKey){
+      final suffix=DiscoveryCachePolicy.responseKey(key);
+      if(suffix==null)return;
+      if(await disk.put(key,saved,DiscoveryCachePolicy.retention(suffix,saved['data']),allowed:active)){
+        if(active()&&JiruHubStorage.settings.containsKey(key))await JiruHubStorage.settings.delete(key);
+      }
+      return;
+    }
+    // Only the single public Home snapshot needs synchronous access.
+    // Keep the legacy backend for tests/optional disk initialization failures.
+    if(active()&&utf8.encode(key).length<=255)await JiruHubStorage.settings.put(key,saved);
+  }
+
   static Future<void> pruneCache({bool force = false}) async {
     final now = DateTime.now();
     if (!force && _lastPruned != null &&
         now.difference(_lastPruned!) < const Duration(minutes: 10)) return;
     _lastPruned = now;
     try {
-      final box = JiruHubStorage.settings;
-      final keys = DiscoveryCachePolicy.pruneKeys(
-          box.keys.toList(), (key) => box.get(key), now);
-      if (keys.isNotEmpty) await box.deleteAll(keys);
+      final box=JiruHubStorage.settings;
+      final disk=JiruHubStorage.discoveryResponses;
+      final keys=DiscoveryCachePolicy.pruneKeys(box.keys.toList(),(key)=>box.get(key),now);
+      if(keys.isNotEmpty)await box.deleteAll(keys);
+      if(disk==null)return;
+      // Migrate the old disposable payloads off the eagerly loaded settings
+      // box in bounded steps. The public Home snapshot is intentionally retained.
+      for(final key in box.keys.whereType<String>().toList()){
+        if(key==_homeCacheKey)continue;
+        final suffix=DiscoveryCachePolicy.responseKey(key);
+        if(suffix==null)continue;
+        if(!key.startsWith('sameeri.discovery.v3.')){
+          // Old response schemas are no longer read. Keep durable identities.
+          await box.delete(key);
+          continue;
+        }
+        final recommendation=key.startsWith('sameeri.discovery.v3.rec.');
+        final token=_token(recommendation);
+        final saved=box.get(key);
+        if(saved is! Map)continue;
+        if(!_allowed(recommendation)){await box.delete(key);continue;}
+        if(!DiscoveryCachePolicy.usable(saved,suffix,now,stale:true))continue;
+        final migrated=await disk.put(key,saved,DiscoveryCachePolicy.retention(suffix,saved['data']),
+          allowed:()=>_allowed(recommendation)&&!token.isCancelled);
+        if(migrated&&identical(box.get(key),saved))await box.delete(key);
+        if(!migrated&&_allowed(recommendation)&&!token.isCancelled&&identical(box.get(key),saved)){
+          // Oversized disposable responses should not remain resident in RAM.
+          await box.delete(key);
+        }
+      }
+      await disk.prune();
     } catch (error) {
       logger.warning('[Discovery] Cache pruning failed: ${error.runtimeType}');
     }
@@ -144,28 +217,36 @@ class AnimeDiscovery {
     void Function()? onStale,
   }) async {
     if (!_allowed(recommendation)) return null;
-    final token = _token(recommendation);
-    final box = JiruHubStorage.settings;
-    final k = 'sameeri.discovery.v3.${recommendation ? 'rec' : 'meta'}.$key';
-    final saved = box.get(k);
-    if (!refresh && saved is Map && saved['at'] is int &&
-        (saved['at'] as int) <= DateTime.now().millisecondsSinceEpoch &&
-        DateTime.now().millisecondsSinceEpoch - (saved['at'] as int) <
-            ttl.inMilliseconds) {
+    final token=_token(recommendation);
+    bool active()=>_allowed(recommendation)&&!token.isCancelled;
+    final k='sameeri.discovery.v3.${recommendation?'rec':'meta'}.$key';
+    final saved=await _readResponse(k);
+    if(!active())return null;
+    if(!refresh&&saved!=null&&DiscoveryCachePolicy.usable(saved,key,DateTime.now(),ttl:ttl)){
       return saved['data'];
     }
-    try {
-      final data = await load(token);
-      if (!_allowed(recommendation) || token.isCancelled) return null;
-      await box.put(k, {'at': DateTime.now().millisecondsSinceEpoch, 'data': data});
-      if (recommendation && key.startsWith('home.catalog.')) catalogChanges.value++;
-      unawaited(pruneCache());
-      return data;
-    } catch (_) {
-      if (!_allowed(recommendation) || token.isCancelled || saved is! Map) return null;
-      onStale?.call();
-      return saved['data'];
-    }
+    final result=await _flights.run((k,token),()async{
+      try{
+        final data=await load(token);
+        if(!active())return (data:null,stale:false);
+        try{
+          await _writeResponse(k,{'at':DateTime.now().millisecondsSinceEpoch,'data':data},token,recommendation);
+        }catch(_){
+          // A disk/cache failure is not a failed network response.
+        }
+        if(!active())return (data:null,stale:false);
+        if(recommendation&&key.startsWith('home.catalog.'))catalogChanges.value++;
+        unawaited(pruneCache());
+        return (data:data,stale:false);
+      }catch(_){
+        return active()&&saved!=null&&saved['data']!=null&&
+          DiscoveryCachePolicy.usable(saved,key,DateTime.now(),stale:true)
+          ?(data:saved['data'],stale:true):(data:null,stale:false);
+      }
+    });
+    if(!active())return null;
+    if(result.stale)onStale?.call();
+    return result.data;
   }
 
   /// Only log diagnostic categories and HTTP status, never a query, variable,
@@ -251,19 +332,31 @@ class AnimeDiscovery {
     return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
   }
 
-  static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title) async {
+  static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title,
+      {Set<int> detailCounts=const {},int? artworkId}) async {
     if(title.trim().isEmpty||title.length>200||!metadataEnabled)return null;
-    final value=await _cached('series.title.${normalize(title)}',(token) async {
+    final query=AnimeTitleEvidence.withoutYear(title);
+    if(query.isEmpty)return null;
+    // Cache candidates, not a decision tied to one source's evidence.
+    final key=sha256.convert(utf8.encode(query.toLowerCase()));
+    final value=await _cached('series.title.v2.$key',(token) async {
       final result=await _query(r'query($q:String!){Page(page:1,perPage:12){media(search:$q,type:ANIME,isAdult:false){'
-        +_seriesFields+'}}}',{'q':title},token,stage:'series');
+        +_seriesFields+'}}}',{'q':query},token,stage:'series');
       final page=result?['Page'];
       final rows=page is Map<Object?,Object?>?page['media']:null;
-      if(rows is! List<Object?>)return null;
-      final matches=rows.whereType<Map<Object?,Object?>>().where((row)=>
-        row['isAdult']==false&&titles(row).any((name)=>normalize(name)==normalize(title))).toList();
-      return matches.length==1?matches.single:null;
+      return rows is List<Object?>?rows:null;
     },recommendation:false,ttl:const Duration(days:7));
-    return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
+    if(value is! List||!metadataEnabled)return null;
+    final rows=<int,Map<Object?,Object?>>{};
+    final candidates=<OfficialInstallment>[];
+    for(final row in value.whereType<Map<Object?,Object?>>()){
+      final parsed=OfficialInstallment.decode(row);
+      if(parsed!=null){rows[parsed.id]=row;candidates.add(parsed);}
+    }
+    final selected=OfficialInstallment.resolveTitle(candidates,title,
+      detailCounts:detailCounts,hint:artworkId);
+    final row=rows[selected?.id];
+    return row!=null&&metadataEnabled?await _enrichSeries(row):null;
   }
 
   static Future<Map?> lookup(String title, {bool recommendation = true}) async {
@@ -277,6 +370,76 @@ class AnimeDiscovery {
       return matches.length == 1 ? matches.single : null;
     }, recommendation: recommendation);
     return data is Map ? data : null;
+  }
+
+  /// Resolve the same exact-alias candidates as lookup(), in groups of four
+  /// instead of one HTTP round trip per seed. Reuse the existing title cache.
+  static Future<Map<String,Map>> lookupRecommendationTitles(Iterable<String> input)async{
+    final result=<String,Map>{};
+    if(!enabled)return result;
+    final token=_token(true);
+    final queries=<String,String>{};
+    for(final title in input){
+      final key=normalize(title);
+      if(key.isNotEmpty)queries.putIfAbsent(key,()=>title);
+      if(queries.length>=8)break;
+    }
+    final missing=<MapEntry<String,String>>[];
+    final now=DateTime.now().millisecondsSinceEpoch;
+    String cacheKey(String key)=>'sameeri.discovery.v3.rec.title.$key';
+    for(final entry in queries.entries){
+      final saved=await _readResponse(cacheKey(entry.key));
+      if(saved!=null&&DiscoveryCachePolicy.usable(saved,'title.${entry.key}',DateTime.fromMillisecondsSinceEpoch(now))){
+        final data=saved['data'];
+        if(data is Map)result[entry.key]=data;
+      }else{
+        missing.add(entry);
+      }
+    }
+    bool active()=>enabled&&!token.isCancelled;
+    Future<void> batch(List<MapEntry<String,String>> entries)async{
+      if(!active()||entries.isEmpty)return;
+      try{
+        final declarations=<String>[],sections=<String>[];
+        final variables=<String,dynamic>{};
+        for(var i=0;i<entries.length;i++){
+          declarations.add('\$q$i:String!');
+          sections.add('t$i:Page(page:1,perPage:8){media(search:\$q$i,type:ANIME,isAdult:false){'+_fields+'}}');
+          variables['q$i']=entries[i].value;
+        }
+        final data=await _query('query(${declarations.join(',')}){${sections.join(' ')}}',variables,token,stage:'home-seeds');
+        if(!active())return;
+        if(data==null)throw StateError('Missing seed metadata');
+        final writes=<String,dynamic>{};
+        for(var i=0;i<entries.length;i++){
+          final page=data['t$i'],key=entries[i].key;
+          final rows=page is Map?page['media']:null;
+          if(rows is! List)throw StateError('Invalid seed metadata');
+          final matches=rows.whereType<Map>().where((row)=>row['isAdult']==false&&
+              titles(row).any((title)=>normalize(title)==key)).toList();
+          final row=matches.length==1?matches.single:null;
+          if(row!=null)result[key]=row;
+          writes[cacheKey(key)]={'at':DateTime.now().millisecondsSinceEpoch,'data':row};
+        }
+        for(final entry in writes.entries){
+          if(!active())return;
+          try{await _writeResponse(entry.key,entry.value as Map,token,true);}catch(_){}
+        }
+        unawaited(pruneCache());
+      }catch(_){
+        // Preserve the old per-title fallback if the provider rejects a
+        // combined GraphQL query. Each batch stays sequential on fallback.
+        for(final entry in entries){
+          if(!active())return;
+          final row=await lookup(entry.value);
+          if(row!=null&&active())result[entry.key]=row;
+        }
+      }
+    }
+    await Future.wait([
+      for(var i=0;i<missing.length;i+=4)batch(missing.skip(i).take(4).toList()),
+    ]);
+    return active()?result:<String,Map>{};
   }
 
   static Future<Map<Object?, Object?>?> trailerMediaById(int id) async {
@@ -404,8 +567,28 @@ class AnimeDiscovery {
       return {'recent': recent['media'], 'trending': trending['media']};
     }, recommendation: true, ttl: homeCatalogTtl, refresh: refresh, onStale: () => stale = true);
 
-    if (!enabled || data is! Map || data['recent'] is! List || data['trending'] is! List) return null;
+    return _selectHomeCatalog(data,lower:lower,upper:upper,stale:stale);
+  }
 
+  /// Render the last valid public catalog while refreshing it. Reuses
+  /// the existing disk cache and the same date/adult/duplicate filters.
+  static HomeCatalogData? cachedHomeCatalog(){
+    try{
+      if(!enabled)return null;
+      final saved=JiruHubStorage.settings.get('sameeri.discovery.v3.rec.home.catalog.v1');
+      if(saved is! Map||saved['at'] is! int)return null;
+      final now=DateTime.now(),at=saved['at'] as int;
+      final age=now.millisecondsSinceEpoch-at;
+      if(age<0||age>=const Duration(days:1).inMilliseconds)return null;
+      final today=DateTime.utc(now.year,now.month,now.day);
+      int key(DateTime d)=>d.year*10000+d.month*100+d.day;
+      return _selectHomeCatalog(saved['data'],lower:key(today.subtract(homeReleaseWindow)),
+        upper:key(today.add(const Duration(days:1))),stale:age>=homeCatalogTtl.inMilliseconds);
+    }catch(_){return null;}
+  }
+
+  static HomeCatalogData? _selectHomeCatalog(Object? data,{required int lower,required int upper,required bool stale}){
+    if (!enabled || data is! Map || data['recent'] is! List || data['trending'] is! List) return null;
     final seen = <int>{};
     List<Map> select(Object? source, {required bool dated}) {
       if (source is! List) return [];
@@ -432,7 +615,8 @@ class AnimeDiscovery {
   static Iterable<Map<dynamic, dynamic>> get cachedCatalogMedia sync* {
     if (!enabled) return;
     final saved = JiruHubStorage.settings.get('sameeri.discovery.v3.rec.home.catalog.v1');
-    final catalog = saved is Map ? saved['data'] : null;
+    final catalog = saved is Map&&DiscoveryCachePolicy.usable(saved,'home.catalog.v1',DateTime.now(),stale:true)
+      ? saved['data'] : null;
     if (catalog is Map) {
       for (final rows in [catalog['recent'], catalog['trending']]) {
         if (rows is List) yield* rows.whereType<Map<dynamic, dynamic>>();

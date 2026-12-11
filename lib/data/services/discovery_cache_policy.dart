@@ -16,7 +16,7 @@ class DiscoveryCachePolicy {
       if (suffix.startsWith('rec.') || suffix.startsWith('meta.')) {
         suffix = suffix.substring(suffix.indexOf('.') + 1);
       }
-      if (suffix.startsWith('title.') || suffix.startsWith('trailer.') || suffix.startsWith('series.installment.') || suffix.startsWith('series.title.') ||
+      if (suffix.startsWith('title.') || suffix.startsWith('detail-relations.') || suffix.startsWith('trailer.') || suffix.startsWith('series.installment.') || suffix.startsWith('series.title.') ||
           suffix == 'popular' || suffix.startsWith('home.catalog.') ||
           suffix.startsWith('global.trait.frequency.')) return suffix;
     }
@@ -29,21 +29,47 @@ class DiscoveryCachePolicy {
     return const Duration(hours: 24);
   }
 
+  static Duration freshness(String key,Object? data,{Duration? base}){
+    if(data==null)return const Duration(minutes:5);
+    final ttl=base??ttlFor(key);
+    if(key.startsWith('title.')||key.startsWith('series.installment.')){
+      final status=data is Map?data['status']:null;
+      if(status=='RELEASING')return const Duration(hours:2);
+      if(status=='FINISHED'&&ttl<const Duration(days:3))return const Duration(days:3);
+    }
+    return ttl;
+  }
+
+  // Freshness is not retention. A valid old response can serve as a fallback
+  // during an outage, but a negative lookup never becomes a stale result.
+  static Duration retention(String key,Object? data){
+    if(data==null)return const Duration(minutes:5);
+    if(key.startsWith('home.catalog.'))return const Duration(days:1);
+    if(key.startsWith('series.')||key.startsWith('global.trait.frequency.'))return const Duration(days:14);
+    return const Duration(days:7);
+  }
+
+  static bool usable(Map saved,String key,DateTime now,{Duration? ttl,bool stale=false}){
+    final at=saved['at'];
+    if(at is! int||!saved.containsKey('data'))return false;
+    final age=now.millisecondsSinceEpoch-at;
+    return age>=0&&age<(stale?retention(key,saved['data']):
+      freshness(key,saved['data'],base:ttl)).inMilliseconds;
+  }
+
   static List<String> pruneKeys(Iterable<Object?> keys, Object? Function(String) read,
       DateTime now, {int capacity = maxEntries}) {
     final expired = <String>[];
     final retained = <MapEntry<String, int>>[];
-    final timestamp = now.millisecondsSinceEpoch;
     for (final key in keys) {
       final suffix = responseKey(key);
       if (suffix == null || key is! String) continue;
       final raw = read(key);
       final at = raw is Map ? raw['at'] : null;
-      if (at is! int || at > timestamp ||
-          timestamp - at >= ttlFor(suffix).inMilliseconds) {
+      if (raw is! Map || !usable(raw,suffix,now,stale:true)) {
         expired.add(key);
       } else {
-        retained.add(MapEntry(key, at));
+        retained.add(MapEntry(key, at as int));
       }
     }
     retained.sort((a,b) => b.value.compareTo(a.value));

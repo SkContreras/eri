@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
@@ -91,18 +92,26 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _routeVisible = (ModalRoute.isCurrentOf(context) ?? true) && TickerMode.of(context);
-    _controller.setActive(_routeVisible &&
-        (WidgetsBinding.instance.lifecycleState == null ||
-         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed));
+    _syncActive(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _controller.active) _preload();
     });
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _controller.setActive(_routeVisible && state == AppLifecycleState.resumed);
+  void _syncActive(AppLifecycleState? state) {
+    final resumed=state==null||state==AppLifecycleState.resumed;
+    final transientDesktopFocus=_routeVisible&&state==AppLifecycleState.inactive&&
+        (Platform.isLinux||Platform.isWindows||Platform.isMacOS);
+    // Keep rotation paused while inactive, but let the Hero's trusted
+    // native window visibility check decide whether the player must stop.
+    _controller.setActive(_routeVisible&&resumed,suspendPreview:!transientDesktopFocus);
+    if(_controller.active){
+      _controller.setMediaBusy(_controller.generation,_mediaController.state.holdsCarousel);
+    }
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _syncActive(state);
 
   @override
   void didUpdateWidget(covariant FeaturedCarousel oldWidget) {

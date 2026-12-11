@@ -66,24 +66,25 @@ class SettingsController extends GetxController {
   }
 
   // 获取方法列表
-  Future<List<Map<String, dynamic>>> _getMethods() async {
-    final methods = await DesktopMultiWindow.invokeMethod(
+  Future<List<Map<Object?, Object?>>> _getMethods() async {
+    final Object? methods = await DesktopMultiWindow.invokeMethod(
       extensionLogWindowId.value,
       "getMethods",
     );
 
-    return List<dynamic>.from(methods)
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    if (methods is! List<Object?>) return [];
+    return methods.whereType<Map<Object?, Object?>>().toList();
   }
 
   // 处理待执行的方法
   Future<void> _handleMethods() async {
     final methods = await _getMethods();
     for (final call in methods) {
+      final key = call["key"];
+      if (key is! String) continue;
       if (call["method"] == "getInstalledExtensions") {
         _invokeMethodResult(
-          call["key"],
+          key,
           ExtensionUtils.runtimes.values
               .toList()
               .map((e) => e.extension.toJson())
@@ -93,21 +94,27 @@ class SettingsController extends GetxController {
 
       if (call["method"] == "debugExecute") {
         final arguments = call["arguments"];
-        final extension = ExtensionUtils.runtimes[arguments["package"]];
-        final method = arguments["method"];
-        final runtime = extension!.runtime;
         try {
-          final jsResult = await runtime.handlePromise(
-            await runtime.evaluateAsync('stringify(()=>{return $method})'),
-          );
-          final result = jsResult.stringResult;
+          if (arguments is! Map<Object?, Object?> || arguments["method"] is! String) {
+            throw const FormatException('Invalid debug arguments');
+          }
+          final extension = ExtensionUtils.runtimes[arguments["package"]];
+          final method = arguments["method"] as String;
+          if (extension == null) throw StateError('Extension unavailable');
+          final result = await extension.runExtension(() async {
+            final runtime = extension.runtime;
+            final jsResult = await runtime.handlePromise(
+              await runtime.evaluateAsync('stringify(()=>{return $method})'),
+            );
+            return jsResult.stringResult;
+          });
           _invokeMethodResult(
-            call["key"],
+            key,
             result,
           );
         } catch (e) {
           _invokeMethodResult(
-            call["key"],
+            key,
             e.toString(),
           );
         }

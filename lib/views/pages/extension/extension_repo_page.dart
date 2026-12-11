@@ -130,7 +130,7 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
               webSite: e['webSite'],
               license: e['license'],
               description: e['description'],
-              nsfw: e['nsfw'] == 'true' || e['nsfw'] == true,
+              nsfw: e['nsfw'] == 'true',
               type: type);
         })
         .toList();

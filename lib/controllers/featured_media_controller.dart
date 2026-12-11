@@ -26,6 +26,7 @@ class FeaturedMediaController extends ChangeNotifier {
         _isolation = isolation ?? PlaybackIsolation.shared,
         _circuit = circuit ?? PreviewCircuitBreaker.shared,
         _cache = cache ?? TrailerCache.shared {
+    _lastPublished = _visibleState;
     _isolation.addListener(_onEpisodeReservation);
   }
 
@@ -56,7 +57,10 @@ class FeaturedMediaController extends ChangeNotifier {
     if (player is VisibilityAwarePreviewPlayer) {
       final generation = _generation;
       unawaited(player.setVisible(visible).catchError((Object _) {
-        _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
+        if (_current(generation) && identical(player,_player) &&
+            _surfaceConfirmedVisible == visible) {
+          _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
+        }
       }));
     }
   }
@@ -69,7 +73,7 @@ class FeaturedMediaController extends ChangeNotifier {
     final player = _player;
     final generation = _generation;
     if (paused) {
-      if (player == null || !_started) {
+      if (!_started || player == null) {
         if (state.holdsCarousel) suspend();
         return;
       }
@@ -123,7 +127,7 @@ class FeaturedMediaController extends ChangeNotifier {
     error = null;
     state = FeaturedMediaState.suspended;
     final generation = _generation;
-    scheduleMicrotask(() { if (_current(generation)) notifyListeners(); });
+    scheduleMicrotask(() { if (_current(generation)) _notifyIfChanged(); });
   }
   PreviewPlaybackLease? _lease;
 
@@ -156,12 +160,27 @@ class FeaturedMediaController extends ChangeNotifier {
   // Controllers sharing a playback gate also serialize native operations.
   // A separate test/session gate never inherits an old pending Future.
 
+  // The enum is not the whole UI state: a surface may be attached while
+  // loading, and an alternative can clear an error without changing phase.
+  Object get _visibleState => (state, error?.kind, error?.code, surface,
+      _surfaceSource, muted, playing, videoVisible);
+  late Object _lastPublished;
+
+  void _notifyIfChanged() {
+    if (_disposed) return;
+    final next = _visibleState;
+    if (next == _lastPublished) return;
+    _lastPublished = next;
+    notifyListeners();
+  }
+
   void _state(FeaturedMediaState next) {
+    if (_disposed) return;
     if (state != next) {
       state = next;
       _log(PreviewDiagnosticEvent.stateChanged);
     }
-    if (!_disposed) notifyListeners();
+    _notifyIfChanged();
   }
 
   void select(TrailerAsset? asset, {required bool enabled,
@@ -187,7 +206,9 @@ class FeaturedMediaController extends ChangeNotifier {
       _state(FeaturedMediaState.idle);
       return;
     }
-    _state(FeaturedMediaState.waiting);
+    // Publish the waiting phase only after the old surface is detached.
+    state = FeaturedMediaState.waiting;
+    _log(PreviewDiagnosticEvent.stateChanged);
     if (!_current(generation)) return;
     _prepareSelection(generation, previousProfile == profile && asset.source == TrailerSource.youtube,
         () => _scheduleStart(asset, generation));
@@ -225,6 +246,7 @@ class FeaturedMediaController extends ChangeNotifier {
       muted = true;
       _playbackChanging = false;
       _muteChanging = false;
+      _notifyIfChanged();
       // Keep the mounted surface and exclusive lease. Old events are already
       // invalidated by the controller generation; reset must acknowledge.
       _isolation.previewCommands.enqueue(() async {
@@ -243,7 +265,10 @@ class FeaturedMediaController extends ChangeNotifier {
       return;
     }
     _release();
-    if (_current(generation)) start();
+    if (_current(generation)) {
+      _notifyIfChanged();
+      if (_current(generation)) start();
+    }
   }
 
   void _queueStart(TrailerAsset asset, int generation) {
@@ -257,7 +282,7 @@ class FeaturedMediaController extends ChangeNotifier {
   /// Resolves the active selection when embedded YouTube is enabled.
   void selectAnime(Featured anime, {required bool enabled,
       required HomePerformanceProfile profile, bool allowYouTube = false,
-      Duration? limit,
+      Duration? limit, bool immediate = false,
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve,
       Future<List<TrailerAsset>> Function(CancelToken, bool Function())? resolveAlternatives}) {
     if (!enabled || _scrollPaused || !profile.autoplay || _isolation.episodeReserved ||
@@ -280,7 +305,9 @@ class FeaturedMediaController extends ChangeNotifier {
     _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
     if (_limit <= Duration.zero) { _release(); _state(FeaturedMediaState.idle); return; }
     error = null;
-    _state(FeaturedMediaState.waiting);
+    // Publish the waiting phase only after the old surface is detached.
+    state = FeaturedMediaState.waiting;
+    _log(PreviewDiagnosticEvent.stateChanged);
     if (!_current(generation)) return;
     final recommendation = anime.anilistId != null;
     _recommendationLookup = allowYouTube ? recommendation : null;
@@ -295,16 +322,18 @@ class FeaturedMediaController extends ChangeNotifier {
     _pendingAlternatives = pending;
 
     var prepared = false;
-    var delayElapsed = false;
+    var delayElapsed = immediate;
     void startWhenReady() {
       if (prepared && delayElapsed && _current(generation)) {
         unawaited(_startSelection(generation, primary));
       }
     }
-    _timer = Timer(profile.previewDelay, () {
-      delayElapsed = true;
-      startWhenReady();
-    });
+    if (!immediate) {
+      _timer = Timer(profile.previewDelay, () {
+        delayElapsed = true;
+        startWhenReady();
+      });
+    }
     _prepareSelection(generation, sameProfile, () {
       prepared = true;
       startWhenReady();
@@ -448,10 +477,12 @@ class FeaturedMediaController extends ChangeNotifier {
           lease.release();
           throw const TrailerError(TrailerErrorKind.infrastructure);
         }
-        if (!_current(generation) || _isolation.episodeReserved) {
+        if (!_current(generation) || _scrollPaused || _isolation.episodeReserved || !_lookupAllowed) {
           // Keep the exclusive lease until native teardown has completed.
+          // No second player can be allocated if disposal fails.
           await session?.player.dispose();
           lease.release();
+          if (_current(generation)) suspend();
           return;
         }
         _lease = lease;
@@ -477,7 +508,7 @@ class FeaturedMediaController extends ChangeNotifier {
         onDone: () => _finish(generation,
           error: const TrailerError(TrailerErrorKind.unavailable)));
       muted = player is PreferredPreviewAudio ? (player as PreferredPreviewAudio).preferredMuted : true;
-      if (_current(generation)) notifyListeners();
+      if (_current(generation)) _notifyIfChanged();
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.muteStart, generation: generation);
       await player.setMuted(muted).timeout(const Duration(seconds: 5));
@@ -531,7 +562,8 @@ class FeaturedMediaController extends ChangeNotifier {
         if (!_started) {
           _started = true;
           _cancelResolution();
-          _circuit.success(_activeAsset!.source);
+          final asset = _activeAsset;
+          if (asset != null) _circuit.success(asset.source);
           _log(PreviewDiagnosticEvent.playbackStarted);
           _timer?.cancel();
           _timer = Timer(_limit, () {
@@ -664,7 +696,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _muteChanging = true;
     try {
       await player.setMuted(!muted).timeout(const Duration(seconds: 5));
-      if (_current(generation)) { muted = !muted; notifyListeners(); }
+      if (_current(generation)) { muted = !muted; _notifyIfChanged(); }
     } catch (_) {
       _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
     } finally {
