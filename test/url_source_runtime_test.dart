@@ -9,6 +9,8 @@ import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/extension_setting.dart';
+import 'package:jiruhub/models/jiruhub_detail.dart';
+import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -136,7 +138,7 @@ void main() {
         libraries: {Abi.linuxX64: isarLibrary.absolute.path},
       );
       JiruHubStorage.database = await Isar.open(
-        [ExtensionSettingSchema],
+        [ExtensionSettingSchema, JiruHubDetailSchema],
         directory: directory!.path,
         name: 'url-source-runtime',
       );
@@ -304,6 +306,27 @@ void main() {
     },
     skip: serviceSkip,
   );
+
+  test('fresh runtime reopens a CDN episode from its own saved detail', () async {
+    final imported = await _generatedSource();
+    final metadata = ExtensionUtils.parseExtension(imported.script);
+    final first = ExtensionService.deferred(metadata, script: imported.script);
+    try {
+      await first.ensureReady();
+      _replaceRequestBridge(first.runtime, (_) async =>
+          '<h1>River</h1><a class="episode" href="$_media">Episode 1</a>');
+      final detail = await first.detail(_series);
+      expect(detail.episodes!.single.urls.single.url, _media);
+      await DatabaseService.putJiruHubDetail(imported.package, _series, detail);
+    } finally { await first.retire(); }
+    final fresh = ExtensionService.deferred(metadata, script: imported.script);
+    try {
+      final watch = await fresh.watchForDownload(_media) as ExtensionBangumiWatch;
+      expect(watch.url, _media);
+      expect(watch.headers!['Referer'], _series);
+      expect(await DatabaseService.savedEpisodePage('another.source', _media), isNull);
+    } finally { await fresh.retire(); }
+  }, skip: serviceSkip);
 
   test(
     'real bootstrap treats quoted names as data and metadata-only HTML stays empty',

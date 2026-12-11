@@ -607,6 +607,107 @@ void main() {
     expect(manager.entryFor(r.id)?.error, 'missingFile');
   });
 
+  test('a missing sidecar survives restart and can be repaired without downloading', () async {
+    final root = destination('repair');
+    EpisodeDownloadManager manager() => EpisodeDownloadManager(directory: () => root,
+      transport: transport, resolver: (_,__) async* {
+        yield DownloadMedia(base.resolve('mp4'), hls: false,
+          subtitles: [DownloadSubtitle(base.resolve('sub'), 'English')]);
+      });
+    final first = manager(), r = request();
+    await first.enqueue(r);
+    await until(() => first.entryFor(r.id)?.state == DownloadState.completed);
+    final dir = Directory(p.join(root.path, r.id, 'media'));
+    final sub = File(p.join(dir.path, 'sub-0.vtt')), bytes = await sub.readAsBytes();
+    await sub.delete();
+    expect(await first.open(r.id), isNull);
+    final second = manager();
+    await second.initialize();
+    expect(second.entryFor(r.id)!.canOpen, isTrue);
+    expect(File(p.join(dir.path, 'episode.mp4')).existsSync(), isTrue);
+    await sub.writeAsBytes(bytes);
+    expect(await second.open(r.id), isNotNull);
+    expect(second.entryFor(r.id)!.state, DownloadState.completed);
+    expect(hits['/mp4'], 1);
+  });
+
+  for (final staged in [false, true]) {
+    test('recovers verified HLS journal with staged=$staged', () async {
+      final root = destination('journal');
+      final first = EpisodeDownloadManager(directory: () => root, transport: transport,
+        resolver: (_,__) async* { yield DownloadMedia(base.resolve('master'), hls: true); });
+      final r = request();
+      await first.enqueue(r);
+      await until(() => first.entryFor(r.id)?.state == DownloadState.completed);
+      final job = Directory(p.join(root.path, r.id)), file = File(p.join(job.path, 'record.json'));
+      final journal = jsonDecode(await file.readAsString()) as Map;
+      journal['state'] = 'verifying';
+      await file.writeAsString(jsonEncode(journal), flush: true);
+      if (staged) await Directory(p.join(job.path, 'media')).rename(p.join(job.path, 'staging'));
+      final restored = EpisodeDownloadManager(directory: () => root, resolver: (_,__) async* {});
+      await restored.initialize();
+      expect(restored.entryFor(r.id)!.state, DownloadState.completed);
+      expect(await restored.open(r.id), isNotNull);
+      expect(hits['/vod'], 1);
+    });
+  }
+
+  test('reopens unchanged media and detects changed bytes on later opens', () async {
+    final root = destination('reopen'), r = request();
+    final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
+      resolver: (_,__) async* { yield DownloadMedia(base.resolve('mp4'), hls: false); });
+    await manager.enqueue(r);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
+    final local = (await manager.open(r.id))!;
+    manager.close(r.id);
+    expect(await manager.open(r.id), isNotNull);
+    manager.close(r.id);
+    final changed = [...mp4]..last = 77; // MP4 box structure remains valid.
+    await local.file.writeAsBytes(changed);
+    await local.file.setLastModified(DateTime.now().add(const Duration(seconds: 2)));
+    expect(await manager.open(r.id), isNull);
+  });
+
+  test('position writes are serialized, skip duplicates and preserve the manifest', () async {
+    final root = destination('position'), r = request();
+    final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
+      resolver: (_,__) async* { yield DownloadMedia(base.resolve('mp4'), hls: false); });
+    await manager.enqueue(r);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
+    final job = p.join(root.path, r.id), record = File(p.join(job, 'record.json'));
+    final manifest = await record.readAsString();
+    await Future.wait([for (final n in [5, 20, 6]) manager.savePosition(r.id, Duration(seconds: n))]);
+    final position = File(p.join(job, 'position'));
+    expect(await position.readAsString(), '6');
+    await position.setLastModified(DateTime.utc(2020));
+    await manager.savePosition(r.id, const Duration(seconds: 6));
+    expect((await position.lastModified()).toUtc(), DateTime.utc(2020));
+    expect(await record.readAsString(), manifest);
+    final restored = EpisodeDownloadManager(directory: () => root, resolver: (_,__) async* {});
+    await restored.initialize();
+    expect(restored.entryFor(r.id)!.position, 6);
+  });
+
+  test('a failed library can retry or select a new directory', () async {
+    final root = Directory(p.join(temp.path, 'blocked'));
+    final obstruction = File(root.path);
+    await obstruction.create();
+    EpisodeDownloadManager manager() => EpisodeDownloadManager(directory: () => root,
+      resolver: (_,__) async* {});
+    final first = manager(), second = manager();
+    await Future.wait([first.initialize(), second.initialize()]);
+    expect(first.ready, isFalse);
+    expect(first.canChangeFolder, isTrue);
+    final alternate = destination('alternate');
+    await first.chooseFolder(alternate, (_) async {});
+    expect(first.folder, alternate.path);
+    expect(first.storageError, isNull);
+    await obstruction.delete();
+    await second.initialize();
+    expect(second.ready, isTrue);
+    expect(second.storageError, isNull);
+  });
+
   test('only an empty library can change to a dedicated empty folder', () async {
     final root = destination('folder');
     final next = destination('newfolder');

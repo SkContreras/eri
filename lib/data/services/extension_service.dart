@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:quickjs_engine/extensions/fetch.dart';
 import 'package:get/get.dart';
@@ -302,6 +303,14 @@ class ExtensionService {
       return elements;
     }
 
+    if (extension.package.startsWith('urlsource.')) {
+      runtime.onMessage('savedEpisodePage', (dynamic args) async {
+        _checkActive();
+        final url = args[0] as String;
+        if (url.length > 4096) return '';
+        return await DatabaseService.savedEpisodePage(extension.package, url) ?? '';
+      });
+    }
     runtime.onMessage('getSetting', (dynamic args) => jsGetMessage(args));
     // 日志
     runtime.onMessage('log', (args) => jsLog(args));
@@ -353,7 +362,23 @@ class ExtensionService {
     await _initRunExtension(content);
   }
 
-  _initRunExtension(String extScript) async {
+  // Previously imported generic sources embed the adapter in their script.
+  // Substitute only the exact shipped implementation, preserving custom edits.
+  static Future<String> _currentUrlAdapter(String script) async {
+    final header = RegExp(r'^const sourceUrl = (".*");\r?\nconst sourceName = (".*");',
+        multiLine: true).firstMatch(script);
+    if (header == null) return script;
+    final body = script.substring(header.end).replaceAll('\r\n', '\n');
+    const declarations = 'const sourceUrl = __ERI_SOURCE_URL__;\nconst sourceName = __ERI_SOURCE_NAME__;';
+    if (sha256.convert(utf8.encode(declarations + body)).toString() !=
+        'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f') return script;
+    final current = await rootBundle.loadString('assets/js/url_source_adapter.js');
+    return script.substring(0, header.start) + current.replaceAllMapped(
+      RegExp(r'__ERI_SOURCE_(URL|NAME)__'), (match) => header[match[1] == 'URL' ? 1 : 2]!);
+  }
+
+  Future<void> _initRunExtension(String extScript) async {
+    if (extension.package.startsWith('urlsource.')) extScript = await _currentUrlAdapter(extScript);
     final cryptoJs = await rootBundle.loadString('assets/js/CryptoJS.min.js');
     final jsencrypt = await rootBundle.loadString('assets/js/jsencrypt.min.js');
     final md5 = await rootBundle.loadString('assets/js/md5.min.js');
@@ -615,6 +640,10 @@ async function stringify(callback) {
             // 在 load 中注册的 keys
             settingKeys = [];
             pendingSettings = [];
+            async savedEpisodePage(url) {
+              if (!this.package.startsWith('urlsource.')) return '';
+              return sendMessage("savedEpisodePage", JSON.stringify([url]));
+            }
             async request(url, options) {
               options = options || {};
               options.headers = options.headers || {};

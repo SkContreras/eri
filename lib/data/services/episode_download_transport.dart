@@ -52,10 +52,16 @@ class DownloadMedia {
   final bool Function()? allowed;
 }
 
+typedef DownloadFileStamp = ({int size, DateTime modified, DateTime changed});
+
+DownloadFileStamp downloadFileStamp(FileStat stat) =>
+    (size: stat.size, modified: stat.modified, changed: stat.changed);
+
 class DownloadResult {
-  const DownloadResult(this.entry, this.files, this.subtitles, {this.audio});
+  const DownloadResult(this.entry, this.files, this.subtitles, {this.audio, this.verified = const {}});
   final String entry;
   final String? audio;
+  final Map<String, DownloadFileStamp> verified;
   /// Name -> (size, SHA-256). Filenames are generated locally.
   final Map<String, ({int size, String digest})> files;
   final Map<String, String> subtitles;
@@ -622,14 +628,20 @@ class EpisodeDownloadTransport {
       _check(media, token);
       verifying?.call();
       final files = <String, ({int size, String digest})>{};
+      final verified = <String, DownloadFileStamp>{};
       await for (final f in directory.list(followLinks: false)) {
         _check(media, token);
         if (f is! File) throw const DownloadFailure('invalidMedia');
-        final size = await f.length();
+        final before = downloadFileStamp(await f.stat());
         final digest = (await sha256.bind(f.openRead()).first).toString();
-        files[p.basename(f.path)] = (size: size, digest: digest);
+        if (downloadFileStamp(await f.stat()) != before) {
+          throw const DownloadFailure('invalidMedia');
+        }
+        final name = p.basename(f.path);
+        files[name] = (size: before.size, digest: digest);
+        verified[name] = before;
       }
-      final result = DownloadResult(entry, files, subtitles, audio: audio);
+      final result = DownloadResult(entry, files, subtitles, audio: audio, verified: verified);
       if (result.bytes > limit) throw const DownloadFailure('sizeLimit');
       _check(media, token);
       return result;

@@ -63,7 +63,9 @@ la calidad es la del archivo que devuelve la fuente.
   reservas por tarea y consulta del espacio libre en Linux/Windows cuando el
   sistema responde.
 - Reproductor local con protocolos de red deshabilitados. Abrir una descarga
-  vuelve a comprobar sus archivos y conserva el progreso de reproducción.
+  comprueba los archivos y valida la lista HLS local. Durante la sesión se
+  reutiliza el SHA-256 de cada archivo mientras conserve su tamaño y sus fechas
+  de modificación y cambio. La posición se guarda por separado cuando avanza.
 
 ## Pausa y recuperación
 
@@ -78,7 +80,12 @@ conservan para resolver otra vez después de reiniciar. Con las otras fuentes,
 se vuelve a abrir la ficha para reintentar. No se escriben enlaces firmados ni
 cabeceras en el registro persistente.
 
-La carpeta puede cambiarse cuando la biblioteca está vacía. No hay migración
+Si el cierre interrumpe la publicación de un episodio ya verificado, el gestor
+recupera los archivos usando el registro guardado antes del cambio de nombre.
+Un error de lectura conserva la copia local para poder volver a comprobarla.
+
+La carpeta puede cambiarse cuando la biblioteca está vacía. Si la unidad guardada
+está inaccesible, Descargas permite reintentar o elegir otra carpeta vacía. No hay migración
 implementada de una biblioteca no vacía.
 
 ## Límites

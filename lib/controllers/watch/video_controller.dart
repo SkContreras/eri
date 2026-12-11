@@ -13,7 +13,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/data/providers/bt_server_provider.dart';
 import 'package:jiruhub/models/index.dart';
@@ -36,7 +35,7 @@ import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
-import 'package:jiruhub/services/media/episode_render_mode.dart';
+import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'package:jiruhub/services/media/torrent_lease.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
@@ -197,28 +196,7 @@ class VideoPlayerController extends GetxController {
 
   // 播放器
   final Player player;
-  late final _episodeRenderMode = resolveEpisodeRenderMode(
-    saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
-    environment: Platform.environment,
-  );
-  late final videoController = _createVideoController();
-
-  VideoController _createVideoController() {
-    if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
-    final mode = _episodeRenderMode;
-    final hardware = mode.requestHardware;
-    final hwdec = Platform.isLinux ? mode.linuxHwdec : (hardware ? null : 'no');
-    logger.info('[EpisodeProbe] mode=${mode.name} '
-        'render=${hardware ? 'hardware-requested' : 'software'} '
-        'hwdec=${hwdec ?? 'auto'}');
-    return VideoController(
-      player,
-      configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: hardware,
-        hwdec: hwdec,
-      ),
-    );
-  }
+  late final videoController = createEpisodeVideoController(player);
 
   final showSidebar = false.obs;
   final isOpenSidebar = false.obs;

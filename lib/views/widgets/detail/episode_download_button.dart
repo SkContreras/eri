@@ -78,9 +78,9 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
         : Icon(completed ? Icons.download_done : Icons.download_outlined),
       onPressed: running || !manager.ready || (entry!=null && manager.isPlaying(entry.id))
         ? null : () async {
-          if (completed && entry != null) {
+          if (entry != null && entry.canOpen) {
             manager.reconcile(request);
-            await openDownloadedEpisode(context, entry);
+            await openDownloadedEpisode(context, entry, repairRequest: request);
           } else {
             try { await manager.enqueue(request); }
             catch (_) {

@@ -520,12 +520,12 @@ export default class extends Extension {
 
   _remember(doc) {
     const playback = player(doc);
-    for (const media of playback.media) this._rememberMedia(media.url, media.type);
+    for (const media of playback.media) this._rememberMedia(media.url, doc.url);
     return playback;
   }
 
-  _rememberMedia(url, type) {
-    this._media.set(url, type);
+  _rememberMedia(url, page) {
+    this._media.set(url, page);
     while (this._media.size > 400) this._media.delete(this._media.keys().next().value);
   }
 
@@ -572,12 +572,17 @@ export default class extends Extension {
     let url = sourceUrl;
     for (let count = 0; count < MAX_PAGES && url && !visited.has(url); count++) {
       visited.add(url);
-      const doc = await this._page(url);
+      let doc;
+      try { doc = await this._page(url); } catch (error) {
+        if (results.length <= (number - 1) * SEARCH_PAGE_SIZE) throw error;
+        break;
+      }
       this._remember(doc);
       for (const item of catalogue(doc)) {
         if (!seen.has(item.url) && words.every(word => item.title.toLowerCase().indexOf(word) !== -1)) results.push(item);
         seen.add(item.url);
       }
+      if (results.length >= number * SEARCH_PAGE_SIZE) break;
       url = nextPage(doc);
     }
     return results.slice((number - 1) * SEARCH_PAGE_SIZE, number * SEARCH_PAGE_SIZE);
@@ -592,7 +597,7 @@ export default class extends Extension {
     const episodes = episodeLinks(doc);
     for (const episode of episodes) {
       const type = mediaType(episode.url);
-      if (type) this._rememberMedia(episode.url, type); else this._rememberEpisode(episode.url);
+      if (type) this._rememberMedia(episode.url, doc.url); else this._rememberEpisode(episode.url);
     }
     if (!episodes.length && playback.verified && info.title) {
       episodes.push({name: info.title, url: doc.url});
@@ -605,8 +610,15 @@ export default class extends Extension {
 
   async watch(rawUrl) {
     const url = resolveUrl(rawUrl, sourceUrl), type = mediaType(url);
-    if (type && (url === this._direct()?.url || this._media.has(url) || navigationUrl(url, sourceUrl))) {
-      return {type, url, headers: {Referer: sourceUrl}};
+    if (type) {
+      let page = this._media.get(url);
+      if (!page && (url === this._direct()?.url || navigationUrl(url, sourceUrl))) page = sourceUrl;
+      if (!page && !unsafeNavigation(url) && typeof this.savedEpisodePage === 'function') {
+        // The host checks exact episode membership in this extension's saved details.
+        page = navigationUrl(await this.savedEpisodePage(url), sourceUrl);
+        if (page) this._rememberMedia(url, page);
+      }
+      if (page) return {type, url, headers: {Referer: page}};
     }
     const doc = await this._page(rawUrl), playback = this._remember(doc);
     if (playback.media.length) return {type: playback.media[0].type, url: playback.media[0].url, headers: {Referer: doc.url}};

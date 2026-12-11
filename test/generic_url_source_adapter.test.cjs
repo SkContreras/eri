@@ -362,3 +362,27 @@ test('shares concurrent reads and retries failures instead of caching an empty c
   assert.equal(results[1][0].title, 'River Film');
   assert.equal(calls.length, 2);
 });
+
+test('restores exact CDN episodes from the saved source page in a fresh instance', async () => {
+  const media = 'https://cdn.example/river.mp4';
+  const detail = 'https://catalogue.example/shows/river';
+  const first = fixture({[detail]: '<h1>River</h1><a class="episode" href="' + media + '">Episode 1</a>'});
+  const saved = await first.adapter.detail(detail);
+  const url = saved.episodes[0].urls[0].url;
+  const {adapter, calls} = fixture({});
+  adapter.savedEpisodePage = async candidate => candidate === url ? detail : '';
+  assert.deepEqual(plain(await adapter.watch(url)), {type: 'mp4', url, headers: {Referer: detail}});
+  await assert.rejects(adapter.watch('https://cdn.example/unknown.mp4'), /Only public pages/);
+  assert.equal(calls.length, 0);
+});
+
+test('local search stops at the requested page and preserves partial matches on later failure', async () => {
+  const cards = Array.from({length: 24}, (_, i) => card('River ' + i, '/films/' + i));
+  const next = '<a rel="next" href="?page=2">Next</a>';
+  for (const count of [24, 3]) {
+    const {adapter, calls} = fixture({[HOME]: cards.slice(0, count).join('') + next});
+    assert.equal((await adapter.search('river', 1)).length, count);
+    assert.equal(calls.length, count === 24 ? 1 : 2);
+    await assert.rejects(adapter.search('river', 2), /Unexpected request/);
+  }
+});

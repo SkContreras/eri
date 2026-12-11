@@ -89,6 +89,10 @@ class DownloadEntry {
   int position = 0;
   DateTime created = DateTime.now();
 
+  bool get hasManifest => entry != null && files.containsKey(entry);
+  bool get canOpen => state == DownloadState.completed ||
+      (state == DownloadState.failed && hasManifest);
+
   bool get running => const {DownloadState.queued, DownloadState.resolving,
     DownloadState.downloading, DownloadState.verifying}.contains(state);
   double? get fraction => total == null || total! <= 0 ? null :
@@ -182,11 +186,16 @@ class EpisodeDownloadManager extends ChangeNotifier {
   final _stopStates = <String, DownloadState>{};
   final _deleting = <String>{};
   final _playing = <String>{};
+  // Trust only checks made by this process, never timestamps from record.json.
+  final _verified = <String, Map<String, DownloadFileStamp>>{};
+  final _positionWrites = <String, Future<void>>{};
+
   Future<void>? _initialization;
   late Directory _root;
   bool ready = false;
   bool _switching = false, _shuttingDown = false;
-  bool get canChangeFolder => ready && !_switching && _entries.isEmpty && _active.isEmpty;
+  bool get canChangeFolder => (ready || storageError != null) &&
+      _initialization == null && !_switching && _entries.isEmpty && _active.isEmpty;
   String? storageError;
   final _changed = Stopwatch()..start();
 
@@ -261,7 +270,13 @@ class EpisodeDownloadManager extends ChangeNotifier {
   String? get folder => ready ? _root.path : null;
   int get totalBytes => _entries.values.fold(0, (int sum, e) => sum + (e.received > 0 ? e.received : 0));
 
-  Future<void> initialize() => _initialization ??= _load();
+  Future<void> initialize() {
+    if (ready || _switching) return Future.value();
+    return _initialization ??= _load().whenComplete(() {
+      _initialization = null;
+      notifyListeners();
+    });
+  }
   static bool _safeId(String id) => RegExp(r'^[a-f0-9]{64}$').hasMatch(id);
   static FileSystemEntityType _type(String path) =>
     FileSystemEntity.typeSync(path, followLinks: false);
@@ -316,21 +331,49 @@ class EpisodeDownloadManager extends ChangeNotifier {
     if (child.existsSync()) child.deleteSync(recursive: true);
   }
 
-  bool _checkFiles(DownloadEntry e) {
-    if (e.entry != 'episode.mp4' && e.entry != 'episode.m3u8') return false;
-    if (!e.files.containsKey(e.entry)) return false;
-    final dir = _child(_job(e.id), 'media');
-    if (!dir.existsSync()) return false;
-    // Unexpected files are not accepted, including links or remote playlists.
-    final children = dir.listSync(followLinks: false);
-    if (children.length != e.files.length) return false;
-    for (final child in children) {
-      final expected = e.files[p.basename(child.path)];
-      if (child is! File || expected == null || child.lengthSync() != expected.size) {
-        return false;
+  Future<bool> _checkFiles(DownloadEntry e, Directory dir, {bool verify = false}) async {
+    if (!e.hasManifest || (e.entry != 'episode.mp4' && e.entry != 'episode.m3u8')) return false;
+    if (!await dir.exists()) return false;
+    final cached = _verified[e.id];
+    final checked = <String, DownloadFileStamp>{};
+    var count = 0;
+    await for (final child in dir.list(followLinks: false)) {
+      final name = p.basename(child.path);
+      final expected = e.files[name];
+      if (child is! File || expected == null) return false;
+      final stamp = downloadFileStamp(await child.stat());
+      if (stamp.size != expected.size) return false;
+      if (verify) {
+        if (cached?[name] != stamp) {
+          final digest = await sha256.bind(child.openRead()).first;
+          if (digest.toString() != expected.digest ||
+              downloadFileStamp(await child.stat()) != stamp) return false;
+        }
+        checked[name] = stamp;
       }
+      count++;
     }
+    if (count != e.files.length) return false;
+    if (verify) _verified[e.id] = checked;
     return true;
+  }
+
+  Future<bool> _recoverMedia(DownloadEntry entry, Directory job) async {
+    final media = _child(job, 'media');
+    if (await media.exists()) return _checkFiles(entry, media, verify: entry.state == DownloadState.failed);
+    final staging = _child(job, 'staging');
+    if (!await _checkFiles(entry, staging, verify: true)) return false;
+    await staging.rename(media.path);
+    return true;
+  }
+
+  Future<void> _readPosition(DownloadEntry entry, Directory job) async {
+    final file = File(p.join(job.path, 'position'));
+    try {
+      if (_type(file.path) != FileSystemEntityType.file || await file.length() > 12) return;
+      final seconds = int.tryParse(await file.readAsString());
+      if (seconds != null && seconds >= 0) entry.position = seconds;
+    } on FileSystemException { /* The manifest retains the legacy position. */ }
   }
 
   Future<void> _load() async {
@@ -367,59 +410,58 @@ class EpisodeDownloadManager extends ChangeNotifier {
                 canonical: value.canonicalId == id, lowData: data['lowData'] == true);
             }
           }
-          final checkpoint = Mp4Resume.fromCheckpoint(data['resume']);
-          final staging = _child(child, 'staging');
-          final partial = File(p.join(staging.path, 'episode.mp4'));
-          if (checkpoint != null && value.state != DownloadState.completed &&
-              _type(partial.path) == FileSystemEntityType.file &&
-              partial.lengthSync() == checkpoint.bytes &&
-              staging.listSync(followLinks: false).length == 1) {
-            _resume[id] = checkpoint;
-          } else {
-            _removeChild(child, 'staging');
-          }
-          if (value.running) {
-            // Metadata was committed before publishing the verified directory.
-            if (value.state == DownloadState.verifying && _checkFiles(value)) {
-              value.state = DownloadState.completed;
-              value.error = null;
-            } else {
-              value.state = DownloadState.paused;
-              value.error = _requests.containsKey(id) ? null : 'reopenEpisode';
-            }
-          }
-          if (value.state == DownloadState.completed) {
-            if (!_checkFiles(value)) {
+          final initialState = value.state, initialError = value.error;
+          if (value.hasManifest &&
+              (value.canOpen || value.state == DownloadState.verifying)) {
+            // A verified journal is recoverable on either side of the rename.
+            // An unavailable drive or a damaged sidecar must never erase media.
+            try {
+              final valid = await _recoverMedia(value, child);
+              value.state = valid ? DownloadState.completed : DownloadState.failed;
+              value.error = valid ? null : 'missingFile';
+            } catch (_) {
               value.state = DownloadState.failed;
-              value.error = 'missingFile';
-            } else {
-              value.received = value.files.values.fold(0, (int n, f) => n + f.size);
-              value.total = value.received;
+              value.error = 'storageError';
             }
-          }
-          if (value.state != DownloadState.completed) {
-            final partial = _resume[id];
-            value.received = partial?.bytes ?? 0; value.total = partial?.total;
+            value.received = value.files.values.fold(0, (int n, f) => n + f.size);
+            value.total = value.received;
+            await _readPosition(value, child);
+            if (value.state == DownloadState.completed) _requests.remove(id);
+          } else {
+            final checkpoint = Mp4Resume.fromCheckpoint(data['resume']);
+            final staging = _child(child, 'staging');
+            final partial = File(p.join(staging.path, 'episode.mp4'));
+            if (checkpoint != null && _type(partial.path) == FileSystemEntityType.file &&
+                partial.lengthSync() == checkpoint.bytes &&
+                staging.listSync(followLinks: false).length == 1) {
+              _resume[id] = checkpoint;
+            } else {
+              _removeChild(child, 'staging');
+            }
+            if (value.running) value.state = DownloadState.paused;
             if (value.state == DownloadState.paused && !_requests.containsKey(id)) {
               value.error = 'reopenEpisode';
             }
-            _removeChild(child, 'media');
-            value.files = {};
-            value.subtitles = {};
-            value.entry = null;
-            value.audio = null;
-          }
-          if (value.state == DownloadState.completed) {
-            _requests.remove(id); _resume.remove(id);
+            if (value.state == DownloadState.completed) {
+              value.state = DownloadState.failed;
+              value.error = 'missingFile';
+            }
+            value.received = _resume[id]?.bytes ?? 0;
+            value.total = _resume[id]?.total;
           }
           _entries[id] = value;
           _indexEntry(value);
-          _persist(value);
+          if (initialState != value.state || initialError != value.error ||
+              p.basename(file.path) == 'record.tmp') _persist(value);
         } catch (_) { /* A corrupt record must not block the library. */ }
       }
       ready = true;
-    } catch (_) { storageError = 'storageError'; }
-    notifyListeners();
+      storageError = null;
+    } catch (_) {
+      // A partial directory enumeration cannot be used as a library.
+      _entries.clear(); _aliases.clear(); _resume.clear(); _requests.clear(); _verified.clear();
+      storageError = 'storageError';
+    }
   }
 
   Future<void> chooseFolder(Directory folder, Future<void> Function(String) persist) async {
@@ -437,6 +479,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
       }
       await persist(folder.path);
       _root = folder;
+      ready = true;
+      storageError = null;
     } finally { _switching = false; notifyListeners(); }
   }
 
@@ -561,6 +605,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
     Directory? job;
     try {
       job = _job(e.id);
+      _verified.remove(e.id);
       _removeChild(job, 'media');
       if (!_resume.containsKey(e.id)) _removeChild(job, 'staging');
       final limit = await _reserve(e,token);
@@ -601,7 +646,15 @@ class EpisodeDownloadManager extends ChangeNotifier {
           _resume.remove(e.id);
           _state(e, DownloadState.verifying);
           token.check();
-          staging.renameSync(_child(job, 'media').path);
+          try {
+            staging.renameSync(_child(job, 'media').path);
+          } on FileSystemException {
+            // Keep the durable manifest and staged files for a local retry.
+            e.state = DownloadState.failed;
+            e.error = 'storageError';
+            return;
+          }
+          _verified[e.id] = result.verified;
           // A failed final metadata rename must not destroy verified media;
           // the previously persisted verification journal can recover it.
           try { _state(e, DownloadState.completed); }
@@ -664,7 +717,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       }
     } finally {
       if (e.state != DownloadState.completed) {
-        if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
+        if (!e.hasManifest && !_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
         try { _persist(e); } catch (_) { e.error = 'storageError'; }
       }
       _releaseReservation(e.id);
@@ -719,27 +772,27 @@ class EpisodeDownloadManager extends ChangeNotifier {
     if (_active.containsKey(id) || _playing.contains(id) || !_deleting.add(id)) return;
     try {
       _queue.remove(id);
+      await _positionWrites[id];
       final dir = _job(id);
       if (await dir.exists()) await dir.delete(recursive: true);
       final entry = _entries.remove(id);
       if (entry != null) _unindexEntry(entry);
-      _requests.remove(id); _resume.remove(id);
+      _requests.remove(id); _resume.remove(id); _verified.remove(id);
     } finally { _deleting.remove(id); notifyListeners(); }
   }
 
   /// Reserve the entry while it is open so deletion cannot race the player.
   Future<LocalDownload?> open(String id) async {
     final e = _entries[id];
-    if (e == null || e.state != DownloadState.completed ||
+    if (e == null || !e.canOpen ||
         _deleting.contains(id) || !_playing.add(id)) return null;
     notifyListeners();
     try {
-      if (!_checkFiles(e)) throw const DownloadFailure('missingFile');
-      final dir = _child(_job(id), 'media');
-      for (final f in e.files.entries) {
-        final file = File(p.join(dir.path, f.key));
-        final digest = (await sha256.bind(file.openRead()).first).toString();
-        if (digest != f.value.digest) throw const DownloadFailure('missingFile');
+      final job = _job(id);
+      final dir = _child(job, 'media');
+      if ((!await dir.exists() && !await _recoverMedia(e, job)) ||
+          !await _checkFiles(e, dir, verify: true)) {
+        throw const DownloadFailure('missingFile');
       }
       final media = File(p.join(dir.path, e.entry!));
       if (e.entry == 'episode.m3u8') {
@@ -754,12 +807,21 @@ class EpisodeDownloadManager extends ChangeNotifier {
       if (audio != null && !await EpisodeDownloadTransport.validMp4(audio)) {
         throw const DownloadFailure('missingFile');
       }
+      if (e.state != DownloadState.completed || e.error != null) {
+        try { _state(e, DownloadState.completed); } catch (_) { e.error = 'storageError'; }
+      }
       return LocalDownload(media,
         {for (final sub in e.subtitles.entries) File(p.join(dir.path, sub.key)): sub.value}, audio: audio);
-    } catch (_) {
+    } catch (err) {
       _playing.remove(id);
-      try { _state(e, DownloadState.failed, error: 'missingFile'); }
-      catch (_) { e.error = 'storageError'; }
+      _verified.remove(id);
+      if (err is FileSystemException || err is DownloadFailure && err.code == 'storageError') {
+        e.state = DownloadState.failed;
+        e.error = 'storageError';
+      } else {
+        try { _state(e, DownloadState.failed, error: 'missingFile'); }
+        catch (_) { e.error = 'storageError'; }
+      }
       notifyListeners();
       return null;
     }
@@ -770,10 +832,33 @@ class EpisodeDownloadManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  void savePosition(String id, Duration position) {
+  Future<void> savePosition(String id, Duration position) {
     final e = _entries[id];
-    if (e == null || e.state != DownloadState.completed) return;
+    if (e == null || e.state != DownloadState.completed || _deleting.contains(id) ||
+        position.isNegative) return Future.value();
+    if (e.position == position.inSeconds) return _positionWrites[id] ?? Future.value();
     e.position = position.inSeconds;
-    try { _persist(e); } catch (_) { /* Keep video playable if disk is full. */ }
+    return _positionWrites[id] ??= Future.microtask(() => _writePosition(e));
+  }
+
+  Future<void> _writePosition(DownloadEntry e) async {
+    // Coalesce seeks during a write and publish only a complete position.
+    try {
+      final job = _job(e.id);
+      final target = File(p.join(job.path, 'position'));
+      final temp = File(p.join(job.path, 'position.tmp'));
+      int saved;
+      do {
+        saved = e.position;
+        for (final file in [temp, target]) {
+          final type = await FileSystemEntity.type(file.path, followLinks: false);
+          if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.file) return;
+        }
+        await temp.writeAsString(saved.toString(), flush: true);
+        await temp.rename(target.path);
+      } while (e.position != saved && !_deleting.contains(e.id));
+    } on FileSystemException { /* Keep the episode playable if storage is unavailable. */ }
+    on DownloadFailure { /* The storage path changed since playback began. */ }
+    finally { _positionWrites.remove(e.id); }
   }
 }

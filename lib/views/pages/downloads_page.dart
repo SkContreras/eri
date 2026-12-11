@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:get/get.dart' show Get, GetNavigation;
+import 'package:jiruhub/services/media/episode_video_controller.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
@@ -52,7 +55,8 @@ String downloadSize(int bytes) {
   return (bytes / 1024).toStringAsFixed(0) + ' KB';
 }
 
-Future<void> openDownloadedEpisode(BuildContext context, DownloadEntry entry) async {
+Future<void> openDownloadedEpisode(BuildContext context, DownloadEntry entry,
+    {EpisodeDownloadRequest? repairRequest}) async {
   final manager = episodeDownloads;
   final local = await manager.open(entry.id);
   if (!context.mounted) {
@@ -61,11 +65,17 @@ Future<void> openDownloadedEpisode(BuildContext context, DownloadEntry entry) as
   }
   if (local == null) {
     if (!manager.isPlaying(entry.id)) {
-      await showDialog<void>(context: context, builder: (c) => AlertDialog(
+      final repair = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
         title: Text(downloadsText(c, 'No se puede reproducir', 'Cannot play')),
-        content: Text(downloadErrorLabel(c, 'missingFile')),
-        actions: [TextButton(onPressed: () => Navigator.of(c).pop(),
-          child: Text(downloadsText(c, 'Cerrar', 'Close')))]));
+        content: Text(downloadErrorLabel(c, entry.error ?? 'missingFile')),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false),
+            child: Text(downloadsText(c, 'Cerrar', 'Close'))),
+          if (repairRequest != null && entry.error == 'missingFile')
+            TextButton(onPressed: () => Navigator.of(c).pop(true),
+              child: Text(downloadsText(c, 'Volver a descargar', 'Download again'))),
+        ]));
+      if (repair == true && repairRequest != null) await manager.enqueue(repairRequest);
     }
     return;
   }
@@ -116,8 +126,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
             child:Text(downloadsText(c,'Cerrar','Close')))]));
         return;
       }
-      final location=DiscoverNavigation.detailLocation(_openPackage,'caminandes');
-      if (location!=null) await router.push<void>(location);
+      const episode = 'caminandes';
+      if (Platform.isAndroid) {
+        await Get.to<void>(() => DetailPage(package: _openPackage, url: episode,
+          tag: DiscoverNavigation.detailTag(_openPackage, episode)));
+      } else {
+        await router.push<void>(DiscoverNavigation.detailLocation(_openPackage, episode)!);
+      }
     } catch (_) {
       if (mounted) {
         await showDialog<void>(context:context,builder:(c)=>AlertDialog(
@@ -194,7 +209,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             Text(entry.group, maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(downloadStateLabel(context, entry.state) + ' · ' + downloadSize(entry.received)),
           ])),
-          if (completed) IconButton(icon: const Icon(Icons.play_arrow),
+          if (entry.canOpen) IconButton(icon: const Icon(Icons.play_arrow),
             tooltip: downloadsText(context, 'Reproducir', 'Play'),
             onPressed: playing ? null : () => openDownloadedEpisode(context, entry)),
           if (entry.running) ...[
@@ -256,7 +271,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
           ])),
         Expanded(child: !manager.ready
           ? Center(child: manager.storageError == null ? const CircularProgressIndicator()
-            : Text(downloadErrorLabel(context, manager.storageError)))
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(downloadErrorLabel(context, manager.storageError)),
+                TextButton(onPressed: manager.initialize,
+                  child: Text(downloadsText(context, 'Reintentar', 'Retry'))),
+              ]))
           : items.isEmpty
             ? Center(child: Padding(padding: const EdgeInsets.all(20),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -309,9 +328,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing) return;
       final p = player = Player(configuration:const PlayerConfiguration(
         protocolWhitelist:['file','data']));
-      video = VideoController(p, configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: !(Platform.isWindows || Platform.isLinux),
-        hwdec: Platform.isWindows || Platform.isLinux ? 'no' : 'auto'));
+      video = createEpisodeVideoController(p);
       errors = p.stream.error.listen((_) {
         if (mounted && !closing) setState(() => failed = true);
       });
@@ -331,7 +348,9 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       await p.play();
       if (closing) return;
       saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-        if (!closing && !failed && opened) episodeDownloads.savePosition(widget.entry.id, p.state.position);
+        if (!closing && !failed && opened && p.state.playing) {
+          unawaited(episodeDownloads.savePosition(widget.entry.id, p.state.position));
+        }
       });
       if (mounted) setState(() => loading = false);
     } catch (_) {
@@ -345,7 +364,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       final p = player;
       await errors?.cancel();
       if (p != null) {
-        if (opened && !failed) episodeDownloads.savePosition(widget.entry.id, p.state.position);
+        if (opened && !failed) await episodeDownloads.savePosition(widget.entry.id, p.state.position);
         await p.dispose();
       }
     } catch (_) { /* Always release the local lease. */ }

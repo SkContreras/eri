@@ -273,6 +273,24 @@ class DatabaseService {
     return db.jiruHubDetails.where().packageUrlEqualTo(package, url).findFirst();
   }
 
+  /// Recover the provider page for a direct episode after the JS runtime restarts.
+  static Future<String?> savedEpisodePage(String package, String episodeUrl) async {
+    final matches = db.jiruHubDetails.where().packageEqualToAnyUrl(package)
+        .filter().dataContains(jsonEncode(episodeUrl)).sortByUpdateTimeDesc();
+    for (var offset = 0; ; offset += 8) {
+      final batch = await matches.offset(offset).limit(8).findAll();
+      for (final cached in batch) {
+        try {
+          final detail = ExtensionDetail.fromJson(jsonDecode(cached.data) as Map<String, dynamic>);
+          if (detail.episodes?.any((group) =>
+              group.urls.any((episode) => episode.url == episodeUrl)) == true) return cached.url;
+        } on FormatException { continue; }
+        on TypeError { continue; }
+      }
+      if (batch.length < 8) return null;
+    }
+  }
+
   // 更新 TMDB 数据
   static Future<Id> putTMDBDetail(
     int tmdbID,
