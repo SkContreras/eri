@@ -127,6 +127,9 @@
             if (!current(session) || session.ready) return;
             session.player = event.target;
             session.ready = true;
+            clearTimeout(session.deadline);
+            session.deadline = setTimeout(() =>
+              finish(session, 'error', {code: 'loadTimeout'}), 10000);
             if (!invoke(session, () => {
               event.target.setVolume(session.audio.volume);
               if (session.audio.muted) event.target.mute();
@@ -255,7 +258,7 @@
     };
     active = session;
     session.deadline = setTimeout(() =>
-      finish(session, 'error', {code: 'loadTimeout'}), 8000);
+      finish(session, 'error', {code: 'loadTimeout'}), 12000);
     notifyFlutter('loading', generation);
     return true;
   }

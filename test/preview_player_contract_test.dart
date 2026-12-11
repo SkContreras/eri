@@ -10,8 +10,9 @@ import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 
 class FakeHost implements YouTubePreviewHost {
-  FakeHost({this.autoConfirm = true, this.disposalBarrier});
+  FakeHost({this.autoConfirm = true, this.autoReady = true, this.disposalBarrier});
   final bool autoConfirm;
+  final bool autoReady;
   final Future<void>? disposalBarrier;
   bool disposalConfirmed = false;
   final stream = StreamController<PreviewEvent>.broadcast();
@@ -21,7 +22,7 @@ class FakeHost implements YouTubePreviewHost {
   @override
   Future<void> loadVideo(String id) async {
     calls.add('load:$id');
-    stream.add(const PreviewEvent(PreviewEventType.ready));
+    if (autoReady) stream.add(const PreviewEvent(PreviewEventType.ready));
   }
   @override
   Future<void> play() async {
@@ -176,12 +177,37 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(controller.state, FeaturedMediaState.loading);
-    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(HomePerformanceProfile.balanced.previewStartTimeout);
     await tester.pump();
     expect(controller.state, FeaturedMediaState.failed);
     expect(controller.error?.kind, TrailerErrorKind.loadTimeout);
     expect(controller.videoVisible, isFalse);
     expect(controller.surface, isNull);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('late readiness gets a separate, non-renewable startup window', (tester) async {
+    const profile = HomePerformanceProfile.balanced;
+    const beforeDeadline = Duration(milliseconds: 100);
+    final host = FakeHost(autoReady: false, autoConfirm: false);
+    final controller = FeaturedMediaController(
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(profile.previewDelay);
+    await tester.pump();
+    await tester.pump(profile.previewLoadTimeout - beforeDeadline);
+    host.stream.add(const PreviewEvent(PreviewEventType.ready));
+    host.stream.add(const PreviewEvent(PreviewEventType.buffering));
+    await tester.pump();
+    await tester.pump(profile.previewStartTimeout - beforeDeadline);
+    expect(controller.state, FeaturedMediaState.buffering);
+    host.stream.add(const PreviewEvent(PreviewEventType.ready));
+    await tester.pump();
+    await tester.pump(beforeDeadline);
+    expect(controller.state, FeaturedMediaState.failed);
+    expect(controller.error?.kind, TrailerErrorKind.loadTimeout);
     expect(host.calls, containsAllInOrder(['stop', 'dispose']));
     controller.dispose();
     await tester.pump();

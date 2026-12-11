@@ -90,7 +90,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
+    _routeVisible = (ModalRoute.isCurrentOf(context) ?? true) && TickerMode.of(context);
     _controller.setActive(_routeVisible &&
         (WidgetsBinding.instance.lifecycleState == null ||
          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed));
@@ -163,8 +163,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             profile: widget.profile,
             animations: widget.animations,
             youtubeAllowed: widget.youtubeAllowed, previewSeconds: widget.previewSeconds,
-            active: _controller.active,
-            autoplay: widget.autoplay && _controller.active,
+            autoplay: widget.autoplay,
             onView: () => widget.onView(item),
             onScrollPauseChanged: _controller.setScrollPaused,
             onMediaState: (state) => _controller.setMediaBusy(selection,

@@ -84,6 +84,21 @@ test('ready alone never autoplays; pause and resume are explicit', () => {
   assert.deepEqual(p.calls, ['volume:100','unMute','playVideo','pauseVideo','unMute','playVideo']);
 });
 
+test('readiness replaces the load deadline with one startup deadline', () => {
+  const h = harness(); h.load(); h.show(); h.send('play');
+  const p = h.players[0];
+  assert.ok([...h.timers.values()].some(timer => timer.delay === 12000));
+  h.ready(p);
+  assert.equal([...h.timers.values()].some(timer => timer.delay === 12000), false);
+  const startup = [...h.timers].find(([, timer]) => timer.delay === 10000)?.[0];
+  assert.ok(startup);
+  h.ready(p);
+  assert.equal(h.timers.has(startup), true);
+  h.tick(10000);
+  assert.equal(h.messages.at(-1).code, 'loadTimeout');
+  assert.equal(p.calls.at(-1), 'destroy');
+});
+
 test('audio preferences survive new trailers; manual changes are reported while paused and on teardown', () => {
   const h = harness();
   h.load(); h.show(); h.send('play');
@@ -174,7 +189,7 @@ test('timeout, error 153, autoplay blocked and pagehide destroy the session', ()
   for (const kind of ['timeout','error','blocked','pagehide']) {
     const h = harness(); h.load(); h.show();
     const p = h.players[0];
-    if (kind === 'timeout') h.tick(8000);
+    if (kind === 'timeout') h.tick(12000);
     if (kind === 'error') p.events.onError({data:153});
     if (kind === 'blocked') { p.events.onAutoplayBlocked(); p.events.onAutoplayBlocked(); }
     if (kind === 'pagehide') h.listeners.pagehide();

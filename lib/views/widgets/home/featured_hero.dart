@@ -91,6 +91,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   bool _nativeVisible = false;
   bool get _desktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
   bool get _previewVisible => _visible && _windowVisible && _heroVisible;
+  bool _canCheckWindow(AppLifecycleState? state) => state == null ||
+      state == AppLifecycleState.resumed || (_desktop && state == AppLifecycleState.inactive);
   final _heroBounds = GlobalKey();
   final _youtubeBounds = GlobalKey();
   late final _visibilityObserver = PreviewVisibilityObserver(_checkGeometry);
@@ -361,8 +363,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (_desktop) windowManager.addListener(this);
     _windowVisible = !_desktop;
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_refreshWindow()); });
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _foreground = _canCheckWindow(WidgetsBinding.instance.lifecycleState);
     _mediaController.addListener(_mediaChanged);
     PlaybackIsolation.shared.addListener(_episodeReservationChanged);
     _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
@@ -377,10 +378,14 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _observeHomeScroll();
     _systemReduceMotion = MediaQuery.of(context).disableAnimations;
     final wasVisible = _visible;
-    _routeVisible = (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
+    _routeVisible = (ModalRoute.isCurrentOf(context) ?? true) && TickerMode.of(context);
     if (wasVisible && !_visible) {
       _invalidateTrailer(); _manualPreview = false; _heroVisible = false;
       _mediaController.setSurfaceVisible(false);
+    } else if (!wasVisible && _visible) {
+      _blockedUntilSelection = false;
+      if (_desktop) _windowVisible = false;
+      unawaited(_refreshWindow());
     }
     _visibilityObserver.request();
     _syncVisibilityWatchdog();
@@ -531,11 +536,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
-    setState(() {
-      _foreground = state == AppLifecycleState.resumed;
-      if (!_foreground) _invalidateTrailer();
-    });
-    if (!_foreground) { _windowUnavailable(); } else { unawaited(_refreshWindow()); }
+    setState(() => _foreground = _canCheckWindow(state));
+    // On desktop, Flutter can report inactive during a focus transition.
+    // Suspend immediately and let the native focus check decide on recovery.
+    if (state != AppLifecycleState.resumed) _windowUnavailable();
+    if (_foreground) unawaited(_refreshWindow());
     if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
     _syncPreview();
     _resolveArtwork();

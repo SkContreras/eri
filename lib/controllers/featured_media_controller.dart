@@ -43,6 +43,7 @@ class FeaturedMediaController extends ChangeNotifier {
   Future<_TrailerLookup>? _pendingAlternatives;
   bool? _recommendationLookup;
   bool _started = false;
+  bool _ready = false;
   bool _retriedUnknown = false;
   bool _surfaceConfirmedVisible = false;
   bool _scrollPaused = false, _resumeAfterScroll = false;
@@ -469,13 +470,12 @@ class FeaturedMediaController extends ChangeNotifier {
         return;
       }
       final player = _player!;
+      _ready = false;
       _subscription = player.events.listen((event) => _onEvent(event, generation),
         onError: (Object _) => _finish(generation,
           error: const TrailerError(TrailerErrorKind.playback)),
         onDone: () => _finish(generation,
           error: const TrailerError(TrailerErrorKind.unavailable)));
-      _timer = Timer(_profile.previewLoadTimeout, () => _finish(generation,
-        error: const TrailerError(TrailerErrorKind.loadTimeout)));
       muted = player is PreferredPreviewAudio ? (player as PreferredPreviewAudio).preferredMuted : true;
       if (_current(generation)) notifyListeners();
       if (!_current(generation)) return;
@@ -483,8 +483,10 @@ class FeaturedMediaController extends ChangeNotifier {
       await player.setMuted(muted).timeout(const Duration(seconds: 5));
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.loadStart, generation: generation);
-      await player.load(asset).timeout(const Duration(seconds: 8));
+      await player.load(asset).timeout(_profile.previewSetupTimeout);
       if (!_current(generation)) return;
+      // Some hosts can report ready before the load command returns.
+      if (!_ready && !_started) _waitForPreview(generation, _profile.previewLoadTimeout);
       PreviewDiagnostics.trace(PreviewTraceStage.loadDone, generation: generation);
       PreviewDiagnostics.trace(PreviewTraceStage.playStart, generation: generation);
       await player.play().timeout(const Duration(seconds: 5));
@@ -498,14 +500,23 @@ class FeaturedMediaController extends ChangeNotifier {
     }
   }
 
+  void _waitForPreview(int generation, Duration timeout) {
+    _timer?.cancel();
+    _timer = Timer(timeout, () => _finish(generation,
+      error: const TrailerError(TrailerErrorKind.loadTimeout)));
+  }
+
   void _onEvent(PreviewEvent event, int generation) {
     if (!_current(generation)) return;
     switch (event.type) {
       case PreviewEventType.loading:
         break;
       case PreviewEventType.ready:
-        // Only playback proves the player recovered from an earlier failure.
-        _log(PreviewDiagnosticEvent.ready);
+        if (!_ready && !_started) {
+          _ready = true;
+          _log(PreviewDiagnosticEvent.ready);
+          _waitForPreview(generation, _profile.previewStartTimeout);
+        }
         break;
       case PreviewEventType.playing:
         if (_scrollPaused) {

@@ -14,7 +14,9 @@ enum HomePerformanceProfile {
   };
   int get preloadCount => this == economy ? 0 : 1;
   Duration get previewDelay => const Duration(seconds: 3);
-  Duration get previewLoadTimeout => const Duration(seconds: 8);
+  Duration get previewSetupTimeout => const Duration(seconds: 18);
+  Duration get previewLoadTimeout => const Duration(seconds: 14);
+  Duration get previewStartTimeout => const Duration(seconds: 12);
   Duration get previewBufferTimeout => const Duration(seconds: 8);
   Duration get previewResolveTimeout => const Duration(seconds: 8);
   static const previewResolverMargin = Duration(milliseconds: 250);
@@ -29,7 +31,8 @@ enum HomePerformanceProfile {
       remainingPreviewResolveTime(elapsed + previewResolverMargin);
 
   Duration get previewWatchdog => previewDelay + previewResolveTimeout +
-      previewLoadTimeout + previewLimit + const Duration(seconds: 10);
+      previewSetupTimeout + previewLoadTimeout + previewStartTimeout +
+      previewLimit + const Duration(seconds: 10);
   Duration get previewLimit => switch (this) {
     economy => Duration.zero,
     balanced => const Duration(seconds: 20),
