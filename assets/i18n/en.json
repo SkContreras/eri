@@ -370,6 +370,7 @@
     "no-description": "No description available.",
     "no-related": "No related titles found.",
     "duration-unknown": "Duration unavailable",
+    "duration-estimated": "Typical episode duration",
     "watched": "Watched",
     "trailer-unavailable": "No available official trailer was found.",
     "close": "Close",

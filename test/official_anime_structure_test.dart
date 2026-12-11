@@ -46,6 +46,22 @@ void main(){
     expect(graph.releases.map((r)=>r.id),[1,2,3,4]);
     expect(graph.relatedIds,{5,6});
   });
+  test('an earlier count mismatch leaves a later whole season verifiable', () {
+    final root = release(1, 'Example Anime', 12, dates[1]!, next: {2});
+    final sequel = release(2, 'Example Anime Season 2', 24, dates[2]!, pre: {1});
+    final graph = OfficialAnimeStructure.build(sequel, [root, sequel]);
+    expect(graph.placements(metadata(), seasonDates: dates), {
+      2: (season: 2, firstEpisode: 1, count: 24),
+    });
+  });
+
+  test('a later season with an extra part cannot claim a whole-season placement', () {
+    final root = release(1, 'Example Anime', 12, dates[1]!, next: {2});
+    final sequel = release(2, 'Example Anime Season 2', 24, dates[2]!, pre: {1}, next: {3});
+    final part = release(3, 'Example Anime Season 2 Part 2', 12, '2024-04-07', pre: {2});
+    final graph = OfficialAnimeStructure.build(sequel, [root, sequel, part]);
+    expect(graph.placements(metadata(), seasonDates: dates), isEmpty);
+  });
   test('missing or ambiguous relation never invents an offset',(){
     expect(OfficialAnimeStructure.build(first,[first]).placements(metadata(),seasonDates:dates),isEmpty);
     final root=release(1,'Example Anime',11,'2021-01-10',next:{2,8});

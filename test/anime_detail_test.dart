@@ -284,6 +284,89 @@ void main(){
     await tester.pumpWidget(const SizedBox());
   });
 
+
+  for (final compatible in [true, false]) {
+    testWidgets(
+      compatible
+          ? 'canonical episode uses title and duration from a compatible source'
+          : 'canonical episode uses a labeled estimate across different editions',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1500, 1100);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        const title = 'Nombre del episodio';
+        const thumbnail = 'https://images.example.org/verified-episode.jpg';
+        final release = OfficialInstallment(
+          id: 1,
+          title: 'Anime de prueba',
+          aliases: ['Anime de prueba'],
+          format: 'TV',
+          count: 1,
+          date: '2023-04-01',
+          finished: true,
+          prequels: const {},
+          sequels: const {},
+          related: const {},
+          durationSeconds: 1440,
+        );
+        ExtensionDetail detail(String edition, ExtensionEpisode episode) => ExtensionDetail(
+          title: release.title,
+          episodes: [
+            ExtensionEpisodeGroup(
+              title: 'Episodes',
+              audioLabel: 'Subtitulado',
+              edition: edition,
+              urls: [episode],
+            ),
+          ],
+        );
+        final primary = detail('TV', ep(1));
+        final alternate = detail(
+          compatible ? 'TV' : 'Blu-ray',
+          ExtensionEpisode(
+            name: 'Episodio 1',
+            url: '/other/1',
+            title: title,
+            thumbnail: thumbnail,
+            durationSeconds: 1432,
+          ),
+        );
+        final structure = OfficialAnimeStructure.build(release, [release]);
+        final catalog = UnifiedEpisodeCatalog.build(structure, null, [
+          for (final (package, name, item) in [
+            ('a', 'First', primary),
+            ('b', 'Second', alternate),
+          ])
+            CatalogSourceDetail(
+              package: package,
+              version: '1',
+              name: name,
+              url: '/$package',
+              detail: item,
+              releaseHint: release.id,
+              verifiedRelease: true,
+            ),
+        ]);
+        expect(catalog.episodes.single.destinations.length, 2);
+        await tester.pumpWidget(fixture(scroll, primary, catalog: catalog));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('First'), findsOneWidget);
+        expect(find.text(title), findsOneWidget);
+        final duration = tester.widget<Text>(
+          find.byKey(const ValueKey('detail-episode-duration')),
+        );
+        expect(duration.data, compatible ? '23:52' : '≈24:00');
+        expect(find.byWidgetPredicate(
+          (widget) => widget is DiscoverThumbnail && widget.url == thumbnail,
+        ), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('release artwork provides episode images with no TMDB season', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1400, 950);

@@ -941,6 +941,10 @@ class _DetailPageState extends State<DetailPage> {
         final structure = c.officialStructure.value;
         final catalog = c.unifiedCatalog.value,
             catalogLoading = c.catalogLoading.value;
+        final historyIntent = widget.historyPlayback;
+        final resumeEpisode = historyIntent == null
+            ? null
+            : c.historyPlaybackSelection(historyIntent)?.canonical?.key;
         final aniListId = structure?.seedId ?? int.tryParse(c.aniListID.value);
         return ValueListenableBuilder(
           valueListenable: JiruHubStorage.settings.listenable(
@@ -978,6 +982,7 @@ class _DetailPageState extends State<DetailPage> {
                 ? catalog
                 : null,
             catalogLoading: catalogLoading,
+            resumeEpisode: resumeEpisode,
             onFindSeasonSources: c.localCatalogOnly ? null : c.findSeasonSources,
             canonicalProgress: catalog == null
                 ? const {}

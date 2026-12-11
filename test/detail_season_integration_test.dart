@@ -116,6 +116,7 @@ Widget _view(
   DetailPlay? playOriginal,
   Future<void> Function(int)? findSources,
   bool loading = false,
+  CanonicalEpisodeKey? resumeEpisode,
 }) => MaterialApp(
   home: Scaffold(
     body: AnimeDetailView(
@@ -134,6 +135,7 @@ Widget _view(
       catalogLoading: loading,
       onFindSeasonSources: findSources,
       canonicalProgress: progress,
+      resumeEpisode: resumeEpisode,
       onUnifiedPlay: play ?? (_, __) async {},
       loadSeason: loadSeason,
       animations: false,
@@ -193,6 +195,54 @@ Future<void> _selectSeason(
 }
 
 void main() {
+  for (final splitCour in [false, true]) {
+    testWidgets(
+      splitCour
+          ? 'history from part one cannot replace the requested second part'
+          : 'history from season one cannot replace the requested second season',
+      (tester) async {
+        _desktop(tester);
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        final series = _Series(splitCour: splitCour);
+        final structure = OfficialAnimeStructure.build(
+          series.second,
+          [series.first, series.second],
+        );
+        final catalog = UnifiedEpisodeCatalog.build(structure, series.tmdb, [
+          for (final release in [series.first, series.second])
+            CatalogSourceDetail(
+              package: 'test-source',
+              version: '1',
+              name: 'Test source',
+              url: '/series/${release.id}',
+              detail: _Series._detail(release),
+              releaseHint: release.id,
+              verifiedRelease: true,
+            ),
+        ]);
+        final active = <int?>[];
+        final played = <CanonicalEpisodeKey>[];
+        await tester.pumpWidget(_view(
+          series,
+          scroll,
+          catalog: catalog,
+          progress: const {
+            (releaseId: 41, number: 1): EpisodeProgress(17, 1495, savedAt: 200),
+            (releaseId: 42, number: 2): EpisodeProgress(29, 1495, savedAt: 100),
+          },
+          releaseChanged: active.add,
+          play: (episode, _) async { played.add(episode.key); },
+        ));
+        await tester.pumpAndSettle();
+        expect(active, [42]);
+        await tester.tap(find.byKey(const ValueKey('detail-resume')));
+        expect(played, [(releaseId: 42, number: 2)]);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets(
     'changing season from history searches and plays the chosen release',
     (tester) async {
@@ -291,6 +341,7 @@ void main() {
         _view(
           series,
           scroll,
+          resumeEpisode: (releaseId: 42, number: 1),
           progress: progress,
           releaseChanged: releases.add,
           musicSelected: () => musicRequests.add(releases.last),
@@ -442,6 +493,7 @@ void main() {
         _view(
           series,
           scroll,
+          resumeEpisode: (releaseId: 42, number: 1),
           progress: const {
             (releaseId: 42, number: 1): EpisodeProgress(
               120,

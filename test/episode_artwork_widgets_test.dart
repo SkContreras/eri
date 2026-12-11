@@ -8,6 +8,7 @@ import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
+import 'package:jiruhub/views/widgets/detail/detail_episode_toolbar.dart';
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 
 // These tests use public widgets and injected artwork requests; no live
@@ -555,6 +556,45 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('the episode toolbar retries a recoverable Kitsu page in place', (
+    tester,
+  ) async {
+    final scroll = _desktop(tester);
+    final release = _release();
+    const fallback = 'https://images.example.org/source.jpg';
+    const recovered = 'https://images.example.org/retried.jpg';
+    final detail = _detail(release, thumbnail: fallback);
+    final structure = OfficialAnimeStructure.build(release, [release]);
+    final catalog = UnifiedEpisodeCatalog.build(structure, null, [
+      _source(release, detail),
+    ]);
+    var attempts = 0;
+    await tester.pumpWidget(_view(
+      scroll: scroll,
+      detail: detail,
+      structure: structure,
+      catalog: catalog,
+      request: (_, _, _, _) {
+        final failed = ++attempts == 1;
+        return EpisodeArtworkRequest(
+          images: Future.value(failed ? const {} : {1: recovered}),
+          shouldRetry: () => failed,
+        );
+      },
+    ));
+    await _flush(tester);
+    expect(attempts, 1);
+    expect(_thumbnail(fallback), findsOneWidget);
+    final toolbar = find.byType(DetailEpisodeToolbar);
+    expect(tester.widget<DetailEpisodeToolbar>(toolbar).onRetry, isNotNull);
+    await tester.tap(find.descendant(of: toolbar, matching: find.text('search.retry')));
+    await _flush(tester);
+    expect(attempts, 2);
+    expect(_thumbnail(recovered), findsOneWidget);
+    expect(tester.widget<DetailEpisodeToolbar>(toolbar).onRetry, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   test('distinct public headers produce distinct thumbnail providers', () {
     const url = 'https://cdn.example.org/shared.jpg';

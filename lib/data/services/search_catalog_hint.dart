@@ -93,6 +93,19 @@ class SearchCatalogHint {
     return ids.length <= 1;
   }
 
+  /// Resolve a conflict using evidence independent of the search result.
+  static bool hasFreshBinding(
+    ExtensionDetail detail, {
+    required int? linkedId,
+    required int? verifiedId,
+  }) {
+    final coverId = DiscoverIdentityIndex.artworkAniListId(detail.cover);
+    return coverId != null &&
+        (coverId == verifiedId || coverId == linkedId) &&
+        (verifiedId == null || coverId == verifiedId) &&
+        (linkedId == null || linkedId <= 0 || coverId == linkedId);
+  }
+
   bool confirms(
     OfficialInstallment release,
     ExtensionDetail detail, {

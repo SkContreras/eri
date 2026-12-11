@@ -310,6 +310,49 @@ class OfficialAnimeStructure {
       }
       result.addAll(pending);
     }
+
+    // Recover later whole seasons when an earlier placement is unresolved.
+    // A split season still needs a complete sequence or a reviewed mapping.
+    final premieres = {
+      for (final season in seasons)
+        season:
+            dates[season] ?? (season == seasons.first ? tmdb.releaseDate : null),
+    };
+    for (final season in seasons) {
+      final date = premieres[season], count = counts[season];
+      if (date == null ||
+          date.length != 10 ||
+          count == null ||
+          count <= 0 ||
+          premieres.values.where((value) => value == date).length != 1 ||
+          result.values.any((placement) => placement.season == season)) {
+        continue;
+      }
+      final laterDates = premieres.values
+          .whereType<String>()
+          .where((value) => value.compareTo(date) > 0)
+          .toList()
+        ..sort();
+      final next = laterDates.firstOrNull;
+      final candidates = releases.where((release) {
+        final start = release.date;
+        return start != null && start.compareTo(date) >= 0 &&
+            (next == null || start.compareTo(next) < 0);
+      }).toList();
+      if (candidates.length != 1) continue;
+      final release = candidates.single;
+      final name = SeasonTitle.parse(release.title, allowRoman: true);
+      if (release.date != date ||
+          !release.finished ||
+          release.count != count ||
+          result.containsKey(release.id) ||
+          name.special ||
+          name.part != null ||
+          (name.season != null && name.season != season)) {
+        continue;
+      }
+      result[release.id] = (season: season, firstEpisode: 1, count: count);
+    }
     return Map.unmodifiable(result);
   }
 }

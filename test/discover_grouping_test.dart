@@ -89,41 +89,47 @@ void main() {
     expect(find.byType(SimpleDialog),findsNothing);
     expect(tester.takeException(),isNull);
   });
-  testWidgets('preferred sequel keeps its release identity and the verified alternatives', (tester) async {
-    tester.view.physicalSize=const Size(1648,1080);tester.view.devicePixelRatio=1;
-    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
-    final input=TextEditingController();addTearDown(input.dispose);
-    final media=[
-      {...anime(42),'format':'TV','status':'FINISHED',
-        'title':{'romaji':'Hoshi'},'synonyms':<String>[],
-        'relations':{'edges':[{'relationType':'SEQUEL','node':{'id':43,'type':'ANIME','isAdult':false}}]}},
-      {...anime(43,year:2025),'format':'TV','status':'FINISHED',
-        'title':{'romaji':'Hoshi Season 2'},'synonyms':<String>[],
-        'relations':{'edges':[{'relationType':'PREQUEL','node':{'id':42,'type':'ANIME','isAdult':false}}]}},
-    ];
-    SearchCatalogHint? opened;
-    await tester.pumpWidget(MaterialApp(home:Scaffold(body:UnifiedCatalog(
-      sources:[source('A',[
-        row('Hoshi',date:'2024-04-03',count:12,url:'/a1'),
-        row('Hoshi Season 2',date:'2025-04-03',count:12,url:'/a2'),
-      ]),source('B',[row('Hoshi Season 2',date:'2025-04-03',count:12,url:'/b2')])],
-      cachedMedia:media,query:'Hoshi',type:ExtensionType.bangumi,controller:input,
-      preferredAnimeId:43,episodeEngineEnabled:true,
-      onSearch:(_) {},onType:(_) {},onMore:(){},onSource:(_){},
-      onOpenVerifiedDetail:(match,hint)async{opened=hint;},
-    ))));
-    expect(find.byType(DiscoverPoster),findsOneWidget);
-    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
-    await tester.pumpAndSettle();
-    expect(['/a2','/b2'],contains(opened?.url));
-    expect(opened?.releaseId,43);
-    expect(opened?.rootId,42);
-    expect([(opened!.url,opened!.releaseId),
-      ...opened!.alternatives.map((hint)=>(hint.url,hint.releaseId))],
-      unorderedEquals([('/a1',42),('/a2',43),('/b2',43)]));
-    expect(find.byType(SimpleDialog),findsNothing);
-    expect(tester.takeException(),isNull);
-  });
+  for (final typed in [false, true]) {
+    testWidgets(
+      typed ? 'an exact typed sequel survives grouping by series root'
+          : 'preferred sequel keeps its release identity and the verified alternatives',
+      (tester) async {
+        tester.view.physicalSize=const Size(1648,1080);tester.view.devicePixelRatio=1;
+        addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+        final input=TextEditingController();addTearDown(input.dispose);
+        final media=[
+          {...anime(42),'format':'TV','status':'FINISHED',
+            'title':{'romaji':'Hoshi'},'synonyms':<String>[],
+            'relations':{'edges':[{'relationType':'SEQUEL','node':{'id':43,'type':'ANIME','isAdult':false}}]}},
+          {...anime(43,year:2025),'format':'TV','status':'FINISHED',
+            'title':{'romaji':'Hoshi Season 2'},'synonyms':<String>[],
+            'relations':{'edges':[{'relationType':'PREQUEL','node':{'id':42,'type':'ANIME','isAdult':false}}]}},
+        ];
+        SearchCatalogHint? opened;
+        await tester.pumpWidget(MaterialApp(home:Scaffold(body:UnifiedCatalog(
+          sources:[source('A',[
+            row('Hoshi',date:'2024-04-03',count:12,url:'/a1'),
+            row('Hoshi Season 2',date:'2025-04-03',count:12,url:'/a2'),
+          ]),source('B',[row('Hoshi Season 2',date:'2025-04-03',count:12,url:'/b2')])],
+          cachedMedia:media,query:typed?'Hoshi Season 2':'Hoshi',type:ExtensionType.bangumi,controller:input,
+          preferredAnimeId:typed?null:43,episodeEngineEnabled:true,
+          onSearch:(_) {},onType:(_) {},onMore:(){},onSource:(_){},
+          onOpenVerifiedDetail:(match,hint)async{opened=hint;},
+        ))));
+        expect(find.byType(DiscoverPoster),findsOneWidget);
+        tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
+        await tester.pumpAndSettle();
+        expect(['/a2','/b2'],contains(opened?.url));
+        expect(opened?.releaseId,43);
+        expect(opened?.rootId,42);
+        expect([(opened!.url,opened!.releaseId),
+          ...opened!.alternatives.map((hint)=>(hint.url,hint.releaseId))],
+          unorderedEquals([('/a1',42),('/a2',43),('/b2',43)]));
+        expect(find.byType(SimpleDialog),findsNothing);
+        expect(tester.takeException(),isNull);
+      },
+    );
+  }
   test('artwork keys recognize AniList size variants and MAL artwork, not arbitrary URLs', () {
     expect(DiscoverIdentityIndex.artworkKey(cover(120377)), 'anilist:120377');
     expect(DiscoverIdentityIndex.artworkKey(cover(120377,size:'large')), 'anilist:120377');

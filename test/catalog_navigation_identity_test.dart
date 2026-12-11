@@ -496,6 +496,24 @@ void main() {
       }
     });
 
+    test('fresh artwork must agree with independent IDs to override a listing', () {
+      final detail = ExtensionDetail(
+        title: 'Shared Anime',
+        cover: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx42-AbCdEf123.jpg',
+        episodes: _detail(episodes: 12).episodes,
+      );
+      final listing = SearchCatalogHint.fromSource(
+        source: _source(),
+        item: ExtensionListItem(title: 'Shared Anime', url: '/anime', anilistId: 43),
+      );
+      expect(listing.applies(_source(), '/anime', detail, knownIds: [42]), isFalse);
+      expect(SearchCatalogHint.hasFreshBinding(detail, linkedId: null, verifiedId: 42), isTrue);
+      expect(SearchCatalogHint.hasFreshBinding(detail, linkedId: 42, verifiedId: null), isTrue);
+      expect(SearchCatalogHint.hasFreshBinding(detail, linkedId: 43, verifiedId: 42), isFalse);
+      expect(SearchCatalogHint.hasFreshBinding(detail, linkedId: null, verifiedId: null), isFalse);
+      expect(SearchCatalogHint.hasFreshBinding(_detail(), linkedId: 42, verifiedId: 42), isFalse);
+    });
+
     test(
       'a whole-season graph alias keeps strict ID date and count checks',
       () {

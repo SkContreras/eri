@@ -95,8 +95,11 @@ class _ReleaseEpisodeArtwork extends StatefulWidget {
   final OfficialInstallment? release;
   final DetailReleaseArtworkLoader? load;
   final Map<_ReleaseArtworkKey, _ReleaseArtworkCacheEntry> cache;
-  final Widget Function(Map<int, String> images, ValueChanged<int> demand)
-  builder;
+  final Widget Function(
+    Map<int, String> images,
+    ValueChanged<int> demand,
+    VoidCallback? retry,
+  ) builder;
 
   _ReleaseArtworkKey? get lookup {
     final id = release?.malId;
@@ -115,6 +118,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
   final _pending = <int, EpisodeArtworkRequest>{};
   final _attemptedPages = <int>{};
   final _queuedPages = <int>{};
+  final _failedPages = <int>{};
   int _generation = 0;
   bool _scheduled = false;
 
@@ -140,6 +144,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
     _pending.clear();
     _queuedPages.clear();
     _attemptedPages.clear();
+    _failedPages.clear();
     _scheduled = false;
     for (final request in requests) {
       request.cancel();
@@ -201,8 +206,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
     try {
       request = load(key.malId, key.episodeCount, first, last);
     } catch (_) {
-      // Optional artwork must not disrupt source images or trigger a retry on
-      // every rebuild. Returning to this release permits another attempt.
+      _markFailed(page, generation);
       return;
     }
     _pending[page] = request;
@@ -231,7 +235,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
                         number <= last &&
                         !valid.containsKey(number),
                   );
-          if (!changed) return;
+          if (!changed && authoritative) return;
           setState(() {
             if (authoritative) {
               entry.images.removeWhere(
@@ -239,13 +243,28 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
               );
             }
             entry.images.addAll(valid);
+            if (!authoritative) _failedPages.add(page);
           });
         },
-        onError: (Object _, StackTrace __) {
-          if (mounted && generation == _generation) _pending.remove(page);
-        },
+        onError: (Object _, StackTrace __) => _markFailed(page, generation),
       ),
     );
+  }
+
+  void _markFailed(int page, int generation) {
+    if (!mounted || generation != _generation) return;
+    _pending.remove(page);
+    // A loader can throw while a post-frame callback is dispatching the page.
+    setState(() => _failedPages.add(page));
+  }
+
+  void _retry() {
+    final pages = _failedPages.toList();
+    setState(_failedPages.clear);
+    for (final page in pages) {
+      _attemptedPages.remove(page);
+      _loadPage(page, _generation);
+    }
   }
 
   @override
@@ -255,8 +274,11 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      widget.builder(_entry?.images ?? const {}, _demand);
+  Widget build(BuildContext context) => widget.builder(
+    _entry?.images ?? const {},
+    _demand,
+    _failedPages.isEmpty ? null : _retry,
+  );
 }
 
 /// A source may expose named seasons or audio variants. Preserve the actual
@@ -457,6 +479,7 @@ class AnimeDetailView extends StatefulWidget {
     this.unifiedBusy = false,
     this.originPackage,
     this.canonicalProgress = const {},
+    this.resumeEpisode,
     this.onUnifiedPlay,
     this.episodeDownload,
     this.unifiedDownload,
@@ -474,6 +497,7 @@ class AnimeDetailView extends StatefulWidget {
   final Future<void> Function(int releaseId)? onFindSeasonSources;
   final String? originPackage;
   final Map<CanonicalEpisodeKey, EpisodeProgress> canonicalProgress;
+  final CanonicalEpisodeKey? resumeEpisode;
   final Future<void> Function(CanonicalEpisode, SourcePreference)?
   onUnifiedPlay;
   final Widget Function(int group, int index)? episodeDownload;
@@ -545,74 +569,31 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   }
 
   bool get _hasUnified =>
-      widget.catalog?.playable == true && widget.onUnifiedPlay != null;
+      widget.catalog?.playable == true &&
+      widget.onUnifiedPlay != null &&
+      _unifiedChoice != null;
   bool get _showUnified => _hasUnified && !_showOriginal;
-  CanonicalSection? get _unifiedSection {
+
+  _DetailReleaseChoice? get _unifiedChoice {
     final catalog = widget.catalog;
-    if (!_hasUnified || catalog == null || catalog.sections.isEmpty)
-      return null;
-    final selected = catalog.sections
-        .where((s) => s.id == _selectedUnifiedSection)
-        .firstOrNull;
-    if (selected != null) return selected;
-    final watched =
-        catalog.episodes
-            .where(
-              (e) =>
-                  e.destinations.isNotEmpty &&
-                  widget.canonicalProgress.containsKey(e.key),
-            )
-            .toList()
-          ..sort(
-            (a, b) => widget.canonicalProgress[b.key]!.savedAt.compareTo(
-              widget.canonicalProgress[a.key]!.savedAt,
-            ),
-          );
-    final initial =
-        watched.firstOrNull?.section ??
-        catalog.episodes
-            .where(
-              (e) =>
-                  e.release.id == catalog.structure.seedId &&
-                  e.destinations.isNotEmpty,
-            )
-            .firstOrNull
-            ?.section;
-    return catalog.sections.where((s) => s.id == initial).firstOrNull ??
-        catalog.sections.first;
+    if (catalog == null) return null;
+    final choices = _releaseChoices(catalog);
+    final resumed = widget.resumeEpisode == null
+        ? null
+        : catalog.episodeFor(widget.resumeEpisode!);
+    final selected = _selectedUnifiedRelease;
+    final release = selected ?? resumed?.release.id ?? catalog.structure.seedId;
+    final section = selected == null ? resumed?.section : _selectedUnifiedSection;
+    final exact = choices.where((choice) =>
+        choice.release.id == release && choice.section.id == section).firstOrNull;
+    if (exact != null) return exact;
+    final regular = choices.where((choice) =>
+        choice.release.id == release && !choice.section.specials).firstOrNull;
+    return regular ?? choices.where((choice) => choice.release.id == release).firstOrNull;
   }
 
-  OfficialInstallment? get _unifiedRelease {
-    final catalog = widget.catalog, section = _unifiedSection;
-    if (catalog == null || section == null) return null;
-    final choices = _releaseChoices(
-      catalog,
-    ).where((choice) => choice.section.id == section.id).toList();
-    final selected = choices
-        .where((choice) => choice.release.id == _selectedUnifiedRelease)
-        .firstOrNull;
-    if (selected != null) return selected.release;
-    final watched =
-        catalog.episodes
-            .where(
-              (episode) =>
-                  episode.section == section.id &&
-                  episode.destinations.isNotEmpty &&
-                  widget.canonicalProgress.containsKey(episode.key),
-            )
-            .toList()
-          ..sort(
-            (a, b) => widget.canonicalProgress[b.key]!.savedAt.compareTo(
-              widget.canonicalProgress[a.key]!.savedAt,
-            ),
-          );
-    if (watched.isNotEmpty) return watched.first.release;
-    return choices
-            .where((choice) => choice.release.id == catalog.structure.seedId)
-            .firstOrNull
-            ?.release ??
-        choices.firstOrNull?.release;
-  }
+  CanonicalSection? get _unifiedSection => _unifiedChoice?.section;
+  OfficialInstallment? get _unifiedRelease => _unifiedChoice?.release;
 
   DetailReleasePresentation get _presentation =>
       DetailReleasePresentation.resolve(
@@ -653,6 +634,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
               e.destinations.any((d) => SourceSelection.matches(d, preference)),
         )
         .toList();
+    final resumed = playable
+        .where((e) => e.key == widget.resumeEpisode)
+        .firstOrNull;
+    if (resumed != null) return resumed;
     final watched =
         playable
             .where((e) => widget.canonicalProgress.containsKey(e.key))
@@ -963,6 +948,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       else if (_selected != null)
         '${_indices.length} ${'video.episodes'.i18n.toLowerCase()}',
       if (presentation.year != null) '${presentation.year}',
+      if (presentation.durationSeconds case final duration? when duration > 0)
+        '≈${(duration / 60).round()} min',
       if (DetailEpisodeLayout.audioLabel(_selected) != null)
         DetailEpisodeLayout.audioLabel(_selected)!,
       if (widget.tmdb?.genres.isNotEmpty == true)
@@ -1370,7 +1357,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     ),
   );
 
-  Widget _episodesHeader(double width) {
+  Widget _episodesHeader(double width, VoidCallback? retryReleaseArtwork) {
     final group = _selected;
     final seasons = widget.tmdb?.seasonNumbers ?? const <int>[];
     final seasonAvailable =
@@ -1382,7 +1369,12 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       count: _indices.length,
       summary: widget.sourceName,
       loading: widget.catalogLoading || _seasonLoading,
-      onRetry: _seasonFailed ? () => _loadSeason(_season) : null,
+      onRetry: _seasonFailed || retryReleaseArtwork != null
+          ? () {
+              retryReleaseArtwork?.call();
+              if (_seasonFailed) unawaited(_loadSeason(_season));
+            }
+          : null,
       controls: [
         if (_slices.isNotEmpty)
           _selector(
@@ -1600,6 +1592,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       seriesImages: _seriesArtwork(widget.detail, widget.tmdb),
       duration:
           progress?.duration ?? ep.durationSeconds ?? artwork?.durationSeconds,
+      estimatedDuration: releaseNumber == null
+          ? null
+          : _presentation.durationSeconds,
       progress: progress,
       current: current,
       listMode: widget.listMode,
@@ -1656,6 +1651,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     Map<int, String> releaseArtwork,
     ValueChanged<int> demandArtwork,
     Map<int, int> releaseNumbers,
+    VoidCallback? retryReleaseArtwork,
   ) {
     if (_showUnified)
       return _UnifiedEpisodeSliver(
@@ -1665,6 +1661,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         loadSeason: widget.loadSeason,
         releaseArtwork: releaseArtwork,
         demandArtwork: demandArtwork,
+        retryReleaseArtwork: retryReleaseArtwork,
         progress: widget.canonicalProgress,
         width: width,
         listMode: widget.listMode,
@@ -1718,7 +1715,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     ).where(allowed.contains).toList();
     return SliverMainAxisGroup(
       slivers: [
-        SliverToBoxAdapter(child: _episodesHeader(width)),
+        SliverToBoxAdapter(child: _episodesHeader(width, retryReleaseArtwork)),
         if (count == 0)
           SliverToBoxAdapter(child: _empty('video.no-episodes'.i18n))
         else if (widget.listMode)
@@ -1781,7 +1778,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         release: unified || numbers.isNotEmpty ? release : null,
         load: widget.loadReleaseArtwork,
         cache: _releaseArtworkCache,
-        builder: (images, demand) => _episodes(width, images, demand, numbers),
+        builder: (images, demand, retry) =>
+            _episodes(width, images, demand, numbers, retry),
       );
     }
     if (_section == DetailSection.music)
@@ -2253,6 +2251,7 @@ class _EpisodeCard extends StatefulWidget {
     required this.images,
     required this.seriesImages,
     this.duration,
+    this.estimatedDuration,
     this.progress,
     this.localArtwork,
     this.download,
@@ -2263,7 +2262,7 @@ class _EpisodeCard extends StatefulWidget {
   final String name;
   final String? title, subtitle;
   final List<_EpisodeImage> images, seriesImages;
-  final int? duration;
+  final int? duration, estimatedDuration;
   final File? localArtwork;
   final EpisodeProgress? progress;
   final bool current, listMode;
@@ -2280,6 +2279,14 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     final w = widget;
     final active = w.current || _hover || _focus;
     final progress = w.progress;
+    final duration = w.duration;
+    final estimate = w.estimatedDuration;
+    final time = duration != null && duration > 0
+        ? DetailEpisodeLayout.time(duration)
+        : null;
+    final approximateTime = estimate != null && estimate > 0
+        ? '≈${DetailEpisodeLayout.time(estimate)}'
+        : null;
     const accent = Color(0xFFAA8CF6);
     final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
         .clamp(1.0, 3.0)
@@ -2506,15 +2513,15 @@ class _EpisodeCardState extends State<_EpisodeCard> {
               Flexible(
                 flex: 0,
                 child: Tooltip(
-                  message: w.duration == null
-                      ? 'detail.duration-unknown'.i18n
+                  message: time == null
+                      ? (approximateTime == null
+                            ? 'detail.duration-unknown'
+                            : 'detail.duration-estimated').i18n
                       : progress == null
-                      ? DetailEpisodeLayout.time(w.duration!)
-                      : '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(w.duration!)}',
+                      ? time
+                      : '${DetailEpisodeLayout.time(progress.position)} / $time',
                   child: Text(
-                    w.duration != null && w.duration! > 0
-                        ? DetailEpisodeLayout.time(w.duration!)
-                        : '—',
+                    time ?? approximateTime ?? '—',
                     key: const ValueKey('detail-episode-duration'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -2616,6 +2623,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
     required this.loadSeason,
     required this.releaseArtwork,
     required this.demandArtwork,
+    required this.retryReleaseArtwork,
     required this.progress,
     required this.width,
     required this.seriesDetail,
@@ -2642,6 +2650,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
   final DetailSeasonLoader? loadSeason;
   final Map<int, String> releaseArtwork;
   final ValueChanged<int> demandArtwork;
+  final VoidCallback? retryReleaseArtwork;
   final Map<CanonicalEpisodeKey, EpisodeProgress> progress;
   final double width;
   final bool listMode, loading, busy;
@@ -3131,6 +3140,20 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
               ? null
               : _artwork[episode.artworkNumber],
           progress = widget.progress[episode.key];
+      final title = ExtensionDetail.readOptionalText(art?.title) ??
+          (episode.destinations
+                  .where((d) => d.timeline == null)
+                  .map((d) => ExtensionDetail.readOptionalText(d.episode.title))
+                  .nonNulls
+                  .toList()
+                ..sort())
+              .firstOrNull;
+      final alternateDuration = best == null ? null : episode.destinations
+          .where((d) => d != best && compatibleRecoveryAudio(best, d))
+          .map((d) => d.timeline?.canonicalDuration ?? d.episode.durationSeconds)
+          .nonNulls
+          .where((seconds) => seconds > 0)
+          .firstOrNull;
       final quality = best == null
           ? null
           : observations[best.source.package]?.height;
@@ -3151,8 +3174,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
       return _EpisodeCard(
         key: ValueKey(episode.key),
         name: "${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
-        title:
-            art?.title ?? ExtensionDetail.readOptionalText(best?.episode.title),
+        title: title,
         subtitle: [
           caption,
           if (best != null && best.edition != EpisodeEdition.unknown)
@@ -3162,7 +3184,10 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
           if (episode.release.id == widget.releaseId && episode.key.number > 0)
             (url: widget.releaseArtwork[episode.key.number], headers: null),
           (url: art?.still, headers: null),
-          for (final destination in ranked)
+          for (final destination in {
+            ...ranked,
+            ...episode.destinations,
+          })
             (
               url: destination.episode.thumbnail,
               headers: destination.source.detail.headers,
@@ -3179,7 +3204,9 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
             best?.timeline?.canonicalDuration ??
             progress?.duration ??
             best?.episode.durationSeconds ??
+            alternateDuration ??
             art?.durationSeconds,
+        estimatedDuration: episode.irregular ? null : episode.release.durationSeconds,
         progress: progress,
         current: false,
         listMode: widget.listMode,
@@ -3200,7 +3227,12 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
             summary:
                 '$count/${rows.length} · ${seasonPackages.length} ${'detail.catalog-sources'.i18n}',
             loading: widget.loading || widget.busy || _artLoading,
-            onRetry: _artFailed ? _loadArtwork : null,
+            onRetry: _artFailed || widget.retryReleaseArtwork != null
+                ? () {
+                    widget.retryReleaseArtwork?.call();
+                    if (_artFailed) unawaited(_loadArtwork());
+                  }
+                : null,
             controls: [
               seasonMenu,
               if (canFindSources && !widget.loading)

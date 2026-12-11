@@ -350,6 +350,7 @@
     "no-description": "Sin descripción disponible.",
     "no-related": "No se encontraron títulos relacionados.",
     "duration-unknown": "Duración no disponible",
+    "duration-estimated": "Duración habitual del episodio",
     "watched": "Visto",
     "trailer-unavailable": "No se encontró un tráiler oficial disponible.",
     "close": "Cerrar",

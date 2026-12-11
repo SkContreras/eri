@@ -158,12 +158,9 @@ class DetailPageController extends GetxController {
   bool historyPlaybackPending(HistoryPlaybackIntent intent) {
     if (!intent.opens(package, url) || !_sourceAvailable ||
         error.value.isNotEmpty) return false;
-    final selected = detail, catalog = unifiedCatalog.value;
     // The original verified source is sufficient; do not wait for probes of
     // other extensions or optional artwork before resuming that destination.
-    if (selected != null && catalog != null && intent.resolve(selected,
-        package: package, url: url, version: extension!.version,
-        catalog: catalog)?.canonical != null) return false;
+    if (historyPlaybackSelection(intent)?.canonical != null) return false;
     return (intent.replacement?.originalDetail != null || intent.timeline != null ||
         (int.tryParse(aniListID.value) ?? 0) > 0 ||
         UnifiedCatalogStore.releaseFor(package, url) != null) &&
@@ -173,6 +170,12 @@ class DetailPageController extends GetxController {
   HistoryPlaybackSelection? takeHistoryPlayback(HistoryPlaybackIntent intent) {
     if (isLoading.value || _historyPlaybackTaken) return null;
     _historyPlaybackTaken = true;
+    return historyPlaybackSelection(intent);
+  }
+
+  HistoryPlaybackSelection? historyPlaybackSelection(
+    HistoryPlaybackIntent intent,
+  ) {
     final selected = detail;
     if (!_sourceAvailable || error.value.isNotEmpty || selected == null ||
         type != ExtensionType.bangumi) return null;
@@ -415,19 +418,24 @@ class DetailPageController extends GetxController {
       final existing=linked!=null&&linked>0?linked:verified;
       final permitted=AnimeDiscovery.metadataEnabled;
       final navigation = searchCatalogHint;
-      final hint = navigation?.matchesSource(extension, url) == true
+      final listing = navigation?.matchesSource(extension, url) == true
           ? navigation : null;
-      // A source result with contradictory IDs is not permission to pick one.
-      if (hint != null && !hint.applies(extension, url, selected,
-          knownIds: [linked, verified])) return;
+      final independentlyBound = listing != null &&
+          SearchCatalogHint.hasFreshBinding(
+            selected, linkedId: linked, verifiedId: verified);
+      final validListing = listing == null ||
+          listing.applies(extension, url, selected, knownIds: [linked, verified]);
+      if (!validListing && !independentlyBound) return;
+      final hint = validListing ? listing : null;
+      final localEvidence = independentlyBound ? null : hint;
       final hinted = permitted ? hint?.lookupId ??
           hint?.resolveCandidates(AnimeDiscovery.cachedCatalogMedia) : null;
       final homeId=permitted?DetailMetadataIdentity.homeId(
         HomeAnimeIdentityStore.cached((package:package,url:url)),selected,
         linkedId:linked,verifiedId:verified):null;
       final localFuture=OfflineAnimeDatabase.resolve(selected.title,
-        year:hint==null?null:DiscoverIdentityIndex.itemYear(hint.item),
-        count:hint?.reportedCount??(counts.length==1?counts.single:null),verifiedId:existing);
+        year:localEvidence==null?null:DiscoverIdentityIndex.itemYear(localEvidence.item),
+        count:localEvidence?.reportedCount??(counts.length==1?counts.single:null),verifiedId:existing);
       // Existing IDs do not depend on the optional local index lookup.
       final remoteFuture=permitted&&existing!=null&&existing>0
         ?AnimeDiscovery.seriesInstallmentById(existing):null;
@@ -471,8 +479,11 @@ class DetailPageController extends GetxController {
           finished:identity.status=='FINISHED',relationsKnown:false,prequels:const {},
           sequels:const {},related:const {},malId:identity.mal);
         final graph=OfficialAnimeStructure.build(release,[release]);
-        if(hint!=null&&!hint.allowsStructure(graph,selected)||
-            !graph.corroborates(selected)||!current())return;
+        if ((hint != null && !hint.allowsStructure(graph, selected) &&
+                (!independentlyBound || release.id != existing)) ||
+            !graph.corroborates(selected) || !current()) {
+          return;
+        }
         final origin=_origin(selected,release.id);
         if(origin==null)return;
         _resetCatalog();
@@ -486,10 +497,14 @@ class DetailPageController extends GetxController {
       final structure=await OfficialSeriesLoader.load(seed,(id)async=>
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
-      if(!current()||!AnimeDiscovery.metadataEnabled||!structure.sourceTitleMatches(seed,selected.title)||
-        artworkId!=null&&artworkId!=seed.id||
-        hint!=null&&!hint.allowsStructure(structure,selected))return;
-      final searchConfirmed=hint!=null&&(known==null||known==seed.id)&&
+      final listingAgrees = hint == null || hint.allowsStructure(structure, selected);
+      if (!current() || !AnimeDiscovery.metadataEnabled ||
+          !structure.sourceTitleMatches(seed, selected.title) ||
+          (artworkId != null && artworkId != seed.id) ||
+          (!listingAgrees && (!independentlyBound || seed.id != existing))) {
+        return;
+      }
+      final searchConfirmed=listingAgrees&&hint!=null&&(known==null||known==seed.id)&&
         hint.corroborates(seed,selected,structure:structure,candidates:[
           ...AnimeDiscovery.cachedCatalogMedia,
           if(raw!=null)raw,

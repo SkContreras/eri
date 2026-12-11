@@ -174,11 +174,13 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     _opening = true;
     try {
       final wanted = widget.preferredAnimeId;
-      final hasPreferredRelease = wanted != null &&
-          group.matches.any((match) => group.releaseFor(match) == wanted);
-      final candidates = hasPreferredRelease
-          ? available.where((match) => group.releaseFor(match) == wanted).toList()
-          : available;
+      final releaseMatch = wanted != null &&
+              group.matches.any((match) => group.releaseFor(match) == wanted)
+          ? wanted
+          : group.exactReleaseFor(widget.query);
+      final candidates = releaseMatch == null
+          ? available
+          : available.where((match) => group.releaseFor(match) == releaseMatch).toList();
       if (candidates.isEmpty) {
         await _showUnavailable('detail.catalog-unavailable'.i18n);
         return;

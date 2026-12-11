@@ -295,6 +295,18 @@ class CatalogDisplayGroup {
   // A series root is never substituted for a sequel's release ID.
   final Map<CatalogDestination,int> verifiedReleases;
   int? releaseFor(CatalogMatch match)=>verifiedReleases[(package:match.source.package,url:match.item.url)];
+
+  int? exactReleaseFor(String query) {
+    final title = _titleKey(query);
+    if (title.isEmpty) return null;
+    final releases = <int>{
+      for (final match in matches)
+        if (_titleKey(match.item.title) == title)
+          if (releaseFor(match) case final release?) release,
+    };
+    return releases.length == 1 ? releases.single : null;
+  }
+
   bool get verified => !possible&&!artwork&&matches.isNotEmpty&&
     matches.every((m)=>releaseFor(m)!=null)&&
     (canonicalRoot!=null||matches.map(releaseFor).toSet().length==1);
