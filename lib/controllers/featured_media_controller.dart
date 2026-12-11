@@ -322,16 +322,18 @@ class FeaturedMediaController extends ChangeNotifier {
     _pendingAlternatives = pending;
 
     var prepared = false;
-    var delayElapsed = false;
+    var delayElapsed = immediate;
     void startWhenReady() {
       if (prepared && delayElapsed && _current(generation)) {
         unawaited(_startSelection(generation, primary));
       }
     }
-    _timer = Timer(immediate ? Duration.zero : profile.previewDelay, () {
-      delayElapsed = true;
-      startWhenReady();
-    });
+    if (!immediate) {
+      _timer = Timer(profile.previewDelay, () {
+        delayElapsed = true;
+        startWhenReady();
+      });
+    }
     _prepareSelection(generation, sameProfile, () {
       prepared = true;
       startWhenReady();
