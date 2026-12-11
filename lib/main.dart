@@ -77,7 +77,6 @@ void main(List<String> args) async {
     stderr.writeln('サメeri: initializing storage');
     await JiruHubStorage.ensureInitialized();
     MiruLog.enableFileLogging();
-    await AnimeDiscovery.pruneCache(force: true);
     stderr.writeln('サメeri: initializing application metadata');
     await ApplicationUtils.ensureInitialized();
     stderr.writeln('サメeri: initializing network');
@@ -123,6 +122,7 @@ void main(List<String> args) async {
     Get.put(PaletteController(), permanent: true);
     stderr.writeln('サメeri: starting interface');
     runApp(const MainApp());
+    unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
     unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
       try {
@@ -151,6 +151,8 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> {
+  static final _desktopMaterialTheme = ThemeData.dark();
+
   late ApplicationController c;
   late final AppLifecycleListener _logLifecycle;
 
@@ -250,7 +252,7 @@ class _MainAppState extends State<MainApp> {
         I18nUtils.flutterI18nDelegate,
       ],
       builder: (context, child) {
-        return Theme(data: ThemeData.dark(), child: Directionality(
+        return Theme(data: _desktopMaterialTheme, child: Directionality(
             textDirection: TextDirection.ltr,
             child: DefaultTextStyle(
               style: const TextStyle(
