@@ -30,12 +30,14 @@ class FavoritesPage extends fluent.StatefulWidget {
   fluent.State<FavoritesPage> createState() => _FavoritesPageState();
 }
 
-class _FavoritesPageState extends fluent.State<FavoritesPage> {
+class _FavoritesPageState extends fluent.State<FavoritesPage>
+    with WidgetsBindingObserver {
   late Future<List<Favorite>> _favorites;
   Map<int, int> _linkedIds = const {};
   final _sync = AniListLibrarySync.shared;
   bool _syncing = false, _syncError = false;
   int _syncRequest = 0;
+  Timer? _refreshTimer;
 
   bool get _showAniList =>
       widget.type == null || widget.type == ExtensionType.bangumi;
@@ -52,8 +54,19 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
       _syncError = false;
     });
     var failed = false;
+    final token = AniListProvider.anilistToken;
     try {
-      await _sync.refresh();
+      final items = await _favorites;
+      if (!mounted ||
+          token != AniListProvider.anilistToken ||
+          request != _syncRequest)
+        return;
+      await _sync.syncLocalFavorites(
+        items
+            .where((item) => item.type == ExtensionType.bangumi)
+            .map(_aniListId)
+            .whereType<int>(),
+      );
     } catch (_) {
       failed = true;
     }
@@ -95,6 +108,10 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
     }
   }
 
+  int? _aniListId(Favorite item) =>
+      UnifiedCatalogStore.releaseFor(item.package, item.url) ??
+      _linkedIds[item.id];
+
   String _aniListStatus(AniListLibraryEntry entry) {
     final status = AniListProvider.mediaListStatusToTranslate(
       AniListProvider.stringToMediaListStatus(entry.status),
@@ -135,7 +152,13 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadFavorites();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (mounted && TickerMode.of(context) && !_syncing) {
+        unawaited(_refreshAniList());
+      }
+    });
     ExtensionUtils.runtimeChanges.addListener(_runtimeChanged);
     _favoritesChanges = DatabaseService.db.favorites.watchLazy().listen((_) {
       if (mounted) setState(_loadFavorites);
@@ -146,6 +169,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
         setState(_loadFavorites);
         unawaited(_refreshAniList());
       } else if (event.key == AniListLibrarySync.libraryKey ||
+          event.key == AniListLibrarySync.pendingKey ||
           event.key == SettingKey.enableNSFW ||
           event.key == SettingKey.aniListUserId) {
         setState(() {});
@@ -161,6 +185,13 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
     });
     AniListProvider.collectionChanges.addListener(_collectionChanged);
     unawaited(_refreshAniList());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_syncing) {
+      unawaited(_refreshAniList());
+    }
   }
 
   void _collectionChanged() {
@@ -206,6 +237,8 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     ExtensionUtils.runtimeChanges.removeListener(_runtimeChanged);
     _favoritesChanges.cancel();
     _catalogChanges.cancel();
@@ -265,7 +298,13 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
       if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
       final data = snapshot.data;
       if (data == null) return const Center(child: ProgressRing());
-      final local = _grouped(data);
+      final local = _grouped(data)
+          .where(
+            (item) =>
+                item.type != ExtensionType.bangumi ||
+                _sync.isSaved(_aniListId(item), locally: true),
+          )
+          .toList(growable: false);
       final remote = {
         for (final item
             in _showAniList ? _sync.entries : <AniListLibraryEntry>[])
@@ -275,10 +314,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
       for (final item in local.where(
         (item) => item.type == ExtensionType.bangumi,
       )) {
-        final id =
-            UnifiedCatalogStore.releaseFor(item.package, item.url) ??
-            _linkedIds[item.id];
-        final match = remote.remove(id);
+        final match = remote.remove(_aniListId(item));
         if (match != null) localLinks[item.id] = match;
       }
       final imported = remote.values.toList(growable: false);

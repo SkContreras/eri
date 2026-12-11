@@ -74,11 +74,12 @@ class AnimeTheme {
     if (artists.isNotEmpty) artists.first,
   ].where((value) => value.trim().isNotEmpty).join(' ');
 
+  String get youtubeSearchUrl => Uri.https('www.youtube.com', '/results', {
+    'search_query': _search,
+  }).toString();
+
   String get youtubeUrl =>
-      youtubeUri(youtubeResourceUrl)?.toString() ??
-      Uri.https('www.youtube.com', '/results', {
-        'search_query': _search,
-      }).toString();
+      youtubeUri(youtubeResourceUrl)?.toString() ?? youtubeSearchUrl;
 
   String get spotifyUrl =>
       spotifyUri(spotifyResourceUrl)?.toString() ??

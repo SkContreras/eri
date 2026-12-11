@@ -10,6 +10,7 @@ import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/detail_metadata_identity.dart';
 import 'package:jiruhub/data/services/anilist_library_sync.dart';
+import 'package:jiruhub/data/providers/anilist_provider.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -192,6 +193,9 @@ class DetailPageController extends GetxController {
   }
   final _flyoutController = fluent.FlyoutController();
 
+  StreamSubscription<dynamic>? _aniListLibraryChanges;
+  Worker? _aniListIdentityChanges;
+
   @override
   void onInit() {
     _offlineVersion=OfflineAnimeDatabase.status.value.version;
@@ -204,6 +208,18 @@ class DetailPageController extends GetxController {
       _resetCatalog();
       unawaited(_loadOfficialStructure());
     });
+    _aniListLibraryChanges = JiruHubStorage.settings.watch().listen((change) {
+      if (change.key == AniListLibrarySync.libraryKey ||
+          change.key == AniListLibrarySync.pendingKey ||
+          change.key == SettingKey.aniListToken ||
+          change.key == SettingKey.aniListUserId) {
+        unawaited(refreshFavorite().catchError((Object _) {}));
+      }
+    });
+    _aniListIdentityChanges = ever(aniListID, (_) {
+      unawaited(refreshFavorite().catchError((Object _) {}));
+    });
+    unawaited(AniListLibrarySync.shared.refreshIfStale().catchError((Object _) {}));
     onRefresh();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([
       fluent.IconButton(
@@ -443,6 +459,7 @@ class DetailPageController extends GetxController {
         _resetCatalog();
         _localCatalogOnly=true;
         officialStructure.value=graph;_catalogSources[origin.key]=origin;
+        unawaited(refreshFavorite().catchError((Object _) {}));
         _publishCatalog(localOnly:true);
         return;
       }
@@ -469,6 +486,7 @@ class DetailPageController extends GetxController {
       }
       if(!corroborated||!current())return;
       officialStructure.value=structure;
+      unawaited(refreshFavorite().catchError((Object _) {}));
       unawaited(_startCatalog(structure,selected));
       // Only resolve by the verified root if no cached/user TMDB binding.
       // No tracking ID is changed during metadata enrichment.
@@ -879,10 +897,11 @@ class DetailPageController extends GetxController {
     officialStructure.value=null;
     _resetCatalog();
     unawaited(_loadOfficialStructure());
-    if (type == ExtensionType.bangumi && isFavorite.value && AniListLibrarySync.connected) {
-      final id = int.tryParse(aniListID.value);
-      if (id != null && id > 0) unawaited(_syncAniListFavorite(id));
+    final id = _libraryAniListId;
+    if (id != null && AniListLibrarySync.connected && await _isLocalFavorite()) {
+      unawaited(_syncAniListFavorite(id));
     }
+    await refreshFavorite();
   }
 
   Future<void> getHistory({Future<History?>? pending}) async {
@@ -913,26 +932,44 @@ class DetailPageController extends GetxController {
     final rows=await DatabaseService.getFavoritesByType(type:ExtensionType.bangumi);
     return rows.where((f)=>index[(package:f.package,url:f.url)]?.root==root).toList();
   }
-  Future<void> refreshFavorite() async {
-    final original=await DatabaseService.isFavorite(package:package,url:url);
-    final grouped=original?true:(await _seriesFavorites()).isNotEmpty;
-    if(!_closed)isFavorite.value=grouped;
+  int? get _libraryAniListId {
+    if (type != ExtensionType.bangumi) return null;
+    final id = UnifiedCatalogStore.releaseFor(package, url) ??
+        int.tryParse(aniListID.value) ??
+        officialStructure.value?.seed.id;
+    return id != null && id > 0 ? id : null;
   }
 
-  toggleFavorite() async {
-    if (detail == null) {
-      return;
+  Future<bool> _isLocalFavorite() async =>
+      await DatabaseService.isFavorite(package: package, url: url) ||
+      (await _seriesFavorites()).isNotEmpty;
+
+  Future<void> refreshFavorite() async {
+    final local = await _isLocalFavorite();
+    if (!_closed) {
+      isFavorite.value = AniListLibrarySync.shared.isSaved(
+        _libraryAniListId, locally: local,
+      );
     }
-    var added = false;
+  }
+
+  Future<void> toggleFavorite() async {
+    final selected = detail;
+    if (selected == null) return;
+    final id = _libraryAniListId;
+    final token = AniListProvider.anilistToken;
+    final sync = AniListLibrarySync.shared;
+    final bool added;
     try {
-      final grouped=await _seriesFavorites();
-      if(grouped.isNotEmpty){
-        // The explicit user toggle removes the verified series' favorites.
-        // No automatic migration deletes any legacy favorite row.
-        await DatabaseService.deleteFavoritesByIds(grouped.map((f)=>f.id).toList());
-      }else{
-        added = await DatabaseService.toggleFavorite(package:package,url:url,
-          cover:detail!.cover,name:detail!.title);
+      final local = await DatabaseService.isFavorite(package: package, url: url);
+      final grouped = await _seriesFavorites();
+      added = !sync.isSaved(id, locally: local || grouped.isNotEmpty);
+      if (grouped.isEmpty && added != local) {
+        await DatabaseService.toggleFavorite(
+          package: package, url: url, cover: selected.cover, name: selected.title,
+        );
+      } else if (!added && grouped.isNotEmpty) {
+        await DatabaseService.deleteFavoritesByIds(grouped.map((f) => f.id).toList());
       }
     } catch (e) {
       showPlatformSnackbar(
@@ -942,26 +979,34 @@ class DetailPageController extends GetxController {
       );
       rethrow;
     }
-    await refreshFavorite();
-    Get.find<HomePageController>().onRefresh();
-    if (added && type == ExtensionType.bangumi && AniListLibrarySync.connected) {
-      final id = UnifiedCatalogStore.releaseFor(package, url) ?? int.tryParse(aniListID.value);
-      if (id != null && id > 0) {
-        unawaited(_syncAniListFavorite(id));
-      } else if (!_closed) {
+    if (id != null && token.isNotEmpty && token == AniListProvider.anilistToken) {
+      if (!_closed) isFavorite.value = added;
+      unawaited(_syncAniListFavorite(id, saved: added));
+    } else {
+      await refreshFavorite();
+      if (added && type == ExtensionType.bangumi &&
+          AniListLibrarySync.connected && id == null && !_closed) {
         showPlatformSnackbar(context: currentContext, content: 'anilist.link-favorite'.i18n);
       }
     }
+    Get.find<HomePageController>().onRefresh();
   }
 
-  Future<void> _syncAniListFavorite(int id) async {
+  Future<void> _syncAniListFavorite(int id, {bool? saved}) async {
     try {
-      await AniListLibrarySync.shared.addFavorite(id);
+      final sync = AniListLibrarySync.shared;
+      if (saved == null) {
+        await sync.syncLocalFavorites([id]);
+      } else {
+        await sync.setSaved(id, saved);
+      }
     } catch (_) {
       if (!_closed && AniListLibrarySync.connected) {
         showPlatformSnackbar(context: currentContext, content: 'anilist.sync-error'.i18n,
           severity: fluent.InfoBarSeverity.warning);
       }
+    } finally {
+      if (!_closed) await refreshFavorite().catchError((Object _) {});
     }
   }
 
@@ -1108,6 +1153,8 @@ class DetailPageController extends GetxController {
     OfflineAnimeDatabase.status.removeListener(_offlineChanged);
     AnimeListsStore.status.removeListener(_crosswalkChanged);
     unawaited(_structurePermission?.cancel());
+    unawaited(_aniListLibraryChanges?.cancel());
+    _aniListIdentityChanges?.dispose();
     scrollController.dispose();
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([]);
     super.onClose();

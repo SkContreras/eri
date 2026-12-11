@@ -38,6 +38,7 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
   History? history,Map<String,EpisodeProgress> progress=const {},
   DetailPlay? onPlay,VoidCallback? onFavorite,ValueChanged<ExtensionListItem>? onRelated,
   DetailSeasonLoader? loader,TMDBDetail? metadata,
+  DetailReleaseArtworkLoader? releaseArtwork,
   ValueChanged<TMDBCast>? onPerson,Future<void> Function(DetailWork)? onWork,
   Future<DetailMediaExtras> Function()? loadExtras,
   UnifiedEpisodeCatalog? catalog,
@@ -47,7 +48,8 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
   return AnimeDetailView(detail:detail,sourceName:'Fuente',
     scrollController:scroll,group:0,onGroup:(_){},onPlay:onPlay??(_,__){},
     favorite:false,onFavorite:onFavorite??(){},history:history,progress:progress,
-    tmdb:metadata,onRelated:onRelated,loadSeason:loader,onTrailer:(){},
+    tmdb:metadata,onRelated:onRelated,loadSeason:loader,
+    loadReleaseArtwork:releaseArtwork,onTrailer:(){},
     onPerson:onPerson,onWork:onWork,loadExtras:loadExtras,
     catalog:catalog,onUnifiedPlay:(_,__)async{});
 })));
@@ -267,6 +269,43 @@ void main(){
     expect(seriesImage.url,poster);
     expect(seriesImage.loadedOverlay,isNotNull);
     expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('release artwork provides episode images with no TMDB season', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1400, 950);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    const first = 'https://media.kitsu.app/episode/303579/thumbnail/one.jpg';
+    const second = 'https://media.kitsu.app/episode/303580/thumbnail/two.jpg';
+    const title = 'Komi-san wa, Komyushou desu.';
+    final release = OfficialInstallment(
+      id: 133965, malId: 48926, title: title, aliases: const [title],
+      format: 'TV', count: 2, date: '2021-10-07', finished: true,
+      prequels: const {}, sequels: const {}, related: const {},
+    );
+    final detail = ExtensionDetail(title: title, episodes: [group('Episodes', 2)]);
+    final catalog = UnifiedEpisodeCatalog.build(
+      OfficialAnimeStructure.build(release, [release]), null, [
+        CatalogSourceDetail(package: 'a', version: '1', name: 'First', url: '/a',
+          detail: detail, verifiedRelease: true, releaseHint: release.id),
+      ],
+    );
+    await tester.pumpWidget(fixture(scroll, detail, catalog: catalog,
+      releaseArtwork: (malId, count) async {
+        expect((malId, count), (48926, 2));
+        return {1: first, 2: second};
+      }));
+    await tester.pump();
+    await tester.pump();
+    for (final url in [first, second]) {
+      expect(find.byWidgetPredicate(
+        (widget) => widget is DiscoverThumbnail && widget.url == url,
+      ), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -37,6 +37,8 @@ enum DetailSection { episodes, details, cast, music, related }
 typedef DetailPlay = void Function(int group, int index);
 typedef DetailSeasonLoader =
     Future<Map<int, TmdbEpisodeArtwork>> Function(int id, int season);
+typedef DetailReleaseArtworkLoader =
+    Future<Map<int, String>> Function(int malId, int count);
 typedef _EpisodeImage = ({String? url, Map<String, String>? headers});
 
 class _DetailReleaseChoice {
@@ -260,6 +262,7 @@ class AnimeDetailView extends StatefulWidget {
     this.onMusicSelected,
     this.onReleaseChanged,
     this.loadSeason,
+    this.loadReleaseArtwork,
     this.profile = HomePerformanceProfile.balanced,
     this.animations = true,
     this.listMode = false,
@@ -312,6 +315,7 @@ class AnimeDetailView extends StatefulWidget {
   final ValueChanged<bool>? onListMode;
   final Widget? tracking;
   final DetailSeasonLoader? loadSeason;
+  final DetailReleaseArtworkLoader? loadReleaseArtwork;
   final HomePerformanceProfile profile;
 
   @override
@@ -1416,6 +1420,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           catalog: widget.catalog!,
           tmdb: widget.tmdb,
           loadSeason: widget.loadSeason,
+          loadReleaseArtwork: widget.loadReleaseArtwork,
           progress: widget.canonicalProgress,
           width: width,
           listMode: widget.listMode,
@@ -2311,6 +2316,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
     required this.catalog,
     required this.tmdb,
     required this.loadSeason,
+    required this.loadReleaseArtwork,
     required this.progress,
     required this.width,
     required this.seriesDetail,
@@ -2333,6 +2339,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
   final ExtensionDetail seriesDetail;
   final TMDBDetail? tmdb;
   final DetailSeasonLoader? loadSeason;
+  final DetailReleaseArtworkLoader? loadReleaseArtwork;
   final Map<CanonicalEpisodeKey, EpisodeProgress> progress;
   final double width;
   final bool listMode, loading, busy;
@@ -2353,11 +2360,26 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
   int _epoch = 0;
   bool _artLoading = false, _artFailed = false;
   Map<int, TmdbEpisodeArtwork> _artwork = {};
+  int _releaseArtworkEpoch = 0;
+  Map<int, String> _releaseArtwork = {};
+  final _releaseArtworkCache = <(int, int), Map<int, String>>{};
   final _artCache = <(int, int), Map<int, TmdbEpisodeArtwork>>{};
-  CanonicalSection get _section => widget.catalog.sections.firstWhere(
-    (s) => s.id == _sectionId,
-    orElse: () => widget.catalog.sections.first,
-  );
+  static CanonicalSection _selectedSection(_UnifiedEpisodeSliver view) =>
+      view.catalog.sections.firstWhere(
+        (section) => section.id == view.sectionId,
+        orElse: () => view.catalog.sections.first,
+      );
+
+  CanonicalSection get _section => _selectedSection(widget);
+
+  static (int, int)? _releaseArtworkKey(_UnifiedEpisodeSliver view) {
+    final release = view.catalog.structure.releases
+        .where((release) => release.id == view.releaseId).firstOrNull;
+    final malId = release?.malId;
+    final count = release?.count ?? release?.knownCount;
+    return malId != null && count != null && count > 0 ? (malId, count) : null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -2365,20 +2387,52 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
       widget.catalog.structure.root.id,
     );
     _scheduleArtwork();
+    _scheduleReleaseArtwork();
   }
 
   @override
   void didUpdateWidget(covariant _UnifiedEpisodeSliver oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.sectionId != widget.sectionId) {
-      _invalidateArtwork();
-      _scheduleArtwork();
-    } else if (oldWidget.tmdb?.id != widget.tmdb?.id ||
-        (oldWidget.loadSeason == null) != (widget.loadSeason == null)) {
-      _artCache.clear();
+    final tmdbChanged = oldWidget.tmdb?.id != widget.tmdb?.id ||
+        (oldWidget.loadSeason == null) != (widget.loadSeason == null);
+    if (tmdbChanged) _artCache.clear();
+    if (tmdbChanged || _selectedSection(oldWidget).season != _section.season) {
       _invalidateArtwork();
       _scheduleArtwork();
     }
+    final releaseLoaderChanged = (oldWidget.loadReleaseArtwork == null) !=
+        (widget.loadReleaseArtwork == null);
+    if (releaseLoaderChanged) _releaseArtworkCache.clear();
+    if (releaseLoaderChanged ||
+        _releaseArtworkKey(oldWidget) != _releaseArtworkKey(widget)) {
+      _releaseArtwork = {};
+      _scheduleReleaseArtwork();
+    }
+  }
+
+  void _scheduleReleaseArtwork() {
+    final generation = ++_releaseArtworkEpoch;
+    final key = _releaseArtworkKey(widget);
+    final load = widget.loadReleaseArtwork;
+    if (key == null || load == null) return;
+    if (_releaseArtworkCache[key] case final cached?) {
+      _releaseArtwork = cached;
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || generation != _releaseArtworkEpoch) return;
+      try {
+        final images = await load(key.$1, key.$2);
+        if (!mounted || generation != _releaseArtworkEpoch) return;
+        _releaseArtworkCache[key] = images;
+        if (_releaseArtworkCache.length > 4) {
+          _releaseArtworkCache.remove(_releaseArtworkCache.keys.first);
+        }
+        setState(() => _releaseArtwork = images);
+      } catch (_) {
+        // Source thumbnails and series art remain available.
+      }
+    });
   }
 
   void _invalidateArtwork() {
@@ -2434,6 +2488,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
   @override
   void dispose() {
     ++_epoch;
+    ++_releaseArtworkEpoch;
     super.dispose();
   }
 
@@ -2838,6 +2893,8 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
               url: destination.episode.thumbnail,
               headers: destination.source.detail.headers,
             ),
+          if (episode.release.id == widget.releaseId && episode.key.number > 0)
+            (url: _releaseArtwork[episode.key.number], headers: null),
         ],
         seriesImages: _seriesArtwork(series, widget.tmdb),
         duration:

@@ -60,15 +60,20 @@ class AniListLibraryEntry {
   };
 }
 
-/// Mirrors AniList independently of local favorites and retains pending additions per account.
+/// Synchronizes verified anime identities and keeps pending edits per account.
 class AniListLibrarySync {
   static final shared = AniListLibrarySync();
   static const libraryKey = 'sameeri.anilist.library.v1';
   static const pendingKey = 'sameeri.anilist.pending.v1';
+  static const _knownKey = 'sameeri.anilist.known.v1';
 
   String? _activeToken;
   CancelToken? _cancellation;
   Future<void>? _flight;
+  DateTime? _lastRefresh;
+  String? _lastOwner;
+  Map? _indexedMirror;
+  Map<int, AniListLibraryEntry> _mappedEntries = const {};
 
   static bool get connected => AniListProvider.anilistToken.isNotEmpty;
 
@@ -77,33 +82,80 @@ class AniListLibrarySync {
     return value is Map ? value : const {};
   }
 
+  Map<int, AniListLibraryEntry> _storedEntries(String owner) {
+    final stored = _settingsMap(libraryKey);
+    if (stored['owner'] != owner) return const {};
+    if (!identical(_indexedMirror, stored)) {
+      final items = stored['entries'];
+      _mappedEntries = {
+        if (items is List)
+          for (final entry
+              in items
+                  .map(AniListLibraryEntry.fromRecord)
+                  .whereType<AniListLibraryEntry>())
+            entry.id: entry,
+      };
+      _indexedMirror = stored;
+    }
+    return _mappedEntries;
+  }
+
   List<AniListLibraryEntry> get entries {
     if (!connected || AniListProvider.userid.isEmpty) return const [];
-    final stored = _settingsMap(libraryKey);
-    final items = stored['entries'];
-    if (stored['owner'] != AniListProvider.userid || items is! List)
-      return const [];
+    final owner = AniListProvider.userid;
     final allowAdult = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
-    return items
-        .map(AniListLibraryEntry.fromRecord)
-        .whereType<AniListLibraryEntry>()
-        .where((entry) => allowAdult || !entry.adult)
+    final pending = _pending(owner);
+    return _storedEntries(owner).values
+        .where(
+          (entry) => (allowAdult || !entry.adult) && pending[entry.id] != false,
+        )
         .toList(growable: false);
   }
 
-  Set<int> _pending(String owner) {
-    final raw = _settingsMap(pendingKey)[owner];
-    return raw is List
-        ? raw.whereType<int>().where((id) => id > 0).toSet()
-        : <int>{};
+  /// Remote-only titles count as saved. Deletions apply to this account
+  /// without destroying the device's source link for a disconnected account.
+  bool isSaved(int? mediaId, {required bool locally}) {
+    final owner = AniListProvider.userid;
+    if (mediaId == null || !connected || owner.isEmpty) return locally;
+    final pending = _pending(owner)[mediaId];
+    if (pending != null) return pending;
+    return _storedEntries(owner).containsKey(mediaId) ||
+        (locally && !_knownRemotely(owner, mediaId));
   }
 
-  Future<void> _savePending(String owner, Set<int> items) {
+  bool _knownRemotely(String owner, int mediaId) {
+    final stored = _settingsMap(_knownKey)[owner];
+    return stored is List && stored.contains(mediaId);
+  }
+
+  Set<int> _known(String owner) {
+    final stored = _settingsMap(_knownKey)[owner];
+    return {
+      if (stored is List) ...stored.whereType<int>(),
+      ..._storedEntries(owner).keys,
+    };
+  }
+
+  Map<int, bool> _pending(String owner) {
+    final raw = _settingsMap(pendingKey)[owner];
+    return {
+      // Older versions stored a list of additions.
+      if (raw is List)
+        for (final id in raw.whereType<int>())
+          if (id > 0) id: true,
+      if (raw is Map)
+        for (final entry in raw.entries)
+          if (entry.key is int && entry.key > 0 && entry.value is bool)
+            entry.key as int: entry.value as bool,
+    };
+  }
+
+  Future<void> _savePending(String owner, Map<int, bool> items) {
     final all = Map.of(_settingsMap(pendingKey));
     if (items.isEmpty) {
       all.remove(owner);
     } else {
-      all[owner] = items.toList();
+      all[owner] = items;
     }
     return JiruHubStorage.settings.put(pendingKey, all);
   }
@@ -120,17 +172,56 @@ class AniListLibrarySync {
     return id;
   }
 
-  Future<void> addFavorite(int mediaId) async {
+  Future<void> addFavorite(int mediaId) => setSaved(mediaId, true);
+
+  Future<void> setSaved(int mediaId, bool saved) async {
     final token = AniListProvider.anilistToken;
     if (mediaId <= 0 || token.isEmpty) return;
     final owner = await _owner(token);
-    await _savePending(owner, _pending(owner)..add(mediaId));
+    await _savePending(owner, _pending(owner)..[mediaId] = saved);
     if (token != AniListProvider.anilistToken) return;
     await refresh();
-    // An in-flight refresh may have captured its outgoing batch before this add.
+    // An in-flight refresh may already have captured its outgoing batch.
     if (token == AniListProvider.anilistToken &&
-        _pending(owner).contains(mediaId))
+        _pending(owner)[mediaId] == saved) {
       await refresh();
+    }
+  }
+
+  Future<void> syncLocalFavorites(Iterable<int> localIds) async {
+    final token = AniListProvider.anilistToken;
+    if (token.isEmpty) return;
+    final owner = await _owner(token);
+    final known = _known(owner);
+    final pending = _pending(owner);
+    final additions = localIds
+        .where(
+          (id) => id > 0 && !known.contains(id) && !pending.containsKey(id),
+        )
+        .toSet();
+    if (additions.isNotEmpty) {
+      await _savePending(
+        owner,
+        pending..addEntries(additions.map((id) => MapEntry(id, true))),
+      );
+    }
+    if (token != AniListProvider.anilistToken) return;
+    await refresh();
+    if (token == AniListProvider.anilistToken &&
+        additions.any(_pending(owner).containsKey)) {
+      await refresh();
+    }
+  }
+
+  Future<void> refreshIfStale() {
+    if (!connected) return Future.value();
+    final last = _lastRefresh;
+    if (_lastOwner == AniListProvider.userid &&
+        last != null &&
+        DateTime.now().difference(last) < const Duration(minutes: 2)) {
+      return Future.value();
+    }
+    return refresh();
   }
 
   Future<void> refresh() {
@@ -157,16 +248,30 @@ class AniListLibrarySync {
         !cancellation.isCancelled;
     Object? pushError;
     StackTrace? pushStack;
-    try {
-      for (final id in _pending(owner)) {
+    final confirmed = <int>{};
+    var collectionChanged = false;
+    for (final edit in _pending(owner).entries.take(20)) {
+      if (!current()) return;
+      try {
+        final changed = edit.value
+            ? await AniListProvider.addAnimeToPlanning(
+                edit.key,
+                token,
+                cancellation,
+              )
+            : await AniListProvider.removeAnimeFromList(
+                edit.key,
+                token,
+                cancellation,
+              );
+        collectionChanged = collectionChanged || changed;
         if (!current()) return;
-        await AniListProvider.addAnimeToPlanning(id, token, cancellation);
-        if (!current()) return;
-        await _savePending(owner, _pending(owner)..remove(id));
+        confirmed.add(edit.key);
+      } catch (error, stack) {
+        pushError = error;
+        pushStack = stack;
+        break;
       }
-    } catch (error, stack) {
-      pushError = error;
-      pushStack = stack;
     }
     if (!current()) return;
     final collection = await AniListProvider.getCollection(
@@ -182,10 +287,33 @@ class AniListLibrarySync {
         if (entry != null) entries[entry.id] = entry;
       }
     }
-    await JiruHubStorage.settings.put(libraryKey, {
-      'owner': owner,
-      'entries': entries.values.map((entry) => entry.toRecord()).toList(),
+    final known = _known(owner)
+      ..addAll(entries.keys)
+      ..addAll(confirmed);
+    final queued = _pending(owner);
+    // A concurrent toggle must survive an older acknowledgement.
+    for (final id in confirmed) {
+      if (queued[id] == entries.containsKey(id)) queued.remove(id);
+    }
+    final pendingByOwner = Map.of(_settingsMap(pendingKey));
+    if (queued.isEmpty) {
+      pendingByOwner.remove(owner);
+    } else {
+      pendingByOwner[owner] = queued;
+    }
+    await JiruHubStorage.settings.putAll({
+      _knownKey: {..._settingsMap(_knownKey), owner: known.toList()},
+      libraryKey: {
+        'owner': owner,
+        'entries': entries.values.map((entry) => entry.toRecord()).toList(),
+      },
+      pendingKey: pendingByOwner,
     });
+    if (current()) {
+      _lastOwner = owner;
+      _lastRefresh = DateTime.now();
+      if (collectionChanged) AniListProvider.collectionChanges.value++;
+    }
     if (pushError != null) Error.throwWithStackTrace(pushError, pushStack!);
   }
 }

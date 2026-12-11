@@ -34,6 +34,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/data/providers/kitsu_episode_artwork.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -1026,6 +1027,8 @@ class _DetailPageState extends State<DetailPage> {
                     return TmdbApi.getSeasonEpisodes(id, season);
                   }
                 : null,
+            loadReleaseArtwork: AnimeDiscovery.metadataEnabled
+                ? KitsuEpisodeArtwork.shared.load : null,
             onRelated: (item) {
               if (!c.sourceAvailable) return;
               final location = DiscoverNavigation.detailLocation(

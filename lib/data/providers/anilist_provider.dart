@@ -236,8 +236,9 @@ class AniListProvider {
     return collectionData;
   }
 
-  /// A newly favorited anime is added to Planning only when it has no list entry.
-  static Future<void> addAnimeToPlanning(int mediaId, String token, CancelToken cancelToken) async {
+  static Future<int?> _animeListEntry(
+    int mediaId, String token, CancelToken cancelToken,
+  ) async {
     final data = await postRequest(
       queryString: r'query ($mediaId: Int!) { Media(id: $mediaId, type: ANIME) { id mediaListEntry { id } } }',
       varibale: {'mediaId': mediaId},
@@ -245,10 +246,22 @@ class AniListProvider {
       cancelToken: cancelToken,
     );
     final media = data['data']?['Media'];
-    if (data['errors'] != null || media is! Map || media['id'] != mediaId || !media.containsKey('mediaListEntry')) {
+    if (data['errors'] != null || media is! Map || media['id'] != mediaId ||
+        !media.containsKey('mediaListEntry')) {
       throw StateError('AniList could not confirm the anime');
     }
-    if (media['mediaListEntry'] != null) return;
+    final entry = media['mediaListEntry'];
+    if (entry == null) return null;
+    final id = entry is Map ? entry['id'] : null;
+    if (id is! int || id <= 0) throw StateError('Invalid AniList entry');
+    return id;
+  }
+
+  /// Adding a local favorite preserves an existing status and its progress.
+  static Future<bool> addAnimeToPlanning(
+    int mediaId, String token, CancelToken cancelToken,
+  ) async {
+    if (await _animeListEntry(mediaId, token, cancelToken) != null) return false;
     if (token != anilistToken) throw StateError('AniList session changed');
     final saved = await postRequest(
       queryString: r'mutation ($mediaId: Int!) { SaveMediaListEntry(mediaId: $mediaId, status: PLANNING) { id } }',
@@ -259,6 +272,25 @@ class AniListProvider {
     if (saved['data']?['SaveMediaListEntry']?['id'] is! int) {
       throw StateError('AniList did not save the anime');
     }
+    return true;
+  }
+
+  static Future<bool> removeAnimeFromList(
+    int mediaId, String token, CancelToken cancelToken,
+  ) async {
+    final entry = await _animeListEntry(mediaId, token, cancelToken);
+    if (entry == null) return false;
+    if (token != anilistToken) throw StateError('AniList session changed');
+    final deleted = await postRequest(
+      queryString: r'mutation ($id: Int!) { DeleteMediaListEntry(id: $id) { deleted } }',
+      varibale: {'id': entry},
+      accessToken: token,
+      cancelToken: cancelToken,
+    );
+    if (deleted['errors'] != null || deleted['data']?['DeleteMediaListEntry']?['deleted'] != true) {
+      throw StateError('AniList did not remove the anime');
+    }
+    return true;
   }
 
   //use their name to query anime or manga id

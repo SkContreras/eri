@@ -832,9 +832,10 @@ class _SettingsPageState extends State<SettingsPage> {
     return SettingsSection(icon:Icons.ondemand_video,title:_t('Avances de vídeo','Video previews'),
       subTitle:_t('Reproducción y duración','Playback and duration'),
       content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        SettingsSwitchTile(title:_t('Reproducción automática','Autoplay'),
+        SettingsSwitchTile(title:_t('Reproducción automática en Inicio','Autoplay on Home'),
           enabled:prefs.profile.autoplay,buildValue:()=>_setting(SettingKey.homeAutoplay,false),
-          buildSubtitle:()=>prefs.profile.autoplay?_t('Mostrar avances al explorar Inicio.','Show previews while browsing Home.'):
+          buildSubtitle:()=>prefs.profile.autoplay?_t('Inicia los avances de YouTube al mostrar una recomendación. Si el navegador bloquea el sonido, el avance empieza silenciado.',
+              'Start YouTube previews when a recommendation appears. If the browser blocks sound, previews start muted.'):
             _t('El perfil económico desactiva los reproductores integrados.','Economy mode disables embedded players.'),
           onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeAutoplay,v)),
         SettingsSwitchTile(title:_t('Reproductor integrado de YouTube','Embedded YouTube player'),

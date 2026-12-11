@@ -297,17 +297,39 @@ void main() {
         greaterThan(tester.getRect(stage).bottom),
       );
       expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(1400, 900);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Información'));
       await tester.pumpAndSettle();
       expect(find.text('DAN DA DAN'), findsOneWidget);
       expect(find.text('Creepy Nuts'), findsOneWidget);
       expect(find.text('2024'), findsOneWidget);
-      expect(find.textContaining('YouTube'), findsNothing);
+      final info = find.byKey(const ValueKey('music-track-details'));
+      final youtube = find.descendant(
+        of: info,
+        matching: find.text('Buscar en YouTube'),
+      );
+      await tester.scrollUntilVisible(
+        youtube,
+        100,
+        scrollable: find.descendant(
+          of: info,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(youtube, findsOneWidget);
+      expect(
+        find.descendant(
+          of: info,
+          matching: find.byIcon(Icons.smart_display_outlined),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('En cola'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('music-actions-entry:4')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('YouTube'), findsOneWidget);
+      expect(find.text('Buscar en YouTube'), findsOneWidget);
       expect(find.text('Ver en YouTube'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();

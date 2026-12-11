@@ -117,7 +117,7 @@ Object _viewer(int id) => {
   },
 };
 
-Object _collection({int current = 0, int completed = 0}) => {
+Object _collection({int current = 0, int completed = 0, int firstId = 1}) => {
   'data': {
     'MediaListCollection': {
       'lists': [
@@ -131,7 +131,7 @@ Object _collection({int current = 0, int completed = 0}) => {
               for (var i = 0; i < entry.value; i++)
                 {
                   'media': {
-                    'id': i + 1,
+                    'id': i + firstId,
                     'title': {'userPreferred': '${entry.key} $i'},
                     'coverImage': {'large': ''},
                   },
@@ -238,7 +238,7 @@ void main() {
       });
       await _flushRequestEvents();
       expect(adapter.requests.last.query, contains('MediaListCollection'));
-      adapter.requests.last.answer(_collection(current: 1));
+      adapter.requests.last.answer(_collection(current: 1, firstId: 14741));
       await update;
       expect(sync.entries.single.title, 'CURRENT 0');
       expect(sync.entries.single.status, 'CURRENT');
@@ -269,13 +269,73 @@ void main() {
       await _flushRequestEvents();
       expect(adapter.requests, hasLength(2));
       expect(adapter.requests.last.query, contains('MediaListCollection'));
-      adapter.requests.last.answer(_collection(completed: 1));
+      adapter.requests.last.answer(_collection(completed: 1, firstId: 14741));
       await update;
       expect(sync.entries.single.status, 'COMPLETED');
       expect(
         adapter.requests.any((req) => req.query.contains('SaveMediaListEntry')),
         isFalse,
       );
+    },
+  );
+
+  test(
+    'AniList deletions hide linked favorites and are not uploaded again',
+    () async {
+      final sync = AniListLibrarySync();
+      final initial = sync.refresh();
+      await _flushRequestEvents();
+      adapter.requests.last.answer(_collection(current: 1));
+      await initial;
+      expect(sync.isSaved(1, locally: false), isTrue);
+
+      final remoteRemoval = sync.syncLocalFavorites([1]);
+      await _flushRequestEvents();
+      expect(adapter.requests.last.query, contains('MediaListCollection'));
+      adapter.requests.last.answer(_collection());
+      await remoteRemoval;
+      expect(sync.isSaved(1, locally: true), isFalse);
+
+      final nextRefresh = sync.syncLocalFavorites([1]);
+      await _flushRequestEvents();
+      expect(adapter.requests, hasLength(3));
+      expect(adapter.requests.last.query, contains('MediaListCollection'));
+      adapter.requests.last.answer(_collection(completed: 1));
+      await nextRefresh;
+      expect(sync.isSaved(1, locally: true), isTrue);
+      expect(sync.entries.single.status, 'COMPLETED');
+    },
+  );
+
+  test(
+    'removing in ERI deletes the AniList list entry by its entry ID',
+    () async {
+      final sync = AniListLibrarySync();
+      final revision = AniListProvider.collectionChanges.value;
+      final edit = sync.setSaved(14741, false);
+      await _flushRequestEvents();
+      adapter.requests.single.answer({
+        'data': {
+          'Media': {
+            'id': 14741,
+            'mediaListEntry': {'id': 93},
+          },
+        },
+      });
+      await _flushRequestEvents();
+      expect(adapter.requests.last.query, contains('DeleteMediaListEntry'));
+      expect(adapter.requests.last.options.data['variables'], {'id': 93});
+      adapter.requests.last.answer({
+        'data': {
+          'DeleteMediaListEntry': {'deleted': true},
+        },
+      });
+      await _flushRequestEvents();
+      adapter.requests.last.answer(_collection());
+      await edit;
+      expect(AniListProvider.collectionChanges.value, revision + 1);
+      expect(settings.get(AniListLibrarySync.pendingKey), isEmpty);
+      expect(sync.isSaved(14741, locally: true), isFalse);
     },
   );
 

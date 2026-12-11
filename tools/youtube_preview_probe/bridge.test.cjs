@@ -160,19 +160,33 @@ test('audio preferences survive new trailers; manual changes are reported while 
   assert.equal(h.messages.length,before);
 });
 
-test('audible autoplay blocked exposes the player without changing audio', () => {
+test('audible autoplay retries muted without changing saved audio', () => {
   const h = harness();
-  h.load(); h.show(); h.send('play');
-  const p = h.players[0]; h.ready(p);
+  h.load(1); h.show(); h.send('play');
+  const p = h.players[0];
+  p.events.onReady({target:p});
   p.events.onAutoplayBlocked();
-  assert.equal(h.messages.at(-1).type, 'autoplayBlocked');
-  assert.equal(h.viewport.hasAttribute('data-started'), true);
-  assert.deepEqual(p.calls, ['volume:100','unMute','playVideo']);
+  assert.equal(h.messages.some(m => m.type === 'autoplayBlocked'),false);
+  assert.deepEqual(p.calls, ['volume:100','unMute','playVideo','mute','playVideo']);
   p.events.onStateChange({data:1}); h.tick(200);
   assert.equal(h.messages.some(m => m.type === 'audioChanged'),false);
-  assert.equal(p.muted, false);
+  assert.equal(p.muted, true);
+  p.unMute(); h.tick(200);
+  assert.equal(h.messages.some(m => m.type === 'audioChanged'),false);
   h.send('stop');
   assert.equal(h.timers.size,0);
+});
+
+test('a player still blocked after the muted retry keeps native controls', () => {
+  const h = harness();
+  h.load(1); h.show(); h.send('play');
+  const p = h.players[0];
+  p.events.onReady({target:p});
+  p.events.onAutoplayBlocked();
+  p.events.onAutoplayBlocked();
+  assert.equal(h.messages.at(-1).type, 'autoplayBlocked');
+  assert.equal(h.viewport.hasAttribute('data-started'),true);
+  assert.equal(p.calls.filter(call => call === 'playVideo').length,2);
 });
 
 test('full trailer omits the duration cutoff and releases on natural end', () => {

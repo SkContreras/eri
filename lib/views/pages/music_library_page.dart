@@ -515,6 +515,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                         } else {
                           unawaited(_open(theme.youtubeUrl));
                         }
+                      case 'youtube-search':
+                        unawaited(_open(theme.youtubeSearchUrl));
                       case 'remove':
                         unawaited(_remove(theme));
                     }
@@ -530,13 +532,19 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                         value: 'audio',
                         child: Text('music.audio-only'.i18n),
                       ),
+                    if (theme.youtubeId != null)
+                      PopupMenuItem(
+                        value: 'youtube',
+                        child: Text('music.youtube-watch'.i18n),
+                      ),
                     PopupMenuItem(
-                      value: 'youtube',
-                      child: Text(
-                        (theme.youtubeId == null
-                                ? 'music.youtube-search'
-                                : 'music.youtube-watch')
-                            .i18n,
+                      value: 'youtube-search',
+                      child: Row(
+                        children: [
+                          const Icon(Icons.smart_display_outlined, size: 18),
+                          const SizedBox(width: 10),
+                          Flexible(child: Text('music.youtube-search'.i18n)),
+                        ],
                       ),
                     ),
                     const PopupMenuDivider(),
@@ -555,123 +563,163 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   }
 
   Widget _trackInfo(AnimeTheme? theme) {
-    final current = theme != null && _player.current?.key == theme.key;
+    const padding = EdgeInsets.fromLTRB(12, 6, 12, 14);
+    if (theme == null) {
+      return Padding(padding: padding, child: Text('music.empty'.i18n));
+    }
+    final current = _player.current?.key == theme.key;
     final source = current && _player.state != MusicPlaybackState.idle
         ? _player.source
         : null;
-    final hasDuration = current && _player.duration > Duration.zero;
-    final data = <(String, String)>[
-      if (theme != null) ...[
-        ('music.artist'.i18n, _artists(theme)),
-        if (theme.displayAnimeTitle case final title?)
-          ('music.series'.i18n, title),
+    final kind = [
+      if (theme.slug.startsWith('OP'))
+        'music.opening'.i18n
+      else if (theme.slug.startsWith('ED'))
+        'music.ending'.i18n,
+      theme.slug,
+    ].join(' · ');
+    final details = <(IconData, String, String)>[
+      if (theme.displayAnimeTitle case final title?)
+        (Icons.movie_outlined, 'music.series'.i18n, title),
+      if (theme.episodes case final episodes? when episodes.isNotEmpty)
+        (Icons.playlist_play_rounded, 'detail.music-episodes'.i18n, episodes),
+      if (theme.animeYear case final year?)
+        (Icons.calendar_today_outlined, 'music.anime-year'.i18n, '$year'),
+      if (current && _player.duration > Duration.zero)
+        (Icons.timer_outlined, 'music.duration'.i18n, _clock(_player.duration)),
+      if (source != null)
         (
-          'music.theme-type'.i18n,
-          [
-            if (theme.slug.startsWith('OP'))
-              'music.opening'.i18n
-            else if (theme.slug.startsWith('ED'))
-              'music.ending'.i18n,
-            theme.slug,
-          ].join(' · '),
+          Icons.speaker_outlined,
+          'music.playback-source'.i18n,
+          switch (source) {
+            MusicSource.audio => 'music.animethemes-audio'.i18n,
+            MusicSource.video => 'music.animethemes-video'.i18n,
+            MusicSource.youtube => 'YouTube',
+          },
         ),
-        if (theme.episodes case final episodes? when episodes.isNotEmpty)
-          ('detail.music-episodes'.i18n, episodes),
-        if (theme.animeYear case final year?)
-          ('music.anime-year'.i18n, '$year'),
-        if (hasDuration) ('music.duration'.i18n, _clock(_player.duration)),
-        if (source != null)
-          (
-            'music.playback-source'.i18n,
-            switch (source) {
-              MusicSource.audio => 'music.animethemes-audio'.i18n,
-              MusicSource.video => 'music.animethemes-video'.i18n,
-              MusicSource.youtube => 'YouTube',
-            },
-          ),
-      ],
     ];
     return ListView(
       key: const ValueKey('music-track-details'),
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+      padding: padding,
       children: [
-        if (theme == null)
-          Text(
-            'music.empty'.i18n,
-            style: const TextStyle(color: Colors.white70),
-          )
-        else ...[
-          Text(
-            theme.title,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0xFF101A23),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white10),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF244046), Color(0xFF16232E)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Column(
-                children: [
-                  for (final (label, value) in data)
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _accent.withValues(alpha: .22)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MusicArtworkThumbnail(
+                  theme: theme,
+                  accent: _accent,
+                  allowNetwork: _player.enabled,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        kind,
+                        style: const TextStyle(
+                          color: _accent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        theme.title,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          height: 1.16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _artists(theme),
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                ),
+                if (details.isNotEmpty) ...[
+                  const Divider(height: 20, color: Colors.white12),
+                  for (final (icon, label, value) in details)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 5,
+                        horizontal: 4,
+                      ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Icon(icon, size: 16, color: _accent),
+                          const SizedBox(width: 9),
                           Expanded(
-                            flex: 2,
-                            child: Text(
-                              label,
-                              style: const TextStyle(color: Colors.white60),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 3,
-                            child: Text(
-                              value,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  label,
+                                  style: const TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                Text(
+                                  value,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
                 ],
-              ),
+              ],
             ),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 2,
-            children: [
-              if (AnimeTheme.trustedMediaUri(theme.pageUrl) case final page?)
-                TextButton.icon(
-                  onPressed: () => unawaited(_open(page.toString())),
-                  icon: const Icon(Icons.open_in_new, size: 15),
-                  label: const Text('AnimeThemes'),
-                ),
-              TextButton.icon(
-                onPressed: () => unawaited(_open(theme.spotifyUrl)),
-                icon: const Icon(Icons.graphic_eq, size: 17),
-                label: Text(
-                  AnimeTheme.spotifyUri(theme.spotifyResourceUrl) != null
-                      ? 'Spotify'
-                      : 'music.spotify-search'.i18n,
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
+        const SizedBox(height: 8),
+        _musicLink(
+          Icons.smart_display_outlined,
+          'music.youtube-search'.i18n,
+          theme.youtubeSearchUrl,
+        ),
+        _musicLink(
+          Icons.graphic_eq,
+          AnimeTheme.spotifyUri(theme.spotifyResourceUrl) != null
+              ? 'Spotify'
+              : 'music.spotify-search'.i18n,
+          theme.spotifyUrl,
+        ),
+        if (AnimeTheme.trustedMediaUri(theme.pageUrl) case final page?)
+          _musicLink(Icons.open_in_new, 'AnimeThemes', page.toString()),
       ],
     );
   }
+
+  Widget _musicLink(IconData icon, String title, String url) => TextButton.icon(
+    onPressed: () => unawaited(_open(url)),
+    style: TextButton.styleFrom(
+      alignment: AlignmentDirectional.centerStart,
+      foregroundColor: _accent,
+    ),
+    icon: Icon(icon, size: 18),
+    label: Text(title),
+  );
 
   Widget _transport(AnimeTheme? theme) {
     final duration = _player.duration.inMilliseconds.toDouble();

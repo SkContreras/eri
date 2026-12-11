@@ -68,7 +68,10 @@
       const actualMuted = session.player.isMuted();
       if (!Number.isInteger(volume) || volume < 0 || volume > 100 ||
           typeof actualMuted !== 'boolean') return;
-      publishAudio(session, {volume, muted: actualMuted});
+      if (session.temporaryMute && !actualMuted) session.temporaryMute = false;
+      publishAudio(session, {
+        volume, muted: session.temporaryMute ? session.audio.muted : actualMuted
+      });
     } catch (_) { /* Audio sampling must not break playback. */ }
   }
 
@@ -192,8 +195,15 @@
               notifyFlutter('stateChanged', session.generation, {state: 2});
               return;
             }
-            // Keep sound available and expose the iframe's own play button.
-            // The browser can require a direct gesture within the video.
+            // Retry once using muted autoplay without changing saved audio.
+            if (!session.started && session.playRequested && visible(session) &&
+                !session.audio.muted && !session.temporaryMute) {
+              session.temporaryMute = true;
+              if (!invoke(session, () => session.player.mute())) return;
+              session.playIssued = false;
+              attemptAutoplay(session);
+              return;
+            }
             session.playIssued = false;
             session.playRequested = false;
             clearTimeout(session.deadline);
@@ -274,7 +284,7 @@
     }
     const session = {
       generation, videoId: command.videoId, origin, limitMs, music, fullPreview,
-      audio: {volume: audio.volume, muted: audio.muted}, audioTimer: null,
+      audio: {volume: audio.volume, muted: audio.muted}, temporaryMute: false, audioTimer: null,
       visible: false, ready: false, started: false, ended: false,
       playRequested: false, playIssued: false, player: null, limit: null
     };
@@ -326,6 +336,7 @@
         return invoke(session, () => session.player.seekTo(message.position / 1000, true));
       case 'mute':
         if (typeof message.muted !== 'boolean') return false;
+        session.temporaryMute = false;
         publishAudio(session, {volume: session.audio.volume, muted: message.muted});
         if (session.ready) {
           invoke(session, () => message.muted ? session.player.mute() : session.player.unMute());
