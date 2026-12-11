@@ -591,7 +591,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
           final staging = _child(job, 'staging');
           final file = File(p.join(staging.path, 'episode.mp4'));
           var keep = false;
-          if (_stopStates[e.id] == DownloadState.paused && partial != null &&
+          if ((_stopStates[e.id] == DownloadState.paused ||
+              (err is DownloadFailure && err.code == 'insufficientSpace')) && partial != null &&
               _type(file.path) == FileSystemEntityType.file &&
               staging.listSync(followLinks: false).length == 1) {
             final bytes = await file.length();

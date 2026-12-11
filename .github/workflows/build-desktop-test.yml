@@ -46,7 +46,7 @@ jobs:
             build-essential clang cmake ninja-build pkg-config \
             libgtk-3-dev libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev \
             xdg-user-dirs xvfb xauth dbus-x11 x11-utils \
-            libgl1-mesa-dri libegl-mesa0
+            libgl1-mesa-dri libegl-mesa0 ffmpeg
       - name: Preparar Flutter fijado por el proyecto
         run: |
           version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
@@ -88,6 +88,10 @@ jobs:
           if grep -q 'not found' "$RUNNER_TEMP/linux-libraries.txt"; then exit 1; fi
           LIBQUICKJSC_TEST_PATH="$PWD/$bundle/lib/libquickjs_c_bridge_plugin.so" \
             flutter test --no-pub --reporter expanded test/extension_javascript_runtime_native_test.dart
+      - name: Reproducir MP4 y HLS sintéticos sin conexión
+        env:
+          ERI_NATIVE_OFFLINE_TEST: '1'
+        run: flutter test --no-pub --reporter expanded test/episode_download_native_test.dart
       - name: Comprobar instalación y arranque en un perfil temporal
         run: |
           export XDG_DATA_HOME="$RUNNER_TEMP/sameeri-install-test"
@@ -177,6 +181,17 @@ jobs:
           ./scripts/build-windows.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- pubspec.lock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Reproducir MP4 y HLS sintéticos sin conexión
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:Path = "C:\ProgramData\chocolatey\bin;$env:Path"
+          }
+          $env:ERI_NATIVE_OFFLINE_TEST = '1'
+          $env:ERI_TEST_LIBMPV = (Resolve-Path 'build/windows/x64/runner/Release/libmpv-2.dll').Path
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Identificar el paquete y crear su instalador
         run: |

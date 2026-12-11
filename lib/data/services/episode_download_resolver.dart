@@ -82,8 +82,10 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
       if (!allowed() || value is! ExtensionBangumiWatch) continue;
       for (final media in authorizedDownloadMedia(value,
           lowData: request.lowData, allowed: allowed)) {
-        final key = candidate.package + '\n' + media.hls.toString() + '\n' +
-          media.uri.toString() + '\n' + (media.audio?.toString() ?? '');
+        final headers = media.headers.entries.toList()..sort((a,b)=>a.key.compareTo(b.key));
+        final key = jsonEncode([candidate.package,media.hls,media.uri.toString(),
+          media.audio?.toString(),for(final h in headers)[h.key,h.value],
+          for(final sub in media.subtitles)[sub.uri.toString(),sub.title]]);
         if (!seen.add(key)) continue;
         yielded = true;
         yield media;
