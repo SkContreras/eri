@@ -39,6 +39,7 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
   DetailPlay? onPlay,VoidCallback? onFavorite,ValueChanged<ExtensionListItem>? onRelated,
   DetailSeasonLoader? loader,TMDBDetail? metadata,
   DetailReleaseArtworkLoader? releaseArtwork,
+  OfficialAnimeStructure? structure,
   ValueChanged<TMDBCast>? onPerson,Future<void> Function(DetailWork)? onWork,
   Future<DetailMediaExtras> Function()? loadExtras,
   UnifiedEpisodeCatalog? catalog,
@@ -51,7 +52,7 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
     tmdb:metadata,onRelated:onRelated,loadSeason:loader,
     loadReleaseArtwork:releaseArtwork,onTrailer:(){},
     onPerson:onPerson,onWork:onWork,loadExtras:loadExtras,
-    catalog:catalog,onUnifiedPlay:(_,__)async{});
+    catalog:catalog,structure:structure,onUnifiedPlay:(_,__)async{});
 })));
 
 void main(){
@@ -232,7 +233,7 @@ void main(){
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('episode artwork falls back to another source and then series artwork',(tester)async{
+  testWidgets('Kitsu loads first, then TMDB, the episode source, and series artwork',(tester)async{
     tester.view.devicePixelRatio=1;
     tester.view.physicalSize=const Size(1400,950);
     addTearDown(tester.view.resetPhysicalSize);
@@ -242,7 +243,9 @@ void main(){
     const poster='https://example.org/series.jpg';
     const still='https://example.org/episode.jpg';
     const providerStill='https://image.tmdb.org/t/p/w300/episode.jpg';
-    final release=OfficialInstallment(id:1,title:'Anime de prueba',aliases:['Anime de prueba'],
+    const kitsuStill='https://media.kitsu.app/episode/1/thumbnail/first.jpg';
+    final kitsu = Completer<Map<int, String>>();
+    final release=OfficialInstallment(id:1,malId:48926,title:'Anime de prueba',aliases:['Anime de prueba'],
       format:'TV',count:1,date:'2023-04-01',finished:true,
       prequels:const {},sequels:const {},related:const {});
     final primary=ExtensionDetail(title:release.title,cover:poster,episodes:[group('Episodes',1)]);
@@ -257,12 +260,19 @@ void main(){
       CatalogSourceDetail(package:'b',version:'1',name:'Second',url:'/b',detail:alternate),
     ]);
     await tester.pumpWidget(fixture(scroll,primary,catalog:catalog,metadata:metadata,
-      loader:(_,__)async=>{1:const TmdbEpisodeArtwork(still:providerStill)}));
+      loader:(_,__)async=>{1:const TmdbEpisodeArtwork(still:providerStill)},
+      releaseArtwork: (_,__) => kitsu.future));
+    await tester.pump();
+    expect(find.byWidgetPredicate((widget) =>
+        widget is DiscoverThumbnail && widget.url == providerStill), findsNothing);
+    kitsu.complete({1: kitsuStill});
     await tester.pump();
     await tester.pump();
     final image=tester.widget<DiscoverThumbnail>(find.byWidgetPredicate(
-      (widget)=>widget is DiscoverThumbnail&&widget.url==providerStill));
-    final alternateImage=image.errorFallback as DiscoverThumbnail;
+      (widget)=>widget is DiscoverThumbnail&&widget.url==kitsuStill));
+    final tmdbImage=image.errorFallback as DiscoverThumbnail;
+    expect(tmdbImage.url, providerStill);
+    final alternateImage=tmdbImage.errorFallback as DiscoverThumbnail;
     expect(alternateImage.url,still);
     expect(alternateImage.headers,{'Referer':'https://example.org'});
     final seriesImage=alternateImage.errorFallback as DiscoverThumbnail;
@@ -307,6 +317,40 @@ void main(){
       ), findsOneWidget);
     }
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('original episodes use Kitsu where present and the source when absent',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1400, 950);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      const title = 'Komi-san wa, Komyushou desu.';
+      const kitsu = 'https://media.kitsu.app/episode/1/thumbnail/first.jpg';
+      const source = 'https://example.org/episode-2.jpg';
+      final release = OfficialInstallment(
+        id: 133965, malId: 48926, title: title, aliases: [title],
+        format: 'TV', count: 2, date: '2021-10-07', finished: true,
+        prequels: {}, sequels: {}, related: {},
+      );
+      final detail = ExtensionDetail(title: title, episodes: [
+        ExtensionEpisodeGroup(title: 'Episodes', urls: [
+          ExtensionEpisode(name: 'Episode 1', url: '/one'),
+          ExtensionEpisode(name: 'Episode 2', url: '/two', thumbnail: source),
+        ]),
+      ]);
+      await tester.pumpWidget(fixture(scroll, detail,
+        structure: OfficialAnimeStructure.build(release, [release]),
+        releaseArtwork: (_,__) async => {1: kitsu}));
+      await tester.pump();
+      await tester.pump();
+      for (final url in [kitsu, source]) {
+        expect(find.byWidgetPredicate((widget) =>
+            widget is DiscoverThumbnail && widget.url == url), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('narrow layout wraps controls, empty episode group cannot start playback', (tester)async{

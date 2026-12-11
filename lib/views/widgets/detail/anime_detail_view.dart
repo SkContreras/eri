@@ -39,6 +39,7 @@ typedef DetailSeasonLoader =
     Future<Map<int, TmdbEpisodeArtwork>> Function(int id, int season);
 typedef DetailReleaseArtworkLoader =
     Future<Map<int, String>> Function(int malId, int count);
+typedef _ReleaseArtworkKey = (int malId, int episodeCount);
 typedef _EpisodeImage = ({String? url, Map<String, String>? headers});
 
 class _DetailReleaseChoice {
@@ -74,6 +75,80 @@ List<_EpisodeImage> _seriesArtwork(ExtensionDetail detail, TMDBDetail? tmdb) =>
       if (tmdb != null && tmdb.cover.isNotEmpty)
         (url: TmdbApi.getImageUrl(tmdb.cover), headers: null),
     ];
+
+/// Resolves Kitsu before building the image chain for the selected release.
+class _ReleaseEpisodeArtwork extends StatefulWidget {
+  const _ReleaseEpisodeArtwork({
+    required this.release,
+    required this.load,
+    required this.cache,
+    required this.builder,
+  });
+
+  final OfficialInstallment? release;
+  final DetailReleaseArtworkLoader? load;
+  final Map<_ReleaseArtworkKey, Future<Map<int, String>>> cache;
+  final Widget Function(Map<int, String>? images) builder;
+
+  _ReleaseArtworkKey? get lookup {
+    final id = release?.malId;
+    final count = release?.count ?? release?.knownCount;
+    return id != null && count != null && count > 0 ? (id, count) : null;
+  }
+
+  @override
+  State<_ReleaseEpisodeArtwork> createState() => _ReleaseEpisodeArtworkState();
+}
+
+class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
+  Future<Map<int, String>>? _request;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReleaseEpisodeArtwork oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.lookup != widget.lookup ||
+        (oldWidget.load == null) != (widget.load == null)) {
+      _load();
+    }
+  }
+
+  void _load() {
+    final key = widget.lookup;
+    final load = widget.load;
+    if (key == null || load == null) {
+      _request = null;
+      return;
+    }
+    final cache = widget.cache;
+    _request = cache.putIfAbsent(key, () {
+      late final Future<Map<int, String>> request;
+      request = Future.sync(() => load(key.$1, key.$2))
+          .timeout(const Duration(seconds: 8))
+          .catchError((Object _) {
+            if (identical(cache[key], request)) cache.remove(key);
+            return const <int, String>{};
+          });
+      return request;
+    });
+    if (cache.length > 4) cache.remove(cache.keys.first);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<int, String>>(
+    future: _request,
+    builder: (context, snapshot) => widget.builder(
+      snapshot.connectionState == ConnectionState.waiting
+          ? null
+          : snapshot.data ?? const {},
+    ),
+  );
+}
 
 /// A source may expose named seasons or audio variants. Preserve the actual
 /// group and episode indices; sorting is presentation-only.
@@ -333,6 +408,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   int? _reportedRelease;
   bool _hasReportedRelease = false;
   Future<DetailMediaExtras>? _extras;
+  final _releaseArtworkCache = <_ReleaseArtworkKey, Future<Map<int, String>>>{};
 
   void _selectSection(DetailSection section) {
     setState(() {
@@ -600,6 +676,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   @override
   void didUpdateWidget(covariant AnimeDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if ((oldWidget.loadReleaseArtwork == null) !=
+        (widget.loadReleaseArtwork == null)) {
+      _releaseArtworkCache.clear();
+    }
     if (oldWidget.musicDismissEpoch != widget.musicDismissEpoch &&
         _section == DetailSection.music) {
       _section = DetailSection.episodes;
@@ -1358,6 +1438,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     int index,
     ({int group, int index})? resume,
     Map<int, int> numberCounts,
+    Map<int, String>? releaseArtwork,
+    int? releaseNumber,
   ) {
     final group = _group;
     final ep = _groups[group].urls[index];
@@ -1397,107 +1479,190 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       title: title,
       subtitle: widget.sourceName,
       images: [
-        (url: sourceThumbnail, headers: widget.detail.headers),
-        (url: artwork?.still, headers: null),
+        if (releaseArtwork != null) ...[
+          (url: releaseArtwork[releaseNumber], headers: null),
+          (url: artwork?.still, headers: null),
+          (url: sourceThumbnail, headers: widget.detail.headers),
+        ],
       ],
-      seriesImages: _seriesArtwork(widget.detail, widget.tmdb),
+      seriesImages: releaseArtwork == null
+          ? const []
+          : _seriesArtwork(widget.detail, widget.tmdb),
       duration:
           progress?.duration ?? ep.durationSeconds ?? artwork?.durationSeconds,
       progress: progress,
       current: current,
       listMode: widget.listMode,
-      localArtwork: local,
+      localArtwork: releaseArtwork == null ? null : local,
       download: widget.episodeDownload?.call(group, index),
       onTap: () => widget.onPlay(group, index),
     );
   }
 
-  Widget _body(double width) {
-    if (_section == DetailSection.episodes) {
-      if (_hasUnified && !_showOriginal)
-        return _UnifiedEpisodeSliver(
-          key: ValueKey(widget.catalog!.structure.root.id),
-          catalog: widget.catalog!,
-          tmdb: widget.tmdb,
-          loadSeason: widget.loadSeason,
-          loadReleaseArtwork: widget.loadReleaseArtwork,
-          progress: widget.canonicalProgress,
-          width: width,
-          listMode: widget.listMode,
-          onListMode: widget.onListMode,
-          seriesDetail: widget.detail,
-          sectionId: _unifiedSection!.id,
-          releaseId: _unifiedRelease!.id,
-          onSelectionChanged: (section, release) => setState(() {
-            _selectedUnifiedSection = section;
-            _selectedUnifiedRelease = release;
-          }),
-          loading: widget.catalogLoading,
-          busy: widget.unifiedBusy,
-          origin: widget.originPackage,
-          onPlay: widget.onUnifiedPlay!,
-          download: widget.unifiedDownload,
-          onLegacy: () => _showSourceEpisodes(true),
-        );
-      final count = _indices.length;
-      final resume = DetailEpisodeLayout.resume(
-        _groups,
-        widget.history,
-        widget.progress,
+  Map<int, int> _legacyReleaseNumbers(
+    OfficialAnimeStructure structure,
+    OfficialInstallment release,
+  ) {
+    final selected = _selected;
+    final slice = _slice;
+    final count = release.count ?? release.knownCount;
+    if (selected == null ||
+        slice == null ||
+        count <= 0 ||
+        SeasonTitle.parse(selected.title).special)
+      return const {};
+
+    final placement = structure.placements(
+      widget.tmdb,
+      equivalences: widget.equivalences,
+    )[release.id];
+    final mapped =
+        placement != null &&
+        placement.season == slice.season &&
+        slice.artworkOffset != null;
+    if (!mapped &&
+        (!release.exactTitle(widget.detail.title) ||
+            slice.indices.length != count))
+      return const {};
+
+    final numbers = <int, int>{};
+    final seen = <int>{};
+    for (final index in slice.indices) {
+      final episode = selected.urls[index];
+      final number = mapped
+          ? slice.episodeNumber(episode)
+          : SeasonResolver.number(episode);
+      if (number == null) return const {};
+      final ordinal = mapped ? number - placement.firstEpisode + 1 : number;
+      if (ordinal <= 0 || ordinal > count || !seen.add(ordinal))
+        return const {};
+      numbers[index] = ordinal;
+    }
+    return numbers;
+  }
+
+  Widget _episodes(
+    double width,
+    Map<int, String>? releaseArtwork,
+    Map<int, int> releaseNumbers,
+  ) {
+    if (_hasUnified && !_showOriginal)
+      return _UnifiedEpisodeSliver(
+        key: ValueKey(widget.catalog!.structure.root.id),
+        catalog: widget.catalog!,
+        tmdb: widget.tmdb,
+        loadSeason: widget.loadSeason,
+        releaseArtwork: releaseArtwork,
+        progress: widget.canonicalProgress,
+        width: width,
+        listMode: widget.listMode,
+        onListMode: widget.onListMode,
+        seriesDetail: widget.detail,
+        sectionId: _unifiedSection!.id,
+        releaseId: _unifiedRelease!.id,
+        onSelectionChanged: (section, release) => setState(() {
+          _selectedUnifiedSection = section;
+          _selectedUnifiedRelease = release;
+        }),
+        loading: widget.catalogLoading,
+        busy: widget.unifiedBusy,
+        origin: widget.originPackage,
+        onPlay: widget.onUnifiedPlay!,
+        download: widget.unifiedDownload,
+        onLegacy: () => _showSourceEpisodes(true),
       );
-      final numberCounts = <int, int>{};
-      if (_seasonArtwork.isNotEmpty && _selected != null) {
-        for (final i in _indices) {
-          final ep = _selected!.urls[i];
-          final slice = _slice;
-          final n = slice?.season == _season && slice?.artworkOffset != null
-              ? slice?.episodeNumber(ep)
-              : DetailEpisodeLayout.number(ep);
-          if (n != null) numberCounts[n] = (numberCounts[n] ?? 0) + 1;
-        }
+    final count = _indices.length;
+    final resume = DetailEpisodeLayout.resume(
+      _groups,
+      widget.history,
+      widget.progress,
+    );
+    final numberCounts = <int, int>{};
+    if (_seasonArtwork.isNotEmpty && _selected != null) {
+      for (final i in _indices) {
+        final ep = _selected!.urls[i];
+        final slice = _slice;
+        final n = slice?.season == _season && slice?.artworkOffset != null
+            ? slice?.episodeNumber(ep)
+            : DetailEpisodeLayout.number(ep);
+        if (n != null) numberCounts[n] = (numberCounts[n] ?? 0) + 1;
       }
-      final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
-          .clamp(1.0, 3.0)
-          .toDouble();
-      final columns = DetailEpisodeLayout.columns(width, scale);
-      final cardWidth = math.max(0.0, (width - (columns - 1) * 12) / columns);
-      final height = DetailEpisodeLayout.gridHeight(cardWidth, scale);
-      final allowed = _indices.toSet();
-      final ordered = DetailEpisodeLayout.ordered(
-        _selected?.urls ?? const [],
-        _descending,
-      ).where(allowed.contains).toList();
-      return SliverMainAxisGroup(
-        slivers: [
-          SliverToBoxAdapter(child: _episodesHeader(width)),
-          if (count == 0)
-            SliverToBoxAdapter(child: _empty('video.no-episodes'.i18n))
-          else if (widget.listMode)
-            SliverList.builder(
-              itemCount: count,
-              itemBuilder: (context, i) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: SizedBox(
-                  height: math.max(112.0, 106 * scale),
-                  child: _episode(ordered[i], resume, numberCounts),
+    }
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
+        .clamp(1.0, 3.0)
+        .toDouble();
+    final columns = DetailEpisodeLayout.columns(width, scale);
+    final cardWidth = math.max(0.0, (width - (columns - 1) * 12) / columns);
+    final height = DetailEpisodeLayout.gridHeight(cardWidth, scale);
+    final allowed = _indices.toSet();
+    final ordered = DetailEpisodeLayout.ordered(
+      _selected?.urls ?? const [],
+      _descending,
+    ).where(allowed.contains).toList();
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(child: _episodesHeader(width)),
+        if (count == 0)
+          SliverToBoxAdapter(child: _empty('video.no-episodes'.i18n))
+        else if (widget.listMode)
+          SliverList.builder(
+            itemCount: count,
+            itemBuilder: (context, i) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SizedBox(
+                height: math.max(112.0, 106 * scale),
+                child: _episode(
+                  ordered[i],
+                  resume,
+                  numberCounts,
+                  releaseArtwork,
+                  releaseNumbers[ordered[i]],
                 ),
               ),
-            )
-          else
-            SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                mainAxisExtent: height,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, i) => _episode(ordered[i], resume, numberCounts),
-                childCount: count,
-                addAutomaticKeepAlives: false,
-              ),
             ),
-        ],
+          )
+        else
+          SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              mainAxisExtent: height,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => _episode(
+                ordered[i],
+                resume,
+                numberCounts,
+                releaseArtwork,
+                releaseNumbers[ordered[i]],
+              ),
+              childCount: count,
+              addAutomaticKeepAlives: false,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _body(double width) {
+    if (_section == DetailSection.episodes) {
+      final unified = _hasUnified && !_showOriginal;
+      final structure = widget.structure ?? widget.catalog?.structure;
+      final releaseId = unified ? _unifiedRelease?.id : _presentation.aniListId;
+      final release = unified
+          ? _unifiedRelease
+          : structure?.releases
+                .where((release) => release.id == releaseId)
+                .firstOrNull;
+      final numbers = !unified && release != null && structure != null
+          ? _legacyReleaseNumbers(structure, release)
+          : const <int, int>{};
+      return _ReleaseEpisodeArtwork(
+        release: unified || numbers.isNotEmpty ? release : null,
+        load: widget.loadReleaseArtwork,
+        cache: _releaseArtworkCache,
+        builder: (images) => _episodes(width, images, numbers),
       );
     }
     if (_section == DetailSection.music)
@@ -2316,7 +2481,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
     required this.catalog,
     required this.tmdb,
     required this.loadSeason,
-    required this.loadReleaseArtwork,
+    required this.releaseArtwork,
     required this.progress,
     required this.width,
     required this.seriesDetail,
@@ -2339,7 +2504,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
   final ExtensionDetail seriesDetail;
   final TMDBDetail? tmdb;
   final DetailSeasonLoader? loadSeason;
-  final DetailReleaseArtworkLoader? loadReleaseArtwork;
+  final Map<int, String>? releaseArtwork;
   final Map<CanonicalEpisodeKey, EpisodeProgress> progress;
   final double width;
   final bool listMode, loading, busy;
@@ -2360,9 +2525,6 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
   int _epoch = 0;
   bool _artLoading = false, _artFailed = false;
   Map<int, TmdbEpisodeArtwork> _artwork = {};
-  int _releaseArtworkEpoch = 0;
-  Map<int, String> _releaseArtwork = {};
-  final _releaseArtworkCache = <(int, int), Map<int, String>>{};
   final _artCache = <(int, int), Map<int, TmdbEpisodeArtwork>>{};
   static CanonicalSection _selectedSection(_UnifiedEpisodeSliver view) =>
       view.catalog.sections.firstWhere(
@@ -2372,14 +2534,6 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
 
   CanonicalSection get _section => _selectedSection(widget);
 
-  static (int, int)? _releaseArtworkKey(_UnifiedEpisodeSliver view) {
-    final release = view.catalog.structure.releases
-        .where((release) => release.id == view.releaseId).firstOrNull;
-    final malId = release?.malId;
-    final count = release?.count ?? release?.knownCount;
-    return malId != null && count != null && count > 0 ? (malId, count) : null;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -2387,52 +2541,19 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
       widget.catalog.structure.root.id,
     );
     _scheduleArtwork();
-    _scheduleReleaseArtwork();
   }
 
   @override
   void didUpdateWidget(covariant _UnifiedEpisodeSliver oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final tmdbChanged = oldWidget.tmdb?.id != widget.tmdb?.id ||
+    final tmdbChanged =
+        oldWidget.tmdb?.id != widget.tmdb?.id ||
         (oldWidget.loadSeason == null) != (widget.loadSeason == null);
     if (tmdbChanged) _artCache.clear();
     if (tmdbChanged || _selectedSection(oldWidget).season != _section.season) {
       _invalidateArtwork();
       _scheduleArtwork();
     }
-    final releaseLoaderChanged = (oldWidget.loadReleaseArtwork == null) !=
-        (widget.loadReleaseArtwork == null);
-    if (releaseLoaderChanged) _releaseArtworkCache.clear();
-    if (releaseLoaderChanged ||
-        _releaseArtworkKey(oldWidget) != _releaseArtworkKey(widget)) {
-      _releaseArtwork = {};
-      _scheduleReleaseArtwork();
-    }
-  }
-
-  void _scheduleReleaseArtwork() {
-    final generation = ++_releaseArtworkEpoch;
-    final key = _releaseArtworkKey(widget);
-    final load = widget.loadReleaseArtwork;
-    if (key == null || load == null) return;
-    if (_releaseArtworkCache[key] case final cached?) {
-      _releaseArtwork = cached;
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted || generation != _releaseArtworkEpoch) return;
-      try {
-        final images = await load(key.$1, key.$2);
-        if (!mounted || generation != _releaseArtworkEpoch) return;
-        _releaseArtworkCache[key] = images;
-        if (_releaseArtworkCache.length > 4) {
-          _releaseArtworkCache.remove(_releaseArtworkCache.keys.first);
-        }
-        setState(() => _releaseArtwork = images);
-      } catch (_) {
-        // Source thumbnails and series art remain available.
-      }
-    });
   }
 
   void _invalidateArtwork() {
@@ -2488,7 +2609,6 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
   @override
   void dispose() {
     ++_epoch;
-    ++_releaseArtworkEpoch;
     super.dispose();
   }
 
@@ -2887,16 +3007,21 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
             editionLabel(best.edition),
         ].join(' · '),
         images: [
-          (url: art?.still, headers: null),
-          for (final destination in ranked)
-            (
-              url: destination.episode.thumbnail,
-              headers: destination.source.detail.headers,
-            ),
-          if (episode.release.id == widget.releaseId && episode.key.number > 0)
-            (url: _releaseArtwork[episode.key.number], headers: null),
+          if (widget.releaseArtwork case final images?) ...[
+            if (episode.release.id == widget.releaseId &&
+                episode.key.number > 0)
+              (url: images[episode.key.number], headers: null),
+            (url: art?.still, headers: null),
+            for (final destination in ranked)
+              (
+                url: destination.episode.thumbnail,
+                headers: destination.source.detail.headers,
+              ),
+          ],
         ],
-        seriesImages: _seriesArtwork(series, widget.tmdb),
+        seriesImages: widget.releaseArtwork == null
+            ? const []
+            : _seriesArtwork(series, widget.tmdb),
         duration:
             best?.timeline?.canonicalDuration ??
             progress?.duration ??
