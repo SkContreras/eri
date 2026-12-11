@@ -151,6 +151,7 @@ ExtensionEpisode _$ExtensionEpisodeFromJson(Map<String, dynamic> json) =>
       episodeNumber: ExtensionListItem.readPositiveInt(json['episodeNumber']),
       episodeOrdinal: ExtensionDetail.readOptionalText(json['episodeOrdinal']),
       edition: ExtensionDetail.readOptionalText(json['edition']),
+      downloadLocatorStable: json['downloadLocatorStable'] == true,
     );
 
 Map<String, dynamic> _$ExtensionEpisodeToJson(ExtensionEpisode instance) =>
@@ -163,6 +164,7 @@ Map<String, dynamic> _$ExtensionEpisodeToJson(ExtensionEpisode instance) =>
       'episodeNumber': instance.episodeNumber,
       'episodeOrdinal': instance.episodeOrdinal,
       'edition': instance.edition,
+      'downloadLocatorStable': instance.downloadLocatorStable,
     };
 
 ExtensionBangumiWatch _$ExtensionBangumiWatchFromJson(

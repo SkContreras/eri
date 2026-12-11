@@ -15,8 +15,37 @@ enum DownloadState {
 }
 
 class DownloadCandidate {
-  const DownloadCandidate(this.package, this.version, this.episodeUrl);
+  const DownloadCandidate(this.package, this.version, this.episodeUrl,
+    {this.stableLocator = false});
   final String package, version, episodeUrl;
+  /// Provider explicitly declares this episode locator public and stable.
+  final bool stableLocator;
+
+  static bool safeLocator(String value) {
+    if (value.isEmpty || value.length > 2048 ||
+        value.contains(RegExp(r'[\s\\\x00-\x1f]'))) return false;
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.hasQuery || uri.hasFragment || uri.userInfo.isNotEmpty ||
+        value.startsWith('//')) return false;
+    if (uri.hasScheme && (!const {'http','https'}.contains(uri.scheme) || uri.host.isEmpty)) {
+      return false;
+    }
+    // This is a source episode reference, never a playable media URL.
+    return !RegExp(r'\.(mp4|m4a|m3u8|mpd|ts|m4s|webm|mkv|torrent)$',
+      caseSensitive: false).hasMatch(uri.path);
+  }
+
+  Map<String, String>? toRetryJson() => stableLocator && safeLocator(episodeUrl)
+    ? {'package': package, 'version': version, 'locator': episodeUrl} : null;
+
+  static DownloadCandidate? fromRetryJson(Object? raw) {
+    if (raw is! Map) return null;
+    final package = raw['package'], version = raw['version'], locator = raw['locator'];
+    if (package is! String || version is! String || locator is! String ||
+        package.isEmpty || package.length > 256 || version.isEmpty ||
+        version.length > 128 || !safeLocator(locator)) return null;
+    return DownloadCandidate(package, version, locator, stableLocator: true);
+  }
 }
 
 class EpisodeDownloadRequest {
@@ -25,6 +54,9 @@ class EpisodeDownloadRequest {
     this.lowData = false})
     : id = sha256.convert(utf8.encode(jsonEncode(identity))).toString(),
       candidates = List.unmodifiable(candidates);
+  EpisodeDownloadRequest.restore({required this.id, required this.title,
+    required this.group, required this.episode, required List<DownloadCandidate> candidates,
+    this.lowData = false}) : candidates = List.unmodifiable(candidates);
   final String id, title, group, episode;
   final List<DownloadCandidate> candidates;
   final bool lowData;
@@ -128,7 +160,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
   Future<void>? _initialization;
   late Directory _root;
   bool ready = false;
-  bool _switching = false;
+  bool _switching = false, _shuttingDown = false;
   bool get canChangeFolder => ready && !_switching && _entries.isEmpty && _active.isEmpty;
   String? storageError;
   final _changed = Stopwatch()..start();
@@ -139,8 +171,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
   bool canRetry(String id) => !_active.containsKey(id) && _requests.containsKey(id);
   bool isPlaying(String id) => _playing.contains(id);
   String? get folder => ready ? _root.path : null;
-  int get totalBytes => _entries.values.where((e) => e.state == DownloadState.completed)
-    .fold(0, (int sum, e) => sum + e.received);
+  int get totalBytes => _entries.values.fold(0, (int sum, e) => sum + (e.received > 0 ? e.received : 0));
 
   Future<void> initialize() => _initialization ??= _load();
   static bool _safeId(String id) => RegExp(r'^[a-f0-9]{64}$').hasMatch(id);
@@ -176,7 +207,19 @@ class EpisodeDownloadManager extends ChangeNotifier {
         throw const DownloadFailure('storageError');
       }
     }
-    temp.writeAsStringSync(jsonEncode(e.toJson()), flush: true);
+    final request = _requests[e.id];
+    final candidates = request == null ? const <Map<String, String>>[] :
+      request.candidates.take(12).map((c) => c.toRetryJson()).whereType<Map<String,String>>().toList();
+    final data = e.toJson();
+    if (e.state != DownloadState.completed) {
+      if (candidates.isNotEmpty) {
+        data['retry'] = candidates;
+        data['lowData'] = request?.lowData == true;
+      }
+      final checkpoint = _resume[e.id]?.toCheckpoint();
+      if (checkpoint != null) data['resume'] = checkpoint;
+    }
+    temp.writeAsStringSync(jsonEncode(data), flush: true);
     temp.renameSync(target.path);
   }
 
@@ -214,18 +257,47 @@ class EpisodeDownloadManager extends ChangeNotifier {
         final id = p.basename(child.path);
         if (child is! Directory || !_safeId(id)) continue;
         try {
-          final file = File(p.join(child.path, 'record.json'));
+          var file = File(p.join(child.path, 'record.json'));
+          // A crash during the first metadata rename may leave only the
+          // fully written temporary record. Never overwrite a valid record.
+          if (_type(file.path) == FileSystemEntityType.notFound) {
+            file = File(p.join(child.path, 'record.tmp'));
+          }
           if (_type(file.path) != FileSystemEntityType.file || file.lengthSync() > 4 * 1024 * 1024) {
             continue;
           }
-          final value = DownloadEntry.fromJson(
-            jsonDecode(await file.readAsString()) as Map<String,dynamic>, id);
-          _removeChild(child, 'staging');
+          final data = jsonDecode(await file.readAsString()) as Map<String,dynamic>;
+          final value = DownloadEntry.fromJson(data, id);
+          final rows = data['retry'];
+          if (value.state != DownloadState.completed && rows is List) {
+            final candidates = rows.take(12).map(DownloadCandidate.fromRetryJson)
+              .whereType<DownloadCandidate>().toList();
+            if (candidates.isNotEmpty) {
+              _requests[id] = EpisodeDownloadRequest.restore(id: id, title: value.title,
+                group: value.group, episode: value.episode, candidates: candidates,
+                lowData: data['lowData'] == true);
+            }
+          }
+          final checkpoint = Mp4Resume.fromCheckpoint(data['resume']);
+          final staging = _child(child, 'staging');
+          final partial = File(p.join(staging.path, 'episode.mp4'));
+          if (checkpoint != null && value.state != DownloadState.completed &&
+              _type(partial.path) == FileSystemEntityType.file &&
+              partial.lengthSync() == checkpoint.bytes &&
+              staging.listSync(followLinks: false).length == 1) {
+            _resume[id] = checkpoint;
+          } else {
+            _removeChild(child, 'staging');
+          }
           if (value.running) {
-            value.state = DownloadState.paused;
-            value.error = 'reopenEpisode';
-            value.received = 0;
-            value.total = null;
+            // Metadata was committed before publishing the verified directory.
+            if (value.state == DownloadState.verifying && _checkFiles(value)) {
+              value.state = DownloadState.completed;
+              value.error = null;
+            } else {
+              value.state = DownloadState.paused;
+              value.error = _requests.containsKey(id) ? null : 'reopenEpisode';
+            }
           }
           if (value.state == DownloadState.completed) {
             if (!_checkFiles(value)) {
@@ -237,12 +309,19 @@ class EpisodeDownloadManager extends ChangeNotifier {
             }
           }
           if (value.state != DownloadState.completed) {
-            value.received = 0; value.total = null;
+            final partial = _resume[id];
+            value.received = partial?.bytes ?? 0; value.total = partial?.total;
+            if (value.state == DownloadState.paused && !_requests.containsKey(id)) {
+              value.error = 'reopenEpisode';
+            }
             _removeChild(child, 'media');
             value.files = {};
             value.subtitles = {};
             value.entry = null;
             value.audio = null;
+          }
+          if (value.state == DownloadState.completed) {
+            _requests.remove(id); _resume.remove(id);
           }
           _entries[id] = value;
           _persist(value);
@@ -273,7 +352,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
 
   Future<void> enqueue(EpisodeDownloadRequest request) async {
     await initialize();
-    if (_switching) throw const DownloadFailure('storageError');
+    if (_switching || _shuttingDown) throw const DownloadFailure('storageError');
     if (!ready) throw const DownloadFailure('storageError');
     if (_deleting.contains(request.id) || _active.containsKey(request.id) ||
         _playing.contains(request.id)) return;
@@ -302,7 +381,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
   }
 
   void _pump() {
-    while (_active.length < concurrency && _queue.isNotEmpty) {
+    while (!_shuttingDown && _active.length < concurrency && _queue.isNotEmpty) {
       final id = _queue.removeFirst();
       final request = _requests[id], e = _entries[id];
       if (request == null || e == null || e.state != DownloadState.queued) continue;
@@ -353,10 +432,14 @@ class EpisodeDownloadManager extends ChangeNotifier {
           if (media.allowed?.call() == false) {
             throw const DownloadFailure('sourceUnavailable');
           }
-          // No await between publishing, committing metadata and state.
-          staging.renameSync(_child(job, 'media').path);
+          // Journal the verified file list before publishing. If the app
+          // stops between rename and completion, startup can recover it.
           e.entry = result.entry; e.audio = result.audio; e.files = result.files; e.subtitles = result.subtitles;
           e.received = result.bytes; e.total = result.bytes;
+          _resume.remove(e.id);
+          _state(e, DownloadState.verifying);
+          token.check();
+          staging.renameSync(_child(job, 'media').path);
           _state(e, DownloadState.completed);
           _requests.remove(e.id);
           _resume.remove(e.id);
@@ -421,6 +504,27 @@ class EpisodeDownloadManager extends ChangeNotifier {
       _active.remove(e.id); _stopStates.remove(e.id);
       notifyListeners(); _pump();
     }
+  }
+
+  /// Graceful application exit checkpoints paused transfers. Unexpected
+  /// process termination restores the request but may discard unverified bytes.
+  Future<void> pauseForExit() async {
+    _shuttingDown = true;
+    if (!ready) return;
+    for (final entry in entries.where((e) => e.running)) {
+      stop(entry.id, pause: true);
+    }
+    if (_active.isEmpty) return;
+    final done = Completer<void>();
+    void check() {
+      if (_active.isEmpty && !done.isCompleted) done.complete();
+    }
+    addListener(check);
+    try {
+      check();
+      await done.future.timeout(const Duration(seconds: 8));
+    } on TimeoutException { /* Incomplete bytes are never marked completed. */ }
+    finally { removeListener(check); }
   }
 
   void stop(String id, {required bool pause}) {

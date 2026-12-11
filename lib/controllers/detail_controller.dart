@@ -544,7 +544,8 @@ class DetailPageController extends GetxController {
     return EpisodeDownloadRequest(
       identity: ['source', package, url, group, g.title, index, ep.url],
       title: selected.title, group: g.title, episode: ep.name,
-      candidates: [DownloadCandidate(package, rt.extension.version, ep.url)]);
+      candidates: [DownloadCandidate(package, rt.extension.version, ep.url,
+        stableLocator: ep.downloadLocatorStable)]);
   }
 
   EpisodeDownloadRequest? unifiedDownloadRequest(CanonicalEpisode episode,
@@ -579,7 +580,8 @@ class DetailPageController extends GetxController {
       episode: episode.displayNumber,
       lowData: preference.mode == SourceMode.data,
       candidates: [for (final d in compatible)
-        DownloadCandidate(d.source.package, d.source.version, d.episode.url)]);
+        DownloadCandidate(d.source.package, d.source.version, d.episode.url,
+          stableLocator: d.episode.downloadLocatorStable)]);
   }
 
   Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{

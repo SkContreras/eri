@@ -64,7 +64,7 @@ class DownloadResult {
 
 typedef DownloadProgress = void Function(int received, int? total);
 
-/// Memory-only validator. A partial file can be appended only for the exact
+/// Hash-only validator. A partial file can be appended only for the exact
 /// same requested/effective representation and a verified strong HTTP ETag.
 class Mp4Resume {
   Mp4Resume({required this.mediaHash, required this.effectiveHash,
@@ -73,6 +73,27 @@ class Mp4Resume {
   final int total;
   int bytes = 0;
   String? partialDigest;
+
+  Map<String, Object?>? toCheckpoint() {
+    if (partialDigest == null || bytes <= 0 || bytes >= total) return null;
+    return {'media': mediaHash, 'effective': effectiveHash, 'etag': etagHash,
+      'total': total, 'bytes': bytes, 'digest': partialDigest};
+  }
+
+  static Mp4Resume? fromCheckpoint(Object? raw) {
+    if (raw is! Map) return null;
+    bool hash(Object? value) => value is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
+    final total = raw['total'], bytes = raw['bytes'];
+    if (total is! int || bytes is! int || bytes <= 0 || bytes >= total ||
+        total > 8 * 1024 * 1024 * 1024 ||
+        !hash(raw['media']) || !hash(raw['effective']) ||
+        !hash(raw['etag']) || !hash(raw['digest'])) return null;
+    return Mp4Resume(mediaHash: raw['media'] as String,
+      effectiveHash: raw['effective'] as String, etagHash: raw['etag'] as String,
+      total: total)
+      ..bytes = bytes
+      ..partialDigest = raw['digest'] as String;
+  }
 }
 
 class EpisodeDownloadTransport {

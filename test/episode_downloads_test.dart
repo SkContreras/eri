@@ -288,6 +288,43 @@ void main() {
     expect(await file.readAsBytes(), mp4);
   });
 
+  test('graceful shutdown restores public locator and verified partial without media secrets', () async {
+    final root = destination('restore-paused');
+    final uri = base.resolve('range');
+    final r = EpisodeDownloadRequest(identity:['restore'], title:'Fixture',
+      group:'S1', episode:'1', candidates:const [
+        DownloadCandidate('fixture','1','/episode/1',stableLocator:true),
+        DownloadCandidate('fixture','1','/episode/2?token=secret',stableLocator:true),
+      ]);
+    Stream<DownloadMedia> resolve(EpisodeDownloadRequest request, DownloadToken token) async* {
+      yield DownloadMedia(uri, hls:false);
+    }
+    final original = EpisodeDownloadManager(directory:()=>root,resolver:resolve,transport:transport);
+    await original.enqueue(r);
+    await until(() => original.entryFor(r.id)?.received == 20);
+    await original.pauseForExit();
+    expect(original.entryFor(r.id)?.state, DownloadState.paused);
+    final record = await File(p.join(root.path,r.id,'record.json')).readAsString();
+    expect(record,contains('/episode/1'));
+    expect(record,isNot(contains('token=secret')));
+    expect(record,isNot(contains(uri.toString())));
+    releaseRange.complete();
+    final restored = EpisodeDownloadManager(directory:()=>root,resolver:resolve,transport:transport);
+    await restored.initialize();
+    expect(restored.canRetry(r.id),true);
+    expect(restored.entryFor(r.id)?.received,20);
+    await restored.retry(r.id);
+    await until(() => restored.entryFor(r.id)?.state == DownloadState.completed);
+    expect(rangeHeader,'bytes=20-');
+  });
+
+  test('only explicitly stable non-media source locators may be persisted', () {
+    expect(const DownloadCandidate('fixture','1','/episode/1').toRetryJson(),isNull);
+    expect(const DownloadCandidate('fixture','1','https://a:b@example.org/e',stableLocator:true).toRetryJson(),isNull);
+    expect(const DownloadCandidate('fixture','1','https://example.org/v.mp4',stableLocator:true).toRetryJson(),isNull);
+    expect(const DownloadCandidate('fixture','1','/episode/1',stableLocator:true).toRetryJson(),isNotNull);
+  });
+
   test('no authorized source is a clear unavailable state', () async {
     final root = destination('unavailable');
     final manager = EpisodeDownloadManager(directory: () => root,

@@ -211,6 +211,7 @@ class ExtensionEpisode {
     this.episodeNumber,
     this.episodeOrdinal,
     this.edition,
+    this.downloadLocatorStable = false,
   });
   final String name;
   final String url;
@@ -224,6 +225,8 @@ class ExtensionEpisode {
   final int? episodeNumber;
   @JsonKey(fromJson: ExtensionDetail.readOptionalText)
   final String? episodeOrdinal;
+  /// Opt in only for a public, stable episode locator without credentials.
+  final bool downloadLocatorStable;
   @JsonKey(fromJson: ExtensionDetail.readOptionalText)
   final String? edition;
 
