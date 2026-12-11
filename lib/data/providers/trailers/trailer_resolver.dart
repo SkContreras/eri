@@ -103,9 +103,14 @@ class TrailerResolver {
       format, seasonNumber, hasPrequel, language, keySetting.hashCode, artwork,
       tmdbBinding?.id, tmdbBinding?.type]);
     final cache = TrailerCache.shared;
+    // Cache hits must not wait behind a slow unrelated provider group.
+    final cached=providers==null?cache.lookup(key):null;
+    if(cached!=null){
+      final usable=cached.where((c)=>!cache.isRejected(c.asset,embedding:embedding)).toList();
+      if(usable.isNotEmpty||cached.isEmpty)return Future.value(usable);
+    }
     final result = Completer<List<TrailerCandidate>>();
     final found = <TrailerCandidate>[];
-    var providersStarted = false;
     var completeSearch = true;
     var canCacheEmpty = providers == null;
 
@@ -118,9 +123,7 @@ class TrailerResolver {
     token.whenCancel.then((_) => finish([]));
     final deadline = Timer(budget, () {
       final partial = allowed() ? ranked(forEmbedding: embedding) : <TrailerCandidate>[];
-      if (allowed() && providersStarted && canCacheEmpty && found.isEmpty) {
-        cache.store(key, []);
-      }
+      // A deadline is not evidence that no trailer exists.
       finish(partial);
       token.cancel('Trailer deadline');
     });
@@ -175,10 +178,9 @@ class TrailerResolver {
           final usable = cached.where((c) => !cache.isRejected(c.asset, embedding: embedding)).toList();
           if (usable.isNotEmpty || cached.isEmpty) { finish(usable); return; }
         }
-        providersStarted = true;
         await Future.wait((providers ?? _providers).map(query));
         if (!allowed()) return;
-        if (canCacheEmpty && found.isEmpty) {
+        if (completeSearch && canCacheEmpty && found.isEmpty) {
           cache.store(key, []);
         } else if (providers == null && completeSearch) {
           // Keep embed-denied references in the cache for the browser fallback.

@@ -3,6 +3,21 @@ import 'package:jiruhub/controllers/featured_carousel_controller.dart';
 import 'package:jiruhub/models/featured.dart';
 
 void main() {
+  test('temporary focus transition pauses rotation without destroying the preview', () {
+    final controller=FeaturedCarouselController(2,rotation:false);
+    var suspended=0;
+    controller.beforeSelectionChange=()=>suspended++;
+    controller.setActive(false,suspendPreview:false);
+    expect(controller.active,isFalse);
+    expect(suspended,0);
+    // Actual route/lifecycle loss must still suspend, even when already inactive.
+    controller.setActive(false);
+    expect(suspended,1);
+    controller.setActive(true);
+    expect(controller.active,isTrue);
+    controller.dispose();
+  });
+
   test('current is null for a position without an item', () {
     const item = Featured(title: 'Anime', overview: '', meta: [], backdrop: '',
         reason: '', match: null);

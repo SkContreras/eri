@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
@@ -112,6 +113,42 @@ void main() {
     expect(created, 0);
     carousel.dispose(); media.dispose(); await tester.pump(); gate.dispose();
   });
+  testWidgets('manual preview starts without the automatic selection delay', (tester) async {
+    final gate=PlaybackIsolation();
+    final host=FakeHost();
+    final media=FeaturedMediaController(isolation:gate,
+      createSession:(_,__)=>PreviewSession(YouTubePreviewPlayer(host)));
+    media.selectAnime(anime,enabled:true,profile:HomePerformanceProfile.balanced,
+      immediate:true,resolve:(_,__)async=>TrailerAsset.youtube('abcdefghijk'));
+    await tester.pump();
+    await tester.pump();
+    expect(media.state,FeaturedMediaState.playing);
+    expect(host.calls,contains('load:abcdefghijk'));
+    media.dispose();
+    await tester.pump();
+    gate.dispose();
+  });
+
+  testWidgets('replacement waiting state never publishes an obsolete surface', (tester) async {
+    final gate=PlaybackIsolation();
+    final hosts=<FakeHost>[];
+    final media=FeaturedMediaController(isolation:gate,createSession:(_,__){
+      final host=FakeHost();hosts.add(host);
+      return PreviewSession(YouTubePreviewPlayer(host),surface: const SizedBox());
+    });
+    media.select(TrailerAsset.youtube('abcdefghijk'),enabled:true);
+    await tester.pump(const Duration(seconds:3));await tester.pump();
+    expect(media.surface,isNotNull);
+    final waitingSurfaces=<Object?>[];
+    media.addListener((){
+      if(media.state==FeaturedMediaState.waiting)waitingSurfaces.add(media.surface);
+    });
+    media.select(TrailerAsset.youtube('abcdefghij2'),enabled:true);
+    expect(waitingSurfaces,[null]);
+    await tester.pump();
+    media.dispose();await tester.pump();gate.dispose();
+  });
+
   testWidgets('buffering and pause do not extend the original session budget', (tester) async {
     final gate = PlaybackIsolation();
     final host = FakeHost();

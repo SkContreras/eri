@@ -50,6 +50,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   final _bridge = Completer<void>();
   int _generation = 0;
   int? _active;
+  int? _loadedGeneration;
   String? _expectedVideoId;
   bool _disposed = false;
   bool _trustedDocument = true;
@@ -383,7 +384,8 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       await _enqueue(() async {
         if (_active != generation || _disposed) return;
         await _send(command);
-        if (_active == generation) {
+        if (_active == generation && !_disposed) {
+          _loadedGeneration = generation;
           await _send(YouTubeBridgeCommand.visibility(generation, _visible));
         }
       });
@@ -407,9 +409,12 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     PreviewDiagnostics.trace(PreviewTraceStage.hostVisibility, visible: visible, generation: _active);
     _visible = visible;
     final generation = _active;
-    if (generation == null || !_bridgeReady) return Future.value();
+    // Flutter can report visibility while the bridge handshake is still
+    // running. Remember it, but do not send commands before load is accepted.
+    if (generation == null || !_handshakeConfirmed ||
+        _loadedGeneration != generation) return Future.value();
     return _enqueue(() async {
-      if (_active == generation) {
+      if (_active == generation && _loadedGeneration == generation && !_disposed) {
         await _send(YouTubeBridgeCommand.visibility(generation, _visible));
       }
     });

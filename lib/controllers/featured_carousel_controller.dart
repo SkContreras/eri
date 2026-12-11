@@ -101,9 +101,12 @@ class FeaturedCarouselController extends ChangeNotifier {
     _hover = value;
     _schedule();
   }
-  void setActive(bool value) {
-    if (_active == value) return;
-    if (!value) beforeSelectionChange?.call();
+  void setActive(bool value,{bool suspendPreview=true}) {
+    if (_active == value) {
+      if(!value&&suspendPreview)beforeSelectionChange?.call();
+      return;
+    }
+    if (!value&&suspendPreview) beforeSelectionChange?.call();
     _active = value;
     _mediaBusy = false;
     _schedule();

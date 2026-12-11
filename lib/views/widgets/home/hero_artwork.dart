@@ -15,11 +15,11 @@ Size heroArtworkSize(Size pixels, Size viewport, double dpr, {bool cover = true}
 
 class HeroArtwork extends StatefulWidget {
   const HeroArtwork({super.key, required this.provider,
-    required this.onFailure, this.cover = true,
+    required this.onFailure, this.cover = true, this.gapless = false,
     this.alignment = Alignment.centerRight});
   final ImageProvider<Object> provider;
   final VoidCallback onFailure;
-  final bool cover;
+  final bool cover, gapless;
   final Alignment alignment;
 
   @override
@@ -44,7 +44,8 @@ class _HeroArtworkState extends State<HeroArtwork> {
     final stream = widget.provider.resolve(createLocalImageConfiguration(context));
     if (_stream?.key == stream.key) return;
     if (_listener != null) _stream?.removeListener(_listener!);
-    _releaseImage();
+    // Opt-in only for an identity-keyed artwork, not arbitrary callers.
+    if (!widget.gapless) _releaseImage();
     _stream = stream;
     final generation = ++_generation;
     _listener = ImageStreamListener((info, synchronous) {

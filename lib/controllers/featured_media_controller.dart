@@ -57,7 +57,10 @@ class FeaturedMediaController extends ChangeNotifier {
     if (player is VisibilityAwarePreviewPlayer) {
       final generation = _generation;
       unawaited(player.setVisible(visible).catchError((Object _) {
-        _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
+        if (_current(generation) && identical(player,_player) &&
+            _surfaceConfirmedVisible == visible) {
+          _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
+        }
       }));
     }
   }
@@ -70,7 +73,7 @@ class FeaturedMediaController extends ChangeNotifier {
     final player = _player;
     final generation = _generation;
     if (paused) {
-      if (player == null || !_started) {
+      if (!_started || player == null) {
         if (state.holdsCarousel) suspend();
         return;
       }
@@ -203,7 +206,9 @@ class FeaturedMediaController extends ChangeNotifier {
       _state(FeaturedMediaState.idle);
       return;
     }
-    _state(FeaturedMediaState.waiting);
+    // Publish the waiting phase only after the old surface is detached.
+    state = FeaturedMediaState.waiting;
+    _log(PreviewDiagnosticEvent.stateChanged);
     if (!_current(generation)) return;
     _prepareSelection(generation, previousProfile == profile && asset.source == TrailerSource.youtube,
         () => _scheduleStart(asset, generation));
@@ -277,7 +282,7 @@ class FeaturedMediaController extends ChangeNotifier {
   /// Resolves the active selection when embedded YouTube is enabled.
   void selectAnime(Featured anime, {required bool enabled,
       required HomePerformanceProfile profile, bool allowYouTube = false,
-      Duration? limit,
+      Duration? limit, bool immediate = false,
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve,
       Future<List<TrailerAsset>> Function(CancelToken, bool Function())? resolveAlternatives}) {
     if (!enabled || _scrollPaused || !profile.autoplay || _isolation.episodeReserved ||
@@ -300,7 +305,9 @@ class FeaturedMediaController extends ChangeNotifier {
     _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
     if (_limit <= Duration.zero) { _release(); _state(FeaturedMediaState.idle); return; }
     error = null;
-    _state(FeaturedMediaState.waiting);
+    // Publish the waiting phase only after the old surface is detached.
+    state = FeaturedMediaState.waiting;
+    _log(PreviewDiagnosticEvent.stateChanged);
     if (!_current(generation)) return;
     final recommendation = anime.anilistId != null;
     _recommendationLookup = allowYouTube ? recommendation : null;
@@ -321,7 +328,7 @@ class FeaturedMediaController extends ChangeNotifier {
         unawaited(_startSelection(generation, primary));
       }
     }
-    _timer = Timer(profile.previewDelay, () {
+    _timer = Timer(immediate ? Duration.zero : profile.previewDelay, () {
       delayElapsed = true;
       startWhenReady();
     });
@@ -468,10 +475,12 @@ class FeaturedMediaController extends ChangeNotifier {
           lease.release();
           throw const TrailerError(TrailerErrorKind.infrastructure);
         }
-        if (!_current(generation) || _isolation.episodeReserved) {
+        if (!_current(generation) || _scrollPaused || _isolation.episodeReserved || !_lookupAllowed) {
           // Keep the exclusive lease until native teardown has completed.
+          // No second player can be allocated if disposal fails.
           await session?.player.dispose();
           lease.release();
+          if (_current(generation)) suspend();
           return;
         }
         _lease = lease;
@@ -551,7 +560,8 @@ class FeaturedMediaController extends ChangeNotifier {
         if (!_started) {
           _started = true;
           _cancelResolution();
-          _circuit.success(_activeAsset!.source);
+          final asset = _activeAsset;
+          if (asset != null) _circuit.success(asset.source);
           _log(PreviewDiagnosticEvent.playbackStarted);
           _timer?.cancel();
           _timer = Timer(_limit, () {

@@ -87,19 +87,27 @@ class YouTubePreviewLayout extends StatelessWidget {
         ),
       ],
     );
+    // The native viewport stays at the same element position when crossing
+    // the responsive breakpoint. Changing Row to Column used to reparent it.
     return Padding(
       padding: const EdgeInsets.all(YouTubePreviewGeometry.padding),
-      child: geometry.sideBySide
-          ? Row(children: [
-              Expanded(child: details),
-              const SizedBox(width: YouTubePreviewGeometry.gap),
-              player,
-            ])
-          : Column(children: [
-              player,
-              const SizedBox(height: YouTubePreviewGeometry.gap),
-              Expanded(child: details),
-            ]),
+      child: Stack(fit: StackFit.expand, children: [
+        Positioned(
+          key: const ValueKey('youtube-details-position'),
+          left: 0,
+          right: geometry.sideBySide ? geometry.size.width + YouTubePreviewGeometry.gap : 0,
+          top: geometry.sideBySide ? 0 : geometry.size.height + YouTubePreviewGeometry.gap,
+          bottom: 0,
+          child: Align(alignment: geometry.sideBySide ? Alignment.centerLeft : Alignment.topCenter,
+            child: geometry.sideBySide
+                ? SizedBox(width: double.infinity, child: details) : details),
+        ),
+        Align(
+          key: const ValueKey('youtube-player-position'),
+          alignment: geometry.sideBySide ? Alignment.centerRight : Alignment.topCenter,
+          child: player,
+        ),
+      ]),
     );
   }
 }
