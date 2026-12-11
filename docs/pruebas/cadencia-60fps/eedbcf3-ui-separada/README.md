@@ -74,3 +74,5 @@ Los registros de este cambio están incluidos en el paquete. Las capturas de cal
 El commit local es `eedbcf3376f5d43988a57fbea9a33e3a46095883` en `fix/bugs-and-stability`.
 
 Pasaron las 25 regresiones Flutter seleccionadas y la prueba nativa `terminal_shutdown_registry`.
+
+[Prueba posterior de uso normal con un episodio local](uso-normal/README.md).
