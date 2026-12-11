@@ -373,16 +373,19 @@ class ExtensionUtils {
   // @description  Enime API is an open source API service for developers to access anime info (as well as their video sources) https://github.com/Enime-Project/api.enime.moe
   // ==/MiruExtension==
 
+  static final _headerOpening = RegExp(r'==(MiruExtension|JiruHubExtension)==');
+
   // 解析扩展为元数据
   static Extension parseExtension(String extension) {
-    const opening = '==MiruExtension==';
-    const closing = '==/MiruExtension==';
-    final start = extension.indexOf(opening);
-    final end = start < 0 ? -1 : extension.indexOf(closing, start + opening.length);
-    if (start < 0 || end < 0) {
-      throw const FormatException('Missing MiruExtension metadata block');
+    final opening = _headerOpening.firstMatch(extension);
+    if (opening == null) {
+      throw const FormatException('Missing extension metadata block');
     }
-    final header = extension.substring(start + opening.length, end);
+    final closing = extension.indexOf('==/${opening[1]}==', opening.end);
+    if (closing < 0) {
+      throw const FormatException('Unclosed extension metadata block');
+    }
+    final header = extension.substring(opening.end, closing);
     final result = <String, dynamic>{};
     final exp = RegExp(r'@(\w+)[ \t]+([^\r\n]*)');
     final matches = exp.allMatches(header);

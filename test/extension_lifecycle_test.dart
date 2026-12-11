@@ -58,6 +58,18 @@ void main() {
     );
   });
 
+  test('JiruHub headers use their matching end and ignore metadata in the body', () {
+    final source = script(body: '// @package wrong')
+        .replaceAll('MiruExtension', 'JiruHubExtension');
+    expect(ExtensionUtils.parseExtension(source).package, 'lifecycle.test');
+    expect(
+      () => ExtensionUtils.parseExtension(
+        source.replaceFirst('==/JiruHubExtension==', '==/MiruExtension=='),
+      ),
+      throwsFormatException,
+    );
+  });
+
   testWidgets('file notifications are debounced independently by package', (tester) async {
     final calls = <String>[];
     final watcher = ExtensionFileDebouncer((file) async { calls.add(file); });
