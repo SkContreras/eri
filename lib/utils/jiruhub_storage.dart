@@ -6,6 +6,7 @@ import 'package:hive_flutter/adapters.dart';
 import 'package:isar/isar.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
+import 'package:jiruhub/data/services/discovery_response_cache.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:path/path.dart' as p;
 
@@ -13,6 +14,7 @@ class JiruHubStorage {
   static late final Isar database;
   static late final Box settings;
   static HomeActivityStore? homeActivity;
+  static DiscoveryResponseCache? discoveryResponses;
   static const int _lastDatabaseVersion = 2;
   static late String _path;
 
@@ -25,6 +27,10 @@ class JiruHubStorage {
     final activity = HomeActivityStore(await Hive.openLazyBox("home_activity"));
     await activity.migrate(settings);
     homeActivity = activity;
+    // Remote responses are disposable; a damaged optional cache must not prevent startup.
+    try {
+      discoveryResponses=DiscoveryResponseCache(await Hive.openLazyBox('discovery_responses'));
+    }catch(_){discoveryResponses=null;}
     await _initSettings();
 
     // 初始化数据库

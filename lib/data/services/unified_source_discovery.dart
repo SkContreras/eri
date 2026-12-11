@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
@@ -19,6 +21,8 @@ abstract final class UnifiedSourceDiscovery {
     final clock=Stopwatch()..start();
     final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
       runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).take(12).toList();
+    CatalogPageCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
+    CatalogDetailCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
     final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
     final total=structure.complete&&releases.every((r)=>r.finished&&r.count!=null)
       ?releases.fold<int>(0,(sum,r)=>sum+r.count!):null;
@@ -42,11 +46,13 @@ abstract final class UnifiedSourceDiscovery {
         if(!running())return;
         if(!active(runtime))continue;
         var requests=0;
+        final detailRevision=CatalogDetailCache.shared.revision;
+        final pageRevision=CatalogPageCache.shared.revision;
         final searchCache=<String,List<ExtensionListItem>>{};
         final detailCache=<String,ExtensionDetail>{};
         Future<ExtensionDetail> detailFor(String url)async{
-          final cached=detailCache[url];
-          if(cached!=null)return cached;
+          final cached=detailCache[url]??CatalogDetailCache.shared.read(runtime,url);
+          if(cached!=null){detailCache[url]=cached;return cached;}
           requests++;
           final detail=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()async{
             if(!active(runtime))throw const DiscoverCancelled();
@@ -67,7 +73,11 @@ abstract final class UnifiedSourceDiscovery {
             if(artwork!=null&&artwork!=row.release)continue;
             final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
               name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.release,verifiedRelease:true);
-            if(UnifiedEpisodeCatalog.identify(structure,source)!=null&&seen.add(key))onFound(source);
+            final identified=UnifiedEpisodeCatalog.identify(structure,source);
+            if(identified!=null&&seen.add(key)){
+              if(detailRevision==CatalogDetailCache.shared.revision)CatalogDetailCache.shared.put(runtime,row.url,detail,finished:identified.finished);
+              onFound(source);
+            }
           }catch(_){}
         }
         for(final release in releases){
@@ -79,11 +89,15 @@ abstract final class UnifiedSourceDiscovery {
             try{
               var result=searchCache[alias];
               if(result==null){
-                requests++;
-                final fetched=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()async{
-                  if(!active(runtime))throw const DiscoverCancelled();
-                  return runtime.search(alias,1);
-                });
+                var fetched=CatalogPageCache.shared.read(runtime,alias);
+                if(fetched==null){
+                  requests++;
+                  fetched=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()async{
+                    if(!active(runtime))throw const DiscoverCancelled();
+                    return runtime.search(alias,1);
+                  });
+                  if(active(runtime)&&pageRevision==CatalogPageCache.shared.revision)CatalogPageCache.shared.put(runtime,alias,fetched);
+                }
                 result=fetched.take(50).toList(growable:false);
                 searchCache[alias]=result;
               }
@@ -131,7 +145,10 @@ abstract final class UnifiedSourceDiscovery {
           // or another plausible candidate could not be inspected.
           if(inspected==matches.length&&accepted.length==1&&active(runtime)){
             final source=accepted.single;
-            if(seen.add(source.key))onFound(source);
+            if(seen.add(source.key)){
+              if(detailRevision==CatalogDetailCache.shared.revision)CatalogDetailCache.shared.put(runtime,source.url,source.detail,finished:release.finished);
+              onFound(source);
+            }
           }
         }
       }

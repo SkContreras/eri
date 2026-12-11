@@ -1,3 +1,5 @@
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -143,6 +145,8 @@ class ExtensionUtils {
 
   static void _retireRuntime(String package) {
     final runtime = runtimes.remove(package);
+    CatalogPageCache.shared.invalidatePackage(package);
+    CatalogDetailCache.shared.invalidatePackage(package);
     if (runtime != null) unawaited(runtime.retire());
   }
 

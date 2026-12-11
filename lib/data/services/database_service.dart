@@ -1,3 +1,5 @@
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'dart:convert';
@@ -150,9 +152,12 @@ class DatabaseService {
     if (extensionSetting == null) {
       return null;
     }
+    if(extensionSetting.value==value)return extensionSetting.id;
     extensionSetting.value = value;
-    debugPrint(extensionSetting.value);
-    return db.writeTxn(() => db.extensionSettings.put(extensionSetting));
+    final id=await db.writeTxn(() => db.extensionSettings.put(extensionSetting));
+    CatalogPageCache.shared.invalidatePackage(package);
+    CatalogDetailCache.shared.invalidatePackage(package);
+    return id;
   }
 
   // 获取扩展设置

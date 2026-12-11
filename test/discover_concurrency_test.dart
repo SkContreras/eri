@@ -244,6 +244,30 @@ void main() {
     controller.onClose();
   });
 
+  test('reopening a recent search reuses the first page but explicit refresh fetches', () async {
+    final source=_Source('cache');
+    final controller=SearchPageController(adultPermission:()=>false,
+      permissionChanges:const Stream<void>.empty(),runtimes:()=>[source],
+      scheduler:DiscoverRequestScheduler());
+    controller.onInit();
+    controller.isPageOpen=true;
+    controller.getRuntime();
+    final item=ExtensionListItem(title:'Anime',url:'/anime');
+    source.pending.single.complete([item]);
+    await tick();
+    controller.pause();
+    controller.isPageOpen=true;
+    controller.getRuntime();
+    await tick();
+    expect(source.calls,['latest:1']);
+    expect(controller.searchResultList.single.result,[item]);
+    controller.callRefresh();
+    expect(source.calls,['latest:1','latest:1']);
+    source.pending.last.complete([item]);
+    await tick();
+    controller.onClose();
+  });
+
   test('leaving the page invalidates pending responses and forces refresh', () async {
     final source = _Source('source');
     final controller = SearchPageController(adultPermission: () => false,
