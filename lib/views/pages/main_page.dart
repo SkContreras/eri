@@ -103,7 +103,8 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
         child: Row(
           children: [
             const SizedBox(width: 18),
-            if (router.canPop()) ...[
+            if (router.routerDelegate.currentConfiguration.matches
+                .any((match) => match is ImperativeRouteMatch)) ...[
               IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: const Icon(Icons.arrow_back_rounded, size: 22),
@@ -188,9 +189,9 @@ class _SideRail extends StatelessWidget {
                 );
             return DecoratedBox(
               decoration: BoxDecoration(
-                color: p.surface.withOpacity(.82),
+                color: p.surface.withValues(alpha: .82),
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.white.withOpacity(.08)),
+                border: Border.all(color: Colors.white.withValues(alpha: .08)),
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -217,7 +218,7 @@ class _SideRail extends StatelessWidget {
                       Container(
                         height: 1,
                         width: 28,
-                        color: Colors.white.withOpacity(.12),
+                        color: Colors.white.withValues(alpha: .12),
                       ),
                       const SizedBox(height: 8),
                       item(Icons.inventory_2_outlined, 3, 'common.extension-repo'.i18n),
@@ -267,7 +268,7 @@ class _RailButton extends StatelessWidget {
                     color: accent,
                     borderRadius: BorderRadius.circular(3),
                     boxShadow: [
-                      BoxShadow(color: accent.withOpacity(.8), blurRadius: 10),
+                      BoxShadow(color: accent.withValues(alpha: .8), blurRadius: 10),
                     ],
                   ),
                 ),
@@ -281,10 +282,10 @@ class _RailButton extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: active ? accent.withOpacity(.16) : Colors.transparent,
+                    color: active ? accent.withValues(alpha: .16) : Colors.transparent,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: active ? accent.withOpacity(.55) : Colors.transparent,
+                      color: active ? accent.withValues(alpha: .55) : Colors.transparent,
                     ),
                   ),
                   child: Material(

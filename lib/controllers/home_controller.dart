@@ -31,6 +31,10 @@ class HomePageController extends GetxController {
 
   int _historyGeneration = 0, _favoritesGeneration = 0;
   Future<void> refreshHistory({Future<void>? favoritesReady}) async {
+    // An explicit refresh after the Isar write also observes the progress
+    // snapshot. Don't repeat both queries when its Hive debounce fires.
+    _historyRefreshTimer?.cancel();
+    _historyRefreshTimer = null;
     final generation = ++_historyGeneration;
     final progress = JiruHubStorage.getSetting(SettingKey.episodeProgress);
     final (histories, details) = await (

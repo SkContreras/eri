@@ -79,7 +79,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final current = TickerMode.of(context);
+    final current = TickerMode.valuesOf(context).enabled;
     if (!current && _routeCurrent) {
       scheduleMicrotask(() {
         if (mounted && !_routeCurrent) unawaited(_player.stop());

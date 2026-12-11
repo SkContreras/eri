@@ -137,7 +137,7 @@ class _ProbeState extends State<_Probe> {
 
   @override
   Widget build(BuildContext context) {
-    visible = TickerMode.of(context);
+    visible = TickerMode.valuesOf(context).enabled;
     return Column(children: [
       Text(widget.name),
       TextField(focusNode: focus),

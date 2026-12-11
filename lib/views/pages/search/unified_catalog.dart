@@ -110,7 +110,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _tickerActive = TickerMode.of(context);
+    _tickerActive = TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -608,7 +608,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           final inset = layout.inset;
           final width = layout.contentWidth;
           final delegate = layout.delegate;
-          return CustomScrollView(controller: scroll, cacheExtent: _effects.cacheExtent, slivers: [
+          return CustomScrollView(controller: scroll, scrollCacheExtent: ScrollCacheExtent.pixels(_effects.cacheExtent), slivers: [
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 14, inset, 12), sliver: SliverToBoxAdapter(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _header(width),

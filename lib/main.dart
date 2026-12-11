@@ -26,6 +26,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/shell/neon_background.dart';
+import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
@@ -358,7 +359,7 @@ class _StartupScreen extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Image.asset('assets/icon/sameeri.png', width: 96, height: 96, cacheWidth: 256),
           const SizedBox(height: 16),
-          const Text('サメeri', style: TextStyle(fontSize: 26)),
+          const EriWordmark(),
           const SizedBox(height: 16),
           if (error == null) const CircularProgressIndicator()
           else SelectableText('No se pudo iniciar: $error'),

@@ -51,7 +51,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    final active = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
     if (active == _visible) return;
     _visible = active;
     if (!active) return;

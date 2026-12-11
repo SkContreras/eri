@@ -95,12 +95,12 @@ class _StreamingHomeState extends State<StreamingHome> {
   DateTime? _profileDate;
   late final Listenable _recommendationSettings;
   final _workers = <Worker>[];
-  Map _settingMap(String key) {
+  Map<dynamic, dynamic> _settingMap(String key) {
     final data = JiruHubStorage.getSetting(key);
     return data is Map ? Map.of(data) : {};
   }
 
-  Map _feedback = {};
+  Map<dynamic, dynamic> _feedback = {};
   int _profileReadGeneration = 0;
   int get _count {
     final value = JiruHubStorage.getSetting(SettingKey.homeRecommendationCount);
@@ -135,7 +135,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   Future<HomeRecommendationPlan> _recommend(List<History> histories, {
     required bool adultAllowed, required DateTime now,
-    required int generation, required Map playbackRows,
+    required int generation, required Map<dynamic, dynamic> playbackRows,
     bool refresh = false, Set<int> previousHero = const {},
   }) {
     final online = AnimeDiscovery.enabled;
@@ -175,7 +175,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     });
   }
 
-  Featured _catalogFeature(Map item, String reason, {int? match, int? publishedEpisodes}) {
+  Featured _catalogFeature(Map<dynamic, dynamic> item, String reason, {int? match, int? publishedEpisodes}) {
     final aliases = AnimeDiscovery.titles(item);
     final start = item['startDate'];
     final year = item['seasonYear'] as int? ?? (start is Map ? start['year'] as int? : null);
@@ -492,7 +492,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final visible = TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    final visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
     if (_visible == visible) return;
     _visible = visible;
     _catalog.setVisible(visible);
@@ -523,8 +523,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     final permissionEpoch = AnimeDiscovery.recommendationPermissionEpoch;
     // Disable immediately; enable only once hidden-title feedback is loaded.
     if (!online) _catalog.setEnabled(false);
-    Map feedback;
-    Map playbackRows;
+    Map<dynamic, dynamic> feedback;
+    Map<dynamic, dynamic> playbackRows;
     try {
       feedback = await JiruHubStorage.homeActivity?.readMap(HomeActivityStore.feedbackKey) ?? {};
       if (!mounted || readGeneration != _profileReadGeneration ||
@@ -562,8 +562,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     final watchDays = animeHistory.map((item) =>
       '${AnimeDiscovery.normalize(item.title)}:${item.date.toIso8601String().substring(0, 10)}')
         .toSet().toList()..sort();
-    final activityGroups = <String, List<Map>>{};
-    for (final row in playbackRows.values.whereType<Map>()) {
+    final activityGroups = <String, List<Map<dynamic, dynamic>>>{};
+    for (final row in playbackRows.values.whereType<Map<dynamic, dynamic>>()) {
       final title = row['title'];
       if (title is! String) continue;
       final key = AnimeDiscovery.normalize(title);

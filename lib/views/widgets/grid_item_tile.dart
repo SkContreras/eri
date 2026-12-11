@@ -16,7 +16,7 @@ class GridItemTile extends StatefulWidget {
   final String title;
   final String? cover;
   final String? subtitle;
-  final Function()? onTap;
+  final VoidCallback? onTap;
   final Map<String, String>? headers;
   final bool thumbnail;
 
@@ -37,78 +37,41 @@ class _GridItemTileState extends State<GridItemTile> {
   );
 
   Widget _buildAndroid(BuildContext context) {
-    return Stack(
-      children: [
-        Container(
-          decoration: const BoxDecoration(
-            borderRadius: BorderRadius.all(Radius.circular(8)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: _artwork(),
-        ),
-        Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
+    final subtitle = widget.subtitle;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _artwork(),
+          Align(
+            alignment: Alignment.bottomCenter,
             child: Container(
-              width: 350,
-              height: 60,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              decoration: BoxDecoration(
-                borderRadius: const BorderRadius.all(Radius.circular(8)),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(8, 28, 8, 10),
+              decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withOpacity(0.8),
-                  ],
+                  colors: [Colors.transparent, Color(0xEB090C16)],
                 ),
               ),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 8),
-                  // 文字只显示一行
-                  SizedBox(
-                    height: 20,
-                    child: Text(
-                      widget.title,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  if (widget.subtitle != null)
-                    Text(
-                      widget.subtitle!,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                      ),
-                    ),
+                  Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  if (subtitle != null)
+                    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 11)),
                 ],
               ),
-            )),
-        Positioned.fill(
-            child: Container(
-          decoration: const BoxDecoration(
-            borderRadius: BorderRadius.all(Radius.circular(8)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                widget.onTap?.call();
-              },
             ),
           ),
-        )),
-      ],
+          Material(type: MaterialType.transparency, child: InkWell(onTap: widget.onTap)),
+        ],
+      ),
     );
   }
 
@@ -172,9 +135,10 @@ class _GridItemTileState extends State<GridItemTile> {
   @override
   Widget build(BuildContext context) {
     // Individual Discover sources use the same poster as the unified grid.
-    if (widget.thumbnail) return MediaPoster(title:widget.title,
-      subtitle:widget.subtitle ?? '', cover:widget.cover, headers:widget.headers,
-      onTap:()=>widget.onTap?.call());
+    if (widget.thumbnail) {
+      return MediaPoster(title: widget.title, subtitle: widget.subtitle ?? '',
+        cover: widget.cover, headers: widget.headers, onTap: () => widget.onTap?.call());
+    }
     return PlatformBuildWidget(
       androidBuilder: _buildAndroid,
       desktopBuilder: _buildDesktop,

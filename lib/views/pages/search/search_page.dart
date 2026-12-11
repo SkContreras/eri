@@ -95,7 +95,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    final active = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
     if (active == c.isPageOpen) return;
     c.isPageOpen = active;
     _metadata.setVisible(active);

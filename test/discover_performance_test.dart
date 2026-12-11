@@ -167,6 +167,49 @@ void main() {
     expect(tester.takeException(),isNull);
   });
 
+  testWidgets('a hidden search interrupts enrichment without losing its rows', (tester) async {
+    final source = _Source('source');
+    final row = result(source, [item('A')]);
+    final first = Completer<List<CatalogMedia>>();
+    var reads = 0, lookups = 0;
+    bool Function()? cancelled;
+    final metadata = DiscoverMetadataController(
+      onlineAllowed: () => true,
+      homeCache: () => [],
+      readEvidence: (_) async {
+        reads++;
+        return const CatalogEvidence();
+      },
+      lookup: (titles, token) async {
+        lookups++;
+        if (lookups == 1) {
+          cancelled = () => token.isCancelled;
+          return first.future;
+        }
+        return [];
+      },
+      debounce: Duration.zero, spacing: Duration.zero,
+    );
+    addTearDown(metadata.dispose);
+    metadata.setVisible(false);
+    metadata.update([row], 'session');
+    await tester.pump(const Duration(milliseconds: 2));
+    expect(reads, 0);
+    metadata.setVisible(true);
+    await tester.pump(const Duration(milliseconds: 2));
+    expect(lookups, 1);
+    metadata.setVisible(false);
+    expect(cancelled!(), isTrue);
+    first.complete([{'id': 11, 'isAdult': false}]);
+    await tester.pump(const Duration(milliseconds: 5));
+    expect(metadata.media, isEmpty);
+    metadata.setVisible(true);
+    await tester.pump(const Duration(milliseconds: 5));
+    expect(reads, 1);
+    expect(lookups, 2);
+    expect(metadata.loading, isFalse);
+  });
+
   testWidgets('metadata controller ignores status-only notifications without rescheduling work', (tester) async {
     final source = _Source('source');
     final row = result(source,[item('A')]);

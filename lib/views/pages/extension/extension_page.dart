@@ -67,7 +67,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
   }
 
   // 导入扩展对话框
-  _importDialog() {
+  void _importDialog() {
     String url = '';
     showPlatformDialog(
       context: context,
@@ -166,7 +166,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
   }
 
   // 加载错误对话框
-  _loadErrorDialog() {
+  void _loadErrorDialog() {
     showPlatformDialog(
       context: context,
       title: 'extension.error-dialog'.i18n,
@@ -224,7 +224,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
             ),
             IconButton(
               onPressed: () {
-                Get.to(
+                Get.to<void>(
                   () => const ExtensionRepoPage(),
                 );
               },
