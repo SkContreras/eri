@@ -21,8 +21,13 @@ class HomeCatalogDetails extends StatefulWidget {
 }
 
 class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
+  static const _accent = Color(0xFFF2877B);
+  static const _foreground = Color(0xFFF9F1F2);
+  static const _muted = Color(0xFFD3C3C5);
+
   DiscoverCancellation? _search;
   bool _linkFailed = false;
+  bool _expandedSynopsis = false;
 
   @override
   void initState() {
@@ -70,8 +75,6 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final published = widget.findSource != null;
-    final checking = _search != null;
-    final theme = Theme.of(context);
     final format = switch (item.artworkFormat) {
       'MOVIE' => 'detail.movie'.i18n,
       'TV_SHORT' => 'home.format-short'.i18n,
@@ -84,95 +87,364 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
       if (!published && item.artworkYear == null) 'home.date-pending'.i18n,
       ...item.meta,
     ];
+    return published ? _premiere(meta) : _announcement(meta);
+  }
+
+  Widget _announcement(List<String> meta) {
+    final item = widget.item;
     return AlertDialog(
       title: Text(item.title),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (item.cover != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: SizedBox(
-                        width: 88,
-                        height: 126,
-                        child: Cover(
-                          alt: item.title,
-                          url: item.cover,
-                          headers: null,
-                        ),
-                      ),
+              if (item.cover != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 88,
+                    height: 126,
+                    child: Cover(
+                      alt: item.title,
+                      url: item.cover,
+                      headers: null,
                     ),
-                    const SizedBox(width: 16),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (meta.isNotEmpty)
-                          Text(
-                            meta.join(' · '),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                        if (item.overview.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(item.overview),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (published) ...[
-                const SizedBox(height: 16),
-                if (checking) const LinearProgressIndicator(),
-                const SizedBox(height: 8),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    (checking
-                            ? 'home.checking-sources'
-                            : 'home.release-unavailable')
-                        .i18n,
                   ),
                 ),
-                if (item.streamingLinks.isNotEmpty)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final link in item.streamingLinks.entries.take(4))
-                        TextButton.icon(
-                          onPressed: () => unawaited(_openLink(link.value)),
-                          icon: const Icon(Icons.open_in_new, size: 16),
-                          label: Text(link.key),
-                        ),
-                    ],
-                  ),
-                if (_linkFailed) Text('home.release-link-failed'.i18n),
+                const SizedBox(width: 16),
               ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (meta.isNotEmpty)
+                      Text(
+                        meta.join(' · '),
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    if (item.overview.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(item.overview),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
         ),
       ),
       actions: [
-        if (published && !checking)
-          TextButton(
-            onPressed: () {
-              final search = DiscoverCancellation();
-              setState(() => _search = search);
-              unawaited(_resolve(search));
-            },
-            child: Text('search.retry'.i18n),
-          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(MaterialLocalizations.of(context).closeButtonLabel),
         ),
+      ],
+    );
+  }
+
+  Widget _premiere(List<String> meta) {
+    final item = widget.item;
+    final hasCover = item.cover?.trim().isNotEmpty == true;
+    final poster = Cover(
+      alt: item.title,
+      url: item.cover,
+      headers: null,
+      noText: true,
+    );
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+      backgroundColor: const Color(0xFF211D1F),
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: Color(0xFF554144)),
+      ),
+      child: SizedBox(
+        width: hasCover ? 1040 : 700,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact =
+                constraints.maxWidth < 720 || constraints.maxHeight < 420;
+            final sidePoster =
+                hasCover && !compact && constraints.maxWidth >= 760;
+            final panel = _premierePanel(
+              meta,
+              compact: compact,
+              inlinePoster: hasCover && !sidePoster ? poster : null,
+            );
+            if (!sidePoster) return panel;
+            return SizedBox(
+              height: constraints.constrainHeight(526),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: constraints.maxWidth * 0.335, child: poster),
+                  Expanded(child: panel),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _premierePanel(
+    List<String> meta, {
+    required bool compact,
+    Widget? inlinePoster,
+  }) {
+    final item = widget.item;
+    final theme = Theme.of(context);
+    final heading = theme.textTheme.headlineMedium!.copyWith(
+      color: _foreground,
+      fontSize: compact ? 23 : 35,
+      height: 1.18,
+      fontWeight: FontWeight.w800,
+    );
+    final synopsisStyle = theme.textTheme.bodyLarge!.copyWith(
+      color: _foreground,
+      fontSize: compact ? 15 : 18,
+      height: 1.5,
+    );
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF38262A), Color(0xFF262022), Color(0xFF1D1A1C)],
+          stops: [0, 0.46, 1],
+        ),
+      ),
+      child: Stack(
+        children: [
+          SingleChildScrollView(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              compact ? 18 : 42,
+              compact ? 48 : 44,
+              compact ? 18 : 32,
+              compact ? 22 : 32,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (inlinePoster != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: SizedBox(
+                          width: compact ? 76 : 100,
+                          height: compact ? 109 : 144,
+                          child: inlinePoster,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                    ],
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          end: compact ? 0 : 21,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Semantics(
+                              header: true,
+                              namesRoute: true,
+                              child: Text(item.title, style: heading),
+                            ),
+                            if (meta.isNotEmpty) ...[
+                              SizedBox(height: compact ? 8 : 14),
+                              Text(
+                                meta.join(' · '),
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: _muted,
+                                  fontSize: compact ? 13 : 16,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (item.overview.trim().isNotEmpty) ...[
+                  SizedBox(height: compact ? 16 : 20),
+                  _synopsis(synopsisStyle),
+                ],
+                SizedBox(height: compact ? 20 : 28),
+                _sourceStatus(),
+                _sourceActions(),
+              ],
+            ),
+          ),
+          PositionedDirectional(
+            top: compact ? 4 : 10,
+            end: compact ? 5 : 11,
+            child: IconButton(
+              tooltip: 'common.close'.i18n,
+              color: _muted,
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () {
+                _search?.cancel();
+                Navigator.of(context).pop();
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _synopsis(TextStyle style) => LayoutBuilder(
+    builder: (context, constraints) {
+      const collapsedLines = 4;
+      final text = widget.item.overview;
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: collapsedLines,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: constraints.maxWidth);
+      final canExpand = painter.didExceedMaxLines;
+      painter.dispose();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            text,
+            style: style,
+            maxLines: _expandedSynopsis ? null : collapsedLines,
+            overflow: _expandedSynopsis
+                ? TextOverflow.clip
+                : TextOverflow.ellipsis,
+          ),
+          if (canExpand)
+            TextButton(
+              onPressed: () =>
+                  setState(() => _expandedSynopsis = !_expandedSynopsis),
+              style: TextButton.styleFrom(foregroundColor: _accent),
+              child: Text(
+                (_expandedSynopsis
+                        ? 'home.synopsis-less'
+                        : 'home.synopsis-more')
+                    .i18n,
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _sourceStatus() {
+    final checking = _search != null;
+    return Semantics(
+      liveRegion: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFF30282B),
+          border: Border.all(color: const Color(0xFF4D3D41)),
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(
+            children: [
+              if (checking)
+                const SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(
+                    color: _accent,
+                    strokeWidth: 2.7,
+                  ),
+                )
+              else
+                const Icon(
+                  Icons.info_outline_rounded,
+                  color: _accent,
+                  size: 24,
+                ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  (checking
+                          ? 'home.checking-sources'
+                          : 'home.release-unavailable')
+                      .i18n,
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: _foreground,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sourceActions() {
+    final links = widget.item.streamingLinks.entries.take(4);
+    final checking = _search != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (links.isNotEmpty || !checking) ...[
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              for (final link in links)
+                OutlinedButton.icon(
+                  onPressed: () => unawaited(_openLink(link.value)),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _foreground,
+                    side: const BorderSide(color: Color(0xFFC9817B)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 17,
+                      vertical: 13,
+                    ),
+                  ),
+                  label: Text(link.key),
+                ),
+              if (!checking)
+                TextButton.icon(
+                  onPressed: () {
+                    final search = DiscoverCancellation();
+                    setState(() => _search = search);
+                    unawaited(_resolve(search));
+                  },
+                  style: TextButton.styleFrom(foregroundColor: _accent),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text('search.retry'.i18n),
+                ),
+            ],
+          ),
+        ],
+        if (_linkFailed)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                'home.release-link-failed'.i18n,
+                style: const TextStyle(color: _muted),
+              ),
+            ),
+          ),
       ],
     );
   }

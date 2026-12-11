@@ -8,6 +8,7 @@ import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/featured.dart';
+import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
 import 'package:jiruhub/views/widgets/home/home_catalog_details.dart';
 
@@ -78,8 +79,12 @@ void main() {
   });
 
   testWidgets('a slow premiere source leaves the exact work visible and opens once confirmed', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     const item = Featured(title: 'Published anime', overview: 'Description of the actual premiere.',
-      meta: ['2026'], backdrop: '', reason: '', match: null);
+      meta: ['2026'], backdrop: '', reason: '', match: null, cover: 'poster');
     final pending = Completer<HomeAnimeSource?>();
     final retry = Completer<HomeAnimeSource?>();
     var searches = 0;
@@ -95,7 +100,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Published anime'), findsOneWidget);
     expect(find.text('Description of the actual premiere.'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    final poster = find.byType(Cover);
+    final title = find.text('Published anime');
+    expect(tester.getSize(poster).height, greaterThan(400));
+    expect(tester.getRect(poster).right, lessThan(tester.getRect(title).left));
     expect(result, isNull);
     pending.complete(null);
     await tester.pumpAndSettle();
@@ -103,11 +112,47 @@ void main() {
     expect(find.text('home.release-unavailable'), findsOneWidget);
     await tester.tap(find.text('search.retry'));
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     retry.complete((package: 'verified', url: '/published'));
     await tester.pumpAndSettle();
     expect(result, (package: 'verified', url: '/published'));
     expect(find.text('Published anime'), findsNothing);
+  });
+
+  testWidgets('a compact premiere can expand its synopsis and close during a pending search', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 480);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final item = Featured(title: 'An anime with a long title for the compact layout',
+      overview: List.filled(14, 'The synopsis is available through this release.').join(' '),
+      meta: const ['2026', '1 episode'], backdrop: '', reason: '', match: null, cover: 'poster');
+    final pending = Completer<HomeAnimeSource?>();
+    late bool Function() current;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () => showDialog<void>(context: context, builder: (_) =>
+        HomeCatalogDetails(item: item, findSource: (active) {
+          current = active;
+          return pending.future;
+        })), child: const Text('Select')),
+    ))));
+    await tester.tap(find.text('Select'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<Text>(find.text(item.overview)).maxLines, 4);
+    final more = find.text('home.synopsis-more');
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pump();
+    expect(tester.widget<Text>(find.text(item.overview)).maxLines, isNull);
+    await tester.tap(find.byTooltip('common.close'));
+    await tester.pumpAndSettle();
+    expect(current(), isFalse);
+    pending.complete((package: 'late', url: '/late'));
+    await tester.pump();
+    expect(find.text('Select'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test('an exact premiere checks release evidence and caches the selected playlist', () async {

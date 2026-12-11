@@ -50,6 +50,8 @@
     "date-pending": "Fecha por anunciar",
     "format-short": "Serie corta",
     "format-special": "Especial",
+    "synopsis-more": "Leer más",
+    "synopsis-less": "Leer menos",
     "checking-sources": "Buscando episodios en tus fuentes…",
     "release-unavailable": "Por ahora, ninguna fuente habilitada ha confirmado episodios para este estreno.",
     "release-link-failed": "No se pudo abrir el enlace."
