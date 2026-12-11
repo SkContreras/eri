@@ -6,7 +6,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/views/widgets/media_poster.dart';
+import 'package:jiruhub/views/widgets/grid_item_tile.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:get/get.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -36,11 +43,31 @@ class _LocalSource extends ExtensionService {
         webSite: 'https://example.invalid');
   }
 
+  String get server => "http://127.0.0.1:${Platform.environment['ERI_POSTER_PORT']}";
+  @override
+  Future<ExtensionDetail> detail(String url) async {
+    hit('detail.request');
+    final related = url == '/next?x=1&y=2#chapter';
+    return ExtensionDetail(
+      title: related ? 'El último viaje' : 'El tren del atardecer',
+      cover:'$server/scene.webp', backdrop:'$server/scene.webp',
+      desc:'Un tren cruza la costa cada tarde. Cuando una carta olvidada llega a sus manos, dos amigos deciden seguir las vías hasta la última estación.',
+      episodes:[ExtensionEpisodeGroup(title:'Temporada 1', audioLabel:'Subtitulado',urls:[
+        for(int i=1;i<=12;i++) ExtensionEpisode(name:'Episodio $i',url:'$url/ep/$i',
+          title:['La estación','Carta sin remitente','Luz de verano','Otro destino'][(i-1)%4],
+          episodeNumber:i,durationSeconds:1440,thumbnail:'$server/scene.webp'),
+      ])],
+      related: [ExtensionListItem(title:'El último viaje', url:'/next?x=1&y=2#chapter',
+        cover:'$server/scene.webp')]);
+  }
+
   @override
   Future<List<ExtensionListItem>> latest(int page) async {
     hit('latest.$page');
     return List.generate(8, (i) => ExtensionListItem(
       title: 'Serie ${extension.package} $i', url: '/s/$page/$i',
+      cover: Platform.environment['ERI_LANGUAGE']=='es' ?
+        '$server/${['fixtureone','fixturetwo','fixturethree'].indexOf(extension.package)*8+i}.jpg' : null,
     ));
   }
 }
@@ -102,6 +129,26 @@ Map<String, Object> _snapshot() {
   };
 }
 
+List<T> visible<T extends Widget>() {
+  final items=<T>[];
+  void visit(Element e) {
+    final w=e.widget;
+    if(w is Offstage && w.offstage) return;
+    if(w is T) items.add(w);
+    e.visitChildren(visit);
+  }
+  visit(WidgetsBinding.instance.rootElement!);
+  return items;
+}
+
+Future<void> shot(String name) async {
+  final result = await Process.run('scrot', ['-o', '$root/$name.png']);
+  if (result.exitCode != 0) throw StateError('Capture failed ${result.stderr}');
+}
+
+final gridBuilds=<int>[];
+void gridBuilt() => gridBuilds.add(dev.Timeline.now);
+
 Future<void> start(void Function(int) go) async {
   if (_running) return;
   _running = true;
@@ -144,7 +191,7 @@ Future<void> start(void Function(int) go) async {
     await _delay(1500);
     await File('$root/metrics.json').writeAsString(jsonEncode({
       'profile': kProfileMode,
-      'samples': _samples,
+      'samples': _samples, 'gridBuilds':gridBuilds,
       'frames': [for (final f in _frames) {
         'number': f.frameNumber,
         'buildStart':f.timestampInMicroseconds(ui.FramePhase.buildStart),
@@ -159,18 +206,54 @@ Future<void> start(void Function(int) go) async {
       while (!await File('$root/capture').exists()) {
         await _delay(100);
       }
-      final destinations = {0:'inicio',7:'biblioteca',1:'descubrir',5:'descargas',
-          4:'ajustes',6:'identificar',2:'extensiones',8:'musica'};
-      for (final width in [1280, 760]) {
-        await windowManager.setSize(Size(width.toDouble(),width==1280?720:560));
-        await _delay(900);
-        for (final entry in destinations.entries) {
-          if (entry.key!=0 || width!=1280) go(entry.key);
-          await _delay(2000);
-          final result = await Process.run('scrot', ['-o', '$root/$width-${entry.value}.png']);
-          if (result.exitCode != 0) throw StateError('Capture failed ${result.stderr}');
-        }
+      final checks=<String,Object>{};
+      Future<void> detail(String name,String url) async {
+        await _delay(1800);
+        await shot(name);
+        final page=visible<DetailPage>().last;
+        if(page.url!=url||visible<AnimeDetailView>().isEmpty) throw StateError('Incorrect target $name');
+        checks[name]=[page.package,page.url,Get.find<MainController>().actions.length,
+          page.searchCatalogHint!=null];
       }
+      Future<void> back() async {
+        router.pop();
+        await _delay(900);
+      }
+      await windowManager.setSize(const Size(1280,720));
+      await _delay(1000);
+      go(1);
+      await _delay(1000);
+      await shot('descubrir');
+      final card=visible<MediaPoster>().firstWhere((w)=>w.title.startsWith('Serie '));
+      card.onTap();
+      await detail('ficha','/s/1/0');
+      visible<InkWell>().firstWhere((w)=>w.key==const ValueKey('detail-tab-related')).onTap!();
+      await _delay(1200);
+      await shot('relaciones');
+      visible<MediaPoster>().firstWhere((w)=>w.title=='El último viaje').onTap();
+      await detail('segunda','/next?x=1&y=2#chapter');
+      await back();
+      await detail('regreso','/s/1/0');
+      await back();
+      go(7);
+      await _delay(1100);
+      visible<GridItemTile>().firstWhere((w)=>w.title=='Favorito 23').onTap!();
+      await detail('biblioteca','/f/23');
+      await windowManager.setSize(const Size(760,560));
+      await _delay(1100);
+      await shot('compacta');
+      await windowManager.setSize(const Size(1280,720));
+      await _delay(900);
+      await back();
+      go(0);
+      await _delay(1200);
+      visible<MediaPoster>().firstWhere((w)=>w.title=='Favorito 23').onTap();
+      await detail('inicio','/f/23');
+      await back();
+      await shot('vuelta');
+      checks['calls']=_counts['detail.request']??0;
+      checks['remaining']=Get.find<MainController>().actions.length;
+      await File('$root/check.json').writeAsString(jsonEncode(checks));
       await File('$root/captured').writeAsString('ok');
     }
   } catch (e, st) {

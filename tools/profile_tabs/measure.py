@@ -18,13 +18,14 @@ def poster(width,n):
 
 def serve(width):
     imgs={f'/{i}.jpg':poster(width,i) for i in range(24)}
+    imgs['/scene.webp']=Path('assets/images/scene-example.webp').read_bytes()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*a): pass
         def do_GET(self):
             if self.path not in imgs: return self.send_error(404)
             data=imgs[self.path]
             self.send_response(200)
-            self.send_header('Content-Type','image/jpeg')
+            self.send_header('Content-Type','image/webp' if self.path.endswith('.webp') else 'image/jpeg')
             self.send_header('Content-Length',str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -132,7 +133,9 @@ def run(width):
             images=list(temp.glob('*.png'))
             for path in images: shutil.copy(path,out/path.name)
             print('Screenshots after profiling',len(images))
-            assert len(images)==16
+            assert len(images)==9
+            print((temp/'check.json').read_text())
+            shutil.copy(temp/'check.json',out/'check.json')
         if 'Flutter error:' in read() or 'startup failed:' in read(): raise RuntimeError('Flutter reported an error')
     finally:
         if proc.poll()==None:

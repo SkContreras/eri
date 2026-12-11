@@ -54,3 +54,7 @@ patch("views/widgets/cache_network_image.dart",[
     ("case LoadState.completed:\n            return state.completedWidget;",
      "case LoadState.completed:\n            eriProbe.hit('image.complete');\n            return state.completedWidget;"),
 ])
+
+patch("views/pages/search/unified_catalog.dart",[
+    ("final group = groups[index];","if (index == 0) eriProbe.gridBuilt();\n      final group = groups[index];"),
+])
