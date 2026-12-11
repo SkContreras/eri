@@ -379,14 +379,15 @@ class ExtensionUtils {
 
   // 解析扩展为元数据
   static Extension parseExtension(String extension) {
-    const opening = '==MiruExtension==';
-    const closing = '==/MiruExtension==';
-    final start = extension.indexOf(opening);
-    final end = start < 0 ? -1 : extension.indexOf(closing, start + opening.length);
-    if (start < 0 || end < 0) {
-      throw const FormatException('Missing MiruExtension metadata block');
+    final opening = RegExp(r'==(MiruExtension|JiruHubExtension)==').firstMatch(extension);
+    if (opening == null) {
+      throw const FormatException('Missing extension metadata block');
     }
-    final header = extension.substring(start + opening.length, end);
+    final end = extension.indexOf('==/${opening[1]}==', opening.end);
+    if (end < 0) {
+      throw const FormatException('Unclosed extension metadata block');
+    }
+    final header = extension.substring(opening.end, end);
     final result = <String, dynamic>{};
     final exp = RegExp(r'@(\w+)[ \t]+([^\r\n]*)');
     final matches = exp.allMatches(header);

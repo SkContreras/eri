@@ -58,6 +58,17 @@ void main() {
     );
   });
 
+  test('reads JiruHub metadata from the bundled MangaDex extension', () async {
+    final text = await File('extensions/mangadex.org.js').readAsString();
+    final extension = ExtensionUtils.parseExtension(text);
+    expect(extension.package, 'mangadex.org');
+    expect(extension.discoverFilters, isTrue);
+    expect(
+      () => ExtensionUtils.parseExtension(text.replaceFirst('==/JiruHubExtension==', '==/MiruExtension==')),
+      throwsFormatException,
+    );
+  });
+
   testWidgets('file notifications are debounced independently by package', (tester) async {
     final calls = <String>[];
     final watcher = ExtensionFileDebouncer((file) async { calls.add(file); });

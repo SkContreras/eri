@@ -23,14 +23,9 @@ abstract final class AnimeTitleEvidence {
     value = value.replaceAllMapped(
       RegExp(r'\b(\d{1,3})(?:st|nd|rd|th|ª|º|ra|da|ta|a)?\s+(?:season|temporada)(?=\s*(?:(?:part|parte|cour)\s*\d{1,2})?$)'), (m) => 'season ' + int.parse(m[1]!).toString());
     value = value.replaceAllMapped(
-      RegExp(r'\b(?:part|parte|cour)\s*(\d{1,2}), (m) => 'part ' + int.parse(m[1]!).toString());
-    return value.replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
-
-  static bool datesAgree(String a,String b) =>
-      a.length <= b.length ? b.startsWith(a) : a.startsWith(b);
-}
-), (m) => 'part ' + int.parse(m[1]!).toString());
+      RegExp(r'\b(?:part|parte|cour)\s*(\d{1,2})$'),
+      (m) => 'part ${int.parse(m[1]!)}',
+    );
     return value.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 

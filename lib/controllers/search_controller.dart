@@ -203,7 +203,7 @@ class SearchPageController extends GetxController {
           !source.runitme.extension.nsfw;
         final cacheRevision=_pageCache.revision;
         final hit=cacheable?_pageCache.read(source.runitme,query):null;
-        final batch = hit??await _scheduler.schedule(source.runitme, request, () =>
+        final batch = hit ?? await _scheduler.schedule<List<ExtensionListItem>>(source.runitme, request, () =>
           query.isEmpty && filters.isEmpty ? source.runitme.latest(next) :
             source.runitme.search(query, next, filter: filters.isEmpty ? null : DiscoverFilters.copy(filters)));
         if (!current(source)) return;
