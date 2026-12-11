@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
@@ -31,18 +32,22 @@ import 'package:jiruhub/views/dialogs/bt_dialog.dart';
 import 'package:jiruhub/controllers/extension/extension_repo_controller.dart';
 import 'package:jiruhub/controllers/settings_controller.dart';
 import 'package:jiruhub/views/pages/tracking/anilist_tracking_page.dart';
-import 'package:jiruhub/views/widgets/settings/settings_expander_tile.dart';
+import 'package:jiruhub/views/widgets/settings/settings_category_layout.dart';
+import 'package:jiruhub/views/widgets/button.dart';
+import 'package:jiruhub/views/widgets/messenger.dart';
+import 'package:jiruhub/utils/settings_validation.dart';
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/data/services/episode_download_resolver.dart';
+import 'package:jiruhub/views/pages/downloads_page.dart' show downloadSize;
 import 'package:jiruhub/views/widgets/settings/settings_input_tile.dart';
 import 'package:jiruhub/views/widgets/settings/settings_radios_tile.dart';
 import 'package:jiruhub/views/widgets/settings/settings_switch_tile.dart';
-import 'package:jiruhub/views/widgets/settings/settings_numberbox_button.dart';
 import 'package:jiruhub/views/widgets/settings/settings_tile.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/utils/application.dart';
-import 'package:jiruhub/views/widgets/list_title.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
@@ -61,8 +66,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void initState() {
-    c = Get.put(SettingsController());
     super.initState();
+    c=Get.isRegistered<SettingsController>()?Get.find<SettingsController>():Get.put(SettingsController());
+    _crosswalkInit=AnimeListsStore.initialize();
+    unawaited(episodeDownloads.initialize());
   }
 
   Future<void> _saveTmdbCredential(String input) async {
@@ -73,9 +80,8 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await JiruHubStorage.setSetting(SettingKey.tmdbKey, value);
     } catch (_) {
-      if (mounted) {
-        setState(() => _tmdbStatus = 'No se pudo guardar la credencial.');
-      }
+      if(mounted)setState(()=>_tmdbStatus='settings.save-failed'.i18n);
+      rethrow;
     }
   }
 
@@ -86,7 +92,8 @@ class _SettingsPageState extends State<SettingsPage> {
       _checkingTmdb = true;
       _tmdbStatus = null;
     });
-    final result = await TmdbApi.checkCredential(value);
+    TmdbCredentialCheck result;
+    try{result=await TmdbApi.checkCredential(value);}catch(_){result=TmdbCredentialCheck.unavailable;}
     if (!mounted) return;
 
     setState(() {
@@ -104,34 +111,38 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _sourceQualitySettings(){
-    final es=Localizations.localeOf(context).languageCode=='es';
+    final es=_spanish;
     final pref=UnifiedCatalogStore.preference(null);
     final sources=<String,String>{
       for(final e in ExtensionUtils.runtimes.entries)
-        if(e.value.extension.type==ExtensionType.bangumi&&SearchSourceAccess.canOpen(e.key))
+        if(e.value.isAvailable&&e.value.extension.type==ExtensionType.bangumi&&!e.value.extension.nsfw&&SearchSourceAccess.canOpen(e.key))
           e.key:e.value.extension.name,
     };
     final chosen=pref.package!=null&&sources.containsKey(pref.package)?pref.package:null;
     final sourceChoices=<String,String>{es?'Sin fuente preferida':'No preferred source':'',for(final e in sources.entries)'${e.value} (${e.key})':e.key};
     Future<void> save(SourcePreference value)async{
       await UnifiedCatalogStore.savePreference(null,value);
+      final saved=UnifiedCatalogStore.preference(null);
+      if(saved.mode!=value.mode||saved.package!=value.package||saved.audio!=value.audio||saved.edition!=value.edition||saved.recover!=value.recover)throw StateError('Preference not saved');
       if(mounted)setState((){});
     }
-    return SettingsExpanderTile(icon:Icons.high_quality_outlined,
+    return SettingsSection(icon:Icons.high_quality_outlined,
       title:es?'Evaluación y selección de fuentes':'Source evaluation and selection',
       subTitle:es?'Calidad, estabilidad, consumo y preferencias globales':'Quality, stability, data and global preferences',
       content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         SettingsRadiosTile<SourceMode>(title:es?'Modo predeterminado':'Default mode',
-          itemNameValue:{for(final m in SourceMode.values)'detail.catalog-mode-${m.name}'.i18n:m},
-          buildGroupValue:()=>pref.mode,applyValue:(mode){
-            if(mode==SourceMode.manual&&chosen==null&&sources.isEmpty)return;
-            save(SourcePreference(mode:mode,package:chosen??(mode==SourceMode.manual||mode==SourceMode.favorite?sources.keys.firstOrNull:null),
-              audio:pref.audio,edition:pref.edition,recover:pref.recover));
+          itemNameValue:{for(final m in SourceMode.values)
+            if(chosen!=null||m!=SourceMode.manual&&m!=SourceMode.favorite)'detail.catalog-mode-${m.name}'.i18n:m},
+          buildSubtitle:()=>chosen==null?_t('Selecciona una fuente preferida antes del modo manual o favorito.','Select a preferred source before manual or favorite mode.'):'',
+          buildGroupValue:()=>UnifiedCatalogStore.preference(null).mode,applyValue:(mode)async{
+            final now=UnifiedCatalogStore.preference(null);
+            await save(SourcePreference(mode:mode,package:chosen,audio:now.audio,edition:now.edition,recover:now.recover));
           }),
         SettingsRadiosTile<String>(title:es?'Fuente favorita':'Preferred source',itemNameValue:sourceChoices,
-          buildGroupValue:()=>chosen??'',applyValue:(value){
-            save(SourcePreference(mode:value.isEmpty&&pref.mode==SourceMode.manual?SourceMode.auto:pref.mode,
-              package:value.isEmpty?null:value,audio:pref.audio,edition:pref.edition,recover:pref.recover));
+          buildGroupValue:()=>chosen??'',applyValue:(value)async{
+            final now=UnifiedCatalogStore.preference(null);
+            await save(SourcePreference(mode:value.isEmpty&&(now.mode==SourceMode.manual||now.mode==SourceMode.favorite)?SourceMode.auto:now.mode,
+              package:value.isEmpty?null:value,audio:now.audio,edition:now.edition,recover:now.recover));
           }),
         SettingsSwitchTile(title:es?'Comparar manifiestos antes de reproducir':'Compare manifests before playback',
           buildSubtitle:()=>es?'Hasta tres extensiones compatibles y un presupuesto de nueve segundos. No descarga segmentos de video. Al desactivar se utiliza el historial y solo se resuelve la primera fuente.':
@@ -150,17 +161,22 @@ class _SettingsPageState extends State<SettingsPage> {
         SettingsTile(title:es?'Restablecer mediciones de calidad':'Reset quality measurements',
           buildSubtitle:()=>es?'Solo elimina estadísticas de fuentes; conserva biblioteca, preferencias e historial de episodios.':
             'Removes source statistics only; keeps library, preferences and episode history.',
-          onTap:()async{await UnifiedCatalogStore.clearQuality();if(mounted)setState((){});}),
+          onTap:()async{
+            if(!await _confirm(_t('Restablecer mediciones','Reset measurements'),_t('Solo se eliminan estadísticas de fuentes.','Only source statistics will be removed.')))return;
+            await UnifiedCatalogStore.clearQuality();
+            if(JiruHubStorage.settings.containsKey(UnifiedCatalogStore.qualityKey)||JiruHubStorage.settings.containsKey(UnifiedCatalogStore.legacyQualityKey))throw StateError('Reset failed');
+            _notice('common.save-success'.i18n);
+          }),
       ]),
     );
   }
 
   Widget _episodeCrosswalkSettings(){
-    final es=Localizations.localeOf(context).languageCode=='es';
-    return SettingsExpanderTile(icon:Icons.compare_arrows,
+    final es=_spanish;
+    return SettingsSection(icon:Icons.compare_arrows,
       title:es?'Equivalencias de episodios':'Episode crosswalks',
       subTitle:'Anime-Lists · AniDB / TMDB',
-      content:FutureBuilder<void>(future:AnimeListsStore.initialize(),builder:(context,_)=>
+      content:FutureBuilder<void>(future:_crosswalkInit,builder:(context,_)=>
         ValueListenableBuilder<AnimeListsStatus>(valueListenable:AnimeListsStore.status,builder:(context,state,_){
           return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Text(state.digest==null?(es?'Sin índice importado.':'No imported index.'):
@@ -176,17 +192,19 @@ class _SettingsPageState extends State<SettingsPage> {
                 if(path!=null)await AnimeListsStore.importFile(path);
               }),
             SettingsTile(title:'Anime-Lists',buildSubtitle:()=>es?'Fuente original; verifica los derechos de uso.':'Original source; verify your usage rights.',
-              onTap:()=>ExternalBrowserService.open(Uri.parse(AnimeListsMapping.repository))),
+              onTap:()=>_openLink(Uri.parse(AnimeListsMapping.repository))),
             if(state.digest!=null)SettingsTile(title:es?'Eliminar equivalencias importadas':'Remove imported mappings',
-              onTap:state.busy?null:()async{await AnimeListsStore.remove();}),
+              onTap:state.busy?null:()async{
+                if(await _confirm(_t('Eliminar equivalencias importadas','Remove imported mappings'),_t('Se eliminará el índice local de equivalencias.','The local mapping index will be removed.')))await AnimeListsStore.remove();
+              }),
           ]);
         })),
     );
   }
 
   Widget _offlineIdentitySettings(){
-    final es=Localizations.localeOf(context).languageCode=='es';
-    return SettingsExpanderTile(icon:Icons.storage_outlined,
+    final es=_spanish;
+    return SettingsSection(icon:Icons.storage_outlined,
       title:es?'Identidad de anime sin conexión':'Offline anime identity',
       subTitle:es?'Manami · Anime Offline Database':'Manami · Anime Offline Database',
       content:ValueListenableBuilder<OfflineIndexStatus>(
@@ -208,10 +226,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 if(mounted)setState((){});
               }),
             SettingsTile(title:'Manami — Anime Offline Database',buildSubtitle:()=>OfflineAnimeIndex.license,
-              onTap:()=>ExternalBrowserService.open(Uri.parse(OfflineAnimeIndex.repository))),
+              onTap:()=>_openLink(Uri.parse(OfflineAnimeIndex.repository))),
             if(ready)SettingsTile(title:es?'Eliminar índice local':'Remove local index',
               buildSubtitle:()=>es?'No elimina favoritos ni historial.':'Does not remove favorites or history.',
-              onTap:state.updating?null:()async{await OfflineAnimeDatabase.remove();if(mounted)setState((){});}),
+              onTap:state.updating?null:()async{
+                if(await _confirm(_t('Eliminar índice local','Remove local index'),_t('No elimina favoritos ni historial.','Does not remove favorites or history.')))await OfflineAnimeDatabase.remove();
+              }),
           ]);
         }),
     );
@@ -233,223 +253,85 @@ class _SettingsPageState extends State<SettingsPage> {
     return value is String?value:'';
   }
 
-  List<Widget> _buildContent() {
-    return [
-      if (!Platform.isAndroid) ...[
-        Text(
-          'common.settings'.i18n,
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 16),
-      ],
-      _offlineIdentitySettings(),
-      _episodeCrosswalkSettings(),
-      _sourceQualitySettings(),
-      if (!Platform.isAndroid) ...[
-        SettingsExpanderTile(
-          icon: Icons.home_outlined,
-          title: 'Página de inicio',
-          subTitle: 'Recomendaciones, privacidad y experiencia multimedia',
-          open: true,
-          content: Column(children: [
-        SettingsSwitchTile(
-          title: 'Imágenes y metadatos del destacado',
-          buildSubtitle: () => 'Autoriza consultar el título destacado en AniList y su ID de tráiler en Jikan, sin analizar toda tu biblioteca.',
-          buildValue: () => AnimeDiscovery.metadataEnabled,
-          onChanged: (value) async {
-            await AnimeDiscovery.setMetadataEnabled(value);
-            if (!value) HeroTmdbArtwork.clear();
-            if (mounted) setState(() {});
-          },
-        ),
-        const SizedBox(height: 10),
-        ValueListenableBuilder(
-          valueListenable: JiruHubStorage.settings.listenable(keys: [
-            SettingKey.homeAutoplay, SettingKey.homeYouTubePreview,
-            SettingKey.homePerformanceProfile, SettingKey.homePreviewSeconds,
-          ]),
-          builder: (context, box, _) {
-            final prefs = HomeMediaPreferences(
-              autoplay: box.get(SettingKey.homeAutoplay) == true,
-              youtube: box.get(SettingKey.homeYouTubePreview) == true,
-              profile: HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
-              seconds: HomeMediaPreferences.parseSeconds(box.get(SettingKey.homePreviewSeconds)),
-            );
-            return SettingsExpanderTile(
-              icon: Icons.ondemand_video, title: 'Reproducción de avances',
-              subTitle: 'Preferencias de reproducción y privacidad', open: true,
-              content: Column(children: [
-                SettingsSwitchTile(title: 'Reproducción automática',
-                  buildSubtitle: () => 'Mostrar avances al explorar el inicio.',
-                  buildValue: () => prefs.autoplay,
-                  onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeAutoplay, v)),
-                SettingsSwitchTile(title: 'Reproductor integrado de YouTube',
-                  buildSubtitle: () => embeddedYouTubeAvailable
-                    ? 'Permitir conexiones con YouTube para avances integrados.'
-                    : 'Guardar permiso; integración aún pendiente de validación nativa.',
-                  buildValue: () => prefs.youtube,
-                  onChanged: (v) => JiruHubStorage.setSetting(SettingKey.homeYouTubePreview, v)),
-                SettingsRadiosTile<String>(title: 'Perfil de rendimiento (Inicio y Descubrir)',
-                  itemNameValue: const {'Económico':'economy','Equilibrado':'balanced','Cinematográfico':'cinematic'},
-                  buildGroupValue: () => prefs.profile.name,
-                  applyValue: (v) => JiruHubStorage.setSetting(SettingKey.homePerformanceProfile, v)),
-                SettingsRadiosTile<int>(title: 'Duración máxima del avance',
-                  itemNameValue: const {'Según perfil':0,'10 segundos':10,'15 segundos':15,'20 segundos':20,'30 segundos':30},
-                  buildGroupValue: () => prefs.seconds,
-                  applyValue: (v) => JiruHubStorage.setSetting(SettingKey.homePreviewSeconds, v)),
-                Padding(padding: const EdgeInsets.all(12), child: Text(
-                  !prefs.profile.autoplay ? 'Perfil económico: sin reproductores integrados.'
-                  : '${prefs.automatic ? "Autoplay activo" : "Solo reproducción manual"} · Hasta ${prefs.limit.inSeconds} s · '
-                    '${prefs.youtube && embeddedYouTubeAvailable ? "YouTube permitido" : prefs.youtube ? "YouTube pendiente de validación" : "YouTube integrado desactivado"} · '
-                    'Inicio silenciado')),
-              ]),
-            );
-          },
-        ),
-        const SizedBox(height: 10),
-        SettingsSwitchTile(
-          title: 'Catálogo y recomendaciones en línea',
-          buildSubtitle: () => 'Muestra estrenos y tendencias, y consulta recomendaciones de la comunidad para hasta cinco títulos representativos. AniList puede recibir hasta ocho nombres del historial y favoritos para identificarlos. Las notas y el progreso permanecen en el dispositivo. Si desactivas el permiso, Para ti solo usa el catálogo local y se eliminan los datos adicionales de reproducción.',
-          buildValue: () => AnimeDiscovery.enabled,
-          onChanged: (value) async {
-            await AnimeDiscovery.setEnabled(value);
-            if (!value) HeroTmdbArtwork.clear();
-            if (mounted) setState(() {});
-          },
-        ),
-        const SizedBox(height: 10),
 
-            SettingsSwitchTile(
-              title: 'Imágenes de TMDB',
-              buildSubtitle: () => 'Carga imágenes y logotipos del destacado con tu credencial de TMDB. La sinopsis en español usa esa credencial y el permiso de catálogo correspondiente.',
-              buildValue: () => HeroTmdbArtwork.enabled,
-              onChanged: (value) async {
-                await JiruHubStorage.setSetting(SettingKey.homeTmdbArtwork, value);
-                HeroTmdbArtwork.clear();
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsTile(
-              title: 'Créditos de TMDB',
-              buildSubtitle: () => 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
-              onTap: () => ExternalBrowserService.open(Uri.parse('https://www.themoviedb.org')),
-            ),
-            SettingsSwitchTile(
-              title: 'Rotación automática',
-              buildValue: () => JiruHubStorage.getSetting(SettingKey.homeRotation) == true,
-              onChanged: (value) async {
-                await JiruHubStorage.setSetting(SettingKey.homeRotation, value);
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsSwitchTile(
-              title: 'Animaciones cinematográficas (Inicio y Descubrir)',
-              buildValue: () => JiruHubStorage.getSetting(SettingKey.homeAnimations) == true,
-              onChanged: (value) async {
-                await JiruHubStorage.setSetting(SettingKey.homeAnimations, value);
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsRadiosTile<int>(
-              title: 'Cantidad de recomendaciones',
-              itemNameValue: const {'3':3,'6':6,'8':8},
-              buildGroupValue: () => [3,6,8].contains(JiruHubStorage.getSetting(SettingKey.homeRecommendationCount))
-                ? JiruHubStorage.getSetting(SettingKey.homeRecommendationCount) as int : 6,
-              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homeRecommendationCount, value),
-            ),
-            SettingsTile(
-              title: 'Importar valoraciones IMDb autorizadas',
-              buildSubtitle: () => 'Uso personal. Importa un JSON con correspondencias verificadas de AniList e IMDb. ${ImdbRatingProvider.attribution}',
-              trailing: const Icon(Icons.file_open),
-              onTap: () async {
-                try {
-                  final selected = await FilePicker.platform.pickFiles(
-                    type: FileType.custom, allowedExtensions: ['json']);
-                  final path = selected?.files.single.path;
-                  if (path == null) return;
-                  final file = File(path);
-                  if (await file.length() > 2 * 1024 * 1024) throw const FormatException('Archivo demasiado grande');
-                  final ratings = ImdbRatingProvider.parse(await file.readAsString());
-                  await JiruHubStorage.setSetting(SettingKey.homeImdbRatings, ratings);
-                  if (!mounted) return;
-                  setState(() {});
-                  await fluent.showDialog(context: context, builder: (context) => fluent.ContentDialog(
-                    title: const Text('IMDb'),
-                    content: Text('${ratings.length} valoraciones importadas.'),
-                    actions: [fluent.Button(child: const Text('Aceptar'), onPressed: () => Navigator.pop(context))]));
-                } catch (_) {
-                  if (!mounted) return;
-                  await fluent.showDialog(context: context, builder: (context) => fluent.ContentDialog(
-                    title: const Text('IMDb'),
-                    content: const Text('No se pudo importar el archivo. Revisa el formato y las correspondencias.'),
-                    actions: [fluent.Button(child: const Text('Aceptar'), onPressed: () => Navigator.pop(context))]));
-                }
-              },
-            ),
-            SettingsTile(
-              title: 'Eliminar valoraciones IMDb locales',
-              buildSubtitle: () => 'Vuelve a utilizar exclusivamente valoraciones de AniList.',
-              trailing: const Icon(Icons.delete_outline),
-              onTap: () async {
-                await JiruHubStorage.setSetting(SettingKey.homeImdbRatings, <int, double>{});
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsTile(
-              title: 'Restablecer preferencias de recomendaciones',
-              buildSubtitle: () => 'Elimina los votos, títulos ocultos y datos adicionales de actividad; no modifica biblioteca ni historial.',
-              trailing: const Icon(Icons.refresh),
-              onTap: () async {
-                await Future.wait<void>([
-                  PlaybackTasteStore.clear(),
-                  if (JiruHubStorage.homeActivity != null)
-                    JiruHubStorage.homeActivity!.clearMap(HomeActivityStore.feedbackKey),
-                ]);
-                if (mounted) setState(() {});
-              },
-            ),
-            SettingsRadiosTile<int>(
-              title: 'Tiempo entre imágenes',
-              itemNameValue: const {'8 segundos':8,'12 segundos':12,'20 segundos':20},
-              buildGroupValue: () => [8,12,20].contains(JiruHubStorage.getSetting(SettingKey.homeRotationSeconds))
-                ? JiruHubStorage.getSetting(SettingKey.homeRotationSeconds) as int : 12,
-              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.homeRotationSeconds, value),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 10),
-      ],
-      // 常规设置
-      SettingsExpanderTile(
+  bool get _spanish=>_setting(SettingKey.language,'en')=='es';
+  String _t(String es,String en)=>_spanish?es:en;
+  bool _exportingLogs=false,_checkingUpdate=false;
+  late final Future<void> _crosswalkInit;
+  Future<bool> _confirm(String title,String description)async{
+    if(!mounted)return false;
+    if(Platform.isAndroid){
+      return await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+        title:Text(title),content:Text(description),actions:[
+          TextButton(onPressed:()=>Navigator.of(c).pop(false),child:Text('common.cancel'.i18n)),
+          FilledButton(onPressed:()=>Navigator.of(c).pop(true),child:Text('common.confirm'.i18n)),
+        ]))??false;
+    }
+    return await fluent.showDialog<bool>(context:context,builder:(c)=>fluent.ContentDialog(
+      title:Text(title),content:Text(description),actions:[
+        fluent.Button(onPressed:()=>Navigator.of(c).pop(false),child:Text('common.cancel'.i18n)),
+        fluent.FilledButton(onPressed:()=>Navigator.of(c).pop(true),child:Text('common.confirm'.i18n)),
+      ]))??false;
+  }
+  void _notice(String content,{bool error=false}){
+    if(mounted)showPlatformSnackbar(context:context,content:content,title:error?'common.error'.i18n:'',
+      severity:error?fluent.InfoBarSeverity.error:fluent.InfoBarSeverity.success);
+  }
+  Future<void> _openLink(Uri uri)async{
+    if(!await ExternalBrowserService.open(uri))_notice('settings.action-failed'.i18n,error:true);
+  }
+  Future<void> _exportLogs()async{
+    if(_exportingLogs)return;
+    setState(()=>_exportingLogs=true);
+    try{
+      await MiruLog.flush();
+      final file=File(MiruLog.logFilePath);
+      if(!await file.exists()){_notice('settings.no-log-file'.i18n',error:true);return;}
+      if(Platform.isAndroid){await Share.shareXFiles([XFile(file.path)]);}
+      else{
+        final destination=await FilePicker.platform.saveFile(type:FileType.custom,
+          allowedExtensions:['log'],fileName:'sameeri.log');
+        if(destination==null)return;
+        if(File(destination).absolute.path!=file.absolute.path)await file.copy(destination);
+        _notice('settings.log-exported'.i18n);
+      }
+    }catch(_){_notice('settings.action-failed'.i18n,error:true);}
+    finally{if(mounted)setState(()=>_exportingLogs=false);}
+  }
+  Future<void> _checkUpdate()async{
+    if(_checkingUpdate)return;
+    setState(()=>_checkingUpdate=true);
+    try{await ApplicationUtils.checkUpdate(context,showSnackbar:true);}
+    finally{if(mounted)setState(()=>_checkingUpdate=false);}
+  }
+  Future<void> _importRatings()async{
+    try{
+      final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json']);
+      final path=selected?.files.single.path;
+      if(path==null)return;
+      final file=File(path);
+      if(await file.length()>2*1024*1024)throw const FormatException('File too large');
+      final ratings=ImdbRatingProvider.parse(await file.readAsString());
+      await JiruHubStorage.setSetting(SettingKey.homeImdbRatings,ratings);
+      _notice('${ratings.length} ${_t("valoraciones importadas.","ratings imported.")}');
+    }catch(_){_notice(_t('No se pudo importar el archivo. Revisa el formato y las correspondencias.',
+      'Could not import the file. Check its format and mappings.'),error:true);}
+  }
+  Widget _skipControl(String label,String key,double fallback)=>SettingsIntpuTile(
+    title:label,buildText:()=>_numberSetting(key,fallback).toString(),
+    buildSubtitle:()=>_t('${_numberSetting(key,fallback)} segundos','${_numberSetting(key,fallback)} seconds'),
+    validator:(raw){
+      final value=double.tryParse(raw.trim().replaceAll(',','.'));
+      return value==null||!value.isFinite||value.abs()>3600?'settings.invalid-skip'.i18n:null;
+    },onChanged:(raw)=>JiruHubStorage.setSetting(key,double.parse(raw.trim().replaceAll(',','.'))));
+
+  Widget _generalSection()=>SettingsSection(
         icon: fluent.FluentIcons.developer_tools,
         androidIcon: Icons.construction,
         title: 'settings.general'.i18n,
         subTitle: 'settings.general-subtitle'.i18n,
         content: Column(
           children: [
-            SettingsIntpuTile(
-              title: 'Credencial de TMDB',
-              buildSubtitle: () => 'Opcional. Admite una clave API v3 o un token de lectura v4.',
-              obscureText: true,
-              onChanged: _saveTmdbCredential,
-              buildText: () =>
-                  JiruHubStorage.getSetting(SettingKey.tmdbKey) as String? ?? '',
-            ),
-            SettingsTile(
-              title: 'Conexión con TMDB',
-              buildSubtitle: () => _checkingTmdb
-                  ? 'Comprobando…'
-                  : _tmdbStatus ?? 'Comprueba la credencial guardada.',
-              trailing: Platform.isAndroid
-                  ? TextButton(
-                      onPressed: _checkingTmdb ? null : _checkTmdbCredential,
-                      child: const Text('Comprobar'),
-                    )
-                  : fluent.Button(
-                      onPressed: _checkingTmdb ? null : _checkTmdbCredential,
-                      child: const Text('Comprobar'),
-                    ),
-            ),
             // 语言设置
             SettingsRadiosTile<String>(
               title: 'settings.language'.i18n,
@@ -470,16 +352,18 @@ class _SettingsPageState extends State<SettingsPage> {
                 'languages.zhHant'.i18n: 'zhHant',
               },
               buildSubtitle: () => 'settings.language-subtitle'.i18n,
-              applyValue: (value) {
-                JiruHubStorage.setSetting(SettingKey.language, value);
-                I18nUtils.changeLanguage(value);
+              applyValue: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.language, value);
+                await I18nUtils.changeLanguage(value);
+                if(mounted)setState((){});
               },
               buildGroupValue: () {
                 return _setting(SettingKey.language,'en');
               },
             ),
-            // 主题设置
-            SettingsRadiosTile<String>(
+            if (!Platform.isAndroid) SettingsTile(title:'settings.theme'.i18n,
+              buildSubtitle:()=> 'settings.desktop-theme-fixed'.i18n),
+            if (Platform.isAndroid) SettingsRadiosTile<String>(
               title: 'settings.theme'.i18n,
               itemNameValue: () {
                 final map = {
@@ -493,9 +377,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 return map;
               }(),
               buildSubtitle: () => 'settings.theme-subtitle'.i18n,
-              applyValue: (value) {
-                Get.find<ApplicationController>().changeTheme(value);
-              },
+              applyValue: (value) => Get.find<ApplicationController>().changeTheme(value),
               buildGroupValue: () {
                 return Get.find<ApplicationController>().themeText.value;
               },
@@ -506,9 +388,7 @@ class _SettingsPageState extends State<SettingsPage> {
               buildSubtitle: () => 'settings.auto-check-update-subtitle'.i18n,
               buildValue: () =>
                   _setting(SettingKey.autoCheckUpdate,true),
-              onChanged: (value) {
-                JiruHubStorage.setSetting(SettingKey.autoCheckUpdate, value);
-              },
+              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.autoCheckUpdate,value),
             ),
             // NSFW
             SettingsSwitchTile(
@@ -517,16 +397,12 @@ class _SettingsPageState extends State<SettingsPage> {
               buildValue: () {
                 return _setting(SettingKey.enableNSFW,false);
               },
-              onChanged: (value) {
-                JiruHubStorage.setSetting(SettingKey.enableNSFW, value);
-              },
+              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.enableNSFW,value),
             ),
           ],
         ),
-      ),
-      const SizedBox(height: 10),
-      // 扩展仓库
-      SettingsExpanderTile(
+      );
+  Widget _extensionsSection()=>SettingsSection(
         icon: fluent.FluentIcons.repo,
         androidIcon: Icons.extension,
         title: 'settings.extension'.i18n,
@@ -541,9 +417,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 }
                 return _setting(SettingKey.jiruhubRepoUrl,'https://raw.githubusercontent.com/jephersonRD/JiruHub/main');
               },
-              onChanged: (value) {
-                JiruHubStorage.setSetting(SettingKey.jiruhubRepoUrl, value);
-                Get.find<ExtensionRepoPageController>().onRefresh();
+              validator:(value)=>SettingsValidation.repository(value)==null?'settings.invalid-repository'.i18n:null,
+              onChanged: (value) async {
+                final url=SettingsValidation.repository(value);
+                if(url==null)throw const FormatException('Invalid repository');
+                await JiruHubStorage.setSetting(SettingKey.jiruhubRepoUrl,url);
+                if(Get.isRegistered<ExtensionRepoPageController>()) {
+                  unawaited(Get.find<ExtensionRepoPageController>().onRefresh());
+                }
               },
               buildText: () {
                 return _setting(SettingKey.jiruhubRepoUrl,'https://raw.githubusercontent.com/jephersonRD/JiruHub/main');
@@ -552,10 +433,8 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 8),
           ],
         ),
-      ),
-      const SizedBox(height: 10),
-      // 视频播放器
-      SettingsExpanderTile(
+      );
+  Widget _videoSection()=>SettingsSection(
         icon: fluent.FluentIcons.play,
         androidIcon: Icons.play_arrow,
         title: 'settings.video-player'.i18n,
@@ -618,9 +497,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   'player': _setting(SettingKey.videoPlayer,'built-in'),
                 },
               ),
-              applyValue: (value) {
-                JiruHubStorage.setSetting(SettingKey.videoPlayer, value);
-              },
+              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.videoPlayer,value),
               buildGroupValue: () {
                 return _setting(SettingKey.videoPlayer,'built-in');
               },
@@ -654,75 +531,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: const TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 15),
-              Column(
-                children: [
-                  Row(children: [
-                    Expanded(
-                        child: SettingNumboxButton(
-                      title: "key I",
-                      button1text: "1s",
-                      button2text: "0.1s",
-                      onChanged: (value) {
-                        JiruHubStorage.setSetting(
-                            SettingKey.keyI, value ?? 10.0);
-                      },
-                      numberBoxvalue:
-                          _numberSetting(SettingKey.keyI,10.0),
-                    )),
-                    const SizedBox(width: 30),
-                    Expanded(
-                        child: SettingNumboxButton(
-                      title: "key J",
-                      button1text: "1s",
-                      button2text: "0.1s",
-                      onChanged: (value) {
-                        JiruHubStorage.setSetting(SettingKey.keyJ, value ?? -10.0);
-                      },
-                      numberBoxvalue:
-                          _numberSetting(SettingKey.keyJ,-10.0),
-                    ))
-                  ]),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                          child: SettingNumboxButton(
-                        title: "arrow left",
-                        icon: const Icon(fluent.FluentIcons.chevron_left_med),
-                        button1text: "1s",
-                        button2text: "0.1s",
-                        numberBoxvalue:
-                            _numberSetting(SettingKey.arrowLeft,-2.0),
-                        onChanged: (value) {
-                          JiruHubStorage.setSetting(
-                              SettingKey.arrowLeft, value ??= -2.0);
-                        },
-                      )),
-                      const SizedBox(width: 30),
-                      Expanded(
-                          child: SettingNumboxButton(
-                        title: "arrow right",
-                        icon: const Icon(fluent.FluentIcons.chevron_right_med),
-                        button1text: "1s",
-                        button2text: "0.1s",
-                        onChanged: (value) {
-                          JiruHubStorage.setSetting(
-                              SettingKey.arrowRight, value ??= 2);
-                        },
-                        numberBoxvalue:
-                            _numberSetting(SettingKey.arrowRight,2.0),
-                      ))
-                    ],
-                  )
-                ],
-              ),
+              _skipControl('I',SettingKey.keyI,10),
+              _skipControl('J',SettingKey.keyJ,-10),
+              _skipControl('←',SettingKey.arrowLeft,-2),
+              _skipControl('→',SettingKey.arrowRight,2),
             ]
           ],
         ),
-      ),
-      const SizedBox(height: 10),
-      // 漫画阅读器设置
-      SettingsExpanderTile(
+      );
+  Widget _readerSection()=>SettingsSection(
         icon: fluent.FluentIcons.reading_mode,
         androidIcon: Icons.image,
         title: 'settings.comic-reader'.i18n,
@@ -739,21 +556,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 };
                 return map;
               }(),
-              buildSubtitle: () =>
-                  '${JiruHubStorage.getSetting(SettingKey.readingMode)}'.i18n,
-              applyValue: (value) {
-                JiruHubStorage.setSetting(SettingKey.readingMode, value);
-              },
+              buildSubtitle: () => 'settings.comic-reader-subtitle'.i18n,
+              applyValue: (value) => JiruHubStorage.setSetting(SettingKey.readingMode,value),
               buildGroupValue: () {
                 return _setting(SettingKey.readingMode,'standard');
               },
             ),
           ],
         ),
-      ),
-      const SizedBox(height: 10),
-      // 同步数据
-      SettingsExpanderTile(
+      );
+  Widget _trackingSection()=>SettingsSection(
         icon: fluent.FluentIcons.sync,
         androidIcon: Icons.sync,
         content: Column(
@@ -764,9 +576,7 @@ class _SettingsPageState extends State<SettingsPage> {
               buildValue: () {
                 return _setting(SettingKey.autoTracking,true);
               },
-              onChanged: (value) {
-                JiruHubStorage.setSetting(SettingKey.autoTracking, value);
-              },
+              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.autoTracking,value),
             ),
             const SizedBox(height: 10),
             SettingsTile(
@@ -781,7 +591,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
-              title: 'Anilist',
+              title: 'AniList',
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 if (!Platform.isAndroid) {
@@ -795,13 +605,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         title: 'settings.tracking'.i18n,
         subTitle: 'settings.tracking-subtitle'.i18n,
-      ),
-      const SizedBox(height: 20),
-      // 高级
-      ListTitle(title: 'settings.advanced'.i18n),
-      const SizedBox(height: 20),
-      // 网络设置
-      SettingsExpanderTile(
+      );
+  Widget _networkSection()=>SettingsSection(
         content: Column(
           children: [
             // UA
@@ -813,9 +618,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 }
                 return _userAgent();
               },
-              onChanged: (value) {
-                JiruHubStorage.setUASetting(value);
-              },
+              validator:(value)=>value.trim().isEmpty||value.contains(RegExp(r'[\r\n]'))?'settings.invalid-user-agent'.i18n:null,
+              onChanged: (value) => JiruHubStorage.setUASetting(value.trim()),
               buildText: () {
                 return _userAgent();
               },
@@ -828,9 +632,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 'settings.proxy-type-socks4'.i18n: 'SOCKS4',
                 'settings.proxy-type-http'.i18n: 'PROXY',
               },
-              buildSubtitle: () => 'settings.proxy-type-subtitle'.i18n,
-              applyValue: (value) {
-                JiruHubStorage.setSetting(SettingKey.proxyType, value);
+              buildSubtitle: () => 'settings.proxy-type-subtitle'.i18n+'\n'+'settings.proxy-address-first'.i18n,
+              applyValue: (value) async {
+                if(value!='DIRECT'&&SettingsValidation.proxyAddress(_setting(SettingKey.proxy,''))==null)throw const FormatException('Invalid proxy');
+                await JiruHubStorage.setSetting(SettingKey.proxyType,value);
                 MiruRequest.refreshProxy();
               },
               buildGroupValue: () {
@@ -841,8 +646,9 @@ class _SettingsPageState extends State<SettingsPage> {
             SettingsIntpuTile(
               title: 'settings.proxy'.i18n,
               buildSubtitle: () => 'settings.proxy-subtitle'.i18n,
-              onChanged: (value) {
-                JiruHubStorage.setSetting(SettingKey.proxy, value);
+              validator:(value)=>(value.trim().isEmpty&&_setting(SettingKey.proxyType,'DIRECT')=='DIRECT')||SettingsValidation.proxyAddress(value)!=null?null:'settings.invalid-proxy'.i18n,
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.proxy,value.trim());
                 MiruRequest.refreshProxy();
               },
               buildText: () {
@@ -855,10 +661,8 @@ class _SettingsPageState extends State<SettingsPage> {
         subTitle: "settings.network-subtitle".i18n,
         icon: fluent.FluentIcons.globe,
         androidIcon: Icons.network_wifi,
-      ),
-      const SizedBox(height: 10),
-      // Debug
-      SettingsExpanderTile(
+      );
+  Widget _logsSection()=>SettingsSection(
         title: "settings.log".i18n,
         subTitle: 'settings.log-subtitle'.i18n,
         androidIcon: Icons.report,
@@ -871,9 +675,7 @@ class _SettingsPageState extends State<SettingsPage> {
               buildValue: () {
                 return _setting(SettingKey.saveLog,true);
               },
-              onChanged: (value) {
-                JiruHubStorage.setSetting(SettingKey.saveLog, value);
-              },
+              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.saveLog,value),
             ),
             const SizedBox(height: 10),
             // 导出日志
@@ -882,93 +684,19 @@ class _SettingsPageState extends State<SettingsPage> {
               buildSubtitle: () => 'settings.export-log-subtitle'.i18n,
               trailing: PlatformWidget(
                 androidWidget: TextButton(
-                  onPressed: () async {
-                    await MiruLog.flush();
-                    await Share.shareXFiles([XFile(MiruLog.logFilePath)]);
-                  },
+                  onPressed: _exportingLogs?null:_exportLogs,
                   child: Text('common.export'.i18n),
                 ),
                 desktopWidget: fluent.FilledButton(
-                  onPressed: () async {
-                    final path = await FilePicker.platform.saveFile(
-                      type: FileType.custom,
-                      allowedExtensions: ['log'],
-                      fileName: 'jiruhub.log',
-                    );
-                    if (path != null) {
-                      await MiruLog.flush();
-                      await File(MiruLog.logFilePath).copy(path);
-                    }
-                  },
+                  onPressed: _exportingLogs?null:_exportLogs,
                   child: Text('common.export'.i18n),
                 ),
               ),
             ),
           ],
         ),
-      ),
-      if (!Platform.isAndroid) ...[
-        const SizedBox(height: 10),
-        Obx(
-          () {
-            final value = c.extensionLogWindowId.value != -1;
-            return SettingsSwitchTile(
-              icon: const Icon(
-                fluent.FluentIcons.bug,
-                size: 24,
-              ),
-              title: 'settings.extension-log'.i18n,
-              buildSubtitle: () => 'settings.extension-log-subtitle'.i18n,
-              buildValue: () => value,
-              onChanged: (value) {
-                c.toggleExtensionLogWindow(value);
-              },
-              isCard: true,
-            );
-          },
-        )
-      ],
-      // 关于
-      const SizedBox(height: 20),
-      ListTitle(title: 'settings.about'.i18n),
-      const SizedBox(height: 20),
-      SettingsTile(
-        isCard: true,
-        icon: const PlatformWidget(
-          androidWidget: Icon(Icons.update),
-          desktopWidget: Icon(fluent.FluentIcons.update_restore, size: 24),
-        ),
-        title: 'settings.upgrade'.i18n,
-        buildSubtitle: () => FlutterI18n.translate(
-          context,
-          'settings.upgrade-subtitle',
-          translationParams: {
-            'version': packageInfo.version,
-          },
-        ),
-        trailing: PlatformWidget(
-          androidWidget: TextButton(
-            onPressed: () {
-              ApplicationUtils.checkUpdate(
-                context,
-                showSnackbar: true,
-              );
-            },
-            child: Text('settings.upgrade-training'.i18n),
-          ),
-          desktopWidget: fluent.FilledButton(
-            onPressed: () {
-              ApplicationUtils.checkUpdate(
-                context,
-                showSnackbar: true,
-              );
-            },
-            child: Text('settings.upgrade-training'.i18n),
-          ),
-        ),
-      ),
-      const SizedBox(height: 10),
-      SettingsExpanderTile(
+      );
+  Widget _aboutSection()=>SettingsSection(
         leading: Image(
           image: AssetImage(Platform.isLinux || Platform.isWindows
               ? 'assets/icon/sameeri.png'
@@ -978,14 +706,10 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         title: "サメeri",
         subTitle: "AGPL-3.0 License",
-        open: true,
-        noPage: true,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SelectableText(
-              "サメeri es una aplicación de código abierto para ver videos y leer cómics y novelas mediante extensiones.",
-            ),
+            SelectableText('settings.app-description'.i18n),
             const SizedBox(height: 20),
             Text(
               'settings.links'.i18n,
@@ -1040,30 +764,185 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-      )
-    ];
-  }
+      );
 
-  Widget _buildAndroid(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('common.settings'.i18n),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        children: _buildContent(),
-      ),
-    );
-  }
+  Widget _credentialsSection()=>SettingsSection(icon:Icons.key_outlined,
+    title:'settings.metadata-services'.i18n,subTitle:'AniList · TMDB · IMDb',
+    content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                  SettingsIntpuTile(
+              title: 'settings.tmdb-key'.i18n,
+              buildSubtitle: () => 'settings.tmdb-key-subtitle'.i18n,
+              obscureText: true,
+              onChanged: _saveTmdbCredential,enabled:!_checkingTmdb,
+              buildText: () =>
+                  _setting(SettingKey.tmdbKey,''),
+            ),
+            SettingsTile(
+              title: 'Conexión con TMDB',
+              buildSubtitle: () => _checkingTmdb
+                  ? 'Comprobando…'
+                  : _tmdbStatus ?? 'Comprueba la credencial guardada.',
+              trailing: Platform.isAndroid
+                  ? TextButton(
+                      onPressed: _checkingTmdb ? null : _checkTmdbCredential,
+                      child: Text('settings.check'.i18n),
+                    )
+                  : fluent.Button(
+                      onPressed: _checkingTmdb ? null : _checkTmdbCredential,
+                      child: Text('settings.check'.i18n),
+                    ),
+            ),
 
-  @override
-  Widget build(BuildContext context) {
-    return PlatformBuildWidget(
-      androidBuilder: _buildAndroid,
-      desktopBuilder: (context) => ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 20),
-        children: _buildContent(),
-      ),
-    );
+      SettingsTile(title:_t('Créditos de TMDB','TMDB attribution'),
+        buildSubtitle:()=> 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+        onTap:()=>_openLink(Uri.parse('https://www.themoviedb.org'))),
+      SettingsTile(title:_t('Importar valoraciones IMDb autorizadas','Import authorized IMDb ratings'),
+        buildSubtitle:()=>_t('Uso personal. Importa un JSON con correspondencias verificadas de AniList e IMDb.',
+          'Personal use. Import JSON with verified AniList and IMDb mappings.')+' '+ImdbRatingProvider.attribution,
+        trailing:const Icon(Icons.file_open),onTap:_importRatings),
+      SettingsTile(title:_t('Eliminar valoraciones IMDb locales','Remove local IMDb ratings'),
+        buildSubtitle:()=>_t('Vuelve a utilizar exclusivamente valoraciones de AniList.','Use AniList ratings exclusively again.'),
+        onTap:()async{
+          if(!await _confirm('common.delete'.i18n,_t('Solo se eliminan las valoraciones importadas.','Only imported ratings will be deleted.')))return;
+          await JiruHubStorage.setSetting(SettingKey.homeImdbRatings,<int,double>{});
+          _notice('common.save-success'.i18n);
+        }),
+    ]));
+
+  Widget _homeSection()=>SettingsSection(icon:Icons.home_outlined,
+    title:_t('Presentación de Inicio','Home appearance'),subTitle:_t('Rotación, animaciones y rendimiento','Rotation, animations and performance'),
+    content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      SettingsSwitchTile(title:_t('Rotación automática','Automatic rotation'),
+        buildValue:()=>_setting(SettingKey.homeRotation,true),
+        onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeRotation,v)),
+      SettingsRadiosTile<int>(title:_t('Tiempo entre imágenes','Time between images'),
+        enabled:_setting(SettingKey.homeRotation,true),
+        itemNameValue:{for(final n in [8,12,20])'$n s':n},
+        buildGroupValue:()=>_setting(SettingKey.homeRotationSeconds,12),
+        applyValue:(v)=>JiruHubStorage.setSetting(SettingKey.homeRotationSeconds,v)),
+      SettingsSwitchTile(title:_t('Animaciones (Inicio y Buscar)','Animations (Home and Search)'),
+        buildValue:()=>_setting(SettingKey.homeAnimations,true),
+        onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeAnimations,v)),
+      SettingsRadiosTile<String>(title:_t('Perfil de rendimiento (Inicio y Buscar)','Performance profile (Home and Search)'),
+        itemNameValue:{_t('Económico','Economy'):'economy',_t('Equilibrado','Balanced'):'balanced',_t('Cinematográfico','Cinematic'):'cinematic'},
+        buildGroupValue:()=>HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)).name,
+        applyValue:(v)=>JiruHubStorage.setSetting(SettingKey.homePerformanceProfile,v)),
+      SettingsRadiosTile<int>(title:_t('Cantidad de recomendaciones','Number of recommendations'),
+        itemNameValue:const {'3':3,'6':6,'8':8},
+        buildGroupValue:()=>_setting(SettingKey.homeRecommendationCount,6),
+        applyValue:(v)=>JiruHubStorage.setSetting(SettingKey.homeRecommendationCount,v)),
+    ]));
+  Widget _previewSection(){
+    final prefs=HomeMediaPreferences(autoplay:_setting(SettingKey.homeAutoplay,false),
+      youtube:_setting(SettingKey.homeYouTubePreview,false),
+      profile:HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)),
+      seconds:HomeMediaPreferences.parseSeconds(JiruHubStorage.getSetting(SettingKey.homePreviewSeconds)));
+    return SettingsSection(icon:Icons.ondemand_video,title:_t('Avances de vídeo','Video previews'),
+      subTitle:_t('Reproducción y duración','Playback and duration'),
+      content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        SettingsSwitchTile(title:_t('Reproducción automática','Autoplay'),
+          enabled:prefs.profile.autoplay,buildValue:()=>_setting(SettingKey.homeAutoplay,false),
+          buildSubtitle:()=>prefs.profile.autoplay?_t('Mostrar avances al explorar Inicio.','Show previews while browsing Home.'):
+            _t('El perfil económico desactiva los reproductores integrados.','Economy mode disables embedded players.'),
+          onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeAutoplay,v)),
+        SettingsSwitchTile(title:_t('Reproductor integrado de YouTube','Embedded YouTube player'),
+          buildSubtitle:()=>embeddedYouTubeAvailable?_t('Permitir conexiones con YouTube para avances integrados.','Allow YouTube connections for embedded previews.'):
+            _t('El permiso se guarda, pero la integración nativa no está disponible en esta configuración.','Permission is saved, but native integration is unavailable in this configuration.'),
+          buildValue:()=>_setting(SettingKey.homeYouTubePreview,false),
+          onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeYouTubePreview,v)),
+        SettingsRadiosTile<int>(title:_t('Duración máxima del avance','Maximum preview duration'),
+          enabled:prefs.profile.autoplay,
+          itemNameValue:{_t('Según perfil','Profile default'):0,for(final n in [10,15,20,30])'$n s':n},
+          buildGroupValue:()=>HomeMediaPreferences.parseSeconds(JiruHubStorage.getSetting(SettingKey.homePreviewSeconds)),
+          applyValue:(v)=>JiruHubStorage.setSetting(SettingKey.homePreviewSeconds,v)),
+        Text(!prefs.profile.autoplay?_t('Perfil económico: sin avances integrados.','Economy: no embedded previews.'):
+          '${prefs.automatic?_t("Autoplay activo","Autoplay on"):_t("Reproducción manual","Manual playback")} · ${prefs.limit.inSeconds} s · ${_t("Inicio silenciado","Starts muted")}',
+          style:Theme.of(context).textTheme.bodySmall),
+      ]));
+  }
+  Widget _catalogPermissions()=>SettingsSection(icon:Icons.layers_outlined,
+    title:'settings.catalog-privacy'.i18n,subTitle:'settings.catalog-privacy-description'.i18n,
+    content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      SettingsSwitchTile(title:'search.unified-engine'.i18n,
+        buildSubtitle:()=> 'search.unified-engine-explanation'.i18n+' '+_t(
+          'También autoriza consultar el destacado y su tráiler en AniList/Jikan sin analizar toda tu biblioteca.',
+          'Also permits featured title and trailer lookups in AniList/Jikan without scanning your entire library.'),
+        buildValue:()=>AnimeDiscovery.metadataEnabled,
+        onChanged:(value)async{await AnimeDiscovery.setMetadataEnabled(value);if(!value)HeroTmdbArtwork.clear();}),
+      SettingsSwitchTile(title:'search.metadata-opt-in'.i18n,
+        buildSubtitle:()=> 'search.metadata-explanation'.i18n,
+        buildValue:()=>AnimeDiscovery.discoverMetadataEnabled,
+        onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.discoverOnlineMetadata,v)),
+      SettingsSwitchTile(title:_t('Catálogo y recomendaciones en línea','Online catalog and recommendations'),
+        buildSubtitle:()=>_t(
+          'Muestra estrenos y tendencias, y consulta recomendaciones para hasta cinco títulos representativos. AniList puede recibir hasta ocho nombres del historial y favoritos para identificarlos. Las notas y el progreso permanecen en el dispositivo. Al desactivar, Para ti usa solo el catálogo local y se eliminan los datos adicionales de reproducción.',
+          'Shows releases and trends, and looks up recommendations for up to five representative titles. AniList may receive up to eight titles from history and favorites for identification. Ratings and progress stay on-device. Turning it off uses only local recommendations and removes additional playback activity data.'),
+        buildValue:()=>AnimeDiscovery.enabled,
+        onChanged:(value)async{await AnimeDiscovery.setEnabled(value);if(!value)HeroTmdbArtwork.clear();}),
+      SettingsSwitchTile(title:_t('Imágenes de TMDB','TMDB images'),
+        buildSubtitle:()=>_t('Carga imágenes y logotipos con tu credencial de TMDB. La sinopsis en español requiere esa credencial y el permiso de catálogo.',
+          'Loads images and logos using your TMDB credential. Spanish synopsis requires that credential and catalog permission.'),
+        buildValue:()=>HeroTmdbArtwork.enabled,
+        onChanged:(value)async{await JiruHubStorage.setSetting(SettingKey.homeTmdbArtwork,value);HeroTmdbArtwork.clear();}),
+      SettingsTile(title:_t('Restablecer preferencias de recomendaciones','Reset recommendation preferences'),
+        buildSubtitle:()=>_t('Elimina votos, títulos ocultos y datos adicionales de actividad; conserva biblioteca e historial.',
+          'Removes votes, hidden titles and additional activity data; preserves library and history.'),
+        onTap:()async{
+          if(!await _confirm(_t('Restablecer recomendaciones','Reset recommendations'),_t('Se eliminarán tus preferencias aprendidas.','Your learned preferences will be deleted.')))return;
+          await Future.wait<void>([PlaybackTasteStore.clear(),
+            if(JiruHubStorage.homeActivity!=null)JiruHubStorage.homeActivity!.clearMap(HomeActivityStore.feedbackKey)]);
+          _notice('common.save-success'.i18n);
+        }),
+    ]));
+
+  Widget _downloadSection()=>SettingsSection(icon:Icons.download_outlined,
+    title:'settings.downloads'.i18n,subTitle:'settings.downloads-description'.i18n,
+    content:AnimatedBuilder(animation:episodeDownloads,builder:(context,_){
+      final manager=episodeDownloads;
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        SettingsTile(title:_t('Almacenamiento de episodios','Episode storage'),
+          buildSubtitle:()=>manager.ready?'${downloadSize(manager.totalBytes)} / ${downloadSize(manager.quotaBytes)}':
+            _t('Almacenamiento aún no disponible.','Storage not ready yet.')),
+        if(manager.folder!=null)SelectableText(manager.folder!,style:Theme.of(context).textTheme.bodySmall),
+        SettingsTile(title:'settings.manage-downloads'.i18n,
+          buildSubtitle:()=> 'settings.manage-downloads-description'.i18n,
+          onTap:(){
+            if(Platform.isAndroid)Get.find<MainController>().changeTab(4);
+            else router.go('/downloads');
+          }),
+        if(manager.folder!=null&&!Platform.isAndroid)
+          SettingsTile(title:_t('Abrir carpeta','Open folder'),onTap:()=>_openLink(Uri.directory(manager.folder!))),
+      ]);
+    }));
+  Widget _debugSection()=>SettingsSection(icon:Icons.bug_report_outlined,
+    title:'settings.extension-log'.i18n,subTitle:'settings.extension-log-subtitle'.i18n,
+    content:Obx(()=>SettingsSwitchTile(title:_t('Ventana de depuración','Debug window'),
+      buildValue:()=>c.extensionLogWindowId.value!=-1,
+      onChanged:(value)=>c.toggleExtensionLogWindow(value))));
+  Widget _updateSection()=>SettingsSection(icon:Icons.system_update_outlined,
+    title:'settings.upgrade'.i18n,
+    subTitle:FlutterI18n.translate(context,'settings.upgrade-subtitle',translationParams:{'version':packageInfo.version}),
+    content:SettingsTile(title:'settings.upgrade-training'.i18n,
+      buildSubtitle:()=>_checkingUpdate?'settings.checking'.i18n:'settings.check-updates-description'.i18n,
+      trailing:PlatformFilledButton(onPressed:_checkingUpdate?null:_checkUpdate,
+        child:Text(_checkingUpdate?'settings.checking'.i18n:'settings.check'.i18n))));
+
+  List<SettingsCategory> _categories()=>[
+    SettingsCategory('general','settings.general'.i18n,Icons.settings_outlined,()=>[_generalSection(),_updateSection()]),
+    if(!Platform.isAndroid)SettingsCategory('home','common.home'.i18n,Icons.home_outlined,()=>[_homeSection(),_previewSection()]),
+    SettingsCategory('catalog','settings.catalog-category'.i18n,Icons.layers_outlined,()=>[_catalogPermissions(),_sourceQualitySettings(),_credentialsSection()]),
+    SettingsCategory('playback','settings.playback-category'.i18n,Icons.play_circle_outline,()=>[_videoSection(),_readerSection()]),
+    SettingsCategory('storage','settings.storage-category'.i18n,Icons.folder_open_outlined,()=>[_downloadSection(),_offlineIdentitySettings(),_episodeCrosswalkSettings()]),
+    SettingsCategory('network','settings.network-category'.i18n,Icons.language,()=>[_extensionsSection(),_networkSection()]),
+    SettingsCategory('account','settings.tracking'.i18n,Icons.account_circle_outlined,()=>[_trackingSection()]),
+    SettingsCategory('diagnostics','settings.diagnostics-category'.i18n,Icons.bug_report_outlined,()=>[_logsSection(),if(Platform.isLinux||Platform.isWindows)_debugSection()]),
+    SettingsCategory('about','settings.about'.i18n,Icons.info_outline,()=>[_aboutSection()]),
+  ];
+  $override
+  Widget build(BuildContext context){
+    final content=ValueListenableBuilder(
+      valueListenable:JiruHubStorage.settings.listenable(),builder:(context,_,__)=>SettingsCategoryLayout(
+        title:'common.settings'.i18n,description:'settings.page-description'.i18n,categories:_categories()));
+    return Platform.isAndroid?Scaffold(body:SafeArea(child:content)):content;
   }
 }
