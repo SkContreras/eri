@@ -1,6 +1,8 @@
 import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
-import 'dart:ui' show ImageFilter;
+import 'dart:async';
+import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
+import 'package:jiruhub/views/widgets/shell/window_geometry.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -52,16 +54,14 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   @override
   void dispose() {
     windowManager.removeListener(this);
+    _geometry.dispose();
     super.dispose();
   }
 
-  static const _routes = [
-    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify', '/favorites', '/music',
-  ];
-
   void _go(int i) {
+    if (widget.state.uri.toString() == desktopTabs[i] && !router.canPop()) return;
     c.changeTab(i);
-    router.go(_routes[i]);
+    router.go(desktopTabs[i]);
   }
 
   @override
@@ -81,7 +81,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
                   Obx(() {
                     // Always subscribe before selecting the route-derived value.
                     final fallback = c.selectedTab.value;
-                    final routeIndex = _routes.indexOf(widget.state.uri.path);
+                    final routeIndex = desktopTabs.indexOf(widget.state.uri.path);
                     return _SideRail(
                       selected: routeIndex >= 0 ? routeIndex : fallback,
                       onSelect: _go,
@@ -139,24 +139,33 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
         ),
       );
 
+  final _geometry = WindowGeometry(
+    read: () => windowManager.getBounds(),
+    write: (size, position) async {
+      final box = JiruHubStorage.settings;
+      final changes = <String, String>{
+        if (size != null && box.get(SettingKey.windowSize) != size)
+          SettingKey.windowSize: size,
+        if (position != null && box.get(SettingKey.windowPosition) != position)
+          SettingKey.windowPosition: position,
+      };
+      if (changes.isNotEmpty) await box.putAll(changes);
+    },
+  );
+
   @override
   void onWindowResize() {
-    WindowManager.instance.getSize().then((value) {
-      JiruHubStorage.setSetting(
-        SettingKey.windowSize,
-        "${value.width},${value.height}",
-      );
-    });
+    _geometry.schedule(size: true);
   }
 
   @override
   void onWindowMove() {
-    WindowManager.instance.getPosition().then((value) {
-      JiruHubStorage.setSetting(
-        SettingKey.windowPosition,
-        "${value.dx},${value.dy}",
-      );
-    });
+    _geometry.schedule(position: true);
+  }
+
+  @override
+  void onWindowClose() {
+    unawaited(_geometry.flush());
   }
 }
 
@@ -174,8 +183,7 @@ class _SideRail extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(10, 4, 0, 12),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(22),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: RepaintBoundary(
           child: Obx(() {
             final p = pc.palette.value;
             Widget item(IconData icon, int i, String label) => _RailButton(
@@ -187,7 +195,7 @@ class _SideRail extends StatelessWidget {
                 );
             return DecoratedBox(
               decoration: BoxDecoration(
-                color: p.surface.withOpacity(.55),
+                color: p.surface.withOpacity(.82),
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(color: Colors.white.withOpacity(.08)),
               ),
@@ -336,6 +344,11 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     super.initState();
   }
 
+  Widget _body() {
+    final index = c.selectedTab.value;
+    return RetainedTabs(index: index, retain: const {0, 1, 6}, child: pages[index]);
+  }
+
   @override
   Widget build(BuildContext context) {
     List<_Destination> destinations = <_Destination>[
@@ -367,10 +380,10 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
                     selectedIndex: c.selectedTab.value,
                     onDestinationSelected: c.changeTab,
                   ),
-                  Expanded(child: pages[c.selectedTab.value])
+                  Expanded(child: _body())
                 ],
               )
-            : pages[c.selectedTab.value],
+            : _body(),
         bottomNavigationBar: LayoutUtils.isTablet
             ? null
             : NavigationBar(

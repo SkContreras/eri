@@ -93,6 +93,22 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    if (active == c.isPageOpen) return;
+    c.isPageOpen = active;
+    _metadata.setVisible(active);
+    if (active && c.needRefresh) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && c.isPageOpen && c.needRefresh) {
+          c.getRuntime(type: c.cuurentExtensionType.value);
+        }
+      });
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant SearchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialMediaId != oldWidget.initialMediaId ||

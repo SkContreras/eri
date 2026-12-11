@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'package:flutter/material.dart';
 
 class SettingsCategory {
@@ -32,7 +33,7 @@ class _SettingsCategoryLayoutState extends State<SettingsCategoryLayout>{
       final horizontal=box.maxWidth<560?16.0:24.0;
       final header=Padding(padding:EdgeInsets.fromLTRB(horizontal,20,horizontal,14),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(widget.title,style:theme.textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w700)),
+          SectionHeading(widget.title),
           const SizedBox(height:4),
           Text(widget.description,style:theme.textTheme.bodySmall?.copyWith(color:colors.onSurfaceVariant)),
         ]));

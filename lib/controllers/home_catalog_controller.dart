@@ -18,10 +18,25 @@ class HomeCatalogController extends ChangeNotifier {
   int _retrySeconds = 30;
   Timer? _timer;
 
+  bool _visible = true;
+  bool? _deferred;
+
+  void setVisible(bool visible) {
+    _visible = visible;
+    final refresh = _deferred;
+    if (visible && refresh != null) {
+      _deferred = null;
+      scheduleMicrotask(() {
+        if (_enabled) unawaited(_request(refresh: refresh));
+      });
+    }
+  }
+
   // Called by the owner's lifecycle and permission listeners.
   void setEnabled(bool enabled) {
     if (enabled == _enabled) return;
     _enabled = enabled;
+    _deferred = null;
     _generation++;
     _timer?.cancel();
     _cancelQueuedRefresh();
@@ -46,6 +61,10 @@ class HomeCatalogController extends ChangeNotifier {
 
   Future<void> _request({required bool refresh}) async {
     if (!_enabled || loading) return;
+    if (!_visible) {
+      _deferred = refresh || _deferred == true;
+      return;
+    }
     _timer?.cancel();
     final generation = _generation;
     loading = true;

@@ -89,6 +89,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   bool _loadingRecommendations = false;
   bool? _planOnline, _planAdultAllowed;
   Timer? _profileTimer;
+  bool _visible = true, _profileDirty = true;
+  DateTime? _profileDate;
   late final Listenable _recommendationSettings;
   final _workers = <Worker>[];
   Map _settingMap(String key) {
@@ -482,10 +484,22 @@ class _StreamingHomeState extends State<StreamingHome> {
     ExtensionUtils.runtimeChanges.addListener(_scheduleProfile);
     _workers.add(ever(_home.resents, (_) => _scheduleProfile()));
     _workers.add(ever(_home.favorites, (_) => _scheduleProfile()));
-    _workers.add(ever(Get.find<MainController>().selectedTab, (tab) {
-      if (tab == 0) _scheduleProfile();
-    }));
     _scheduleProfile();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    if (_visible == visible) return;
+    _visible = visible;
+    _catalog.setVisible(visible);
+    if (!visible) {
+      ++_openGeneration;
+      _profileTimer?.cancel();
+    } else if (_profileDirty || !DateUtils.isSameDay(_profileDate, DateTime.now())) {
+      _scheduleProfile();
+    }
   }
 
   // Coalesce bursts (Hive writes, history reloads and extension installs).
@@ -493,6 +507,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   void _scheduleProfile() {
     ++_profileReadGeneration;
     _profileTimer?.cancel();
+    _profileDirty = true;
+    if (!_visible) return;
     _profileTimer = Timer(const Duration(milliseconds: 120), () {
       if (mounted) unawaited(_syncProfile());
     });
@@ -530,6 +546,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     _catalog.setEnabled(online);
     final histories = _home.resents.toList();
     final now = DateTime.now();
+    _profileDate = now;
+    _profileDirty = false;
     final adultAllowed = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
     final animeHistory = histories.where((item) => item.type == ExtensionType.bangumi);
     final animeFavorites = _home.favorites[ExtensionType.bangumi] ?? <Favorite>[];

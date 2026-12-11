@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -248,10 +249,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
           children: [
             const Icon(Icons.library_music_outlined, color: _accent),
             const SizedBox(width: 10),
-            Text(
-              'music.library'.i18n,
-              style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
-            ),
+            Flexible(child: SectionHeading('music.library'.i18n)),
           ],
         ),
         _accountControls(),

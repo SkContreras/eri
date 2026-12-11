@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -355,9 +356,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     ]);
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final desktop = width >= 920 * scale;
-    final heading = Text('search.discover'.i18n, style: TextStyle(
-      color: Colors.white, fontSize: desktop ? 34 : 28, height: 1.12,
-      fontWeight: FontWeight.w800, letterSpacing: -.8));
+    final heading = SectionHeading('search.discover'.i18n, compact: !desktop);
     return Column(key: const ValueKey('discover-toolbar'),
       crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (desktop)

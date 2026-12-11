@@ -21,6 +21,7 @@ import 'package:jiruhub/views/pages/extension/extension_settings_page.dart';
 import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
 import 'package:jiruhub/views/pages/main_page.dart';
+import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 import 'package:jiruhub/views/pages/music_library_page.dart';
 import 'package:jiruhub/views/pages/search/extension_searcher_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
@@ -53,36 +54,39 @@ final router = GoRouter(
       routes: [
         GoRoute(
           path: '/',
-          builder: (context, state) => _animation(const HomePage()),
+          pageBuilder: (context, state) => desktopTabPage(state, const HomePage()),
         ),
         GoRoute(
           path: '/identify',
-          builder: (context, state) => _animation(const IdentifyAnimePage()),
+          pageBuilder: (context, state) => desktopTabPage(state, const IdentifyAnimePage()),
         ),
         GoRoute(
           path: '/downloads',
-          builder: (context, state) => _animation(const DownloadsPage()),
+          pageBuilder: (context, state) => desktopTabPage(state, const DownloadsPage()),
         ),
         GoRoute(
           path: '/music',
-          builder: (context, state) => _animation(const MusicLibraryPage()),
+          pageBuilder: (context, state) => desktopTabPage(state, const MusicLibraryPage()),
         ),
         GoRoute(
           path: '/favorites',
-          builder: (context, state) => _animation(
-            FavoritesPage(
-              type: state.uri.queryParameters['type'] == null
-                  ? null
-                  : ExtensionType.values[int.parse(state.uri.queryParameters['type']!)],
-            ),
-          ),
+          pageBuilder: (context, state) {
+            final type = int.tryParse(state.uri.queryParameters['type'] ?? '');
+            return desktopTabPage(state, FavoritesPage(
+              type: type != null && type >= 0 && type < ExtensionType.values.length
+                  ? ExtensionType.values[type] : null,
+            ));
+          },
         ),
         GoRoute(
           path: '/search',
-          builder: (context, state) {
+          pageBuilder: (context, state) {
             final target = DiscoverNavigation.searchTarget(state.uri);
-            return _animation(SearchPage(initialQuery: state.uri.queryParameters['q'],
-              initialType: target.type, initialMediaId: target.mediaId));
+            return desktopTabPage(state, SearchPage(
+              initialQuery: state.uri.queryParameters['q'],
+              initialType: target.type,
+              initialMediaId: target.mediaId,
+            ));
           },
         ),
         GoRoute(
@@ -98,7 +102,7 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/extension',
-          builder: (context, state) => _animation(const ExtensionPage()),
+          pageBuilder: (context, state) => desktopTabPage(state, const ExtensionPage()),
         ),
         GoRoute(
           path: '/extension_settings',
@@ -110,7 +114,7 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/settings',
-          builder: (context, state) => _animation(const SettingsPage()),
+          pageBuilder: (context, state) => desktopTabPage(state, const SettingsPage()),
         ),
         GoRoute(
           path: '/settings/anilist',
@@ -128,7 +132,7 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/extension_repo',
-          builder: (context, state) => _animation(const ExtensionRepoPage()),
+          pageBuilder: (context, state) => desktopTabPage(state, const ExtensionRepoPage()),
         ),
         GoRoute(
           path: '/person/:id',
@@ -163,9 +167,10 @@ final router = GoRouter(
 
 Widget _animation(Widget child) {
   return Animate(
-    child: child,
+    child: RepaintBoundary(child: child),
   ).moveY(
-    begin: 40,
+    duration: const Duration(milliseconds: 160),
+    begin: 8,
     end: 0,
     curve: Curves.easeOutCubic,
   );

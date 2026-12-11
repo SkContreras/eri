@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -209,14 +210,7 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
         children: [
           Row(
             children: [
-              Text(
-                'common.extension-repo'.i18n,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const Spacer(),
+              Expanded(child: SectionHeading('common.extension-repo'.i18n)),
               Obx(
                 () => fluent.ComboBox<String>(
                   items: [

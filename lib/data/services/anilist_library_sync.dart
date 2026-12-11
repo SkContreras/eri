@@ -187,7 +187,7 @@ class AniListLibrarySync {
     }
   }
 
-  Future<void> syncLocalFavorites(Iterable<int> localIds) async {
+  Future<void> syncLocalFavorites(Iterable<int> localIds, {bool force = true}) async {
     final token = AniListProvider.anilistToken;
     if (token.isEmpty) return;
     final owner = await _owner(token);
@@ -198,6 +198,10 @@ class AniListLibrarySync {
           (id) => id > 0 && !known.contains(id) && !pending.containsKey(id),
         )
         .toSet();
+    if (!force && pending.isEmpty && additions.isEmpty) {
+      if (token == AniListProvider.anilistToken) await refreshIfStale();
+      return;
+    }
     if (additions.isNotEmpty) {
       await _savePending(
         owner,

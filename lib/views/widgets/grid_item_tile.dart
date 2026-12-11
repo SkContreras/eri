@@ -25,7 +25,16 @@ class GridItemTile extends StatefulWidget {
 }
 
 class _GridItemTileState extends State<GridItemTile> {
-  bool _isHover = false;
+  bool _hovered = false, _focused = false;
+
+  // Keep the classic grid caption outside the artwork. Only the image
+  // uses Discover's bounded, DPR-aware provider, including on Android.
+  Widget _artwork() => Cover(
+    alt: widget.title,
+    url: widget.cover,
+    headers: widget.headers,
+    thumbnail: true,
+  );
 
   Widget _buildAndroid(BuildContext context) {
     return Stack(
@@ -35,12 +44,7 @@ class _GridItemTileState extends State<GridItemTile> {
             borderRadius: BorderRadius.all(Radius.circular(8)),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Cover(
-            alt: widget.title,
-            url: widget.cover,
-            headers: widget.headers,
-            thumbnail: widget.thumbnail,
-          ),
+          child: _artwork(),
         ),
         Positioned(
             left: 0,
@@ -109,63 +113,58 @@ class _GridItemTileState extends State<GridItemTile> {
   }
 
   Widget _buildDesktop(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onHover: (event) {
-        if (_isHover) return;
-        setState(() {
-          _isHover = true;
-        });
-      },
-      onExit: (event) {
-        if (!_isHover) return;
-        setState(() {
-          _isHover = false;
-        });
-      },
-      child: Column(
-        // 居左
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                widget.onTap?.call();
-              },
-              child: Container(
-                  decoration: const BoxDecoration(
-                    borderRadius: BorderRadius.all(Radius.circular(8)),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: AnimatedScale(
-                    scale: _isHover ? 1.05 : 1,
-                    duration: const Duration(milliseconds: 80),
-                    child: Cover(
-                      alt: widget.title,
-                      url: widget.cover,
-                      headers: widget.headers,
-            thumbnail: widget.thumbnail,
+    final active = _hovered || _focused;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero : const Duration(milliseconds: 150);
+    final subtitle = widget.subtitle;
+    const corners = BorderRadius.all(Radius.circular(13));
+    return Tooltip(
+      message: [widget.title, if (subtitle != null) subtitle].join('\n'),
+      excludeFromSemantics: true,
+      waitDuration: const Duration(milliseconds: 650),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.onTap,
+          onHover: (value) => setState(() => _hovered = value),
+          onFocusChange: (value) => setState(() => _focused = value),
+          borderRadius: corners,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: corners,
+                  child: AnimatedContainer(
+                    duration: duration,
+                    color: const Color(0xFF202239),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: corners,
+                      border: Border.all(
+                        width: 1.5,
+                        color: active ? Colors.white : Colors.white12,
+                      ),
                     ),
-                  )),
-            ),
-          ),
-          const SizedBox(height: 8),
-          // 文字只显示一行
-          SizedBox(
-            height: 20,
-            child: Text(
-              widget.title,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (widget.subtitle != null)
-            Text(
-              widget.subtitle.toString(),
-              style: const TextStyle(
-                fontSize: 12,
+                    child: AnimatedScale(
+                      scale: active ? 1.035 : 1,
+                      duration: duration,
+                      curve: Curves.easeOutCubic,
+                      child: _artwork(),
+                    ),
+                  ),
+                ),
               ),
-            ),
-        ],
+              const SizedBox(height: 8),
+              Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15, height: 1.3, fontWeight: FontWeight.w600)),
+              if (subtitle != null)
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.white70)),
+            ],
+          ),
+        ),
       ),
     );
   }

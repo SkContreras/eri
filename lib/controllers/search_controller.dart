@@ -241,7 +241,10 @@ class SearchPageController extends GetxController {
   void callRefresh() {
     if (_closed) return;
     _pageCache.clear();
-    CatalogDetailCache.shared.retainRuntimes(_runtimes());
+    _nextGeneration();
+    final runtimes = _runtimes().toSet();
+    CatalogDetailCache.shared.retainRuntimes(runtimes);
+    searchResultList.removeWhere((s) => !runtimes.contains(s.runitme) || !_allowed(s.runitme));
     accessChanges.value++;
     if (isPageOpen) {
       getRuntime(type: cuurentExtensionType.value);

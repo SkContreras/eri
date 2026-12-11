@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -234,12 +235,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             ),
             const SizedBox(width: 14),
             Flexible(
-              child: Text(
-                downloadsText(context, 'Descargas', 'Downloads'),
-                style: theme.textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              child: SectionHeading(downloadsText(context, 'Descargas', 'Downloads')),
             ),
           ],
         ),
@@ -756,7 +752,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
                           inset,
-                          wide ? 36 : 20,
+                          20,
                           inset,
                           22,
                         ),

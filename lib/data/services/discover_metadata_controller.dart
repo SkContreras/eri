@@ -155,14 +155,35 @@ class DiscoverMetadataController extends ChangeNotifier {
     _schedule();
   }
 
+  bool _visibleTab = true;
+
+  // Preserve resolved metadata, suspend the queue and retry only the
+  // interrupted batch on return. Permission changes still invalidate data.
+  void setVisible(bool visible) {
+    if (_closed || _visibleTab == visible) return;
+    _visibleTab = visible;
+    if (!visible) {
+      _timer?.cancel();
+      if (_running) {
+        ++_generation;
+        _token.cancel('Discover hidden');
+        _token = CancelToken();
+        _loading = false;
+        _dirty = true;
+      }
+    } else {
+      _schedule();
+    }
+  }
+
   void _schedule() {
-    if (_closed || _running || !_dirty) return;
+    if (_closed || !_visibleTab || _running || !_dirty) return;
     _timer?.cancel();
     _timer = Timer(_debounce, () => unawaited(_drain()));
   }
 
   Future<void> _drain() async {
-    if (_closed || _running) return;
+    if (_closed || _running || !_visibleTab) return;
     _running = true;
     _dirty = false;
     final generation = _generation;
@@ -223,7 +244,6 @@ class DiscoverMetadataController extends ChangeNotifier {
               titles.length + _attempted.length >= queryBudget) break;
         }
         if (titles.isEmpty) break;
-        _attempted.addAll(titles.keys);
         _loading = true;
         _failed = false;
         notifyListeners();
@@ -234,6 +254,7 @@ class DiscoverMetadataController extends ChangeNotifier {
             throw TimeoutException('Discover metadata timed out');
           });
           if (!current() || !enabled) return;
+          _attempted.addAll(titles.keys);
           for (final row in result) {
             final id = row['id'];
             if (id is int && id > 0 && row['isAdult'] == false) _online[id] = row;
@@ -244,7 +265,6 @@ class DiscoverMetadataController extends ChangeNotifier {
           _failed = true;
           // Stop this wave instead of repeatedly hammering an offline or
           // rate-limited provider. A user can explicitly retry later.
-          _attempted.removeAll(titles.keys);
           break;
         }
         if (_spacing > Duration.zero) await Future<void>.delayed(_spacing);

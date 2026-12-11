@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -261,21 +262,14 @@ class _ExtensionPageState extends State<ExtensionPage> {
 
   Widget _buildDesktop(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 16),
       child: Obx(
         () => Column(
           children: [
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'common.extension'.i18n,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  child: SectionHeading('common.extension'.i18n),
                 ),
                 PlatformFilledButton(
                   onPressed: _addSource,
