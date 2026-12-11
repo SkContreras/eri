@@ -3,6 +3,7 @@ import 'package:jiruhub/models/extension_setting.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/log.dart';
 
 class ExtensionSettingsPageController extends GetxController {
   ExtensionSettingsPageController(this.package);
@@ -21,6 +22,12 @@ class ExtensionSettingsPageController extends GetxController {
   onRefresh() async {
     extension.value = ExtensionUtils.installedExtensions[package];
     settings.clear();
-    settings.addAll(await DatabaseService.getExtensionSettings(package));
+    try {
+      await ExtensionUtils.runtimes[package]?.ensureReady();
+    } catch (error, stack) {
+      logger.warning('Unable to initialize extension settings', error, stack);
+    }
+    if (isClosed) return;
+    settings.assignAll(await DatabaseService.getExtensionSettings(package));
   }
 }

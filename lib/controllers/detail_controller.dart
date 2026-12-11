@@ -417,7 +417,7 @@ class DetailPageController extends GetxController {
   }
   bool _destinationAvailable(EpisodeDestination d){
     final rt=ExtensionUtils.runtimes[d.source.package];
-    return rt!=null&&rt.isinit&&rt.extension.type==ExtensionType.bangumi&&
+    return rt!=null&&rt.isAvailable&&rt.extension.type==ExtensionType.bangumi&&
       !rt.extension.nsfw&&rt.extension.version==d.source.version&&SearchSourceAccess.canOpen(d.source.package);
   }
   List<CatalogSourceDetail> get catalogSources=>List.unmodifiable(_catalogSources.values);

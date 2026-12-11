@@ -16,7 +16,7 @@ abstract final class UnifiedSourceDiscovery {
     required bool Function() current,required void Function(CatalogSourceDetail) onFound,
   })async{
     final clock=Stopwatch()..start();
-    final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isinit&&
+    final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
       runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).take(12).toList();
     final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
     bool active(ExtensionService runtime)=>!cancellation.cancelled&&current()&&

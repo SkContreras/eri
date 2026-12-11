@@ -53,7 +53,7 @@ class HomeRecommendationSources {
 
   static Map<String, ExtensionService> enabledAnimeSources({required bool adultAllowed}) => {
     for (final entry in ExtensionUtils.runtimes.entries)
-      if (entry.value.isinit && entry.value.extension.type == ExtensionType.bangumi &&
+      if (entry.value.isAvailable && entry.value.extension.type == ExtensionType.bangumi &&
           (adultAllowed || !entry.value.extension.nsfw))
         entry.key: entry.value,
   };

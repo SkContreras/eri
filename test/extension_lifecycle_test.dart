@@ -1,0 +1,123 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+
+class _Settings extends Fake implements Box<dynamic> {
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) => defaultValue;
+}
+
+String script({String version = '1', String body = ''}) => '''
+// ==MiruExtension==
+// @name Test source
+// @package lifecycle.test
+// @version $version
+// @author Test
+// @lang en
+// @license MIT
+// @type bangumi
+// @webSite https://example.invalid
+// ==/MiruExtension==
+$body
+''';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() {
+    JiruHubStorage.settings = _Settings();
+  });
+
+  test('only metadata in the MiruExtension block is parsed', () {
+    final ext = ExtensionUtils.parseExtension(
+      '// @version wrong\n' + script(body: '''
+/**
+ * @name Wrong
+ * @version 99
+ * @type manga
+ * @discoverFilters true
+ * @param something
+ */
+'''),
+    );
+    expect(ext.name, 'Test source');
+    expect(ext.version, '1');
+    expect(ext.type, ExtensionType.bangumi);
+    expect(ext.discoverFilters, isFalse);
+    expect(
+      () => ExtensionUtils.parseExtension('// @name No header'),
+      throwsFormatException,
+    );
+    expect(
+      () => ExtensionUtils.parseExtension(script().replaceFirst('==/MiruExtension==', '')),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets('file notifications are debounced independently by package', (tester) async {
+    final calls = <String>[];
+    final watcher = ExtensionFileDebouncer((file) async { calls.add(file); });
+    addTearDown(watcher.dispose);
+
+    watcher.schedule('/extensions/a.js');
+    watcher.schedule('/extensions/b.js');
+    watcher.schedule('/extensions/ignored.txt');
+    await tester.pump(const Duration(milliseconds: 200));
+    watcher.schedule('/extensions/a.js');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls, ['/extensions/b.js']);
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(calls, ['/extensions/b.js']);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(calls, ['/extensions/b.js', '/extensions/a.js']);
+  });
+
+  test('startup registration is cold and duplicate writes keep the same service', () async {
+    final directory = await Directory.systemTemp.createTemp('extension-lifecycle-');
+    const package = 'lifecycle.test';
+    final file = File('${directory.path}/$package.js');
+    addTearDown(() async {
+      await ExtensionUtils.runtimes.remove(package)?.retire();
+      ExtensionUtils.installedExtensions.remove(package);
+      ExtensionUtils.extensionErrorMap.remove(file.path);
+      await directory.delete(recursive: true);
+    });
+
+    await file.writeAsString(script());
+    expect(await ExtensionUtils.installByPath(file.path, deferRuntime: true), isTrue);
+    final original = ExtensionUtils.runtimes[package]!;
+    expect(original.isinit, isFalse);
+    expect(original.isAvailable, isTrue);
+    expect(ExtensionUtils.installedExtensions[package]?.version, '1');
+    expect(await ExtensionUtils.installByPath(file.path), isFalse);
+    expect(ExtensionUtils.runtimes[package], same(original));
+
+    // The in-app editor can change code without bumping @version.
+    await file.writeAsString(script(body: '// Edited'));
+    expect(await ExtensionUtils.installByPath(file.path), isTrue);
+    final edited = ExtensionUtils.runtimes[package]!;
+    expect(edited, isNot(same(original)));
+    expect(original.isAvailable, isFalse);
+    expect(edited.isinit, isFalse);
+
+    await file.writeAsString(script(version: '2'));
+    expect(await ExtensionUtils.installByPath(file.path), isTrue);
+    expect(ExtensionUtils.installedExtensions[package]?.version, '2');
+    expect(ExtensionUtils.runtimes[package]!.isinit, isFalse);
+    expect(edited.isAvailable, isFalse);
+  });
+
+  test('retiring a never-used extension does not instantiate QuickJS', () async {
+    final service = ExtensionService.deferred(
+      ExtensionUtils.parseExtension(script()), script: script());
+    expect(service.isAvailable, isTrue);
+    expect(service.isinit, isFalse);
+    await service.retire();
+    expect(service.isAvailable, isFalse);
+    await expectLater(service.ensureReady(), throwsStateError);
+  });
+}

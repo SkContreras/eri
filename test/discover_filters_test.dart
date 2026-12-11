@@ -70,6 +70,7 @@ void main() {
 
   test('native flag is opt-in and backwards compatible with legacy manifests', () {
     const legacy = '''
+// ==MiruExtension==
 // @name Demo
 // @package demo
 // @author Demo
@@ -78,9 +79,11 @@ void main() {
 // @license MIT
 // @type bangumi
 // @webSite https://example.invalid
+// ==/MiruExtension==
 ''';
     expect(ExtensionUtils.parseExtension(legacy).discoverFilters, isFalse);
-    final native = ExtensionUtils.parseExtension('$legacy\n// @discoverFilters true');
+    final native = ExtensionUtils.parseExtension(legacy.replaceFirst(
+      '// ==/MiruExtension==', '// @discoverFilters true\n// ==/MiruExtension=='));
     expect(native.discoverFilters, isTrue);
     expect(Extension.fromJson(native.toJson()).discoverFilters, isTrue);
   });

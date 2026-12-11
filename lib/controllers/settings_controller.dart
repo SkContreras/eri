@@ -95,12 +95,15 @@ class SettingsController extends GetxController {
         final arguments = call["arguments"];
         final extension = ExtensionUtils.runtimes[arguments["package"]];
         final method = arguments["method"];
-        final runtime = extension!.runtime;
         try {
-          final jsResult = await runtime.handlePromise(
-            await runtime.evaluateAsync('stringify(()=>{return $method})'),
-          );
-          final result = jsResult.stringResult;
+          if (extension == null) throw StateError('Extension unavailable');
+          final result = await extension.runExtension(() async {
+            final runtime = extension.runtime;
+            final jsResult = await runtime.handlePromise(
+              await runtime.evaluateAsync('stringify(()=>{return $method})'),
+            );
+            return jsResult.stringResult;
+          });
           _invokeMethodResult(
             call["key"],
             result,
