@@ -369,3 +369,8 @@ Se consultan hasta tres géneros frecuentes (35 resultados por género), con res
 ### Descargas de episodios (rama de desarrollo)
 
 En **Descargas → Episodios con descarga disponible**, ERI permite instalar y abrir la fuente opcional **Animación libre** con los tres cortos de Caminandes (licencia Creative Commons). Pulsa el icono de descarga junto a un episodio y vuelve a Descargas para reproducirlo cuando se complete. Los créditos y licencias están en la ficha y en [el contrato de proveedores](docs/episode-download-provider-contract.md). Otras extensiones necesitan anunciar una oferta de descarga autorizada; no se cambia su comportamiento de reproducción.
+
+
+### Identificar anime desde una imagen
+
+En **Identificar anime** selecciona una captura o pega una imagen en Linux/Windows. También puedes importar un clip corto que ya tengas guardado si FFmpeg y ffprobe están instalados. Pulsa Identificar para consultar trace.moe; el resultado muestra el título, episodio y momento aproximado y permite buscar el anime en ERI. No se envía el vídeo completo ni se guardan las imágenes. Véase [identificación de escenas](docs/anime-scene-identification.md) para límites, privacidad y pruebas.

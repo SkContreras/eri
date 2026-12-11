@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/discover_metadata_controller.dart';
@@ -15,8 +16,9 @@ import 'extension_searcher_page.dart';
 import 'unified_catalog.dart';
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.initialQuery});
+  const SearchPage({super.key, this.initialQuery, this.initialType});
   final String? initialQuery;
+  final ExtensionType? initialType;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -60,7 +62,9 @@ class _SearchPageState extends State<SearchPage> {
     _query = TextEditingController(text: widget.initialQuery ?? c.search.value);
     if (widget.initialQuery != null) c.search.value = _query.text;
     c.isPageOpen = true;
-    if (c.needRefresh) c.getRuntime(type: c.cuurentExtensionType.value);
+    if (widget.initialType != null) {
+      c.getRuntime(type: widget.initialType, resetFilters: true);
+    } else if (c.needRefresh) c.getRuntime(type: c.cuurentExtensionType.value);
     _workers.add(ever(c.searchResultList, (_) => _syncMetadata()));
     _workers.add(ever(c.search, (_) => _syncMetadata()));
     _workers.add(ever(c.cuurentExtensionType, (_) => _syncMetadata()));
@@ -78,6 +82,10 @@ class _SearchPageState extends State<SearchPage> {
     if (widget.initialQuery != oldWidget.initialQuery && widget.initialQuery != null) {
       _query.text = widget.initialQuery!;
       c.search.value = _query.text;
+    }
+    if (widget.initialType != null && (widget.initialType != oldWidget.initialType ||
+        widget.initialQuery != oldWidget.initialQuery)) {
+      c.getRuntime(type:widget.initialType,resetFilters:true);
     }
   }
 

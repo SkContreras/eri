@@ -1,4 +1,5 @@
 import 'package:jiruhub/views/pages/downloads_page.dart';
+import 'package:jiruhub/views/pages/identify_anime_page.dart';
 import 'dart:ui' show ImageFilter;
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -54,7 +55,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   }
 
   static const _routes = [
-    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads',
+    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify',
   ];
 
   void _go(int i) {
@@ -206,6 +207,7 @@ class _SideRail extends StatelessWidget {
                             children: [
                               item(Icons.home_outlined, 0, 'common.home'.i18n),
                               item(Icons.search_rounded, 1, 'common.search'.i18n),
+                              item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
                               item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
                               item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
                             ],
@@ -318,6 +320,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     ExtensionPage(),
     SettingsPage(),
     DownloadsPage(),
+    IdentifyAnimePage(),
   ];
 
   @override
@@ -339,6 +342,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
       _Destination(
           Icons.settings_outlined, Icons.settings, 'common.settings'.i18n),
       _Destination(Icons.download_outlined, Icons.download, downloadsText(context,'Descargas','Downloads')),
+      _Destination(Icons.image_search_outlined, Icons.image_search, sceneText(context,'Identificar anime','Identify anime')),
     ];
     return Obx(
       () => Scaffold(

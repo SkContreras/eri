@@ -1,4 +1,5 @@
 import 'package:jiruhub/views/pages/downloads_page.dart';
+import 'package:jiruhub/views/pages/identify_anime_page.dart';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -51,6 +52,10 @@ final router = GoRouter(
           builder: (context, state) => _animation(const HomePage()),
         ),
         GoRoute(
+          path: '/identify',
+          builder: (context, state) => _animation(const IdentifyAnimePage()),
+        ),
+        GoRoute(
           path: '/downloads',
           builder: (context, state) => _animation(const DownloadsPage()),
         ),
@@ -66,7 +71,8 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/search',
-          builder: (context, state) => _animation(SearchPage(initialQuery: state.uri.queryParameters['q'])),
+          builder: (context, state) => _animation(SearchPage(initialQuery: state.uri.queryParameters['q'],
+            initialType: state.uri.queryParameters['type']=='anime' ? ExtensionType.bangumi : null)),
         ),
         GoRoute(
           path: '/search_extension',

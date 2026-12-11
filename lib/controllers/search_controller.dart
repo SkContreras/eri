@@ -109,10 +109,10 @@ class SearchPageController extends GetxController {
     super.onClose();
   }
 
-  void getRuntime({ExtensionType? type}) {
+  void getRuntime({ExtensionType? type, bool resetFilters = false}) {
     if (_closed) return;
     final generation = _nextGeneration();
-    if (cuurentExtensionType.value != type) filterSelection = DiscoverFilters.empty;
+    if (resetFilters || cuurentExtensionType.value != type) filterSelection = DiscoverFilters.empty;
     cuurentExtensionType.value = type;
     final exts = _runtimes().toList();
     _pageCache.retainRuntimes(exts);

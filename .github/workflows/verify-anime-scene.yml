@@ -1,0 +1,52 @@
+name: Verificar identificación de anime
+on:
+  push:
+    branches: [main, 'feat/episode-downloads']
+    paths:
+      - 'lib/data/services/anime_scene_lookup.dart'
+      - 'lib/views/pages/identify_anime_page.dart'
+      - 'lib/views/pages/main_page.dart'
+      - 'lib/views/pages/search/**'
+      - 'lib/controllers/search_controller.dart'
+      - 'lib/router/**'
+      - 'test/anime_scene*'
+      - '.github/workflows/verify-anime-scene.yml'
+      - 'pubspec*'
+  pull_request:
+    branches: [main, 'feat/episode-downloads']
+    paths:
+      - 'lib/data/services/anime_scene_lookup.dart'
+      - 'lib/views/pages/identify_anime_page.dart'
+      - 'lib/views/pages/main_page.dart'
+      - 'lib/views/pages/search/**'
+      - 'lib/controllers/search_controller.dart'
+      - 'lib/router/**'
+      - 'test/anime_scene*'
+      - '.github/workflows/verify-anime-scene.yml'
+      - 'pubspec*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scene:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter 3.50.1
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Pruebas de identificación
+        run: flutter test --no-pub --reporter expanded test/anime_scene_lookup_test.dart
+      - name: Analizar integración
+        if: success() || failure()
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/anime_scene_lookup.dart lib/views/pages/identify_anime_page.dart lib/views/pages/main_page.dart lib/views/pages/search/search_page.dart lib/controllers/search_controller.dart lib/router/router.dart test/anime_scene_lookup_test.dart test/anime_scene_clip_test.dart

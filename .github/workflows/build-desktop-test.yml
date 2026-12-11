@@ -91,7 +91,7 @@ jobs:
       - name: Reproducir MP4 y HLS sintéticos sin conexión
         env:
           ERI_NATIVE_OFFLINE_TEST: '1'
-        run: flutter test --no-pub --reporter expanded test/episode_download_native_test.dart
+        run: flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart
       - name: Comprobar instalación y arranque en un perfil temporal
         run: |
           export XDG_DATA_HOME="$RUNNER_TEMP/sameeri-install-test"
@@ -191,7 +191,7 @@ jobs:
           }
           $env:ERI_NATIVE_OFFLINE_TEST = '1'
           $env:ERI_TEST_LIBMPV = (Resolve-Path 'build/windows/x64/runner/Release/libmpv-2.dll').Path
-          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Identificar el paquete y crear su instalador
         run: |
