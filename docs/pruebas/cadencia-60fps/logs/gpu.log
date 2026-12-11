@@ -1,0 +1,29 @@
+
+(sameeri:219379): Atk-CRITICAL **: 11:35:41.833: atk_socket_embed: assertion 'plug_id != NULL' failed
+package:media_kit_libs_linux registered.
+[IMPORTANT:flutter/shell/platform/embedder/embedder_surface_gl_impeller.cc(127)] Using the Impeller rendering backend (OpenGLESSDF).
+サメeri: initializing directories
+サメeri: initializing storage
+2
+サメeri: initializing application metadata
+
+** (sameeri:219379): WARNING **: 11:35:42.140: Timed out waiting for OpenGL frame of size 1280x720 (have 0x0)
+サメeri: initializing network
+サメeri: initializing media
+サメeri: starting interface
+
+** (sameeri:219379): WARNING **: 11:35:42.625: Timed out waiting for OpenGL frame of size 1894x998 (have 1280x720)
+
+** (sameeri:219379): WARNING **: 11:35:42.846: Timed out waiting for OpenGL frame of size 1895x999 (have 1894x998)
+media_kit: VideoOutput: H/W rendering with isolated EGL context (X11, Mesa Intel(R) Graphics (ADL-N)).
+VideoOutput.Resize
+{handle: 5770193106000, id: 5770135301552, rect: {left: 0, top: 0, width: 1, height: 1}}
+NativeVideoController: Texture ID: 5770135301552
+VideoOutput.Resize
+{handle: 5770193106000, id: 5770135301552, rect: {left: 0, top: 0, width: 960, height: 540}}
+media_kit: VideoOutput: H/W rendering with isolated EGL context (X11, Mesa Intel(R) Graphics (ADL-N)).
+VideoOutput.Resize
+{handle: 5770188912208, id: 5770207845424, rect: {left: 0, top: 0, width: 1, height: 1}}
+NativeVideoController: Texture ID: 5770207845424
+VideoOutput.Resize
+{handle: 5770188912208, id: 5770207845424, rect: {left: 0, top: 0, width: 960, height: 540}}

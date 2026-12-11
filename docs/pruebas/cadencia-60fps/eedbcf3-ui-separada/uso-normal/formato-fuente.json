@@ -1,0 +1,16 @@
+{
+  "streams": [
+    {
+      "codec_name": "av1",
+      "codec_type": "video",
+      "width": 1920,
+      "height": 1080,
+      "avg_frame_rate": "24/1"
+    },
+    {
+      "codec_name": "aac",
+      "codec_type": "audio",
+      "avg_frame_rate": "0/0"
+    }
+  ]
+}

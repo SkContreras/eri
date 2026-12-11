@@ -1,0 +1,12 @@
+pasada,wf_recorder,segundos,adquisiciones,aviso_adquisicion_p50_ms,aviso_adquisicion_p95_ms
+eri-traza-1,True,7,139,45.074,87.851
+eri-traza-2,True,7,133,47.69,89.449
+eri-impeller-par,True,7,130,48.82,97.841
+eri-skia-1,True,7,143,45.403,88.876
+eri-skia-2,True,7,141,46.435,85.104
+sin-cap-impeller-1,False,7,174,35.231,74.398
+sin-cap-skia-1,False,7,189,33.586,68.094
+sin-cap-skia-2,False,7,195,33.15,62.669
+sin-cap-impeller-2,False,7,178,35.152,69.019
+sin-cap-impeller-3,False,7,179,34.265,66.189
+sin-cap-skia-3,False,7,191,33.576,65.0

@@ -1,0 +1,10 @@
+condicion,pasada,ventana_logica,bufer_render,ventana_en_pantalla,ancho_video_en_pantalla,flotante,pantalla_completa,captura_px,ids_distintos,ids_faltantes,repeticiones_en_tramo,muestras_invalidas,retrocesos,cobertura,p95_ms,intervalos_mayores_70_ms
+x11-ancha,1,1515x798,1894x998,1893x997,1517,True,0,1074x10,161,439,1,0,0,True,93.0,73
+x11-ancha,2,1515x798,1894x998,1893x997,1517,True,0,1074x10,145,455,0,0,0,True,95.9,80
+x11-ancha,3,1515x798,1894x998,1893x997,1517,True,0,1074x10,167,433,0,0,0,True,95.5,57
+x11-estrecha,1,1050x798,1313x998,1312x997,1312,True,0,1074x10,179,421,1,0,0,True,87.1,64
+x11-estrecha,2,1050x798,1313x998,1312x997,1312,True,0,1074x10,175,425,0,0,0,True,87.0,59
+x11-estrecha,3,1050x798,1313x998,1312x997,1312,True,0,1074x10,164,436,1,0,0,True,99.0,57
+wayland-igualada,1,947x499,1894x998,1183x623,788,True,0,1074x10,151,449,0,0,0,True,103.6,57
+wayland-igualada,2,947x499,1894x998,1183x623,788,True,0,1074x10,133,467,0,0,0,True,108.0,67
+wayland-igualada,3,947x499,1894x998,1183x623,788,True,0,1074x10,142,458,0,0,0,True,105.0,52

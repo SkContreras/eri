@@ -1,0 +1,7 @@
+[
+  {
+    "mute": false,
+    "corked": false,
+    "sample_specification": "float32le 2ch 48000Hz"
+  }
+]
