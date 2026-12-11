@@ -1,0 +1,57 @@
+name: Comparar catálogo completo en el mismo equipo
+on:
+  push:
+    branches: [codex/diagnostico-pestanas-linux]
+    paths: ['.github/workflows/discover-benchmark.yml', 'tools/discover_bench/**']
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      DART_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preparar el SDK fijado por el proyecto
+        run: |
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Repetir la misma prueba en orden alterno
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          mkdir -p resultados
+          for variant in base-1 nueva-1 nueva-2 base-2; do
+            sha=abda610b8156e67bd91a766574a9e64164605a40
+            if [[ "$variant" == nueva-* ]]; then sha=6c60a64ea8bc3c7912c0cdcc680138a8e7e55aa6; fi
+            echo "$variant $sha"
+            git restore --source="$sha" --staged --worktree -- lib test
+            git diff --exit-code "$sha" -- lib test
+            cp tools/discover_bench/catalog_test.dart test/measure_catalog_test.dart
+            ERI_RESULT="$PWD/resultados/$variant.json" flutter test --no-pub --reporter expanded test/measure_catalog_test.dart
+            rm test/measure_catalog_test.dart
+          done
+          python3 - <<'PY'
+          import glob,json,statistics as s
+          runs={name:json.load(open(name)) for name in sorted(glob.glob("resultados/*.json"))}
+          assert len(runs)==4 and len({tuple(data['signatures']) for data in runs.values()})==1
+          for name,data in runs.items():
+              values=data['timesUs']
+              values['total']=[sum(row) for row in zip(*values.values())]
+              print('MEDIAN_MS',name,{k:s.median(v)/1000 for k,v in values.items()})
+          print('MATCHED 60 projections with 1200 rows')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eri-catalog-benchmark
+          path: resultados/
+          if-no-files-found: ignore
+          retention-days: 14
