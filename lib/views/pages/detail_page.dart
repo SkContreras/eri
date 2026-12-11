@@ -978,6 +978,7 @@ class _DetailPageState extends State<DetailPage> {
                 ? catalog
                 : null,
             catalogLoading: catalogLoading,
+            onFindSeasonSources: c.localCatalogOnly ? null : c.findSeasonSources,
             canonicalProgress: catalog == null
                 ? const {}
                 : EpisodeProgressStore.canonicalSnapshot(

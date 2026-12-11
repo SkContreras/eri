@@ -19,9 +19,12 @@ abstract final class UnifiedSourceDiscovery {
     required CatalogSourceDetail origin,required DiscoverCancellation cancellation,
     required bool Function() current,required void Function(CatalogSourceDetail) onFound,
     Iterable<SearchCatalogHint> searchCandidates=const [],
+    int? releaseId,
   })async{
     final clock=Stopwatch()..start();
-    final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
+    final allReleases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
+    final releases=releaseId==null?allReleases:allReleases.where((r)=>r.id==releaseId).toList();
+    if(releases.isEmpty)return;
     final installed=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
       runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).toList();
     final hints=<String,List<SearchCatalogHint>>{};
@@ -38,12 +41,15 @@ abstract final class UnifiedSourceDiscovery {
     // Search merely because it was installed after unrelated extensions.
     final runtimes=[
       ...installed.where((runtime)=>hints.containsKey(runtime.extension.package)),
-      ...installed.where((runtime)=>!hints.containsKey(runtime.extension.package)),
+      if(releaseId!=null)
+        ...installed.where((runtime)=>runtime.extension.package==origin.package&&!hints.containsKey(origin.package)),
+      ...installed.where((runtime)=>!hints.containsKey(runtime.extension.package)&&
+        (releaseId==null||runtime.extension.package!=origin.package)),
     ].take(12).toList();
     CatalogPageCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
     CatalogDetailCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
-    final total=structure.complete&&releases.every((r)=>r.finished&&r.count!=null)
-      ?releases.fold<int>(0,(sum,r)=>sum+r.count!):null;
+    final total=structure.complete&&allReleases.every((r)=>r.finished&&r.count!=null)
+      ?allReleases.fold<int>(0,(sum,r)=>sum+r.count!):null;
     int? comparableCount(OfficialInstallment release,ExtensionListItem item)=>
       release.id==structure.root.id&&item.episodeCount==total?null:item.episodeCount;
     bool matchingArtwork(ExtensionListItem item,OfficialInstallment release){
@@ -116,6 +122,7 @@ abstract final class UnifiedSourceDiscovery {
         final cached=cachedByPackage[runtime.extension.package]??const [];
         for(final row in cached){
           if(!active(runtime)||requests>=6)break;
+          if(releaseId!=null&&row.release!=releaseId)continue;
           if(acceptedReleases.contains(row.release))continue;
           final key=(package:runtime.extension.package,url:row.url);
           if(seen.contains(key))continue;
@@ -136,7 +143,13 @@ abstract final class UnifiedSourceDiscovery {
         for(final release in releases){
           if(!active(runtime)||requests>=12)break;
           if(acceptedReleases.contains(release.id))continue;
-          final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(3);
+          final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(3).toSet();
+          if(releaseId!=null&&release.id!=structure.root.id){
+            // Some providers only return the sequel when queried by the
+            // series name. Matching below still requires the season marker.
+            if(structure.root.exactTitle(origin.detail.title))queries.add(origin.detail.title);
+            queries.add(structure.root.title);
+          }
           final matches=<String,ExtensionListItem>{};
           for(final alias in queries){
             if(!active(runtime)||requests>=12)break;
@@ -163,7 +176,7 @@ abstract final class UnifiedSourceDiscovery {
               }
               if(!active(runtime))break;
               for(final item in result.take(50)){
-                if(!release.exactTitle(item.title)||item.url.trim().isEmpty||
+                if(!structure.sourceTitleMatches(release,item.title)||item.url.trim().isEmpty||
                   item.anilistId!=null&&item.anilistId!=release.id||!matchingArtwork(item,release)||
                   !release.agreesWithDate(item.releaseDate)||!release.agreesWithCount(comparableCount(release,item)))continue;
                 matches.putIfAbsent(item.url,()=>item);
@@ -188,7 +201,8 @@ abstract final class UnifiedSourceDiscovery {
               final date=ExtensionListItem.readReleaseDate(item.releaseDate);
               final counts=OfficialInstallment.detailCounts(detail);
               final selected=OfficialInstallment.resolveTitle(structure.releases,detail.title,
-                date:date,count:comparableCount(release,item),hint:item.anilistId,detailCounts:counts);
+                date:date,count:comparableCount(release,item),hint:item.anilistId,detailCounts:counts,
+                titleMatches:structure.sourceTitleMatches);
               if(selected?.id!=release.id)continue;
               // For an ambiguous listing, a complete playlist, a compatible
               // date or whole-series count must corroborate the detail.

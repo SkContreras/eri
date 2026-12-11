@@ -8,6 +8,7 @@ import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
@@ -110,6 +111,11 @@ Widget _view(
   Future<void> Function(CanonicalEpisode, SourcePreference)? play,
   DetailSeasonLoader? loadSeason,
   int dismissMusic = 0,
+  UnifiedEpisodeCatalog? catalog,
+  History? history,
+  DetailPlay? playOriginal,
+  Future<void> Function(int)? findSources,
+  bool loading = false,
 }) => MaterialApp(
   home: Scaffold(
     body: AnimeDetailView(
@@ -118,12 +124,15 @@ Widget _view(
       scrollController: scroll,
       group: 0,
       onGroup: (_) {},
-      onPlay: (_, __) {},
+      onPlay: playOriginal ?? (_, __) {},
       favorite: false,
       onFavorite: () {},
       tmdb: series.tmdb,
       structure: series.structure,
-      catalog: series.catalog,
+      catalog: catalog ?? series.catalog,
+      history: history,
+      catalogLoading: loading,
+      onFindSeasonSources: findSources,
       canonicalProgress: progress,
       onUnifiedPlay: play ?? (_, __) async {},
       loadSeason: loadSeason,
@@ -184,6 +193,71 @@ Future<void> _selectSeason(
 }
 
 void main() {
+  testWidgets(
+    'changing season from history searches and plays the chosen release',
+    (tester) async {
+      _desktop(tester);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final series = _Series();
+      final initial = UnifiedEpisodeCatalog.build(
+        series.structure,
+        series.tmdb,
+        [series.catalog.episodes.first.destinations.single.source],
+      );
+      final history = History()
+        ..episodeGroupId = 0
+        ..episodeId = 0
+        ..episodeTitle = 'Episode 1'
+        ..progress = '17'
+        ..totalProgress = '1495';
+      final requests = <int>[];
+      final played = <CanonicalEpisodeKey>[];
+      var originalPlays = 0;
+      Widget view(UnifiedEpisodeCatalog catalog, {bool loading = false}) =>
+          _view(
+            series,
+            scroll,
+            catalog: catalog,
+            history: history,
+            loading: loading,
+            progress: const {
+              (releaseId: 41, number: 1): EpisodeProgress(
+                17,
+                1495,
+                savedAt: 100,
+              ),
+            },
+            playOriginal: (_, __) => originalPlays++,
+            play: (episode, _) async => played.add(episode.key),
+            findSources: (id) async => requests.add(id),
+          );
+      final hero = find.byKey(const ValueKey('detail-resume'));
+      await tester.pumpWidget(view(initial));
+      await tester.pumpAndSettle();
+      await tester.tap(hero);
+      expect(played, [(releaseId: 41, number: 1)]);
+
+      await _selectSeason(tester, 2);
+      expect(requests, [42]);
+      expect(tester.widget<FilledButton>(hero).onPressed, isNull);
+      expect(find.textContaining('0:17'), findsNothing);
+      expect(find.textContaining('0/2'), findsOneWidget);
+
+      await tester.pumpWidget(view(initial, loading: true));
+      await tester.pump();
+      expect(tester.widget<FilledButton>(hero).onPressed, isNull);
+      await tester.pumpWidget(view(series.catalog));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(hero);
+      await tester.tap(hero);
+      expect(played, [(releaseId: 41, number: 1), (releaseId: 42, number: 1)]);
+      expect(originalPlays, 0);
+      expect(find.textContaining('0:17'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets(
     'chosen canonical season updates hero, music identity and resume target',
     (tester) async {

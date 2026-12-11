@@ -195,6 +195,52 @@ void main(){
     expect(found.map((row)=>row.releaseHint),unorderedEquals([1,2]));
   });
 
+  test('focused season search matches Komi aliases without opening the prequel', () async {
+    final first = OfficialInstallment(
+      id: 133965, title: 'Komi-san wa, Komyushou desu.',
+      aliases: ['Komi-san wa, Komyushou desu.', 'Komi-san wa, Comyushou desu.', 'Komi Can’t Communicate'],
+      format: 'TV', count: 12, date: '2021-10-07', finished: true,
+      prequels: {}, sequels: {142984}, related: {},
+    );
+    final second = OfficialInstallment(
+      id: 142984, title: 'Komi-san wa, Komyushou desu. 2',
+      aliases: ['Komi-san wa, Komyushou desu. 2', "Komi Can't Communicate Part 2", "Komi Can't Communicate Season 2"],
+      format: 'TV', count: 12, date: '2022-04-07', finished: true,
+      prequels: {first.id}, sequels: {}, related: {},
+    );
+    final graph = OfficialAnimeStructure.build(first, [first, second]);
+    const originTitle = 'Komi-san wa, Comyushou desu.';
+    const sequelTitle = 'Komi-san wa, Comyushou desu. 2nd Season';
+    ExtensionDetail playlist(String title, String path) => ExtensionDetail(
+      title: title, episodes: [ExtensionEpisodeGroup(title: 'Episodios', urls: [
+        for (var n = 1; n <= 12; n++) ExtensionEpisode(name: 'Episodio $n', url: '$path/$n'),
+      ])],
+    );
+    final runtime = _Source('anime-source', lookup: (query) async => query == originTitle ? [
+      ExtensionListItem(title: originTitle, url: '/first'),
+      ExtensionListItem(title: '$sequelTitle (2021)', url: '/wrong-year'),
+      ExtensionListItem(title: '$sequelTitle Part 2', url: '/wrong-part'),
+      ExtensionListItem(title: sequelTitle, url: '/second'),
+    ] : [], fetch: (url) async => playlist(sequelTitle, url));
+    ExtensionUtils.runtimes[runtime.extension.package] = runtime;
+    final origin = CatalogSourceDetail(package: runtime.extension.package, version: '1', name: 'Source',
+      url: '/first', detail: playlist(originTitle, '/first'), releaseHint: first.id, verifiedRelease: true);
+    final found = <CatalogSourceDetail>[];
+    await UnifiedSourceDiscovery.discover(graph, origin: origin, releaseId: second.id,
+      cancellation: DiscoverCancellation(), current: () => true, onFound: found.add);
+
+    expect(runtime.searches, contains(originTitle));
+    expect(runtime.details, ['/second']);
+    expect(found.single.releaseHint, second.id);
+    final catalog = UnifiedEpisodeCatalog.build(graph, null, [origin, ...found]);
+    final episodes = catalog.episodes.where((episode) => episode.key.releaseId == second.id);
+    expect(episodes, hasLength(12));
+    expect(episodes.map((episode) => episode.destinations.single.episode.url),
+      [for (var n = 1; n <= 12; n++) '/second/$n']);
+    expect(OfficialAnimeStructure.build(second, [first, second])
+      .corroborates(found.single.detail), isTrue);
+  });
+
   test('ambiguous search rows are resolved by the fetched details, not order',()async{
     final source=_Source('source',lookup:(query)async=>query==second.title?[
       ExtensionListItem(title:second.title,url:'/wrong'),

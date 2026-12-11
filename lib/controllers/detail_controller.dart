@@ -101,6 +101,7 @@ class DetailPageController extends GetxController {
   Timer? _catalogPublishTimer;
   int _catalogMigrationGeneration=0;
   DiscoverCancellation? _catalogCancellation;
+  int? _catalogTargetRelease;
   DiscoverCancellation? _selectionCancellation;
   int _catalogEpoch=0;
   StreamSubscription<dynamic>? _structurePermission;
@@ -467,7 +468,7 @@ class DetailPageController extends GetxController {
       final structure=await OfficialSeriesLoader.load(seed,(id)async=>
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
-      if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title)||
+      if(!current()||!AnimeDiscovery.metadataEnabled||!structure.sourceTitleMatches(seed,selected.title)||
         artworkId!=null&&artworkId!=seed.id)return;
       final searchConfirmed=hint!=null&&hint.sourceIdentityConfirmed&&hinted==seed.id&&(known==null||known==seed.id)&&hint.confirms(seed,selected)&&
         (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id);
@@ -516,6 +517,8 @@ class DetailPageController extends GetxController {
   void _resetCatalog(){
     ++_catalogEpoch;
     _catalogCancellation?.cancel('Catalog superseded');
+    _catalogCancellation=null;
+    _catalogTargetRelease=null;
     _selectionCancellation?.cancel('Catalog superseded');
     _catalogPublishTimer?.cancel();_catalogPublishTimer=null;
     ++_catalogMigrationGeneration;
@@ -579,15 +582,36 @@ class DetailPageController extends GetxController {
     _resetCatalog();
     final origin=_origin(selected,structure.seedId,verifiedRelease:true);
     if(origin==null)return;
-    final token=DiscoverCancellation();
-    _catalogCancellation=token;
-    final epoch=_catalogEpoch;
-    bool current()=>!_closed&&_sourceAvailable&&AnimeDiscovery.metadataEnabled&&
-      epoch==_catalogEpoch&&identical(officialStructure.value,structure)&&identical(detail,selected);
     _catalogSources[origin.key]=origin;
-    catalogLoading.value=true;
     _publishCatalog();
     unawaited(_refreshCrosswalks());
+    await _discoverCatalog(structure,origin);
+  }
+
+  Future<void> findSeasonSources(int releaseId) async {
+    final catalog = unifiedCatalog.value;
+    final origin = _catalogSources[(package: package, url: url)];
+    if (catalog == null || origin == null || _localCatalogOnly ||
+        !_sourceAvailable || !AnimeDiscovery.metadataEnabled ||
+        !catalog.structure.releases.any((release) => release.id == releaseId)) return;
+    if (catalog.episodes.any((episode) => episode.key.releaseId == releaseId &&
+        episode.destinations.any(_destinationAvailable))) return;
+    if (_catalogTargetRelease == releaseId && _catalogCancellation?.cancelled == false) return;
+    await _discoverCatalog(catalog.structure, origin, releaseId: releaseId);
+  }
+
+  Future<void> _discoverCatalog(OfficialAnimeStructure structure,CatalogSourceDetail origin,
+      {int? releaseId})async{
+    _catalogCancellation?.cancel('Catalog search superseded');
+    final token=DiscoverCancellation();
+    _catalogCancellation=token;
+    _catalogTargetRelease=releaseId;
+    final epoch=_catalogEpoch;
+    final selected=origin.detail;
+    bool current()=>!_closed&&_sourceAvailable&&AnimeDiscovery.metadataEnabled&&
+      epoch==_catalogEpoch&&identical(_catalogCancellation,token)&&
+      identical(officialStructure.value,structure)&&identical(detail,selected);
+    catalogLoading.value=true;
     try{
       if(!current())return;
       final hint=searchCatalogHint;
@@ -597,7 +621,7 @@ class DetailPageController extends GetxController {
         (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id)
         ?hint.alternatives:const <SearchCatalogHint>[];
       await UnifiedSourceDiscovery.discover(structure,origin:origin,cancellation:token,current:current,
-        searchCandidates:candidates,onFound:(source){
+        releaseId:releaseId,searchCandidates:candidates,onFound:(source){
           if(!current())return;
           _catalogSources[source.key]=source;
           _scheduleCatalogPublish();
@@ -607,10 +631,14 @@ class DetailPageController extends GetxController {
         if(_catalogPublishTimer!=null)_publishCatalog();
         catalogLoading.value=false;
         final catalog=unifiedCatalog.value;
-        if(catalog!=null&&catalog.playable){
+        if(catalog!=null&&catalog.playable)try{
           await UnifiedCatalogStore.remember(catalog);
-          if(current())try{await refreshFavorite();}catch(_){}
-        }
+          if(current())await refreshFavorite();
+        }catch(_){}
+      }
+      if(identical(_catalogCancellation,token)){
+        _catalogCancellation=null;
+        _catalogTargetRelease=null;
       }
     }
   }

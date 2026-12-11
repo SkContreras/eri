@@ -344,6 +344,7 @@ class AnimeDetailView extends StatefulWidget {
     this.onListMode,
     this.catalog,
     this.catalogLoading = false,
+    this.onFindSeasonSources,
     this.unifiedBusy = false,
     this.originPackage,
     this.canonicalProgress = const {},
@@ -361,6 +362,7 @@ class AnimeDetailView extends StatefulWidget {
   final VoidCallback? onEditEquivalences, onEditTimelines;
   final UnifiedEpisodeCatalog? catalog;
   final bool catalogLoading, unifiedBusy;
+  final Future<void> Function(int releaseId)? onFindSeasonSources;
   final String? originPackage;
   final Map<CanonicalEpisodeKey, EpisodeProgress> canonicalProgress;
   final Future<void> Function(CanonicalEpisode, SourcePreference)?
@@ -434,6 +436,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
 
   bool get _hasUnified =>
       widget.catalog?.playable == true && widget.onUnifiedPlay != null;
+  bool get _showUnified => _hasUnified && !_showOriginal;
   CanonicalSection? get _unifiedSection {
     final catalog = widget.catalog;
     if (!_hasUnified || catalog == null || catalog.sections.isEmpty)
@@ -527,14 +530,17 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
 
   CanonicalEpisode? get _unifiedResume {
     final catalog = widget.catalog;
-    if (!_hasUnified || _showOriginal || catalog == null) return null;
+    if (!_showUnified || catalog == null) return null;
     final sectionId = _unifiedSection?.id, releaseId = _unifiedRelease?.id;
+    final preference = UnifiedCatalogStore.preference(
+      catalog.structure.root.id,
+    );
     final playable = catalog.episodes
         .where(
           (e) =>
-              e.destinations.isNotEmpty &&
               e.section == sectionId &&
-              e.release.id == releaseId,
+              e.release.id == releaseId &&
+              e.destinations.any((d) => SourceSelection.matches(d, preference)),
         )
         .toList();
     final watched =
@@ -547,10 +553,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             ),
           );
     if (watched.isNotEmpty) return watched.first;
-    return playable
-            .where((e) => e.release.id == catalog.structure.seedId)
-            .firstOrNull ??
-        playable.firstOrNull;
+    return playable.firstOrNull;
   }
 
   int _seasonEpoch = 0;
@@ -806,11 +809,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final panoramic = presentation.backdrop;
     final posterUrl = presentation.cover;
     final backdrop = panoramic ?? posterUrl;
-    final remembered = DetailEpisodeLayout.resume(
-      _groups,
-      widget.history,
-      widget.progress,
-    );
+    final remembered = _showUnified
+        ? null
+        : DetailEpisodeLayout.resume(_groups, widget.history, widget.progress);
     final resume =
         remembered != null &&
             remembered.group == _group &&
@@ -820,8 +821,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final first = _indices.isEmpty
         ? null
         : (group: _group, index: _indices.first);
-    final target =
-        resume ?? first ?? DetailEpisodeLayout.first(_groups, _group);
+    final target = _showUnified
+        ? null
+        : resume ?? first ?? DetailEpisodeLayout.first(_groups, _group);
     final unified = _unifiedResume;
     final unifiedProgress = unified == null
         ? null
@@ -1546,7 +1548,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     Map<int, String>? releaseArtwork,
     Map<int, int> releaseNumbers,
   ) {
-    if (_hasUnified && !_showOriginal)
+    if (_showUnified)
       return _UnifiedEpisodeSliver(
         key: ValueKey(widget.catalog!.structure.root.id),
         catalog: widget.catalog!,
@@ -1560,10 +1562,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         seriesDetail: widget.detail,
         sectionId: _unifiedSection!.id,
         releaseId: _unifiedRelease!.id,
-        onSelectionChanged: (section, release) => setState(() {
-          _selectedUnifiedSection = section;
-          _selectedUnifiedRelease = release;
-        }),
+        onSelectionChanged: (section, release) {
+          setState(() {
+            _selectedUnifiedSection = section;
+            _selectedUnifiedRelease = release;
+          });
+          final findSources = widget.onFindSeasonSources;
+          if (findSources != null) unawaited(findSources(release));
+        },
+        onFindSources: widget.onFindSeasonSources,
         loading: widget.catalogLoading,
         busy: widget.unifiedBusy,
         origin: widget.originPackage,
@@ -2496,10 +2503,12 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
     required this.sectionId,
     required this.releaseId,
     required this.onSelectionChanged,
+    this.onFindSources,
   });
   final String sectionId;
   final int releaseId;
   final void Function(String section, int release) onSelectionChanged;
+  final Future<void> Function(int releaseId)? onFindSources;
   final UnifiedEpisodeCatalog catalog;
   final ExtensionDetail seriesDetail;
   final TMDBDetail? tmdb;
@@ -2732,6 +2741,15 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
           ),
         )
         .length;
+    final seasonPackages = {
+      for (final episode in rows)
+        for (final d in episode.destinations)
+          if (SourceSelection.matches(d, _preference)) d.source.package,
+    };
+    final canFindSources =
+        widget.onFindSources != null &&
+        rows.isNotEmpty &&
+        rows.every((episode) => episode.destinations.isEmpty);
     final audioName = _preference.audio?.name ?? 'any';
     final editions = summary.editions;
     final es = Localizations.localeOf(context).languageCode == 'es';
@@ -2990,7 +3008,10 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
           : observations[best.source.package]?.height;
       final series = best?.source.detail ?? widget.seriesDetail;
       final caption = best == null
-          ? 'detail.catalog-unavailable'.i18n
+          ? (canFindSources && widget.loading
+                    ? 'detail.catalog-searching'
+                    : 'detail.catalog-unavailable')
+                .i18n
           : [
               best.source.name,
               if (quality != null)
@@ -3021,7 +3042,13 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
         ],
         seriesImages: widget.releaseArtwork == null
             ? const []
-            : _seriesArtwork(series, widget.tmdb),
+            : [
+                if (best == null) ...[
+                  (url: episode.release.backdrop, headers: null),
+                  (url: episode.release.cover, headers: null),
+                ],
+                ..._seriesArtwork(series, widget.tmdb),
+              ],
         duration:
             best?.timeline?.canonicalDuration ??
             progress?.duration ??
@@ -3045,11 +3072,20 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
           child: DetailEpisodeToolbar(
             count: rows.length,
             summary:
-                '$count/${rows.length} · ${packages.length} ${'detail.catalog-sources'.i18n}',
+                '$count/${rows.length} · ${seasonPackages.length} ${'detail.catalog-sources'.i18n}',
             loading: widget.loading || widget.busy || _artLoading,
             onRetry: _artFailed ? _loadArtwork : null,
             controls: [
               seasonMenu,
+              if (canFindSources && !widget.loading)
+                OutlinedButton.icon(
+                  onPressed: widget.busy
+                      ? null
+                      : () =>
+                            unawaited(widget.onFindSources!(widget.releaseId)),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text('detail.catalog-find-sources'.i18n),
+                ),
               IconButton(
                 tooltip:
                     (_descending ? 'detail.descending' : 'detail.ascending')

@@ -74,9 +74,11 @@ class OfficialInstallment {
   /// Disambiguate shared aliases with independent evidence; an untrusted
   /// source ID is a veto, never proof of identity.
   static OfficialInstallment? resolveTitle(Iterable<OfficialInstallment> candidates,String title,
-      {String? date,int? count,int? hint,int? verifiedId,Set<int> detailCounts=const {}}){
+      {String? date,int? count,int? hint,int? verifiedId,Set<int> detailCounts=const {},
+       bool Function(OfficialInstallment, String)? titleMatches}){
     final aliases=<int,OfficialInstallment>{
-      for(final row in candidates)if(row.exactTitle(title))row.id:row,
+      for(final row in candidates)
+        if(titleMatches?.call(row,title)??row.exactTitle(title))row.id:row,
     };
     final matches=<int,OfficialInstallment>{
       for(final row in aliases.values)
@@ -166,6 +168,40 @@ class OfficialAnimeStructure {
   OfficialInstallment get root=>releases.first;
   OfficialInstallment get seed=>releases.firstWhere((r)=>r.id==seedId);
 
+  late final Map<int, int> _wholeSeasonReleases = _findWholeSeasonReleases();
+
+  Map<int, int> _findWholeSeasonReleases() {
+    if (!complete || releases.length < 2) return const {};
+    final claims = <int, Set<({int releaseId, int? part})>>{};
+    final mainSeriesSeasons = <int>{};
+    for (final row in releases) {
+      for (final alias in row.aliases) {
+        final title = SeasonTitle.parse(AnimeTitleEvidence.withoutYear(alias));
+        final season = title.season;
+        if (season == null || season < 2 || title.special) continue;
+        (claims[season] ??= {}).add((releaseId: row.id, part: title.part));
+        if (root.exactTitle(title.base)) mainSeriesSeasons.add(season);
+      }
+    }
+    return {
+      for (final entry in claims.entries)
+        if (mainSeriesSeasons.contains(entry.key) && entry.value.length == 1 &&
+            entry.value.single.part == null && entry.value.single.releaseId != root.id)
+          entry.key: entry.value.first.releaseId,
+    };
+  }
+
+  /// Sources may append the official season number to another official name
+  /// of the series. Require an explicit, unique whole season in the graph.
+  bool sourceTitleMatches(OfficialInstallment release, String value) {
+    if (release.exactTitle(value)) return true;
+    final year = AnimeTitleEvidence.year(value);
+    if (year != null && release.date?.startsWith(year.toString()) != true) return false;
+    final title = SeasonTitle.parse(AnimeTitleEvidence.withoutYear(value));
+    return !title.special && title.part == null &&
+        _wholeSeasonReleases[title.season] == release.id && root.exactTitle(title.base);
+  }
+
   static bool compatible(OfficialInstallment a,OfficialInstallment b)=>
     a.regular&&b.regular&&a.bases.intersection(b.bases).isNotEmpty;
   static bool chronological(OfficialInstallment a,OfficialInstallment b)=>
@@ -200,7 +236,7 @@ class OfficialAnimeStructure {
   }
 
   bool corroborates(ExtensionDetail detail){
-    if(!seed.exactTitle(detail.title))return false;
+    if(!sourceTitleMatches(seed,detail.title))return false;
     final counts=<int>{if(seed.finished&&seed.count!=null)seed.count!,if(seed.airing&&seed.knownCount>0)seed.knownCount};
     if(seed.id==root.id&&complete&&releases.every((r)=>r.finished&&r.count!=null)){
       counts.add(releases.fold<int>(0,(sum,r)=>sum+r.count!));

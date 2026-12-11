@@ -304,6 +304,8 @@
     "catalog-audio-other": "Otro",
     "catalog-global": "Usar como predeterminado",
     "catalog-unavailable": "Sin fuente compatible disponible",
+    "catalog-searching": "Buscando fuentes para esta temporada…",
+    "catalog-find-sources": "Buscar fuentes",
     "catalog-quality-unknown": "Calidad sin medir",
     "official-structure": "Estructura de la serie",
     "official-structure-note": "Entregas identificadas en AniList; la disponibilidad depende de la fuente.",

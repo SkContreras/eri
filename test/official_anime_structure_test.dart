@@ -54,6 +54,18 @@ void main(){
     expect(graph.complete,isFalse);
     expect(graph.placements(metadata(),seasonDates:dates),isEmpty);
   });
+  test('an alternate series title cannot claim a season split across parts', () {
+    final root = OfficialInstallment(
+      id: first.id, title: first.title, aliases: [first.title, 'Alternate Name'],
+      format: first.format, count: first.count, date: first.date, finished: true,
+      prequels: {}, sequels: {second.id}, related: {},
+    );
+    final graph = OfficialAnimeStructure.build(root, [second, third, fourth]);
+    expect(graph.complete, isTrue);
+    expect(graph.sourceTitleMatches(third, 'Alternate Name 2nd Season'), isFalse);
+    expect(graph.sourceTitleMatches(third, 'Example Anime 2nd Season'), isTrue);
+    expect(graph.sourceTitleMatches(fourth, 'Alternate Name 2nd Season'), isFalse);
+  });
   test('reviewed explicit cross-provider mapping resolves different title',(){
     final seed=release(8,'Alternate Name',12,'2021-10-03');
     final graph=OfficialAnimeStructure.build(seed,[seed]);

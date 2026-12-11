@@ -324,6 +324,8 @@
     "catalog-audio-other": "Other",
     "catalog-global": "Use as global default",
     "catalog-unavailable": "No compatible source available",
+    "catalog-searching": "Looking for sources for this season…",
+    "catalog-find-sources": "Find sources",
     "catalog-quality-unknown": "Quality not measured",
     "official-structure": "Series structure",
     "official-structure-note": "AniList releases; availability depends on the source.",

@@ -126,7 +126,8 @@ class UnifiedEpisodeCatalog {
     OfficialInstallment? resolve(Set<int> counts)=>OfficialInstallment.resolveTitle(
       structure.releases,source.detail.title,date:source.releaseDate,
       count:source.reportedCount,hint:source.reportedId,
-      verifiedId:source.verifiedRelease?source.releaseHint:null,detailCounts:counts);
+      verifiedId:source.verifiedRelease?source.releaseHint:null,detailCounts:counts,
+      titleMatches:structure.sourceTitleMatches);
     // The playlist is only needed to disambiguate otherwise unresolved aliases.
     final release=resolve(const {})??resolve(OfficialInstallment.detailCounts(source.detail));
     if(release==null||source.releaseHint!=null&&source.releaseHint!=release.id)return null;
