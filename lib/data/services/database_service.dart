@@ -100,6 +100,11 @@ class DatabaseService {
     return first;
   }
 
+  /// Only the latest matching anime history is needed for legacy migration.
+  static Future<History?> getLatestAnimeHistory(String package,String url) =>
+      db.historys.where().packageUrlEqualTo(package,url)
+          .filter().typeEqualTo(ExtensionType.bangumi).sortByDateDesc().findFirst();
+
   static Future<List<JiruHubDetail>> getRecentCatalogDetails() =>
       db.jiruHubDetails.where().sortByUpdateTimeDesc().limit(60).findAll();
 

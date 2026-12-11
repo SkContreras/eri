@@ -8,6 +8,8 @@ import 'package:isar/isar.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -16,6 +18,13 @@ import 'package:path/path.dart' as p;
 class _Settings implements Box<dynamic> {
   final stored = <String, Object?>{};
   int reads = 0;
+  int writes = 0;
+
+  @override
+  Future<void> put(dynamic key,dynamic value) async {
+    writes++;
+    stored[key as String]=value;
+  }
 
   @override
   dynamic get(dynamic key, {dynamic defaultValue}) {
@@ -109,6 +118,7 @@ void main() {
   setUp(() {
     settings.stored.clear();
     settings.reads = 0;
+    settings.writes = 0;
     ExtensionUtils.runtimes.clear();
   });
 
@@ -161,6 +171,44 @@ void main() {
     ]);
     expect(settings.reads, 1);
     expect(bindings.length, 45); // The snapshot does not mutate persisted data.
+  });
+
+  test('multi-package source lookup scans settings once and keeps individual limits', () {
+    settings.stored[UnifiedCatalogStore.bindingsKey] = {
+      for(final package in ['a','b','c'])
+        for(var i=0;i<16;i++)
+          jsonEncode([package,'/$i']): {'root': 7,'release': i+1},
+    };
+    final rows=UnifiedCatalogStore.knownSourcesByPackage(7,['a','b']);
+    expect(settings.reads,1);
+    expect(rows.keys,['a','b']);
+    expect(rows['a']!.length,12);
+    expect(rows['b']!.last,(url:'/11',release:12));
+  });
+
+  test('remember serializes concurrent catalogs and skips identical rewrites', () async {
+    UnifiedEpisodeCatalog catalog(int id,String name){
+      final release=OfficialInstallment(id:id,title:name,aliases:[name],
+        format:'TV',count:1,date:null,finished:true,
+        prequels:const {},sequels:const {},related:const {});
+      final graph=OfficialAnimeStructure.build(release,[release]);
+      return UnifiedEpisodeCatalog.build(graph,null,[
+        CatalogSourceDetail(package:'source',version:'1',name:'Source',url:'/$id',
+          detail:ExtensionDetail(title:name,episodes:[
+            ExtensionEpisodeGroup(title:'Episodes',urls:[
+              ExtensionEpisode(name:'Episode 1',url:'/ep/$id'),
+            ]),
+          ])),
+      ]);
+    }
+    final a=catalog(1,'First'),b=catalog(2,'Second');
+    await Future.wait([UnifiedCatalogStore.remember(a),UnifiedCatalogStore.remember(b)]);
+    expect(UnifiedCatalogStore.rootFor('source','/1'),1);
+    expect(UnifiedCatalogStore.rootFor('source','/2'),2);
+    expect((settings.stored[UnifiedCatalogStore.seriesKey] as Map).length,2);
+    final writes=settings.writes;
+    await UnifiedCatalogStore.remember(a);
+    expect(settings.writes,writes);
   });
 
   test('known sources preserve missing-runtime behavior and reject stale installed versions', () {

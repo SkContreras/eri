@@ -65,6 +65,17 @@ void main(){
     expect(catalog.episodes.firstWhere((e)=>e.key==(releaseId:2,number:1)).destinations,isEmpty);
     expect(catalog.episodes.firstWhere((e)=>e.key==(releaseId:2,number:2)).destinations.single.index,0);
   });
+  test('immutable episode sections and canonical keys are reused',(){
+    final catalog=UnifiedEpisodeCatalog.build(structure,metadata,[
+      source('A','Anime Season 2',[group('Subtitulado',1,3)]),
+    ]);
+    final rows=catalog.forSection('season:2');
+    expect(rows.length,3);
+    expect(catalog.forSection('season:2'),same(rows));
+    expect(catalog.episodeFor(rows.first.key),same(rows.first));
+    expect(catalog.episodeFor((releaseId:999,number:1)),isNull);
+    expect(()=>rows.clear(),throwsUnsupportedError);
+  });
   test('strict manual mode cannot recover automatically',(){
     expect(const SourcePreference(mode:SourceMode.manual,recover:true).canRecover,isFalse);
     expect(const SourcePreference(recover:true).canRecover,isTrue);

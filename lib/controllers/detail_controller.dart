@@ -86,7 +86,9 @@ class DetailPageController extends GetxController {
     _crosswalks=result;
     _publishCatalog();
   }
-  List<History> _catalogHistory=const [];
+  final _catalogHistory=<CatalogSourceKey,Future<History?>>{};
+  Timer? _catalogPublishTimer;
+  int _catalogMigrationGeneration=0;
   DiscoverCancellation? _catalogCancellation;
   DiscoverCancellation? _selectionCancellation;
   int _catalogEpoch=0;
@@ -411,7 +413,9 @@ class DetailPageController extends GetxController {
     ++_catalogEpoch;
     _catalogCancellation?.cancel('Catalog superseded');
     _selectionCancellation?.cancel('Catalog superseded');
-    _catalogSources.clear();_catalogHistory=const [];_localCatalogOnly=false;_crosswalks=const {};
+    _catalogPublishTimer?.cancel();_catalogPublishTimer=null;
+    ++_catalogMigrationGeneration;
+    _catalogSources.clear();_catalogHistory.clear();_localCatalogOnly=false;_crosswalks=const {};
     unifiedCatalog.value=null;
     catalogLoading.value=false;
   }
@@ -427,7 +431,35 @@ class DetailPageController extends GetxController {
   }
   List<OfficialEpisodeEquivalence> get catalogEquivalences=>UnifiedCatalogStore.equivalences(officialStructure.value,tmdbDetail);
   void refreshCatalogEquivalences()=>_publishCatalog();
+  void _scheduleCatalogPublish(){
+    if(_catalogPublishTimer!=null)return;
+    final epoch=_catalogEpoch;
+    _catalogPublishTimer=Timer(const Duration(milliseconds:80),(){
+      _catalogPublishTimer=null;
+      if(!_closed&&epoch==_catalogEpoch)_publishCatalog();
+    });
+  }
+  Future<void> _migrateCatalogProgress(UnifiedEpisodeCatalog catalog)async{
+    final generation=++_catalogMigrationGeneration;
+    bool current()=>!_closed&&generation==_catalogMigrationGeneration&&
+      identical(unifiedCatalog.value,catalog)&&_sourceAvailable&&AnimeDiscovery.metadataEnabled;
+    try{
+      final keys=<CatalogSourceKey>{
+        for(final ep in catalog.episodes)
+          for(final d in ep.destinations)if(d.timeline==null)d.source.key,
+      };
+      final histories=await Future.wait([
+        for(final key in keys)_catalogHistory.putIfAbsent(key,()async{
+          try{return await DatabaseService.getLatestAnimeHistory(key.package,key.url);}
+          catch(_){return null;}
+        }),
+      ]);
+      if(current())await EpisodeProgressStore.migrate(catalog,
+        histories:histories.whereType<History>(),current:current);
+    }catch(_){}
+  }
   void _publishCatalog({bool localOnly=false}){
+    _catalogPublishTimer?.cancel();_catalogPublishTimer=null;
     localOnly=localOnly||_localCatalogOnly;
     final structure=officialStructure.value;
     if(structure==null||!_sourceAvailable||(!localOnly&&!AnimeDiscovery.metadataEnabled))return;
@@ -435,7 +467,7 @@ class DetailPageController extends GetxController {
       equivalences:localOnly?const []:catalogEquivalences,crosswalks:localOnly?const {}:_crosswalks,
       timelines:localOnly?const []:catalogTimelines);
     unifiedCatalog.value=catalog;
-    if(catalog.playable&&!localOnly)unawaited(EpisodeProgressStore.migrate(catalog,histories:_catalogHistory).catchError((Object _){}));
+    if(catalog.playable&&!localOnly)unawaited(_migrateCatalogProgress(catalog));
   }
   Future<void> _startCatalog(OfficialAnimeStructure structure,ExtensionDetail selected)async{
     _resetCatalog();
@@ -451,19 +483,16 @@ class DetailPageController extends GetxController {
     _publishCatalog();
     unawaited(_refreshCrosswalks());
     try{
-      try{
-        final histories=await DatabaseService.getHistorysByType(type:ExtensionType.bangumi);
-        if(current()){_catalogHistory=histories;_publishCatalog();}
-      }catch(_){}
       if(!current())return;
       await UnifiedSourceDiscovery.discover(structure,origin:origin,cancellation:token,current:current,
         onFound:(source){
           if(!current())return;
           _catalogSources[source.key]=source;
-          _publishCatalog();
+          _scheduleCatalogPublish();
         });
     }catch(_){}finally{
       if(current()){
+        if(_catalogPublishTimer!=null)_publishCatalog();
         catalogLoading.value=false;
         final catalog=unifiedCatalog.value;
         if(catalog!=null&&catalog.playable){
@@ -474,9 +503,10 @@ class DetailPageController extends GetxController {
     }
   }
   Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{
+    if(_catalogPublishTimer!=null)_publishCatalog();
     final catalog=unifiedCatalog.value;
     if(catalog==null||!_sourceAvailable||(!AnimeDiscovery.metadataEnabled&&!_localCatalogOnly))return;
-    final currentEpisode=catalog.episodes.where((e)=>e.key==episode.key).firstOrNull;
+    final currentEpisode=catalog.episodeFor(episode.key);
     if(currentEpisode==null)return;
     if(_localCatalogOnly){
       // Offline identification does not grant permission to query another
@@ -537,7 +567,7 @@ class DetailPageController extends GetxController {
       if(!active())return;
       excluded.add(target.source.package);
       previous=target;
-      final next=catalog.episodes.where((e)=>e.key==outcome.key).firstOrNull;
+      final next=catalog.episodeFor(outcome.key);
       if(next==null)break;
       selected=next;
       options=SourceSelection.rank(next.destinations.where((d)=>!excluded.contains(d.source.package)&&

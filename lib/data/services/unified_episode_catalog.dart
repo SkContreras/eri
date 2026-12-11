@@ -77,13 +77,9 @@ class UnifiedEpisodeCatalog {
   final List<CanonicalSection> sections;
   final List<CanonicalEpisode> episodes;
 
-  static bool _completeGroup(ExtensionEpisodeGroup group,int count){
-    final regular=group.urls.where((e)=>SeasonResolver.number(e)!=null).toList();
-    final numbers=regular.map(SeasonResolver.number).whereType<int>().toSet();
-    return count>0&&numbers.length==count&&regular.length==count&&
-      numbers.every((n)=>n<=count)&&regular.map((e)=>e.url.trim())
-        .where((u)=>u.isNotEmpty).toSet().length==count;
-  }
+  static bool _completeGroup(Set<int> numbers,int regularCount,Set<String> urls,int count)=>
+    count>0&&numbers.length==count&&regularCount==count&&
+      numbers.every((n)=>n<=count)&&urls.length==count;
 
   /// Exact aliases must identify one release. A hint never overrides a
   /// conflicting title or a conflicting group/episode count.
@@ -153,6 +149,7 @@ class UnifiedEpisodeCatalog {
         (candidates[key]??=[]).add(EpisodeDestination(source,group,index));
       }
       final placement=mapping[release.id];
+      final title=SeasonTitle.parse(source.detail.title,allowRoman:true);
       Map<int,List<SeasonSlice>>? resolvedSeasons;
       List<SeasonSlice> slicesFor(int group){
         var byGroup=resolvedSeasons;
@@ -172,14 +169,16 @@ class UnifiedEpisodeCatalog {
         // A movie, remake or recap group is not a numbered special list.
         if(label.special&&!specialGroup)continue;
         if(group.seasonNumber!=null&&label.season!=null&&group.seasonNumber!=label.season)continue;
-        final title=SeasonTitle.parse(source.detail.title,allowRoman:true);
         final count=release.count;
         final known=release.knownCount;
-        final regularIndices=[for(var i=0;i<group.urls.length;i++)if(SeasonResolver.number(group.urls[i])!=null)i];
-        final releaseNumbers=regularIndices.map((i)=>SeasonResolver.number(group.urls[i])!).toList();
+        final ordinals=group.urls.map(EpisodeOrdinal.read).toList(growable:false);
+        final regularIndices=[for(var i=0;i<ordinals.length;i++)if(ordinals[i]?.regular==true)i];
+        final releaseNumbers=regularIndices.map((i)=>ordinals[i]!.key).toList();
+        final numbers=releaseNumbers.toSet();
+        final urls=regularIndices.map((i)=>group.urls[i].url.trim()).where((u)=>u.isNotEmpty).toSet();
         final limit=count??(release.airing?known:null);
         final partial=source.verifiedRelease&&limit!=null&&releaseNumbers.isNotEmpty&&
-          releaseNumbers.every((n)=>n>0&&n<=limit)&&releaseNumbers.toSet().length==regularIndices.length&&
+          releaseNumbers.every((n)=>n>0&&n<=limit)&&numbers.length==regularIndices.length&&
           regularIndices.every((i)=>group.urls[i].url.trim().isNotEmpty)&&
           regularIndices.map((i)=>group.urls[i].url).toSet().length==regularIndices.length;
         final seasonCompatible=expected==null||expected==(placement?.season??title.season);
@@ -188,14 +187,15 @@ class UnifiedEpisodeCatalog {
           releaseNumbers.every((n){final t=external.targets(1,n);return t.length==1&&t.single.season==expected&&t.single.episode==n;});
         final installmentScoped=release.id!=structure.root.id||structure.releases.length==1||
           (placement!=null&&placement.count==tmdb?.seasonEpisodeCounts[placement.season]&&expected==placement.season);
-        final complete=(count!=null&&_completeGroup(group,count))||(release.airing&&known>0&&_completeGroup(group,known));
+        final complete=(count!=null&&_completeGroup(numbers,regularIndices.length,urls,count))||
+          (release.airing&&known>0&&_completeGroup(numbers,regularIndices.length,urls,known));
         // Specials with an explicit release scope may be projected; a generic
         // root catalog containing several releases cannot assign them safely.
         if(installmentScoped&&(source.verifiedRelease||complete)&&
             (seasonCompatible||specialGroup&&expected==0||specialGroup&&expected==null)){
           final irregular=<int,List<int>>{};
           for(var i=0;i<group.urls.length;i++){
-            final ordinal=EpisodeOrdinal.read(group.urls[i],specialGroup:specialGroup);
+            final ordinal=specialGroup?EpisodeOrdinal.read(group.urls[i],specialGroup:true):ordinals[i];
             if(ordinal==null||!ordinal.irregular||group.urls[i].url.trim().isEmpty)continue;
             (irregular[ordinal.key]??=[]).add(i);
           }
@@ -217,7 +217,7 @@ class UnifiedEpisodeCatalog {
         if(seasonCompatible&&directCompatible&&(label.part==null||label.part==title.part)&&
             (complete||partial&&installmentScoped)){
           for(final i in regularIndices){
-            final n=SeasonResolver.number(group.urls[i])!;
+            final n=ordinals[i]!.key;
             if(release.airing&&n>known&&!partial)continue;
             final key=(releaseId:release.id,number:n);
             if(release.airing&&partial&&n<=2000){
@@ -271,10 +271,14 @@ class UnifiedEpisodeCatalog {
       valid.add(binding);
     }
     final accepted=valid.where((a)=>!valid.any((b)=>!identical(a,b)&&a.conflicts(b))).toList();
-    for(final b in accepted){
-      final source=availableSources[(package:b.package,url:b.detailUrl)]!;
+    final replaced=<(CatalogSourceKey,int,int)>{
+      for(final b in accepted)
+        for(final segment in b.segments)
+          ((package:b.package,url:b.detailUrl),segment.group,segment.index),
+    };
+    if(replaced.isNotEmpty){
       for(final rows in destinations.values){
-        rows.removeWhere((d)=>d.source.key==source.key&&b.segments.any((s)=>s.group==d.group&&s.index==d.index));
+        rows.removeWhere((d)=>replaced.contains((d.source.key,d.group,d.index)));
       }
     }
     for(final b in accepted){
@@ -299,10 +303,14 @@ class UnifiedEpisodeCatalog {
       List.unmodifiable(episodes));
   }
 
-  List<CanonicalEpisode> forSection(String id)=>episodes.where((e)=>e.section==id).toList()
-    ..sort((a,b)=>a.irregular&&b.irregular
-      ?EpisodeOrdinal.fromKey(a.key.number)!.order.compareTo(EpisodeOrdinal.fromKey(b.key.number)!.order)
-      :a.number.compareTo(b.number));
+  late final _byKey={for(final e in episodes)e.key:e};
+  CanonicalEpisode? episodeFor(CanonicalEpisodeKey key)=>_byKey[key];
+  final _sectionsCache=<String,List<CanonicalEpisode>>{};
+  List<CanonicalEpisode> forSection(String id)=>_sectionsCache.putIfAbsent(id,()=>
+    List.unmodifiable(episodes.where((e)=>e.section==id).toList()
+      ..sort((a,b)=>a.irregular&&b.irregular
+        ?EpisodeOrdinal.fromKey(a.key.number)!.order.compareTo(EpisodeOrdinal.fromKey(b.key.number)!.order)
+        :a.number.compareTo(b.number))));
   bool get playable=>episodes.any((e)=>e.destinations.isNotEmpty);
 
   Map<int,EpisodeEdition> playlistEditions(EpisodeDestination target)=>{

@@ -78,18 +78,19 @@ abstract final class UnifiedPlaybackSelection {
     final scores={for(final row in compatible)row:SourceSelection.score(row.destination,preference,history(row.destination),
       advertised:advertised(row),extractionMs:row.extractionMs,
       coverage:coverage[row.destination.source.package]??.5)};
-    final ordered=List<PreparedEpisode>.of(compatible)..sort((a,b){
-      final score=scores[b]!.compareTo(scores[a]!);
-      return score!=0?score:found.indexOf(a).compareTo(found.indexOf(b));
-    });
-    return ordered.first;
+    // A single maximum keeps the original ranked order on ties.
+    var best=compatible.first;
+    for(final row in compatible.skip(1)){
+      if(scores[row]!>scores[best]!)best=row;
+    }
+    return best;
   }
   static Future<PreparedEpisode?> prepare(List<EpisodeDestination> ranked,SourcePreference preference,
       DiscoverCancellation generation,{required bool Function() active,Map<String,double> coverage=const {}})async{
     if(ranked.isEmpty||!active()||generation.cancelled)return null;
     final probes=UnifiedCatalogStore.qualityProbeEnabled;
     final candidates=candidatesFor(ranked,preference,probes:probes);
-    final found=<({PreparedEpisode prepared,int order})>[];
+    final found=<({PreparedEpisode prepared,int order, Object runtime})>[];
     final operation=DiscoverCancellation();
     final detach=generation.onCancel(operation.cancel);
     final timer=Timer(const Duration(seconds:9),()=>operation.cancel('Playback selection budget'));
@@ -99,37 +100,45 @@ abstract final class UnifiedPlaybackSelection {
     Future<void> resolve(int i)async{
       final d=candidates[i],runtime=ExtensionUtils.runtimes[d.source.package];
       if(runtime==null||!allowed(d)||operation.cancelled)return;
+      bool current()=>allowed(d)&&identical(ExtensionUtils.runtimes[d.source.package],runtime)&&runtime.isAvailable;
       final clock=Stopwatch()..start();
       try{
-        final value=await DiscoverRequestScheduler.shared.schedule(runtime,operation,()=>runtime.watch(d.episode.url));
-        if(!allowed(d)||operation.cancelled)return;
+        final value=await DiscoverRequestScheduler.shared.schedule(runtime,operation,()async{
+          if(!current()||operation.cancelled)throw const DiscoverCancelled();
+          return runtime.watch(d.episode.url);
+        });
+        if(!current()||operation.cancelled)return;
         if(value is! ExtensionBangumiWatch||!_valid(value))throw StateError('Unavailable');
         final elapsed=clock.elapsedMilliseconds;
-        found.add((prepared:(destination:d,watch:value,manifest:null,extractionMs:elapsed),order:i));
+        found.add((prepared:(destination:d,watch:value,manifest:null,extractionMs:elapsed),order:i,runtime:runtime));
         if(!probes||preference.mode==SourceMode.manual||preference.mode==SourceMode.favorite||preference.mode==SourceMode.stability)return;
         final manifest=await inspect(value,operation);
-        if(allowed(d)&&!operation.cancelled&&manifest!=null){
+        if(current()&&!operation.cancelled&&manifest!=null){
           final index=found.indexWhere((r)=>r.order==i);
-          if(index>=0)found[index]=(prepared:(destination:d,watch:value,manifest:manifest,extractionMs:elapsed),order:i);
+          if(index>=0)found[index]=(prepared:(destination:d,watch:value,manifest:manifest,extractionMs:elapsed),order:i,runtime:runtime);
         }
       }catch(_){
         // Cancellation or an abandoned comparison is not a source failure.
-        if(allowed(d)&&!operation.cancelled)unawaited(UnifiedCatalogStore.recordQuality(
+        if(current()&&!operation.cancelled)unawaited(UnifiedCatalogStore.recordQuality(
           d.source.package,d.source.version,const PlaybackQualityResult(success:false,failed:true),epoch:epoch));
       }
     }
     try{
       // Honor explicit favorite without extra waits; only try compatible
       // alternatives if its extraction actually fails.
+      bool stillCurrent(({PreparedEpisode prepared,int order,Object runtime}) r)=>
+        allowed(r.prepared.destination)&&
+        identical(ExtensionUtils.runtimes[r.prepared.destination.source.package],r.runtime);
       if(preference.mode==SourceMode.favorite&&candidates.isNotEmpty&&
           candidates.first.source.package==preference.package){
         await resolve(0);
+        found.removeWhere((r)=>!stillCurrent(r));
         if(found.isEmpty&&!operation.cancelled)await Future.wait([for(var i=1;i<candidates.length;i++)resolve(i)]);
       }else{
         await Future.wait([for(var i=0;i<candidates.length;i++)resolve(i)]);
       }
       if(!active()||generation.cancelled)return null;
-      found.removeWhere((r)=>!allowed(r.prepared.destination));
+      found.removeWhere((r)=>!stillCurrent(r));
       found.sort((a,b)=>a.order.compareTo(b.order));
       return choose(found.map((r)=>r.prepared).toList(),preference,
         (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage);

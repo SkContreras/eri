@@ -1083,7 +1083,9 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     List<EpisodeDestination> rank(CanonicalEpisode ep)=>SourceSelection.rank(ep.destinations,_preference,
       (d)=>observations[d.source.package]??const SourceObservation(),coverage:coverage,origin:widget.origin);
     final ordered=_descending?rows.reversed.toList():rows;
-    final count=rows.where((e)=>rank(e).isNotEmpty).length;
+    // The count only needs eligibility, not a full quality ranking for
+    // every episode (visible cards still rank their own destinations).
+    final count=rows.where((e)=>e.destinations.any((d)=>SourceSelection.matches(d,_preference))).length;
     final audioName=_preference.audio?.name??'any';
     final editions=destinations.map((d)=>d.edition).toSet();
     final es=Localizations.localeOf(context).languageCode=='es';

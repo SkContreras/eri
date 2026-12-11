@@ -21,7 +21,7 @@ abstract final class UnifiedCatalogStore {
   static const equivalencesKey='sameeri.catalog.v1.equivalences';
   static const timelinesKey='sameeri.catalog.v1.timelines';
   static List<EpisodeTimelineBinding> timelines(int root){
-    final raw=_map(timelinesKey)[root.toString()];
+    final raw=_readMap(timelinesKey)[root.toString()];
     if(raw is! List<Object?>||raw.length>500)return const [];
     return raw.map(EpisodeTimelineBinding.decode).whereType<EpisodeTimelineBinding>().toList();
   }
@@ -51,11 +51,19 @@ abstract final class UnifiedCatalogStore {
     }catch(_){}
     return {};
   }
+  // Read-only lookups do not need to clone the entire Hive map.
+  static Map<Object?,Object?> _readMap(String key){
+    try{
+      final raw=JiruHubStorage.settings.get(key);
+      if(raw is Map<Object?,Object?>)return raw;
+    }catch(_){}
+    return const {};
+  }
   static String destination(String package,String url)=>jsonEncode([package,url]);
   static String _equivalenceKey(int root,int tmdb)=>jsonEncode([root,tmdb]);
   static List<OfficialEpisodeEquivalence> equivalences(OfficialAnimeStructure? graph,TMDBDetail? tmdb){
     if(graph==null||tmdb==null)return const [];
-    final raw=_map(equivalencesKey)[_equivalenceKey(graph.root.id,tmdb.id)];
+    final raw=_readMap(equivalencesKey)[_equivalenceKey(graph.root.id,tmdb.id)];
     if(raw is! List<Object?>)return const [];
     final rows=raw.map(OfficialEpisodeEquivalence.decode).whereType<OfficialEpisodeEquivalence>().toList();
     return rows.length==raw.length&&validEquivalences(graph,tmdb,rows)?rows:const [];
@@ -75,7 +83,7 @@ abstract final class UnifiedCatalogStore {
     try{await JiruHubStorage.settings.put(equivalencesKey,all);changes.bump();return true;}catch(_){return false;}
   }
   static Map<Object?,Object?>? _binding(String package,String url){
-    return _bindingValue(package,_map(bindingsKey)[destination(package,url)]);
+    return _bindingValue(package,_readMap(bindingsKey)[destination(package,url)]);
   }
   static Map<Object?,Object?>? _bindingValue(String package,Object? raw){
     if(raw is! Map<Object?,Object?>||raw['conflict']==true)return null;
@@ -104,11 +112,12 @@ abstract final class UnifiedCatalogStore {
       if(previous!=null&&previous.root!=root){result.remove(id);conflicts.add(id);return;}
       result[id]=(root:root,title:title);
     }
-    for(final entry in _map(seriesKey).entries){
-      final id=int.tryParse(entry.key),value=entry.value;
+    final now=DateTime.now().millisecondsSinceEpoch;
+    for(final entry in _readMap(seriesKey).entries){
+      final id=entry.key is String?int.tryParse(entry.key as String):null,value=entry.value;
       if(id==null||value is! Map<Object?,Object?>||value['conflict']==true||
         value['root'] is! int||value['title'] is! String||value['at'] is! int)continue;
-      if(DateTime.now().millisecondsSinceEpoch-(value['at'] as int)>const Duration(days:90).inMilliseconds)continue;
+      if(now-(value['at'] as int)>const Duration(days:90).inMilliseconds)continue;
       add(id,value['root'] as int,value['title'] as String);
     }
     final rows=media.map(OfficialInstallment.decode).whereType<OfficialInstallment>().toList();
@@ -125,9 +134,10 @@ abstract final class UnifiedCatalogStore {
   }
   static Map<CatalogSourceKey,({int root,int release,String title})> destinationIndex(){
     final result=<CatalogSourceKey,({int root,int release,String title})>{};
-    for(final entry in _map(bindingsKey).entries){
+    for(final entry in _readMap(bindingsKey).entries){
       try{
-        final key=jsonDecode(entry.key),value=entry.value;
+        if(entry.key is! String)continue;
+        final key=jsonDecode(entry.key as String),value=entry.value;
         if(key is! List<Object?>||key.length!=2||key[0] is! String||key[1] is! String||
           value is! Map<Object?,Object?>||value['conflict']==true||value['root'] is! int||
           value['release'] is! int||value['title'] is! String)continue;
@@ -165,26 +175,45 @@ abstract final class UnifiedCatalogStore {
     });
     return rows.firstOrNull?.key??origin;
   }
-  static List<({String url,int release})> knownSources(int root,String package){
-    final result=<({String url,int release})>[];
-    // Read one snapshot. Calling _binding for every key copied the entire
-    // persisted map repeatedly, even though only twelve matches are returned.
-    final bindings=_map(bindingsKey);
-    for(final key in bindings.keys){
+  static List<({String url,int release})> knownSources(int root,String package)=>
+      knownSourcesByPackage(root,[package])[package]??const [];
+
+  /// One scan for all requested packages, retaining the original per-source
+  /// order, version checks and twelve-result limit.
+  static Map<String,List<({String url,int release})>> knownSourcesByPackage(
+      int root,Iterable<String> packages){
+    final requested=packages.toSet();
+    final result=<String,List<({String url,int release})>>{};
+    if(requested.isEmpty)return result;
+    final bindings=_readMap(bindingsKey);
+    for(final key in bindings.keys.whereType<String>()){
       try{
         final decoded=jsonDecode(key);
-        if(decoded is! List<Object?>||decoded.length!=2||decoded.first!=package||decoded[1] is! String)continue;
-        final url=decoded[1] as String;
+        if(decoded is! List<Object?>||decoded.length!=2||decoded.first is! String||decoded[1] is! String)continue;
+        final package=decoded.first as String,url=decoded[1] as String;
+        if(!requested.contains(package))continue;
+        final rows=result.putIfAbsent(package,()=>[]);
+        if(rows.length>=12)continue;
         final raw=_bindingValue(package,bindings[destination(package,url)]);
-        if(raw!=null&&raw['root']==root&&raw['release'] is int)result.add((url:url,release:raw['release'] as int));
-        if(result.length==12)break;
+        if(raw!=null&&raw['root']==root&&raw['release'] is int){
+          rows.add((url:url,release:raw['release'] as int));
+          if(rows.length==12)requested.remove(package);
+          if(requested.isEmpty)break;
+        }
       }catch(_){}
     }
     return result;
   }
-  static Future<void> remember(UnifiedEpisodeCatalog catalog)async{
+  static Future<void> _rememberTail=Future<void>.value();
+  static Future<void> remember(UnifiedEpisodeCatalog catalog){
+    final next=_rememberTail.then((_)=>_remember(catalog));
+    _rememberTail=next.catchError((Object _){});
+    return next;
+  }
+  static Future<void> _remember(UnifiedEpisodeCatalog catalog)async{
     if(!catalog.structure.complete)return;
     final all=_map(bindingsKey);
+    var bindingsChanged=false;
     final seen=<String>{};
     for(final episode in catalog.episodes){
       for(final d in episode.destinations){
@@ -195,26 +224,49 @@ abstract final class UnifiedCatalogStore {
         final old=all[key];
         final conflict=old is Map<Object?,Object?>&&(old['conflict']==true||
           old['version']==d.source.version&&(old['root']!=catalog.structure.root.id||old['release']!=release.id));
-        all.remove(key);
-        all[key]=conflict?{'conflict':true}:{'root':catalog.structure.root.id,'release':release.id,
+        final next=conflict?{'conflict':true}:{'root':catalog.structure.root.id,'release':release.id,
           'version':d.source.version,'title':catalog.structure.root.title};
+        if(old is Map&&old.length==next.length&&next.entries.every((e)=>old[e.key]==e.value))continue;
+        all.remove(key);
+        all[key]=next;
+        bindingsChanged=true;
       }
     }
-    while(all.length>3000){all.remove(all.keys.first);}
+    while(all.length>3000){all.remove(all.keys.first);bindingsChanged=true;}
     final series=_map(seriesKey);
+    var seriesChanged=false;
+    final now=DateTime.now().millisecondsSinceEpoch;
     for(final release in catalog.structure.releases){
       final key=release.id.toString(),old=series[key];
       final conflict=old is Map<Object?,Object?>&&(old['conflict']==true||old['root']!=catalog.structure.root.id);
+      if(old is Map&&(
+        conflict&&old['conflict']==true||
+        !conflict&&old['root']==catalog.structure.root.id&&old['title']==catalog.structure.root.title&&
+          old['at'] is int&&now-(old['at'] as int)>=0&&now-(old['at'] as int)<const Duration(days:1).inMilliseconds
+      ))continue;
       series.remove(key);
       series[key]=conflict?{'conflict':true}:{'root':catalog.structure.root.id,
-        'title':catalog.structure.root.title,'at':DateTime.now().millisecondsSinceEpoch};
+        'title':catalog.structure.root.title,'at':now};
+      seriesChanged=true;
     }
-    while(series.length>3000){series.remove(series.keys.first);}
-    try{await JiruHubStorage.settings.put(bindingsKey,all);await JiruHubStorage.settings.put(seriesKey,series);changes.bump();}catch(_){}
+    while(series.length>3000){series.remove(series.keys.first);seriesChanged=true;}
+    var persisted=false;
+    try{
+      if(bindingsChanged){
+        await JiruHubStorage.settings.put(bindingsKey,all);
+        persisted=true;
+      }
+      if(seriesChanged){
+        await JiruHubStorage.settings.put(seriesKey,series);
+        persisted=true;
+      }
+    }catch(_){}finally{
+      if(persisted)changes.bump();
+    }
   }
 
   static SourcePreference preference(int? root){
-    final all=_map(preferencesKey),raw=(root==null?null:all['$root'])??all['global'];
+    final all=_readMap(preferencesKey),raw=(root==null?null:all['$root'])??all['global'];
     if(raw is! Map<Object?,Object?>)return const SourcePreference();
     final mode=SourceMode.values.where((m)=>m.name==raw['mode']).firstOrNull??SourceMode.auto;
     final audio=CatalogAudio.values.where((a)=>a.name==raw['audio']).firstOrNull;
@@ -261,7 +313,7 @@ abstract final class UnifiedCatalogStore {
   ]);
   static SourceObservation observation(String package,String version,{String? server}){
     if(!qualityLearningEnabled)return const SourceObservation();
-    return SourceObservation.decode(_map(qualityKey)[_qualityKey(package,version,server:server)])
+    return SourceObservation.decode(_readMap(qualityKey)[_qualityKey(package,version,server:server)])
       .fresh(DateTime.now().millisecondsSinceEpoch);
   }
   static Future<void> recordQuality(String package,String version,PlaybackQualityResult sample,

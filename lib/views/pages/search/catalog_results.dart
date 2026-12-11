@@ -141,8 +141,9 @@ class CatalogResults {
         return 2;
       }
       final positions = {for (var i = 0; i < titles.length; i++) titles[i]: i};
+      final ranks = {for (final title in titles) title: rank(title)};
       titles.sort((a, b) {
-        final order = rank(a).compareTo(rank(b));
+        final order = ranks[a]!.compareTo(ranks[b]!);
         return order == 0 ? positions[a]!.compareTo(positions[b]!) : order;
       });
     }
@@ -198,8 +199,9 @@ class CatalogResults {
     final positions = {for (int i = 0; i < rows.length; i++) rows[i]: i};
     num? value(CatalogTitle item) => order == CatalogOrder.popular ? item.relativePopularity :
         item.releaseDate == null ? null : int.parse(item.releaseDate!.replaceAll('-', '').padRight(8, '0'));
+    final values = {for(final row in rows) row:value(row)};
     rows.sort((a, b) {
-      final left = value(a), right = value(b);
+      final left = values[a], right = values[b];
       if (left == null && right != null) return 1;
       if (right == null && left != null) return -1;
       final cmp = (left ?? 0).compareTo(right ?? 0);
@@ -249,7 +251,7 @@ class CatalogDisplayGroup {
   final bool possible, artwork;
   final int? canonicalRoot;
   final String? canonicalTitle;
-  int get sourceCount => matches.map((match) => match.source.package).toSet().length;
+  late final int sourceCount = matches.map((match) => match.source.package).toSet().length;
 }
 
 class _VisualAssociation {

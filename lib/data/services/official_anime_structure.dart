@@ -6,10 +6,11 @@ typedef OfficialSeasonPlacement = ({int season,int firstEpisode,int count});
 
 /// An AniList release is not necessarily a TV season.
 class OfficialInstallment {
-  OfficialInstallment({required this.id,required this.title,required this.aliases,
+  OfficialInstallment({required this.id,required this.title,required List<String> aliases,
     required this.format,required this.count,required this.date,required this.finished,
     required this.prequels,required this.sequels,required this.related,
-    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false,this.anidbId});
+    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false,this.anidbId})
+    :aliases=List.unmodifiable(aliases);
   final int id;
   final int? count,malId, airedCount, anidbId;
   final bool airing;
@@ -20,9 +21,10 @@ class OfficialInstallment {
   final List<String> aliases;
   final Set<int> prequels,sequels,related;
   bool get regular=>const {'TV','TV_SHORT','ONA'}.contains(format);
-  Set<String> get bases=>aliases.map((a)=>SeasonTitle.parse(a,allowRoman:true))
-    .where((a)=>!a.special&&a.base.isNotEmpty).map((a)=>SeasonTitle.key(a.base)).toSet();
-  bool exactTitle(String value)=>aliases.any((a)=>SeasonTitle.key(a)==SeasonTitle.key(value));
+  late final Set<String> bases=Set.unmodifiable(aliases.map((a)=>SeasonTitle.parse(a,allowRoman:true))
+    .where((a)=>!a.special&&a.base.isNotEmpty).map((a)=>SeasonTitle.key(a.base)));
+  late final _aliasKeys=aliases.map(SeasonTitle.key).toSet();
+  bool exactTitle(String value)=>_aliasKeys.contains(SeasonTitle.key(value));
 
   static OfficialInstallment? decode(Object? value){
     if(value is! Map<Object?,Object?>||value['isAdult']!=false)return null;
