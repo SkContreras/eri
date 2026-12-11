@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
@@ -62,7 +64,10 @@ void main(){
   tearDown(()=>ExtensionUtils.runtimes.clear());
 
   test('verified Search destination feeds existing discovery without repeating its query',()async{
-    final source=_Source('source',fetch:(_)async=>ExtensionDetail(title:second.title));
+    final source=_Source('source',fetch:(_)async=>ExtensionDetail(title:second.title,
+      episodes:[ExtensionEpisodeGroup(title:'Episodes',urls:[
+        ExtensionEpisode(name:'Episode 1',url:'/ep/1'),
+      ])]));
     ExtensionUtils.runtimes['source']=source;
     final hint=SearchCatalogHint(source:source.extension,
       item:ExtensionListItem(title:second.title,url:'/known',episodeCount:1),
@@ -89,6 +94,89 @@ void main(){
       searchCandidates:[hint]);
     expect(found,isEmpty);
   });
+
+  test('verified Search providers take priority within the installed-runtime budget',()async{
+    for(var i=0;i<12;i++){
+      ExtensionUtils.runtimes['unrelated$i']=_Source('unrelated$i');
+    }
+    final source=_Source('verified',fetch:(_)async=>ExtensionDetail(title:second.title,
+      episodes:[ExtensionEpisodeGroup(title:'Episodes',urls:[
+        ExtensionEpisode(name:'Episode 1',url:'/ep/1'),
+      ])]));
+    ExtensionUtils.runtimes['verified']=source;
+    final hint=SearchCatalogHint(source:source.extension,
+      item:ExtensionListItem(title:second.title,url:'/known',episodeCount:1),
+      releaseId:2,rootId:1);
+    final found=<CatalogSourceDetail>[];
+    await UnifiedSourceDiscovery.discover(graph,origin:origin,
+      cancellation:DiscoverCancellation(),current:()=>true,onFound:found.add,
+      searchCandidates:[hint]);
+    expect(found.map((row)=>row.package),['verified']);
+    expect(source.details,['/known']);
+    final queried=ExtensionUtils.runtimes.values.cast<_Source>()
+      .where((runtime)=>runtime.searches.isNotEmpty||runtime.details.isNotEmpty);
+    expect(queried,hasLength(12));
+    expect((ExtensionUtils.runtimes['unrelated11'] as _Source).searches,isEmpty);
+  });
+
+  test('an empty verified Search detail does not suppress a playable fallback',()async{
+    final source=_Source('source',
+      lookup:(query)async=>query==second.title?[
+        ExtensionListItem(title:second.title,url:'/playable',episodeCount:1),
+      ]:[],
+      fetch:(url)async=>ExtensionDetail(title:second.title,
+        episodes:url=='/empty'?[]:[ExtensionEpisodeGroup(title:'Episodes',urls:[
+          ExtensionEpisode(name:'Episode 1',url:'/ep/1'),
+        ])]));
+    ExtensionUtils.runtimes['source']=source;
+    final hint=SearchCatalogHint(source:source.extension,
+      item:ExtensionListItem(title:second.title,url:'/empty',episodeCount:1),
+      releaseId:2,rootId:1);
+    final found=<CatalogSourceDetail>[];
+    await UnifiedSourceDiscovery.discover(graph,origin:origin,
+      cancellation:DiscoverCancellation(),current:()=>true,onFound:found.add,
+      searchCandidates:[hint]);
+    expect(source.details,['/empty','/playable']);
+    expect(found.map((row)=>row.url),['/playable']);
+    expect(UnifiedEpisodeCatalog.build(graph,null,found).playable,isTrue);
+    expect(CatalogDetailCache.shared.read(source,'/empty'),isNull);
+  });
+
+  for(final reenable in [false,true]){
+    test('late Search details are discarded after metadata permission changes (reenable: $reenable)',()async{
+      final requested=Completer<void>(),response=Completer<ExtensionDetail>();
+      final source=_Source('source',fetch:(_){
+        requested.complete();
+        return response.future;
+      });
+      ExtensionUtils.runtimes['source']=source;
+      settings.valuesByKey[SettingKey.homeMetadata]=true;
+      final cancellation=DiscoverCancellation();
+      final hint=SearchCatalogHint(source:source.extension,
+        item:ExtensionListItem(title:second.title,url:'/late',episodeCount:1),
+        releaseId:2,rootId:1);
+      final found=<CatalogSourceDetail>[];
+      final work=UnifiedSourceDiscovery.discover(graph,origin:origin,
+        cancellation:cancellation,current:()=>AnimeDiscovery.metadataEnabled,
+        onFound:found.add,searchCandidates:[hint]);
+      await requested.future;
+      settings.valuesByKey[SettingKey.homeMetadata]=false;
+      if(reenable){
+        // The detail controller cancels the old generation on every setting
+        // change, even if the user enables metadata again before it finishes.
+        cancellation.cancel('Metadata permission changed');
+        settings.valuesByKey[SettingKey.homeMetadata]=true;
+      }
+      response.complete(ExtensionDetail(title:second.title,
+        episodes:[ExtensionEpisodeGroup(title:'Episodes',urls:[
+          ExtensionEpisode(name:'Episode 1',url:'/ep/1'),
+        ])]));
+      await work;
+      expect(found,isEmpty);
+      expect(source.searches,isEmpty);
+      expect(CatalogDetailCache.shared.read(source,'/late'),isNull);
+    });
+  }
 
   test('shared aliases reuse search results and a stale hint reuses detail',()async{
     final source=_Source('source',lookup:(query)async=>query=='Common'?[

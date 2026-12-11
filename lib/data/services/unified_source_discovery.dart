@@ -21,11 +21,27 @@ abstract final class UnifiedSourceDiscovery {
     Iterable<SearchCatalogHint> searchCandidates=const [],
   })async{
     final clock=Stopwatch()..start();
-    final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
-      runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).take(12).toList();
+    final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
+    final installed=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
+      runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).toList();
+    final hints=<String,List<SearchCatalogHint>>{};
+    for(final candidate in searchCandidates.take(24)){
+      final runtime=ExtensionUtils.runtimes[candidate.package];
+      if(runtime==null||!installed.contains(runtime)||candidate.version!=runtime.extension.version||
+          !releases.any((release)=>release.id==candidate.releaseId)||
+          candidate.rootId!=null&&structure.complete&&candidate.rootId!=structure.root.id){
+        continue;
+      }
+      hints.putIfAbsent(candidate.package,()=>[]).add(candidate);
+    }
+    // The request budget must not discard a provider already verified by
+    // Search merely because it was installed after unrelated extensions.
+    final runtimes=[
+      ...installed.where((runtime)=>hints.containsKey(runtime.extension.package)),
+      ...installed.where((runtime)=>!hints.containsKey(runtime.extension.package)),
+    ].take(12).toList();
     CatalogPageCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
     CatalogDetailCache.shared.retainRuntimes(ExtensionUtils.runtimes.values);
-    final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
     final total=structure.complete&&releases.every((r)=>r.finished&&r.count!=null)
       ?releases.fold<int>(0,(sum,r)=>sum+r.count!):null;
     int? comparableCount(OfficialInstallment release,ExtensionListItem item)=>
@@ -40,11 +56,6 @@ abstract final class UnifiedSourceDiscovery {
       identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)&&!runtime.extension.nsfw;
     final cachedByPackage=UnifiedCatalogStore.knownSourcesByPackage(
       structure.root.id,runtimes.map((r)=>r.extension.package));
-    final hints=<String,List<SearchCatalogHint>>{};
-    for(final candidate in searchCandidates.take(24)){
-      if(candidate.rootId!=null&&structure.complete&&candidate.rootId!=structure.root.id)continue;
-      hints.putIfAbsent(candidate.package,()=>[]).add(candidate);
-    }
     final seen=<CatalogSourceKey>{origin.key};
     final queue=runtimes.iterator;
     Future<void> worker()async{
@@ -85,6 +96,12 @@ abstract final class UnifiedSourceDiscovery {
             if(!active(runtime)||!row.applies(runtime.extension,row.url,detail,
                 knownIds:[UnifiedCatalogStore.releaseFor(row.package,row.url)])||
                 !row.confirms(release,detail))continue;
+            // An identity-only or failed extraction must not replace a
+            // playable cached destination or the normal search fallback.
+            if(detail.episodes?.any((group)=>group.urls.any(
+                (episode)=>episode.url.trim().isNotEmpty))!=true){
+              continue;
+            }
             final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
               name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.releaseId,
               releaseDate:row.releaseDate,reportedCount:row.reportedCount,

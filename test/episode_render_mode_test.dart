@@ -14,8 +14,8 @@ void main() {
     expect(resolveEpisodeRenderMode(saved: 'software').requestHardware, isFalse);
   });
 
-  test('Linux uses copy-back decoding only in Hardware mode', () {
-    expect(EpisodeRenderMode.hardware.linuxHwdec, 'vaapi-copy');
+  test('Linux selects supported copy-back decoders only in Hardware mode', () {
+    expect(EpisodeRenderMode.hardware.linuxHwdec, 'auto-copy');
     expect(EpisodeRenderMode.auto.linuxHwdec, 'no');
     expect(EpisodeRenderMode.software.linuxHwdec, 'no');
   });

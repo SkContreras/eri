@@ -424,6 +424,135 @@ void main() {
       throwsA(isA<DownloadFailure>().having((e)=>e.code,'code','sizeLimit')));
   });
 
+  for (final scenario in [
+    (name: 'reserved quota', maximum: mp4.length * 2, quota: mp4.length * 2,
+      freeSpace: false, fits: true),
+    (name: 'partially reserved quota', maximum: mp4.length * 3 ~/ 2, quota: mp4.length * 2,
+      freeSpace: false, fits: true),
+    (name: 'reserved disk space', maximum: mp4.length * 2, quota: mp4.length * 4,
+      freeSpace: true, fits: true),
+    (name: 'exhausted quota', maximum: mp4.length * 2, quota: mp4.length,
+      freeSpace: false, fits: false),
+  ]) {
+    test('concurrent downloads recheck ${scenario.name} after an active transfer', () async {
+      final root = destination('concurrent-space');
+      final first = request('first'), second = request('second');
+      late EpisodeDownloadManager manager;
+      manager = EpisodeDownloadManager(
+        directory: () => root, quotaBytes: scenario.quota, diskReserveBytes: 0,
+        spaceProbe: scenario.freeSpace ? (_) async => mp4.length * 2 - manager.totalBytes : null,
+        transport: EpisodeDownloadTransport(allowLoopbackForTests: true,
+          maxBytes: scenario.maximum),
+        resolver: (r, _) async* {
+          yield DownloadMedia(base.resolve(r.id == first.id ? 'range' : 'mp4'), hls: false);
+        });
+      addTearDown(manager.pauseForExit);
+      await manager.enqueue(first);
+      await until(() => manager.entryFor(first.id)?.received == 20);
+      await manager.enqueue(second);
+      await Future<void>.delayed(Duration.zero);
+      expect(manager.entryFor(second.id)?.state, DownloadState.queued);
+      expect(hits['/mp4'], isNull);
+      releaseRange.complete();
+      await until(() => manager.entryFor(first.id)?.state == DownloadState.completed &&
+        manager.entryFor(second.id)?.state ==
+          (scenario.fits ? DownloadState.completed : DownloadState.failed));
+      if (scenario.fits) {
+        expect(manager.totalBytes, mp4.length * 2);
+        expect(hits['/mp4'], 1);
+      } else {
+        expect(manager.entryFor(second.id)?.error, 'insufficientSpace');
+        expect(hits['/mp4'], isNull);
+      }
+    });
+  }
+
+  test('a download waiting for space can be cancelled and retried', () async {
+    final root = destination('cancel-space-wait');
+    final first = request('first'), second = request('second');
+    final manager = EpisodeDownloadManager(
+      directory: () => root, quotaBytes: mp4.length * 2, transport: transport,
+      resolver: (r, _) async* {
+        yield DownloadMedia(base.resolve(r.id == first.id ? 'range' : 'mp4'), hls: false);
+      });
+    addTearDown(manager.pauseForExit);
+    await manager.enqueue(first);
+    await until(() => manager.entryFor(first.id)?.received == 20);
+    await manager.enqueue(second);
+    await Future<void>.delayed(Duration.zero);
+    expect(manager.entryFor(second.id)?.state, DownloadState.queued);
+    manager.stop(second.id, pause: false);
+    await until(() => manager.entryFor(second.id)?.state == DownloadState.cancelled &&
+      manager.canRetry(second.id));
+    expect(hits['/mp4'], isNull);
+    releaseRange.complete();
+    await until(() => manager.entryFor(first.id)?.state == DownloadState.completed);
+    await manager.retry(second.id);
+    await until(() => manager.entryFor(second.id)?.state == DownloadState.completed);
+    expect(manager.totalBytes, mp4.length * 2);
+  });
+
+  test('capacity waiters keep their order ahead of newly started jobs', () async {
+    final root = destination('space-wait-order');
+    final first = request('first'), second = request('second'), third = request('third');
+    final resolved = <String>[];
+    final manager = EpisodeDownloadManager(
+      directory: () => root, quotaBytes: mp4.length * 2, transport: transport,
+      resolver: (r, _) async* {
+        resolved.add(r.id);
+        yield DownloadMedia(base.resolve(r.id == first.id ? 'range' : 'mp4'), hls: false);
+      });
+    addTearDown(manager.pauseForExit);
+    await manager.enqueue(first);
+    await until(() => manager.entryFor(first.id)?.received == 20);
+    await manager.enqueue(second);
+    await Future<void>.delayed(Duration.zero);
+    await manager.enqueue(third);
+    expect(manager.entryFor(second.id)?.state, DownloadState.queued);
+    expect(manager.entryFor(third.id)?.state, DownloadState.queued);
+    releaseRange.complete();
+    await until(() => manager.entries.every((entry) => !entry.running));
+    expect(manager.entryFor(first.id)?.state, DownloadState.completed);
+    expect(manager.entryFor(second.id)?.state, DownloadState.completed);
+    expect(manager.entryFor(third.id)?.state, DownloadState.failed);
+    expect(manager.entryFor(third.id)?.error, 'insufficientSpace');
+    expect(resolved, [first.id, second.id]);
+  });
+
+  for (final cancelSecond in [true, false]) {
+    test('cancelling ${cancelSecond ? 'the first' : 'a later'} reservation waiter releases its turn', () async {
+      final root = destination('cancel-reservation-turn');
+      final first = request('first'), second = request('second'), third = request('third');
+      final cancelled = cancelSecond ? second : third;
+      final remaining = cancelSecond ? third : second;
+      final resolved = <String>[];
+      final manager = EpisodeDownloadManager(
+        directory: () => root, concurrency: 3,
+        quotaBytes: mp4.length * 2, transport: transport,
+        resolver: (r, _) async* {
+          resolved.add(r.id);
+          yield DownloadMedia(base.resolve(r.id == first.id ? 'range' : 'mp4'), hls: false);
+        });
+      addTearDown(manager.pauseForExit);
+      await manager.enqueue(first);
+      await until(() => manager.entryFor(first.id)?.received == 20);
+      await manager.enqueue(second);
+      await manager.enqueue(third);
+      await Future<void>.delayed(Duration.zero);
+      manager.stop(cancelled.id, pause: false);
+      await until(() => manager.entryFor(cancelled.id)?.state == DownloadState.cancelled &&
+        manager.canRetry(cancelled.id));
+      expect(manager.entryFor(first.id)?.received, 20);
+      expect(manager.entryFor(remaining.id)?.state, DownloadState.queued);
+      releaseRange.complete();
+      await until(() => manager.entries.every((entry) => !entry.running));
+      expect(manager.entryFor(first.id)?.state, DownloadState.completed);
+      expect(manager.entryFor(remaining.id)?.state, DownloadState.completed);
+      expect(manager.entryFor(cancelled.id)?.state, DownloadState.cancelled);
+      expect(resolved, [first.id, remaining.id]);
+    });
+  }
+
   test('generated local HLS rejects malformed sequence and missing target duration', () {
     const valid='#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg-00000.ts\n#EXT-X-ENDLIST\n';
     expect(EpisodeDownloadTransport.validLocalPlaylist(valid,{'seg-00000.ts'}),true);

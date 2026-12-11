@@ -171,6 +171,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
   final int concurrency, quotaBytes, diskReserveBytes;
   final Future<int?> Function(Directory)? spaceProbe;
   final _reservations = <String,int>{};
+  final _reservationQueue = Queue<String>();
+  Completer<void> _reservationChanged = Completer<void>();
   final _entries = <String, DownloadEntry>{};
   final _aliases = <String, Set<String>>{};
   final _requests = <String, EpisodeDownloadRequest>{};
@@ -487,23 +489,65 @@ class EpisodeDownloadManager extends ChangeNotifier {
   }
 
   Future<int> _reserve(DownloadEntry entry, DownloadToken token) async {
-    int? free;
-    try { free = await spaceProbe?.call(_root); } catch (_) { /* Quota still applies. */ }
-    token.check();
-    final reserved = _reservations.values.fold<int>(0,(sum,n)=>sum+n);
-    final stored = _entries.values.where((e)=>e.id!=entry.id && !_reservations.containsKey(e.id))
-      .fold<int>(0,(sum,e)=>sum+(e.received>0?e.received:0));
-    final quotaRemaining = quotaBytes - stored - reserved;
-    var limit = _transport.maxBytes < quotaRemaining ? _transport.maxBytes : quotaRemaining;
-    if (free != null) {
-      // Free space already excludes this job's existing partial. Other
-      // outstanding reservations are conservatively subtracted in full.
-      final available = free - diskReserveBytes - reserved + (entry.received>0?entry.received:0);
-      if (available < limit) limit = available;
+    _reservationQueue.add(entry.id);
+    try {
+      while (true) {
+        token.check();
+        // Preserve arrival order even if a newly started job can probe disk
+        // space before an older capacity waiter resumes.
+        if (_reservationQueue.first != entry.id) {
+          await _waitForReservationChange(token);
+          continue;
+        }
+        int? free;
+        try { free = await spaceProbe?.call(_root); } catch (_) { /* Quota still applies. */ }
+        token.check();
+        final reserved = _reservations.values.fold<int>(0,(sum,n)=>sum+n);
+        final stored = _entries.values.where((e)=>e.id!=entry.id && !_reservations.containsKey(e.id))
+          .fold<int>(0,(sum,e)=>sum+(e.received>0?e.received:0));
+        final quotaRemaining = quotaBytes - stored - reserved;
+        var limit = _transport.maxBytes < quotaRemaining ? _transport.maxBytes : quotaRemaining;
+        if (free != null) {
+          // Free space already excludes this job's existing partial. Other
+          // outstanding reservations are conservatively subtracted in full.
+          final available = free - diskReserveBytes - reserved + (entry.received>0?entry.received:0);
+          if (available < limit) limit = available;
+        }
+        // Another transfer reserves its maximum, not its final size. Wait for
+        // that reservation to settle instead of rejecting work that may fit,
+        // or imposing a smaller limit that would cause a false sizeLimit error.
+        if (reserved > 0 && limit < _transport.maxBytes) {
+          await _waitForReservationChange(token);
+          continue;
+        }
+        if (limit <= 0) throw const DownloadFailure('insufficientSpace');
+        _reservations[entry.id] = limit;
+        return limit;
+      }
+    } finally {
+      _reservationQueue.remove(entry.id);
+      _notifyReservationChange();
     }
-    if (limit <= 0) throw const DownloadFailure('insufficientSpace');
-    _reservations[entry.id] = limit;
-    return limit;
+  }
+
+  Future<void> _waitForReservationChange(DownloadToken token) async {
+    final cancelled = Completer<void>();
+    final detach = token.onCancel(() => cancelled.complete());
+    try {
+      await Future.any([_reservationChanged.future, cancelled.future]);
+      token.check();
+    } finally { detach(); }
+  }
+
+  void _notifyReservationChange() {
+    final changed = _reservationChanged;
+    _reservationChanged = Completer<void>();
+    changed.complete();
+  }
+
+  void _releaseReservation(String id) {
+    if (_reservations.remove(id) == null) return;
+    _notifyReservationChange();
   }
 
   void _state(DownloadEntry e, DownloadState state, {String? error}) {
@@ -519,8 +563,9 @@ class EpisodeDownloadManager extends ChangeNotifier {
       job = _job(e.id);
       _removeChild(job, 'media');
       if (!_resume.containsKey(e.id)) _removeChild(job, 'staging');
-      _state(e, DownloadState.resolving);
       final limit = await _reserve(e,token);
+      token.check();
+      _state(e, DownloadState.resolving);
       String? failure;
       var supported = false;
       await for (final media in _resolve(request, token)) {
@@ -622,7 +667,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
         if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
         try { _persist(e); } catch (_) { e.error = 'storageError'; }
       }
-      _reservations.remove(e.id);
+      _releaseReservation(e.id);
       _active.remove(e.id); _stopStates.remove(e.id);
       notifyListeners(); _pump();
     }

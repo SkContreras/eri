@@ -17,6 +17,10 @@ import 'package:jiruhub/views/pages/search/unified_catalog.dart';
 import 'discover_catalog_test.dart' show Source;
 
 void main() {
+  // This export needs downloaded covers, Linux fonts and an output directory.
+  // Keep the regular test suite independent of those optional fixtures, while
+  // still failing on missing fixtures when the preview workflow opts in.
+  final previewEnabled = Platform.environment['ERI_DISCOVER_PREVIEW'] == '1';
   for (final width in [1480, 1648, 1860, 390]) {
     testWidgets('render Discover at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -24,7 +28,10 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final layout = DiscoverGridLayout.resolve(width - DiscoverGridLayout.panelPadding.horizontal);
-      final dir = Platform.environment['RUNNER_TEMP']!;
+      final dir = Platform.environment['RUNNER_TEMP'];
+      if (dir == null || dir.isEmpty) {
+        fail('ERI_DISCOVER_PREVIEW=1 requires RUNNER_TEMP and preview_covers.py fixtures.');
+      }
       final rows = jsonDecode(File('$dir/covers.json').readAsStringSync()) as List;
       final entries = <ExtensionListItem>[];
       await tester.runAsync(() async {
@@ -86,6 +93,6 @@ void main() {
         bitmap.dispose();
       });
       expect(tester.takeException(), isNull);
-    });
+    }, skip: !previewEnabled);
   }
 }

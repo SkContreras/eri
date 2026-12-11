@@ -173,6 +173,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       Widget dialog(BuildContext context) {
         final visible = available.where(_available).toList();
         if (visible.isEmpty) return SimpleDialog(title: Text('common.no-result'.i18n));
+        final showTitles = group.possible || group.artwork ||
+            visible.map(group.releaseFor).whereType<int>().toSet().length > 1;
         return SimpleDialog(
           title: Text(visible.first.item.title),
           children: [
@@ -189,7 +191,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min, children: [
                     Text(match.source.name),
-                    if (group.possible || group.artwork)
+                    if (showTitles)
                       Text([
                         match.item.title,
                         if (DiscoverIdentityIndex.itemYear(match.item) case final year?) '$year',
@@ -210,7 +212,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         return candidates.firstWhere((m)=>m.source.package==preferred,orElse:()=>candidates.first);
       }
       final selected = available.length == 1 ? available.first :
-        !bySource&&group.verified ? anchor() : await showDialog<CatalogMatch>(
+        !bySource&&widget.episodeEngineEnabled&&group.verified ? anchor() : await showDialog<CatalogMatch>(
         context: context, builder: (context) {
           final changes = widget.accessChanges;
           return changes == null ? dialog(context) : ValueListenableBuilder<int>(

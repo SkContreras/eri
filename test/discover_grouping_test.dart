@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/pages/search/catalog_results.dart';
 import 'package:jiruhub/views/pages/search/discover_poster.dart';
@@ -44,11 +45,69 @@ void main() {
         source('B',[row('Estrella',date:'2024-04-03',count:12,url:'/b')])],
       cachedMedia:[anime(42)],query:'Hoshi',type:ExtensionType.bangumi,controller:input,
       onSearch:(_) {},onType:(_) {},onMore:(){},onSource:(_){},
+      episodeEngineEnabled:true,
       onOpenVerifiedDetail:(match,hint)async{opened.add(hint.releaseId);},
     ))));
     tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
     await tester.pumpAndSettle();
     expect(opened,[42]);expect(find.byType(SimpleDialog),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('verified providers remain selectable while the episode engine is disabled', (tester) async {
+    tester.view.physicalSize=const Size(1648,1080);tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final input=TextEditingController();addTearDown(input.dispose);
+    final opened=<String>[];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:UnifiedCatalog(
+      sources:[source('A',[row('Hoshi',date:'2024-04-03',count:12,url:'/a')]),
+        source('B',[row('Estrella',date:'2024-04-03',count:12,url:'/b')])],
+      cachedMedia:[anime(42)],query:'Hoshi',type:ExtensionType.bangumi,controller:input,
+      onSearch:(_) {},onType:(_) {},onMore:(){},onSource:(_){},
+      episodeEngineEnabled:false,
+      onOpenVerifiedDetail:(match,hint)async{opened.add('${match.source.package}:${hint.url}');},
+    ))));
+    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
+    await tester.pumpAndSettle();
+    expect(opened,isEmpty);
+    expect(find.byType(SimpleDialog),findsOneWidget);
+    await tester.tap(find.widgetWithText(SimpleDialogOption,'B'));
+    await tester.pumpAndSettle();
+    expect(opened,['B:/b']);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('preferred sequel keeps its release identity and the verified alternatives', (tester) async {
+    tester.view.physicalSize=const Size(1648,1080);tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final input=TextEditingController();addTearDown(input.dispose);
+    final media=[
+      {...anime(42),'format':'TV','status':'FINISHED',
+        'title':{'romaji':'Hoshi'},'synonyms':<String>[],
+        'relations':{'edges':[{'relationType':'SEQUEL','node':{'id':43,'type':'ANIME','isAdult':false}}]}},
+      {...anime(43,year:2025),'format':'TV','status':'FINISHED',
+        'title':{'romaji':'Hoshi Season 2'},'synonyms':<String>[],
+        'relations':{'edges':[{'relationType':'PREQUEL','node':{'id':42,'type':'ANIME','isAdult':false}}]}},
+    ];
+    SearchCatalogHint? opened;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:UnifiedCatalog(
+      sources:[source('A',[
+        row('Hoshi',date:'2024-04-03',count:12,url:'/a1'),
+        row('Hoshi Season 2',date:'2025-04-03',count:12,url:'/a2'),
+      ]),source('B',[row('Hoshi Season 2',date:'2025-04-03',count:12,url:'/b2')])],
+      cachedMedia:media,query:'Hoshi',type:ExtensionType.bangumi,controller:input,
+      preferredAnimeId:43,episodeEngineEnabled:true,
+      onSearch:(_) {},onType:(_) {},onMore:(){},onSource:(_){},
+      onOpenVerifiedDetail:(match,hint)async{opened=hint;},
+    ))));
+    expect(find.byType(DiscoverPoster),findsOneWidget);
+    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
+    await tester.pumpAndSettle();
+    expect(['/a2','/b2'],contains(opened?.url));
+    expect(opened?.releaseId,43);
+    expect(opened?.rootId,42);
+    expect([(opened!.url,opened!.releaseId),
+      ...opened!.alternatives.map((hint)=>(hint.url,hint.releaseId))],
+      unorderedEquals([('/a1',42),('/a2',43),('/b2',43)]));
+    expect(find.byType(SimpleDialog),findsNothing);
     expect(tester.takeException(),isNull);
   });
   test('artwork keys recognize AniList size variants and MAL artwork, not arbitrary URLs', () {

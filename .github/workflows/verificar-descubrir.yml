@@ -39,6 +39,8 @@ jobs:
       - name: Renderizar el catálogo
         id: render
         if: (success() || failure()) && hashFiles('test/preview_discover_test.dart') != ''
+        env:
+          ERI_DISCOVER_PREVIEW: '1'
         run: |
           python3 -m pip install --quiet --target "$RUNNER_TEMP/preview-python" Pillow
           export PYTHONPATH="$RUNNER_TEMP/preview-python"

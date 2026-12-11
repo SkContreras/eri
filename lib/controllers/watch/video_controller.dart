@@ -190,10 +190,11 @@ class VideoPlayerController extends GetxController {
     this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,
     this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,
     this.recoverableKeys=const {},this.onCatalogRecovery,this.onSegmentComplete,
-  });
+    Player? player,
+  }) : player = player ?? Player();
 
   // 播放器
-  final player = Player();
+  final Player player;
   late final _episodeRenderMode = resolveEpisodeRenderMode(
     saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
     environment: Platform.environment,
@@ -482,11 +483,8 @@ class VideoPlayerController extends GetxController {
     if (player.platform is NativePlayer) {
       final np = player.platform as NativePlayer;
       if (_closing) return;
-      await np.setProperty(
-        'hwdec',
-        Platform.isLinux ? _episodeRenderMode.linuxHwdec : 'no',
-      );
-      if (_closing) return;
+      // VideoController owns hwdec. Native setters wait for its initialization,
+      // so writing hwdec here would override the selected platform decoder.
       await np.setProperty('network-timeout', '5');
       if (_closing) return;
       await np.setProperty(

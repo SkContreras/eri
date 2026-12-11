@@ -14,8 +14,10 @@ enum EpisodeRenderMode {
   /// The native plugin may fall back to software if a hardware request fails.
   bool get requestHardware => this == EpisodeRenderMode.hardware;
 
-  /// Copy decoded frames back to memory so both Linux texture paths can use them.
-  String get linuxHwdec => requestHardware ? 'vaapi-copy' : 'no';
+  /// Choose a supported copy-back decoder (e.g. VA-API or NVDEC), keeping frames
+  /// compatible with the software texture fallback. mpv falls back to CPU
+  /// decoding when no supported hardware decoder is available.
+  String get linuxHwdec => requestHardware ? 'auto-copy' : 'no';
 }
 
 /// Explicit diagnostic override, then the old software flag, then settings.

@@ -189,7 +189,7 @@
     "episode-render-mode": "Episode rendering",
     "episode-render-mode-subtitle": "Applies when opening a new built-in player. Auto and Software render on the CPU. Hardware requests the GPU.",
     "episode-acceleration-mode": "Episode acceleration",
-    "episode-acceleration-mode-subtitle": "Applies when opening a new built-in player. Hardware uses the GPU when supported by the driver and video format.",
+    "episode-acceleration-mode-subtitle": "Applies when opening a new built-in player. Auto and Software use the CPU. Hardware requests the GPU and falls back to the CPU if no compatible decoder is available.",
     "episode-render-auto": "Automatic (compatibility)",
     "episode-render-hardware": "Hardware (GPU)",
     "episode-render-software": "Software (CPU)",
