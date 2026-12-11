@@ -923,7 +923,18 @@ async function stringify(callback) {
               return resolved;
             }
           }
-          result.headers ??= await _defaultHeaders;
+          if (forDownload) {
+            // Default cookies belong to the provider origin, not the media CDN.
+            final defaults = <String, String>{
+              'User-Agent': JiruHubStorage.getUASetting().toString(),
+            };
+            result.headers ??= Map.of(defaults);
+            for (final alternative in result.downloadAlternatives) {
+              alternative.headers ??= Map.of(defaults);
+            }
+          } else {
+            result.headers ??= await _defaultHeaders;
+          }
           return result;
         case ExtensionType.manga:
           final result = ExtensionMangaWatch.fromJson(data);

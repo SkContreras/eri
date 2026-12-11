@@ -27,6 +27,7 @@ final episodeDownloads = EpisodeDownloadManager(
 Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
     DownloadToken token) async* {
   final seen = <String>{};
+  bool resolutionFailed = false, yielded = false;
   for (final candidate in request.candidates.take(12)) {
     token.check();
     final runtime = ExtensionUtils.runtimes[candidate.package];
@@ -54,6 +55,10 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
         if (watch != value && watch.audioTrack != value.audioTrack) continue;
         final key = candidate.package + '\n' + watch.type.name + '\n' + uri.toString();
         if (!seen.add(key)) continue;
+        final audio = watch.audioTrack == null ? null : Uri.tryParse(watch.audioTrack!);
+        if (watch.audioTrack != null && (audio == null || !EpisodeDownloadTransport.validUri(audio))) {
+          resolutionFailed = true; continue;
+        }
         final subtitles = <DownloadSubtitle>[];
         var valid = true;
         for (final sub in watch.subtitles ?? const <ExtensionBangumiWatchSubtitle>[]) {
@@ -64,16 +69,20 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
           subtitles.add(DownloadSubtitle(parsed, sub.title));
         }
         if (!valid) continue;
+        yielded = true;
         yield DownloadMedia(uri, hls: watch.type == ExtensionWatchBangumiType.hls,
+          audio: audio,
           headers: Map.unmodifiable(watch.headers ?? const <String,String>{}),
           subtitles: subtitles, lowData: request.lowData, allowed: allowed);
       }
     } catch (_) {
       token.check();
+      resolutionFailed = true;
       // Try the next verified, compatible source without exposing credentials.
     } finally {
       detach();
       cancellation.cancel();
     }
   }
+  if (!yielded && resolutionFailed) throw const DownloadFailure('resolutionError');
 }

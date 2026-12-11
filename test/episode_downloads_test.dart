@@ -169,6 +169,20 @@ void main() {
     expect(await EpisodeDownloadTransport.validMp4(File(p.join(dir.path,result.entry))), true);
   });
 
+  test('external audio is downloaded and verified, not silently discarded', () async {
+    final dir = destination('audio');
+    final result = await transport.transfer(
+      DownloadMedia(base.resolve('mp4'), hls:false, audio:base.resolve('mp4')),
+      dir, DownloadToken(), (_,__) {});
+    expect(result.audio, 'audio.m4a');
+    expect(result.files.keys, containsAll(['episode.mp4','audio.m4a']));
+    expect(await File(p.join(dir.path,'audio.m4a')).readAsBytes(), mp4);
+    await expectLater(transport.transfer(
+      DownloadMedia(base.resolve('mp4'), hls:false, audio:base.resolve('html')),
+      destination('bad-audio'), DownloadToken(), (_,__) {}),
+      throwsA(isA<DownloadFailure>().having((e)=>e.code,'code','unsupportedAudio')));
+  });
+
   test('reject HTML and incomplete MP4', () async {
     for (final path in ['html','truncated']) {
       await expectLater(transport.transfer(DownloadMedia(base.resolve(path), hls: false),

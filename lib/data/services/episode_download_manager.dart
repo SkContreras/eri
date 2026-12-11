@@ -37,7 +37,7 @@ class DownloadEntry {
   DownloadState state = DownloadState.queued;
   int received = 0;
   int? total;
-  String? error, entry;
+  String? error, entry, audio;
   Map<String, ({int size, String digest})> files = {};
   Map<String, String> subtitles = {};
   int position = 0;
@@ -51,7 +51,7 @@ class DownloadEntry {
   Map<String, Object?> toJson() => {
     'version': 1, 'id': id, 'title': title, 'group': group, 'episode': episode,
     'state': state.name, 'received': received, 'total': total, 'error': error,
-    'entry': entry, 'position': position, 'created': created.toIso8601String(),
+    'entry': entry, 'audio': audio, 'position': position, 'created': created.toIso8601String(),
     'files': {for (final f in files.entries) f.key:
       {'size': f.value.size, 'digest': f.value.digest}},
     'subtitles': subtitles,
@@ -66,6 +66,7 @@ class DownloadEntry {
     value.total = json['total'] as int?;
     value.error = json['error'] as String?;
     value.entry = json['entry'] as String?;
+    value.audio = json['audio'] as String?;
     value.position = (json['position'] as int? ?? 0).clamp(0, 1 << 31).toInt();
     value.created = DateTime.parse(json['created'] as String);
     final data = json['files'] as Map<String, dynamic>;
@@ -79,6 +80,9 @@ class DownloadEntry {
       }
       value.files[f.key] = (size: size, digest: digest);
     }
+    if (value.audio != null && (value.audio != 'audio.m4a' || !value.files.containsKey(value.audio))) {
+      throw const FormatException();
+    }
     value.subtitles = Map<String, String>.from(json['subtitles'] as Map);
     if (value.subtitles.keys.any((k) => !k.endsWith('.vtt') || !value.files.containsKey(k))) {
       throw const FormatException();
@@ -87,15 +91,16 @@ class DownloadEntry {
   }
 
   static bool safeFileName(String name) =>
-    RegExp(r'^(episode\.(mp4|m3u8)|init\.mp4|seg-[0-9]{5}\.(ts|m4s)|sub-[0-9]{1,2}\.vtt)$').hasMatch(name);
+    RegExp(r'^(episode\.(mp4|m3u8)|init\.mp4|audio\.m4a|seg-[0-9]{5}\.(ts|m4s)|sub-[0-9]{1,2}\.vtt)$').hasMatch(name);
 }
 
 typedef DownloadResolver = Stream<DownloadMedia> Function(
   EpisodeDownloadRequest request, DownloadToken token);
 
 class LocalDownload {
-  const LocalDownload(this.file, this.subtitles);
+  const LocalDownload(this.file, this.subtitles, {this.audio});
   final File file;
+  final File? audio;
   final Map<File, String> subtitles;
 }
 
@@ -237,6 +242,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
             value.files = {};
             value.subtitles = {};
             value.entry = null;
+            value.audio = null;
           }
           _entries[id] = value;
           _persist(value);
@@ -349,7 +355,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
           }
           // No await between publishing, committing metadata and state.
           staging.renameSync(_child(job, 'media').path);
-          e.entry = result.entry; e.files = result.files; e.subtitles = result.subtitles;
+          e.entry = result.entry; e.audio = result.audio; e.files = result.files; e.subtitles = result.subtitles;
           e.received = result.bytes; e.total = result.bytes;
           _state(e, DownloadState.completed);
           _requests.remove(e.id);
@@ -375,7 +381,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       _state(e, supported ? DownloadState.failed : DownloadState.unavailable,
         error: failure ?? 'noAuthorizedSource');
     } catch (err) {
-      e.entry = null; e.files = {}; e.subtitles = {};
+      e.entry = null; e.audio = null; e.files = {}; e.subtitles = {};
       try {
         if (job != null) {
           final partial = _resume[e.id];
@@ -471,8 +477,12 @@ class EpisodeDownloadManager extends ChangeNotifier {
       } else if (!await EpisodeDownloadTransport.validMp4(media)) {
         throw const DownloadFailure('missingFile');
       }
+      final audio = e.audio == null ? null : File(p.join(dir.path, e.audio!));
+      if (audio != null && !await EpisodeDownloadTransport.validMp4(audio)) {
+        throw const DownloadFailure('missingFile');
+      }
       return LocalDownload(media,
-        {for (final sub in e.subtitles.entries) File(p.join(dir.path, sub.key)): sub.value});
+        {for (final sub in e.subtitles.entries) File(p.join(dir.path, sub.key)): sub.value}, audio: audio);
     } catch (_) {
       _playing.remove(id);
       try { _state(e, DownloadState.failed, error: 'missingFile'); }

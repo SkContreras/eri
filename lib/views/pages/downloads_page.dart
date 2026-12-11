@@ -28,10 +28,11 @@ String downloadStateLabel(BuildContext c, DownloadState state) => switch (state)
 
 String downloadErrorLabel(BuildContext c, String? code) => switch (code) {
   'noAuthorizedSource' => downloadsText(c, 'Ninguna fuente ofrece una descarga autorizada compatible.', 'No source offers a compatible authorized download.'),
-  'unsupportedHls' || 'unsupportedMedia' => downloadsText(c, 'Formato o pistas no compatibles con descargas.', 'Unsupported download format or tracks.'),
+  'unsupportedHls' || 'unsupportedMedia' || 'unsupportedAudio' => downloadsText(c, 'Formato o pistas no compatibles con descargas.', 'Unsupported download format or tracks.'),
   'missingFile' => downloadsText(c, 'Archivo local ausente o dañado.', 'Local file missing or damaged.'),
   'storageError' || 'sizeLimit' => downloadsText(c, 'Error de almacenamiento o límite de tamaño.', 'Storage error or size limit.'),
   'reopenEpisode' => downloadsText(c, 'Abre la ficha para reintentar después del reinicio.', 'Reopen the episode to retry after restart.'),
+  'resolutionError' => downloadsText(c, 'No se pudo consultar la fuente; puedes reintentar.', 'Could not resolve the source; you can retry.'),
   'sourceUnavailable' => downloadsText(c, 'La fuente ya no está disponible.', 'Source no longer available.'),
   'unsafeAddress' => downloadsText(c, 'Dirección no permitida.', 'Address not permitted.'),
   _ => downloadsText(c, 'No se pudo completar la transferencia.', 'Transfer could not be completed.'),
@@ -241,7 +242,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   VideoController? video;
   StreamSubscription<String>? errors;
   Timer? saveTimer;
-  bool loading = true, failed = false, closing = false;
+  bool loading = true, failed = false, closing = false, opened = false;
 
   @override
   void initState() {
@@ -263,14 +264,21 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       });
       await p.open(Media(widget.local.file.uri.toString()), play: false);
       if (closing) return;
+      if (widget.local.audio != null) {
+        await p.setAudioTrack(AudioTrack.uri(widget.local.audio!.uri.toString()));
+      }
+      if (closing || failed) return;
+      opened = true;
       if (widget.entry.position > 0) {
-        await p.seek(Duration(seconds: widget.entry.position));
+        final duration = p.state.duration.inSeconds;
+        final resume = duration > 0 && widget.entry.position >= duration - 2 ? 0 : widget.entry.position;
+        if (resume > 0) await p.seek(Duration(seconds: resume));
       }
       if (closing) return;
       await p.play();
       if (closing) return;
       saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-        if (!closing) episodeDownloads.savePosition(widget.entry.id, p.state.position);
+        if (!closing && !failed && opened) episodeDownloads.savePosition(widget.entry.id, p.state.position);
       });
       if (mounted) setState(() => loading = false);
     } catch (_) {
@@ -284,7 +292,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       final p = player;
       await errors?.cancel();
       if (p != null) {
-        episodeDownloads.savePosition(widget.entry.id, p.state.position);
+        if (opened && !failed) episodeDownloads.savePosition(widget.entry.id, p.state.position);
         await p.dispose();
       }
     } catch (_) { /* Always release the local lease. */ }

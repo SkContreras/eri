@@ -42,8 +42,10 @@ class DownloadSubtitle {
 /// Created exclusively from a provider's explicit, authorized download result.
 class DownloadMedia {
   const DownloadMedia(this.uri, {required this.hls, this.headers = const {},
-    this.subtitles = const [], this.lowData = false, this.allowed});
+    this.subtitles = const [], this.audio, this.lowData = false, this.allowed});
   final Uri uri;
+  /// Explicit external audio for the same authorized presentation.
+  final Uri? audio;
   final bool hls, lowData;
   final Map<String, String> headers;
   final List<DownloadSubtitle> subtitles;
@@ -51,8 +53,9 @@ class DownloadMedia {
 }
 
 class DownloadResult {
-  const DownloadResult(this.entry, this.files, this.subtitles);
+  const DownloadResult(this.entry, this.files, this.subtitles, {this.audio});
   final String entry;
+  final String? audio;
   /// Name -> (size, SHA-256). Filenames are generated locally.
   final Map<String, ({int size, String digest})> files;
   final Map<String, String> subtitles;
@@ -365,14 +368,14 @@ class EpisodeDownloadTransport {
       throw const DownloadFailure('incomplete');
     }
     final valid = switch (kind) {
-      'mp4' => _mp4Prefix(prefix) &&
+      'mp4' || 'audio' => _mp4Prefix(prefix) &&
         String.fromCharCodes(prefix.sublist(4, 8)) == 'ftyp',
       'segment' => _segmentPrefix(prefix),
       'subtitle' => utf8.decode(prefix, allowMalformed: true)
           .replaceFirst('\uFEFF', '').trimLeft().startsWith('WEBVTT'),
       _ => false,
     };
-    if (!valid || (kind == 'mp4' && !await validMp4(file))) {
+    if (!valid || ((kind == 'mp4' || kind == 'audio') && !await validMp4(file))) {
       throw const DownloadFailure('invalidMedia');
     }
     // Completed MP4 cannot be treated as a resumable partial during subtitles.
@@ -466,7 +469,13 @@ class EpisodeDownloadTransport {
   Future<DownloadResult> transfer(DownloadMedia media, Directory directory,
       DownloadToken token, DownloadProgress progress,
       {void Function()? verifying, Mp4Resume? resume, void Function(Mp4Resume?)? onResume}) async {
-    if (!validUri(media.uri)) throw const DownloadFailure('unsafeAddress');
+    if (!validUri(media.uri) || (media.audio != null && !validUri(media.audio!)) ||
+        media.subtitles.any((s) => !validUri(s.uri))) {
+      throw const DownloadFailure('unsafeAddress');
+    }
+    if (media.subtitles.length > 16) {
+      throw const DownloadFailure('unsupportedMedia', unsupported: true);
+    }
     final client = _client();
     final detach = token.onCancel(() => client.close(force: true));
     final deadline = Timer(const Duration(hours: 2), () => client.close(force: true));
@@ -485,6 +494,24 @@ class EpisodeDownloadTransport {
       for (final f in directory.listSync().whereType<File>()) {
         received += f.lengthSync();
       }
+      // Preserve the selected external audio track, or fail the candidate.
+      String? audio;
+      if (media.audio != null) {
+        audio = 'audio.m4a';
+        final remaining = maxBytes - received;
+        if (remaining <= 0) throw const DownloadFailure('sizeLimit');
+        try {
+          received += await _file(client, media, media.audio!,
+            File(p.join(directory.path, audio)), token, remaining,
+            (n, _) => progress(received + n, null), kind: 'audio');
+        } on DownloadFailure catch (err) {
+          _check(media, token);
+          if (err.code == 'invalidMedia') {
+            throw const DownloadFailure('unsupportedAudio', unsupported: true);
+          }
+          rethrow;
+        }
+      }
       // Only advertised, clear WebVTT tracks are supported in this version.
       // Failure of a required advertised track fails the candidate.
       for (final subtitle in media.subtitles.take(16)) {
@@ -497,9 +524,6 @@ class EpisodeDownloadTransport {
           (n, _) => progress(received + n, null), kind: 'subtitle');
         subtitles[name] = subtitle.title;
       }
-      if (media.subtitles.length > 16) {
-        throw const DownloadFailure('unsupportedMedia', unsupported: true);
-      }
       _check(media, token);
       verifying?.call();
       final files = <String, ({int size, String digest})>{};
@@ -510,7 +534,7 @@ class EpisodeDownloadTransport {
         final digest = (await sha256.bind(f.openRead()).first).toString();
         files[p.basename(f.path)] = (size: size, digest: digest);
       }
-      final result = DownloadResult(entry, files, subtitles);
+      final result = DownloadResult(entry, files, subtitles, audio: audio);
       if (result.bytes > maxBytes) throw const DownloadFailure('sizeLimit');
       _check(media, token);
       return result;
