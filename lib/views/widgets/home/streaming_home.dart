@@ -636,10 +636,6 @@ class _StreamingHomeState extends State<StreamingHome> {
     }..remove('');
     final picks = _settingMap(SettingKey.homeTastePicks);
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (histories.any((h) => h.type == ExtensionType.bangumi)) ...[
-        ContinueWatching(histories: histories, onRate: _rateHistory),
-        const SizedBox(height: 24),
-      ],
       if (showHomeConsent) _homeConsent(),
       if (visibleHero.isNotEmpty)
         FeaturedCarousel(
@@ -688,6 +684,10 @@ class _StreamingHomeState extends State<StreamingHome> {
           }, child: const Text('Privacidad')),
         ])),
       const SizedBox(height: 23),
+      if (histories.any((h) => h.type == ExtensionType.bangumi)) ...[
+        ContinueWatching(histories: histories, onRate: _rateHistory),
+        const SizedBox(height: 24),
+      ],
       if (kDebugMode)
         ValueListenableBuilder(
           valueListenable: RecommendationDiagnostics.current,
