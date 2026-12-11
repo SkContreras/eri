@@ -69,3 +69,7 @@ Fuentes y atribución:
 - https://www.mediawiki.org/wiki/Extension:TimedMediaHandler/API — API pública de derivados.
 
 Los tests Node utilizan respuestas de prueba; la disponibilidad de las URLs públicas depende del proveedor y debe comprobarse con la app conectada. El código no incluye copias de los vídeos.
+
+### Disponibilidad pública
+
+Las tres páginas de Commons registran una conversión 360p QuickTime/MPEG-4 completada. Si la API de metadatos falla, la fuente ofrece únicamente el correspondiente archivo público fijo con ese nombre, y el espejo confirmado de Llamigos. Se excluyen las variantes de vídeo sin audio. El workflow separado `verify-open-animation-live.yml` consulta los metadatos y verifica una pequeña parte de cada MP4 público; un fallo de conexión o del proveedor se informa por separado de los tests locales. Esta comprobación no verifica la reproducción de toda la película.

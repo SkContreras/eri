@@ -15,8 +15,10 @@ function provider(request) {
   vm.runInContext(source.replace(/export default class[^\n]*/,'globalThis.Provider = class extends Extension {'),context);
   return new context.Provider();
 }
-function derivative(file,height,host='upload.wikimedia.org') {
-  return {src:'https://'+host+'/wikipedia/commons/transcoded/a/ab/'+encodeURIComponent(file)+'/'+height+'p.mp4',height};
+function derivative(file,height,host='upload.wikimedia.org',suffix='p.mp4') {
+  const directory=['d/d0','8/8b','a/ab'][names.indexOf(file)]||'a/ab';
+  const name=encodeURIComponent(file);
+  return {src:'https://'+host+'/wikipedia/commons/transcoded/'+directory+'/'+name+'/'+name+'.'+height+suffix,height};
 }
 function fixture(file,derivatives) {
   return {query:{pages:[{title:'File:'+file.replaceAll('_',' '),videoinfo:[{derivatives}]}]}};
@@ -44,6 +46,7 @@ test('select only MP4 versions of exact reviewed file, highest first',async()=>{
     assert.equal(options.timeoutMs,10000);
     return fixture(file,[derivative(file,360),derivative(file,1080),
       derivative(file,2160,'evil.example'),derivative('unrelated.webm',4320),
+      derivative(file,4320,'upload.wikimedia.org','p.video.vp9.mp4'),
       {src:'https://upload.wikimedia.org/wikipedia/commons/transcoded/a/ab/'+file+'/720p.webm',height:720}]);
   });
   for (let i=0;i<names.length;i++) {
@@ -57,16 +60,21 @@ test('select only MP4 versions of exact reviewed file, highest first',async()=>{
   }
 });
 
-test('only the confirmed alternate archive is used after API failure',async()=>{
+test('metadata API failure falls back only to known published renditions',async()=>{
   const ext=provider(()=>{throw Error('offline');});
-  await assert.rejects(ext.downloadEpisode('caminandes/1'));
-  await assert.rejects(ext.downloadEpisode('caminandes/2'));
-  const result=await ext.downloadEpisode('caminandes/3');
-  assert.equal(result.downloadAllowed,true);
-  assert.match(result.url,/^https:\/\/archive\.org\/download\/CaminandesLlamigos\//);
+  for (let i=0;i<names.length;i++) {
+    const result=await ext.downloadEpisode('caminandes/'+(i+1));
+    assert.equal(result.downloadAllowed,true);
+    assert.match(result.url,/^https:\/\/upload\.wikimedia\.org\/.*\.360p\.mp4$/);
+    assert.ok(result.url.includes(encodeURIComponent(names[i])));
+    if (i===2) assert.match(result.downloadAlternatives[0].url,/^https:\/\/archive\.org\/download\/CaminandesLlamigos\//);
+    else assert.equal(result.downloadAlternatives.length,0);
+  }
 });
 
-test('wrong file or no eligible MP4 is not a downloadable episode',async()=>{
-  const ext=provider(()=>fixture('Different.webm',[derivative(names[0],360)]));
-  await assert.rejects(ext.downloadEpisode('caminandes/1'),/No published MP4/);
+test('wrong file metadata cannot replace the known reviewed rendition',async()=>{
+  const ext=provider(()=>fixture('Different.webm',[derivative(names[0],2160)]));
+  const result=await ext.downloadEpisode('caminandes/1');
+  assert.match(result.url,/\.360p\.mp4$/);
+  assert.equal(result.downloadAlternatives.length,0);
 });

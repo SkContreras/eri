@@ -15,13 +15,13 @@
 // Wikimedia file titles, HTML embeds or a playback URL as proof of permission.
 const FILMS = [
   {id:"caminandes/1",name:"Llama Drama",number:1,seconds:90,
-    file:"Caminandes-_Llama_Drama_-_Short_Movie.ogv",license:"CC BY 3.0",
+    file:"Caminandes-_Llama_Drama_-_Short_Movie.ogv",directory:"d/d0",license:"CC BY 3.0",
     credits:"Pablo Vazquez, Beorn Leonard, Francesco Siddi; música y sonido: Jan Morgenstern"},
   {id:"caminandes/2",name:"Gran Dillama",number:2,seconds:146,
-    file:"Caminandes,_Gran_Dillama_-_Blender_Foundation.webm",license:"CC BY-SA 3.0",
+    file:"Caminandes,_Gran_Dillama_-_Blender_Foundation.webm",directory:"8/8b",license:"CC BY-SA 3.0",
     credits:"Blender Foundation / Blender Institute"},
   {id:"caminandes/3",name:"Llamigos",number:3,seconds:150,
-    file:"Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm",license:"CC BY 3.0",
+    file:"Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm",directory:"a/ab",license:"CC BY 3.0",
     credits:"Blender Foundation; dirección: Pablo Vazquez; música: Torin Borrowdale; sonido: Sander Houtman",
     archive:"https://archive.org/download/CaminandesLlamigos/Caminandes_%20Llamigos-1080p.mp4"}
 ];
@@ -48,13 +48,33 @@ function mp4Sources(data, film) {
     if (!item || typeof item.src !== "string") continue;
     const src = item.src.startsWith("//") ? "https:" + item.src : item.src;
     if (!/^https:\/\/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/transcoded\/[a-f0-9]\/[a-f0-9]{2}\/[^?#]+\.mp4$/i.test(src)) continue;
-    let name;
-    try { name=decodeURIComponent(src.split("/").slice(-2,-1)[0]); } catch (_) { continue; }
-    if (normalizedName(name)!==normalizedName(film.file)) continue;
-    if (!result.some(row=>row.src===src)) result.push({src,height:Number(item.height)||0});
+    let name, basename;
+    try {
+      const parts=src.split("/");
+      name=decodeURIComponent(parts[parts.length-2]);
+      basename=decodeURIComponent(parts[parts.length-1]);
+    } catch (_) { continue; }
+    if (normalizedName(name)!==normalizedName(film.file) ||
+        !src.includes("/transcoded/"+film.directory+"/") ||
+        !basename.startsWith(film.file+".")) continue;
+    // Standard muxed MP4 only; a video-only VP9 fragment can be named
+    // .360p.video.vp9.mp4 and must not be offered as a complete film.
+    const quality=/^(\d+)p\.mp4$/.exec(basename.slice(film.file.length+1));
+    if (!quality) continue;
+    if (!result.some(row=>row.src===src)) result.push({src,height:Number(quality[1])});
   }
   result.sort((a,b)=>b.height-a.height);
   return result.map(row=>row.src);
+}
+
+// Published 360p QuickTime/MPEG-4 rendition listed on each Commons file
+// description. The canonical hash directory comes from the original-file
+// link; MediaWiki names derivatives <original>.<transcode-key>.
+// Keep this stable alternative if the metadata API is temporarily down.
+function publishedMp4(film) {
+  const name=encodeURIComponent(film.file);
+  return "https://upload.wikimedia.org/wikipedia/commons/transcoded/"+
+    film.directory+"/"+name+"/"+name+".360p.mp4";
 }
 
 function media(url) {
@@ -92,12 +112,11 @@ export default class extends Extension {
       const data=typeof response==="string"?JSON.parse(response):response;
       sources.push(...mp4Sources(data,film));
     } catch (_) {
-      // One verified alternate host exists for episode 3. Do not infer
-      // additional downloads from player pages or arbitrary URLs.
-      if (!film.archive) throw new Error("Open media catalog unavailable");
+      // The curated public rendition does not depend on the metadata API.
     }
+    const published=publishedMp4(film);
+    if (!sources.includes(published)) sources.push(published);
     if (film.archive && !sources.includes(film.archive)) sources.push(film.archive);
-    if (!sources.length) throw new Error("No published MP4 rendition available");
     return {...media(sources[0]),downloadAlternatives:sources.slice(1,9).map(media)};
   }
 
