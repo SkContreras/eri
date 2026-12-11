@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/grid_item_tile.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -17,6 +18,7 @@ class ExtensionItemCard extends StatefulWidget {
     this.headers,
     this.canOpen,
     this.thumbnail = false,
+    this.catalogHint,
   });
   final String title;
   final String? cover;
@@ -26,6 +28,7 @@ class ExtensionItemCard extends StatefulWidget {
   final Map<String, String>? headers;
   final bool Function()? canOpen;
   final bool thumbnail;
+  final SearchCatalogHint? catalogHint;
 
   @override
   State<ExtensionItemCard> createState() => _ExtensionItemCardState();
@@ -49,7 +52,8 @@ class _ExtensionItemCardState extends State<ExtensionItemCard> {
           if (!_canOpen) return;
           _opening = true;
           try {
-            await Get.to<void>(DetailPage(url: widget.url, package: widget.package, tag: _tag));
+            await Get.to<void>(DetailPage(url: widget.url, package: widget.package,
+              tag: _tag, searchCatalogHint: widget.catalogHint));
           } finally {
             _opening = false;
           }
@@ -71,7 +75,7 @@ class _ExtensionItemCardState extends State<ExtensionItemCard> {
         if (location == null) return;
         _opening = true;
         try {
-          await router.push<void>(location);
+          await router.push<void>(location, extra: widget.catalogHint);
         } finally {
           _opening = false;
         }

@@ -53,7 +53,7 @@ void main() {
       cachedMedia:[anime(42)],query:'Hoshi',type:ExtensionType.bangumi,controller:input,
       onSearch:(_) {},onType:(_) {},onMore:(){},onSource:(_){},
       episodeEngineEnabled:true,
-      onOpenVerifiedDetail:(match,hint)async{opened.add(hint.releaseId);},
+      onOpenVerifiedDetail:(match,hint)async{opened.add(hint.releaseId!);},
     ))));
     tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
     await tester.pumpAndSettle();

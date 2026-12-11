@@ -51,6 +51,26 @@ class CatalogPageCache {
     _entries[key]=hit;
     return hit.rows;
   }
+
+  /// Recover the newest original listing for a known destination without
+  /// repeating a search or inventing source evidence from public metadata.
+  ExtensionListItem? findByUrl(ExtensionService runtime, String url) {
+    _expire();
+    DateTime? latest;
+    ExtensionListItem? found;
+    for (final entry in _entries.entries) {
+      if (!identical(entry.key.$1, runtime) ||
+          latest != null && !entry.value.at.isAfter(latest)) continue;
+      for (final item in entry.value.rows) {
+        if (item.url == url) {
+          latest = entry.value.at;
+          found = item;
+          break;
+        }
+      }
+    }
+    return found;
+  }
   void put(ExtensionService runtime,String query,List<ExtensionListItem> rows){
     if(runtime.extension.nsfw||rows.isEmpty||rows.length>maxRows||query.length>200)return;
     // Account for variable string payloads as well as the row count. This

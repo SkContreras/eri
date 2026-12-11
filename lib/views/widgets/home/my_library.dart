@@ -51,6 +51,7 @@ class _MyLibraryState extends State<MyLibrary>
             final item=items[i];
             final target=UnifiedCatalogStore.playableDestination(item.package,item.url);
             return HomeMediaPoster(key:ValueKey((item.package,item.url)),
+              sourcePackage:item.package,sourceUrl:item.url,
               title:item.title,cover:item.cover,storedArtwork:true,
               onTap:()=>router.push(Uri(path:'/detail',queryParameters:{
                 'url':target.url,'package':target.package,

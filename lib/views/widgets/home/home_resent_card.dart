@@ -86,6 +86,7 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
     final watched=FlutterI18n.translate(context,"home.watched",
       translationParams:{"ep":h.episodeTitle});
     return HomeMediaPoster(title:h.title,subtitle:watched,cover:h.cover,
+      sourcePackage:h.package,sourceUrl:h.url,
       storedArtwork:true,progressLabel:_update.isEmpty ? null : _update,
       onTap:(){
         if(Platform.isAndroid){

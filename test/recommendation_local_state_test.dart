@@ -22,6 +22,11 @@ const card = Featured(
   recommendationId: 123,
   artworkAliases: ['Alias', 'Private history title'],
   episodeCount: 12,
+  cover: 'https://images.example.org/cover.jpg',
+  coverHeaders: {
+    'Referer': 'https://source.example.org/title?private=value',
+    'Cookie': 'secret',
+  },
 );
 
 void main() {
@@ -72,6 +77,7 @@ void main() {
       expect(restored!.hero.single.anilistId, 123);
       expect(restored.items.single.artworkAliases, card.artworkAliases);
       expect(restored.items.single.episodeCount, 12);
+      expect(restored.items.single.coverHeaders, {'Referer': 'https://source.example.org'});
       expect(
         RecommendationPresentationCache.read('changed-feedback', now),
         isNull,

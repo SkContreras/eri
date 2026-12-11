@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
@@ -74,14 +76,19 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     final source = next.backdrop.isNotEmpty ? next.backdrop : next.cover;
     final uri = Uri.tryParse(source ?? '');
     if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
-      final key = '${widget.profile.name}|$source';
+      final headers = PublicCoverRequest.headers(source,
+        source == next.cover ? next.coverHeaders : null);
+      final requestKey = PublicCoverRequest.cacheKey(source, headers);
+      final key = '${widget.profile.name}|$requestKey';
       if (_lastPreload == key) return;
       _lastPreload = key;
       _preloading = true;
       final generation = _controller.generation;
       final profile = widget.profile;
       try {
-        await precacheImage(ResizeImage(NetworkImage(source!), width: widget.profile.imageWidth, allowUpscaling: false),
+        await precacheImage(ResizeImage(ExtendedNetworkImageProvider(source!,
+          headers: headers, cache: true, cacheKey: requestKey),
+          width: widget.profile.imageWidth, allowUpscaling: false),
           context, onError: (_, __) { _lastPreload = null; });
       } finally {
         _preloading = false;

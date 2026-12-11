@@ -239,6 +239,25 @@ void main() {
     expect(settings.reads, 1);
   });
 
+  test('poster batches use both index fields and retain legacy duplicate pages', () async {
+    final db = JiruHubStorage.database;
+    JiruHubDetail row(int id, String package, String url) => JiruHubDetail()
+      ..id = id
+      ..package = package
+      ..url = url
+      ..data = jsonEncode({'title': 'Saved anime'});
+    await db.writeTxn(() => db.jiruHubDetails.putAll([
+      row(10001, 'art-a', '/one'), row(10002, 'art-a', '/one'),
+      row(10003, 'art-b', '/two'), row(10004, 'art-b', '/one'),
+      row(10005, 'art-a', '/two'),
+    ]));
+    final rows = await DatabaseService.getCatalogDetailsForSources([
+      (package: 'art-a', url: '/one'), (package: 'art-b', url: '/two'),
+    ]);
+    expect(rows.map((row) => row.id).toSet(), {10001, 10002, 10003});
+    expect(await DatabaseService.getCatalogDetailsForSources([]), isEmpty);
+  }, skip: nativeSkip);
+
   test('indexed history lookup preserves the first primary ID for legacy duplicate destinations', () async {
     final db = JiruHubStorage.database;
     await db.writeTxn(

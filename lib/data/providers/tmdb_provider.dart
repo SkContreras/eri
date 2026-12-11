@@ -261,7 +261,7 @@ class TmdbEpisodeArtwork {
       result[n]=TmdbEpisodeArtwork(
         title:name is String&&name.trim().isNotEmpty?name.trim():null,
         still:path is String&&RegExp(r'^/[A-Za-z0-9_.-]+$').hasMatch(path)
-          ?TmdbApi.getImageUrl(path):null,
+          ?TmdbApi.getImageUrl(path,size:'w300'):null,
         durationSeconds:runtime is int&&runtime>0&&runtime<=600?runtime*60:null);
     }
     for(final n in duplicates){result.remove(n);}

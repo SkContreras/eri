@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/search/discover_effects.dart';
 
 /// Decode only what a catalog card needs; full-size detail/fullscreen artwork
@@ -38,7 +39,9 @@ class DiscoverThumbnail extends StatelessWidget {
 
   static ImageProvider<Object> provider(String url, Map<String, String>? headers,
       Size size, double ratio, {DiscoverEffects? effects}) {
-    return resize(ExtendedNetworkImageProvider(url, headers: headers, cache: true),
+    final safe = PublicCoverRequest.headers(url, headers);
+    return resize(ExtendedNetworkImageProvider(url, headers: safe, cache: true,
+      cacheKey: PublicCoverRequest.cacheKey(url, safe)),
       size, ratio, effects: effects);
   }
 

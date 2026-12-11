@@ -1029,7 +1029,7 @@ class _DetailPageState extends State<DetailPage> {
                   }
                 : null,
             loadReleaseArtwork: AnimeDiscovery.metadataEnabled
-                ? KitsuEpisodeArtwork.shared.load : null,
+                ? KitsuEpisodeArtwork.shared.request : null,
             onRelated: (item) {
               if (!c.sourceAvailable) return;
               final location = DiscoverNavigation.detailLocation(

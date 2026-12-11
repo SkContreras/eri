@@ -346,7 +346,7 @@ class AnimeDiscovery {
   }
 
   static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title,
-      {Set<int> detailCounts=const {},int? artworkId}) async {
+      {Set<int> detailCounts=const {},int? artworkId,String? date,int? count}) async {
     if(title.trim().isEmpty||title.length>200||!metadataEnabled)return null;
     final query=AnimeTitleEvidence.withoutYear(title);
     if(query.isEmpty)return null;
@@ -367,7 +367,7 @@ class AnimeDiscovery {
       if(parsed!=null){rows[parsed.id]=row;candidates.add(parsed);}
     }
     final selected=OfficialInstallment.resolveTitle(candidates,title,
-      detailCounts:detailCounts,hint:artworkId);
+      detailCounts:detailCounts,hint:artworkId,date:date,count:count);
     final row=rows[selected?.id];
     return row!=null&&metadataEnabled?await _enrichSeries(row):null;
   }

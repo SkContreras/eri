@@ -120,6 +120,7 @@ class _ContinueCard extends StatelessWidget {
       }
     }
     return Stack(fit:StackFit.expand,children:[HomeMediaPoster(key:ValueKey((h.package,h.url)),
+      sourcePackage:h.package,sourceUrl:h.url,
       title:h.title,subtitle:episodeLabel,cover:h.cover,storedArtwork:true,
       progress:fraction,progressLabel:fraction==null ? label : '${(fraction*100).round()}% · $label',
       onRate:onRate==null ? null : ()=>onRate!(h),

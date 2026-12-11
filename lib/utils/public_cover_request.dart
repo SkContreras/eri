@@ -1,3 +1,5 @@
+import 'package:jiruhub/utils/image_request_identity.dart';
+
 /// Browsing artwork is a public request, not an authenticated episode request.
 /// A strict allowlist also prevents credentials being forwarded on redirects.
 /// Authenticated/credentialed image requests require a separate scoped loader.
@@ -12,6 +14,14 @@ class PublicCoverRequest {
 
   static String? url(String? value) =>
       _httpUri(value) == null ? null : value!.trim();
+
+  /// One identity for the image, fallback list and sampled palette. Header
+  /// spelling/order and rejected credentials cannot create duplicate requests.
+  static String? cacheKey(String? target, Map<String, String>? source) {
+    final address = url(target);
+    if (address == null) return null;
+    return imageRequestCacheKey(address, headers(address, source));
+  }
 
   static Map<String, String>? headers(String? target, Map<String, String>? source) {
     final destination = _httpUri(target);

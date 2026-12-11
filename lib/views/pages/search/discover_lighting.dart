@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -14,13 +13,8 @@ abstract final class DiscoverArtworkColors {
   static const fallback = (accent: Color(0xFFFF82D9), alternate: Color(0xFF78E5FF));
   static const sampleWidth = 32, sampleHeight = 48;
 
-  static String? key(String? url, Map<String, String>? headers) {
-    final address = PublicCoverRequest.url(url);
-    if (address == null) return null;
-    final safe = PublicCoverRequest.headers(address, headers) ?? const <String, String>{};
-    final names = safe.keys.toList()..sort();
-    return jsonEncode([address, for (final name in names) [name, safe[name]]]);
-  }
+  static String? key(String? url, Map<String, String>? headers) =>
+      PublicCoverRequest.cacheKey(url, headers);
 
   static Color _accent(HSLColor color) => color
     .withSaturation(color.saturation.clamp(.58, .90).toDouble())

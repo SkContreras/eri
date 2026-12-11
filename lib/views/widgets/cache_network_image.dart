@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_gallery_saver/image_gallery_saver.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/image_request_identity.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -48,6 +49,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
     final image = ExtendedImage.network(
       url,
       headers: headers,
+      cacheKey: imageRequestCacheKey(url, headers),
       fit: fit,
       width: width,
       height: height,
@@ -174,6 +176,7 @@ class _ThumnailPageState extends State<_ThumnailPage> {
         child: ExtendedImage.network(
           widget.url,
           headers: widget.headers,
+          cacheKey: imageRequestCacheKey(widget.url, widget.headers),
           cache: true,
           fit: BoxFit.contain,
           mode: ExtendedImageMode.gesture,

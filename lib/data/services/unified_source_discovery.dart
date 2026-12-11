@@ -90,7 +90,10 @@ abstract final class UnifiedSourceDiscovery {
         final acceptedReleases=<int>{};
         final candidates=hints[runtime.extension.package]??const <SearchCatalogHint>[];
         final counts=<int,int>{};
-        for(final row in candidates){counts[row.releaseId]=(counts[row.releaseId]??0)+1;}
+        for(final row in candidates){
+          final id=row.releaseId;
+          if(id!=null)counts[id]=(counts[id]??0)+1;
+        }
         for(final row in candidates){
           if(!active(runtime)||requests>=6)break;
           if(counts[row.releaseId]!=1||row.version!=runtime.extension.version)continue;

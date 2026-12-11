@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
 
 typedef CachedRecommendationPresentation = ({
   List<Featured> hero,
@@ -95,6 +96,7 @@ class RecommendationPresentationCache {
     'match': item.match,
     'youtubeId': item.youtubeId,
     'cover': item.cover,
+    'coverHeaders': PublicCoverRequest.headers(item.cover, item.coverHeaders),
     'anilistId': item.anilistId,
     'malId': item.malId,
     'genres': item.genres,
@@ -128,6 +130,13 @@ class RecommendationPresentationCache {
       match: integer('match'),
       youtubeId: string('youtubeId'),
       cover: string('cover'),
+      coverHeaders: raw['coverHeaders'] is Map
+          ? PublicCoverRequest.headers(string('cover'), {
+              for (final entry in (raw['coverHeaders'] as Map).entries)
+                if (entry.key is String && entry.value is String)
+                  entry.key as String: entry.value as String,
+            })
+          : null,
       anilistId: integer('anilistId'),
       malId: integer('malId'),
       genres: strings('genres'),

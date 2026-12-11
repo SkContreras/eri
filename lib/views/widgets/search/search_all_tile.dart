@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/extension_item_card.dart';
 import 'package:jiruhub/views/widgets/horizontal_list.dart';
@@ -62,6 +63,10 @@ class _SearchAllTileState extends State<SearchAllTile> {
                     package: widget.searchResult.runitme.extension.package,
                     cover: data[index].cover,
                     update: data[index].update,
+                    catalogHint: SearchCatalogHint.fromSource(
+                      source: widget.searchResult.runitme.extension,
+                      item: data[index],
+                    ),
                   ),
                 );
               }),

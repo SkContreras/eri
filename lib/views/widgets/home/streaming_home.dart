@@ -189,6 +189,8 @@ class _StreamingHomeState extends State<StreamingHome> {
       ],
       backdrop: item['bannerImage'] as String? ?? '',
       cover: (item['coverImage'] as Map?)?['large'] as String?,
+      coverHeaders: item['_sourceCoverHeaders'] is Map<String, String>
+          ? item['_sourceCoverHeaders'] as Map<String, String> : null,
       reason: reason,
       match: match,
       anilistId: id > 0 ? id : null,
@@ -216,7 +218,10 @@ class _StreamingHomeState extends State<StreamingHome> {
       return HomeRecommendationSources.resolveTitle([item.title, ...item.artworkAliases],
         sources: sources, current: current);
     }
+    final cachedMedia = AnimeDiscovery.cachedCatalogMedia
+        .where((media) => media['id'] == item.anilistId).firstOrNull;
     return HomeRecommendationSources.verify({
+      ...?cachedMedia,
       'id': item.anilistId,
       'title': {'romaji': item.artworkAliases.firstOrNull ?? item.title},
       'synonyms': [item.title, ...item.artworkAliases],
@@ -271,14 +276,23 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   void _openSource(HomeAnimeSource source, {Featured? item}) {
     ++_openGeneration;
-    final runtime=ExtensionUtils.runtimes[source.package];
-    final id=item?.anilistId;
-    final hint=runtime!=null&&item!=null&&id!=null&&id>0&&!runtime.extension.nsfw
-      ?SearchCatalogHint(source:runtime.extension,item:ExtensionListItem(
-          title:item.title,url:source.url,episodeCount:item.episodeCount,
-          releaseDate:item.artworkYear?.toString(),anilistId:id),releaseId:id,
-          sourceIdentityConfirmed:false)
-      :null;
+    final runtime = ExtensionUtils.runtimes[source.package];
+    final id = item?.anilistId;
+    final hint = runtime == null || runtime.extension.nsfw
+        ? null
+        : HomeRecommendationSources.navigationHint(
+            runtime,
+            source.url,
+            releaseId: id,
+          ) ??
+          (item != null && id != null && id > 0
+              ? SearchCatalogHint.lookup(
+                  source: runtime.extension,
+                  url: source.url,
+                  title: item.title,
+                  releaseId: id,
+                )
+              : null);
     router.push(Uri(path: '/detail', queryParameters: {
       'package': source.package, 'url': source.url,
     }).toString(),extra:hint);

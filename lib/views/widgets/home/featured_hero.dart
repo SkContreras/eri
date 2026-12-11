@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:extended_image/extended_image.dart';
+import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
@@ -297,7 +299,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
 
   ImageProvider<Object> _provider(String source) {
     final uri = Uri.tryParse(source);
-    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) return ResizeImage(NetworkImage(source), width: widget.profile.imageWidth, allowUpscaling: false);
+    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+      final headers = PublicCoverRequest.headers(source,
+        source == widget.item.cover ? widget.item.coverHeaders : null);
+      return ResizeImage(ExtendedNetworkImageProvider(source, headers: headers,
+        cache: true, cacheKey: PublicCoverRequest.cacheKey(source, headers)),
+        width: widget.profile.imageWidth, allowUpscaling: false);
+    }
     if (uri != null && uri.scheme == 'file') return FileImage(File.fromUri(uri));
     return FileImage(File(source));
   }
@@ -307,7 +315,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final images = _images;
     if (_imageIndex >= images.length) { _pc.reset(); return; }
     final source = images[_imageIndex].source;
-    _pc.updateFrom(_provider(source), key: source);
+    _pc.updateFrom(_provider(source), key: PublicCoverRequest.cacheKey(source,
+      source == widget.item.cover ? widget.item.coverHeaders : null) ?? source);
   }
   late final _mediaController = widget.mediaController ?? FeaturedMediaController();
   bool get _youtubeSurface => _mediaController.surfaceSource == TrailerSource.youtube;
@@ -424,7 +433,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     }
     if (oldWidget.item.backdrop != widget.item.backdrop ||
         oldWidget.item.secondaryBackdrop != widget.item.secondaryBackdrop ||
-        oldWidget.item.cover != widget.item.cover) {
+        oldWidget.item.cover != widget.item.cover ||
+        PublicCoverRequest.cacheKey(oldWidget.item.cover, oldWidget.item.coverHeaders) !=
+            PublicCoverRequest.cacheKey(widget.item.cover, widget.item.coverHeaders)) {
       _imageIndex = 0;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _updatePalette();

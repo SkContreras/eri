@@ -28,6 +28,7 @@ class _AnimeCatalogRailState extends State<AnimeCatalogRail> {
             final item=widget.items[index];
             return HomeMediaPoster(key:ValueKey((item.identity,item.cover)),
               title:item.title,subtitle:item.meta.firstOrNull??'',cover:item.cover,
+              headers:item.coverHeaders,
               onTap:()=>widget.onOpen(item));
           }),
       ],

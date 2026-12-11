@@ -112,6 +112,17 @@ class DatabaseService {
   static Future<List<JiruHubDetail>> getRecentCatalogDetails() =>
       db.jiruHubDetails.where().sortByUpdateTimeDesc().limit(60).findAll();
 
+  /// Batch the visible posters' saved pages using the existing composite index.
+  /// It is non-unique, so getAllByIndex cannot be used for legacy duplicates.
+  static Future<List<JiruHubDetail>> getCatalogDetailsForSources(
+    List<({String package, String url})> sources,
+  ) {
+    if (sources.isEmpty) return Future.value([]);
+    return db.jiruHubDetails.where().anyOf(sources,
+      (query, source) => query.packageUrlEqualTo(source.package, source.url),
+    ).findAll();
+  }
+
   // 更新历史
 
   static Future<Id> putHistory(History history) async {

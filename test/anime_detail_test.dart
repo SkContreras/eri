@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/episode_artwork_request.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/detail_media.dart';
@@ -38,7 +39,7 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
   History? history,Map<String,EpisodeProgress> progress=const {},
   DetailPlay? onPlay,VoidCallback? onFavorite,ValueChanged<ExtensionListItem>? onRelated,
   DetailSeasonLoader? loader,TMDBDetail? metadata,
-  DetailReleaseArtworkLoader? releaseArtwork,
+  Future<Map<int, String>> Function(int malId, int count)? releaseArtwork,
   OfficialAnimeStructure? structure,
   ValueChanged<TMDBCast>? onPerson,Future<void> Function(DetailWork)? onWork,
   Future<DetailMediaExtras> Function()? loadExtras,
@@ -50,7 +51,8 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
     scrollController:scroll,group:0,onGroup:(_){},onPlay:onPlay??(_,__){},
     favorite:false,onFavorite:onFavorite??(){},history:history,progress:progress,
     tmdb:metadata,onRelated:onRelated,loadSeason:loader,
-    loadReleaseArtwork:releaseArtwork,onTrailer:(){},
+    loadReleaseArtwork:releaseArtwork == null ? null : (malId,count,first,last) =>
+      EpisodeArtworkRequest(images:releaseArtwork(malId,count)),onTrailer:(){},
     onPerson:onPerson,onWork:onWork,loadExtras:loadExtras,
     catalog:catalog,structure:structure,onUnifiedPlay:(_,__)async{});
 })));
@@ -233,7 +235,7 @@ void main(){
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Kitsu loads first, then TMDB, the episode source, and series artwork',(tester)async{
+  testWidgets('available artwork renders while Kitsu loads, then Kitsu takes priority',(tester)async{
     tester.view.devicePixelRatio=1;
     tester.view.physicalSize=const Size(1400,950);
     addTearDown(tester.view.resetPhysicalSize);
@@ -264,7 +266,7 @@ void main(){
       releaseArtwork: (_,__) => kitsu.future));
     await tester.pump();
     expect(find.byWidgetPredicate((widget) =>
-        widget is DiscoverThumbnail && widget.url == providerStill), findsNothing);
+        widget is DiscoverThumbnail && widget.url == providerStill), findsOneWidget);
     kitsu.complete({1: kitsuStill});
     await tester.pump();
     await tester.pump();

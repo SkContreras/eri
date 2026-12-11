@@ -9,6 +9,7 @@ import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
@@ -377,6 +378,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                 cover: item.cover,
                 update: item.update,
                 headers: item.headers,
+                catalogHint: SearchCatalogHint.fromSource(source: _runtime.extension, item: item),
               );
             },
           ),
@@ -480,6 +482,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                         cover: item.cover,
                         update: item.update,
                         headers: item.headers,
+                        catalogHint: SearchCatalogHint.fromSource(source: _runtime.extension, item: item),
                       );
                     },
                   )),

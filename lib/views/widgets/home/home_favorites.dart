@@ -48,6 +48,7 @@ class _HomeFavoritesState extends State<HomeFavorites> {
           itemCount:widget.data.length,itemBuilder:(context,index){
             final item=widget.data[index];
             return HomeMediaPoster(key:ValueKey((item.package,item.url)),
+              sourcePackage:item.package,sourceUrl:item.url,
               title:item.title,cover:item.cover,storedArtwork:true,onTap:(){
                 if(Platform.isAndroid){
                   Get.to(DetailPage(url:item.url,package:item.package));

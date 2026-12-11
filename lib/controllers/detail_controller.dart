@@ -413,14 +413,20 @@ class DetailPageController extends GetxController {
       final artworkId=DiscoverIdentityIndex.artworkAniListId(selected.cover);
       final existing=linked!=null&&linked>0?linked:verified;
       final permitted=AnimeDiscovery.metadataEnabled;
-      final hint=searchCatalogHint;
-      final hinted=permitted&&hint!=null&&hint.applies(extension,url,selected,knownIds:[linked,verified])
-        ?hint.releaseId:null;
+      final navigation = searchCatalogHint;
+      final hint = navigation?.matchesSource(extension, url) == true
+          ? navigation : null;
+      // A source result with contradictory IDs is not permission to pick one.
+      if (hint != null && !hint.applies(extension, url, selected,
+          knownIds: [linked, verified])) return;
+      final hinted = permitted ? hint?.lookupId ??
+          hint?.resolveCandidates(AnimeDiscovery.cachedCatalogMedia) : null;
       final homeId=permitted?DetailMetadataIdentity.homeId(
         HomeAnimeIdentityStore.cached((package:package,url:url)),selected,
         linkedId:linked,verifiedId:verified):null;
       final localFuture=OfflineAnimeDatabase.resolve(selected.title,
-        count:counts.length==1?counts.single:null,verifiedId:existing);
+        year:hint==null?null:DiscoverIdentityIndex.itemYear(hint.item),
+        count:hint?.reportedCount??(counts.length==1?counts.single:null),verifiedId:existing);
       // Existing IDs do not depend on the optional local index lookup.
       final remoteFuture=permitted&&existing!=null&&existing>0
         ?AnimeDiscovery.seriesInstallmentById(existing):null;
@@ -428,11 +434,18 @@ class DetailPageController extends GetxController {
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       final known=existing??(local?.strong==true?local!.identity.anilist:null);
       final target=known??hinted??homeId;
+      Future<Map<Object?,Object?>?> byTitle() => AnimeDiscovery.seriesInstallmentByTitle(
+        selected.title,
+        detailCounts: counts,
+        artworkId: artworkId ?? hint?.reportedId ?? hint?.artworkId,
+        date: hint?.releaseDate,
+        count: hint?.reportedCount,
+      );
       Map<Object?,Object?>? raw;
       if(permitted){
         raw=remoteFuture!=null?await remoteFuture:target!=null&&target>0
           ?await AnimeDiscovery.seriesInstallmentById(target)
-          :await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
+          :await byTitle();
       }
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       var resolved=OfficialInstallment.decode(raw);
@@ -440,8 +453,8 @@ class DetailPageController extends GetxController {
       // If it is stale, revert to normal title resolution without binding IDs.
       if(permitted&&known==null&&(hinted!=null||homeId!=null)&&
           (resolved==null||!resolved.exactTitle(selected.title)||
-            hinted!=null&&!hint!.confirms(resolved,selected))){
-        raw=await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
+            hinted!=null&&hint!=null&&!hint.confirms(resolved,selected))){
+        raw=await byTitle();
         if(!current()||!AnimeDiscovery.metadataEnabled)return;
         resolved=OfficialInstallment.decode(raw);
       }
@@ -457,7 +470,8 @@ class DetailPageController extends GetxController {
           finished:identity.status=='FINISHED',relationsKnown:false,prequels:const {},
           sequels:const {},related:const {},malId:identity.mal);
         final graph=OfficialAnimeStructure.build(release,[release]);
-        if(!graph.corroborates(selected)||!current())return;
+        if(hint!=null&&!hint.allowsStructure(graph,selected)||
+            !graph.corroborates(selected)||!current())return;
         final origin=_origin(selected,release.id);
         if(origin==null)return;
         _resetCatalog();
@@ -472,8 +486,13 @@ class DetailPageController extends GetxController {
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
       if(!current()||!AnimeDiscovery.metadataEnabled||!structure.sourceTitleMatches(seed,selected.title)||
-        artworkId!=null&&artworkId!=seed.id)return;
-      final searchConfirmed=hint!=null&&hint.sourceIdentityConfirmed&&hinted==seed.id&&(known==null||known==seed.id)&&hint.confirms(seed,selected)&&
+        artworkId!=null&&artworkId!=seed.id||
+        hint!=null&&!hint.allowsStructure(structure,selected))return;
+      final searchConfirmed=hint!=null&&(known==null||known==seed.id)&&
+        hint.corroborates(seed,selected,structure:structure,candidates:[
+          ...AnimeDiscovery.cachedCatalogMedia,
+          if(raw!=null)raw,
+        ])&&
         (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id);
       var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id||searchConfirmed;
       if(!corroborated){

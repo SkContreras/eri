@@ -11,12 +11,15 @@ class DetailMediaGallery extends StatelessWidget {
     required this.posters,
     required this.onTrailer,
     this.trailerBusy = false,
+    this.imageHeaders = const {},
   });
 
   final String title;
   final List<String> backdrops, posters;
   final VoidCallback? onTrailer;
   final bool trailerBusy;
+  /// Only source-owned URLs carry the source's public request headers.
+  final Map<String, Map<String, String>> imageHeaders;
 
   void _showImage(BuildContext context, String url) {
     showDialog<void>(
@@ -33,7 +36,7 @@ class DetailMediaGallery extends StatelessWidget {
                   child: Cover(
                     alt: title,
                     url: url,
-                    headers: null,
+                    headers: imageHeaders[url],
                     noText: true,
                     fit: BoxFit.contain,
                   ),
@@ -92,7 +95,7 @@ class DetailMediaGallery extends StatelessWidget {
                       Cover(
                         alt: title,
                         url: url,
-                        headers: null,
+                        headers: imageHeaders[url],
                         noText: true,
                         fit: BoxFit.cover,
                       ),
@@ -133,7 +136,7 @@ class DetailMediaGallery extends StatelessWidget {
                     Cover(
                       alt: title,
                       url: image,
-                      headers: null,
+                      headers: imageHeaders[image],
                       noText: true,
                       fit: BoxFit.cover,
                     ),

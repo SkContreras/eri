@@ -210,12 +210,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       );
       if (location == null) return;
       final release = group.releaseFor(selected);
-      final hint = release == null
-          ? null
-          : SearchCatalogHint(
+      final hint = SearchCatalogHint(
               source: selected.source,
               item: selected.item,
               releaseId: release,
+              sourceIdentityConfirmed: release != null,
               rootId: group.canonicalRoot,
               alternatives: [
                 if (!bySource && group.verified)
@@ -232,7 +231,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
               ],
             );
       final open = widget.onOpenDetail;
-      if (hint != null && widget.onOpenVerifiedDetail != null) {
+      if (release != null && widget.onOpenVerifiedDetail != null) {
         await widget.onOpenVerifiedDetail!(selected, hint);
       } else if (open != null) {
         await open(selected);

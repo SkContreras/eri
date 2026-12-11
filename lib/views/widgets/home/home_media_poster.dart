@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/data/services/stored_artwork_headers.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/views/pages/search/discover_effects.dart';
 import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
@@ -86,23 +87,79 @@ File? storedArtworkFile(String? value) {
   return null;
 }
 
-class HomeMediaPoster extends StatelessWidget {
+class HomeMediaPoster extends StatefulWidget {
   const HomeMediaPoster({super.key,required this.title,required this.onTap,
     this.cover,this.subtitle='',this.storedArtwork=false,this.progressLabel,
-    this.progress,this.onRate});
+    this.progress,this.onRate,this.headers,this.sourcePackage,this.sourceUrl,
+    this.headerStore});
   final String title,subtitle;
   final String? cover,progressLabel;
+  final String? sourcePackage,sourceUrl;
+  final Map<String,String>? headers;
+  final StoredArtworkHeaders? headerStore;
   final bool storedArtwork;
   final double? progress;
   final VoidCallback onTap;
   final VoidCallback? onRate;
   @override
+  State<HomeMediaPoster> createState() => _HomeMediaPosterState();
+}
+
+class _HomeMediaPosterState extends State<HomeMediaPoster> {
+  Map<String,String>? _storedHeaders;
+  bool _headersReady = true;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreHeaders();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeMediaPoster oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.sourcePackage,oldWidget.sourceUrl,oldWidget.cover,oldWidget.headers) !=
+        (widget.sourcePackage,widget.sourceUrl,widget.cover,widget.headers) ||
+        oldWidget.headerStore != widget.headerStore) {
+      _restoreHeaders();
+    }
+  }
+
+  void _restoreHeaders() {
+    final generation = ++_generation;
+    _storedHeaders = null;
+    _headersReady = true;
+    final package = widget.sourcePackage, url = widget.sourceUrl, image = widget.cover;
+    if (widget.headers != null || package == null || url == null || image == null ||
+        storedArtworkFile(image) != null) {
+      return;
+    }
+    // Resolve the existing local record before starting HTTP. Otherwise the
+    // same poster first sends an anonymous request, then a second with Referer.
+    _headersReady = false;
+    (widget.headerStore ?? StoredArtworkHeaders.shared)
+      .headersFor(package:package,url:url,image:image)
+      .then((headers) {
+        if (mounted && generation == _generation) {
+          setState(() {
+            _storedHeaders = headers;
+            _headersReady = true;
+          });
+        }
+      });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_HomePaletteScope>();
-    return MediaPoster(title:title,subtitle:subtitle,cover:cover,headers:null,
-      localArtwork:storedArtwork ? storedArtworkFile(cover) : null,
+    return MediaPoster(title:widget.title,subtitle:widget.subtitle,
+      cover:_headersReady ? widget.cover : null,
+      headers:widget.headers ?? _storedHeaders,
+      localArtwork:widget.storedArtwork ? storedArtworkFile(widget.cover) : null,
       paletteCache:scope?.cache,lightingSession:scope?.session,
-      progressLabel:progressLabel,progress:progress,onRate:onRate,onTap:onTap);
+      progressLabel:widget.progressLabel,progress:widget.progress,
+      onRate:widget.onRate,onTap:widget.onTap);
   }
 }
 

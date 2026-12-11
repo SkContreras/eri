@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/episode_artwork_request.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/detail_release_presentation.dart';
@@ -37,10 +38,15 @@ enum DetailSection { episodes, details, cast, music, related }
 typedef DetailPlay = void Function(int group, int index);
 typedef DetailSeasonLoader =
     Future<Map<int, TmdbEpisodeArtwork>> Function(int id, int season);
-typedef DetailReleaseArtworkLoader =
-    Future<Map<int, String>> Function(int malId, int count);
-typedef _ReleaseArtworkKey = (int malId, int episodeCount);
+typedef DetailReleaseArtworkLoader = EpisodeArtworkLoader;
+typedef _ReleaseArtworkKey = ({int releaseId, int malId, int episodeCount});
 typedef _EpisodeImage = ({String? url, Map<String, String>? headers});
+
+class _ReleaseArtworkCacheEntry {
+  // The provider owns page freshness and negative-result caching. Keep only
+  // useful images here, so revisiting a release can retry previously empty art.
+  final images = <int, String>{};
+}
 
 class _DetailReleaseChoice {
   const _DetailReleaseChoice(this.section, this.release);
@@ -76,7 +82,8 @@ List<_EpisodeImage> _seriesArtwork(ExtensionDetail detail, TMDBDetail? tmdb) =>
         (url: TmdbApi.getImageUrl(tmdb.cover), headers: null),
     ];
 
-/// Resolves Kitsu before building the image chain for the selected release.
+/// Requests only the artwork pages reached by the lazy episode builders.
+/// Existing source/TMDB artwork remains available while these requests run.
 class _ReleaseEpisodeArtwork extends StatefulWidget {
   const _ReleaseEpisodeArtwork({
     required this.release,
@@ -87,13 +94,16 @@ class _ReleaseEpisodeArtwork extends StatefulWidget {
 
   final OfficialInstallment? release;
   final DetailReleaseArtworkLoader? load;
-  final Map<_ReleaseArtworkKey, Future<Map<int, String>>> cache;
-  final Widget Function(Map<int, String>? images) builder;
+  final Map<_ReleaseArtworkKey, _ReleaseArtworkCacheEntry> cache;
+  final Widget Function(Map<int, String> images, ValueChanged<int> demand)
+  builder;
 
   _ReleaseArtworkKey? get lookup {
     final id = release?.malId;
     final count = release?.count ?? release?.knownCount;
-    return id != null && count != null && count > 0 ? (id, count) : null;
+    return id != null && id > 0 && count != null && count > 0
+        ? (releaseId: release!.id, malId: id, episodeCount: count)
+        : null;
   }
 
   @override
@@ -101,53 +111,152 @@ class _ReleaseEpisodeArtwork extends StatefulWidget {
 }
 
 class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
-  Future<Map<int, String>>? _request;
+  _ReleaseArtworkCacheEntry? _entry;
+  final _pending = <int, EpisodeArtworkRequest>{};
+  final _attemptedPages = <int>{};
+  final _queuedPages = <int>{};
+  int _generation = 0;
+  bool _scheduled = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _reset();
   }
 
   @override
   void didUpdateWidget(covariant _ReleaseEpisodeArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.lookup != widget.lookup ||
-        (oldWidget.load == null) != (widget.load == null)) {
-      _load();
+        (oldWidget.load == null) != (widget.load == null) ||
+        oldWidget.cache != widget.cache) {
+      _reset();
     }
   }
 
-  void _load() {
+  void _cancelPending() {
+    ++_generation;
+    final requests = _pending.values.toList();
+    _pending.clear();
+    _queuedPages.clear();
+    _attemptedPages.clear();
+    _scheduled = false;
+    for (final request in requests) {
+      request.cancel();
+    }
+  }
+
+  void _reset() {
+    _cancelPending();
     final key = widget.lookup;
-    final load = widget.load;
-    if (key == null || load == null) {
-      _request = null;
+    if (key == null || widget.load == null) {
+      _entry = null;
       return;
     }
     final cache = widget.cache;
-    _request = cache.putIfAbsent(key, () {
-      late final Future<Map<int, String>> request;
-      request = Future.sync(() => load(key.$1, key.$2))
-          .timeout(const Duration(seconds: 8))
-          .catchError((Object _) {
-            if (identical(cache[key], request)) cache.remove(key);
-            return const <int, String>{};
-          });
-      return request;
+    _entry = cache.remove(key) ?? _ReleaseArtworkCacheEntry();
+    cache[key] = _entry!;
+    while (cache.length > 4) {
+      cache.remove(cache.keys.first);
+    }
+  }
+
+  void _demand(int ordinal) {
+    final key = widget.lookup;
+    if (key == null ||
+        _entry == null ||
+        ordinal <= 0 ||
+        ordinal > key.episodeCount) {
+      return;
+    }
+    final page = (ordinal - 1) ~/ episodeArtworkPageSize;
+    if (_attemptedPages.contains(page) || !_queuedPages.add(page)) {
+      return;
+    }
+    if (_scheduled) return;
+    _scheduled = true;
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _generation) return;
+      _scheduled = false;
+      final pages = _queuedPages.toList();
+      _queuedPages.clear();
+      for (final page in pages) {
+        _loadPage(page, generation);
+      }
     });
-    if (cache.length > 4) cache.remove(cache.keys.first);
+  }
+
+  void _loadPage(int page, int generation) {
+    final key = widget.lookup, load = widget.load, entry = _entry;
+    if (key == null ||
+        load == null ||
+        entry == null ||
+        !_attemptedPages.add(page)) {
+      return;
+    }
+    final first = page * episodeArtworkPageSize + 1;
+    final last = math.min(first + episodeArtworkPageSize - 1, key.episodeCount);
+    late final EpisodeArtworkRequest request;
+    try {
+      request = load(key.malId, key.episodeCount, first, last);
+    } catch (_) {
+      // Optional artwork must not disrupt source images or trigger a retry on
+      // every rebuild. Returning to this release permits another attempt.
+      return;
+    }
+    _pending[page] = request;
+    unawaited(
+      request.images.then<void>(
+        (images) {
+          if (!mounted || generation != _generation || request.cancelled) {
+            return;
+          }
+          _pending.remove(page);
+          final valid = <int, String>{
+            for (final image in images.entries)
+              if (image.key >= first && image.key <= last)
+                if (PublicCoverRequest.url(image.value) case final url?)
+                  image.key: url,
+          };
+          final authoritative = !request.retryable;
+          final changed =
+              valid.entries.any(
+                (image) => entry.images[image.key] != image.value,
+              ) ||
+              authoritative &&
+                  entry.images.keys.any(
+                    (number) =>
+                        number >= first &&
+                        number <= last &&
+                        !valid.containsKey(number),
+                  );
+          if (!changed) return;
+          setState(() {
+            if (authoritative) {
+              entry.images.removeWhere(
+                (number, _) => number >= first && number <= last,
+              );
+            }
+            entry.images.addAll(valid);
+          });
+        },
+        onError: (Object _, StackTrace __) {
+          if (mounted && generation == _generation) _pending.remove(page);
+        },
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<int, String>>(
-    future: _request,
-    builder: (context, snapshot) => widget.builder(
-      snapshot.connectionState == ConnectionState.waiting
-          ? null
-          : snapshot.data ?? const {},
-    ),
-  );
+  void dispose() {
+    _cancelPending();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_entry?.images ?? const {}, _demand);
 }
 
 /// A source may expose named seasons or audio variants. Preserve the actual
@@ -410,7 +519,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   int? _reportedRelease;
   bool _hasReportedRelease = false;
   Future<DetailMediaExtras>? _extras;
-  final _releaseArtworkCache = <_ReleaseArtworkKey, Future<Map<int, String>>>{};
+  final _releaseArtworkCache =
+      <_ReleaseArtworkKey, _ReleaseArtworkCacheEntry>{};
 
   void _selectSection(DetailSection section) {
     setState(() {
@@ -1440,7 +1550,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     int index,
     ({int group, int index})? resume,
     Map<int, int> numberCounts,
-    Map<int, String>? releaseArtwork,
+    Map<int, String> releaseArtwork,
+    ValueChanged<int> demandArtwork,
     int? releaseNumber,
   ) {
     final group = _group;
@@ -1470,6 +1581,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             h.episodeTitle == ep.name
         ? storedArtworkFile(h.cover)
         : null;
+    if (releaseNumber != null) demandArtwork(releaseNumber);
     return _EpisodeCard(
       key: ValueKey((_group, ep.url, index)),
       name:
@@ -1481,21 +1593,17 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       title: title,
       subtitle: widget.sourceName,
       images: [
-        if (releaseArtwork != null) ...[
-          (url: releaseArtwork[releaseNumber], headers: null),
-          (url: artwork?.still, headers: null),
-          (url: sourceThumbnail, headers: widget.detail.headers),
-        ],
+        (url: releaseArtwork[releaseNumber], headers: null),
+        (url: artwork?.still, headers: null),
+        (url: sourceThumbnail, headers: widget.detail.headers),
       ],
-      seriesImages: releaseArtwork == null
-          ? const []
-          : _seriesArtwork(widget.detail, widget.tmdb),
+      seriesImages: _seriesArtwork(widget.detail, widget.tmdb),
       duration:
           progress?.duration ?? ep.durationSeconds ?? artwork?.durationSeconds,
       progress: progress,
       current: current,
       listMode: widget.listMode,
-      localArtwork: releaseArtwork == null ? null : local,
+      localArtwork: local,
       download: widget.episodeDownload?.call(group, index),
       onTap: () => widget.onPlay(group, index),
     );
@@ -1545,7 +1653,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
 
   Widget _episodes(
     double width,
-    Map<int, String>? releaseArtwork,
+    Map<int, String> releaseArtwork,
+    ValueChanged<int> demandArtwork,
     Map<int, int> releaseNumbers,
   ) {
     if (_showUnified)
@@ -1555,6 +1664,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         tmdb: widget.tmdb,
         loadSeason: widget.loadSeason,
         releaseArtwork: releaseArtwork,
+        demandArtwork: demandArtwork,
         progress: widget.canonicalProgress,
         width: width,
         listMode: widget.listMode,
@@ -1623,6 +1733,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                   resume,
                   numberCounts,
                   releaseArtwork,
+                  demandArtwork,
                   releaseNumbers[ordered[i]],
                 ),
               ),
@@ -1642,6 +1753,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                 resume,
                 numberCounts,
                 releaseArtwork,
+                demandArtwork,
                 releaseNumbers[ordered[i]],
               ),
               childCount: count,
@@ -1669,7 +1781,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         release: unified || numbers.isNotEmpty ? release : null,
         load: widget.loadReleaseArtwork,
         cache: _releaseArtworkCache,
-        builder: (images) => _episodes(width, images, numbers),
+        builder: (images, demand) => _episodes(width, images, demand, numbers),
       );
     }
     if (_section == DetailSection.music)
@@ -1715,6 +1827,16 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                     title: widget.detail.title,
                     backdrops: backdrops.take(16).toList(),
                     posters: posters.take(16).toList(),
+                    imageHeaders: {
+                      if (widget.detail.headers case final headers?)
+                        for (final sourceImage in [
+                          widget.detail.cover,
+                          widget.detail.backdrop,
+                        ])
+                          if (PublicCoverRequest.url(sourceImage)
+                              case final url?)
+                            url: headers,
+                    },
                     onTrailer: widget.onTrailer,
                     trailerBusy: widget.trailerBusy,
                   );
@@ -2172,8 +2294,12 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     List<_EpisodeImage> valid(List<_EpisodeImage> candidates) => [
       for (final image in candidates)
         if (PublicCoverRequest.url(image.url) case final url?)
-          if (seen.add(url))
-            (url: url, headers: PublicCoverRequest.headers(url, image.headers)),
+          if (PublicCoverRequest.cacheKey(url, image.headers) case final key?)
+            if (seen.add(key))
+              (
+                url: url,
+                headers: PublicCoverRequest.headers(url, image.headers),
+              ),
     ];
     final episodeImages = valid(w.images);
     final seriesImages = valid(w.seriesImages);
@@ -2489,6 +2615,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
     required this.tmdb,
     required this.loadSeason,
     required this.releaseArtwork,
+    required this.demandArtwork,
     required this.progress,
     required this.width,
     required this.seriesDetail,
@@ -2513,7 +2640,8 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
   final ExtensionDetail seriesDetail;
   final TMDBDetail? tmdb;
   final DetailSeasonLoader? loadSeason;
-  final Map<int, String>? releaseArtwork;
+  final Map<int, String> releaseArtwork;
+  final ValueChanged<int> demandArtwork;
   final Map<CanonicalEpisodeKey, EpisodeProgress> progress;
   final double width;
   final bool listMode, loading, busy;
@@ -3017,6 +3145,9 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
               if (quality != null)
                 '${quality}p (${es ? "histórico" : "history"})',
             ].join(' · ');
+      if (episode.release.id == widget.releaseId && episode.key.number > 0) {
+        widget.demandArtwork(episode.key.number);
+      }
       return _EpisodeCard(
         key: ValueKey(episode.key),
         name: "${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
@@ -3028,27 +3159,22 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
             editionLabel(best.edition),
         ].join(' · '),
         images: [
-          if (widget.releaseArtwork case final images?) ...[
-            if (episode.release.id == widget.releaseId &&
-                episode.key.number > 0)
-              (url: images[episode.key.number], headers: null),
-            (url: art?.still, headers: null),
-            for (final destination in ranked)
-              (
-                url: destination.episode.thumbnail,
-                headers: destination.source.detail.headers,
-              ),
-          ],
+          if (episode.release.id == widget.releaseId && episode.key.number > 0)
+            (url: widget.releaseArtwork[episode.key.number], headers: null),
+          (url: art?.still, headers: null),
+          for (final destination in ranked)
+            (
+              url: destination.episode.thumbnail,
+              headers: destination.source.detail.headers,
+            ),
         ],
-        seriesImages: widget.releaseArtwork == null
-            ? const []
-            : [
-                if (best == null) ...[
-                  (url: episode.release.backdrop, headers: null),
-                  (url: episode.release.cover, headers: null),
-                ],
-                ..._seriesArtwork(series, widget.tmdb),
-              ],
+        seriesImages: [
+          if (best == null) ...[
+            (url: episode.release.backdrop, headers: null),
+            (url: episode.release.cover, headers: null),
+          ],
+          ..._seriesArtwork(series, widget.tmdb),
+        ],
         duration:
             best?.timeline?.canonicalDuration ??
             progress?.duration ??

@@ -109,7 +109,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
                     child: Cover(
                       alt: item.title,
                       url: item.cover,
-                      headers: null,
+                      headers: item.coverHeaders,
                     ),
                   ),
                 ),
@@ -150,7 +150,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
     final poster = Cover(
       alt: item.title,
       url: item.cover,
-      headers: null,
+      headers: item.coverHeaders,
       noText: true,
     );
     return Dialog(
