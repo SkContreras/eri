@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -202,6 +205,13 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_default_size(window, 1280, 720);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+#ifdef GDK_WINDOWING_X11
+  if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window))) &&
+      g_strcmp0(g_getenv("SAMEERI_X11_RENDERER"), "skia") == 0) {
+    fl_dart_project_set_enable_impeller(project, FALSE);
+    g_message("ERI X11 renderer: Skia");
+  }
+#endif
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
