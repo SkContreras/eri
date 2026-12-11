@@ -230,7 +230,9 @@ Future<void> start(void Function(int) go) async {
       visible<InkWell>().firstWhere((w)=>w.key==const ValueKey('detail-tab-related')).onTap!();
       await _delay(1200);
       await shot('relaciones');
-      visible<MediaPoster>().firstWhere((w)=>w.title=='El último viaje').onTap();
+      final deep = visible<MediaPoster>().firstWhere((w)=>w.title=='El último viaje');
+      deep.onTap();
+      deep.onTap();
       await detail('segunda','/next?x=1&y=2#chapter');
       await back();
       await detail('regreso','/s/1/0');
@@ -253,6 +255,11 @@ Future<void> start(void Function(int) go) async {
       await shot('vuelta');
       checks['calls']=_counts['detail.request']??0;
       checks['remaining']=Get.find<MainController>().actions.length;
+      if (checks['calls'] != 4 || checks['remaining'] != 0 ||
+          (checks['segunda'] as List).last != true ||
+          (checks['regreso'] as List)[2] != 2) {
+        throw StateError('Navigation regression: $checks');
+      }
       await File('$root/check.json').writeAsString(jsonEncode(checks));
       await File('$root/captured').writeAsString('ok');
     }

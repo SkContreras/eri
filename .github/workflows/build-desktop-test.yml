@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_SHA: 'abda610b8156e67bd91a766574a9e64164605a40'
+  APP_SHA: '6c60a64ea8bc3c7912c0cdcc680138a8e7e55aa6'
   APP_BRANCH: 'codex/experiencia-streaming'
   CI: 'true'
   FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: abda610b8156e67bd91a766574a9e64164605a40
+          ref: 6c60a64ea8bc3c7912c0cdcc680138a8e7e55aa6
       - name: Preparar dependencias nativas
         run: |
           apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
@@ -159,7 +159,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: abda610b8156e67bd91a766574a9e64164605a40
+          ref: 6c60a64ea8bc3c7912c0cdcc680138a8e7e55aa6
       - name: Preparar Flutter fijado por el proyecto
         run: |
           $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
