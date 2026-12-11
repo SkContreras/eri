@@ -36,10 +36,11 @@ void main() {
   late Uri base;
   late EpisodeDownloadTransport transport;
   var hits = <String,int>{};
+  String? rangeHeader;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('episode-download-test');
-    hits = {};
+    hits = {}; rangeHeader = null;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = Uri.parse('http://127.0.0.1:' + server.port.toString() + '/');
     transport = EpisodeDownloadTransport(allowLoopbackForTests: true, maxBytes: 1024 * 1024);
@@ -83,6 +84,26 @@ void main() {
           case '/sub':
             response.write('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nText\n');
             break;
+          case '/range':
+            response.headers.set('etag', '"fixture-v1"');
+            response.headers.contentType = ContentType('video', 'mp4');
+            final range = req.headers.value('range');
+            if (range == null) {
+              response.contentLength = mp4.length;
+              response.add(mp4.take(20).toList());
+              await response.flush();
+              await Future<void>.delayed(const Duration(seconds: 2));
+              response.add(mp4.skip(20).toList());
+            } else {
+              rangeHeader = range;
+              final start = int.parse(range.substring('bytes='.length,range.length-1));
+              response.statusCode = 206;
+              response.headers.set('content-range', 'bytes ' + start.toString() + '-' +
+                (mp4.length - 1).toString() + '/' + mp4.length.toString());
+              response.contentLength = mp4.length - start;
+              response.add(mp4.skip(start).toList());
+            }
+            break;
           case '/slow':
             response.headers.contentType = ContentType('video', 'mp4');
             response.add(mp4);
@@ -93,7 +114,8 @@ void main() {
             response.statusCode = 404;
             break;
         }
-      } finally {
+      } catch (_) { /* Test clients may intentionally disconnect. */ }
+      finally {
         try { await response.close(); } catch (_) {}
       }
     });
@@ -227,6 +249,23 @@ void main() {
     await manager.retry(r.id);
     await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
     expect(hits['/mp4'], 1);
+  });
+
+  test('same representation resumes at exact offset with a strong ETag', () async {
+    final root = destination('range');
+    final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
+      resolver: (_,__) async* { yield DownloadMedia(base.resolve('range'), hls:false); });
+    final r = request();
+    await manager.enqueue(r);
+    await until(() => (manager.entryFor(r.id)?.received ?? 0) >= 20);
+    manager.stop(r.id, pause:true);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.paused && manager.canRetry(r.id));
+    expect(manager.entryFor(r.id)!.received, 20);
+    await manager.retry(r.id);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
+    expect(rangeHeader, 'bytes=20-');
+    final file = File(p.join(root.path,r.id,'media','episode.mp4'));
+    expect(await file.readAsBytes(), mp4);
   });
 
   test('no authorized source is a clear unavailable state', () async {

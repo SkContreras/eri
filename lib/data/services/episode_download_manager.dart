@@ -114,6 +114,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
   final int concurrency;
   final _entries = <String, DownloadEntry>{};
   final _requests = <String, EpisodeDownloadRequest>{};
+  final _resume = <String, Mp4Resume>{};
   final _queue = Queue<String>();
   final _active = <String, DownloadToken>{};
   final _stopStates = <String, DownloadState>{};
@@ -231,6 +232,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
             }
           }
           if (value.state != DownloadState.completed) {
+            value.received = 0; value.total = null;
             _removeChild(child, 'media');
             value.files = {};
             value.subtitles = {};
@@ -276,7 +278,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
     _entries[e.id] = e;
     _requests[e.id] = request;
     e.state = DownloadState.queued;
-    e.error = null; e.received = 0; e.total = null;
+    e.error = null;
+    if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
     try { _persist(e); }
     catch (_) {
       e.state = DownloadState.failed; e.error = 'storageError';
@@ -315,12 +318,16 @@ class EpisodeDownloadManager extends ChangeNotifier {
     try {
       job = _job(e.id);
       _removeChild(job, 'media');
-      _removeChild(job, 'staging');
+      if (!_resume.containsKey(e.id)) _removeChild(job, 'staging');
       _state(e, DownloadState.resolving);
       String? failure;
       var supported = false;
       await for (final media in _resolve(request, token)) {
         token.check();
+        if (media.hls) {
+          _resume.remove(e.id);
+          _removeChild(job, 'staging');
+        }
         final staging = _child(job, 'staging');
         await staging.create();
         try {
@@ -331,7 +338,11 @@ class EpisodeDownloadManager extends ChangeNotifier {
             if (_changed.elapsedMilliseconds >= 250) {
               _changed.reset(); notifyListeners();
             }
-          }, verifying: () => _state(e, DownloadState.verifying));
+          }, verifying: () => _state(e, DownloadState.verifying),
+            resume: _resume[e.id], onResume: (value) {
+              if (value == null) { _resume.remove(e.id); }
+              else { _resume[e.id] = value; }
+            });
           token.check();
           if (media.allowed?.call() == false) {
             throw const DownloadFailure('sourceUnavailable');
@@ -342,6 +353,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
           e.received = result.bytes; e.total = result.bytes;
           _state(e, DownloadState.completed);
           _requests.remove(e.id);
+          _resume.remove(e.id);
           return;
         } on DownloadFailure catch (err) {
           token.check();
@@ -352,29 +364,52 @@ class EpisodeDownloadManager extends ChangeNotifier {
         } catch (_) {
           token.check(); failure = 'transferError'; supported = true;
         }
+        _resume.remove(e.id);
         _removeChild(job, 'staging');
         _removeChild(job, 'media');
         _state(e, DownloadState.resolving);
       }
       token.check();
+      _resume.remove(e.id);
+      _removeChild(job, 'staging');
       _state(e, supported ? DownloadState.failed : DownloadState.unavailable,
         error: failure ?? 'noAuthorizedSource');
     } catch (err) {
       e.entry = null; e.files = {}; e.subtitles = {};
       try {
         if (job != null) {
-          _removeChild(job, 'staging'); _removeChild(job, 'media');
+          final partial = _resume[e.id];
+          final staging = _child(job, 'staging');
+          final file = File(p.join(staging.path, 'episode.mp4'));
+          var keep = false;
+          if (_stopStates[e.id] == DownloadState.paused && partial != null &&
+              _type(file.path) == FileSystemEntityType.file &&
+              staging.listSync(followLinks: false).length == 1) {
+            final bytes = await file.length();
+            if (bytes > 0 && bytes < partial.total) {
+              partial.bytes = bytes;
+              partial.partialDigest = (await sha256.bind(file.openRead()).first).toString();
+              e.received = bytes; e.total = partial.total;
+              keep = true;
+            }
+          }
+          if (!keep) {
+            _resume.remove(e.id);
+            _removeChild(job, 'staging');
+          }
+          _removeChild(job, 'media');
         }
         _state(e, _stopStates[e.id] ?? DownloadState.failed,
           error: token.cancelled ? null : err is FileSystemException
             ? 'storageError' : 'transferError');
       } catch (_) {
+        _resume.remove(e.id);
         e.state = _stopStates[e.id] ?? DownloadState.failed;
         e.error = 'storageError';
       }
     } finally {
       if (e.state != DownloadState.completed) {
-        e.received = 0; e.total = null;
+        if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
         try { _persist(e); } catch (_) { e.error = 'storageError'; }
       }
       _active.remove(e.id); _stopStates.remove(e.id);
@@ -392,9 +427,14 @@ class EpisodeDownloadManager extends ChangeNotifier {
       token.cancel();
     } else {
       _queue.remove(id);
-      e.received = 0; e.total = null;
-      try { _state(e, state); }
-      catch (_) { e.error = 'storageError'; notifyListeners(); }
+      try {
+        if (!pause || !_resume.containsKey(id)) {
+          _resume.remove(id);
+          _removeChild(_job(id), 'staging');
+          e.received = 0; e.total = null;
+        }
+        _state(e, state);
+      } catch (_) { e.state = state; e.error = 'storageError'; notifyListeners(); }
     }
   }
 
@@ -404,7 +444,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       _queue.remove(id);
       final dir = _job(id);
       if (await dir.exists()) await dir.delete(recursive: true);
-      _entries.remove(id); _requests.remove(id);
+      _entries.remove(id); _requests.remove(id); _resume.remove(id);
     } finally { _deleting.remove(id); notifyListeners(); }
   }
 

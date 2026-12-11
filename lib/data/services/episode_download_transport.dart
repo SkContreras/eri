@@ -61,6 +61,17 @@ class DownloadResult {
 
 typedef DownloadProgress = void Function(int received, int? total);
 
+/// Memory-only validator. A partial file can be appended only for the exact
+/// same requested/effective representation and a verified strong HTTP ETag.
+class Mp4Resume {
+  Mp4Resume({required this.mediaHash, required this.effectiveHash,
+    required this.etagHash, required this.total});
+  final String mediaHash, effectiveHash, etagHash;
+  final int total;
+  int bytes = 0;
+  String? partialDigest;
+}
+
 class EpisodeDownloadTransport {
   EpisodeDownloadTransport({this.allowLoopbackForTests = false,
     this.maxBytes = 8 * 1024 * 1024 * 1024});
@@ -121,8 +132,26 @@ class EpisodeDownloadTransport {
     }
   }
 
+  static String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
+  static String _mediaHash(DownloadMedia media) {
+    final rows = media.headers.entries.toList()
+      ..sort((a,b) => a.key.compareTo(b.key));
+    return _digest(jsonEncode([media.uri.toString(),
+      for (final row in rows) [row.key, row.value]]));
+  }
+  static String? _strongEtag(HttpClientResponse response) {
+    final etag = response.headers.value('etag');
+    if (etag == null || etag.length > 1024 ||
+        !RegExp(r'^"[^"\r\n]+"$').hasMatch(etag)) return null;
+    return _digest(etag);
+  }
+  static Future<void> _discard(HttpClientResponse response) async {
+    final subscription = response.listen((_) {});
+    await subscription.cancel();
+  }
+
   Future<({HttpClientResponse response, Uri uri})> _get(HttpClient client,
-      DownloadMedia media, Uri uri, DownloadToken token) async {
+      DownloadMedia media, Uri uri, DownloadToken token, {int? rangeStart}) async {
     for (var i = 0; i < 6; i++) {
       _check(media, token);
       if (!validUri(uri)) throw const DownloadFailure('unsafeAddress');
@@ -142,6 +171,7 @@ class EpisodeDownloadTransport {
         }
       }
       request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      if (rangeStart != null) request.headers.set('range', 'bytes=' + rangeStart.toString() + '-');
       final response = await request.close().timeout(_timeout);
       if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
         final location = response.headers.value(HttpHeaders.locationHeader);
@@ -152,7 +182,7 @@ class EpisodeDownloadTransport {
         uri = uri.resolve(location);
         continue;
       }
-      if (response.statusCode != 200) {
+      if (response.statusCode != 200 && !(rangeStart != null && response.statusCode == 206)) {
         final subscription = response.listen((_) {});
         await subscription.cancel();
         throw const DownloadFailure('httpError');
@@ -250,29 +280,74 @@ class EpisodeDownloadTransport {
 
   Future<int> _file(HttpClient client, DownloadMedia media, Uri uri, File file,
       DownloadToken token, int limit, DownloadProgress progress,
-      {required String kind}) async {
-    final opened = await _get(client, media, uri, token);
-    final response = opened.response;
-    final total = response.contentLength;
-    if (total == 0 || total > limit ||
+      {required String kind, Mp4Resume? resume, void Function(Mp4Resume?)? onResume}) async {
+    var offset = 0;
+    final mediaHash = kind == 'mp4' ? _mediaHash(media) : null;
+    ({HttpClientResponse response, Uri uri})? opened;
+    if (kind == 'mp4' && resume != null && resume.mediaHash == mediaHash &&
+        resume.total <= limit && resume.bytes > 0 && resume.bytes < resume.total &&
+        resume.partialDigest != null &&
+        FileSystemEntity.typeSync(file.path, followLinks: false) == FileSystemEntityType.file &&
+        await file.length() == resume.bytes) {
+      final digest = (await sha256.bind(file.openRead()).first).toString();
+      _check(media, token);
+      if (digest == resume.partialDigest) {
+        try {
+          final partial = await _get(client, media, uri, token, rangeStart: resume.bytes);
+          final response = partial.response;
+          final expected = 'bytes ' + resume.bytes.toString() + '-' +
+            (resume.total - 1).toString() + '/' + resume.total.toString();
+          if (response.statusCode == 206 &&
+              _strongEtag(response) == resume.etagHash &&
+              _digest(partial.uri.toString()) == resume.effectiveHash &&
+              response.headers.value('content-range') == expected &&
+              response.contentLength == resume.total - resume.bytes) {
+            opened = partial;
+            offset = resume.bytes;
+          } else if (response.statusCode == 200) {
+            // Server ignored Range: use its complete new representation.
+            opened = partial;
+          } else {
+            await _discard(response);
+          }
+        } catch (_) {
+          _check(media, token);
+          // Retry from zero if the server rejects the range.
+        }
+      }
+    }
+    final actual = opened ?? await _get(client, media, uri, token);
+    final response = actual.response;
+    final remaining = response.contentLength;
+    final total = remaining < 0 ? -1 : remaining + offset;
+    if (remaining == 0 || total > limit ||
         response.headers.contentType?.mimeType == 'text/html') {
-      final subscription = response.listen((_) {});
-      await subscription.cancel();
+      await _discard(response);
       throw const DownloadFailure('invalidMedia');
     }
+    if (kind == 'mp4') {
+      final etag = _strongEtag(response);
+      onResume?.call(etag != null && total > 0 && mediaHash != null
+        ? Mp4Resume(mediaHash: mediaHash, effectiveHash: _digest(actual.uri.toString()),
+            etagHash: etag, total: total)
+        : null);
+    }
     final prefix = <int>[];
-    var count = 0;
-    final sink = file.openWrite();
+    if (offset > 0) {
+      final f = await file.open();
+      try { prefix.addAll(await f.read(offset < 512 ? offset : 512)); }
+      finally { await f.close(); }
+    }
+    var count = offset;
+    final sink = file.openWrite(mode: offset > 0 ? FileMode.append : FileMode.write);
     try {
+      progress(count, total > 0 ? total : null);
       await for (final chunk in response.timeout(_timeout)) {
         _check(media, token);
         count += chunk.length;
         if (count > limit) throw const DownloadFailure('sizeLimit');
-        if (prefix.length < 512) {
-          prefix.addAll(chunk.take(512 - prefix.length));
-        }
+        if (prefix.length < 512) prefix.addAll(chunk.take(512 - prefix.length));
         sink.add(chunk);
-        // Bound memory by applying backpressure to the network stream.
         await sink.flush();
         progress(count, total > 0 ? total : null);
       }
@@ -293,6 +368,8 @@ class EpisodeDownloadTransport {
     if (!valid || (kind == 'mp4' && !await validMp4(file))) {
       throw const DownloadFailure('invalidMedia');
     }
+    // Completed MP4 cannot be treated as a resumable partial during subtitles.
+    if (kind == 'mp4') onResume?.call(null);
     return count;
   }
 
@@ -381,7 +458,7 @@ class EpisodeDownloadTransport {
 
   Future<DownloadResult> transfer(DownloadMedia media, Directory directory,
       DownloadToken token, DownloadProgress progress,
-      {void Function()? verifying}) async {
+      {void Function()? verifying, Mp4Resume? resume, void Function(Mp4Resume?)? onResume}) async {
     if (!validUri(media.uri)) throw const DownloadFailure('unsafeAddress');
     final client = _client();
     final detach = token.onCancel(() => client.close(force: true));
@@ -394,7 +471,7 @@ class EpisodeDownloadTransport {
       } else {
         entry = 'episode.mp4';
         await _file(client, media, media.uri, File(p.join(directory.path, entry)),
-          token, maxBytes, progress, kind: 'mp4');
+          token, maxBytes, progress, kind: 'mp4', resume: resume, onResume: onResume);
       }
       final subtitles = <String, String>{};
       var received = 0;

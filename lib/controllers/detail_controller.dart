@@ -574,7 +574,8 @@ class DetailPageController extends GetxController {
         first.audio.name, first.audioLabel, first.edition.name,
         if (first.audio == CatalogAudio.unknown || first.edition == EpisodeEdition.unknown)
           [first.source.package, first.source.url, first.group, first.index]],
-      title: episode.release.title, group: episode.section,
+      title: unifiedCatalog.value?.structure.root.title ?? episode.release.title,
+      group: [episode.release.title, first.audioLabel, if(first.edition!=EpisodeEdition.unknown)first.edition.name].join(' · '),
       episode: episode.displayNumber,
       lowData: preference.mode == SourceMode.data,
       candidates: [for (final d in compatible)
