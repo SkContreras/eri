@@ -12,13 +12,14 @@ class SettingsTile extends StatefulWidget {
     this.buildSubtitle,
     this.onTap,
     this.isCard = false,
+    this.compactTrailing=false,
   });
   final Widget? icon;
   final String title;
   final String Function()? buildSubtitle;
   final Function()? onTap;
   final Widget? trailing;
-  final bool isCard;
+  final bool isCard,compactTrailing;
 
   @override
   State<SettingsTile> createState() => _SettingsTileState();
@@ -39,17 +40,10 @@ class _SettingsTileState extends State<SettingsTile> {
   }
   Widget? get _trailing=>_busy?const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2)):
     widget.trailing??(widget.onTap==null?null:const Icon(Icons.chevron_right,size:20));
-  Widget _buildAndroid(BuildContext context) {
-    return ListTile(
-      leading: widget.icon,
-      title: Text(widget.title),
-      subtitle: _subtitle==null?null:Text(_subtitle!),
-      trailing: _trailing,
-      onTap: widget.onTap==null||_busy?null:_tap,
-    );
-  }
+  Widget _buildAndroid(BuildContext context)=>_responsive(context,desktop:false);
+  Widget _buildDesktop(BuildContext context)=>_responsive(context,desktop:true);
 
-  Widget _buildDesktop(BuildContext context) {
+  Widget _responsive(BuildContext context,{required bool desktop}) {
     final subtitle = _subtitle;
     final description = Column(
       mainAxisSize: MainAxisSize.min,
@@ -67,7 +61,8 @@ class _SettingsTileState extends State<SettingsTile> {
         final trailing = _trailing;
         // Keep controls inside the available width, including nested expanders.
         // At narrow widths use a second line rather than hiding consent text.
-        final stacked = constraints.maxWidth < 380 || MediaQuery.textScalerOf(context).scale(14)>19;
+        final compact=widget.compactTrailing||trailing is Icon;
+        final stacked = constraints.maxWidth < (compact?240:420) || MediaQuery.textScalerOf(context).scale(14)>19;
         final label = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -95,7 +90,7 @@ class _SettingsTileState extends State<SettingsTile> {
             Expanded(child: label),
             const SizedBox(width: 16),
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.44),
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * (compact?.32:.44)),
               child: trailing,
             ),
           ],
@@ -110,9 +105,7 @@ class _SettingsTileState extends State<SettingsTile> {
     }
 
     if (widget.isCard) {
-      return fluent.Card(
-        child: content,
-      );
+      return desktop?fluent.Card(child:content):Card(child:Padding(padding:const EdgeInsets.all(12),child:content));
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),

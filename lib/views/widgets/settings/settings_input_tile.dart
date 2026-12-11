@@ -39,7 +39,7 @@ class _SettingsIntpuTileState extends State<SettingsIntpuTile>{
   }
   @override
   Widget build(BuildContext context)=>SettingsTile(isCard:widget.isCard,icon:widget.icon,
-    title:widget.title,buildSubtitle:widget.buildSubtitle,trailing:widget.trailing,
+    title:widget.title,buildSubtitle:widget.buildSubtitle,trailing:widget.trailing,compactTrailing:true,
     onTap:widget.enabled&&!_editing?_edit:null);
 }
 

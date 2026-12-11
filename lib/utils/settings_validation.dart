@@ -12,9 +12,11 @@ abstract final class SettingsValidation {
   static String? proxyAddress(String input){
     final text=input.trim();
     if(text.isEmpty||RegExp(r'\s|[/@?#;]').hasMatch(text))return null;
+    final match=RegExp(r'^(?:\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+):([0-9]{1,5})$').firstMatch(text);
+    final port=int.tryParse(match?.group(1)??'');
     final uri=Uri.tryParse('http://$text');
     if(uri==null||uri.host.isEmpty||uri.userInfo.isNotEmpty||
-        !uri.hasPort||uri.port<1||uri.port>65535)return null;
+        port==null||port<1||port>65535)return null;
     return text;
   }
   static String proxyDirective(Object? type,Object? address){

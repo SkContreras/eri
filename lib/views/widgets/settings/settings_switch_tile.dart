@@ -30,7 +30,7 @@ class _SettingsSwitchTileState extends State<SettingsSwitchTile>{
   @override
   Widget build(BuildContext context){
     final value=widget.buildValue();
-    return SettingsTile(isCard:widget.isCard,icon:widget.icon,title:widget.title,
+    return SettingsTile(isCard:widget.isCard,icon:widget.icon,title:widget.title,compactTrailing:true,
       buildSubtitle:()=>[if(widget.buildSubtitle!=null)widget.buildSubtitle!(),
         if(_failed)'settings.save-failed'.i18n].join('\n'),
       onTap:widget.enabled&&!_saving?()=>_change(!widget.buildValue()):null,

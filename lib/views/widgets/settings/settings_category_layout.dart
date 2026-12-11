@@ -14,13 +14,13 @@ class SettingsCategoryLayout extends StatefulWidget {
     required this.description,required this.categories});
   final String title,description;
   final List<SettingsCategory> categories;
-  $override
+  @override
   State<SettingsCategoryLayout> createState()=>_SettingsCategoryLayoutState();
 }
 class _SettingsCategoryLayoutState extends State<SettingsCategoryLayout>{
   final _storage=PageStorageBucket();
   String? _selected;
-  $override
+  @override
   Widget build(BuildContext context){
     final categories=widget.categories;
     if(categories.isEmpty)return const SizedBox.shrink();
@@ -82,7 +82,7 @@ class SettingsSection extends StatelessWidget{
   final Widget? leading;
   final String title,subTitle;
   final Widget content;
-  $override
+  @override
   Widget build(BuildContext context){
     final theme=Theme.of(context),colors=theme.colorScheme;
     return Card(margin:EdgeInsets.zero,elevation:0,

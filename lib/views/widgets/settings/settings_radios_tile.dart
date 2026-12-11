@@ -60,7 +60,7 @@ class _SettingsRadiosTileState<T> extends State<SettingsRadiosTile<T>> {
   }
 
   Widget _buildAndroid(BuildContext context)=>SettingsTile(isCard:widget.isCard,
-    icon:widget.icon,title:widget.title,buildSubtitle:_subtitle,
+    icon:widget.icon,title:widget.title,buildSubtitle:_subtitle,compactTrailing:true,
     trailing:_saving?const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2)):widget.trailing,
     onTap:widget.enabled&&!_saving&&_items.isNotEmpty?_choose:null);
 

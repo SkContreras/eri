@@ -189,7 +189,7 @@ class _MainAppState extends State<MainApp> {
       "SimSun",
       "Arial Unicode MS",
     ];
-    return GetMaterialApp(
+    return Obx(()=>GetMaterialApp(
       title: "サメeri",
       debugShowCheckedModeBanner: false,
       themeMode: c.theme,
@@ -199,7 +199,7 @@ class _MainAppState extends State<MainApp> {
       localizationsDelegates: [
         I18nUtils.flutterI18nDelegate,
       ],
-    );
+    ));
   }
 
   ThemeData _buildTheme(Brightness brightness, List<String> fallback,{bool black=false}) {

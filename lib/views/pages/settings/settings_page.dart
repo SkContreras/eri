@@ -67,7 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    c=Get.isRegistered<SettingsController>()?Get.find<SettingsController>():Get.put(SettingsController());
+    c=Get.isRegistered<SettingsController>()?Get.find<SettingsController>():Get.put(SettingsController(),permanent:true);
     _crosswalkInit=AnimeListsStore.initialize();
     unawaited(episodeDownloads.initialize());
   }
@@ -156,6 +156,7 @@ class _SettingsPageState extends State<SettingsPage> {
             'Records resolution, startup time, stalls and errors by version and server. No third-party telemetry. Measurements expire after 30 days.',
           buildValue:()=>UnifiedCatalogStore.qualityLearningEnabled,onChanged:(value)async{
             await UnifiedCatalogStore.setQualityLearning(value);
+            if(UnifiedCatalogStore.qualityLearningEnabled!=value)throw StateError('Preference not saved');
             if(mounted)setState((){});
           }),
         SettingsTile(title:es?'Restablecer mediciones de calidad':'Reset quality measurements',
@@ -397,7 +398,10 @@ class _SettingsPageState extends State<SettingsPage> {
               buildValue: () {
                 return _setting(SettingKey.enableNSFW,false);
               },
-              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.enableNSFW,value),
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.enableNSFW,value);
+                if(Get.isRegistered<ExtensionRepoPageController>())unawaited(Get.find<ExtensionRepoPageController>().onRefresh());
+              },
             ),
           ],
         ),
@@ -449,7 +453,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 androidWidget: TextButton(
                   onPressed: () {
                     showDialog(
-                      context: context,
+                      context: context,barrierDismissible:false,
                       builder: (context) => const BTDialog(),
                     );
                   },
@@ -458,7 +462,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 desktopWidget: fluent.FilledButton(
                   onPressed: () {
                     fluent.showDialog(
-                      context: context,
+                      context: context,barrierDismissible:false,
                       builder: (context) => const BTDialog(),
                     );
                   },
@@ -632,7 +636,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 'settings.proxy-type-socks4'.i18n: 'SOCKS4',
                 'settings.proxy-type-http'.i18n: 'PROXY',
               },
-              buildSubtitle: () => 'settings.proxy-type-subtitle'.i18n+'\n'+'settings.proxy-address-first'.i18n,
+              buildSubtitle: () => [
+                'settings.proxy-type-subtitle'.i18n,'settings.proxy-address-first'.i18n,
+                if(_setting(SettingKey.proxyType,'DIRECT')!='DIRECT'&&SettingsValidation.proxyAddress(_setting(SettingKey.proxy,''))==null)
+                  'settings.proxy-invalid-active'.i18n,
+              ].join('\n'),
               applyValue: (value) async {
                 if(value!='DIRECT'&&SettingsValidation.proxyAddress(_setting(SettingKey.proxy,''))==null)throw const FormatException('Invalid proxy');
                 await JiruHubStorage.setSetting(SettingKey.proxyType,value);
@@ -778,10 +786,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   _setting(SettingKey.tmdbKey,''),
             ),
             SettingsTile(
-              title: 'Conexión con TMDB',
+              title: _t('Conexión con TMDB','TMDB connection'),
               buildSubtitle: () => _checkingTmdb
-                  ? 'Comprobando…'
-                  : _tmdbStatus ?? 'Comprueba la credencial guardada.',
+                  ? 'settings.checking'.i18n
+                  : _tmdbStatus ?? _t('Comprueba la credencial guardada.','Verify the saved credential.'),
               trailing: Platform.isAndroid
                   ? TextButton(
                       onPressed: _checkingTmdb ? null : _checkTmdbCredential,
@@ -916,9 +924,11 @@ class _SettingsPageState extends State<SettingsPage> {
     }));
   Widget _debugSection()=>SettingsSection(icon:Icons.bug_report_outlined,
     title:'settings.extension-log'.i18n,subTitle:'settings.extension-log-subtitle'.i18n,
-    content:Obx(()=>SettingsSwitchTile(title:_t('Ventana de depuración','Debug window'),
-      buildValue:()=>c.extensionLogWindowId.value!=-1,
-      onChanged:(value)=>c.toggleExtensionLogWindow(value))));
+    content:Obx((){
+      final open=c.extensionLogWindowId.value!=-1;
+      return SettingsSwitchTile(title:_t('Ventana de depuración','Debug window'),
+        buildValue:()=>open,onChanged:c.toggleExtensionLogWindow);
+    }));
   Widget _updateSection()=>SettingsSection(icon:Icons.system_update_outlined,
     title:'settings.upgrade'.i18n,
     subTitle:FlutterI18n.translate(context,'settings.upgrade-subtitle',translationParams:{'version':packageInfo.version}),
@@ -938,7 +948,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory('diagnostics','settings.diagnostics-category'.i18n,Icons.bug_report_outlined,()=>[_logsSection(),if(Platform.isLinux||Platform.isWindows)_debugSection()]),
     SettingsCategory('about','settings.about'.i18n,Icons.info_outline,()=>[_aboutSection()]),
   ];
-  $override
+  @override
   Widget build(BuildContext context){
     final content=ValueListenableBuilder(
       valueListenable:JiruHubStorage.settings.listenable(),builder:(context,_,__)=>SettingsCategoryLayout(

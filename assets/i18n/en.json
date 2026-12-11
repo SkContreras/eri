@@ -150,6 +150,7 @@
     "desktop-theme-fixed": "ERI's desktop design uses a dark theme. Other themes are available on Android.",
     "invalid-repository": "Enter a valid HTTP or HTTPS URL without credentials, query or fragment.",
     "invalid-user-agent": "Enter a valid single-line User-Agent.",
+    "proxy-invalid-active": "The saved proxy is invalid: direct connection is being used. Correct the address.",
     "proxy-address-first": "Save a valid host:port address before enabling a proxy.",
     "invalid-proxy": "Enter host:port or disable the proxy before clearing it.",
     "checking": "Checking…",

@@ -15,48 +15,71 @@ class SettingsController extends GetxController {
 
   final links = const {'GitHub': 'https://github.com/SkContreras/eri'};
 
-  void toggleExtensionLogWindow(bool open) async {
-    if (open && extensionLogWindowId.value == -1) {
-      final window = await DesktopMultiWindow.createWindow(jsonEncode({
-        "name": 'debug',
-      }));
-      extensionLogWindowId.value = window.windowId;
-      window
-        ..center()
-        ..setTitle("jiruhub extension debug")
-        ..show();
+  Timer? _pollTimer;
+  bool _changing=false;
+  int? _polling;
+  bool _current(int id)=>!isClosed&&extensionLogWindowId.value==id;
 
-      // 用于检测窗口是否关闭
-      Timer.periodic(const Duration(seconds: 1), (timer) async {
-        try {
-          await DesktopMultiWindow.invokeMethod(
-            extensionLogWindowId.value,
-            "state",
-          );
-        } catch (e) {
-          extensionLogWindowId.value = -1;
-          timer.cancel();
+  Future<void> toggleExtensionLogWindow(bool open) async {
+    if(_changing||open==(extensionLogWindowId.value!=-1))return;
+    _changing=true;
+    try{
+      if(open){
+        final window=await DesktopMultiWindow.createWindow(jsonEncode({'name':'debug'}));
+        try{
+          await window.center();
+          await window.setTitle('ERI extension debug');
+          await window.show();
+          if(isClosed){await window.close();return;}
+          final id=window.windowId;
+          extensionLogWindowId.value=id;
+          _pollTimer?.cancel();
+          _pollTimer=Timer.periodic(const Duration(milliseconds:600),(_)=>unawaited(_poll(id)));
+        }catch(_){
+          try{await window.close();}catch(_){}
+          rethrow;
         }
-      });
-      // 轮询带执行的方法并执行方法
-      Timer.periodic(const Duration(milliseconds: 500), (timer) async {
-        if (extensionLogWindowId.value == -1) {
-          timer.cancel();
-          return;
-        }
-        await _handleMethods();
-      });
+      }else{
+        final id=extensionLogWindowId.value;
+        if(id<0)return;
+        await WindowController.fromWindowId(id).close();
+        _clear(id);
+      }
+    }finally{_changing=false;}
+  }
 
-      return;
+  void _clear(int id){
+    if(extensionLogWindowId.value!=id)return;
+    _pollTimer?.cancel();_pollTimer=null;
+    extensionLogWindowId.value=-1;
+  }
+
+  Future<void> _poll(int id)async{
+    if(!_current(id)||_polling!=null||_changing)return;
+    _polling=id;
+    try{
+      await DesktopMultiWindow.invokeMethod(id,'state').timeout(const Duration(seconds:3));
+      if(_current(id))await _handleMethods(id);
+    }catch(_){if(_current(id))_clear(id);}
+    finally{if(_polling==id)_polling=null;}
+  }
+
+  @override
+  void onClose(){
+    _pollTimer?.cancel();
+    final id=extensionLogWindowId.value;
+    if(id>=0){
+      _clear(id);
+      unawaited(WindowController.fromWindowId(id).close().catchError((Object _){}));
     }
-    WindowController.fromWindowId(extensionLogWindowId.value).close();
-    extensionLogWindowId.value = -1;
+    super.onClose();
   }
 
   // 返回执行结果
-  _invokeMethodResult(String methodKey, dynamic result) async {
+  Future<void> _invokeMethodResult(int id,String methodKey, dynamic result) async {
+    if(!_current(id))return;
     await DesktopMultiWindow.invokeMethod(
-      extensionLogWindowId.value,
+      id,
       "result",
       {
         "key": methodKey,
@@ -66,9 +89,9 @@ class SettingsController extends GetxController {
   }
 
   // 获取方法列表
-  Future<List<Map<Object?, Object?>>> _getMethods() async {
+  Future<List<Map<Object?, Object?>>> _getMethods(int id) async {
     final Object? methods = await DesktopMultiWindow.invokeMethod(
-      extensionLogWindowId.value,
+      id,
       "getMethods",
     );
 
@@ -77,13 +100,14 @@ class SettingsController extends GetxController {
   }
 
   // 处理待执行的方法
-  Future<void> _handleMethods() async {
-    final methods = await _getMethods();
+  Future<void> _handleMethods(int id) async {
+    final methods = await _getMethods(id);
     for (final call in methods) {
+      if(!_current(id))return;
       final key = call["key"];
       if (key is! String) continue;
       if (call["method"] == "getInstalledExtensions") {
-        _invokeMethodResult(
+        await _invokeMethodResult(id,
           key,
           ExtensionUtils.runtimes.values
               .toList()
@@ -108,12 +132,12 @@ class SettingsController extends GetxController {
             );
             return jsResult.stringResult;
           });
-          _invokeMethodResult(
+          await _invokeMethodResult(id,
             key,
             result,
           );
         } catch (e) {
-          _invokeMethodResult(
+          await _invokeMethodResult(id,
             key,
             e.toString(),
           );

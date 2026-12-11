@@ -130,6 +130,7 @@
     "desktop-theme-fixed": "El diseño de escritorio utiliza el tema oscuro de ERI. Los demás temas están disponibles en Android.",
     "invalid-repository": "Introduce una URL HTTP o HTTPS válida, sin credenciales, consulta ni fragmento.",
     "invalid-user-agent": "Introduce un User-Agent válido en una sola línea.",
+    "proxy-invalid-active": "El proxy guardado no es válido: se está usando conexión directa. Corrige la dirección.",
     "proxy-address-first": "Guarda primero una dirección host:puerto válida antes de activar el proxy.",
     "invalid-proxy": "Introduce host:puerto o desactiva el proxy antes de vaciarlo.",
     "checking": "Comprobando…",
