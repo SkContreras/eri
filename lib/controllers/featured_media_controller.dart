@@ -26,6 +26,7 @@ class FeaturedMediaController extends ChangeNotifier {
         _isolation = isolation ?? PlaybackIsolation.shared,
         _circuit = circuit ?? PreviewCircuitBreaker.shared,
         _cache = cache ?? TrailerCache.shared {
+    _lastPublished = _visibleState;
     _isolation.addListener(_onEpisodeReservation);
   }
 
@@ -123,7 +124,7 @@ class FeaturedMediaController extends ChangeNotifier {
     error = null;
     state = FeaturedMediaState.suspended;
     final generation = _generation;
-    scheduleMicrotask(() { if (_current(generation)) notifyListeners(); });
+    scheduleMicrotask(() { if (_current(generation)) _notifyIfChanged(); });
   }
   PreviewPlaybackLease? _lease;
 
@@ -156,12 +157,27 @@ class FeaturedMediaController extends ChangeNotifier {
   // Controllers sharing a playback gate also serialize native operations.
   // A separate test/session gate never inherits an old pending Future.
 
+  // The enum is not the whole UI state: a surface may be attached while
+  // loading, and an alternative can clear an error without changing phase.
+  Object get _visibleState => (state, error?.kind, error?.code, surface,
+      _surfaceSource, muted, playing, videoVisible);
+  late Object _lastPublished;
+
+  void _notifyIfChanged() {
+    if (_disposed) return;
+    final next = _visibleState;
+    if (next == _lastPublished) return;
+    _lastPublished = next;
+    notifyListeners();
+  }
+
   void _state(FeaturedMediaState next) {
+    if (_disposed) return;
     if (state != next) {
       state = next;
       _log(PreviewDiagnosticEvent.stateChanged);
     }
-    if (!_disposed) notifyListeners();
+    _notifyIfChanged();
   }
 
   void select(TrailerAsset? asset, {required bool enabled,
@@ -225,6 +241,7 @@ class FeaturedMediaController extends ChangeNotifier {
       muted = true;
       _playbackChanging = false;
       _muteChanging = false;
+      _notifyIfChanged();
       // Keep the mounted surface and exclusive lease. Old events are already
       // invalidated by the controller generation; reset must acknowledge.
       _isolation.previewCommands.enqueue(() async {
@@ -243,7 +260,10 @@ class FeaturedMediaController extends ChangeNotifier {
       return;
     }
     _release();
-    if (_current(generation)) start();
+    if (_current(generation)) {
+      _notifyIfChanged();
+      if (_current(generation)) start();
+    }
   }
 
   void _queueStart(TrailerAsset asset, int generation) {
@@ -477,7 +497,7 @@ class FeaturedMediaController extends ChangeNotifier {
         onDone: () => _finish(generation,
           error: const TrailerError(TrailerErrorKind.unavailable)));
       muted = player is PreferredPreviewAudio ? (player as PreferredPreviewAudio).preferredMuted : true;
-      if (_current(generation)) notifyListeners();
+      if (_current(generation)) _notifyIfChanged();
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.muteStart, generation: generation);
       await player.setMuted(muted).timeout(const Duration(seconds: 5));
@@ -664,7 +684,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _muteChanging = true;
     try {
       await player.setMuted(!muted).timeout(const Duration(seconds: 5));
-      if (_current(generation)) { muted = !muted; notifyListeners(); }
+      if (_current(generation)) { muted = !muted; _notifyIfChanged(); }
     } catch (_) {
       _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
     } finally {

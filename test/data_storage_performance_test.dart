@@ -268,6 +268,46 @@ void main() {
     );
   }, skip: nativeSkip);
 
+  test('v1 migration awaits batch updates and preserves missing/null references', () async {
+    final db = JiruHubStorage.database;
+    final metadata = TMDBDetail(
+      id: 17, mediaType: 'tv', title: 'Anime', cover: '', genres: [],
+      languages: [], images: [], status: '', casts: [], releaseDate: '',
+      runtime: 24, originalTitle: 'Anime',
+    );
+    JiruHubDetail detail(int id, int? tmdbId) => JiruHubDetail()
+      ..id = id
+      ..package = 'migration'
+      ..url = '/$id'
+      ..data = '{}'
+      ..tmdbID = tmdbId;
+    await db.writeTxn(() async {
+      await db.tMDBs.clear();
+      await db.jiruHubDetails.clear();
+      await db.tMDBs.put(TMDB()
+        ..id = 41
+        ..tmdbID = 17
+        ..mediaType = ''
+        ..data = jsonEncode(metadata.toJson()));
+      await db.jiruHubDetails.putAll([
+        detail(1, 17), detail(2, 17), detail(3, null), detail(4, 999),
+      ]);
+    });
+    try {
+      await JiruHubStorage.migrateV1ToV2();
+      expect((await db.tMDBs.get(41))?.mediaType, 'tv');
+      expect((await db.jiruHubDetails.get(1))?.tmdbID, 41);
+      expect((await db.jiruHubDetails.get(2))?.tmdbID, 41);
+      expect((await db.jiruHubDetails.get(3))?.tmdbID, isNull);
+      expect((await db.jiruHubDetails.get(4))?.tmdbID, 999);
+    } finally {
+      await db.writeTxn(() async {
+        await db.tMDBs.clear();
+        await db.jiruHubDetails.clear();
+      });
+    }
+  }, skip: nativeSkip);
+
   test('TMDB storage lookup continues to use the local ID rather than the remote ID', () async {
     final metadata = TMDBDetail(
       id: 7,

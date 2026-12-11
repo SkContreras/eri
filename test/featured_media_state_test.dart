@@ -25,6 +25,38 @@ class SavedAudioHost extends FakeHost implements PreferredPreviewAudio {
 }
 
 void main() {
+  testWidgets('duplicate playback events do not notify unchanged UI state', (tester) async {
+    final gate = PlaybackIsolation();
+    final host = FakeHost();
+    final media = FeaturedMediaController(isolation: gate,
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    var notifications = 0;
+    media.addListener(() => notifications++);
+    media.select(null, enabled: false);
+    expect(notifications, 0);
+    media.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(media.state, FeaturedMediaState.playing);
+    final playing = notifications;
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    expect(notifications, playing);
+    host.stream.add(const PreviewEvent(PreviewEventType.buffering));
+    await tester.pump();
+    expect(media.state, FeaturedMediaState.buffering);
+    expect(notifications, playing + 1);
+    host.stream.add(const PreviewEvent(PreviewEventType.buffering));
+    await tester.pump();
+    expect(notifications, playing + 1);
+    await media.toggleMute();
+    expect(notifications, playing + 2);
+    media.dispose();
+    await tester.pump();
+    gate.dispose();
+  });
+
   testWidgets('preferred audio is applied to every new native session', (tester) async {
     final gate = PlaybackIsolation();
     var savedMute = false;

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
+import 'package:jiruhub/data/services/home_activity_store.dart';
+import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -69,12 +71,16 @@ class AnimeDiscovery {
       final prefix = recommendation ? 'sameeri.discovery.v2.rec.' : 'sameeri.discovery.v2.meta.';
       final keys = box.keys.whereType<String>().where((k) =>
           k.startsWith(prefix) || k.startsWith(prefix.replaceFirst('.v2.', '.v3.')) || k.startsWith('sameeri.discovery.v1.')).toList();
-      await box.deleteAll(keys);
-      if (recommendation) {
-        await box.delete(SettingKey.homeLastRecommendation);
-        await box.delete(SettingKey.homeRecommendationHistory);
-        await box.delete(SettingKey.homePlaybackTaste);
-      }
+      // Queue privacy deletion immediately, before other disk awaits.
+      await Future.wait<void>([
+        if (recommendation) ...[
+          PlaybackTasteStore.clear(),
+          if (JiruHubStorage.homeActivity != null)
+            JiruHubStorage.homeActivity!.clearMap(HomeActivityStore.exposureKey),
+          box.delete(SettingKey.homeLastRecommendation),
+        ],
+        box.deleteAll(keys),
+      ]);
     }
     await write;
   }
