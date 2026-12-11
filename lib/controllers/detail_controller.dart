@@ -12,10 +12,10 @@ import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/anime_lists_mapping.dart';
 import 'package:jiruhub/data/services/anime_lists_store.dart';
-import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_source_discovery.dart';
@@ -326,11 +326,8 @@ class DetailPageController extends GetxController {
       (int.tryParse(aniListID.value)==linked);
     if(selected==null||type!=ExtensionType.bangumi||extension?.nsfw==true||!current())return;
     try {
-      final counts=<int>{
-        for(final group in selected.episodes??const <ExtensionEpisodeGroup>[])
-          if(group.urls.isNotEmpty&&group.urls.map(SeasonResolver.number).whereType<int>().toSet().length==group.urls.length)
-            group.urls.length,
-      };
+      final counts=OfficialInstallment.detailCounts(selected);
+      final artworkId=DiscoverIdentityIndex.artworkAniListId(selected.cover);
       final existing=linked!=null&&linked>0?linked:verified;
       final local=await OfflineAnimeDatabase.resolve(selected.title,
         count:counts.length==1?counts.single:null,verifiedId:existing);
@@ -341,7 +338,7 @@ class DetailPageController extends GetxController {
       if(permitted){
         raw=known!=null&&known>0
           ?await AnimeDiscovery.seriesInstallmentById(known)
-          :await AnimeDiscovery.seriesInstallmentByTitle(selected.title);
+          :await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
       }
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       final seed=OfficialInstallment.decode(raw);
@@ -352,7 +349,7 @@ class DetailPageController extends GetxController {
         final identity=local?.strong==true?local!.identity:null;
         if(identity==null||identity.anilist==null||!const {'TV','ONA'}.contains(identity.type))return;
         final release=OfficialInstallment(id:identity.anilist!,title:identity.title,
-          aliases:identity.aliases,format:identity.type,count:identity.episodes,date:null,
+          aliases:identity.aliases,format:identity.type,count:identity.episodes,date:identity.year?.toString(),
           finished:identity.status=='FINISHED',relationsKnown:false,prequels:const {},
           sequels:const {},related:const {},malId:identity.mal);
         final graph=OfficialAnimeStructure.build(release,[release]);
@@ -369,7 +366,8 @@ class DetailPageController extends GetxController {
       final structure=await OfficialSeriesLoader.load(seed,(id)async=>
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
-      if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title))return;
+      if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title)||
+        artworkId!=null&&artworkId!=seed.id)return;
       var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id;
       if(!corroborated){
         var meta=tmdbDetail;

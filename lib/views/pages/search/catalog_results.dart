@@ -99,9 +99,15 @@ class CatalogResults {
       final dates = rows.map((r) => ExtensionListItem.readReleaseDate(r.match.item.releaseDate))
           .whereType<String>().toSet().toList()..sort((a,b) => a.length.compareTo(b.length));
       final datesAgree = dates.isEmpty || dates.every((date) => dates.last.startsWith(date));
+      final counts=rows.map((r)=>r.count).whereType<int>().toSet();
+      // Different published counts are expected for ongoing anime with a
+      // corroborated common identity, never for an unverified title bucket.
+      final ongoing=rows.every((r)=>r.identity.id!=null&&r.identity.media?['status']=='RELEASING'&&
+        (r.count==null||r.count!>0&&
+          (r.identity.media!['episodes'] is! int||r.count!<=(r.identity.media!['episodes'] as int))));
       if (datesAgree && artworkIds.length <= 1 && rows.map((r) => r.match.source.package).toSet().length == rows.length &&
           rows.map((r) => r.year).whereType<int>().toSet().length <= 1 &&
-          rows.map((r) => r.count).whereType<int>().toSet().length <= 1) {
+          (counts.length<=1||ongoing)) {
         mergeable.add(entry.key);
       }
     }

@@ -77,6 +77,37 @@ void main(){
     expect(found.map((row)=>row.releaseHint),unorderedEquals([1,2]));
   });
 
+  test('ambiguous search rows are resolved by the fetched details, not order',()async{
+    final source=_Source('source',lookup:(query)async=>query==second.title?[
+      ExtensionListItem(title:second.title,url:'/wrong'),
+      ExtensionListItem(title:second.title,url:'/right'),
+    ]:[],fetch:(url)async=>ExtensionDetail(title:url=='/wrong'?first.title:second.title,
+      episodes:[ExtensionEpisodeGroup(title:'Episodes',urls:[
+        ExtensionEpisode(name:'Episode 1',url:'/ep/1'),
+      ])]));
+    ExtensionUtils.runtimes['source']=source;
+    final found=<CatalogSourceDetail>[];
+    await UnifiedSourceDiscovery.discover(graph,origin:origin,
+      cancellation:DiscoverCancellation(),current:()=>true,onFound:found.add);
+    expect(found.map((s)=>s.url),['/right']);
+    expect(source.details.toSet(),{'/wrong','/right'});
+  });
+
+  test('two equally valid destinations remain ambiguous',()async{
+    final source=_Source('source',lookup:(query)async=>query==second.title?[
+      ExtensionListItem(title:second.title,url:'/one'),
+      ExtensionListItem(title:second.title,url:'/two'),
+    ]:[],fetch:(_)async=>ExtensionDetail(title:second.title,
+      episodes:[ExtensionEpisodeGroup(title:'Episodes',urls:[
+        ExtensionEpisode(name:'Episode 1',url:'/ep/1'),
+      ])]));
+    ExtensionUtils.runtimes['source']=source;
+    final found=<CatalogSourceDetail>[];
+    await UnifiedSourceDiscovery.discover(graph,origin:origin,
+      cancellation:DiscoverCancellation(),current:()=>true,onFound:found.add);
+    expect(found,isEmpty);
+  });
+
   test('removed queued runtimes do not abandon remaining sources',()async{
     final gate=Completer<void>();
     for(var i=0;i<3;i++){

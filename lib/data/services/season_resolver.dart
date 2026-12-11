@@ -15,7 +15,7 @@ class SeasonTitle {
     caseSensitive: false);
   static final _part = RegExp(r'(?:[\s:–—-]+|^)(?:part(?:e)?|cour)\s*(\d{1,2})\s*$', caseSensitive: false);
   static final _season = RegExp(
-    r'(?:[\s:–—-]+|^)(?:(?:season|temporada|s)\s*(\d{1,3})|(\d{1,3})(?:st|nd|rd|th|ª|º)?\s*(?:season|temporada))\s*$',
+    r'(?:[\s:–—-]+|^)(?:(?:season|temporada|s)\s*(\d{1,3})|(\d{1,3})(?:st|nd|rd|th|ª|º|ra|da|ta|a)?\s*(?:season|temporada))\s*$',
     caseSensitive: false);
   static final _roman = RegExp(r'\s+(II|III|IV|V|VI|VII|VIII|IX|X)$');
   static final _separator = RegExp(r'[\s:–—-]+$');

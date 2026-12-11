@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +17,8 @@ import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/discovery_cache_policy.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/offline_anime_index.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
@@ -257,19 +262,31 @@ class AnimeDiscovery {
     return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
   }
 
-  static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title) async {
+  static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title,
+      {Set<int> detailCounts=const {},int? artworkId}) async {
     if(title.trim().isEmpty||title.length>200||!metadataEnabled)return null;
-    final value=await _cached('series.title.${normalize(title)}',(token) async {
+    final query=AnimeTitleEvidence.withoutYear(title);
+    if(query.isEmpty)return null;
+    // Cache candidates, not a decision tied to one source's evidence.
+    final key=sha256.convert(utf8.encode(query.toLowerCase()));
+    final value=await _cached('series.title.v2.$key',(token) async {
       final result=await _query(r'query($q:String!){Page(page:1,perPage:12){media(search:$q,type:ANIME,isAdult:false){'
-        +_seriesFields+'}}}',{'q':title},token,stage:'series');
+        +_seriesFields+'}}}',{'q':query},token,stage:'series');
       final page=result?['Page'];
       final rows=page is Map<Object?,Object?>?page['media']:null;
-      if(rows is! List<Object?>)return null;
-      final matches=rows.whereType<Map<Object?,Object?>>().where((row)=>
-        row['isAdult']==false&&titles(row).any((name)=>normalize(name)==normalize(title))).toList();
-      return matches.length==1?matches.single:null;
+      return rows is List<Object?>?rows:null;
     },recommendation:false,ttl:const Duration(days:7));
-    return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
+    if(value is! List||!metadataEnabled)return null;
+    final rows=<int,Map<Object?,Object?>>{};
+    final candidates=<OfficialInstallment>[];
+    for(final row in value.whereType<Map<Object?,Object?>>()){
+      final parsed=OfficialInstallment.decode(row);
+      if(parsed!=null){rows[parsed.id]=row;candidates.add(parsed);}
+    }
+    final selected=OfficialInstallment.resolveTitle(candidates,title,
+      detailCounts:detailCounts,hint:artworkId);
+    final row=rows[selected?.id];
+    return row!=null&&metadataEnabled?await _enrichSeries(row):null;
   }
 
   static Future<Map?> lookup(String title, {bool recommendation = true}) async {

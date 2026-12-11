@@ -36,6 +36,63 @@ CatalogMedia anime(int id, {int year = 2024, int episodes = 12, bool adult = fal
 };
 
 void main() {
+  test('same-year homonyms require compatible full premiere dates', () {
+    final spring=anime(1);
+    final autumn={...anime(2),'startDate':{'year':2024,'month':10,'day':3}};
+    final index=DiscoverIdentityIndex([spring,autumn]);
+    final ext=_Source('test').extension;
+    expect(index.resolve(ext,item('Estrella',date:'2024-10'),null).id,2);
+    expect(index.resolve(ext,item('Estrella',date:'2024-04-03'),null).id,1);
+    expect(index.resolve(ext,item('Estrella',date:'2024'),null).id,isNull);
+    expect(index.resolve(ext,item('Estrella',date:'2024-04-04'),null).conflict,isTrue);
+  });
+
+  test('numbered season variants normalize with evidence but preserve the release boundary', () {
+    final first={...anime(1),'title':{'romaji':'Héroe Season 2'},'synonyms':[]};
+    final second={...anime(2),'title':{'romaji':'Héroe Season 3'},'synonyms':[]};
+    final index=DiscoverIdentityIndex([first,second]);
+    final ext=_Source('test').extension;
+    expect(index.resolve(ext,item('Heroe Temporada 02',count:12),null).id,1);
+    expect(index.resolve(ext,item('Heroe 3rd Season',count:12),null).id,2);
+    expect(index.resolve(ext,item('Heroe Temporada 2 Parte 2',count:12),null).id,isNull);
+    expect(index.resolve(ext,item('Heroe Temporada 2'),null).id,isNull);
+  });
+
+  test('ongoing confirmed sources can have different published episode counts', () {
+    final media={...anime(1,episodes:24),'status':'RELEASING'};
+    final catalog=CatalogResults([
+      source('a',[item('Estrella',date:'2024-04',count:7)]),
+      source('b',[item('Star',date:'2024-04-03',count:9)]),
+    ],'',cachedMedia:[media]);
+    expect(catalog.titles.single.anilistId,1);
+    expect(catalog.titles.single.matches.length,2);
+    expect(catalog.titles.single.episodeCounts,{7,9});
+    final index=DiscoverIdentityIndex([media]);
+    expect(index.resolve(_Source('test').extension,item('Star',count:7),null).id,isNull);
+    expect(index.resolve(_Source('test').extension,item('Star',date:'2024',count:25),null).conflict,isTrue);
+  });
+
+  test('local identity cannot override a contradictory reported ID', () {
+    final index=DiscoverIdentityIndex([anime(1)]);
+    final identity=index.resolve(_Source('test').extension,
+      item('Star',id:2),const CatalogEvidence(id:1));
+    expect(identity.conflict,isTrue);
+    expect(identity.id,isNull);
+  });
+
+  test('conflicting cached detail and search aliases do not merge different works', () {
+    final media=[
+      anime(1),
+      {...anime(2),'title':{'romaji':'Other work'},'synonyms':[]},
+    ];
+    final index=DiscoverIdentityIndex(media);
+    final ext=_Source('test').extension;
+    final result=index.resolve(ext,item('Other work',date:'2024'),
+      const CatalogEvidence(id:1,title:'Star'));
+    expect(result.conflict,isTrue);
+    expect(result.id,isNull);
+  });
+
   test('translated aliases group only with corroborated identities', () {
     final rows = [
       source('es', [item('Estrella', date: '2024')]),

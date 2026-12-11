@@ -83,6 +83,52 @@ void main(){
     final stopped=await OfficialSeriesLoader.load(third,(_)async=>throw StateError('not called'),current:()=>false);
     expect(stopped.releases.length,1);
   });
+  test('official shared aliases use date or complete playlist evidence, never the source hint alone',(){
+    OfficialInstallment row(int id,int count,String date,{bool finished=true})=>
+      OfficialInstallment(id:id,title:'Shared',aliases:['Shared'],format:'TV',count:count,
+        date:date,finished:finished,prequels:const {},sequels:const {},related:const {});
+    final a=row(11,12,'2024-04-01'),b=row(12,24,'2024-10-01');
+    expect(OfficialInstallment.resolveTitle([a,b],'Shared',hint:11),isNull);
+    expect(OfficialInstallment.resolveTitle([a,b],'Shared',date:'2024-10')?.id,12);
+    expect(OfficialInstallment.resolveTitle([a,b],'Shared',detailCounts:{12})?.id,11);
+    expect(OfficialInstallment.resolveTitle([a,b],'Shared',detailCounts:{12,24}),isNull);
+    expect(OfficialInstallment.resolveTitle([a,b],'Shared',date:'2024-10',hint:11),isNull);
+    expect(OfficialInstallment.resolveTitle([a,row(13,24,'2024-10-01',finished:false)],
+      'Shared',detailCounts:{12}),isNull);
+    expect(OfficialInstallment.resolveTitle([a,b],'Shared (2023)'),isNull);
+    expect(OfficialInstallment.resolveTitle([a,b],'Different',verifiedId:11),isNull);
+  });
+
+  test('episode evidence ignores duplicate URLs and noncontiguous numbering',(){
+    final detail=ExtensionDetail(title:'Shared',episodes:[
+      ExtensionEpisodeGroup(title:'A',urls:[
+        ExtensionEpisode(name:'Episode 1',url:'/same'),
+        ExtensionEpisode(name:'Episode 2',url:'/same'),
+      ]),
+      ExtensionEpisodeGroup(title:'B',urls:[
+        ExtensionEpisode(name:'Episode 1',url:'/1'),
+        ExtensionEpisode(name:'Episode 3',url:'/3'),
+      ]),
+      ExtensionEpisodeGroup(title:'C',urls:[
+        ExtensionEpisode(name:'Episode 1',url:'/1'),
+        ExtensionEpisode(name:'Episode 2',url:'/2'),
+        ExtensionEpisode(name:'Episode 2.5',url:'/special'),
+      ]),
+    ]);
+    expect(OfficialInstallment.detailCounts(detail),{2});
+  });
+
+  test('year suffixes, translated season markers and split parts stay distinct',(){
+    final release=OfficialInstallment(id:90,title:'Héroe Season 2 Part 1 (2024)',
+      aliases:['Héroe Season 2 Part 1 (2024)'],format:'TV',count:12,date:'2024-04',
+      finished:true,prequels:const {},sequels:const {},related:const {});
+    expect(release.exactTitle('Heroe 2da Temporada Parte 1'),isTrue);
+    expect(release.exactTitle('Heroe Season 2 Part 1 (2024)'),isTrue);
+    expect(release.exactTitle('Heroe Season 2 Part 1 (2023)'),isFalse);
+    expect(release.exactTitle('Heroe Season 2 Part 2'),isFalse);
+    expect(SeasonTitle.parse('Heroe 2da Temporada Parte 1').season,2);
+  });
+
   test('adult and malformed metadata are rejected',(){
     expect(OfficialInstallment.decode({'id':1,'isAdult':true}),isNull);
     final row=OfficialInstallment.decode({

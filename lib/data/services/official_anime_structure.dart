@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/season_resolver.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
 
@@ -23,8 +24,82 @@ class OfficialInstallment {
   bool get regular=>const {'TV','TV_SHORT','ONA'}.contains(format);
   late final Set<String> bases=Set.unmodifiable(aliases.map((a)=>SeasonTitle.parse(a,allowRoman:true))
     .where((a)=>!a.special&&a.base.isNotEmpty).map((a)=>SeasonTitle.key(a.base)));
-  late final _aliasKeys=aliases.map(SeasonTitle.key).toSet();
-  bool exactTitle(String value)=>_aliasKeys.contains(SeasonTitle.key(value));
+  late final _aliasKeys=<String>{
+    for(final alias in aliases)...[
+      AnimeTitleEvidence.variant(alias),
+      if(AnimeTitleEvidence.year(alias) case final year?)
+        if(date?.startsWith(year.toString())==true)
+          AnimeTitleEvidence.variant(AnimeTitleEvidence.withoutYear(alias)),
+    ],
+  }..remove('');
+  bool exactTitle(String value){
+    final year=AnimeTitleEvidence.year(value);
+    if(year!=null&&(date==null||!date!.startsWith(year.toString())))return false;
+    return _aliasKeys.contains(AnimeTitleEvidence.variant(year==null?value:AnimeTitleEvidence.withoutYear(value)));
+  }
+
+  bool agreesWithDate(String? value){
+    final parsed=ExtensionListItem.readReleaseDate(value);
+    return parsed==null||date==null||AnimeTitleEvidence.datesAgree(parsed,date!);
+  }
+  bool agreesWithCount(int? value)=>value==null||count==null||value==count||
+      airing&&value<=count!;
+  bool confirmsDate(String? value){
+    final parsed=ExtensionListItem.readReleaseDate(value);
+    return parsed!=null&&date!=null&&date!.startsWith(parsed);
+  }
+
+  /// Counts only unique sequences starting at episode one.
+  static Set<int> detailCounts(ExtensionDetail detail){
+    final counts=<int>{};
+    for(final group in detail.episodes??const <ExtensionEpisodeGroup>[]){
+      final numbers=<int>{},urls=<String>{};
+      var regular=0;
+      for(final ep in group.urls){
+        final n=SeasonResolver.number(ep);
+        if(n==null)continue;
+        regular++;
+        numbers.add(n);
+        if(ep.url.trim().isNotEmpty)urls.add(ep.url.trim());
+      }
+      if(regular>0&&numbers.length==regular&&urls.length==regular&&numbers.every((n)=>n<=regular))counts.add(regular);
+    }
+    return counts;
+  }
+
+  /// Disambiguate shared aliases with independent evidence; an untrusted
+  /// source ID is a veto, never proof of identity.
+  static OfficialInstallment? resolveTitle(Iterable<OfficialInstallment> candidates,String title,
+      {String? date,int? count,int? hint,int? verifiedId,Set<int> detailCounts=const {}}){
+    final aliases=<int,OfficialInstallment>{
+      for(final row in candidates)if(row.exactTitle(title))row.id:row,
+    };
+    final matches=<int,OfficialInstallment>{
+      for(final row in aliases.values)
+        if(row.agreesWithDate(date)&&row.agreesWithCount(count))row.id:row,
+    };
+    if(matches.isEmpty)return null;
+    if(verifiedId!=null){
+      final row=matches[verifiedId];
+      return row!=null&&(hint==null||hint==row.id)?row:null;
+    }
+    if(matches.length==1){
+      final row=matches.values.single;
+      // A missing date/count does not prove the remaining candidate when
+      // other aliases were excluded by that evidence.
+      if(aliases.length>1&&!row.confirmsDate(date)&&
+        !(count!=null&&row.count==count)&&
+        !(row.finished&&detailCounts.length==1&&detailCounts.contains(row.count)))return null;
+      return hint==null||hint==row.id?row:null;
+    }
+    // A complete numbered playlist can distinguish finished releases with
+    // different totals, but not an airing or unknown-length alternative.
+    if(detailCounts.length!=1||matches.values.any((r)=>!r.finished||r.count==null))return null;
+    final confirmed=matches.values.where((r)=>detailCounts.contains(r.count)).toList();
+    if(confirmed.length!=1)return null;
+    final row=confirmed.single;
+    return hint==null||hint==row.id?row:null;
+  }
 
   static OfficialInstallment? decode(Object? value){
     if(value is! Map<Object?,Object?>||value['isAdult']!=false)return null;
@@ -53,9 +128,10 @@ class OfficialInstallment {
     }
     final date=value['startDate'];
     String? start;
-    if(date is Map<Object?,Object?>&&date['year'] is int&&date['month'] is int&&date['day'] is int){
-      start=ExtensionListItem.readReleaseDate([date['year'],date['month'],date['day']]
-        .map((n)=>n.toString().padLeft(2,'0')).join('-'));
+    if(date is Map<Object?,Object?>&&date['year'] is int){
+      final parts=[date['year'],if(date['month'] is int&&date['month']!=0)date['month'],
+        if(date['month'] is int&&date['month']!=0&&date['day'] is int&&date['day']!=0)date['day']];
+      start=ExtensionListItem.readReleaseDate(parts.map((n)=>n.toString().padLeft(2,'0')).join('-'));
     }
     final count=value['episodes'],mal=value['idMal'],nextAiring=value['nextAiringEpisode'];
     final nextNumber=nextAiring is Map<Object?,Object?>?nextAiring['episode']:null;

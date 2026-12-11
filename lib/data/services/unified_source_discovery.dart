@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
@@ -19,6 +20,14 @@ abstract final class UnifiedSourceDiscovery {
     final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
       runtime.extension.type==ExtensionType.bangumi&&!runtime.extension.nsfw).take(12).toList();
     final releases=[structure.seed,...structure.releases.where((r)=>r.id!=structure.seedId)];
+    final total=structure.complete&&releases.every((r)=>r.finished&&r.count!=null)
+      ?releases.fold<int>(0,(sum,r)=>sum+r.count!):null;
+    int? comparableCount(OfficialInstallment release,ExtensionListItem item)=>
+      release.id==structure.root.id&&item.episodeCount==total?null:item.episodeCount;
+    bool matchingArtwork(ExtensionListItem item,OfficialInstallment release){
+      final id=DiscoverIdentityIndex.artworkAniListId(item.cover);
+      return id==null||id==release.id;
+    }
     bool running()=>!cancellation.cancelled&&current()&&
       clock.elapsed<const Duration(seconds:25);
     bool active(ExtensionService runtime)=>running()&&runtime.isAvailable&&
@@ -54,6 +63,8 @@ abstract final class UnifiedSourceDiscovery {
           try{
             final detail=await detailFor(row.url);
             if(!active(runtime))continue;
+            final artwork=DiscoverIdentityIndex.artworkAniListId(detail.cover);
+            if(artwork!=null&&artwork!=row.release)continue;
             final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
               name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.release,verifiedRelease:true);
             if(UnifiedEpisodeCatalog.identify(structure,source)!=null&&seen.add(key))onFound(source);
@@ -61,7 +72,7 @@ abstract final class UnifiedSourceDiscovery {
         }
         for(final release in releases){
           if(!active(runtime)||requests>=12)break;
-          final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(2);
+          final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(3);
           final matches=<String,ExtensionListItem>{};
           for(final alias in queries){
             if(!active(runtime)||requests>=12)break;
@@ -79,31 +90,49 @@ abstract final class UnifiedSourceDiscovery {
               if(!active(runtime))break;
               for(final item in result.take(50)){
                 if(!release.exactTitle(item.title)||item.url.trim().isEmpty||
-                  item.anilistId!=null&&item.anilistId!=release.id)continue;
-                final date=ExtensionListItem.readReleaseDate(item.releaseDate);
-                if(date!=null&&release.date!=null&&!release.date!.startsWith(date))continue;
-                matches[item.url]=item;
+                  item.anilistId!=null&&item.anilistId!=release.id||!matchingArtwork(item,release)||
+                  !release.agreesWithDate(item.releaseDate)||!release.agreesWithCount(comparableCount(release,item)))continue;
+                matches.putIfAbsent(item.url,()=>item);
               }
             }catch(_){}
-            if(matches.isNotEmpty)break;
+            // Inspect ambiguous search results instead of trusting their order.
+            if(matches.length==1)break;
           }
-          if(matches.length!=1||!active(runtime)||requests>=12)continue;
-          final item=matches.values.single;
-          final key=(package:runtime.extension.package,url:item.url);
-          if(seen.contains(key))continue;
-          try{
-            final detail=await detailFor(item.url);
-            if(!active(runtime))continue;
-            final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
-              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:release.id,verifiedRelease:()
-                {
-                  final date=ExtensionListItem.readReleaseDate(item.releaseDate);
-                  return date!=null&&release.date!=null&&release.date!.startsWith(date)&&
-                    (item.episodeCount==null||item.episodeCount==release.count||
-                     release.airing&&item.episodeCount!<= (release.count??release.knownCount));
-                }());
-            if(UnifiedEpisodeCatalog.identify(structure,source)!=null&&seen.add(key))onFound(source);
-          }catch(_){}
+          if(matches.isEmpty||matches.length>3||!active(runtime))continue;
+          final accepted=<CatalogSourceDetail>[];
+          var inspected=0;
+          for(final item in matches.values){
+            if(!active(runtime)||requests>=12)break;
+            final key=(package:runtime.extension.package,url:item.url);
+            if(seen.contains(key)){inspected++;continue;}
+            try{
+              final detail=await detailFor(item.url);
+              if(!active(runtime))break;
+              inspected++;
+              final detailArt=DiscoverIdentityIndex.artworkAniListId(detail.cover);
+              if(detailArt!=null&&detailArt!=release.id)continue;
+              final date=ExtensionListItem.readReleaseDate(item.releaseDate);
+              final counts=OfficialInstallment.detailCounts(detail);
+              final selected=OfficialInstallment.resolveTitle(structure.releases,detail.title,
+                date:date,count:comparableCount(release,item),hint:item.anilistId,detailCounts:counts);
+              if(selected?.id!=release.id)continue;
+              // For an ambiguous listing, a complete playlist, a compatible
+              // date or whole-series count must corroborate the detail.
+              final complete=counts.contains(release.count)||release.id==structure.root.id&&counts.contains(total);
+              if(matches.length>1&&!complete&&!release.confirmsDate(date))continue;
+              final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
+                name:runtime.extension.name,url:key.url,detail:detail,releaseHint:release.id,
+                releaseDate:date,reportedCount:comparableCount(release,item),reportedId:item.anilistId,
+                verifiedRelease:release.confirmsDate(date));
+              if(UnifiedEpisodeCatalog.identify(structure,source)!=null)accepted.add(source);
+            }catch(_){}
+          }
+          // Never choose arbitrarily when two destinations remain plausible,
+          // or another plausible candidate could not be inspected.
+          if(inspected==matches.length&&accepted.length==1&&active(runtime)){
+            final source=accepted.single;
+            if(seen.add(source.key))onFound(source);
+          }
         }
       }
     }

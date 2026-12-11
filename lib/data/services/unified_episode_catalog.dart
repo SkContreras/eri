@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -16,10 +17,12 @@ typedef CatalogSourceKey = ({String package,String url});
 
 class CatalogSourceDetail {
   const CatalogSourceDetail({required this.package,required this.version,
-    required this.name,required this.url,required this.detail,this.releaseHint,this.verifiedRelease=false});
+    required this.name,required this.url,required this.detail,this.releaseHint,this.verifiedRelease=false,
+    this.releaseDate,this.reportedCount,this.reportedId});
   final String package,version,name,url;
   final ExtensionDetail detail;
-  final int? releaseHint;
+  final int? releaseHint,reportedCount,reportedId;
+  final String? releaseDate;
   final bool verifiedRelease;
   CatalogSourceKey get key=>(package:package,url:url);
 }
@@ -84,10 +87,11 @@ class UnifiedEpisodeCatalog {
   /// Exact aliases must identify one release. A hint never overrides a
   /// conflicting title or a conflicting group/episode count.
   static OfficialInstallment? identify(OfficialAnimeStructure structure,CatalogSourceDetail source){
-    final matches=structure.releases.where((r)=>r.exactTitle(source.detail.title)).toList();
-    if(matches.length!=1)return null;
-    final release=matches.single;
-    if(source.releaseHint!=null&&source.releaseHint!=release.id)return null;
+    final release=OfficialInstallment.resolveTitle(structure.releases,source.detail.title,
+      date:source.releaseDate,count:source.reportedCount,hint:source.reportedId,
+      verifiedId:source.verifiedRelease?source.releaseHint:null,
+      detailCounts:OfficialInstallment.detailCounts(source.detail));
+    if(release==null||source.releaseHint!=null&&source.releaseHint!=release.id)return null;
     return release;
   }
 
@@ -149,7 +153,7 @@ class UnifiedEpisodeCatalog {
         (candidates[key]??=[]).add(EpisodeDestination(source,group,index));
       }
       final placement=mapping[release.id];
-      final title=SeasonTitle.parse(source.detail.title,allowRoman:true);
+      final title=SeasonTitle.parse(AnimeTitleEvidence.withoutYear(source.detail.title),allowRoman:true);
       Map<int,List<SeasonSlice>>? resolvedSeasons;
       List<SeasonSlice> slicesFor(int group){
         var byGroup=resolvedSeasons;
