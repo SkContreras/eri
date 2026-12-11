@@ -1,0 +1,427 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import 'episode_download_transport.dart';
+
+enum DownloadState {
+  queued, resolving, downloading, verifying, paused, completed, failed,
+  cancelled, unavailable
+}
+
+class DownloadCandidate {
+  const DownloadCandidate(this.package, this.version, this.episodeUrl);
+  final String package, version, episodeUrl;
+}
+
+class EpisodeDownloadRequest {
+  EpisodeDownloadRequest({required List<Object?> identity, required this.title,
+    required this.group, required this.episode, required List<DownloadCandidate> candidates,
+    this.lowData = false})
+    : id = sha256.convert(utf8.encode(jsonEncode(identity))).toString(),
+      candidates = List.unmodifiable(candidates);
+  final String id, title, group, episode;
+  final List<DownloadCandidate> candidates;
+  final bool lowData;
+}
+
+class DownloadEntry {
+  DownloadEntry({required this.id, required this.title, required this.group,
+    required this.episode});
+  final String id, title, group, episode;
+  DownloadState state = DownloadState.queued;
+  int received = 0;
+  int? total;
+  String? error, entry;
+  Map<String, ({int size, String digest})> files = {};
+  Map<String, String> subtitles = {};
+  int position = 0;
+  DateTime created = DateTime.now();
+
+  bool get running => const {DownloadState.queued, DownloadState.resolving,
+    DownloadState.downloading, DownloadState.verifying}.contains(state);
+  double? get fraction => total == null || total! <= 0 ? null :
+    (received / total!).clamp(0.0, 1.0).toDouble();
+
+  Map<String, Object?> toJson() => {
+    'version': 1, 'id': id, 'title': title, 'group': group, 'episode': episode,
+    'state': state.name, 'received': received, 'total': total, 'error': error,
+    'entry': entry, 'position': position, 'created': created.toIso8601String(),
+    'files': {for (final f in files.entries) f.key:
+      {'size': f.value.size, 'digest': f.value.digest}},
+    'subtitles': subtitles,
+  };
+
+  static DownloadEntry fromJson(Map<String, dynamic> json, String id) {
+    if (json['version'] != 1 || json['id'] != id) throw const FormatException();
+    final value = DownloadEntry(id: id, title: json['title'] as String,
+      group: json['group'] as String, episode: json['episode'] as String);
+    value.state = DownloadState.values.byName(json['state'] as String);
+    value.received = json['received'] as int;
+    value.total = json['total'] as int?;
+    value.error = json['error'] as String?;
+    value.entry = json['entry'] as String?;
+    value.position = (json['position'] as int? ?? 0).clamp(0, 1 << 31).toInt();
+    value.created = DateTime.parse(json['created'] as String);
+    final data = json['files'] as Map<String, dynamic>;
+    if (data.length > 12020) throw const FormatException();
+    for (final f in data.entries) {
+      if (!safeFileName(f.key) || f.value is! Map) throw const FormatException();
+      final size = f.value['size'], digest = f.value['digest'];
+      if (size is! int || size <= 0 || digest is! String ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) {
+        throw const FormatException();
+      }
+      value.files[f.key] = (size: size, digest: digest);
+    }
+    value.subtitles = Map<String, String>.from(json['subtitles'] as Map);
+    if (value.subtitles.keys.any((k) => !k.endsWith('.vtt') || !value.files.containsKey(k))) {
+      throw const FormatException();
+    }
+    return value;
+  }
+
+  static bool safeFileName(String name) =>
+    RegExp(r'^(episode\.(mp4|m3u8)|init\.mp4|seg-[0-9]{5}\.(ts|m4s)|sub-[0-9]{1,2}\.vtt)$').hasMatch(name);
+}
+
+typedef DownloadResolver = Stream<DownloadMedia> Function(
+  EpisodeDownloadRequest request, DownloadToken token);
+
+class LocalDownload {
+  const LocalDownload(this.file, this.subtitles);
+  final File file;
+  final Map<File, String> subtitles;
+}
+
+/// Long-lived queue; only generated names and local metadata are persisted.
+/// No signed URL, cookie, referer, or authorization header is written to disk.
+class EpisodeDownloadManager extends ChangeNotifier {
+  EpisodeDownloadManager({required Directory Function() directory,
+    required DownloadResolver resolver, EpisodeDownloadTransport? transport,
+    this.concurrency = 2})
+    : _directory = directory, _resolve = resolver,
+      _transport = transport ?? EpisodeDownloadTransport(),
+      assert(concurrency > 0 && concurrency <= 4);
+  final Directory Function() _directory;
+  final DownloadResolver _resolve;
+  final EpisodeDownloadTransport _transport;
+  final int concurrency;
+  final _entries = <String, DownloadEntry>{};
+  final _requests = <String, EpisodeDownloadRequest>{};
+  final _queue = Queue<String>();
+  final _active = <String, DownloadToken>{};
+  final _stopStates = <String, DownloadState>{};
+  final _deleting = <String>{};
+  final _playing = <String>{};
+  Future<void>? _initialization;
+  late Directory _root;
+  bool ready = false;
+  String? storageError;
+  final _changed = Stopwatch()..start();
+
+  List<DownloadEntry> get entries => List.unmodifiable(
+    _entries.values.toList()..sort((a,b) => b.created.compareTo(a.created)));
+  DownloadEntry? entryFor(String id) => _entries[id];
+  bool canRetry(String id) => !_active.containsKey(id) && _requests.containsKey(id);
+  bool isPlaying(String id) => _playing.contains(id);
+  String? get folder => ready ? _root.path : null;
+  int get totalBytes => _entries.values.where((e) => e.state == DownloadState.completed)
+    .fold(0, (int sum, e) => sum + e.received);
+
+  Future<void> initialize() => _initialization ??= _load();
+  static bool _safeId(String id) => RegExp(r'^[a-f0-9]{64}$').hasMatch(id);
+  static FileSystemEntityType _type(String path) =>
+    FileSystemEntity.typeSync(path, followLinks: false);
+
+  Directory _job(String id) {
+    if (!_safeId(id)) throw const DownloadFailure('storageError');
+    final dir = Directory(p.join(_root.path, id));
+    final type = _type(dir.path);
+    if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.directory) {
+      throw const DownloadFailure('storageError');
+    }
+    return dir;
+  }
+
+  Directory _child(Directory parent, String name) {
+    final dir = Directory(p.join(parent.path, name));
+    final type = _type(dir.path);
+    if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.directory) {
+      throw const DownloadFailure('storageError');
+    }
+    return dir;
+  }
+
+  void _persist(DownloadEntry e) {
+    final dir = _job(e.id)..createSync(recursive: true);
+    final target = File(p.join(dir.path, 'record.json'));
+    final temp = File(p.join(dir.path, 'record.tmp'));
+    for (final f in [target, temp]) {
+      final type = _type(f.path);
+      if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.file) {
+        throw const DownloadFailure('storageError');
+      }
+    }
+    temp.writeAsStringSync(jsonEncode(e.toJson()), flush: true);
+    temp.renameSync(target.path);
+  }
+
+  void _removeChild(Directory dir, String name) {
+    final child = _child(dir, name);
+    if (child.existsSync()) child.deleteSync(recursive: true);
+  }
+
+  bool _checkFiles(DownloadEntry e) {
+    if (e.entry != 'episode.mp4' && e.entry != 'episode.m3u8') return false;
+    if (!e.files.containsKey(e.entry)) return false;
+    final dir = _child(_job(e.id), 'media');
+    if (!dir.existsSync()) return false;
+    // Unexpected files are not accepted, including links or remote playlists.
+    final children = dir.listSync(followLinks: false);
+    if (children.length != e.files.length) return false;
+    for (final child in children) {
+      final expected = e.files[p.basename(child.path)];
+      if (child is! File || expected == null || child.lengthSync() != expected.size) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _load() async {
+    try {
+      _root = _directory();
+      final type = _type(_root.path);
+      if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.directory) {
+        throw const DownloadFailure('storageError');
+      }
+      await _root.create(recursive: true);
+      await for (final child in _root.list(followLinks: false)) {
+        final id = p.basename(child.path);
+        if (child is! Directory || !_safeId(id)) continue;
+        try {
+          final file = File(p.join(child.path, 'record.json'));
+          if (_type(file.path) != FileSystemEntityType.file || file.lengthSync() > 4 * 1024 * 1024) {
+            continue;
+          }
+          final value = DownloadEntry.fromJson(
+            jsonDecode(await file.readAsString()) as Map<String,dynamic>, id);
+          _removeChild(child, 'staging');
+          if (value.running) {
+            value.state = DownloadState.paused;
+            value.error = 'reopenEpisode';
+            value.received = 0;
+            value.total = null;
+          }
+          if (value.state == DownloadState.completed) {
+            if (!_checkFiles(value)) {
+              value.state = DownloadState.failed;
+              value.error = 'missingFile';
+            } else {
+              value.received = value.files.values.fold(0, (int n, f) => n + f.size);
+              value.total = value.received;
+            }
+          }
+          if (value.state != DownloadState.completed) {
+            _removeChild(child, 'media');
+            value.files = {};
+            value.subtitles = {};
+            value.entry = null;
+          }
+          _entries[id] = value;
+          _persist(value);
+        } catch (_) { /* A corrupt record must not block the library. */ }
+      }
+      ready = true;
+    } catch (_) { storageError = 'storageError'; }
+    notifyListeners();
+  }
+
+  Future<void> enqueue(EpisodeDownloadRequest request) async {
+    await initialize();
+    if (!ready) throw const DownloadFailure('storageError');
+    if (_deleting.contains(request.id) || _active.containsKey(request.id) ||
+        _playing.contains(request.id)) return;
+    final prior = _entries[request.id];
+    if (prior?.running == true || prior?.state == DownloadState.completed) return;
+    final e = prior ?? DownloadEntry(id: request.id, title: request.title,
+      group: request.group, episode: request.episode);
+    _entries[e.id] = e;
+    _requests[e.id] = request;
+    e.state = DownloadState.queued;
+    e.error = null; e.received = 0; e.total = null;
+    try { _persist(e); }
+    catch (_) {
+      e.state = DownloadState.failed; e.error = 'storageError';
+      notifyListeners(); return;
+    }
+    _queue.add(e.id);
+    notifyListeners();
+    _pump();
+  }
+
+  Future<void> retry(String id) async {
+    final request = _requests[id];
+    if (request != null) await enqueue(request);
+  }
+
+  void _pump() {
+    while (_active.length < concurrency && _queue.isNotEmpty) {
+      final id = _queue.removeFirst();
+      final request = _requests[id], e = _entries[id];
+      if (request == null || e == null || e.state != DownloadState.queued) continue;
+      final token = DownloadToken();
+      _active[id] = token;
+      unawaited(_run(e, request, token));
+    }
+  }
+
+  void _state(DownloadEntry e, DownloadState state, {String? error}) {
+    e.state = state; e.error = error;
+    _persist(e);
+    notifyListeners();
+  }
+
+  Future<void> _run(DownloadEntry e, EpisodeDownloadRequest request,
+      DownloadToken token) async {
+    Directory? job;
+    try {
+      job = _job(e.id);
+      _removeChild(job, 'media');
+      _removeChild(job, 'staging');
+      _state(e, DownloadState.resolving);
+      String? failure;
+      var supported = false;
+      await for (final media in _resolve(request, token)) {
+        token.check();
+        final staging = _child(job, 'staging');
+        await staging.create();
+        try {
+          e.received = 0; e.total = null;
+          _state(e, DownloadState.downloading);
+          final result = await _transport.transfer(media, staging, token, (n,total) {
+            e.received = n; e.total = total;
+            if (_changed.elapsedMilliseconds >= 250) {
+              _changed.reset(); notifyListeners();
+            }
+          }, verifying: () => _state(e, DownloadState.verifying));
+          token.check();
+          if (media.allowed?.call() == false) {
+            throw const DownloadFailure('sourceUnavailable');
+          }
+          // No await between publishing, committing metadata and state.
+          staging.renameSync(_child(job, 'media').path);
+          e.entry = result.entry; e.files = result.files; e.subtitles = result.subtitles;
+          e.received = result.bytes; e.total = result.bytes;
+          _state(e, DownloadState.completed);
+          _requests.remove(e.id);
+          return;
+        } on DownloadFailure catch (err) {
+          token.check();
+          failure = err.code;
+          supported |= !err.unsupported;
+        } on FileSystemException {
+          rethrow;
+        } catch (_) {
+          token.check(); failure = 'transferError'; supported = true;
+        }
+        _removeChild(job, 'staging');
+        _removeChild(job, 'media');
+        _state(e, DownloadState.resolving);
+      }
+      token.check();
+      _state(e, supported ? DownloadState.failed : DownloadState.unavailable,
+        error: failure ?? 'noAuthorizedSource');
+    } catch (err) {
+      e.entry = null; e.files = {}; e.subtitles = {};
+      try {
+        if (job != null) {
+          _removeChild(job, 'staging'); _removeChild(job, 'media');
+        }
+        _state(e, _stopStates[e.id] ?? DownloadState.failed,
+          error: token.cancelled ? null : err is FileSystemException
+            ? 'storageError' : 'transferError');
+      } catch (_) {
+        e.state = _stopStates[e.id] ?? DownloadState.failed;
+        e.error = 'storageError';
+      }
+    } finally {
+      if (e.state != DownloadState.completed) {
+        e.received = 0; e.total = null;
+        try { _persist(e); } catch (_) { e.error = 'storageError'; }
+      }
+      _active.remove(e.id); _stopStates.remove(e.id);
+      notifyListeners(); _pump();
+    }
+  }
+
+  void stop(String id, {required bool pause}) {
+    final e = _entries[id];
+    if (e == null || !e.running) return;
+    final state = pause ? DownloadState.paused : DownloadState.cancelled;
+    final token = _active[id];
+    if (token != null) {
+      _stopStates[id] = state;
+      token.cancel();
+    } else {
+      _queue.remove(id);
+      e.received = 0; e.total = null;
+      try { _state(e, state); }
+      catch (_) { e.error = 'storageError'; notifyListeners(); }
+    }
+  }
+
+  Future<void> delete(String id) async {
+    if (_active.containsKey(id) || _playing.contains(id) || !_deleting.add(id)) return;
+    try {
+      _queue.remove(id);
+      final dir = _job(id);
+      if (await dir.exists()) await dir.delete(recursive: true);
+      _entries.remove(id); _requests.remove(id);
+    } finally { _deleting.remove(id); notifyListeners(); }
+  }
+
+  /// Reserve the entry while it is open so deletion cannot race the player.
+  Future<LocalDownload?> open(String id) async {
+    final e = _entries[id];
+    if (e == null || e.state != DownloadState.completed ||
+        _deleting.contains(id) || !_playing.add(id)) return null;
+    notifyListeners();
+    try {
+      if (!_checkFiles(e)) throw const DownloadFailure('missingFile');
+      final dir = _child(_job(id), 'media');
+      for (final f in e.files.entries) {
+        final file = File(p.join(dir.path, f.key));
+        final digest = (await sha256.bind(file.openRead()).first).toString();
+        if (digest != f.value.digest) throw const DownloadFailure('missingFile');
+      }
+      // A modified local manifest is never opened; all files were verified.
+      return LocalDownload(File(p.join(dir.path, e.entry!)),
+        {for (final sub in e.subtitles.entries) File(p.join(dir.path, sub.key)): sub.value});
+    } catch (_) {
+      _playing.remove(id);
+      try { _state(e, DownloadState.failed, error: 'missingFile'); }
+      catch (_) { e.error = 'storageError'; }
+      notifyListeners();
+      return null;
+    }
+  }
+
+  void close(String id) {
+    _playing.remove(id);
+    notifyListeners();
+  }
+
+  void savePosition(String id, Duration position) {
+    final e = _entries[id];
+    if (e == null || e.state != DownloadState.completed) return;
+    e.position = position.inSeconds;
+    try { _persist(e); } catch (_) { /* Keep video playable if disk is full. */ }
+  }
+}
