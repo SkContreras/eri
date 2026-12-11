@@ -10,7 +10,13 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 function harness({lateChannel = false, autoAck = true} = {}) {
   const messages = [], players = [], timers = new Map(), listeners = {};
   let next = 0;
-  const viewport = {clientWidth: 480, clientHeight: 270, replaceChildren() {}};
+  const attributes = new Set();
+  const viewport = {
+    clientWidth: 480, clientHeight: 270, replaceChildren() {},
+    setAttribute: name => attributes.add(name),
+    removeAttribute: name => attributes.delete(name),
+    hasAttribute: name => attributes.has(name),
+  };
   const document = {hidden: false, getElementById: () => viewport,
     createElement: () => ({remove() {}}), head: {appendChild() {}},
     addEventListener: (name, fn) => {listeners[name] = fn;},
@@ -82,6 +88,29 @@ test('ready alone never autoplays; pause and resume are explicit', () => {
   h.send('play'); p.events.onStateChange({data: 1});
   h.send('pause'); h.send('mute', 1, {muted:false}); h.send('play');
   assert.deepEqual(p.calls, ['volume:100','unMute','playVideo','pauseVideo','unMute','playVideo']);
+});
+
+test('the viewport reveals only a started trailer and clears it before the next load', () => {
+  const h = harness();
+  const revealed = () => h.viewport.hasAttribute('data-started');
+  h.load(); h.show(); h.send('play');
+  const first = h.players[0]; h.ready(first);
+  first.events.onStateChange({data: 3});
+  assert.equal(revealed(), false);
+  first.events.onStateChange({data: 1});
+  assert.equal(revealed(), true);
+  first.events.onStateChange({data: 3});
+  first.events.onStateChange({data: 2});
+  assert.equal(revealed(), true);
+  h.load(2); h.show(2); h.send('play', 2);
+  assert.equal(revealed(), false);
+  first.events.onStateChange({data: 1});
+  assert.equal(revealed(), false);
+  const second = h.players[1]; h.ready(second);
+  second.events.onStateChange({data: 1});
+  assert.equal(revealed(), true);
+  h.send('stop', 2);
+  assert.equal(revealed(), false);
 });
 
 test('readiness replaces the load deadline with one startup deadline', () => {
