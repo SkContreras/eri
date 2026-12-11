@@ -23,11 +23,13 @@ class AniListProvider {
   static final collectionChanges = ValueNotifier<int>(0);
 
   static String get anilistToken {
-    return JiruHubStorage.getSetting(SettingKey.aniListToken) as String;
+    final token = JiruHubStorage.getSetting(SettingKey.aniListToken);
+    return token is String ? token : '';
   }
 
   static String get userid {
-    return JiruHubStorage.getSetting(SettingKey.aniListUserId) as String;
+    final id = JiruHubStorage.getSetting(SettingKey.aniListUserId);
+    return id is String ? id : '';
   }
 
   static const headers = <String, String>{
@@ -113,24 +115,25 @@ class AniListProvider {
     Map<String, dynamic>? varibale,
     required String queryString,
     CancelToken? cancelToken,
+    String? accessToken,
   }) async {
     _throwIfCancelled(cancelToken);
-    final sessionToken = anilistToken;
+    final sessionToken = accessToken ?? anilistToken;
     try {
       final response = await dio.post<dynamic>(
         apiUrl,
         options: Options(headers: {
-          "Authorization": "Bearer $sessionToken",
+          if (sessionToken.isNotEmpty) "Authorization": "Bearer $sessionToken",
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-        }),
-        data: {"query": queryString},
+        }, followRedirects: false, receiveTimeout: const Duration(seconds: 15)),
+        data: {"query": queryString, if (varibale != null) "variables": varibale},
         cancelToken: cancelToken,
       );
       return response.data;
     } on DioException catch (e) {
       _throwIfCancelled(cancelToken);
-      if (sessionToken != anilistToken) rethrow;
+      if (accessToken != null || sessionToken != anilistToken) rethrow;
       if (e.response != null) {
         if (e.response!.statusCode == 400 &&
             e.response!.data
@@ -144,10 +147,19 @@ class AniListProvider {
             content: "Anilist not login",
           );
         }
-        debugPrint("${e.response}");
       }
       rethrow;
     }
+  }
+
+  static Future<String> validateAccessToken(String token) async {
+    final response = await postRequest(
+      queryString: 'query { Viewer { id } }',
+      accessToken: token,
+    );
+    final id = response['data']?['Viewer']?['id'];
+    if (id is! int || id <= 0) throw const FormatException('Invalid AniList session');
+    return '$id';
   }
 
   static Future<Map<String, dynamic>> getuserData({CancelToken? cancelToken}) async {
@@ -192,6 +204,7 @@ class AniListProvider {
                 episodes
                 meanScore
                 isFavourite
+                isAdult
                 coverImage {
                   large
                 }
@@ -207,19 +220,45 @@ class AniListProvider {
       """;
     final res = await postRequest(queryString: query, cancelToken: cancelToken);
     _throwIfCancelled(cancelToken);
+    if (res['errors'] != null) throw StateError('Incomplete AniList collection');
     final collectionData = <String, List<dynamic>>{};
     final lists = res["data"]["MediaListCollection"]["lists"] as List<dynamic>;
-    int length = lists.length;
-    for (int i = 0; i < length; i++) {
-      final key = lists[i]["status"] as String;
-      final entries = lists[i]["entries"] as List<dynamic>;
-      if (collectionData.containsKey(key)) {
-        collectionData[key]!.addAll(entries);
-      } else {
-        collectionData[key] = entries;
+    final seen = <(String, int)>{};
+    for (final list in lists) {
+      for (final entry in list['entries'] as List) {
+        final status = entry['status'] ?? list['status'];
+        if (status is! String) continue;
+        final id = entry['media']?['id'];
+        if (id is int && !seen.add((status, id))) continue;
+        collectionData.putIfAbsent(status, () => []).add(entry);
       }
     }
     return collectionData;
+  }
+
+  /// A newly favorited anime is added to Planning only when it has no list entry.
+  static Future<void> addAnimeToPlanning(int mediaId, String token, CancelToken cancelToken) async {
+    final data = await postRequest(
+      queryString: r'query ($mediaId: Int!) { Media(id: $mediaId, type: ANIME) { id mediaListEntry { id } } }',
+      varibale: {'mediaId': mediaId},
+      accessToken: token,
+      cancelToken: cancelToken,
+    );
+    final media = data['data']?['Media'];
+    if (data['errors'] != null || media is! Map || media['id'] != mediaId || !media.containsKey('mediaListEntry')) {
+      throw StateError('AniList could not confirm the anime');
+    }
+    if (media['mediaListEntry'] != null) return;
+    if (token != anilistToken) throw StateError('AniList session changed');
+    final saved = await postRequest(
+      queryString: r'mutation ($mediaId: Int!) { SaveMediaListEntry(mediaId: $mediaId, status: PLANNING) { id } }',
+      varibale: {'mediaId': mediaId},
+      accessToken: token,
+      cancelToken: cancelToken,
+    );
+    if (saved['data']?['SaveMediaListEntry']?['id'] is! int) {
+      throw StateError('AniList did not save the anime');
+    }
   }
 
   //use their name to query anime or manga id

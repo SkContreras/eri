@@ -9,6 +9,7 @@ import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/detail_metadata_identity.dart';
+import 'package:jiruhub/data/services/anilist_library_sync.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -878,6 +879,10 @@ class DetailPageController extends GetxController {
     officialStructure.value=null;
     _resetCatalog();
     unawaited(_loadOfficialStructure());
+    if (type == ExtensionType.bangumi && isFavorite.value && AniListLibrarySync.connected) {
+      final id = int.tryParse(aniListID.value);
+      if (id != null && id > 0) unawaited(_syncAniListFavorite(id));
+    }
   }
 
   Future<void> getHistory({Future<History?>? pending}) async {
@@ -918,6 +923,7 @@ class DetailPageController extends GetxController {
     if (detail == null) {
       return;
     }
+    var added = false;
     try {
       final grouped=await _seriesFavorites();
       if(grouped.isNotEmpty){
@@ -925,7 +931,7 @@ class DetailPageController extends GetxController {
         // No automatic migration deletes any legacy favorite row.
         await DatabaseService.deleteFavoritesByIds(grouped.map((f)=>f.id).toList());
       }else{
-        await DatabaseService.toggleFavorite(package:package,url:url,
+        added = await DatabaseService.toggleFavorite(package:package,url:url,
           cover:detail!.cover,name:detail!.title);
       }
     } catch (e) {
@@ -938,6 +944,25 @@ class DetailPageController extends GetxController {
     }
     await refreshFavorite();
     Get.find<HomePageController>().onRefresh();
+    if (added && type == ExtensionType.bangumi && AniListLibrarySync.connected) {
+      final id = UnifiedCatalogStore.releaseFor(package, url) ?? int.tryParse(aniListID.value);
+      if (id != null && id > 0) {
+        unawaited(_syncAniListFavorite(id));
+      } else if (!_closed) {
+        showPlatformSnackbar(context: currentContext, content: 'anilist.link-favorite'.i18n);
+      }
+    }
+  }
+
+  Future<void> _syncAniListFavorite(int id) async {
+    try {
+      await AniListLibrarySync.shared.addFavorite(id);
+    } catch (_) {
+      if (!_closed && AniListLibrarySync.connected) {
+        showPlatformSnackbar(context: currentContext, content: 'anilist.sync-error'.i18n,
+          severity: fluent.InfoBarSeverity.warning);
+      }
+    }
   }
 
   goWatch(

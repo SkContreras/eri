@@ -18,6 +18,8 @@ import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/detail_work_navigation.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/music_library.dart';
+import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
 import 'package:jiruhub/models/anime_theme.dart';
@@ -243,6 +245,8 @@ class _DetailPageState extends State<DetailPage> {
   Widget _musicPanel({VoidCallback? onDefer}) => DetailMusicSection(
     controller: _music,
     themes: _musicThemes,
+    library: MusicLibrary.shared,
+    onFavoritesChanged: AnimeThemesSync.shared.sync,
     enabled: _musicAllowed,
     identityAvailable: _musicRelease != null,
     loading: _musicLoading,

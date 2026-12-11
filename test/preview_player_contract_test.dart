@@ -147,7 +147,7 @@ void main() {
     controller.select(TrailerAsset.youtube('abcdefghijk'), enabled: true);
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
-    expect(host.calls, containsAllInOrder(['muted:true', 'load:abcdefghijk', 'play']));
+    expect(host.calls, containsAllInOrder(['muted:false', 'load:abcdefghijk', 'play']));
     expect(controller.state, FeaturedMediaState.loading);
     expect(controller.videoVisible, isFalse);
     host.stream.add(const PreviewEvent(PreviewEventType.playing));
@@ -241,17 +241,17 @@ void main() {
     await tester.pump();
     expect(controller.state, FeaturedMediaState.playing);
     expect(controller.playing, isTrue);
-    expect(controller.muted, isTrue);
+    expect(controller.muted, isFalse);
     await controller.togglePlayback();
     await tester.pump();
     expect(controller.playing, isFalse);
     expect(controller.state, FeaturedMediaState.paused);
     await controller.toggleMute();
-    expect(controller.muted, isFalse);
+    expect(controller.muted, isTrue);
     controller.skip();
     await tester.pump();
     expect(controller.state, FeaturedMediaState.finished);
-    expect(host.calls, containsAllInOrder(['muted:true', 'load:abcdefghijk', 'play', 'pause', 'muted:false', 'stop', 'dispose']));
+    expect(host.calls, containsAllInOrder(['muted:false', 'load:abcdefghijk', 'play', 'pause', 'muted:true', 'stop', 'dispose']));
     controller.dispose();
   });
 }

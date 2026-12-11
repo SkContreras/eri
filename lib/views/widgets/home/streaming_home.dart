@@ -597,7 +597,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   late final _viewSettings = JiruHubStorage.settings.listenable(keys: [
     SettingKey.homeConsentAnswered, SettingKey.homeOnlineDiscovery,
     SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview,
-    SettingKey.homePreviewSeconds, SettingKey.homePerformanceProfile,
+    SettingKey.homePreviewSeconds, SettingKey.homeFullPreview, SettingKey.homePerformanceProfile,
     SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRotationSeconds,
     SettingKey.homeTastePicks, SettingKey.enableNSFW, SettingKey.homeTmdbArtwork,
     SettingKey.tmdbKey, SettingKey.language,
@@ -657,6 +657,7 @@ class _StreamingHomeState extends State<StreamingHome> {
           },
           autoplay: autoplay,
           youtubeAllowed: youtubeAllowed, previewSeconds: previewSeconds,
+          fullPreview: box.get(SettingKey.homeFullPreview) == true,
           profile: performance,
           rotation: rotation, interval: interval, animations: animations,
           onFeedback: _recordFeedback,

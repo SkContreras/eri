@@ -1,9 +1,15 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/views/widgets/detail/detail_music_section.dart';
+import 'package:jiruhub/views/widgets/detail/music_waveform.dart';
 
 import 'music_controller_test.dart' show ControlledMusicPlayer;
 
@@ -31,6 +37,8 @@ Widget fixture({
   Future<bool> Function(Uri)? onOpen,
   double textScale = 1,
   bool lightHost = false,
+  MusicLibrary? library,
+  VoidCallback? onFavoritesChanged,
 }) => MaterialApp(
   theme: lightHost ? ThemeData.light() : ThemeData.dark(),
   home: Scaffold(
@@ -48,6 +56,8 @@ Widget fixture({
           onDefer: onDefer,
           onRetry: onRetry,
           onOpenExternal: onOpen,
+          library: library,
+          onFavoritesChanged: onFavoritesChanged,
         ),
       ),
     ),
@@ -55,6 +65,54 @@ Widget fixture({
 );
 
 void main() {
+  testWidgets('favorite button saves and removes a theme in the library', (
+    tester,
+  ) async {
+    final directory = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('eri-music-widget'),
+    ))!;
+    final settings = (await tester.runAsync(
+      () => Hive.openBox<dynamic>('music-widget', path: directory.path),
+    ))!;
+    addTearDown(() async {
+      await settings.close();
+      await directory.delete(recursive: true);
+    });
+    final library = (await tester.runAsync(
+      () async => MusicLibrary(settings),
+    ))!;
+    final music = MusicController();
+    addTearDown(music.dispose);
+    late Completer<void> finished;
+    await tester.pumpWidget(
+      fixture(
+        controller: music,
+        library: library,
+        onFavoritesChanged: () => finished.complete(),
+      ),
+    );
+
+    final favorite = find.byKey(ValueKey('music-favorite-${theme.key}'));
+    await tester.runAsync(() async {
+      finished = Completer<void>();
+      tester.widget<IconButton>(favorite).onPressed!();
+      await finished.future.timeout(const Duration(seconds: 3));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('music.remove'), findsOneWidget);
+    expect(library.themes(allowNsfw: false).single.key, theme.key);
+
+    await tester.runAsync(() async {
+      finished = Completer<void>();
+      tester.widget<IconButton>(favorite).onPressed!();
+      await finished.future.timeout(const Duration(seconds: 3));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('music.save'), findsOneWidget);
+    expect(library.themes(allowNsfw: false), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'consent is explicit and loading the section never allocates audio',
     (tester) async {
@@ -221,9 +279,28 @@ void main() {
     expect(DefaultTextStyle.of(titleContext).style.color, Colors.white);
     expect(IconTheme.of(titleContext).color, const Color(0xFFBBC6CF));
     expect(created, 0);
+    expect(find.byKey(ValueKey('music-artwork-${theme.key}')), findsOneWidget);
+    expect(find.byType(MusicWaveform), findsNothing);
     await tester.tap(find.byKey(ValueKey('music-play-${theme.key}')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
     expect(music.playing, isTrue);
+    expect(
+      tester
+          .widget<MusicWaveform>(
+            find.byKey(const ValueKey('music-player-wave')),
+          )
+          .playing,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<MusicWaveform>(
+            find.byKey(ValueKey('music-theme-wave-${theme.key}')),
+          )
+          .playing,
+      isTrue,
+    );
     player.durationEvents.add(const Duration(seconds: 90));
     player.positionEvents.add(const Duration(seconds: 30));
     await tester.pump();
@@ -249,6 +326,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('music-toggle')));
     await tester.pumpAndSettle();
     expect(music.state, MusicPlaybackState.paused);
+    expect(
+      tester
+          .widget<MusicWaveform>(
+            find.byKey(const ValueKey('music-player-wave')),
+          )
+          .playing,
+      isFalse,
+    );
     await tester.pumpWidget(const SizedBox());
     music.dispose();
     await tester.pumpAndSettle();

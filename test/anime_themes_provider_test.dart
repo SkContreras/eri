@@ -135,6 +135,40 @@ void main() {
     },
   );
 
+  test('cover fallback is validated and survives favorite storage', () {
+    final payload = fixture();
+    final anime =
+        (payload['anime'] as List<dynamic>).first as Map<String, dynamic>;
+    const cover =
+        'https://pub-92474f7785774e91a790e086dfa6b2ef.r2.dev/anime/small-cover/song.avif';
+    anime['title'] = {'romaji': 'Example Series'};
+    anime['year'] = 2024;
+    anime['images'] = [
+      {'facet': 'BANNER', 'link': 'https://animethemes.moe.example/banner.jpg'},
+      {'facet': 'SMALL_COVER', 'link': cover},
+    ];
+    final theme = AnimeThemesProvider.parseResponse(
+      payload,
+      aniListId: 1,
+      allowNsfw: false,
+    ).first;
+    expect(theme.displayAnimeTitle, 'Example Series');
+    expect(theme.animeYear, 2024);
+    final restored = AnimeTheme.fromJson(theme.toJson(), allowNsfw: false);
+    expect(restored?.animeTitle, theme.animeTitle);
+    expect(restored?.animeYear, 2024);
+    expect(theme.artworkUrl, cover);
+    expect(
+      AnimeTheme.fromJson(theme.toJson(), allowNsfw: false)?.artworkUrl,
+      cover,
+    );
+    final oldFavorite = theme.toJson()..remove('artworkUrl');
+    expect(
+      AnimeTheme.fromJson(oldFavorite, allowNsfw: false)?.videoUrl,
+      theme.videoUrl,
+    );
+  });
+
   test('NSFW opt-in changes eligible version but never allows a spoiler', () {
     final themes = AnimeThemesProvider.parseResponse(
       fixture(),
@@ -364,8 +398,88 @@ void main() {
         AnimeThemesStatus.unavailable,
       );
       await failing.load(1, allowNsfw: false);
-      expect(failures, 2);
+      expect(
+        failures,
+        4,
+        reason: 'Both AnimeThemes endpoints failed on each attempt.',
+      );
       expect(failedCache.writes, 0);
+    },
+  );
+
+  test(
+    'uses the GraphQL catalog for the same AniList ID when REST is down',
+    () async {
+      final requests = <RequestOptions>[];
+      final service = _provider(
+        transport((options) async {
+          requests.add(options);
+          if (options.method == 'GET')
+            return response({'error': 'unavailable'}, status: 503);
+          return response({
+            'data': {
+              'findAnimeByExternalSite': [
+                {
+                  'slug': 'chuunibyou_demo_koi_ga_shitai',
+                  'resources': {
+                    'nodes': [
+                      {'site': 'ANILIST', 'external_id': 14741},
+                    ],
+                  },
+                  'animethemes': [
+                    {
+                      'id': 93,
+                      'slug': 'OP1',
+                      'type': 'OP',
+                      'song': {
+                        'title': {'romaji': 'Sparkling Daydream'},
+                        'performances': [
+                          {
+                            'artist': {
+                              'name': {'main': 'ZAQ'},
+                            },
+                          },
+                        ],
+                        'resources': {'nodes': []},
+                      },
+                      'animethemeentries': [
+                        {
+                          'nsfw': false,
+                          'spoiler': false,
+                          'episodes': '1-12',
+                          'videos': {
+                            'nodes': [
+                              {
+                                'link':
+                                    'https://v.animethemes.moe/Chuunibyou-OP1.webm',
+                                'audio': {
+                                  'link':
+                                      'https://a.animethemes.moe/Chuunibyou-OP1.ogg',
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          });
+        }),
+        _MemoryCache(),
+      );
+      final result = await service.load(14741, allowNsfw: false);
+      expect(requests.map((request) => request.method), ['GET', 'POST']);
+      expect(requests.last.data['variables'], {'id': 14741});
+      expect(requests.last.uri.host, 'graphql.animethemes.moe');
+      expect(result.status, AnimeThemesStatus.ready);
+      expect(result.themes.single.title, 'Sparkling Daydream');
+      expect(
+        result.themes.single.audioUrl,
+        'https://a.animethemes.moe/Chuunibyou-OP1.ogg',
+      );
     },
   );
 

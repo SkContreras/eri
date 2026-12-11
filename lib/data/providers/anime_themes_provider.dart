@@ -66,8 +66,9 @@ class AnimeThemesProvider {
   static const positiveTtl = Duration(days: 7);
   static const negativeTtl = Duration(hours: 24);
   static const endpoint = 'https://api.animethemes.moe/anime';
+  static const graphqlEndpoint = 'https://graphql.animethemes.moe/';
   static const includes =
-      'resources,animethemes.song.artists,'
+      'resources,images,animethemes.song.artists,'
       'animethemes.animethemeentries.videos.audio';
   static Future<DiscoveryResponseCache>? _disk;
   static bool? _permissionOverride;
@@ -218,7 +219,7 @@ class AnimeThemesProvider {
   }
 
   static String cacheKey(int aniListId, {required bool allowNsfw}) =>
-      'sameeri.anime-themes.v1.$aniListId.${allowNsfw ? 'adult' : 'safe'}';
+      'sameeri.anime-themes.v4.$aniListId.${allowNsfw ? 'adult' : 'safe'}';
 
   Future<AnimeThemesResult> load(
     int aniListId, {
@@ -278,30 +279,13 @@ class AnimeThemesProvider {
         );
       }
       try {
-        final response = await _backoff.request<Response<Object?>>(
+        final payload = await _backoff.request<Object?>(
           PreviewDiagnosticProvider.animeThemes,
-          () => _dio.get<Object?>(
-            endpoint,
-            queryParameters: {
-              'filter[has]': 'resources',
-              'filter[site]': 'AniList',
-              'filter[external_id]': aniListId,
-              'include': includes,
-            },
-            options: Options(
-              followRedirects: false,
-              maxRedirects: 0,
-              responseType: ResponseType.json,
-              receiveDataWhenStatusError: false,
-              validateStatus: (status) => status == 200,
-              headers: const {'Accept': 'application/json'},
-            ),
-            cancelToken: token,
-          ),
+          () => _requestThemes(aniListId, token),
         );
         if (!active() || token.isCancelled) return disabled();
         final themes = parseResponse(
-          response.data,
+          payload,
           aniListId: aniListId,
           allowNsfw: allowNsfw,
         );
@@ -353,6 +337,132 @@ class AnimeThemesProvider {
         _tokens.remove(token);
       }
     });
+  }
+
+  Future<Object?> _requestThemes(int id, CancelToken token) async {
+    final options = Options(
+      followRedirects: false,
+      maxRedirects: 0,
+      responseType: ResponseType.json,
+      receiveDataWhenStatusError: false,
+      validateStatus: (status) => status == 200,
+      headers: const {'Accept': 'application/json'},
+    );
+    try {
+      return (await _dio.get<Object?>(
+        endpoint,
+        queryParameters: {
+          'filter[has]': 'resources',
+          'filter[site]': 'AniList',
+          'filter[external_id]': id,
+          'include': includes,
+        },
+        options: options,
+        cancelToken: token,
+      )).data;
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final unavailable =
+          (status != null && status >= 500) ||
+          const {
+            DioExceptionType.connectionError,
+            DioExceptionType.connectionTimeout,
+            DioExceptionType.receiveTimeout,
+          }.contains(error.type);
+      if (!unavailable || token.isCancelled) rethrow;
+      final response = await _dio.post<Object?>(
+        graphqlEndpoint,
+        data: {
+          'query': _graphqlQuery,
+          'variables': {'id': id},
+        },
+        options: options,
+        cancelToken: token,
+      );
+      return _graphqlPayload(response.data);
+    }
+  }
+
+  static const _graphqlQuery = r'''
+    query SearchThemes($id: Int!) {
+      findAnimeByExternalSite(site: ANILIST, id: [$id]) {
+        slug
+        title { romaji english native }
+        year
+        images(first: 15) { nodes { facet link } }
+        resources(site: ANILIST, externalId: $id, first: 5) { nodes { site external_id: externalId } }
+        animethemes(first: 100) {
+          id slug type
+          song {
+            title { romaji native }
+            performances { artist { name { main native } } }
+            resources(first: 15) { nodes { link } }
+          }
+          animethemeentries(first: 30) {
+            id episodes nsfw spoiler
+            videos(first: 15) { nodes { link audio { link } } }
+          }
+        }
+      }
+    }
+  ''';
+
+  static Object _graphqlPayload(Object? payload) {
+    if (payload is! Map || payload['errors'] != null) {
+      throw const FormatException('Invalid AnimeThemes GraphQL response');
+    }
+    final data = payload['data'];
+    final anime = data is Map ? data['findAnimeByExternalSite'] : null;
+    if (anime is! List)
+      throw const FormatException('Missing AnimeThemes results');
+
+    List nodes(Object? connection) {
+      final nodes = connection is Map ? connection['nodes'] : null;
+      if (nodes is! List)
+        throw const FormatException('Missing AnimeThemes nodes');
+      return nodes;
+    }
+
+    return {
+      'anime': [
+        for (final item in anime.cast<Map>())
+          {
+            'slug': item['slug'],
+            'title': item['title'],
+            'year': item['year'],
+            if (item['images'] != null) 'images': nodes(item['images']),
+            'resources': nodes(item['resources']),
+            'animethemes': [
+              for (final theme in (item['animethemes'] as List).cast<Map>())
+                {
+                  'id': theme['id'],
+                  'slug': theme['slug'],
+                  'type': theme['type'],
+                  if (theme['song'] case final Map song)
+                    'song': {
+                      'title':
+                          song['title']['romaji'] ?? song['title']['native'],
+                      'artists': [
+                        for (final performance
+                            in (song['performances'] as List).cast<Map>())
+                          {
+                            'name':
+                                performance['artist']['name']['main'] ??
+                                performance['artist']['name']['native'],
+                          },
+                      ],
+                      'resources': nodes(song['resources']),
+                    },
+                  'animethemeentries': [
+                    for (final entry
+                        in (theme['animethemeentries'] as List).cast<Map>())
+                      {...entry, 'videos': nodes(entry['videos'])},
+                  ],
+                },
+            ],
+          },
+      ],
+    };
   }
 
   AnimeThemesResult? _cached(
@@ -425,6 +535,7 @@ class AnimeThemesProvider {
       }
       matched = true;
       final animeSlug = _slug(anime['slug']);
+      final artwork = AnimeTheme.selectArtwork(anime['images']);
       final themes = anime['animethemes'];
       if (themes is! List || themes.length > 200) {
         throw const FormatException('Missing AnimeThemes relationships');
@@ -500,9 +611,16 @@ class AnimeThemesProvider {
           slug: slug,
           type: AnimeTheme.text(theme['type']) ?? '',
           title: AnimeTheme.text(song['title']) ?? slug,
+          entryId: switch (AnimeTheme.integer(entry['id'])) {
+            final int id when id > 0 => id,
+            _ => null,
+          },
           artists: List.unmodifiable(artists),
           audioUrl: audioUrl,
           videoUrl: videoUrl,
+          artworkUrl: artwork,
+          animeTitle: AnimeTheme.readAnimeTitle(anime['title'] ?? anime['name']),
+          animeYear: AnimeTheme.readAnimeYear(anime['year']),
           pageUrl: animeSlug == null
               ? null
               : 'https://animethemes.moe/anime/$animeSlug/$slug',

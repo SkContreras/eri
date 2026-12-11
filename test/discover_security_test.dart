@@ -187,7 +187,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('open source dialog removes revoked adult choices', (tester) async {
+  testWidgets('automatic catalog opening honors revoked access for groups', (tester) async {
     final first = _Source('adult one', adult: true);
     final second = _Source('adult two', adult: true);
     final safe = _Source('safe');
@@ -196,6 +196,7 @@ void main() {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     addTearDown(changes.dispose);
+    final opened = <String>[];
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: UnifiedCatalog(
       sources: [
         SearchResult(runitme: first, result: [item], completed: true),
@@ -207,17 +208,24 @@ void main() {
       onSearch: (_) {}, onType: (_) {}, onMore: () {}, onSource: (_) {},
       canOpenSource: (package) => package == 'safe' || allowed,
       accessChanges: changes,
+      onOpenDetail: (match) async => opened.add(match.source.package),
     ))));
-    await tester.tap(find.widgetWithText(DiscoverPoster, 'Fixture'));
+    final poster = tester.widget<DiscoverPoster>(
+      find.widgetWithText(DiscoverPoster, 'Fixture'),
+    );
+    poster.onTap();
     await tester.pumpAndSettle();
-    expect(find.text('adult one'), findsOneWidget);
-    expect(find.text('adult two'), findsOneWidget);
+    expect(opened, ['adult one']);
+    expect(find.byType(SimpleDialog), findsNothing);
     allowed = false;
     changes.value++;
     await tester.pumpAndSettle();
-    expect(find.text('adult one'), findsNothing);
-    expect(find.text('adult two'), findsNothing);
-    expect(find.byType(SimpleDialog), findsOneWidget);
+    poster.onTap();
+    await tester.pumpAndSettle();
+    expect(opened, ['adult one']);
+    expect(find.byType(DiscoverPoster), findsOneWidget);
+    expect(find.text('Safe fixture'), findsOneWidget);
+    expect(find.byType(SimpleDialog), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/home_trailer_audio.dart';
 
+typedef YouTubeTimeline = ({Duration position, Duration duration});
+
 /// Treat every channel payload as untrusted, including current-generation
 /// messages. A generation is a freshness check, not authentication.
 class YouTubeBridgeMessage {
@@ -64,6 +66,14 @@ class YouTubeBridgeMessage {
         field = 'audio';
         if (HomeTrailerAudio.decode(object[field]) == null) return null;
         break;
+      case 'timeline':
+        field = 'time';
+        final time = object[field];
+        if (time is! Map<String, dynamic> || time.length != 2) return null;
+        final position = time['position'], duration = time['duration'];
+        if (position is! int || duration is! int ||
+            position < 0 || duration < position || duration > maxGeneration) return null;
+        break;
       case 'stateChanged':
         field = 'state';
         if (object[field] is! int || !states.contains(object[field])) return null;
@@ -83,9 +93,18 @@ class YouTubeBridgeMessage {
     if (type != 'bridgeReady' && generation < 0) return null;
     if (object.length != (field == null ? 2 : 3) ||
         !object.keys.every((key) => key == 'type' || key == 'generation' || key == field)) return null;
-    return YouTubeBridgeMessage._(type, generation, field == null ? null :
-      type == 'audioChanged' ? HomeTrailerAudio.decode(object[field]) : object[field]);
+    final value = switch (type) {
+      'audioChanged' => HomeTrailerAudio.decode(object[field]),
+      'timeline' => _timeline(object[field] as Map<String, dynamic>),
+      _ => field == null ? null : object[field],
+    };
+    return YouTubeBridgeMessage._(type, generation, value);
   }
+
+  static YouTubeTimeline _timeline(Map<String, dynamic> time) => (
+    position: Duration(milliseconds: time['position'] as int),
+    duration: Duration(milliseconds: time['duration'] as int),
+  );
 }
 
 /// Only a fixed set of outbound operations exists. No arbitrary JS or URL
@@ -102,14 +121,27 @@ class YouTubeBridgeCommand {
   }
 
   static YouTubeBridgeCommand load(int generation, String videoId,
-      String origin, int limitMs, {HomeTrailerAudio audio = const HomeTrailerAudio()}) {
+      String origin, int? limitMs, {HomeTrailerAudio audio = const HomeTrailerAudio()}) {
     if (TrailerAsset.youtube(videoId) == null || !validOrigin(origin) ||
-        limitMs <= 0 || limitMs > 30000) throw ArgumentError('Invalid preview configuration');
+        (limitMs != null && (limitMs <= 0 || limitMs > 30000))) {
+      throw ArgumentError('Invalid preview configuration');
+    }
     return _make('load', generation, {
-      'videoId': videoId, 'origin': origin, 'limitMs': limitMs,
+      'videoId': videoId, 'origin': origin,
+      if (limitMs == null) 'fullPreview': true else 'limitMs': limitMs,
       'audio': audio.toMap(),
     });
   }
+  static YouTubeBridgeCommand loadMusic(int generation, String videoId, String origin) {
+    if (TrailerAsset.youtube(videoId) == null || !validOrigin(origin)) {
+      throw ArgumentError('Invalid music configuration');
+    }
+    return _make('load', generation, {
+      'videoId': videoId, 'origin': origin, 'music': true,
+    });
+  }
+  static YouTubeBridgeCommand seek(int generation, Duration position) =>
+      _make('seek', generation, {'position': position.inMilliseconds.clamp(0, YouTubeBridgeMessage.maxGeneration)});
   static YouTubeBridgeCommand visibility(int generation, bool visible) =>
       _make('visibility', generation, {'visible': visible});
   static YouTubeBridgeCommand play(int generation) => _make('play', generation);

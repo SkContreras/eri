@@ -12,7 +12,7 @@ class FeaturedCarousel extends StatefulWidget {
     required this.onView, required this.autoplay,
     this.profile = HomePerformanceProfile.balanced, this.rotation = true,
     this.interval = const Duration(seconds: 12), this.animations = true,
-    this.youtubeAllowed = false, this.previewSeconds = 0, this.onFeedback,
+    this.youtubeAllowed = false, this.previewSeconds = 0, this.fullPreview = false, this.onFeedback,
     this.onRefresh, this.refreshing = false,
     this.initialIndex = 0, this.onSelectionChanged, this.onManualSkip, this.tmdbArtwork = false});
   final List<Featured> items;
@@ -20,6 +20,7 @@ class FeaturedCarousel extends StatefulWidget {
   final bool autoplay, rotation, animations;
   final Duration interval;
   final bool youtubeAllowed;
+  final bool fullPreview;
   final int previewSeconds;
   final int initialIndex;
   final bool tmdbArtwork;
@@ -46,7 +47,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     _controller = FeaturedCarouselController.forItems(widget.items, rotation: widget.rotation, interval: widget.interval, initialIndex: widget.initialIndex);
     WidgetsBinding.instance.addObserver(this);
     _controller.beforeSelectionChange = _mediaController.suspend;
-    _controller.mediaWatchdog = widget.profile.previewWatchdog;
+    _controller.mediaWatchdog = widget.fullPreview ? null : widget.profile.previewWatchdog;
     _controller.onManualSkip = (item) => widget.onManualSkip?.call(item);
     _controller.addListener(_changed);
   }
@@ -124,7 +125,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
       _controller.updateItems(widget.items);
       _lastGeneration = _controller.generation;
     }
-    _controller.mediaWatchdog = widget.profile.previewWatchdog;
+    _controller.mediaWatchdog = widget.fullPreview ? null : widget.profile.previewWatchdog;
     _controller.configure(rotation: widget.rotation, interval: widget.interval);
     if (oldWidget.profile != widget.profile) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _preload(); });
@@ -175,7 +176,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             tmdbArtwork: widget.tmdbArtwork,
             profile: widget.profile,
             animations: widget.animations,
-            youtubeAllowed: widget.youtubeAllowed, previewSeconds: widget.previewSeconds,
+            youtubeAllowed: widget.youtubeAllowed, previewSeconds: widget.previewSeconds, fullPreview: widget.fullPreview,
             autoplay: widget.autoplay,
             onView: () => widget.onView(item),
             onScrollPauseChanged: _controller.setScrollPaused,

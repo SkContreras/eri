@@ -1,0 +1,316 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart' hide Response;
+import 'package:hive/hive.dart';
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/controllers/palette_controller.dart';
+import 'package:jiruhub/data/providers/anime_themes_account.dart';
+import 'package:jiruhub/data/services/anime_themes_sync.dart';
+import 'package:jiruhub/data/services/music_library.dart';
+import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/views/pages/music_library_page.dart';
+
+AnimeTheme track(int id, {bool nsfw = false}) => AnimeTheme(
+  id: '$id',
+  entryId: id,
+  aniListId: null,
+  slug: 'OP1',
+  title: 'Track $id',
+  audioUrl: 'https://a.animethemes.moe/track$id.ogg',
+  nsfw: nsfw,
+);
+
+class _Server extends AnimeThemesAccountClient {
+  final favoritesOnSite = <int>{2};
+  final toggles = <int>[];
+  bool loseResponse = false;
+  bool expire = false;
+
+  @override
+  Future<String> signIn(
+    String email,
+    String password,
+    CancelToken cancelToken,
+  ) async => 'test-session';
+
+  @override
+  Future<AnimeThemesFavorites> favorites(
+    String session,
+    CancelToken cancelToken,
+  ) async {
+    if (expire) throw const AnimeThemesSessionExpired();
+    final ids = {...favoritesOnSite};
+    return AnimeThemesFavorites(
+      (id: 40, name: 'Themes user'),
+      ids,
+      [for (final id in ids) track(id, nsfw: id == 3)],
+    );
+  }
+
+  @override
+  Future<bool> toggle(String session, int id, CancelToken cancelToken) async {
+    toggles.add(id);
+    final wasSaved = favoritesOnSite.remove(id);
+    if (!wasSaved) favoritesOnSite.add(id);
+    if (loseResponse) {
+      throw const SocketException('The response was interrupted');
+    }
+    return !wasSaved;
+  }
+}
+
+class _DesktopController extends MainController {
+  @override
+  void onReady() {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const storage = FlutterSecureStorage();
+  late Directory directory;
+  late Box<dynamic> settings;
+  late MusicLibrary library;
+  late _Server server;
+  late AnimeThemesSync sync;
+
+  List<int?> saved({bool nsfw = false}) =>
+      library.themes(allowNsfw: nsfw).map((theme) => theme.entryId).toList();
+
+  setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    directory = await Directory.systemTemp.createTemp('eri-music-test');
+    settings = await Hive.openBox<dynamic>('music-test', path: directory.path);
+    await settings.put(SettingKey.language, 'es');
+    library = MusicLibrary(settings);
+    server = _Server();
+    sync = AnimeThemesSync(library, server, storage, () => true);
+  });
+
+  tearDown(() async {
+    sync.dispose();
+    await settings.close();
+    await directory.delete(recursive: true);
+  });
+
+  test(
+    'account requests use the official endpoint and its session cookie',
+    () async {
+      final dio = Dio();
+      final client = AnimeThemesAccountClient(dio: dio);
+      addTearDown(dio.close);
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(request.uri.toString(), AnimeThemesAccountClient.endpoint);
+            expect(request.followRedirects, isFalse);
+            final body = request.data as Map<Object?, Object?>;
+            final query = body['query'] as String;
+            final data = <String, Object?>{};
+            final headers = Headers();
+            if (query.contains('mutation Login')) {
+              expect(request.headers[HttpHeaders.cookieHeader], isNull);
+              data['login'] = {'id': 40};
+              headers.add(
+                HttpHeaders.setCookieHeader,
+                'id=test-session; Secure; HttpOnly',
+              );
+            } else {
+              expect(
+                request.headers[HttpHeaders.cookieHeader],
+                'id=test-session',
+              );
+              data['me'] = {
+                'id': 40,
+                'name': 'Themes user',
+                'favorites': [
+                  {
+                    'entry': {
+                      'id': 5085,
+                      'nsfw': false,
+                      'spoiler': false,
+                      'theme': {
+                        'id': 4457,
+                        'slug': 'OP1',
+                        'type': 'OP',
+                        'anime': {'slug': 'chuunibyou_demo_koi_ga_shitai'},
+                        'song': {
+                          'title': {'romaji': 'Sparkling Daydream'},
+                        },
+                      },
+                      'videos': {
+                        'nodes': [
+                          {
+                            'audio': {
+                              'link':
+                                  'https://a.animethemes.moe/Chuunibyou-OP1.ogg',
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                  {
+                    'entry': {'id': 5086, 'spoiler': true, 'nsfw': false},
+                  },
+                ],
+              };
+            }
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: HttpStatus.ok,
+                headers: headers,
+                data: {'data': data},
+              ),
+            );
+          },
+        ),
+      );
+      final request = CancelToken();
+      final token = await client.signIn('user@example.com', 'test', request);
+      final favorites = await client.favorites(token, request);
+      expect(favorites.ids, {5085, 5086});
+      expect(favorites.themes.single.entryId, 5085);
+      expect(favorites.themes.single.playable, isTrue);
+    },
+  );
+
+  test(
+    'favorites persist before sign-in and sync additions and removals both ways',
+    () async {
+      await library.setSaved(track(1), true);
+      expect(MusicLibrary(settings).contains(track(1)), isTrue);
+      await sync.connect('user@example.com', 'test');
+      expect(server.favoritesOnSite, {1, 2});
+      expect(saved(), unorderedEquals([1, 2]));
+      expect(library.pending, isEmpty);
+
+      server.favoritesOnSite
+        ..remove(2)
+        ..add(3);
+      await library.setSaved(track(1), false);
+      await sync.sync();
+      expect(server.favoritesOnSite, {3});
+      expect(server.toggles, [1, 1]);
+      expect(saved(), isEmpty);
+      expect(saved(nsfw: true), [3]);
+      expect(library.pending, isEmpty);
+    },
+  );
+
+  test(
+    'lost toggle response is reconciled without replaying a toggle',
+    () async {
+      await sync.connect('user@example.com', 'test');
+      await library.setSaved(track(1), true);
+      server.loseResponse = true;
+      await sync.sync();
+      expect(server.favoritesOnSite, {1, 2});
+      expect(sync.failed, isTrue);
+      expect(library.pending, {1: true});
+
+      final restarted = AnimeThemesSync(library, server, storage, () => true);
+      addTearDown(restarted.dispose);
+      await restarted.sync();
+      expect(server.toggles, [1]);
+      expect(library.pending, isEmpty);
+
+      server.expire = true;
+      await restarted.sync();
+      expect(restarted.account, isNull);
+      expect(saved(), unorderedEquals([1, 2]));
+      expect(await storage.read(key: AnimeThemesSync.sessionKey), isNull);
+    },
+  );
+  testWidgets(
+    'the desktop route shows the sidebar music icon and the library',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1400, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      const channel = MethodChannel('window_manager');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      JiruHubStorage.settings = settings;
+      await tester.runAsync(
+        () => library.setSaved(
+          const AnimeTheme(
+            entryId: 4,
+            id: '4',
+            aniListId: 171018,
+            title: 'Otonoke',
+            slug: 'OP1',
+            animeTitle: 'DAN DA DAN',
+            animeYear: 2024,
+            episodes: '1–12',
+            artists: ['Creepy Nuts'],
+            youtubeResourceUrl: 'https://youtu.be/Nw_XzGZ35As',
+          ),
+          true,
+        ),
+      );
+      Get.put<MainController>(_DesktopController());
+      Get.put(PaletteController());
+      addTearDown(Get.reset);
+
+      router.go('/music');
+      await tester.pumpWidget(
+        MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: [I18nUtils.flutterI18nDelegate],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicLibraryPage), findsOneWidget);
+      expect(find.byTooltip('Biblioteca de música'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('music-artwork-entry:4')),
+        findsOneWidget,
+      );
+      expect(find.text('Conectar AnimeThemes'), findsOneWidget);
+      final stage = find.byKey(const ValueKey('music-library-stage'));
+      final queue = find.text('En cola');
+      final dock = find.byKey(const ValueKey('music-library-toggle'));
+      expect(
+        tester.getCenter(queue).dx,
+        greaterThan(tester.getRect(stage).right),
+      );
+      expect(
+        tester.getCenter(dock).dy,
+        greaterThan(tester.getRect(stage).bottom),
+      );
+      tester.view.physicalSize = const Size(620, 800);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(queue).dy,
+        greaterThan(tester.getRect(stage).bottom),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Información'));
+      await tester.pumpAndSettle();
+      expect(find.text('DAN DA DAN'), findsOneWidget);
+      expect(find.text('Creepy Nuts'), findsOneWidget);
+      expect(find.text('2024'), findsOneWidget);
+      expect(find.textContaining('YouTube'), findsNothing);
+      await tester.tap(find.text('En cola'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('music-actions-entry:4')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('YouTube'), findsOneWidget);
+      expect(find.text('Ver en YouTube'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+}

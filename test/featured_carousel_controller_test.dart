@@ -116,7 +116,7 @@ void main() {
     carousel.updateItems([b, a, c]);
     expect(carousel.current, same(b));
     expect(carousel.mediaBusy, isTrue);
-    await tester.pump(carousel.mediaWatchdog);
+    await tester.pump(carousel.mediaWatchdog!);
     expect(carousel.current, same(a));
     expect(skipped, isEmpty);
     carousel.select(carousel.index);
@@ -124,6 +124,16 @@ void main() {
     carousel.previous();
     carousel.select(0);
     expect(skipped, ['A', 'C', 'A']);
+    carousel.dispose();
+  });
+  testWidgets('full previews hold rotation until playback ends', (tester) async {
+    final carousel = FeaturedCarouselController(3)..mediaWatchdog = null;
+    carousel.setMediaBusy(carousel.generation, true);
+    await tester.pump(const Duration(minutes: 4));
+    expect(carousel.index, 0);
+    carousel.setMediaBusy(carousel.generation, false);
+    await tester.pump(const Duration(seconds: 12));
+    expect(carousel.index, 1);
     carousel.dispose();
   });
   testWidgets('initial index, same selection and singleton are safe', (tester) async {

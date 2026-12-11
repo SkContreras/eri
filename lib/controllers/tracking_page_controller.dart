@@ -1,16 +1,20 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
-import 'package:flutter_windows_webview/flutter_windows_webview.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
-import 'package:jiruhub/views/pages/tracking/anilist_webview.dart';
 
 class TrackingPageController extends GetxController {
   final anilistIsLogin = false.obs;
-  final anilistOauthUrl = "".obs;
   final anilistUserData = {}.obs;
+  static final authorizationUri =
+      Uri.https('anilist.co', '/api/v2/oauth/authorize', {
+        'client_id': const String.fromEnvironment(
+          'SAMEERI_ANILIST_CLIENT_ID',
+          defaultValue: '16214',
+        ),
+        'response_type': 'token',
+      });
+  int _loginAttempt = 0;
 
   Future<Map<String, dynamic>> initAnilistData({
     CancelToken? cancelToken,
@@ -30,64 +34,61 @@ class TrackingPageController extends GetxController {
     return result;
   }
 
-  _saveAnilistToken(String result) {
-    RegExp tokenRegex = RegExp(r'(?<=access_token=).+(?=&token_type)');
-    Match? re = tokenRegex.firstMatch(result);
-    if (re != null) {
-      String token = re.group(0)!;
-      updateAniListToken(token);
+  static String? accessTokenFrom(String input) {
+    final text = input.trim();
+    if (text.length > 8192) return null;
+    var token = text;
+    if (text.contains('#')) {
+      final uri = Uri.tryParse(text);
+      if (uri == null ||
+          (uri.hasScheme &&
+              !const {
+                'https',
+                'http',
+                'jiruhub',
+                'sameeri',
+              }.contains(uri.scheme))) {
+        return null;
+      }
+      try {
+        token = Uri.splitQueryString(uri.fragment)['access_token'] ?? '';
+      } on FormatException {
+        return null;
+      }
     }
+    return RegExp(
+          r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$',
+        ).hasMatch(token)
+        ? token
+        : null;
   }
 
-  Future<void> updateAniListToken(String accessToken) async {
+  Future<void> connectAniList(String input) async {
+    final token = accessTokenFrom(input);
+    if (token == null)
+      throw const FormatException('Invalid AniList authorization');
+    final attempt = ++_loginAttempt;
+    final userId = await AniListProvider.validateAccessToken(token);
+    if (attempt != _loginAttempt) return;
+    await updateAniListToken(token, userId: userId);
+  }
+
+  Future<void> updateAniListToken(String accessToken, {String? userId}) async {
     final changed = accessToken != AniListProvider.anilistToken;
     await JiruHubStorage.settings.putAll({
       SettingKey.aniListToken: accessToken,
-      if (changed) SettingKey.aniListUserId: '',
+      if (changed || userId != null) SettingKey.aniListUserId: userId ?? '',
     });
     anilistIsLogin.value = true;
   }
 
   Future<void> logoutAniList() async {
+    _loginAttempt++;
     anilistIsLogin.value = false;
     await JiruHubStorage.settings.putAll({
       SettingKey.aniListToken: '',
       SettingKey.aniListUserId: '',
     });
-  }
-
-  loginAniList() async {
-    const loginUrl =
-        "https://anilist.co/api/v2/oauth/authorize?client_id=16214&response_type=token";
-    if (Platform.isAndroid) {
-      final result = await Get.to(
-        () => const AnilistWebViewPage(url: loginUrl),
-      );
-      if (result is String) _saveAnilistToken(result);
-      return;
-    }
-    final webview = FlutterWindowsWebview();
-    webview.launchWebview(
-      loginUrl,
-      WebviewOptions(
-        onNavigation: (url) {
-          if (url.contains("jiruhub")) {
-            _saveAnilistToken(url);
-            webview.getCookies("https://anilist.co").then((cookies) async {
-              for (final cookie in cookies.entries) {
-                await webview.setCookie(
-                  name: cookie.key,
-                  value: "",
-                  domain: "anilist.co",
-                );
-              }
-              webview.close();
-            });
-          }
-          return false;
-        },
-      ),
-    );
   }
 
   @override

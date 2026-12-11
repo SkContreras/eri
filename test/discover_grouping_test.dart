@@ -1,5 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/data/services/source_quality.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -53,7 +60,7 @@ void main() {
     expect(opened,[42]);expect(find.byType(SimpleDialog),findsNothing);
     expect(tester.takeException(),isNull);
   });
-  testWidgets('verified providers remain selectable while the episode engine is disabled', (tester) async {
+  testWidgets('verified anime opens directly even when the playback engine is disabled', (tester) async {
     tester.view.physicalSize=const Size(1648,1080);tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
     final input=TextEditingController();addTearDown(input.dispose);
@@ -68,11 +75,8 @@ void main() {
     ))));
     tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
     await tester.pumpAndSettle();
-    expect(opened,isEmpty);
-    expect(find.byType(SimpleDialog),findsOneWidget);
-    await tester.tap(find.widgetWithText(SimpleDialogOption,'B'));
-    await tester.pumpAndSettle();
-    expect(opened,['B:/b']);
+    expect(opened,['A:/a']);
+    expect(find.byType(SimpleDialog),findsNothing);
     expect(tester.takeException(),isNull);
   });
   testWidgets('preferred sequel keeps its release identity and the verified alternatives', (tester) async {
@@ -223,7 +227,7 @@ void main() {
     expect(groups.first.sourceCount,2);
   });
 
-  testWidgets('possible matches show one card, retain the exact destination and offer separate source view', (tester) async {
+  testWidgets('possible matches honor a favorite source and individual cards keep exact destinations', (tester) async {
     // Both lazy source sections must fit the viewport for this assertion.
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1648, 1080);
@@ -231,6 +235,21 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     final controller = TextEditingController();
     addTearDown(controller.dispose);
+    final directory = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('eri-discover-preference'),
+    ))!;
+    final settings = (await tester.runAsync(
+      () => Hive.openBox<dynamic>('discover-preference', path: directory.path),
+    ))!;
+    JiruHubStorage.settings = settings;
+    addTearDown(() async {
+      await settings.close();
+      await directory.delete(recursive: true);
+    });
+    await tester.runAsync(() => UnifiedCatalogStore.savePreference(
+      null,
+      const SourcePreference(mode: SourceMode.favorite, package: 'Source B'),
+    ));
     final opened = <String>[];
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:UnifiedCatalog(
       sources:[source('Source A',[row('Shinja Zero no Megami-sama',url:'/original')]),
@@ -244,13 +263,14 @@ void main() {
     expect(poster.subtitle,'2 search.possible-sources');
     poster.onTap();
     await tester.pumpAndSettle();
-    expect(find.text('search.possible-matches-explanation'),findsOneWidget);
-    await tester.tap(find.widgetWithText(SimpleDialogOption,'Source B'));
-    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog),findsNothing);
     expect(opened,['Source B:/other?season=1']);
     await tester.tap(find.text('search.by-source'));
     await tester.pumpAndSettle();
     expect(find.byType(DiscoverPoster),findsNWidgets(2));
+    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster).first).onTap();
+    await tester.pumpAndSettle();
+    expect(opened,['Source B:/other?season=1','Source A:/original']);
     expect(tester.takeException(),isNull);
   });
 }

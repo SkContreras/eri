@@ -1,0 +1,961 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/data/providers/anime_themes_provider.dart';
+import 'package:jiruhub/data/services/anime_themes_sync.dart';
+import 'package:jiruhub/data/services/music_library.dart';
+import 'package:jiruhub/views/dialogs/anime_themes_login_dialog.dart';
+import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
+import 'package:jiruhub/views/widgets/detail/music_waveform.dart';
+import 'package:window_manager/window_manager.dart';
+
+class MusicLibraryPage extends StatefulWidget {
+  const MusicLibraryPage({super.key});
+
+  @override
+  State<MusicLibraryPage> createState() => _MusicLibraryPageState();
+}
+
+class _MusicLibraryPageState extends State<MusicLibraryPage>
+    with WidgetsBindingObserver, WindowListener {
+  static const _accent = Color(0xFF67E8CD);
+  static const _maxPlayerWidth = 808.0;
+  static const _maxLibraryWidth = 1140.0;
+  final _library = MusicLibrary.shared;
+  final _player = MusicController(preferVideo: true);
+  bool _info = false, _youtubeFits = false, _sizeWarning = false;
+  bool _routeCurrent = true;
+  double? _seeking;
+  final _sync = AnimeThemesSync.shared;
+  Timer? _refreshTimer;
+  late final Listenable _settings;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    windowManager.addListener(this);
+    _settings = Listenable.merge([
+      _library.changes,
+      AnimeThemesProvider.permissionChanges,
+      JiruHubStorage.settings.listenable(keys: [SettingKey.enableNSFW]),
+    ]);
+    _settings.addListener(_refresh);
+    _updateQueue();
+    unawaited(_sync.sync());
+    _refreshTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => unawaited(_sync.sync()),
+    );
+  }
+
+  void _updateQueue() {
+    final allowNsfw = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
+    _player.setEnabled(AnimeThemesProvider.enabled);
+    _player.setQueue(_library.themes(allowNsfw: allowNsfw));
+  }
+
+  void _refresh() => setState(_updateQueue);
+
+  Future<void> _enable() async {
+    try {
+      await AnimeThemesProvider.setEnabled(true);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('settings.save-failed'.i18n)));
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = TickerMode.of(context);
+    if (!current && _routeCurrent) {
+      scheduleMicrotask(() {
+        if (mounted && !_routeCurrent) unawaited(_player.stop());
+      });
+    }
+    _routeCurrent = current;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_player.stop());
+    }
+  }
+
+  @override
+  void onWindowMinimize() => unawaited(_player.stop());
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    windowManager.removeListener(this);
+    _refreshTimer?.cancel();
+    _settings.removeListener(_refresh);
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _disconnect() async {
+    try {
+      await _sync.disconnect();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('settings.save-failed'.i18n)));
+    }
+  }
+
+  Widget _accountControls() => ListenableBuilder(
+    listenable: _sync,
+    builder: (context, _) {
+      final account = _sync.account;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFF222832),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Icon(Icons.sync_rounded, color: _accent, size: 21),
+              Text(
+                account == null
+                    ? 'AnimeThemes'
+                    : 'AnimeThemes · ${account.name}',
+                style: const TextStyle(color: Colors.white),
+              ),
+              if (_sync.busy)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              if (_sync.failed) Text('music.sync-failed'.i18n),
+              if (!_sync.busy &&
+                  _sync.account != null &&
+                  _library.pending.isNotEmpty)
+                Text('music.sync-pending'.i18n),
+              if (account == null)
+                TextButton(
+                  onPressed: _sync.busy || !_player.enabled
+                      ? null
+                      : () => showDialog<void>(
+                          context: context,
+                          builder: (_) => AnimeThemesLoginDialog(sync: _sync),
+                        ),
+                  child: Text('music.connect'.i18n),
+                )
+              else ...[
+                TextButton(
+                  onPressed: _sync.busy || !_player.enabled ? null : _sync.sync,
+                  child: Text('music.sync'.i18n),
+                ),
+                TextButton(
+                  onPressed: _sync.busy ? null : _disconnect,
+                  child: Text('music.disconnect'.i18n),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  Future<void> _remove(AnimeTheme theme) async {
+    try {
+      await _library.setSaved(theme, false);
+      unawaited(_sync.sync());
+    } catch (_) {
+      if (mounted) _notice('settings.save-failed'.i18n);
+    }
+  }
+
+  void _notice(String message) => ScaffoldMessenger.maybeOf(
+    context,
+  )?.showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _open(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final opened = await ExternalBrowserService.open(uri);
+    if (!opened && mounted) _notice('detail.music-link-failed'.i18n);
+  }
+
+  void _play(int index, {MusicSource? via}) {
+    final theme = _player.queue[index];
+    final sources = _player.sourcesFor(theme);
+    final source =
+        via ??
+        sources
+            .where((s) => s != MusicSource.youtube || _youtubeFits)
+            .firstOrNull;
+    if (source == null || source == MusicSource.youtube && !_youtubeFits) {
+      setState(() => _sizeWarning = true);
+      return;
+    }
+    if (_sizeWarning) setState(() => _sizeWarning = false);
+    unawaited(_player.play(index, via: source));
+  }
+
+  void _toggleCurrent() {
+    if (_player.current != null && _player.state != MusicPlaybackState.idle) {
+      unawaited(_player.toggle());
+    } else {
+      _play(_player.currentIndex ?? 0);
+    }
+  }
+
+  String _artists(AnimeTheme theme) => theme.artists.isEmpty
+      ? 'detail.music-unknown-artist'.i18n
+      : theme.artists.join(', ');
+
+  String _clock(Duration value) {
+    final seconds = value.inSeconds;
+    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  Widget _heading() => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 16,
+      runSpacing: 8,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.library_music_outlined, color: _accent),
+            const SizedBox(width: 10),
+            Text(
+              'music.library'.i18n,
+              style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+        _accountControls(),
+      ],
+    ),
+  );
+
+  Widget _stage(AnimeTheme? theme) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final height = constraints.maxHeight;
+      final videoWidth = math.min(
+        _maxPlayerWidth,
+        math.min(width, height * 16 / 9),
+      );
+      final videoHeight = videoWidth * 9 / 16;
+      final fits = videoWidth >= 200 && videoHeight >= 200;
+      if (_youtubeFits != fits ||
+          !fits &&
+              _player.surface != null &&
+              _player.source == MusicSource.youtube) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final stop =
+              !fits &&
+              _player.source == MusicSource.youtube &&
+              _player.surface != null;
+          if (_youtubeFits != fits || stop) {
+            _player.setYouTubeSurfaceFits(fits);
+            setState(() {
+              _youtubeFits = fits;
+              if (stop) _sizeWarning = true;
+            });
+          }
+          if (stop) unawaited(_player.stop());
+        });
+      }
+      final youtube = _player.source == MusicSource.youtube;
+      final surface = youtube && !fits ? null : _player.surface;
+
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF17313A), Color(0xFF121B27)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Center(
+          child: theme == null || !_player.enabled
+              ? Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (height > 180) ...[
+                        const Icon(
+                          Icons.ondemand_video_rounded,
+                          size: 44,
+                          color: _accent,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (!_player.enabled)
+                        FilledButton(
+                          onPressed: _enable,
+                          child: Text('detail.music-enable'.i18n),
+                        )
+                      else
+                        Text('music.empty'.i18n, textAlign: TextAlign.center),
+                    ],
+                  ),
+                )
+              : SizedBox(
+                  width: videoWidth,
+                  height: videoHeight,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (surface != null)
+                        KeyedSubtree(
+                          key: const ValueKey('music-video-surface'),
+                          child: surface,
+                        )
+                      else
+                        Center(
+                          child: Opacity(
+                            opacity: _player.playing ? 1 : .72,
+                            child: SizedBox(
+                              width: math.min(340, videoWidth * .81),
+                              child: MusicArtworkThumbnail(
+                                key: ValueKey('music-stage-${theme.key}'),
+                                theme: theme,
+                                accent: _accent,
+                                allowNetwork: _player.enabled,
+                              ),
+                            ),
+                          ),
+                        ),
+                      // Keep the YouTube surface unobstructed when present.
+                      if (surface == null &&
+                          !_player.playing &&
+                          videoHeight >= 90)
+                        Center(
+                          child: _player.loading
+                              ? const CircularProgressIndicator(color: _accent)
+                              : IconButton.filled(
+                                  key: const ValueKey('music-stage-play'),
+                                  iconSize: 34,
+                                  padding: const EdgeInsets.all(14),
+                                  onPressed: _player.sourcesFor(theme).isEmpty
+                                      ? null
+                                      : _toggleCurrent,
+                                  tooltip: 'detail.music-play'.i18n,
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                ),
+                        ),
+                    ],
+                  ),
+                ),
+        ),
+      );
+    },
+  );
+
+  Widget _queue(AnimeTheme? selected) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xFF17232E),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: Colors.white12),
+    ),
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+          child: Row(
+            children: [
+              Expanded(child: _tab('music.queue', false)),
+              const SizedBox(width: 6),
+              Expanded(child: _tab('music.info', true)),
+            ],
+          ),
+        ),
+        if (_info)
+          Expanded(child: _trackInfo(selected))
+        else
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              itemCount: _player.queue.length,
+              itemBuilder: (context, index) => _queueRow(index),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _tab(String label, bool info) => TextButton(
+    onPressed: () => setState(() => _info = info),
+    style: TextButton.styleFrom(
+      foregroundColor: _info == info ? _accent : Colors.white70,
+      backgroundColor: _info == info ? _accent.withValues(alpha: .12) : null,
+    ),
+    child: Text(label.i18n),
+  );
+
+  Widget _queueRow(int index) {
+    final theme = _player.queue[index];
+    final active = index == _player.currentIndex;
+    final sources = _player.sourcesFor(theme);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: active ? const Color(0xFF25504F) : const Color(0xFF242F3B),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: ValueKey('music-queue-${theme.key}'),
+          onTap: !_player.enabled || sources.isEmpty
+              ? null
+              : () {
+                  if (active && (_player.playing || _player.loading)) {
+                    if (_player.playing) unawaited(_player.pause());
+                  } else if (active &&
+                      _player.state == MusicPlaybackState.paused) {
+                    unawaited(_player.toggle());
+                  } else {
+                    _play(index);
+                  }
+                },
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.all(7),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 76,
+                  child: MusicArtworkThumbnail(
+                    key: ValueKey('music-artwork-${theme.key}'),
+                    theme: theme,
+                    accent: _accent,
+                    allowNetwork: _player.enabled,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        theme.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: active ? _accent : Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '${theme.slug} · ${_artists(theme)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (active && _player.playing)
+                  const SizedBox(
+                    width: 36,
+                    height: 20,
+                    child: MusicWaveform(playing: true, accent: _accent),
+                  )
+                else if (active && _player.loading)
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _accent,
+                    ),
+                  ),
+                PopupMenuButton<String>(
+                  key: ValueKey('music-actions-${theme.key}'),
+                  tooltip: 'music.track-actions'.i18n,
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'video':
+                        _play(index, via: MusicSource.video);
+                      case 'audio':
+                        _play(index, via: MusicSource.audio);
+                      case 'youtube':
+                        if (_player.enabled &&
+                            _youtubeFits &&
+                            sources.contains(MusicSource.youtube)) {
+                          _play(index, via: MusicSource.youtube);
+                        } else {
+                          unawaited(_open(theme.youtubeUrl));
+                        }
+                      case 'remove':
+                        unawaited(_remove(theme));
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    if (_player.enabled && sources.contains(MusicSource.video))
+                      PopupMenuItem(
+                        value: 'video',
+                        child: Text('music.animethemes-video'.i18n),
+                      ),
+                    if (_player.enabled && sources.contains(MusicSource.audio))
+                      PopupMenuItem(
+                        value: 'audio',
+                        child: Text('music.audio-only'.i18n),
+                      ),
+                    PopupMenuItem(
+                      value: 'youtube',
+                      child: Text(
+                        (theme.youtubeId == null
+                                ? 'music.youtube-search'
+                                : 'music.youtube-watch')
+                            .i18n,
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'remove',
+                      child: Text('music.remove'.i18n),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _trackInfo(AnimeTheme? theme) {
+    final current = theme != null && _player.current?.key == theme.key;
+    final source = current && _player.state != MusicPlaybackState.idle
+        ? _player.source
+        : null;
+    final hasDuration = current && _player.duration > Duration.zero;
+    final data = <(String, String)>[
+      if (theme != null) ...[
+        ('music.artist'.i18n, _artists(theme)),
+        if (theme.displayAnimeTitle case final title?)
+          ('music.series'.i18n, title),
+        (
+          'music.theme-type'.i18n,
+          [
+            if (theme.slug.startsWith('OP'))
+              'music.opening'.i18n
+            else if (theme.slug.startsWith('ED'))
+              'music.ending'.i18n,
+            theme.slug,
+          ].join(' · '),
+        ),
+        if (theme.episodes case final episodes? when episodes.isNotEmpty)
+          ('detail.music-episodes'.i18n, episodes),
+        if (theme.animeYear case final year?)
+          ('music.anime-year'.i18n, '$year'),
+        if (hasDuration) ('music.duration'.i18n, _clock(_player.duration)),
+        if (source != null)
+          (
+            'music.playback-source'.i18n,
+            switch (source) {
+              MusicSource.audio => 'music.animethemes-audio'.i18n,
+              MusicSource.video => 'music.animethemes-video'.i18n,
+              MusicSource.youtube => 'YouTube',
+            },
+          ),
+      ],
+    ];
+    return ListView(
+      key: const ValueKey('music-track-details'),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+      children: [
+        if (theme == null)
+          Text(
+            'music.empty'.i18n,
+            style: const TextStyle(color: Colors.white70),
+          )
+        else ...[
+          Text(
+            theme.title,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xFF101A23),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                children: [
+                  for (final (label, value) in data)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              label,
+                              style: const TextStyle(color: Colors.white60),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              value,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            children: [
+              if (AnimeTheme.trustedMediaUri(theme.pageUrl) case final page?)
+                TextButton.icon(
+                  onPressed: () => unawaited(_open(page.toString())),
+                  icon: const Icon(Icons.open_in_new, size: 15),
+                  label: const Text('AnimeThemes'),
+                ),
+              TextButton.icon(
+                onPressed: () => unawaited(_open(theme.spotifyUrl)),
+                icon: const Icon(Icons.graphic_eq, size: 17),
+                label: Text(
+                  AnimeTheme.spotifyUri(theme.spotifyResourceUrl) != null
+                      ? 'Spotify'
+                      : 'music.spotify-search'.i18n,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _transport(AnimeTheme? theme) {
+    final duration = _player.duration.inMilliseconds.toDouble();
+    final maximum = duration > 0 ? duration : 1.0;
+    final position = (_seeking ?? _player.position.inMilliseconds.toDouble())
+        .clamp(0.0, maximum);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF1C3540), Color(0xFF1B2735)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _accent.withValues(alpha: .18)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_sizeWarning || _player.issue != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+              child: Text(
+                _sizeWarning
+                    ? 'music.youtube-size'.i18n
+                    : (_player.issue == MusicPlaybackIssue.busy
+                              ? 'detail.music-busy'
+                              : 'detail.music-playback-failed')
+                          .i18n,
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ),
+          if (_player.current != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(17, 2, 17, 0),
+              child: SizedBox(
+                height: 23,
+                child: MusicWaveform(
+                  key: const ValueKey('music-library-waveform'),
+                  playing: _player.playing,
+                  accent: _accent,
+                ),
+              ),
+            ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: _accent,
+              thumbColor: _accent,
+              trackHeight: 3,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            ),
+            child: Slider(
+              key: const ValueKey('music-library-progress'),
+              max: maximum,
+              value: position,
+              semanticFormatterCallback: (value) =>
+                  _clock(Duration(milliseconds: value.round())),
+              onChanged: !_player.canSeek
+                  ? null
+                  : (value) => setState(() => _seeking = value),
+              onChangeEnd: !_player.canSeek
+                  ? null
+                  : (value) {
+                      setState(() => _seeking = null);
+                      unawaited(
+                        _player.seek(Duration(milliseconds: value.round())),
+                      );
+                    },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 7),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 910;
+                final title = Text(
+                  theme == null
+                      ? 'music.queue'.i18n
+                      : '${theme.title} · ${_artists(theme)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                );
+                final controls = Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: 'detail.music-previous'.i18n,
+                      onPressed: _player.canPrevious && !_player.loading
+                          ? _player.previous
+                          : null,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                    ),
+                    IconButton.filled(
+                      key: const ValueKey('music-library-toggle'),
+                      tooltip:
+                          (_player.playing
+                                  ? 'detail.music-pause'
+                                  : 'detail.music-play')
+                              .i18n,
+                      onPressed:
+                          theme == null || !_player.enabled || _player.loading
+                          ? null
+                          : _toggleCurrent,
+                      icon: Icon(
+                        _player.playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'detail.music-next'.i18n,
+                      onPressed: _player.canNext && !_player.loading
+                          ? _player.next
+                          : null,
+                      icon: const Icon(Icons.skip_next_rounded),
+                    ),
+                    IconButton(
+                      tooltip:
+                          (_player.muted ? 'music.unmute' : 'music.mute').i18n,
+                      onPressed: theme == null ? null : _player.toggleMute,
+                      icon: Icon(
+                        _player.muted
+                            ? Icons.volume_off_outlined
+                            : Icons.volume_up_outlined,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'music.autoplay'.i18n,
+                      isSelected: _player.autoAdvance,
+                      selectedIcon: const Icon(
+                        Icons.playlist_play_rounded,
+                        color: _accent,
+                      ),
+                      onPressed: () =>
+                          _player.setAutoAdvance(!_player.autoAdvance),
+                      icon: const Icon(Icons.playlist_play_rounded),
+                    ),
+                    IconButton(
+                      tooltip: 'music.repeat'.i18n,
+                      isSelected: _player.repeat,
+                      selectedIcon: const Icon(
+                        Icons.repeat_one_rounded,
+                        color: _accent,
+                      ),
+                      onPressed: () => _player.setRepeat(!_player.repeat),
+                      icon: const Icon(Icons.repeat_outlined),
+                    ),
+                    if (theme != null)
+                      IconButton(
+                        tooltip: 'music.remove'.i18n,
+                        onPressed: () => unawaited(_remove(theme)),
+                        icon: const Icon(
+                          Icons.favorite_rounded,
+                          color: _accent,
+                        ),
+                      ),
+                  ],
+                );
+                final time = Text(
+                  '${_clock(Duration(milliseconds: position.round()))} / ${_clock(_player.duration)}',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                );
+                if (wide) {
+                  return Row(
+                    children: [
+                      Expanded(child: title),
+                      controls,
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: time,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: title),
+                        const SizedBox(width: 8),
+                        time,
+                      ],
+                    ),
+                    controls,
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: Theme.of(context).copyWith(
+      colorScheme: const ColorScheme.dark(
+        primary: _accent,
+        onPrimary: Color(0xFF0F2530),
+        surface: Color(0xFF233141),
+      ),
+    ),
+    child: SafeArea(
+      child: LayoutBuilder(
+        builder: (context, viewport) => Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: math.min(viewport.maxWidth, _maxLibraryWidth),
+            height: math.min(
+              viewport.maxHeight,
+              viewport.maxWidth >= 900 ? 690 : 820,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: AnimatedBuilder(
+                animation: _player,
+                builder: (context, _) {
+                  final theme = _player.current ?? _player.queue.firstOrNull;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _heading(),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final stage = KeyedSubtree(
+                                key: const ValueKey('music-library-stage'),
+                                child: _stage(theme),
+                              );
+                              final queue = _queue(theme);
+                              final wide = constraints.maxWidth >= 880;
+                              return Flex(
+                                direction: wide
+                                    ? Axis.horizontal
+                                    : Axis.vertical,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(flex: wide ? 7 : 5, child: stage),
+                                  wide
+                                      ? const SizedBox(width: 14)
+                                      : const SizedBox(height: 10),
+                                  if (wide)
+                                    SizedBox(
+                                      width: (constraints.maxWidth * .29).clamp(
+                                        270.0,
+                                        410.0,
+                                      ),
+                                      child: queue,
+                                    )
+                                  else
+                                    Expanded(flex: 4, child: queue),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: _transport(theme),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

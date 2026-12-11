@@ -34,7 +34,6 @@ class _AnilistWebViewPageState extends State<AnilistWebViewPage> {
         ),
         onLoadStart: (controller, url) async {
           if (url != null && url.toString().contains("access_token")) {
-            debugPrint(url.host);
             Get.back(result: url.toString());
           }
         },

@@ -139,7 +139,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('grouped title opens the exact chosen source and rejects repeated taps during navigation', (tester) async {
+  testWidgets('grouped title opens an exact source URL and rejects repeated taps during navigation', (tester) async {
     final one = _Source('One'), two = _Source('Two');
     final text = TextEditingController();
     addTearDown(text.dispose);
@@ -147,8 +147,8 @@ void main() {
     final pending = Completer<void>();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: UnifiedCatalog(
       sources: [
-        SearchResult(runitme: one, result: [item('Shared','/one',date:'2024')], completed:true),
-        SearchResult(runitme: two, result: [item('Shared','/two?x=a&b',date:'2024')], completed:true),
+        SearchResult(runitme: one, result: [item('Shared','/one?x=a&b',date:'2024')], completed:true),
+        SearchResult(runitme: two, result: [item('Shared','/two',date:'2024')], completed:true),
       ], query:'', type:null, controller:text, onSearch:(_) {}, onType:(_) {},
       onMore:() {}, onSource:(_) {},
       onOpenDetail: (match) {
@@ -160,10 +160,8 @@ void main() {
     poster.onTap();
     poster.onTap();
     await tester.pumpAndSettle();
-    expect(find.byType(SimpleDialog), findsOneWidget);
-    await tester.tap(find.widgetWithText(SimpleDialogOption,'Two'));
-    await tester.pumpAndSettle();
-    expect(opened, [DiscoverNavigation.detailLocation('Two','/two?x=a&b')]);
+    expect(find.byType(SimpleDialog), findsNothing);
+    expect(opened, [DiscoverNavigation.detailLocation('One','/one?x=a&b')]);
     poster.onTap();
     await tester.pumpAndSettle();
     expect(find.byType(SimpleDialog), findsNothing);

@@ -65,7 +65,7 @@ class FeaturedHero extends StatefulWidget {
     this.isFavorite = false, this.autoplay = false,
     this.profile = HomePerformanceProfile.balanced, this.active = true,
     this.showPreviewActions = true, this.onScrollPauseChanged,
-    this.animations = true, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0,
+    this.animations = true, this.onMediaState, this.tmdbArtwork = false, this.mediaController, this.youtubeAllowed = false, this.previewSeconds = 0, this.fullPreview = false,
   });
   final Featured item;
   final VoidCallback? onView, onFavorite;
@@ -76,6 +76,7 @@ class FeaturedHero extends StatefulWidget {
   final FeaturedMediaController? mediaController;
   final bool youtubeAllowed, showPreviewActions;
   final int previewSeconds;
+  final bool fullPreview;
 
   @override
   State<FeaturedHero> createState() => _FeaturedHeroState();
@@ -404,7 +405,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.identity != widget.item.identity || oldWidget.autoplay != widget.autoplay ||
         oldWidget.profile != widget.profile || oldWidget.youtubeAllowed != widget.youtubeAllowed ||
-        oldWidget.previewSeconds != widget.previewSeconds ||
+        oldWidget.previewSeconds != widget.previewSeconds || oldWidget.fullPreview != widget.fullPreview ||
         oldWidget.active != widget.active) {
       // A changed selection or profile must not retain an obsolete paused
       // session while the user browses farther down the Home page.
@@ -476,7 +477,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final enabled = !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
         (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) &&
         _previewVisible && _geometryFits && !_scrollPaused;
-    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.youtubeId}|${widget.item.malId}|${widget.item.trailerAniListId}|${widget.item.trailerSeasonNumber}|${widget.item.trailerHasPrequel}|${widget.item.artworkYear}|${widget.item.artworkFormat}|${widget.youtubeAllowed}|${widget.previewSeconds}';
+    final key = '$enabled|${widget.profile.name}|${widget.item.identity}|${widget.item.youtubeId}|${widget.item.malId}|${widget.item.trailerAniListId}|${widget.item.trailerSeasonNumber}|${widget.item.trailerHasPrequel}|${widget.item.artworkYear}|${widget.item.artworkFormat}|${widget.youtubeAllowed}|${widget.previewSeconds}|${widget.fullPreview}';
     if (_previewKey == key && _mediaController.state != FeaturedMediaState.suspended) return;
     _previewKey = key;
     _nativeVisible = false;
@@ -485,7 +486,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _mediaController.suspend();
     } else {
       _mediaController.selectAnime(widget.item, enabled: enabled, profile: widget.profile,
-        allowYouTube: _canEmbed, limit: _previewLimit, immediate: _manualPreview);
+        allowYouTube: _canEmbed, limit: _previewLimit, fullPreview: widget.fullPreview, immediate: _manualPreview);
     }
   }
 

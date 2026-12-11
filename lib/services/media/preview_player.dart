@@ -32,3 +32,8 @@ abstract class VisibilityAwarePreviewPlayer implements PreviewPlayer {
 abstract interface class PreferredPreviewAudio {
   bool get preferredMuted;
 }
+
+/// The limit is applied on the next load. A null limit plays the full video.
+abstract interface class ConfigurablePreviewDuration {
+  void setPreviewLimit(Duration? limit);
+}

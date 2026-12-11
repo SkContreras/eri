@@ -10,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
+import 'package:jiruhub/data/services/anilist_library_sync.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart' as network;
 import 'package:jiruhub/views/pages/tracking/anilist_more_page.dart';
@@ -184,6 +185,99 @@ void main() {
     network.dio.close(force: true);
     await settings.events.close();
   });
+
+  test(
+    'accepts an authorization URL and validates the account before storing it',
+    () async {
+      final controller = TrackingPageController();
+      final login = controller.connectAniList(
+        'https://example.org/callback#token_type=Bearer&access_token=one.two.three&expires_in=3600',
+      );
+      await _flushRequestEvents();
+      expect(settings.get(SettingKey.aniListToken), 'token-A');
+      expect(adapter.requests.single.query, contains('Viewer'));
+      expect(
+        adapter.requests.single.options.headers['Authorization'],
+        'Bearer one.two.three',
+      );
+      adapter.requests.single.answer(_viewer(99));
+      await login;
+      expect(settings.get(SettingKey.aniListToken), 'one.two.three');
+      expect(settings.get(SettingKey.aniListUserId), '99');
+      expect(controller.anilistIsLogin.value, isTrue);
+      expect(
+        TrackingPageController.accessTokenFrom(
+          'https://example.org/#error=access_denied',
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'a favorite creates a Planning entry and refreshes only its account mirror',
+    () async {
+      final sync = AniListLibrarySync();
+      final update = sync.addFavorite(14741);
+      await _flushRequestEvents();
+      expect(adapter.requests.single.query, contains('mediaListEntry'));
+      expect(adapter.requests.single.options.data['variables'], {
+        'mediaId': 14741,
+      });
+      adapter.requests.single.answer({
+        'data': {
+          'Media': {'id': 14741, 'mediaListEntry': null},
+        },
+      });
+      await _flushRequestEvents();
+      expect(adapter.requests.last.query, contains('status: PLANNING'));
+      adapter.requests.last.answer({
+        'data': {
+          'SaveMediaListEntry': {'id': 445},
+        },
+      });
+      await _flushRequestEvents();
+      expect(adapter.requests.last.query, contains('MediaListCollection'));
+      adapter.requests.last.answer(_collection(current: 1));
+      await update;
+      expect(sync.entries.single.title, 'CURRENT 0');
+      expect(sync.entries.single.status, 'CURRENT');
+      expect(settings.get(AniListLibrarySync.pendingKey), isEmpty);
+
+      await settings.putAll({
+        SettingKey.aniListToken: 'token-B',
+        SettingKey.aniListUserId: '99',
+      });
+      expect(sync.entries, isEmpty);
+    },
+  );
+
+  test(
+    'an existing AniList status is preserved when favoriting locally',
+    () async {
+      final sync = AniListLibrarySync();
+      final update = sync.addFavorite(14741);
+      await _flushRequestEvents();
+      adapter.requests.single.answer({
+        'data': {
+          'Media': {
+            'id': 14741,
+            'mediaListEntry': {'id': 78},
+          },
+        },
+      });
+      await _flushRequestEvents();
+      expect(adapter.requests, hasLength(2));
+      expect(adapter.requests.last.query, contains('MediaListCollection'));
+      adapter.requests.last.answer(_collection(completed: 1));
+      await update;
+      expect(sync.entries.single.status, 'COMPLETED');
+      expect(
+        adapter.requests.any((req) => req.query.contains('SaveMediaListEntry')),
+        isFalse,
+      );
+    },
+  );
 
   testWidgets(
     'tracking rebuilds share data and a saved edit invalidates once',

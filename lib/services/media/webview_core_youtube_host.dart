@@ -39,14 +39,20 @@ class _PreviewWebViewController extends WebViewController {
 
 /// Experimental native host. Only a dedicated trusted asset and one channel
 /// are registered. It is intentionally not selected by the default factory.
-class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAwareYouTubeHost, PreferredPreviewAudio {
-  WebViewCoreYouTubeHost._(this._controller, this.origin, this.limitMs, this._nonce, this._html);
+class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAwareYouTubeHost, PreferredPreviewAudio, YouTubeMusicPlayback, ConfigurablePreviewDuration {
+  WebViewCoreYouTubeHost._(this._controller, this.origin, this._limitMs, this._nonce, this._html, this._music);
   final _PreviewWebViewController _controller;
   final String _html;
   final String origin;
-  final int limitMs;
+  int? _limitMs;
+  @override
+  void setPreviewLimit(Duration? limit) => _limitMs = limit?.inMilliseconds;
   final String _nonce;
+  final bool _music;
   final _events = StreamController<PreviewEvent>.broadcast();
+  final _timeline = StreamController<YouTubeTimeline>.broadcast();
+  @override
+  Stream<YouTubeTimeline> get timeline => _timeline.stream;
   final _bridge = Completer<void>();
   int _generation = 0;
   int? _active;
@@ -58,11 +64,12 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   bool _ready = false;
   bool _playRequested = false;
   bool _started = false;
+  bool _waitingForInteraction = false;
   int? _audioGeneration;
   int? _stopGeneration;
   Completer<void>? _stopAck;
   @override
-  bool get preferredMuted => HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio)).muted;
+  bool get preferredMuted => !_music && HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio)).muted;
 
   void _saveAudio(HomeTrailerAudio audio) {
     if (HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio)) == audio) return;
@@ -86,10 +93,11 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   /// channel registration races the initial native document.
   static Future<WebViewCoreYouTubeHost> prepare({
     required String origin, required HomePerformanceProfile profile,
+    bool music = false,
   }) async {
-    if (!YouTubeBridgeCommand.validOrigin(origin) || !profile.autoplay ||
+    if (!YouTubeBridgeCommand.validOrigin(origin) || (!music && (!profile.autoplay ||
         profile.previewLimit <= Duration.zero ||
-        profile.previewLimit > const Duration(seconds: 30)) {
+        profile.previewLimit > const Duration(seconds: 30)))) {
       throw const TrailerError(TrailerErrorKind.unsupported);
     }
     PreviewDiagnostics.trace(PreviewTraceStage.nativePrepare);
@@ -104,7 +112,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     final html = template.replaceFirst(marker, nonce);
     final controller = _PreviewWebViewController();
     final host = WebViewCoreYouTubeHost._(controller, origin,
-      profile.previewLimit.inMilliseconds, nonce, html);
+      profile.previewLimit.inMilliseconds, nonce, html, music);
     final policy = YouTubePreviewNavigation(origin);
     try {
       await controller.setNavigationDelegate(NavigationDelegate(
@@ -294,7 +302,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     // Accept the final audio snapshot during acknowledged teardown, but
     // never allow a prior generation to override a newly loaded trailer.
     if (msg.type == 'audioChanged') {
-      if (msg.generation == _audioGeneration && msg.value is HomeTrailerAudio) {
+      if (!_music && msg.generation == _audioGeneration && msg.value is HomeTrailerAudio) {
         _saveAudio(msg.value as HomeTrailerAudio);
       }
       return;
@@ -306,6 +314,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     }
     if (msg.generation != _active) return;
     switch (msg.type) {
+      case 'timeline':
+        if (_music && _ready && _visible) _timeline.add(msg.value as YouTubeTimeline);
+        break;
       case 'loading':
         _emit(const PreviewEvent(PreviewEventType.loading));
         break;
@@ -316,10 +327,12 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         break;
       case 'stateChanged':
         if (msg.value == 1) {
-          if (!_ready || !_visible || (!_playRequested && !_started)) return;
+          if (!_ready || !_visible ||
+              (!_music && !_playRequested && !_started && !_waitingForInteraction)) return;
           _started = true;
+          _waitingForInteraction = false;
           _emit(const PreviewEvent(PreviewEventType.playing));
-        } else if (msg.value == 2 && _started) {
+        } else if (msg.value == 2 && (_started || _music)) {
           _playRequested = false;
           _emit(const PreviewEvent(PreviewEventType.paused));
         }
@@ -338,11 +351,17 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         _expectedVideoId = null;
         _emit(const PreviewEvent(PreviewEventType.stopped));
         break;
-      case 'error':
       case 'autoplayBlocked':
+        if (_ready && _visible) {
+          _playRequested = false;
+          _waitingForInteraction = true;
+          _emit(const PreviewEvent(PreviewEventType.interactionRequired));
+        }
+        break;
+      case 'error':
         _active = null;
         _expectedVideoId = null;
-        final code = msg.type == 'autoplayBlocked' ? 'autoplayBlocked' : msg.value;
+        final code = msg.value;
         final kind = code == 'loadTimeout' ? TrailerErrorKind.loadTimeout :
           (code == 101 || code == 150 || code == 153 || code == 100 ||
            code == 'autoplayBlocked') ? TrailerErrorKind.unavailable : TrailerErrorKind.playback;
@@ -370,13 +389,17 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       throw const TrailerError(TrailerErrorKind.unavailable);
     }
     final generation = ++_generation;
-    final audio = HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio));
+    final audio = _music ? const HomeTrailerAudio() :
+      HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio));
     _audioGeneration = generation;
-    final command = YouTubeBridgeCommand.load(generation, videoId, origin, limitMs, audio: audio);
+    final command = _music
+        ? YouTubeBridgeCommand.loadMusic(generation, videoId, origin)
+        : YouTubeBridgeCommand.load(generation, videoId, origin, _limitMs, audio: audio);
     _active = generation;
     _expectedVideoId = videoId;
     _ready = false;
     _started = false;
+    _waitingForInteraction = false;
     _playRequested = false;
     try {
       await _connectBridge();
@@ -454,6 +477,16 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     });
   }
 
+  @override
+  Future<void> seek(Duration position) {
+    final generation = _active;
+    return _enqueue(() async {
+      if (_music && generation != null && _active == generation && _ready) {
+        await _send(YouTubeBridgeCommand.seek(generation, position));
+      }
+    });
+  }
+
   /// A generation-specific acknowledgement proves the iframe was removed.
   /// A lost acknowledgement makes this document permanently non-reusable.
   @override
@@ -466,6 +499,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _active = null;
     _ready = false;
     _started = false;
+    _waitingForInteraction = false;
     _playRequested = false;
     return _enqueue(() async {
       if (!supportsReuse || generation != _generation) {
@@ -544,7 +578,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
           await _controller.removeJavaScriptChannel(_channel).timeout(const Duration(seconds: 2));
         } catch (_) {}
         try { await _controller.dispose(); }
-        finally { await _events.close(); }
+        finally {
+          await Future.wait([_events.close(), _timeline.close()]);
+        }
       }
     });
   }
