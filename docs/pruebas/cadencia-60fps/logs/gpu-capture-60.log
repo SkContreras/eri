@@ -1,0 +1,6 @@
+selected region 234,440 1064x10
+Using video filter: null
+Output #0, matroska, to '/tmp/eri-egl.gWJc5Yx8/gpu-60.mkv':
+  Stream #0:0: Video: ffv1, bgr0(pc), 1330x12 [SAR 1:1 DAR 665:6], q=2-31, 200 kb/s
+[Source @ 0x7f411c009c80] Changing video frame properties on the fly is not supported by all filters.
+[Source @ 0x7f411c009c80] filter context - w: 1330 h: 12 fmt: 121 csp: gbr range: unknown alpha: unspecified chroma_loc: unspecified, incoming frame - w: 1330 h: 12 fmt: 121 csp: unknown range: unknown alpha: unspecified chroma_loc: unspecified pts_time: 0

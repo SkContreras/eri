@@ -1,0 +1,10 @@
+Clip de origen
+stream|codec_name=h264|width=960|height=540|avg_frame_rate=60/1|nb_frames=1140
+
+$ python3 report.py capturas/native-x11-60.mkv 1488 12 -180 1920 60 60
+native-x11-60: 474 unique, first 116, last 589, skipped 0, backwards 0, intervals >70 ms 0
+[(8.3, 1), (16.7, 471), (25.0, 1)]
+
+$ python3 report.py capturas/gpu-60.mkv 1330 12 -93 1520 60 60
+gpu-60: 202 unique, first 70, last 540, skipped 269, backwards 0, intervals >70 ms 15
+[(16.7, 43), (25.0, 27), (33.3, 53), (41.7, 14), (50.0, 33), (58.3, 8), (66.7, 8), (75.0, 2), (83.3, 3), (91.7, 5), (100.0, 1), (116.7, 3), (125.0, 1)]

@@ -1,0 +1,97 @@
+● Video  --vid=1  (h264 960x540 60 fps 66 kbps) [default]
+● Audio  --aid=1  (aac 2ch 48000 Hz 2 kbps) [default]
+AO: [pipewire] 48000Hz stereo 2ch floatp
+VO: [gpu] 960x540 yuv420p
+AV: 00:00:01 / 00:00:19 (5%) A-V:  0.000
+AV: 00:00:01 / 00:00:19 (5%) A-V: -0.017
+AV: 00:00:01 / 00:00:19 (5%) A-V:  0.018 Dropped: 1
+AV: 00:00:01 / 00:00:19 (5%) A-V:  0.001 Dropped: 2
+AV: 00:00:01 / 00:00:19 (6%) A-V: -0.012 Dropped: 2
+AV: 00:00:01 / 00:00:19 (6%) A-V:  0.003 Dropped: 2
+AV: 00:00:01 / 00:00:19 (6%) A-V:  0.020 Dropped: 2
+AV: 00:00:01 / 00:00:19 (6%) A-V:  0.003 Dropped: 3
+AV: 00:00:01 / 00:00:19 (6%) A-V: -0.008 Dropped: 3
+AV: 00:00:01 / 00:00:19 (6%) A-V: -0.007 Dropped: 3
+AV: 00:00:01 / 00:00:19 (6%) A-V:  0.019 Dropped: 4
+AV: 00:00:01 / 00:00:19 (6%) A-V:  0.003 Dropped: 5
+AV: 00:00:01 / 00:00:19 (6%) A-V: -0.005 Dropped: 5
+AV: 00:00:01 / 00:00:19 (6%) A-V: -0.004 Dropped: 5
+AV: 00:00:01 / 00:00:19 (7%) A-V: -0.004 Dropped: 5
+AV: 00:00:01 / 00:00:19 (7%) A-V: -0.003 Dropped: 5
+AV: 00:00:01 / 00:00:19 (7%) A-V: -0.002 Dropped: 5
+AV: 00:00:01 / 00:00:19 (7%) A-V: -0.001 Dropped: 5
+AV: 00:00:01 / 00:00:19 (8%) A-V: -0.001 Dropped: 5
+AV: 00:00:01 / 00:00:19 (8%) A-V: -0.000 Dropped: 5
+AV: 00:00:01 / 00:00:19 (9%) A-V: -0.000 Dropped: 5
+[metrics] time=1.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=-0.000122
+AV: 00:00:01 / 00:00:19 (9%) A-V: -0.000 Dropped: 5
+AV: 00:00:01 / 00:00:19 (10%) A-V: -0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (10%) A-V: -0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (11%) A-V: -0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (11%) A-V:  0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (12%) A-V:  0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (12%) A-V: -0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (12%) A-V:  0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (13%) A-V:  0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (14%) A-V:  0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (15%) A-V:  0.000 Dropped: 5
+[metrics] time=2.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000015
+AV: 00:00:02 / 00:00:19 (15%) A-V:  0.000 Dropped: 5
+AV: 00:00:02 / 00:00:19 (16%) A-V:  0.000 Dropped: 5
+AV: 00:00:03 / 00:00:19 (16%) A-V:  0.000 Dropped: 5
+AV: 00:00:03 / 00:00:19 (17%) A-V:  0.000 Dropped: 5
+AV: 00:00:03 / 00:00:19 (18%) A-V:  0.000 Dropped: 5
+AV: 00:00:03 / 00:00:19 (19%) A-V:  0.000 Dropped: 5
+AV: 00:00:03 / 00:00:19 (20%) A-V:  0.000 Dropped: 5
+[metrics] time=3.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000011
+AV: 00:00:03 / 00:00:19 (20%) A-V:  0.000 Dropped: 5
+AV: 00:00:03 / 00:00:19 (21%) A-V:  0.000 Dropped: 5
+AV: 00:00:04 / 00:00:19 (21%) A-V:  0.000 Dropped: 5
+AV: 00:00:04 / 00:00:19 (22%) A-V:  0.000 Dropped: 5
+AV: 00:00:04 / 00:00:19 (23%) A-V:  0.000 Dropped: 5
+AV: 00:00:04 / 00:00:19 (24%) A-V:  0.000 Dropped: 5
+AV: 00:00:04 / 00:00:19 (25%) A-V:  0.000 Dropped: 5
+[metrics] time=4.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000022
+AV: 00:00:04 / 00:00:19 (25%) A-V:  0.000 Dropped: 5
+AV: 00:00:04 / 00:00:19 (26%) A-V:  0.000 Dropped: 5
+AV: 00:00:05 / 00:00:19 (26%) A-V:  0.000 Dropped: 5
+AV: 00:00:05 / 00:00:19 (27%) A-V:  0.000 Dropped: 5
+AV: 00:00:05 / 00:00:19 (28%) A-V:  0.000 Dropped: 5
+AV: 00:00:05 / 00:00:19 (29%) A-V:  0.000 Dropped: 5
+AV: 00:00:05 / 00:00:19 (30%) A-V:  0.000 Dropped: 5
+[metrics] time=5.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000013
+AV: 00:00:05 / 00:00:19 (30%) A-V:  0.000 Dropped: 5
+AV: 00:00:05 / 00:00:19 (31%) A-V:  0.000 Dropped: 5
+AV: 00:00:06 / 00:00:19 (31%) A-V:  0.000 Dropped: 5
+AV: 00:00:06 / 00:00:19 (32%) A-V:  0.000 Dropped: 5
+AV: 00:00:06 / 00:00:19 (33%) A-V:  0.000 Dropped: 5
+AV: 00:00:06 / 00:00:19 (34%) A-V:  0.000 Dropped: 5
+AV: 00:00:06 / 00:00:19 (35%) A-V:  0.000 Dropped: 5
+[metrics] time=6.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000022
+AV: 00:00:06 / 00:00:19 (35%) A-V:  0.000 Dropped: 5
+AV: 00:00:06 / 00:00:19 (36%) A-V:  0.000 Dropped: 5
+AV: 00:00:07 / 00:00:19 (37%) A-V:  0.000 Dropped: 5
+AV: 00:00:07 / 00:00:19 (38%) A-V:  0.000 Dropped: 5
+AV: 00:00:07 / 00:00:19 (39%) A-V:  0.000 Dropped: 5
+AV: 00:00:07 / 00:00:19 (40%) A-V:  0.000 Dropped: 5
+AV: 00:00:07 / 00:00:19 (41%) A-V:  0.000 Dropped: 5
+[metrics] time=7.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000019
+AV: 00:00:07 / 00:00:19 (41%) A-V:  0.000 Dropped: 5
+AV: 00:00:07 / 00:00:19 (42%) A-V:  0.000 Dropped: 5
+AV: 00:00:08 / 00:00:19 (42%) A-V:  0.000 Dropped: 5
+AV: 00:00:08 / 00:00:19 (43%) A-V:  0.000 Dropped: 5
+AV: 00:00:08 / 00:00:19 (44%) A-V:  0.000 Dropped: 5
+AV: 00:00:08 / 00:00:19 (45%) A-V:  0.000 Dropped: 5
+AV: 00:00:08 / 00:00:19 (46%) A-V:  0.000 Dropped: 5
+[metrics] time=8.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000014
+AV: 00:00:08 / 00:00:19 (46%) A-V:  0.000 Dropped: 5
+AV: 00:00:08 / 00:00:19 (47%) A-V:  0.000 Dropped: 5
+AV: 00:00:09 / 00:00:19 (47%) A-V:  0.000 Dropped: 5
+AV: 00:00:09 / 00:00:19 (48%) A-V:  0.000 Dropped: 5
+AV: 00:00:09 / 00:00:19 (49%) A-V:  0.000 Dropped: 5
+AV: 00:00:09 / 00:00:19 (50%) A-V:  0.000 Dropped: 5
+AV: 00:00:09 / 00:00:19 (51%) A-V:  0.000 Dropped: 5
+[metrics] time=9.80 hwdec-current=no video-out-params/pixelformat=yuv420p display-fps=59.962844 estimated-display-fps=- container-fps=60.000000 decoder-frame-drop-count=0 frame-drop-count=5 mistimed-frame-count=- vo-delayed-frame-count=0 avsync=0.000011
+AV: 00:00:09 / 00:00:19 (51%) A-V:  0.000 Dropped: 5
+AV: 00:00:09 / 00:00:19 (52%) A-V:  0.000 Dropped: 5
+Exiting... (Quit)
