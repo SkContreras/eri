@@ -25,6 +25,8 @@ autorizado para descarga, el resultado de watch puede incluir:
 }
 ~~~
 
+Los proveedores pueden implementar `async downloadEpisode(id)` para devolver una oferta de descarga separada de `watch(id)`. Cuando existe ese método, el runtime lo prefiere y un resultado `null` indica que no hay descarga; nunca vuelve a `watch` para saltarse esa decisión. Las extensiones sin ese método conservan el contrato de `watch()` con permiso explícito.
+
 El ejemplo usa un dominio ficticio. No activa el permiso en ninguna fuente
 existente. Las alternativas deben corresponder exactamente al mismo capítulo,
 edición e idioma. La app no interpreta X-Servers, embeds ni resultados de
@@ -53,3 +55,17 @@ no recibe automáticamente localizadores persistidos para la versión anterior.
 
 La prueba de regresión usa exclusivamente medios de ejemplo locales y no
 presupone autorización de proveedores comerciales.
+
+## Fuente de referencia incorporada
+
+`extensions/eriopenanimation.js` ofrece Caminandes (tres episodios con licencias abiertas). Se instala a petición desde Descargas → Episodios con descarga disponible. Resuelve únicamente derivados MP4 de tres archivos revisados de Wikimedia Commons y, para el episodio 3, la copia publicada en Internet Archive. No usa extracción de reproductores ni convierte permisos de otras extensiones.
+
+Fuentes y atribución:
+
+- https://commons.wikimedia.org/wiki/File:Caminandes-_Llama_Drama_-_Short_Movie.ogv — Pablo Vazquez, Beorn Leonard, Francesco Siddi; música y sonido Jan Morgenstern, CC BY 3.0.
+- https://commons.wikimedia.org/wiki/File:Caminandes,_Gran_Dillama_-_Blender_Foundation.webm — Blender Foundation, CC BY-SA 3.0.
+- https://commons.wikimedia.org/wiki/File:Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm — Blender Foundation, CC BY 3.0.
+- https://archive.org/details/CaminandesLlamigos — copia MP4 del episodio 3.
+- https://www.mediawiki.org/wiki/Extension:TimedMediaHandler/API — API pública de derivados.
+
+Los tests Node utilizan respuestas de prueba; la disponibilidad de las URLs públicas depende del proveedor y debe comprobarse con la app conectada. El código no incluye copias de los vídeos.

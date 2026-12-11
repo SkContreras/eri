@@ -85,7 +85,8 @@ class ExtensionUtils {
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     for (final asset in manifest.listAssets()) {
       if (!asset.startsWith('extensions/') || !asset.endsWith('.js') ||
-          asset == 'extensions/animeyt.cc.js') continue;
+          asset == 'extensions/animeyt.cc.js' ||
+          asset == 'extensions/eriopenanimation.js') continue;
       final file = File(path.join(extensionsDir, path.basename(asset)));
       if (await file.exists()) continue;
       await file.writeAsString(await rootBundle.loadString(asset), flush: true);

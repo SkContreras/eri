@@ -7,6 +7,8 @@ on:
       - 'test/**'
       - '.github/workflows/verify-episode-downloads.yml'
       - 'pubspec*'
+      - 'extensions/eriopenanimation.js'
+      - 'tools/open_animation/**'
   pull_request:
     branches: [main]
     paths:
@@ -34,6 +36,8 @@ jobs:
           git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
+      - name: Contrato de la fuente de animación libre
+        run: node --test tools/open_animation/provider.test.cjs
       - name: Pruebas de descargas
         run: flutter test --no-pub --reporter expanded test/episode_downloads_test.dart
       - name: Analizar integración completa

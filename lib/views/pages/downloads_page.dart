@@ -2,6 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as paths;
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -79,11 +84,50 @@ class DownloadsPage extends StatefulWidget {
 class _DownloadsPageState extends State<DownloadsPage> {
   final manager = episodeDownloads;
   int filter = 0;
+  bool _openingOpenCatalog = false;
+  static const _openPackage = 'eriopenanimation';
 
   @override
   void initState() {
     super.initState();
     unawaited(manager.initialize());
+  }
+
+  Future<void> _openDownloadableCatalog() async {
+    if (_openingOpenCatalog) return;
+    setState(() => _openingOpenCatalog = true);
+    try {
+      if (!ExtensionUtils.installedExtensions.containsKey(_openPackage)) {
+        final script = await rootBundle.loadString('extensions/eriopenanimation.js');
+        if (!mounted) return;
+        // A deliberate tap installs only this packaged extension. Never
+        // replace an already installed script or silently re-enable a source.
+        await ExtensionUtils.installByScript(script, context);
+      }
+      if (!mounted) return;
+      if (!SearchSourceAccess.canOpen(_openPackage)) {
+        await showDialog<void>(context:context,builder:(c)=>AlertDialog(
+          title:Text(downloadsText(c,'Fuente desactivada','Source disabled')),
+          content:Text(downloadsText(c,'Activa Animación libre en Extensiones para abrir el catálogo.',
+            'Enable Open animation in Extensions to open the catalog.')),
+          actions:[TextButton(onPressed:()=>Navigator.of(c).pop(),
+            child:Text(downloadsText(c,'Cerrar','Close')))]));
+        return;
+      }
+      final location=DiscoverNavigation.detailLocation(_openPackage,'caminandes');
+      if (location!=null) await router.push<void>(location);
+    } catch (_) {
+      if (mounted) {
+        await showDialog<void>(context:context,builder:(c)=>AlertDialog(
+          title:Text(downloadsText(c,'No se pudo abrir la fuente','Could not open source')),
+          content:Text(downloadsText(c,'Comprueba la instalación de Animación libre en Extensiones e inténtalo de nuevo.',
+            'Check the Open animation installation in Extensions and try again.')),
+          actions:[TextButton(onPressed:()=>Navigator.of(c).pop(),
+            child:Text(downloadsText(c,'Cerrar','Close')))]));
+      }
+    } finally {
+      if (mounted) setState(()=>_openingOpenCatalog=false);
+    }
   }
 
   Future<void> _chooseFolder() async {
@@ -194,8 +238,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
             const SizedBox(height: 8),
             Text(downloadsText(context, 'Almacenamiento: ', 'Storage: ') + downloadSize(manager.totalBytes) + ' / ' + downloadSize(manager.quotaBytes)),
             if (manager.folder != null) SelectableText(manager.folder!, style: Theme.of(context).textTheme.bodySmall),
-            TextButton.icon(onPressed: manager.canChangeFolder ? _chooseFolder : null,
-              icon: const Icon(Icons.folder_open), label: Text(downloadsText(context,'Cambiar carpeta','Change folder'))),
+            Wrap(spacing:8,runSpacing:4,children:[
+              TextButton.icon(onPressed: manager.canChangeFolder ? _chooseFolder : null,
+                icon: const Icon(Icons.folder_open), label: Text(downloadsText(context,'Cambiar carpeta','Change folder'))),
+              TextButton.icon(onPressed:_openingOpenCatalog?null:_openDownloadableCatalog,
+                icon:const Icon(Icons.video_library_outlined),
+                label:Text(downloadsText(context,'Episodios con descarga disponible','Downloadable episodes'))),
+            ]),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 4, children: [
               for (var i = 0; i < labels.length; i++)

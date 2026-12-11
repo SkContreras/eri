@@ -364,3 +364,8 @@ La traza aportada por el usuario confirma el fallo en MaterialLocalizations.of d
 ### Variedad de recomendaciones
 
 Se consultan hasta tres géneros frecuentes (35 resultados por género), con respaldo al catálogo popular si no hay resultados. La similitud ponderada penaliza géneros ajenos y gustos omitidos; el porcentaje es una heurística, no una probabilidad. Se selecciona entre hasta 12 títulos cercanos al mejor resultado y se evita repetir el último si existe alternativa. El botón Otra recomendación permite rotar sin reiniciar. Se mantiene el consentimiento previo, caché de 24 horas y exclusión de títulos conocidos. La última recomendación se elimina al desactivar el permiso. Validar con varias bibliotecas y sin red. No se ejecutaron pruebas.
+
+
+### Descargas de episodios (rama de desarrollo)
+
+En **Descargas → Episodios con descarga disponible**, ERI permite instalar y abrir la fuente opcional **Animación libre** con los tres cortos de Caminandes (licencia Creative Commons). Pulsa el icono de descarga junto a un episodio y vuelve a Descargas para reproducirlo cuando se complete. Los créditos y licencias están en la ficha y en [el contrato de proveedores](docs/episode-download-provider-contract.md). Otras extensiones necesitan anunciar una oferta de descarga autorizada; no se cambia su comportamiento de reproducción.

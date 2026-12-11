@@ -897,7 +897,9 @@ async function stringify(callback) {
 
   Future<Object?> watch(String url) => _watch(url);
 
-  /// Offline resolution never invokes the browser-only playback extractor.
+  /// Prefer the provider's explicit download endpoint, when supplied. Legacy
+  /// extensions may return authorized media through watch(). Neither path
+  /// invokes the browser-only playback extractor for downloads.
   Future<Object?> watchForDownload(String url) => _watch(url, forDownload: true);
 
   Future<Object?> _watch(String url, {bool forDownload = false}) async {
@@ -905,11 +907,17 @@ async function stringify(callback) {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.watch("$url")'
-            : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
+            : forDownload && extension.type == ExtensionType.bangumi
+              ? 'stringify(()=>typeof ${className}Instance.downloadEpisode === "function"'
+                '? ${className}Instance.downloadEpisode(${jsonEncode(url)})'
+                ': ${className}Instance.watch(${jsonEncode(url)}))'
+              : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
         timeout: _promiseTimeout,
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final data = jsonDecode(jsResult.stringResult) as Map<String, dynamic>;
+      final decoded = jsonDecode(jsResult.stringResult);
+      if (forDownload && decoded == null) return null;
+      final data = decoded as Map<String, dynamic>;
 
       switch (extension.type) {
         case ExtensionType.bangumi:
