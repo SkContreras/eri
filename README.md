@@ -373,4 +373,4 @@ En **Descargas → Episodios con descarga disponible**, ERI permite instalar y a
 
 ### Identificar anime desde una imagen
 
-En **Identificar anime** selecciona una captura o pega una imagen en Linux/Windows. También puedes importar un clip corto que ya tengas guardado si FFmpeg y ffprobe están instalados. Pulsa Identificar para consultar trace.moe; el resultado muestra el título, episodio y momento aproximado y permite buscar el anime en ERI. No se envía el vídeo completo ni se guardan las imágenes. Véase [identificación de escenas](docs/anime-scene-identification.md) para límites, privacidad y pruebas.
+En **Identificar anime** selecciona una captura o pégala con **Ctrl+V** en Linux/Windows. Pulsa **Identificar anime** y después la tarjeta del resultado: ERI busca el anime en tus extensiones y abre el episodio reconocido cuando puede verificarlo; en caso de ambigüedad abre la ficha para elegirlo. También puedes importar un clip corto local si FFmpeg y ffprobe están instalados. No se envía el vídeo completo ni se guardan las imágenes. Véase [identificación de escenas](docs/anime-scene-identification.md) para entradas, reproducción, límites y pruebas.

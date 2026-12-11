@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/anime_scene_playback.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -139,7 +140,8 @@ final router = GoRouter(
               return Center(child: Text('search.invalid-destination'.i18n));
             }
             return _animation(DetailPage(url: url!, package: package!,
-              tag: DiscoverNavigation.detailTag(package, url)));
+              tag: DiscoverNavigation.detailTag(package, url),
+              scenePlayback: state.extra is ScenePlaybackIntent ? state.extra as ScenePlaybackIntent : null));
           },
         ),
       ],

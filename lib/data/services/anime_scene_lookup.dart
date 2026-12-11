@@ -79,19 +79,32 @@ Future<Uint8List> readSceneImage(String path) async {
 class SceneMatch {
   const SceneMatch({required this.anilistId,required this.title,
     required this.romaji,required this.episode,required this.from,
-    required this.to,required this.similarity,this.preview,this.agreement=1});
+    required this.to,required this.similarity,this.preview,this.agreement=1,
+    this.nativeTitle='',this.synonyms=const [],this.episodeIsAmbiguous=false});
   final int anilistId;
-  final String title,romaji;
+  final String title,romaji,nativeTitle;
+  final List<String> synonyms;
   final String? episode;
+  /// A batch/range or special label is not an exact numbered episode.
+  final bool episodeIsAmbiguous;
   final double from,to,similarity;
   final Uri? preview;
   /// Distinct submitted frames supporting the candidate, not a probability.
   final int agreement;
   String get searchTitle => romaji.isNotEmpty?romaji:title;
+  List<String> get searchAliases {
+    final seen=<String>{}, result=<String>[];
+    for(final value in [romaji,title,nativeTitle,...synonyms]) {
+      final text=_text(value);
+      if(text!=null&&seen.add(text.toLowerCase()))result.add(text);
+    }
+    return List.unmodifiable(result);
+  }
   (int,String?) get key => (anilistId,episode);
   SceneMatch withAgreement(int value)=>SceneMatch(anilistId:anilistId,title:title,
     romaji:romaji,episode:episode,from:from,to:to,similarity:similarity,
-    preview:preview,agreement:value);
+    preview:preview,agreement:value,nativeTitle:nativeTitle,synonyms:synonyms,
+    episodeIsAmbiguous:episodeIsAmbiguous);
 }
 
 String? _text(Object? v,{int max=250}) {
@@ -102,10 +115,32 @@ String? _text(Object? v,{int max=250}) {
 }
 
 String? _episode(Object? v) {
-  if(v is num && v.isFinite && v>0 && v<=100000) {
+  if(v is num && v.isFinite && v>=0 && v<=100000) {
     return v==v.roundToDouble()?v.toInt().toString():v.toString();
   }
   return _text(v,max:40);
+}
+
+({String? label,bool ambiguous}) _sceneEpisode(Map<Object?,Object?> row) {
+  final raw=row['episode'];
+  String? label;
+  if(raw is List) {
+    final parts=raw.take(8).map(_episode).whereType<String>().toSet();
+    label=parts.isEmpty?null:parts.join(', ');
+  }else{
+    label=_episode(raw);
+  }
+  final parsed=label==null?null:double.tryParse(label);
+  final number=parsed!=null&&parsed.isFinite&&parsed>=0&&parsed<=100000?parsed:null;
+  final start=row['episode_start'],end=row['episode_end'];
+  final startLabel=start is num?_episode(start):null;
+  final endLabel=end is num?_episode(end):null;
+  if(startLabel!=null&&endLabel!=null) {
+    if(start!=end)return (label:'$startLabel–$endLabel',ambiguous:true);
+    if(label==null)return (label:startLabel,ambiguous:raw is List);
+  }
+  final conflict=(startLabel!=null&&number!=start)||(endLabel!=null&&number!=end);
+  return (label:label,ambiguous:raw is List||conflict||(label!=null&&number==null));
 }
 
 Uri? scenePreviewUri(Object? value) {
@@ -137,9 +172,15 @@ List<SceneMatch> parseSceneMatches(Object? data) {
     final romaji=_text(titles['romaji'])??'';
     final title=_text(titles['english'])??_text(titles['romaji'])??_text(titles['native']);
     if(title==null)continue;
-    final match=SceneMatch(anilistId:id,title:title,romaji:romaji,episode:_episode(row['episode']),
+    final episode=_sceneEpisode(row);
+    final aliases=media['synonyms'];
+    final match=SceneMatch(anilistId:id,title:title,romaji:romaji,episode:episode.label,
       from:from.toDouble(),to:to.toDouble(),similarity:score.toDouble(),
-      preview:scenePreviewUri(row['image']),agreement:score>=.87?1:0);
+      preview:scenePreviewUri(row['image']),agreement:score>=.87?1:0,
+      nativeTitle:_text(titles['native'])??'',
+      synonyms:List.unmodifiable(aliases is List
+        ?aliases.take(20).map((value)=>_text(value)).whereType<String>():<String>[]),
+      episodeIsAmbiguous:episode.ambiguous);
     final prior=matches[match.key];
     if(prior==null||match.similarity>prior.similarity)matches[match.key]=match;
   }
@@ -182,8 +223,11 @@ typedef SceneLookupTransport=Future<Object?> Function(Uint8List image,CancelToke
 
 /// Dedicated client: no playback cookies, account tokens or image logs.
 class AnimeSceneLookup {
-  AnimeSceneLookup({SceneLookupTransport? transport,DateTime Function()? clock})
-    : _transport=transport,_clock=clock??DateTime.now;
+  AnimeSceneLookup({SceneLookupTransport? transport,DateTime Function()? clock,
+      HttpClientAdapter? httpClientAdapter})
+    : _transport=transport,_clock=clock??DateTime.now {
+    if(httpClientAdapter!=null)_dio.httpClientAdapter=httpClientAdapter;
+  }
   final SceneLookupTransport? _transport;
   final DateTime Function() _clock;
   final _cache=LinkedHashMap<String,({DateTime at,List<SceneMatch> matches})>();
@@ -191,6 +235,7 @@ class AnimeSceneLookup {
     sendTimeout:const Duration(seconds:20),receiveTimeout:const Duration(seconds:25),
     followRedirects:false,maxRedirects:0));
   bool _active=false,_closed=false;
+  CancelToken? _activeToken;
 
   Future<Object?> _post(Uint8List image,CancelToken token) async {
     try {
@@ -219,7 +264,10 @@ class AnimeSceneLookup {
       }
       return jsonDecode(utf8.decode(body.takeBytes()));
     } on SceneLookupFailure {rethrow;}
-    on TimeoutException {throw const SceneLookupFailure('timeout');}
+    on TimeoutException {
+      checkSceneCancellation(token);
+      throw const SceneLookupFailure('timeout');
+    }
     on DioException catch(e) {
       checkSceneCancellation(token);
       throw SceneLookupFailure(e.type==DioExceptionType.connectionTimeout||
@@ -231,13 +279,27 @@ class AnimeSceneLookup {
     }
   }
 
-  Future<SceneSearchResult> search(List<Uint8List> images,CancelToken token,
+  Future<SceneSearchResult> search(List<Uint8List> images,CancelToken callerToken,
       {void Function(int done,int total)? onProgress}) async {
-    if(_active||_closed)throw const SceneLookupFailure('busy');
+    if(_closed)throw const SceneLookupFailure('cancelled');
+    if(_active)throw const SceneLookupFailure('busy');
+    checkSceneCancellation(callerToken);
     if(images.isEmpty||images.length>3||images.any((b)=>b.isEmpty||b.length>sceneUploadLimit)){
       throw const SceneLookupFailure('imageSize');
     }
     _active=true;
+    // Own the request token so closing this client cannot cancel unrelated work
+    // sharing the caller's token. Forward user cancellation while this run lives.
+    final token=CancelToken();
+    _activeToken=token;
+    unawaited(callerToken.whenCancel.then((reason){
+      if(identical(_activeToken,token)&&!token.isCancelled)token.cancel(reason);
+    }));
+    void checkActive() {
+      if(_closed)throw const SceneLookupFailure('cancelled');
+      checkSceneCancellation(callerToken);
+      checkSceneCancellation(token);
+    }
     try {
       final unique=<String,Uint8List>{};
       for(final bytes in images){unique.putIfAbsent(sha256.convert(bytes).toString(),()=>bytes);}
@@ -245,16 +307,17 @@ class AnimeSceneLookup {
       String? warning;
       onProgress?.call(0,unique.length);
       for(final row in unique.entries){
-        checkSceneCancellation(token);
+        checkActive();
         try{
           final cached=_cache.remove(row.key);
           final List<SceneMatch> matches;
-          if(cached!=null&&_clock().difference(cached.at)<const Duration(minutes:2)){
+          final age=cached==null?null:_clock().difference(cached.at);
+          if(cached!=null&&age!=null&&!age.isNegative&&age<const Duration(minutes:2)){
             matches=cached.matches;
             _cache[row.key]=cached;
           }else{
             final data=await (_transport??_post)(row.value,token);
-            checkSceneCancellation(token);
+            checkActive();
             matches=List.unmodifiable(parseSceneMatches(data));
             _cache[row.key]=(at:_clock(),matches:matches);
             while(_cache.length>12){_cache.remove(_cache.keys.first);}
@@ -262,19 +325,23 @@ class AnimeSceneLookup {
           results.add(matches);
           onProgress?.call(results.length,unique.length);
         } on SceneLookupFailure catch(e){
-          checkSceneCancellation(token);
+          checkActive();
           if(results.isEmpty)rethrow;
           warning=e.code;
           break;
         }
       }
-      checkSceneCancellation(token);
+      checkActive();
       return SceneSearchResult(combineSceneMatches(results),results.length,unique.length,warning:warning);
-    }finally{_active=false;}
+    }finally{
+      _activeToken=null;
+      _active=false;
+    }
   }
 
   void close(){
     _closed=true;
+    _activeToken?.cancel('Scene lookup closed');
     _cache.clear();
     _dio.close(force:true);
   }

@@ -1,8 +1,10 @@
 import 'package:jiruhub/views/widgets/detail/episode_download_button.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/anime_scene_playback.dart';
 import 'package:dio/dio.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -53,10 +55,12 @@ class DetailPage extends StatefulWidget {
     required this.url,
     required this.package,
     this.tag,
+    this.scenePlayback,
   });
   final String url;
   final String package;
   final String? tag;
+  final ScenePlaybackIntent? scenePlayback;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -68,6 +72,34 @@ class _DetailPageState extends State<DetailPage> {
   late final String? _controllerTag;
   CancelToken? _trailer;
   bool _openingEpisode=false,_savingFavorite=false;
+  Worker? _scenePlaybackReady;
+  bool _scenePlaybackQueued = false;
+
+  void _queueScenePlayback() {
+    final intent = widget.scenePlayback;
+    if (intent == null || _scenePlaybackQueued || c.isLoading.value) return;
+    _scenePlaybackQueued = true;
+    _scenePlaybackReady?.dispose();
+    _scenePlaybackReady = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      final selected = c.takeScenePlayback(intent);
+      if (selected != null) {
+        unawaited(_playEpisode(selected.group, selected.index).catchError((Object _) {
+          if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+          final es = Localizations.localeOf(context).languageCode == 'es';
+          showPlatformSnackbar(context: context, content: es
+            ? 'No se pudo abrir el episodio. Puedes reintentarlo desde esta ficha.'
+            : 'The episode could not be opened. You can try again from this page.');
+        }));
+      } else if (c.sourceAvailable && c.error.value.isEmpty) {
+        final es = Localizations.localeOf(context).languageCode == 'es';
+        showPlatformSnackbar(context: context, content: es
+          ? 'Anime encontrado. Elige un episodio: la fuente no permite confirmar el capítulo de la imagen.'
+          : 'Anime found. Choose an episode: this source cannot confirm the chapter in the image.');
+      }
+    });
+  }
 
   void _openPerson(TMDBCast actor) {
     if (!c.sourceAvailable || actor.id <= 0) return;
@@ -206,11 +238,16 @@ class _DetailPageState extends State<DetailPage> {
       ),
       tag: _controllerTag,
     );
+    if (widget.scenePlayback != null) {
+      _scenePlaybackReady = ever<bool>(c.isLoading, (_) => _queueScenePlayback());
+      _queueScenePlayback();
+    }
     super.initState();
   }
 
   @override
   void dispose() {
+    _scenePlaybackReady?.dispose();
     _trailer?.cancel('Detail closed');
     Get.delete<DetailPageController>(
       tag: _controllerTag,

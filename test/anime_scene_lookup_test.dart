@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -11,6 +13,27 @@ Map<String,Object?> row(int id,{Object? episode=5,double score=.96,
   'episode':episode,'from':120.5,'to':121.5,'similarity':score,'image':image,
 };
 Map<String,Object?> response(List<Object?> rows)=>{'error':'','result':rows};
+
+class StubHttpAdapter implements HttpClientAdapter {
+  StubHttpAdapter(this.onFetch);
+  final Future<ResponseBody> Function(RequestOptions options,
+    Stream<Uint8List>? body,Future<void>? cancelled) onFetch;
+  bool closed=false;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture)=>onFetch(options,requestStream,cancelFuture);
+
+  @override
+  void close({bool force=false}) {closed=true;}
+}
+
+ResponseBody jsonResponse(Object data,{int status=200})=>
+  ResponseBody.fromString(jsonEncode(data),status,
+    headers:{Headers.contentTypeHeader:[Headers.jsonContentType]});
+
+Matcher failure(String code)=>throwsA(isA<SceneLookupFailure>()
+  .having((error)=>error.code,'code',code));
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,10 +59,48 @@ void main(){
       'https://api.trace.moe/image/x#secret','file:///image/x',
     ]){expect(scenePreviewUri(url),isNull);}
   });
+  test('native titles and synonyms survive ranking for source resolution',(){
+    final item=row(1);
+    (item['anilist'] as Map)['title']={
+      'romaji':'Sousou no Frieren','english':'Frieren: Beyond Journey\'s End',
+      'native':'葬送のフリーレン',
+    };
+    (item['anilist'] as Map)['synonyms']=[
+      'Frieren',' sousou no frieren ','',42,'invalid\nname',
+    ];
+    final match=combineSceneMatches([parseSceneMatches(response([item]))]).single;
+    expect(match.nativeTitle,'葬送のフリーレン');
+    expect(match.searchAliases,[
+      'Sousou no Frieren','Frieren: Beyond Journey\'s End','葬送のフリーレン','Frieren',
+    ]);
+    expect(()=>match.searchAliases.add('other'),throwsUnsupportedError);
+  });
+  test('batch episodes and bounds are preserved without an exact episode claim',(){
+    final result=parseSceneMatches(response([
+      row(1,episode:[1,2]),
+      {...row(2,episode:null),'episode_start':3,'episode_end':5},
+      {...row(3,episode:null),'episode_start':7,'episode_end':7},
+      {...row(4,episode:1),'episode_start':2,'episode_end':2},
+      row(5,episode:'OVA'),
+      row(6,episode:0),
+    ]));
+    final byId={for(final match in result)match.anilistId:match};
+    expect(byId[1]!.episode,'1, 2');
+    expect(byId[1]!.episodeIsAmbiguous,isTrue);
+    expect(byId[2]!.episode,'3–5');
+    expect(byId[2]!.episodeIsAmbiguous,isTrue);
+    expect(byId[3]!.episode,'7');
+    expect(byId[3]!.episodeIsAmbiguous,isFalse);
+    expect(byId[4]!.episodeIsAmbiguous,isTrue);
+    expect(byId[5]!.episodeIsAmbiguous,isTrue);
+    expect(byId[6]!.episode,'0');
+    expect(byId[6]!.episodeIsAmbiguous,isFalse);
+    expect(byId[1]!.withAgreement(2).episodeIsAmbiguous,isTrue);
+  });
   test('malformed response is an error; valid empty result is not',(){
-    expect(()=>parseSceneMatches({'unexpected':[]}),throwsA(isA<SceneLookupFailure>()));
+    expect(()=>parseSceneMatches({'unexpected':<Object?>[]}),throwsA(isA<SceneLookupFailure>()));
     expect(parseSceneMatches(response([])),isEmpty);
-    expect(()=>parseSceneMatches({'result':[],'error':'quota'}),throwsA(isA<SceneLookupFailure>()));
+    expect(()=>parseSceneMatches({'result':<Object?>[],'error':'quota'}),throwsA(isA<SceneLookupFailure>()));
   });
   test('combine distinct frames and keep episodes separate',(){
     final results=combineSceneMatches([
@@ -67,6 +128,21 @@ void main(){
     expect(result.matches.single.agreement,2);
     await service.search([a],CancelToken());expect(calls,2);
   });
+  test('expired cached matches are refreshed after expiry or clock rollback',()async{
+    var now=DateTime.utc(2026,12,10),calls=0;
+    final service=AnimeSceneLookup(clock:()=>now,transport:(_,__)async{
+      calls++;return response([row(1)]);
+    });
+    addTearDown(service.close);
+    final image=Uint8List.fromList([1]);
+    await service.search([image],CancelToken());
+    now=now.add(const Duration(minutes:1));
+    await service.search([image],CancelToken());expect(calls,1);
+    now=now.add(const Duration(minutes:1));
+    await service.search([image],CancelToken());expect(calls,2);
+    now=now.subtract(const Duration(hours:1));
+    await service.search([image],CancelToken());expect(calls,3);
+  });
   test('quota stops remaining frames and retains prior results',()async{
     var calls=0;
     final service=AnimeSceneLookup(transport:(_,__)async{
@@ -88,6 +164,101 @@ void main(){
     await expectLater(service.search([Uint8List.fromList([1]),Uint8List.fromList([2])],token),
       throwsA(isA<SceneLookupFailure>().having((e)=>e.code,'code','cancelled')));
     expect(calls,1);
+  });
+  test('cancellation discards a late result instead of caching it',()async{
+    final pending=Completer<Object?>();
+    var calls=0;
+    final service=AnimeSceneLookup(transport:(_,__)async{
+      if(++calls==1)return pending.future;
+      return response([row(2)]);
+    });
+    addTearDown(service.close);
+    final image=Uint8List.fromList([1]),token=CancelToken();
+    final running=service.search([image],token);
+    final cancelled=expectLater(running,failure('cancelled'));
+    token.cancel();pending.complete(response([row(1)]));
+    await cancelled;
+    final result=await service.search([image],CancelToken());
+    expect(calls,2);expect(result.matches.single.anilistId,2);
+  });
+  test('close cancels the active operation and rejects late results',()async{
+    final pending=Completer<Object?>();
+    CancelToken? operationToken;
+    var calls=0;
+    final progress=<int>[];
+    final service=AnimeSceneLookup(transport:(_,token)async{
+      calls++;operationToken=token;return pending.future;
+    });
+    final callerToken=CancelToken();
+    final image=Uint8List.fromList([1]);
+    final running=service.search([image,Uint8List.fromList([2])],callerToken,
+      onProgress:(done,_)=>progress.add(done));
+    final cancelled=expectLater(running,failure('cancelled'));
+    service.close();
+    expect(operationToken!.isCancelled,isTrue);
+    expect(callerToken.isCancelled,isFalse);
+    pending.complete(response([row(1)]));
+    await cancelled;
+    expect(calls,1);expect(progress,[0]);
+    await expectLater(service.search([image],CancelToken()),failure('cancelled'));
+  });
+  test('HTTP request sends raw PNG and parses anilistInfo without extra credentials',()async{
+    final image=Uint8List.fromList([137,80,78,71,13,10,26,10]);
+    var calls=0;
+    final adapter=StubHttpAdapter((options,body,_)async{
+      calls++;
+      expect(options.method,'POST');
+      expect(options.uri,Uri.parse('https://api.trace.moe/search?anilistInfo&cutBorders=1'));
+      expect(options.contentType,'image/png');
+      expect(options.headers[Headers.contentLengthHeader].toString(),image.length.toString());
+      expect(options.headers.keys.map((key)=>key.toLowerCase()),
+        isNot(anyOf(contains('authorization'),contains('cookie'),contains('x-trace-key'))));
+      expect(options.followRedirects,isFalse);
+      expect(options.maxRedirects,0);
+      expect(await body!.expand((chunk)=>chunk).toList(),image);
+      return jsonResponse(response([row(1)]));
+    });
+    final service=AnimeSceneLookup(httpClientAdapter:adapter);
+    addTearDown(service.close);
+    final result=await service.search([image],CancelToken());
+    expect(calls,1);expect(result.matches.single.anilistId,1);
+  });
+  for(final entry in {400:'invalidImage',402:'quota',413:'invalidImage',
+      429:'quota',503:'providerUnavailable',302:'providerUnavailable'}.entries){
+    test('HTTP ${entry.key} maps to ${entry.value}',()async{
+      final adapter=StubHttpAdapter((_,__,___)async=>
+        jsonResponse({'error':'upstream failure'},status:entry.key));
+      final service=AnimeSceneLookup(httpClientAdapter:adapter);
+      addTearDown(service.close);
+      await expectLater(service.search([Uint8List.fromList([1])],CancelToken()),
+        failure(entry.value));
+    });
+  }
+  test('HTTP response size and JSON are validated before parsing matches',()async{
+    for(final body in ['not JSON',' '*(2*1024*1024+1)]){
+      final service=AnimeSceneLookup(httpClientAdapter:StubHttpAdapter((_,__,___)async=>
+        ResponseBody.fromString(body,200)));
+      try{
+        await expectLater(service.search([Uint8List.fromList([1])],CancelToken()),
+          failure('providerResponse'));
+      }finally{service.close();}
+    }
+  });
+  test('caller cancellation reaches the HTTP adapter and cannot publish results',()async{
+    final entered=Completer<void>(),cancelled=Completer<void>();
+    final adapter=StubHttpAdapter((_,__,cancelFuture)async{
+      entered.complete();
+      await cancelFuture!;
+      cancelled.complete();
+      return jsonResponse(response([row(1)]));
+    });
+    final service=AnimeSceneLookup(httpClientAdapter:adapter);
+    addTearDown(service.close);
+    final token=CancelToken();
+    final running=service.search([Uint8List.fromList([1])],token);
+    final assertion=expectLater(running,failure('cancelled'));
+    await entered.future;token.cancel();
+    await assertion;await cancelled.future;
   });
   test('normalization produces bounded PNG and rejects invalid bytes',()async{
     final recorder=ui.PictureRecorder();

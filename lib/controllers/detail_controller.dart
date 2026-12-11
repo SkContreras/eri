@@ -4,6 +4,7 @@ import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiruhub/data/services/anime_scene_playback.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -140,6 +141,22 @@ class DetailPageController extends GetxController {
         adultAllowed: SearchSourceAccess.adultAllowed());
 
   bool get sourceAvailable => _sourceAvailable;
+  bool _scenePlaybackTaken = false;
+
+  /// A scene card can request one opening after the detail has loaded. Returning
+  /// from the player, rebuilding, or refreshing must never open it a second time.
+  SceneEpisodeSelection? takeScenePlayback(ScenePlaybackIntent intent) {
+    if (isLoading.value || _scenePlaybackTaken) return null;
+    _scenePlaybackTaken = true;
+    final selected = detail;
+    if (!_sourceAvailable || error.value.isNotEmpty || selected == null ||
+        type != ExtensionType.bangumi || intent.package != package || intent.url != url ||
+        !identical(intent.runtime, runtime.value)) {
+      return null;
+    }
+    return intent.episodeFor(selected, linkedId: int.tryParse(aniListID.value),
+      verifiedId: UnifiedCatalogStore.releaseFor(package, url));
+  }
   final _flyoutController = fluent.FlyoutController();
 
   @override
