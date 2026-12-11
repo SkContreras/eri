@@ -18,6 +18,11 @@ import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/detail_work_navigation.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/providers/anime_themes_provider.dart';
+import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/views/widgets/detail/detail_music_section.dart';
+import 'package:jiruhub/views/widgets/detail/detail_music_tab.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/router/router.dart';
@@ -57,7 +62,9 @@ class DetailPage extends StatefulWidget {
     required this.url,
     required this.package,
     this.tag,
-    this.scenePlayback,this.searchCatalogHint,this.historyPlayback,
+    this.scenePlayback,
+    this.searchCatalogHint,
+    this.historyPlayback,
   });
   final String url;
   final String package;
@@ -75,18 +82,186 @@ class _DetailPageState extends State<DetailPage> {
   late DetailPageController c;
   late final String? _controllerTag;
   CancelToken? _trailer;
-  bool _openingEpisode=false,_savingFavorite=false;
+  bool _openingEpisode = false, _savingFavorite = false;
   Worker? _scenePlaybackReady;
   final _historyPlaybackReady = <Worker>[];
   Timer? _historyPlaybackDeadline;
   bool _historyPlaybackExpired = false;
   bool _scenePlaybackQueued = false;
+  late final MusicController _music;
+  late final Listenable _musicSettings;
+  final _mobileMusicIdentityWorkers = <Worker>[];
+  CancelToken? _musicRequest;
+  List<AnimeTheme> _musicThemes = const [];
+  int? _musicRelease;
+  int _musicDismissEpoch = 0;
+  int _musicPermissionEpoch = 0;
+  bool _musicRequested = false, _musicLoading = false, _musicError = false;
+  bool _musicAllowed = false, _musicAllowNsfw = false;
+
+  bool get _musicNsfwSetting {
+    try {
+      return JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _selectMusicRelease(int? id) {
+    final next = id != null && id > 0 ? id : null;
+    if (next == _musicRelease) return;
+    _musicRequest?.cancel('Selected release changed');
+    _musicRequest = null;
+    _music.setQueue(const []);
+    setState(() {
+      _musicRelease = next;
+      _musicThemes = const [];
+      _musicLoading = false;
+      _musicError = false;
+    });
+    if (_musicRequested && _musicAllowed && next != null)
+      unawaited(_loadMusic());
+  }
+
+  void _syncMusicSettings() {
+    if (!mounted) return;
+    final allowed = AnimeThemesProvider.enabled;
+    final nsfw = _musicNsfwSetting;
+    final epoch = AnimeThemesProvider.permissionEpoch;
+    if (allowed == _musicAllowed &&
+        nsfw == _musicAllowNsfw &&
+        epoch == _musicPermissionEpoch)
+      return;
+    _musicRequest?.cancel('Music permissions changed');
+    _musicRequest = null;
+    _music.setEnabled(allowed);
+    _music.setQueue(const []);
+    setState(() {
+      _musicAllowed = allowed;
+      _musicAllowNsfw = nsfw;
+      _musicPermissionEpoch = epoch;
+      _musicThemes = const [];
+      _musicLoading = false;
+      _musicError = false;
+    });
+    if (_musicRequested && allowed && _musicRelease != null)
+      unawaited(_loadMusic());
+  }
+
+  void _requestMusic() {
+    _musicRequested = true;
+    if (_musicAllowed &&
+        _musicRelease != null &&
+        _musicRequest == null &&
+        _musicThemes.isEmpty) {
+      unawaited(_loadMusic());
+    }
+  }
+
+  Future<void> _enableMusic() async {
+    try {
+      await AnimeThemesProvider.setEnabled(true);
+      if (!mounted) return;
+      _syncMusicSettings();
+      _requestMusic();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _musicError = true);
+        showPlatformSnackbar(
+          context: context,
+          content: 'settings.save-failed'.i18n,
+        );
+      }
+    }
+  }
+
+  void _deferMusic() {
+    _musicRequested = false;
+    setState(() => _musicDismissEpoch++);
+  }
+
+  Future<void> _loadMusic({bool refresh = false}) async {
+    final id = _musicRelease;
+    if (!mounted ||
+        !_musicAllowed ||
+        !AnimeThemesProvider.enabled ||
+        id == null ||
+        !c.sourceAvailable ||
+        !(ModalRoute.of(context)?.isCurrent ?? true))
+      return;
+    _musicRequest?.cancel('Music reloaded');
+    final token = CancelToken();
+    final epoch = AnimeThemesProvider.permissionEpoch;
+    final nsfw = _musicAllowNsfw;
+    setState(() {
+      _musicRequest = token;
+      _musicLoading = true;
+      _musicError = false;
+    });
+    bool current() =>
+        mounted &&
+        identical(_musicRequest, token) &&
+        !token.isCancelled &&
+        _musicRelease == id &&
+        _musicAllowed &&
+        AnimeThemesProvider.enabled &&
+        c.sourceAvailable &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        AnimeThemesProvider.permissionEpoch == epoch &&
+        _musicAllowNsfw == nsfw;
+    try {
+      final result = await AnimeThemesProvider.shared.load(
+        id,
+        allowNsfw: nsfw,
+        cancelToken: token,
+        refresh: refresh,
+      );
+      if (!current() || result.aniListId != id) return;
+      if (result.status == AnimeThemesStatus.unavailable) {
+        setState(() => _musicError = true);
+        return;
+      }
+      final themes = result.status == AnimeThemesStatus.ready
+          ? result.themes
+          : const <AnimeTheme>[];
+      _music.setQueue(themes);
+      setState(() {
+        _musicThemes = themes;
+        _musicError = result.status == AnimeThemesStatus.unavailable;
+      });
+    } catch (_) {
+      if (current()) setState(() => _musicError = true);
+    } finally {
+      if (mounted && identical(_musicRequest, token))
+        setState(() {
+          _musicLoading = false;
+          _musicRequest = null;
+        });
+    }
+  }
+
+  Widget _musicPanel({VoidCallback? onDefer}) => DetailMusicSection(
+    controller: _music,
+    themes: _musicThemes,
+    enabled: _musicAllowed,
+    identityAvailable: _musicRelease != null,
+    loading: _musicLoading,
+    error: _musicError,
+    onEnable: _enableMusic,
+    onDefer: onDefer ?? _deferMusic,
+    onRetry: () => _loadMusic(refresh: true),
+  );
 
   void _queueScenePlayback() {
     final intent = widget.scenePlayback;
     final historyIntent = widget.historyPlayback;
-    if (intent == null && historyIntent == null || _scenePlaybackQueued || c.isLoading.value) return;
-    if (historyIntent != null && !_historyPlaybackExpired && c.historyPlaybackPending(historyIntent)) {
+    if (intent == null && historyIntent == null ||
+        _scenePlaybackQueued ||
+        c.isLoading.value)
+      return;
+    if (historyIntent != null &&
+        !_historyPlaybackExpired &&
+        c.historyPlaybackPending(historyIntent)) {
       _historyPlaybackDeadline ??= Timer(const Duration(seconds: 10), () {
         if (!mounted) return;
         _historyPlaybackExpired = true;
@@ -101,31 +276,53 @@ class _DetailPageState extends State<DetailPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
       final scene = intent == null ? null : c.takeScenePlayback(intent);
-      final history = historyIntent == null ? null : c.takeHistoryPlayback(historyIntent);
+      final history = historyIntent == null
+          ? null
+          : c.takeHistoryPlayback(historyIntent);
       final canonical = history?.canonical;
       final destination = history?.destination;
-      final Future<void>? playback = scene != null ? _playEpisode(scene.group, scene.index)
-          : history == null ? null
+      final Future<void>? playback = scene != null
+          ? _playEpisode(scene.group, scene.index)
+          : history == null
+          ? null
           : canonical != null && destination != null
-              ? _playUnified(canonical, SourcePreference(mode:SourceMode.manual,
-                  package:destination.source.package,audio:destination.audio,
-                  edition:destination.edition),resumeDestination:destination)
-              : _playEpisode(history.group, history.index);
+          ? _playUnified(
+              canonical,
+              SourcePreference(
+                mode: SourceMode.manual,
+                package: destination.source.package,
+                audio: destination.audio,
+                edition: destination.edition,
+              ),
+              resumeDestination: destination,
+            )
+          : _playEpisode(history.group, history.index);
       if (playback != null) {
-        unawaited(playback.catchError((Object _) {
-          if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-          final es = Localizations.localeOf(context).languageCode == 'es';
-          showPlatformSnackbar(context: context, content: es
-            ? 'No se pudo abrir el episodio. Puedes reintentarlo desde esta ficha.'
-            : 'The episode could not be opened. You can try again from this page.');
-        }));
+        unawaited(
+          playback.catchError((Object _) {
+            if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true))
+              return;
+            final es = Localizations.localeOf(context).languageCode == 'es';
+            showPlatformSnackbar(
+              context: context,
+              content: es
+                  ? 'No se pudo abrir el episodio. Puedes reintentarlo desde esta ficha.'
+                  : 'The episode could not be opened. You can try again from this page.',
+            );
+          }),
+        );
       } else if (c.sourceAvailable && c.error.value.isEmpty) {
         final es = Localizations.localeOf(context).languageCode == 'es';
-        showPlatformSnackbar(context: context, content: historyIntent != null
-          ? es ? 'No se pudo confirmar el episodio guardado. Elige el capítulo que quieres continuar.'
-              : 'The saved episode could not be confirmed. Choose the episode to continue.'
-          : es ? 'Anime encontrado. Elige un episodio: la fuente no permite confirmar el capítulo de la imagen.'
-              : 'Anime found. Choose an episode: this source cannot confirm the chapter in the image.');
+        showPlatformSnackbar(
+          context: context,
+          content: historyIntent != null
+              ? es
+                    ? 'No se pudo confirmar el episodio guardado. Elige el capítulo que quieres continuar.'
+                    : 'The saved episode could not be confirmed. Choose the episode to continue.'
+              : es
+              ? 'Anime encontrado. Elige un episodio: la fuente no permite confirmar el capítulo de la imagen.'
+              : 'Anime found. Choose an episode: this source cannot confirm the chapter in the image.',
+        );
       }
     });
   }
@@ -140,122 +337,303 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Future<void> _openTrailer() async {
-    if (_trailer != null || !c.sourceAvailable || !AnimeDiscovery.metadataEnabled ||
-        PlaybackIsolation.shared.episodeReserved) return;
-    final detail=c.detail;
-    if(detail==null)return;
-    final token=CancelToken();
-    setState(()=>_trailer=token);
-    bool current()=>mounted && identical(_trailer,token) && !token.isCancelled &&
-      identical(c.detail,detail) && c.sourceAvailable && AnimeDiscovery.metadataEnabled &&
-      !PlaybackIsolation.shared.episodeReserved && (ModalRoute.of(context)?.isCurrent??true);
+    if (_trailer != null ||
+        !c.sourceAvailable ||
+        !AnimeDiscovery.metadataEnabled ||
+        PlaybackIsolation.shared.episodeReserved)
+      return;
+    final detail = c.detail;
+    if (detail == null) return;
+    final token = CancelToken();
+    setState(() => _trailer = token);
+    bool current() =>
+        mounted &&
+        identical(_trailer, token) &&
+        !token.isCancelled &&
+        identical(c.detail, detail) &&
+        c.sourceAvailable &&
+        AnimeDiscovery.metadataEnabled &&
+        !PlaybackIsolation.shared.episodeReserved &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
     try {
-      final asset=await resolveDetailTrailer(title:detail.title,
-        budget:HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)).previewResolveTimeout,
-        cancelToken:token,current:current,tmdb:c.tmdbDetail,
-        structure:c.officialStructure.value,aniListId:int.tryParse(c.aniListID.value));
-      if(!current())return;
-      final opened=asset!=null&&await YouTubePreviewPlayer.openExternal(asset);
-      if(!opened&&current())await _trailerUnavailable();
-    }catch(_){if(current())await _trailerUnavailable();}
-    finally{if(mounted&&identical(_trailer,token))setState(()=>_trailer=null);}
+      await _music.stop();
+      if (!current()) return;
+      final asset = await resolveDetailTrailer(
+        title: detail.title,
+        budget: HomePerformanceProfile.parse(
+          JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+        ).previewResolveTimeout,
+        cancelToken: token,
+        current: current,
+        tmdb: c.tmdbDetail,
+        structure: c.officialStructure.value,
+        aniListId: int.tryParse(c.aniListID.value),
+      );
+      if (!current()) return;
+      final opened =
+          asset != null && await YouTubePreviewPlayer.openExternal(asset);
+      if (!opened && current()) await _trailerUnavailable();
+    } catch (_) {
+      if (current()) await _trailerUnavailable();
+    } finally {
+      if (mounted && identical(_trailer, token))
+        setState(() => _trailer = null);
+    }
   }
 
-  Future<void> _trailerUnavailable()=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
-    title:Text('detail.watch-trailer'.i18n),content:Text('detail.trailer-unavailable'.i18n),
-    actions:[TextButton(onPressed:()=>Navigator.of(context).pop(),child:Text('detail.close'.i18n))]));
+  Future<void> _trailerUnavailable() => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text('detail.watch-trailer'.i18n),
+      content: Text('detail.trailer-unavailable'.i18n),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('detail.close'.i18n),
+        ),
+      ],
+    ),
+  );
 
-  Future<void> _playEpisode(int group,int index)async{
-    final groups=c.detail?.episodes;
-    if(_openingEpisode||!c.sourceAvailable||groups==null||group<0||group>=groups.length||
-        index<0||index>=groups[group].urls.length)return;
-    _openingEpisode=true;
+  Future<void> _playEpisode(int group, int index) async {
+    final groups = c.detail?.episodes;
+    if (_openingEpisode ||
+        !c.sourceAvailable ||
+        groups == null ||
+        group < 0 ||
+        group >= groups.length ||
+        index < 0 ||
+        index >= groups[group].urls.length)
+      return;
+    _openingEpisode = true;
     _trailer?.cancel('Episode selected');
-    try{await c.goWatch(context,groups[group].urls,index,group);}
-    finally{_openingEpisode=false;}
+    try {
+      await _music.stop();
+      if (mounted) await c.goWatch(context, groups[group].urls, index, group);
+    } finally {
+      _openingEpisode = false;
+    }
   }
 
-  Future<void> _playUnified(CanonicalEpisode episode,SourcePreference preference,
-      {EpisodeDestination? resumeDestination})async{
-    if(_openingEpisode||!c.sourceAvailable)return;
+  Future<void> _playUnified(
+    CanonicalEpisode episode,
+    SourcePreference preference, {
+    EpisodeDestination? resumeDestination,
+  }) async {
+    if (_openingEpisode || !c.sourceAvailable) return;
     _trailer?.cancel('Episode selected');
-    setState(()=>_openingEpisode=true);
-    try{await c.playUnified(context,episode,preference,resumeDestination:resumeDestination);}
-    finally{if(mounted)setState(()=>_openingEpisode=false);}
+    setState(() => _openingEpisode = true);
+    try {
+      await _music.stop();
+      if (mounted)
+        await c.playUnified(
+          context,
+          episode,
+          preference,
+          resumeDestination: resumeDestination,
+        );
+    } finally {
+      if (mounted) setState(() => _openingEpisode = false);
+    }
   }
-  Future<void> _editTimelines()async{
-    final graph=c.officialStructure.value;
-    if(graph==null||!c.sourceAvailable||c.localCatalogOnly)return;
-    final sources=c.catalogSources;
-    final saved=c.catalogTimelines;
-    final result=await showDialog<List<EpisodeTimelineBinding>>(context:context,builder:(_)=>
-      EpisodeTimelineDialog(graph:graph,sources:sources,existing:saved));
-    if(result==null||!mounted||!identical(c.officialStructure.value,graph))return;
-    final ok=await UnifiedCatalogStore.saveTimelines(graph,result,c.catalogSources);
-    if(!mounted)return;
-    if(ok)c.refreshCatalogEquivalences();
-    else showPlatformSnackbar(context:context,content:Localizations.localeOf(context).languageCode=='es'?'Intervalos inválidos, obsoletos o superpuestos.':'Invalid, stale or overlapping intervals.');
+
+  Future<void> _editTimelines() async {
+    final graph = c.officialStructure.value;
+    if (graph == null || !c.sourceAvailable || c.localCatalogOnly) return;
+    final sources = c.catalogSources;
+    final saved = c.catalogTimelines;
+    final result = await showDialog<List<EpisodeTimelineBinding>>(
+      context: context,
+      builder: (_) => EpisodeTimelineDialog(
+        graph: graph,
+        sources: sources,
+        existing: saved,
+      ),
+    );
+    if (result == null ||
+        !mounted ||
+        !identical(c.officialStructure.value, graph))
+      return;
+    final ok = await UnifiedCatalogStore.saveTimelines(
+      graph,
+      result,
+      c.catalogSources,
+    );
+    if (!mounted) return;
+    if (ok)
+      c.refreshCatalogEquivalences();
+    else
+      showPlatformSnackbar(
+        context: context,
+        content: Localizations.localeOf(context).languageCode == 'es'
+            ? 'Intervalos inválidos, obsoletos o superpuestos.'
+            : 'Invalid, stale or overlapping intervals.',
+      );
   }
-  Future<void> _editEquivalences()async{
-    final graph=c.officialStructure.value,tmdb=c.tmdbDetail;
-    if(graph==null||tmdb==null||tmdb.mediaType!='tv'||!c.sourceAvailable||!AnimeDiscovery.metadataEnabled)return;
-    final saved=c.catalogEquivalences;
-    final inferred=graph.placements(tmdb);
-    final initial=saved.isNotEmpty?saved:[for(final e in inferred.entries)
-      OfficialEpisodeEquivalence(anilistId:e.key,tmdbId:tmdb.id,season:e.value.season,
-        firstEpisode:e.value.firstEpisode,count:e.value.count)];
-    final input=TextEditingController(text:const JsonEncoder.withIndent('  ').convert(initial.map((e)=>e.toJson()).toList()));
-    final es=Localizations.localeOf(context).languageCode=='es';
+
+  Future<void> _editEquivalences() async {
+    final graph = c.officialStructure.value, tmdb = c.tmdbDetail;
+    if (graph == null ||
+        tmdb == null ||
+        tmdb.mediaType != 'tv' ||
+        !c.sourceAvailable ||
+        !AnimeDiscovery.metadataEnabled)
+      return;
+    final saved = c.catalogEquivalences;
+    final inferred = graph.placements(tmdb);
+    final initial = saved.isNotEmpty
+        ? saved
+        : [
+            for (final e in inferred.entries)
+              OfficialEpisodeEquivalence(
+                anilistId: e.key,
+                tmdbId: tmdb.id,
+                season: e.value.season,
+                firstEpisode: e.value.firstEpisode,
+                count: e.value.count,
+              ),
+          ];
+    final input = TextEditingController(
+      text: const JsonEncoder.withIndent(
+        '  ',
+      ).convert(initial.map((e) => e.toJson()).toList()),
+    );
+    final es = Localizations.localeOf(context).languageCode == 'es';
     String? error;
-    bool saving=false;
-    try{
-      await showDialog<void>(context:context,barrierDismissible:false,builder:(dialog)=>StatefulBuilder(
-        builder:(dialog,setDialogState)=>AlertDialog(
-          title:Text(es?'Equivalencias verificadas':'Verified mappings'),
-          content:SizedBox(width:580,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(es?'Corrige o pega una lista JSON verificada. firstEpisode es el primer episodio de la entrega dentro de la temporada TMDB. [] restablece el cálculo automático.':
-                'Edit or paste a reviewed JSON array. firstEpisode is the first episode of the release in its TMDB season. [] restores automatic mapping.'),
-              const SizedBox(height:8),
-              Text('TMDB: ${tmdb.id} · ${tmdb.title}'),
-              for(final r in graph.releases)Text('AniList ${r.id} · ${r.title} (${r.count??"?"})'),
-              const SizedBox(height:10),
-              TextField(controller:input,minLines:5,maxLines:12,enabled:!saving,
-                decoration:InputDecoration(border:const OutlineInputBorder(),errorText:error,
-                  hintText:'[{"anilistId":1,"tmdbId":${tmdb.id},"season":1,"firstEpisode":1,"count":12}]')),
-            ]))),
-          actions:[
-            TextButton(onPressed:saving?null:()=>Navigator.of(dialog).pop(),child:Text('detail.close'.i18n)),
-            FilledButton(onPressed:saving?null:()async{
-              List<OfficialEpisodeEquivalence> rows;
-              try{
-                if(input.text.length>65536)throw const FormatException();
-                final raw=jsonDecode(input.text);
-                if(raw is! List<Object?>)throw const FormatException();
-                rows=raw.map(OfficialEpisodeEquivalence.decode).whereType<OfficialEpisodeEquivalence>().toList();
-                if(rows.length!=raw.length||!UnifiedCatalogStore.validEquivalences(graph,tmdb,rows))throw const FormatException();
-              }catch(_){
-                setDialogState(()=>error=es?'JSON inválido, IDs incorrectos o episodios superpuestos.':'Invalid JSON, wrong IDs or overlapping episodes.');
-                return;
-              }
-              setDialogState(()=>saving=true);
-              final ok=await UnifiedCatalogStore.saveEquivalences(graph,tmdb,rows);
-              if(!dialog.mounted)return;
-              if(!ok){setDialogState((){saving=false;error=es?'No se pudieron guardar los cambios.':'Could not save changes.';});return;}
-              if(mounted&&identical(c.officialStructure.value,graph)&&c.tmdbDetail?.id==tmdb.id)c.refreshCatalogEquivalences();
-              Navigator.of(dialog).pop();
-            },child:Text(es?'Guardar':'Save')),
-          ])));
-    }finally{input.dispose();}
+    bool saving = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => StatefulBuilder(
+          builder: (dialog, setDialogState) => AlertDialog(
+            title: Text(es ? 'Equivalencias verificadas' : 'Verified mappings'),
+            content: SizedBox(
+              width: 580,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      es
+                          ? 'Corrige o pega una lista JSON verificada. firstEpisode es el primer episodio de la entrega dentro de la temporada TMDB. [] restablece el cálculo automático.'
+                          : 'Edit or paste a reviewed JSON array. firstEpisode is the first episode of the release in its TMDB season. [] restores automatic mapping.',
+                    ),
+                    const SizedBox(height: 8),
+                    Text('TMDB: ${tmdb.id} · ${tmdb.title}'),
+                    for (final r in graph.releases)
+                      Text('AniList ${r.id} · ${r.title} (${r.count ?? "?"})'),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: input,
+                      minLines: 5,
+                      maxLines: 12,
+                      enabled: !saving,
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        errorText: error,
+                        hintText:
+                            '[{"anilistId":1,"tmdbId":${tmdb.id},"season":1,"firstEpisode":1,"count":12}]',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(dialog).pop(),
+                child: Text('detail.close'.i18n),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        List<OfficialEpisodeEquivalence> rows;
+                        try {
+                          if (input.text.length > 65536)
+                            throw const FormatException();
+                          final raw = jsonDecode(input.text);
+                          if (raw is! List<Object?>)
+                            throw const FormatException();
+                          rows = raw
+                              .map(OfficialEpisodeEquivalence.decode)
+                              .whereType<OfficialEpisodeEquivalence>()
+                              .toList();
+                          if (rows.length != raw.length ||
+                              !UnifiedCatalogStore.validEquivalences(
+                                graph,
+                                tmdb,
+                                rows,
+                              ))
+                            throw const FormatException();
+                        } catch (_) {
+                          setDialogState(
+                            () => error = es
+                                ? 'JSON inválido, IDs incorrectos o episodios superpuestos.'
+                                : 'Invalid JSON, wrong IDs or overlapping episodes.',
+                          );
+                          return;
+                        }
+                        setDialogState(() => saving = true);
+                        final ok = await UnifiedCatalogStore.saveEquivalences(
+                          graph,
+                          tmdb,
+                          rows,
+                        );
+                        if (!dialog.mounted) return;
+                        if (!ok) {
+                          setDialogState(() {
+                            saving = false;
+                            error = es
+                                ? 'No se pudieron guardar los cambios.'
+                                : 'Could not save changes.';
+                          });
+                          return;
+                        }
+                        if (mounted &&
+                            identical(c.officialStructure.value, graph) &&
+                            c.tmdbDetail?.id == tmdb.id)
+                          c.refreshCatalogEquivalences();
+                        Navigator.of(dialog).pop();
+                      },
+                child: Text(es ? 'Guardar' : 'Save'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      input.dispose();
+    }
   }
-  Future<void> _favorite()async{
-    if(_savingFavorite||!c.sourceAvailable)return;
-    _savingFavorite=true;
-    try{await c.toggleFavorite();}catch(_){}finally{_savingFavorite=false;}
+
+  Future<void> _favorite() async {
+    if (_savingFavorite || !c.sourceAvailable) return;
+    _savingFavorite = true;
+    try {
+      await c.toggleFavorite();
+    } catch (_) {
+    } finally {
+      _savingFavorite = false;
+    }
   }
 
   @override
   void initState() {
+    super.initState();
+    _musicAllowed = AnimeThemesProvider.enabled;
+    _musicPermissionEpoch = AnimeThemesProvider.permissionEpoch;
+    _musicAllowNsfw = _musicNsfwSetting;
+    _music = MusicController()..setEnabled(_musicAllowed);
+    _musicSettings = Listenable.merge([
+      JiruHubStorage.settings.listenable(
+        keys: [SettingKey.animeThemesEnabled, SettingKey.enableNSFW],
+      ),
+      AnimeThemesProvider.permissionChanges,
+    ]);
+    _musicSettings.addListener(_syncMusicSettings);
     // A cast credit can reopen a title that is already further down the stack.
     _controllerTag = Get.isRegistered<DetailPageController>(tag: widget.tag)
         ? '${widget.tag ?? "detail"}:${_nextControllerId++}'
@@ -264,40 +642,97 @@ class _DetailPageState extends State<DetailPage> {
       DetailPageController(
         package: widget.package,
         url: widget.url,
-        heroTag: widget.tag,searchCatalogHint:widget.searchCatalogHint,
+        heroTag: widget.tag,
+        searchCatalogHint: widget.searchCatalogHint,
       ),
       tag: _controllerTag,
     );
+    if (Platform.isAndroid) {
+      void syncIdentity() {
+        if (mounted && _musicRequested)
+          _selectMusicRelease(
+            c.officialStructure.value?.seedId ??
+                int.tryParse(c.aniListID.value),
+          );
+      }
+
+      _mobileMusicIdentityWorkers.addAll([
+        ever<OfficialAnimeStructure?>(
+          c.officialStructure,
+          (_) => syncIdentity(),
+        ),
+        ever<String>(c.aniListID, (_) => syncIdentity()),
+      ]);
+    }
     if (widget.scenePlayback != null || widget.historyPlayback != null) {
-      _scenePlaybackReady = ever<bool>(c.isLoading, (_) => _queueScenePlayback());
+      _scenePlaybackReady = ever<bool>(
+        c.isLoading,
+        (_) => _queueScenePlayback(),
+      );
       if (widget.historyPlayback != null) {
         _historyPlaybackReady.addAll([
           ever<bool>(c.structureLoading, (_) => _queueScenePlayback()),
           ever<bool>(c.catalogLoading, (_) => _queueScenePlayback()),
-          ever<UnifiedEpisodeCatalog?>(c.unifiedCatalog, (_) => _queueScenePlayback()),
+          ever<UnifiedEpisodeCatalog?>(
+            c.unifiedCatalog,
+            (_) => _queueScenePlayback(),
+          ),
         ]);
       }
       _queueScenePlayback();
     }
-    super.initState();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!(ModalRoute.of(context)?.isCurrent ?? true) ||
+        !TickerMode.of(context)) {
+      _musicRequest?.cancel('Detail hidden');
+      _musicRequest = null;
+      _musicLoading = false;
+      unawaited(_music.stop());
+    } else if (_musicRequested &&
+        _musicAllowed &&
+        _musicRelease != null &&
+        _musicThemes.isEmpty &&
+        _musicRequest == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _musicRequest == null) unawaited(_loadMusic());
+      });
+    }
   }
 
   @override
   void dispose() {
+    for (final worker in _mobileMusicIdentityWorkers) {
+      worker.dispose();
+    }
+    _musicSettings.removeListener(_syncMusicSettings);
+    _musicRequest?.cancel('Detail closed');
+    _music.dispose();
     _scenePlaybackReady?.dispose();
     _historyPlaybackDeadline?.cancel();
-    for (final worker in _historyPlaybackReady) { worker.dispose(); }
+    for (final worker in _historyPlaybackReady) {
+      worker.dispose();
+    }
     _trailer?.cancel('Detail closed');
-    Get.delete<DetailPageController>(
-      tag: _controllerTag,
-    );
+    Get.delete<DetailPageController>(tag: _controllerTag);
     super.dispose();
   }
 
-  Widget _loadFailure() => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-    Text(c.error.value),
-    TextButton(onPressed: c.isLoading.value ? null : c.onRefresh, child: Text('search.retry'.i18n)),
-  ]));
+  Widget _loadFailure() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(c.error.value),
+        TextButton(
+          onPressed: c.isLoading.value ? null : c.onRefresh,
+          child: Text('search.retry'.i18n),
+        ),
+      ],
+    ),
+  );
 
   Widget _buildAndroidDetail(BuildContext context) {
     return Scaffold(
@@ -312,11 +747,17 @@ class _DetailPageState extends State<DetailPage> {
         if (c.error.value.isNotEmpty) {
           return _loadFailure();
         }
-        if (c.isLoading.value) return const Center(child: CircularProgressIndicator());
+        if (c.isLoading.value)
+          return const Center(child: CircularProgressIndicator());
         final tabs = [
           if (!LayoutUtils.isTablet) Tab(text: episodesString),
           Tab(text: 'detail.overview'.i18n),
           if (c.type == ExtensionType.bangumi) Tab(text: 'detail.cast'.i18n),
+          if (c.type == ExtensionType.bangumi)
+            Tab(
+              icon: const Icon(Icons.music_note_outlined),
+              text: 'detail.music'.i18n,
+            ),
         ];
 
         final content = DefaultTabController(
@@ -325,64 +766,60 @@ class _DetailPageState extends State<DetailPage> {
             controller: c.scrollController,
             headerSliverBuilder:
                 (BuildContext context, bool innerBoxIsScrolled) {
-              return [
-                SliverAppBar(
-                  pinned: true,
-                  floating: false,
-                  snap: false,
-                  primary: true,
-                  title: DetailAppbarTitle(
-                    c.detail?.title ?? '',
-                    controller: c.scrollController,
-                  ),
-                  flexibleSpace: DetailAppbarflexibleSpace(
-                    tag: _controllerTag,
-                  ),
-                  bottom: TabBar(
-                    tabs: tabs,
-                  ),
-                  actions: [
-                    // DetailTrackingButton
-                    DetailTrackingButton(
-                      tag: _controllerTag,
-                    ),
+                  return [
+                    SliverAppBar(
+                      pinned: true,
+                      floating: false,
+                      snap: false,
+                      primary: true,
+                      title: DetailAppbarTitle(
+                        c.detail?.title ?? '',
+                        controller: c.scrollController,
+                      ),
+                      flexibleSpace: DetailAppbarflexibleSpace(
+                        tag: _controllerTag,
+                      ),
+                      bottom: TabBar(isScrollable: true, tabs: tabs),
+                      actions: [
+                        // DetailTrackingButton
+                        DetailTrackingButton(tag: _controllerTag),
 
-                    // webview
-                    IconButton(
-                      onPressed: () {
-                        Get.to(
-                          WebViewPage(
-                            extensionRuntime: c.runtime.value!,
-                            url: c.url,
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.public),
-                    ),
-                    PopupMenuButton(
-                      icon: const Icon(Icons.more_vert),
-                      itemBuilder: (context) {
-                        return [
-                          if (c.detail != null)
-                            PopupMenuItem(
-                              child: ListTile(
-                                title: Text(
-                                  'detail.modify-tmdb-binding'.i18n,
-                                ),
-                                onTap: () {
-                                  Get.back();
-                                  c.modifyTMDBBinding();
-                                },
+                        // webview
+                        IconButton(
+                          onPressed: () {
+                            Get.to(
+                              WebViewPage(
+                                extensionRuntime: c.runtime.value!,
+                                url: c.url,
                               ),
-                            )
-                        ];
-                      },
-                    )
-                  ],
-                  expandedHeight: 400,
-                ),
-              ];
-            },
+                            );
+                          },
+                          icon: const Icon(Icons.public),
+                        ),
+                        PopupMenuButton(
+                          icon: const Icon(Icons.more_vert),
+                          itemBuilder: (context) {
+                            return [
+                              if (c.detail != null)
+                                PopupMenuItem(
+                                  child: ListTile(
+                                    title: Text(
+                                      'detail.modify-tmdb-binding'.i18n,
+                                    ),
+                                    onTap: () {
+                                      Get.back();
+                                      c.modifyTMDBBinding();
+                                    },
+                                  ),
+                                ),
+                            ];
+                          },
+                        ),
+                      ],
+                      expandedHeight: 400,
+                    ),
+                  ];
+                },
             body: Padding(
               padding: const EdgeInsets.all(8),
               child: SafeArea(
@@ -390,12 +827,8 @@ class _DetailPageState extends State<DetailPage> {
                 child: TabBarView(
                   children: [
                     if (!LayoutUtils.isTablet)
-                      DetailEpisodes(
-                        tag: _controllerTag,
-                      ),
-                    DetailOverView(
-                      tag: _controllerTag,
-                    ),
+                      DetailEpisodes(tag: _controllerTag),
+                    DetailOverView(tag: _controllerTag),
                     if (c.type == ExtensionType.bangumi)
                       Obx(() {
                         if (c.tmdbDetail == null ||
@@ -409,10 +842,8 @@ class _DetailPageState extends State<DetailPage> {
                                 onPressed: () {
                                   c.modifyTMDBBinding();
                                 },
-                                child: Text(
-                                  'detail.modify-tmdb-binding'.i18n,
-                                ),
-                              )
+                                child: Text('detail.modify-tmdb-binding'.i18n),
+                              ),
                             ],
                           );
                         }
@@ -447,6 +878,22 @@ class _DetailPageState extends State<DetailPage> {
                           itemCount: c.tmdbDetail!.casts.length,
                         );
                       }),
+                    if (c.type == ExtensionType.bangumi)
+                      DetailMusicTab(
+                        index: tabs.length - 1,
+                        onSelected: () {
+                          _selectMusicRelease(
+                            c.officialStructure.value?.seedId ??
+                                int.tryParse(c.aniListID.value),
+                          );
+                          _requestMusic();
+                        },
+                        onDeferred: _deferMusic,
+                        builder: (context, onDefer) => SingleChildScrollView(
+                          padding: const EdgeInsets.all(12),
+                          child: _musicPanel(onDefer: onDefer),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -458,10 +905,7 @@ class _DetailPageState extends State<DetailPage> {
             children: [
               Expanded(child: content),
               Expanded(
-                child: SafeArea(
-                    child: DetailEpisodes(
-                  tag: _controllerTag,
-                )),
+                child: SafeArea(child: DetailEpisodes(tag: _controllerTag)),
               ),
             ],
           );
@@ -478,70 +922,147 @@ class _DetailPageState extends State<DetailPage> {
       }
 
       if (c.isLoading.value) {
-        return const Center(
-          child: ProgressRing(),
-        );
+        return const Center(child: ProgressRing());
       }
-      final detail=c.detail;
-      if(detail==null)return _loadFailure();
+      final detail = c.detail;
+      if (detail == null) return _loadFailure();
       // Keep manga/novel layouts unchanged; this redesign is for anime.
-      if(c.type==ExtensionType.bangumi){
-        final tmdb=c.tmdbDetail,history=c.history.value,group=c.selectEpGroup.value;
-        final favorite=c.isFavorite.value,source=c.extension?.name??widget.package;
-        final structure=c.officialStructure.value;
-        final catalog=c.unifiedCatalog.value, catalogLoading=c.catalogLoading.value;
+      if (c.type == ExtensionType.bangumi) {
+        final tmdb = c.tmdbDetail,
+            history = c.history.value,
+            group = c.selectEpGroup.value;
+        final favorite = c.isFavorite.value,
+            source = c.extension?.name ?? widget.package;
+        final structure = c.officialStructure.value;
+        final catalog = c.unifiedCatalog.value,
+            catalogLoading = c.catalogLoading.value;
         final aniListId = structure?.seedId ?? int.tryParse(c.aniListID.value);
         return ValueListenableBuilder(
-          valueListenable:JiruHubStorage.settings.listenable(keys:[
-            SettingKey.episodeProgress,SettingKey.homePerformanceProfile,
-            SettingKey.homeAnimations,SettingKey.listMode,SettingKey.homeMetadata,SettingKey.tmdbKey,SettingKey.language,
-            UnifiedCatalogStore.qualityKey,UnifiedCatalogStore.qualityLearningKey,UnifiedCatalogStore.qualityProbeKey,UnifiedCatalogStore.preferencesKey,UnifiedCatalogStore.equivalencesKey,UnifiedCatalogStore.timelinesKey]),
-          builder:(context,box,_)=>AnimeDetailView(
-            detail:detail,tmdb:tmdb,history:history,group:group,
-            structure:structure,
-            catalog:box.get(SettingKey.homeMetadata)==true||c.localCatalogOnly?catalog:null,catalogLoading:catalogLoading,
-            canonicalProgress:catalog==null?const {}:EpisodeProgressStore.canonicalSnapshot(catalog,box.get(SettingKey.episodeProgress)),
-            originPackage:widget.package,onUnifiedPlay:_playUnified,unifiedBusy:_openingEpisode,
-            onEditTimelines:structure!=null&&!c.localCatalogOnly&&!_openingEpisode?_editTimelines:null,
-            equivalences:c.catalogEquivalences,onEditEquivalences:structure!=null&&tmdb?.mediaType=='tv'&&box.get(SettingKey.homeMetadata)==true?_editEquivalences:null,
-            progress:EpisodeProgressStore.decodeTitle(box.get(SettingKey.episodeProgress),widget.package,widget.url),
-            sourceName:source,scrollController:c.scrollController,
-            onGroup:(value)=>c.selectEpGroup.value=value,
-            onPlay:_playEpisode,favorite:favorite,onFavorite:_favorite,
-            episodeDownload:(group,index)=>EpisodeDownloadButton(request:c.originalDownloadRequest(group,index)),
-            unifiedDownload:(episode,preference)=>EpisodeDownloadButton(request:c.unifiedDownloadRequest(episode,preference)),
-            onTrailer:AnimeDiscovery.metadataEnabled?_openTrailer:null,
-            trailerBusy:_trailer!=null,
-            onBind:c.modifyTMDBBinding,
-            tracking:DetailTrackingButton(tag:_controllerTag),
-            loadSeason: (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty
-              ? (id,season) {
-                if(!c.sourceAvailable||c.tmdbDetail?.id!=id) return Future.value(<int,TmdbEpisodeArtwork>{});
-                return TmdbApi.getSeasonEpisodes(id,season);
-              }:null,
-            onRelated:(item){
-              if(!c.sourceAvailable)return;
-              final location=DiscoverNavigation.detailLocation(widget.package,item.url);
+          valueListenable: JiruHubStorage.settings.listenable(
+            keys: [
+              SettingKey.episodeProgress,
+              SettingKey.homePerformanceProfile,
+              SettingKey.homeAnimations,
+              SettingKey.listMode,
+              SettingKey.homeMetadata,
+              SettingKey.tmdbKey,
+              SettingKey.language,
+              SettingKey.animeThemesEnabled,
+              SettingKey.enableNSFW,
+              UnifiedCatalogStore.qualityKey,
+              UnifiedCatalogStore.qualityLearningKey,
+              UnifiedCatalogStore.qualityProbeKey,
+              UnifiedCatalogStore.preferencesKey,
+              UnifiedCatalogStore.equivalencesKey,
+              UnifiedCatalogStore.timelinesKey,
+            ],
+          ),
+          builder: (context, box, _) => AnimeDetailView(
+            detail: detail,
+            tmdb: tmdb,
+            history: history,
+            group: group,
+            aniListId: aniListId,
+            musicSection: _musicPanel(),
+            onMusicSelected: _requestMusic,
+            onReleaseChanged: _selectMusicRelease,
+            musicDismissEpoch: _musicDismissEpoch,
+            structure: structure,
+            catalog:
+                box.get(SettingKey.homeMetadata) == true || c.localCatalogOnly
+                ? catalog
+                : null,
+            catalogLoading: catalogLoading,
+            canonicalProgress: catalog == null
+                ? const {}
+                : EpisodeProgressStore.canonicalSnapshot(
+                    catalog,
+                    box.get(SettingKey.episodeProgress),
+                  ),
+            originPackage: widget.package,
+            onUnifiedPlay: _playUnified,
+            unifiedBusy: _openingEpisode,
+            onEditTimelines:
+                structure != null && !c.localCatalogOnly && !_openingEpisode
+                ? _editTimelines
+                : null,
+            equivalences: c.catalogEquivalences,
+            onEditEquivalences:
+                structure != null &&
+                    tmdb?.mediaType == 'tv' &&
+                    box.get(SettingKey.homeMetadata) == true
+                ? _editEquivalences
+                : null,
+            progress: EpisodeProgressStore.decodeTitle(
+              box.get(SettingKey.episodeProgress),
+              widget.package,
+              widget.url,
+            ),
+            sourceName: source,
+            scrollController: c.scrollController,
+            onGroup: (value) => c.selectEpGroup.value = value,
+            onPlay: _playEpisode,
+            favorite: favorite,
+            onFavorite: _favorite,
+            episodeDownload: (group, index) => EpisodeDownloadButton(
+              request: c.originalDownloadRequest(group, index),
+            ),
+            unifiedDownload: (episode, preference) => EpisodeDownloadButton(
+              request: c.unifiedDownloadRequest(episode, preference),
+            ),
+            onTrailer: AnimeDiscovery.metadataEnabled ? _openTrailer : null,
+            trailerBusy: _trailer != null,
+            onBind: c.modifyTMDBBinding,
+            tracking: DetailTrackingButton(tag: _controllerTag),
+            loadSeason:
+                (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty
+                ? (id, season) {
+                    if (!c.sourceAvailable || c.tmdbDetail?.id != id)
+                      return Future.value(<int, TmdbEpisodeArtwork>{});
+                    return TmdbApi.getSeasonEpisodes(id, season);
+                  }
+                : null,
+            onRelated: (item) {
+              if (!c.sourceAvailable) return;
+              final location = DiscoverNavigation.detailLocation(
+                widget.package,
+                item.url,
+              );
               if (location == null || item.url == widget.url) return;
               if (Platform.isAndroid) {
-                Get.to(() => DetailPage(url: item.url, package: widget.package,
-                  tag: DiscoverNavigation.detailTag(widget.package, item.url)));
+                Get.to(
+                  () => DetailPage(
+                    url: item.url,
+                    package: widget.package,
+                    tag: DiscoverNavigation.detailTag(widget.package, item.url),
+                  ),
+                );
               } else {
                 router.push(location);
               }
             },
             onPerson: _openPerson,
             onWork: (work) => openDetailWork(context, work),
-            extrasKey: (tmdb?.id, tmdb?.mediaType, aniListId,
-                box.get(SettingKey.homeMetadata), box.get(SettingKey.tmdbKey)?.hashCode,
-                box.get(SettingKey.language)),
+            extrasKey: (
+              tmdb?.id,
+              tmdb?.mediaType,
+              aniListId,
+              box.get(SettingKey.homeMetadata),
+              box.get(SettingKey.tmdbKey)?.hashCode,
+              box.get(SettingKey.language),
+            ),
             loadExtras: () async {
-              final loadTmdb = tmdb != null && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
+              final loadTmdb =
+                  tmdb != null &&
+                  (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
               final tmdbData = loadTmdb
                   ? TmdbApi.getDetailExtras(tmdb.id, tmdb.mediaType)
                   : Future.value(const DetailMediaExtras());
-              final relationData = aniListId != null && AnimeDiscovery.metadataEnabled
-                  ? AnimeDiscovery.relatedWorks(aniListId).onError((_, __) => const [])
+              final relationData =
+                  aniListId != null && AnimeDiscovery.metadataEnabled
+                  ? AnimeDiscovery.relatedWorks(
+                      aniListId,
+                    ).onError((_, __) => const [])
                   : Future.value(const <DetailWork>[]);
               final media = await tmdbData;
               final relations = await relationData;
@@ -551,11 +1072,17 @@ class _DetailPageState extends State<DetailPage> {
                 related: [...relations, ...media.related],
               );
             },
-            profile:HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile)),
-            animations:box.get(SettingKey.homeAnimations)!=false,
-            listMode:box.get(SettingKey.listMode)=='list',
-            onListMode:(value)=>JiruHubStorage.setSetting(SettingKey.listMode,value?'list':'grid'),
-          ));
+            profile: HomePerformanceProfile.parse(
+              box.get(SettingKey.homePerformanceProfile),
+            ),
+            animations: box.get(SettingKey.homeAnimations) != false,
+            listMode: box.get(SettingKey.listMode) == 'list',
+            onListMode: (value) => JiruHubStorage.setSetting(
+              SettingKey.listMode,
+              value ? 'list' : 'grid',
+            ),
+          ),
+        );
       }
       return Stack(
         children: [
@@ -566,114 +1093,114 @@ class _DetailPageState extends State<DetailPage> {
               noText: true,
               headers: c.detail?.headers,
             ),
-          ).blur(
-            begin: const Offset(10, 10),
-            end: const Offset(0, 0),
-          ),
+          ).blur(begin: const Offset(10, 10), end: const Offset(0, 0)),
           Positioned.fill(
             child: DetailBackgroundColor(controller: c.scrollController),
           ),
-          Positioned.fill(child: LayoutBuilder(
-            builder: (context, constraints) {
-              return SingleChildScrollView(
-                controller: c.scrollController,
-                padding: EdgeInsets.symmetric(
-                  horizontal: constraints.maxWidth > 1200 ? 150 : 20,
-                  vertical: 16,
-                ),
-                child: Column(
-                  children: [
-                    const SizedBox(height: 300),
-                    SizedBox(
-                      height: 330,
-                      child: Row(
-                        children: [
-                          if (c.detail!.cover != null)
-                            if (constraints.maxWidth > 600) ...[
-                              Container(
-                                width: 230,
-                                height: double.infinity,
-                                clipBehavior: Clip.antiAlias,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: CacheNetWorkImagePic(
-                                  c.detail?.cover ?? '',
-                                  headers: c.detail?.headers,
-                                  canFullScreen: true,
-                                ),
-                              ),
-                              const SizedBox(width: 30),
-                            ],
-                          Expanded(
-                              child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              SelectableText(
-                                c.detail?.title ?? '',
-                                style: const TextStyle(
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              DetailExtensionTile(tag: _controllerTag),
-                              const SizedBox(height: 20),
-                              Row(
-                                children: [
-                                  // 收藏按钮
-                                  DetailFavoriteButton(tag: _controllerTag),
-                                  const SizedBox(width: 8),
-                                  DetailTrackingButton(
-                                    tag: _controllerTag,
+          Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  controller: c.scrollController,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: constraints.maxWidth > 1200 ? 150 : 20,
+                    vertical: 16,
+                  ),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 300),
+                      SizedBox(
+                        height: 330,
+                        child: Row(
+                          children: [
+                            if (c.detail!.cover != null)
+                              if (constraints.maxWidth > 600) ...[
+                                Container(
+                                  width: 230,
+                                  height: double.infinity,
+                                  clipBehavior: Clip.antiAlias,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(8),
                                   ),
-                                  const SizedBox(width: 8),
-
-                                  if (c.tmdbDetail != null)
-                                    fluent.Button(
-                                      child: const Padding(
-                                        padding: EdgeInsets.only(
-                                            left: 10,
-                                            right: 10,
-                                            top: 5,
-                                            bottom: 5),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text("TMDB"),
-                                            SizedBox(width: 8),
-                                            Icon(fluent.FluentIcons.pop_expand)
-                                          ],
-                                        ),
-                                      ),
-                                      onPressed: () {
-                                        ExternalBrowserService.open(
-                                          Uri.parse(
-                                            "https://www.themoviedb.org/${c.tmdbDetail!.mediaType}/${c.tmdbDetail!.id}",
-                                          ),
-                                        );
-                                      },
+                                  child: CacheNetWorkImagePic(
+                                    c.detail?.cover ?? '',
+                                    headers: c.detail?.headers,
+                                    canFullScreen: true,
+                                  ),
+                                ),
+                                const SizedBox(width: 30),
+                              ],
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  SelectableText(
+                                    c.detail?.title ?? '',
+                                    style: const TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.bold,
                                     ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  DetailExtensionTile(tag: _controllerTag),
+                                  const SizedBox(height: 20),
+                                  Row(
+                                    children: [
+                                      // 收藏按钮
+                                      DetailFavoriteButton(tag: _controllerTag),
+                                      const SizedBox(width: 8),
+                                      DetailTrackingButton(tag: _controllerTag),
+                                      const SizedBox(width: 8),
+
+                                      if (c.tmdbDetail != null)
+                                        fluent.Button(
+                                          child: const Padding(
+                                            padding: EdgeInsets.only(
+                                              left: 10,
+                                              right: 10,
+                                              top: 5,
+                                              bottom: 5,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text("TMDB"),
+                                                SizedBox(width: 8),
+                                                Icon(
+                                                  fluent.FluentIcons.pop_expand,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          onPressed: () {
+                                            ExternalBrowserService.open(
+                                              Uri.parse(
+                                                "https://www.themoviedb.org/${c.tmdbDetail!.mediaType}/${c.tmdbDetail!.id}",
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
-                            ],
-                          )),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 30),
-                    if (c.detail?.episodes != null) DetailEpisodes(tag: _controllerTag),
-                    const SizedBox(height: 16),
-                    Obx(
-                      () {
+                      const SizedBox(height: 30),
+                      if (c.detail?.episodes != null)
+                        DetailEpisodes(tag: _controllerTag),
+                      const SizedBox(height: 16),
+                      Obx(() {
                         if (c.tmdbDetail == null ||
                             c.tmdbDetail!.backdrop == null) {
                           return const SizedBox();
                         }
                         final images = [
                           c.tmdbDetail!.backdrop!,
-                          ...c.tmdbDetail!.images
+                          ...c.tmdbDetail!.images,
                         ];
                         return fluent.Padding(
                           padding: const EdgeInsets.only(bottom: 16),
@@ -707,10 +1234,8 @@ class _DetailPageState extends State<DetailPage> {
                             ),
                           ),
                         );
-                      },
-                    ),
-                    Obx(
-                      () {
+                      }),
+                      Obx(() {
                         if (c.tmdbDetail == null ||
                             c.tmdbDetail!.casts.isEmpty) {
                           return const SizedBox();
@@ -727,16 +1252,18 @@ class _DetailPageState extends State<DetailPage> {
                                   final cast = c.tmdbDetail!.casts[index];
                                   String? url;
                                   if (cast.profilePath != null) {
-                                    url =
-                                        TmdbApi.getImageUrl(cast.profilePath!);
+                                    url = TmdbApi.getImageUrl(
+                                      cast.profilePath!,
+                                    );
                                   }
                                   return MouseRegion(
                                     cursor: SystemMouseCursors.click,
                                     child: GestureDetector(
                                       onTap: () => _openPerson(cast),
                                       child: Container(
-                                        padding:
-                                            const EdgeInsets.only(right: 16),
+                                        padding: const EdgeInsets.only(
+                                          right: 16,
+                                        ),
                                         width: 170,
                                         child: Column(
                                           children: [
@@ -773,10 +1300,8 @@ class _DetailPageState extends State<DetailPage> {
                             ),
                           ),
                         );
-                      },
-                    ),
-                    Obx(
-                      () {
+                      }),
+                      Obx(() {
                         if (c.detail?.desc == null) {
                           return const SizedBox();
                         }
@@ -788,67 +1313,62 @@ class _DetailPageState extends State<DetailPage> {
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               child: SelectableText(
                                 c.tmdbDetail?.overview ?? c.detail?.desc ?? '',
-                                style: const TextStyle(
-                                  height: 2,
-                                ),
+                                style: const TextStyle(height: 2),
                               ),
                             ),
                           ),
                         );
-                      },
-                    ),
-                    Obx(
-                      () {
+                      }),
+                      Obx(() {
                         if (c.tmdbDetail == null) {
                           return const SizedBox();
                         }
                         return CardTile(
                           title: 'detail.additional-info'.i18n,
-                          child: Wrap(children: [
-                            ...[
-                              _buildInfoTile(
-                                context,
-                                'tmdb.status'.i18n,
-                                c.tmdbDetail!.status,
-                              ),
-                              _buildInfoTile(
-                                context,
-                                'tmdb.genres'.i18n,
-                                c.tmdbDetail!.genres.join(', '),
-                              ),
-                              _buildInfoTile(
-                                context,
-                                'tmdb.languages'.i18n,
-                                c.tmdbDetail!.languages.join(', '),
-                              ),
-                              _buildInfoTile(
-                                context,
-                                'tmdb.release-date'.i18n,
-                                c.tmdbDetail!.releaseDate,
-                              ),
-                              _buildInfoTile(
-                                context,
-                                'tmdb.original-title'.i18n,
-                                c.tmdbDetail!.originalTitle,
-                              ),
-                              _buildInfoTile(
-                                context,
-                                'tmdb.runtime'.i18n,
-                                c.tmdbDetail!.runtime.toString(),
-                              ),
-                            ].map((e) => SizedBox(
-                                  width: 200,
-                                  child: e,
-                                )),
-                          ]),
+                          child: Wrap(
+                            children: [
+                              ...[
+                                _buildInfoTile(
+                                  context,
+                                  'tmdb.status'.i18n,
+                                  c.tmdbDetail!.status,
+                                ),
+                                _buildInfoTile(
+                                  context,
+                                  'tmdb.genres'.i18n,
+                                  c.tmdbDetail!.genres.join(', '),
+                                ),
+                                _buildInfoTile(
+                                  context,
+                                  'tmdb.languages'.i18n,
+                                  c.tmdbDetail!.languages.join(', '),
+                                ),
+                                _buildInfoTile(
+                                  context,
+                                  'tmdb.release-date'.i18n,
+                                  c.tmdbDetail!.releaseDate,
+                                ),
+                                _buildInfoTile(
+                                  context,
+                                  'tmdb.original-title'.i18n,
+                                  c.tmdbDetail!.originalTitle,
+                                ),
+                                _buildInfoTile(
+                                  context,
+                                  'tmdb.runtime'.i18n,
+                                  c.tmdbDetail!.runtime.toString(),
+                                ),
+                              ].map((e) => SizedBox(width: 200, child: e)),
+                            ],
+                          ),
                         );
-                      },
-                    )
-                  ],
-                ),
-              );
-            },
-          ))
+                      }),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
         ],
       );
     });
@@ -868,17 +1388,10 @@ Widget _buildInfoTile(BuildContext context, String title, String value) {
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
-      Text(
-        title,
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+      Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
-      SelectableText(
-        value,
-      ),
-      const SizedBox(height: 16)
+      SelectableText(value),
+      const SizedBox(height: 16),
     ],
   );
 }

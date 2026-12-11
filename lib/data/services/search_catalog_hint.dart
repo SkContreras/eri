@@ -6,7 +6,8 @@ import 'package:jiruhub/models/extension.dart';
 /// The current source version and official release must still be verified.
 class SearchCatalogHint {
   SearchCatalogHint({required Extension source,required ExtensionListItem item,
-    required this.releaseId,this.rootId,Iterable<SearchCatalogHint> alternatives=const []})
+    required this.releaseId,this.rootId,this.sourceIdentityConfirmed=true,
+    Iterable<SearchCatalogHint> alternatives=const []})
     : package=source.package,version=source.version,url=item.url,
       listedTitle=item.title,releaseDate=item.releaseDate,
       reportedCount=item.episodeCount,reportedId=item.anilistId,
@@ -17,6 +18,9 @@ class SearchCatalogHint {
   final String? releaseDate;
   final int releaseId;
   final int? rootId,reportedCount,reportedId,artworkId;
+  /// Discover supplies independent source evidence. A Home navigation hint
+  /// may select an ID to look up, but must still corroborate the fresh playlist.
+  final bool sourceIdentityConfirmed;
   final List<SearchCatalogHint> alternatives;
 
   bool applies(Extension? source,String destination,ExtensionDetail detail,

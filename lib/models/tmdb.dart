@@ -32,6 +32,10 @@ class TMDBDetail {
     this.seasonNumbers = const [],
     this.seasonEpisodeCounts = const {},
     this.seasonAirDates = const {},
+    this.seasonCovers = const {},
+    this.seasonTitles = const {},
+    this.seasonOverviews = const {},
+    this.alternativeTitles = const [],
   });
   final int id;
   final String mediaType;
@@ -50,6 +54,18 @@ class TMDBDetail {
   final List<int> seasonNumbers;
   final Map<int, int> seasonEpisodeCounts;
   final Map<int,String> seasonAirDates;
+  final Map<int,String> seasonCovers,seasonTitles,seasonOverviews;
+  final List<String> alternativeTitles;
+
+  static Map<int,String> readSeasonText(Object? raw) {
+    if(raw is! Map<Object?,Object?>)return const {};
+    return Map.unmodifiable({
+      for(final entry in raw.entries)
+        if(int.tryParse(entry.key.toString()) case final int season when season>=0)
+          if(entry.value case final String value when value.trim().isNotEmpty)
+            season:value.trim(),
+    });
+  }
   static Map<int,String> readSeasonDates(Object? raw) {
     if(raw is! Map<Object?,Object?>)return const {};
     final result=<int,String>{};

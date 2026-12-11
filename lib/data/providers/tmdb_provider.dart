@@ -109,7 +109,13 @@ class TmdbApi {
     String mediaType,
   ) async {
     final type = mediaType == 'movie' ? 'movie' : 'tv';
-    final data = await _get('$type/$id', {'append_to_response': 'credits,images'});
+    final data = await _get('$type/$id', {'append_to_response': 'credits,images,alternative_titles'});
+    return detailFromResponse(id,type,data);
+  }
+
+  static tmdb_model.TMDBDetail detailFromResponse(int id,String mediaType,
+      Map<String,dynamic> data) {
+    final type=mediaType=='movie'?'movie':'tv';
     final remoteId=data['id'];
     if(remoteId is! int||remoteId!=id)throw StateError('Invalid TMDB identity');
     String text(Object? value)=>value is String?value:'';
@@ -142,6 +148,17 @@ class TmdbApi {
       seasonEpisodeCounts:tmdb_model.TMDBDetail.readSeasonCounts({
         for(final s in seasons)if(s['season_number'] is int)s['season_number']:s['episode_count'],
       }),
+      seasonCovers:tmdb_model.TMDBDetail.readSeasonText({
+        for(final s in seasons)if(s['season_number'] is int)s['season_number']:s['poster_path'],
+      }),
+      seasonTitles:tmdb_model.TMDBDetail.readSeasonText({
+        for(final s in seasons)if(s['season_number'] is int)s['season_number']:s['name'],
+      }),
+      seasonOverviews:tmdb_model.TMDBDetail.readSeasonText({
+        for(final s in seasons)if(s['season_number'] is int)s['season_number']:s['overview'],
+      }),
+      alternativeTitles:rows(field(data['alternative_titles'],type=='movie'?'titles':'results'))
+        .map((row)=>text(row['title'])).where((title)=>title.trim().isNotEmpty).toSet().toList(),
     );
   }
 

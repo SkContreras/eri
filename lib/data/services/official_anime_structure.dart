@@ -10,7 +10,8 @@ class OfficialInstallment {
   OfficialInstallment({required this.id,required this.title,required List<String> aliases,
     required this.format,required this.count,required this.date,required this.finished,
     required this.prequels,required this.sequels,required this.related,
-    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false,this.anidbId})
+    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false,this.anidbId,
+    this.cover,this.backdrop,this.description,this.durationSeconds})
     :aliases=List.unmodifiable(aliases);
   final int id;
   final int? count,malId, airedCount, anidbId;
@@ -18,6 +19,9 @@ class OfficialInstallment {
   int get knownCount=>finished?(count??0):airing?(airedCount??0):0;
   final String title,format;
   final String? date;
+  /// Artwork belongs to this release, rather than to the series root.
+  final String? cover,backdrop,description;
+  final int? durationSeconds;
   final bool finished,relationsKnown;
   final List<String> aliases;
   final Set<int> prequels,sequels,related;
@@ -134,6 +138,8 @@ class OfficialInstallment {
       start=ExtensionListItem.readReleaseDate(parts.map((n)=>n.toString().padLeft(2,'0')).join('-'));
     }
     final count=value['episodes'],mal=value['idMal'],nextAiring=value['nextAiringEpisode'];
+    final artwork=value['coverImage'],duration=value['duration'];
+    String? text(Object? value)=>value is String&&value.trim().isNotEmpty?value.trim():null;
     final nextNumber=nextAiring is Map<Object?,Object?>?nextAiring['episode']:null;
     final airing=value['status']=='RELEASING';
     final aired=airing&&nextNumber is int&&nextNumber>0&&nextNumber<=20001
@@ -142,6 +148,9 @@ class OfficialInstallment {
       format:format,count:count is int&&count>0?count:null,malId:mal is int&&mal>0?mal:null,
       airing:airing,airedCount:aired,
       anidbId:value['sameeriAniDbId'] is int?value['sameeriAniDbId'] as int:null,
+      cover:artwork is Map<Object?,Object?>?text(artwork['extraLarge']??artwork['large']):null,
+      backdrop:text(value['bannerImage']),description:text(value['description']),
+      durationSeconds:duration is int&&duration>0&&duration<=600?duration*60:null,
       date:start,finished:value['status']=='FINISHED',relationsKnown:edges is List<Object?>,
       prequels:Set.unmodifiable(pre),sequels:Set.unmodifiable(next),related:Set.unmodifiable(related));
   }
@@ -226,7 +235,7 @@ class OfficialAnimeStructure {
       result[e.anilistId]=(season:e.season,firstEpisode:e.firstEpisode,count:e.count);
     }
     final reviewed=Map<int,OfficialSeasonPlacement>.unmodifiable(result);
-    if(!complete||!root.aliases.any((a)=>[tmdb.title,tmdb.originalTitle]
+    if(!complete||!root.aliases.any((a)=>SeasonResolver.aliases(tmdb)
         .any((t)=>SeasonTitle.key(t)==SeasonTitle.key(a)))||root.date==null||root.date!=tmdb.releaseDate)return result;
     var cursor=0;
     for(var i=0;i<seasons.length&&cursor<releases.length;i++){

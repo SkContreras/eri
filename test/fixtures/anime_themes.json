@@ -1,0 +1,55 @@
+{
+  "anime": [
+    {
+      "id": 10,
+      "name": "Example Series",
+      "slug": "example_series",
+      "resources": [{"site": "AniList", "external_id": 1}],
+      "animethemes": [
+        {
+          "id": 101,
+          "slug": "OP1",
+          "type": "OP",
+          "sequence": 1,
+          "song": {
+            "title": "A Song & Its Echo",
+            "artists": [{"name": "First Artist"}, {"name": "Second Artist"}]
+          },
+          "animethemeentries": [
+            {"id": 1, "spoiler": true, "nsfw": false, "episodes": "1-12", "videos": []},
+            {"id": 2, "spoiler": false, "nsfw": true, "episodes": "1", "videos": [
+              {"link": "https://v.animethemes.moe/Example-OP1-NSFW.webm", "audio": {"link": "https://a.animethemes.moe/Example-OP1-NSFW.ogg"}}
+            ]},
+            {"id": 3, "spoiler": false, "nsfw": false, "episodes": "2-12", "videos": [
+              {"link": "https://v.animethemes.moe/Example-OP1.webm", "audio": {"link": "https://a.animethemes.moe/Example-OP1.mp3"}},
+              {"link": "https://v.animethemes.moe/Example-OP1-NCBD1080.webm", "audio": {"link": "https://a.animethemes.moe/Example-OP1.ogg"}}
+            ]}
+          ]
+        },
+        {
+          "id": 102,
+          "slug": "OP2",
+          "type": "OP",
+          "sequence": 2,
+          "song": {"title": "Second Opening", "artists": []},
+          "animethemeentries": [
+            {"id": 4, "spoiler": false, "nsfw": false, "episodes": "13-24", "videos": [
+              {"link": "https://v.animethemes.moe/Example-OP2.webm", "audio": null}
+            ]}
+          ]
+        },
+        {
+          "id": 103,
+          "slug": "ED1",
+          "type": "ED",
+          "song": {"title": "Ending", "artists": []},
+          "animethemeentries": [
+            {"id": 5, "spoiler": true, "nsfw": false, "videos": [
+              {"link": "https://v.animethemes.moe/Example-ED1.webm", "audio": {"link": "https://a.animethemes.moe/Example-ED1.ogg"}}
+            ]}
+          ]
+        }
+      ]
+    }
+  ]
+}

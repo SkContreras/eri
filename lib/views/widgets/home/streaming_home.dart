@@ -7,6 +7,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
@@ -207,7 +208,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     );
     final known = _heroSources[item.identity];
     if (known != null && sources.containsKey(known.package)) {
-      _openSource(known);
+      _openSource(known, item:item);
       return;
     }
     final match = item.anilistId != null
@@ -223,7 +224,7 @@ class _StreamingHomeState extends State<StreamingHome> {
             sources: sources, current: current);
     if (!current()) return;
     if (match != null) {
-      _openSource(match);
+      _openSource(match, item:item);
     } else {
       showPlatformSnackbar(context: context, title: 'Disponibilidad',
         content: 'No se pudo confirmar un destino para este anime. Puedes buscarlo en las fuentes manualmente.',
@@ -238,11 +239,19 @@ class _StreamingHomeState extends State<StreamingHome> {
     router.go(Uri(path: '/search', queryParameters: {'q': title}).toString());
   }
 
-  void _openSource(HomeAnimeSource source) {
+  void _openSource(HomeAnimeSource source, {Featured? item}) {
     ++_openGeneration;
+    final runtime=ExtensionUtils.runtimes[source.package];
+    final id=item?.anilistId;
+    final hint=runtime!=null&&item!=null&&id!=null&&id>0&&!runtime.extension.nsfw
+      ?SearchCatalogHint(source:runtime.extension,item:ExtensionListItem(
+          title:item.title,url:source.url,episodeCount:item.episodeCount,
+          releaseDate:item.artworkYear?.toString(),anilistId:id),releaseId:id,
+          sourceIdentityConfirmed:false)
+      :null;
     router.push(Uri(path: '/detail', queryParameters: {
       'package': source.package, 'url': source.url,
-    }).toString());
+    }).toString(),extra:hint);
   }
 
   void _skipHero(Featured item) {
@@ -720,7 +729,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                     items: [for (final entry in entries) entry.item],
                     onOpen: (item) {
                       _recordInteraction(item, 'open');
-                      _openSource(entries.firstWhere((e) => e.item == item).source);
+                      _openSource(entries.firstWhere((e) => e.item == item).source, item:item);
                     },
                   );
                 },
@@ -735,7 +744,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                       .whereType<HomeAnimeSource>().firstOrNull;
                   if (local != null && item.anilistId == null) {
                     _recordInteraction(item, 'open');
-                    _openSource(local);
+                    _openSource(local, item:item);
                   } else {
                     _openRecommended(item);
                   }

@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
+import 'package:jiruhub/data/services/home_anime_identity.dart';
+import 'package:jiruhub/data/services/detail_metadata_identity.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -138,6 +140,7 @@ class DetailPageController extends GetxController {
   JiruHubDetail? _miruDetail;
 
   int _tmdbID = -1;
+  int _tmdbEpoch = 0;
   bool _closed = false, _refreshing = false;
   bool get _sourceAvailable => !_closed && runtime.value != null &&
       identical(ExtensionUtils.runtimes[package], runtime.value) &&
@@ -269,6 +272,7 @@ class DetailPageController extends GetxController {
   Future<void> onRefresh() async {
     if (_closed || _refreshing) return;
     _refreshing = true;
+    ++_tmdbEpoch;
     ++_structureEpoch;officialStructure.value=null;
     _resetCatalog();
     error.value = '';
@@ -391,6 +395,9 @@ class DetailPageController extends GetxController {
       final hint=searchCatalogHint;
       final hinted=permitted&&hint!=null&&hint.applies(extension,url,selected,knownIds:[linked,verified])
         ?hint.releaseId:null;
+      final homeId=permitted?DetailMetadataIdentity.homeId(
+        HomeAnimeIdentityStore.cached((package:package,url:url)),selected,
+        linkedId:linked,verifiedId:verified):null;
       final localFuture=OfflineAnimeDatabase.resolve(selected.title,
         count:counts.length==1?counts.single:null,verifiedId:existing);
       // Existing IDs do not depend on the optional local index lookup.
@@ -399,7 +406,7 @@ class DetailPageController extends GetxController {
       final local=await localFuture;
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       final known=existing??(local?.strong==true?local!.identity.anilist:null);
-      final target=known??hinted;
+      final target=known??hinted??homeId;
       Map<Object?,Object?>? raw;
       if(permitted){
         raw=remoteFuture!=null?await remoteFuture:target!=null&&target>0
@@ -410,8 +417,9 @@ class DetailPageController extends GetxController {
       var resolved=OfficialInstallment.decode(raw);
       // Revalidate the hint using the official metadata and fresh detail.
       // If it is stale, revert to normal title resolution without binding IDs.
-      if(permitted&&known==null&&hinted!=null&&
-          (resolved==null||!hint!.confirms(resolved,selected))){
+      if(permitted&&known==null&&(hinted!=null||homeId!=null)&&
+          (resolved==null||!resolved.exactTitle(selected.title)||
+            hinted!=null&&!hint!.confirms(resolved,selected))){
         raw=await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
         if(!current()||!AnimeDiscovery.metadataEnabled)return;
         resolved=OfficialInstallment.decode(raw);
@@ -443,7 +451,7 @@ class DetailPageController extends GetxController {
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
       if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title)||
         artworkId!=null&&artworkId!=seed.id)return;
-      final searchConfirmed=hint!=null&&hinted==seed.id&&(known==null||known==seed.id)&&hint.confirms(seed,selected)&&
+      final searchConfirmed=hint!=null&&hint.sourceIdentityConfirmed&&hinted==seed.id&&(known==null||known==seed.id)&&hint.confirms(seed,selected)&&
         (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id);
       var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id||searchConfirmed;
       if(!corroborated){
@@ -824,32 +832,36 @@ class DetailPageController extends GetxController {
   }
 
   Future<void> getTMDBDetail() async {
+    final epoch=++_tmdbEpoch,selected=detail;
     final stored = await DatabaseService.getTMDBDetail(_tmdbID);
-    if (!_sourceAvailable) return;
-    tmdbDetail = stored;
-    if (detail == null) {
-      return;
-    }
+    if (!_sourceAvailable || epoch!=_tmdbEpoch || !identical(selected,detail)) return;
+    // A late empty database read must not erase enrichment already supplied
+    // by the verified release graph while this request was pending.
+    if(tmdbDetail==null&&stored!=null)tmdbDetail = stored;
+    if (selected == null) return;
     if (tmdbDetail == null) {
-      await getRemoteTMDBDetail();
+      await getRemoteTMDBDetail(requestEpoch:epoch);
       return;
     }
-    await getRemoteTMDBDetail(id: tmdbDetail!.id, mediaType: tmdbDetail!.mediaType);
+    await getRemoteTMDBDetail(id: tmdbDetail!.id, mediaType: tmdbDetail!.mediaType,requestEpoch:epoch);
   }
 
-  Future<void> getRemoteTMDBDetail({int? id, String? mediaType}) async {
+  Future<void> getRemoteTMDBDetail({int? id, String? mediaType,int? requestEpoch}) async {
     final selected = detail;
     if (selected == null || !_sourceAvailable) return;
+    final epoch=requestEpoch??++_tmdbEpoch;
+    bool current()=>_sourceAvailable&&epoch==_tmdbEpoch&&identical(detail,selected);
+    if(!current())return;
     final remote = id != null && mediaType != null
         ? await TmdbApi.getDetail(id, mediaType)
         : type == ExtensionType.bangumi
           ? await TmdbApi.getAnimeSeriesDetail(selected.title)
           : await TmdbApi.getDetailBySearch(selected.title);
-    if (remote == null || !_sourceAvailable || !identical(detail, selected)) return;
+    if (remote == null || !current()) return;
     if(id==null&&tmdbDetail!=null)return;
     tmdbDetail = remote;
     final storedId = await DatabaseService.putTMDBDetail(remote.id, remote, remote.mediaType);
-    if (!_sourceAvailable || !identical(detail, selected)) return;
+    if (!current()) return;
     _tmdbID = storedId;
     await DatabaseService.putJiruHubDetail(package, url, selected,
       tmdbID: _tmdbID, anilistID: aniListID.value);

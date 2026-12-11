@@ -10,7 +10,7 @@ enum PreviewDiagnosticEvent {
   failure, staticArtwork, released, releaseFailed, circuitBlocked,
   alternative, providerQuery, providerLimited, providerFailed,
 }
-enum PreviewDiagnosticProvider { anilist, tmdb, jikan }
+enum PreviewDiagnosticProvider { anilist, tmdb, jikan, animeThemes }
 
 /// No arbitrary strings, exceptions, stack traces, URLs, IDs, request bodies
 /// or credentials are accepted. Existing log sink retains its opt-in policy.

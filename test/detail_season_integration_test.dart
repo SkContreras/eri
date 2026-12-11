@@ -1,0 +1,532 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/models/detail_media.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
+
+class _Series {
+  _Series({bool splitCour = false}) : tmdb = _metadata(splitCour) {
+    first = _release(41, 'Test Story', '2023-04-01', next: {42});
+    second = _release(
+      42,
+      splitCour ? 'Test Story Part 2' : 'Test Story Season 2',
+      splitCour ? '2023-07-01' : '2024-04-01',
+      pre: {41},
+    );
+    structure = OfficialAnimeStructure.build(first, [first, second]);
+    detail = _detail(first);
+    catalog = UnifiedEpisodeCatalog.build(structure, tmdb, [
+      for (final release in [first, second])
+        CatalogSourceDetail(
+          package: 'test-source',
+          version: '1',
+          name: 'Test source',
+          url: '/series/${release.id}',
+          detail: _detail(release),
+          releaseHint: release.id,
+          verifiedRelease: true,
+        ),
+    ]);
+  }
+
+  late final OfficialInstallment first, second;
+  late final OfficialAnimeStructure structure;
+  late final ExtensionDetail detail;
+  late final UnifiedEpisodeCatalog catalog;
+  final TMDBDetail tmdb;
+  static TMDBDetail _metadata(bool splitCour) => TMDBDetail(
+    id: 123,
+    mediaType: 'tv',
+    title: 'Test Story',
+    originalTitle: 'Test Story',
+    cover: '',
+    genres: const [],
+    languages: const [],
+    images: const [],
+    status: 'Ended',
+    casts: const [],
+    releaseDate: '2023-04-01',
+    runtime: 24,
+    seasonNumbers: splitCour ? const [1] : const [1, 2],
+    seasonEpisodeCounts: splitCour ? const {1: 4} : const {1: 2, 2: 2},
+    seasonAirDates: splitCour
+        ? const {1: '2023-04-01'}
+        : const {1: '2023-04-01', 2: '2024-04-01'},
+  );
+
+  static OfficialInstallment _release(
+    int id,
+    String title,
+    String date, {
+    Set<int> pre = const {},
+    Set<int> next = const {},
+  }) => OfficialInstallment(
+    id: id,
+    title: title,
+    aliases: [title],
+    format: 'TV',
+    count: 2,
+    date: date,
+    finished: true,
+    prequels: pre,
+    sequels: next,
+    related: const {},
+    cover: 'https://images.example.org/$id-poster.jpg',
+    backdrop: 'https://images.example.org/$id-banner.jpg',
+    description: 'Story for release $id',
+    durationSeconds: 1440,
+  );
+
+  static ExtensionDetail _detail(OfficialInstallment release) =>
+      ExtensionDetail(
+        title: release.title,
+        cover: release.cover,
+        episodes: [
+          ExtensionEpisodeGroup(
+            title: 'Episodes',
+            urls: [
+              for (var n = 1; n <= 2; n++)
+                ExtensionEpisode(name: 'Episode $n', url: '/${release.id}/$n'),
+            ],
+          ),
+        ],
+      );
+}
+
+Widget _view(
+  _Series series,
+  ScrollController scroll, {
+  Map<CanonicalEpisodeKey, EpisodeProgress> progress = const {},
+  ValueChanged<int?>? releaseChanged,
+  VoidCallback? musicSelected,
+  Future<void> Function(CanonicalEpisode, SourcePreference)? play,
+  DetailSeasonLoader? loadSeason,
+  int dismissMusic = 0,
+}) => MaterialApp(
+  home: Scaffold(
+    body: AnimeDetailView(
+      detail: series.detail,
+      sourceName: 'Test source',
+      scrollController: scroll,
+      group: 0,
+      onGroup: (_) {},
+      onPlay: (_, __) {},
+      favorite: false,
+      onFavorite: () {},
+      tmdb: series.tmdb,
+      structure: series.structure,
+      catalog: series.catalog,
+      canonicalProgress: progress,
+      onUnifiedPlay: play ?? (_, __) async {},
+      loadSeason: loadSeason,
+      animations: false,
+      aniListId: series.first.id,
+      onReleaseChanged: releaseChanged,
+      onMusicSelected: musicSelected,
+      musicSection: const Text('AUDIO QUEUE', key: ValueKey('test-music')),
+      musicDismissEpoch: dismissMusic,
+      loadExtras: () async => const DetailMediaExtras(),
+    ),
+  ),
+);
+
+void _desktop(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1500, 1100);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+String? _networkImageUrl(Image widget) {
+  final provider = widget.image;
+  final base = provider is ResizeImage ? provider.imageProvider : provider;
+  return base is NetworkImage ? base.url : null;
+}
+
+Future<void> _selectSeason(
+  WidgetTester tester,
+  int season, {
+  bool settle = true,
+  int? release,
+}) async {
+  final dropdown = find.byKey(const ValueKey('detail-unified-season'));
+  expect(dropdown, findsOneWidget);
+  final options = tester
+      .widget<DropdownButton<String>>(dropdown)
+      .items!
+      .where(
+        (item) =>
+            item.value?.startsWith('season:$season/release:') == true &&
+            (release == null || item.value!.endsWith('release:$release')),
+      )
+      .toList();
+  expect(options.length, 1);
+  final label = (options.single.child as Text).data!;
+  await tester.ensureVisible(dropdown);
+  await tester.tap(dropdown);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  await tester.tap(find.text(label).last);
+  await tester.pump();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+}
+
+void main() {
+  testWidgets(
+    'chosen canonical season updates hero, music identity and resume target',
+    (tester) async {
+      _desktop(tester);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final series = _Series();
+      expect(series.catalog.sections.map((s) => s.id), [
+        'season:1',
+        'season:2',
+      ]);
+      expect(
+        series.catalog.episodes.every((e) => e.destinations.isNotEmpty),
+        isTrue,
+      );
+      final releases = <int?>[], musicRequests = <int?>[];
+      final opened = <CanonicalEpisodeKey>[];
+      final progress = <CanonicalEpisodeKey, EpisodeProgress>{
+        (releaseId: 41, number: 2): const EpisodeProgress(
+          120,
+          1440,
+          savedAt: 100,
+        ),
+        (releaseId: 42, number: 1): const EpisodeProgress(
+          300,
+          1440,
+          savedAt: 200,
+        ),
+      };
+      await tester.pumpWidget(
+        _view(
+          series,
+          scroll,
+          progress: progress,
+          releaseChanged: releases.add,
+          musicSelected: () => musicRequests.add(releases.last),
+          play: (episode, _) async => opened.add(episode.key),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('detail-title'))).data,
+        series.second.title,
+      );
+      expect(releases.last, 42);
+      expect(musicRequests, isEmpty);
+
+      await _selectSeason(tester, 1);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('detail-title'))).data,
+        series.first.title,
+      );
+      expect(
+        tester
+            .widgetList<Cover>(find.byType(Cover))
+            .any((c) => c.url == series.first.cover),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<Cover>(find.byType(Cover))
+            .any((c) => c.url == series.second.cover),
+        isFalse,
+      );
+      expect(
+        tester.widgetList<Image>(find.byType(Image)).map(_networkImageUrl),
+        contains(series.first.backdrop),
+      );
+      expect(releases.last, 41);
+      await tester.ensureVisible(find.byKey(const ValueKey('detail-resume')));
+      await tester.tap(find.byKey(const ValueKey('detail-resume')));
+      expect(opened.last, (releaseId: 41, number: 2));
+
+      await tester.tap(find.byKey(const ValueKey('detail-tab-music')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('test-music')), findsOneWidget);
+      expect(musicRequests, [41]);
+      await tester.tap(find.byKey(const ValueKey('detail-tab-details')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('detail-tab-episodes')));
+      await tester.pumpAndSettle();
+      expect(musicRequests, [41]);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('detail-title'))).data,
+        series.first.title,
+      );
+      final selected = tester.widget<DropdownButton<String>>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is DropdownButton<String> &&
+              widget.value == 'season:1/release:41',
+        ),
+      );
+      expect(selected.value, 'season:1/release:41');
+
+      await _selectSeason(tester, 2);
+      expect(releases.last, 42);
+      expect(musicRequests, [41]);
+      expect(
+        tester
+            .widgetList<Cover>(find.byType(Cover))
+            .any((c) => c.url == series.second.cover),
+        isTrue,
+      );
+      expect(
+        tester.widgetList<Image>(find.byType(Image)).map(_networkImageUrl),
+        contains(series.second.backdrop),
+      );
+      await tester.tap(find.byKey(const ValueKey('detail-tab-music')));
+      await tester.pumpAndSettle();
+      expect(musicRequests, [41, 42]);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a late first-season artwork response cannot replace the selected season',
+    (tester) async {
+      _desktop(tester);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final series = _Series();
+      final first = Completer<Map<int, TmdbEpisodeArtwork>>();
+      final second = Completer<Map<int, TmdbEpisodeArtwork>>();
+      final calls = <int>[], releases = <int?>[];
+      await tester.pumpWidget(
+        _view(
+          series,
+          scroll,
+          releaseChanged: releases.add,
+          loadSeason: (id, season) {
+            expect(id, series.tmdb.id);
+            calls.add(season);
+            return season == 1 ? first.future : second.future;
+          },
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(calls, [1]);
+      await _selectSeason(tester, 2, settle: false);
+      expect(calls, [1, 2]);
+      second.complete({
+        1: const TmdbEpisodeArtwork(title: 'SELECTED SEASON TITLE'),
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('SELECTED SEASON TITLE'), findsOneWidget);
+      first.complete({
+        1: const TmdbEpisodeArtwork(title: 'STALE SEASON TITLE'),
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('STALE SEASON TITLE'), findsNothing);
+      expect(find.text('SELECTED SEASON TITLE'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('detail-title'))).data,
+        series.second.title,
+      );
+      expect(releases.last, 42);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'resuming the second cour uses its artwork and music within a shared TV season',
+    (tester) async {
+      _desktop(tester);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final series = _Series(splitCour: true);
+      expect(series.catalog.sections.length, 1);
+      expect(series.catalog.sections.single.release.id, 41);
+      expect(
+        series.catalog.episodes.every((e) => e.destinations.isNotEmpty),
+        isTrue,
+      );
+      final releases = <int?>[], musicRequests = <int?>[];
+      final opened = <CanonicalEpisodeKey>[];
+      final artworkCalls = <int>[];
+      await tester.pumpWidget(
+        _view(
+          series,
+          scroll,
+          progress: const {
+            (releaseId: 42, number: 1): EpisodeProgress(
+              120,
+              1440,
+              savedAt: 200,
+            ),
+          },
+          releaseChanged: releases.add,
+          musicSelected: () => musicRequests.add(releases.last),
+          play: (episode, _) async => opened.add(episode.key),
+          loadSeason: (_, season) async {
+            artworkCalls.add(season);
+            return {
+              for (var n = 1; n <= 4; n++)
+                n: TmdbEpisodeArtwork(
+                  title: 'COUR ${n <= 2 ? 1 : 2} EP ${n <= 2 ? n : n - 2}',
+                ),
+            };
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('detail-title'))).data,
+        series.second.title,
+      );
+      expect(releases.last, 42);
+      expect(artworkCalls, [1]);
+      expect(find.text('COUR 2 EP 1'), findsOneWidget);
+      expect(find.text('COUR 1 EP 1'), findsNothing);
+      expect(
+        tester
+            .widgetList<Cover>(find.byType(Cover))
+            .any((c) => c.url == series.second.cover),
+        isTrue,
+      );
+      await _selectSeason(tester, 1, release: 41);
+      expect(releases.last, 41);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('detail-title'))).data,
+        series.first.title,
+      );
+      expect(find.text('COUR 1 EP 1'), findsOneWidget);
+      expect(find.text('COUR 2 EP 1'), findsNothing);
+      expect(artworkCalls, [
+        1,
+      ], reason: 'Cours share the same verified TMDB season artwork.');
+      await tester.tap(find.byKey(const ValueKey('detail-resume')));
+      expect(opened, [(releaseId: 41, number: 1)]);
+      await _selectSeason(tester, 1, release: 42);
+      expect(releases.last, 42);
+      expect(artworkCalls, [1]);
+      await tester.tap(find.byKey(const ValueKey('detail-resume')));
+      expect(opened.last, (releaseId: 42, number: 1));
+      await tester.tap(find.byKey(const ValueKey('detail-tab-music')));
+      await tester.pumpAndSettle();
+      expect(musicRequests, [42]);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'fresh aliases on the same TMDB ID start previously unresolved episode artwork',
+    (tester) async {
+      _desktop(tester);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final source = _Series().detail;
+      final raw = <String, dynamic>{
+        'id': 123,
+        'name': 'Historia localizada',
+        'original_name': '日本語',
+        'first_air_date': '2023-04-01',
+        'seasons': [
+          {'season_number': 1, 'episode_count': 2, 'air_date': '2023-04-01'},
+        ],
+      };
+      final previous = TmdbApi.detailFromResponse(123, 'tv', raw);
+      final refreshed = TmdbApi.detailFromResponse(123, 'tv', {
+        ...raw,
+        'alternative_titles': {
+          'results': [
+            {'title': 'Test Story'},
+          ],
+        },
+      });
+      final calls = <int>[];
+      Widget build(TMDBDetail metadata) => MaterialApp(
+        home: Scaffold(
+          body: AnimeDetailView(
+            detail: source,
+            sourceName: 'Source',
+            scrollController: scroll,
+            tmdb: metadata,
+            group: 0,
+            onGroup: (_) {},
+            onPlay: (_, __) {},
+            favorite: false,
+            onFavorite: () {},
+            animations: false,
+            loadSeason: (_, season) async {
+              calls.add(season);
+              return {
+                1: const TmdbEpisodeArtwork(title: 'RESOLVED EPISODE TITLE'),
+              };
+            },
+          ),
+        ),
+      );
+      await tester.pumpWidget(build(previous));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      await tester.pumpWidget(build(refreshed));
+      await tester.pumpAndSettle();
+      expect(calls, [1]);
+      expect(find.text('RESOLVED EPISODE TITLE'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'dismissing music preserves season and does not request playback again',
+    (tester) async {
+      _desktop(tester);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final series = _Series();
+      var requested = 0;
+      final releases = <int?>[];
+      Widget build(int dismiss) => _view(
+        series,
+        scroll,
+        releaseChanged: releases.add,
+        musicSelected: () => requested++,
+        dismissMusic: dismiss,
+      );
+      await tester.pumpWidget(build(0));
+      await tester.pumpAndSettle();
+      await _selectSeason(tester, 2);
+      await tester.tap(find.byKey(const ValueKey('detail-tab-music')));
+      await tester.pumpAndSettle();
+      expect(requested, 1);
+      await tester.pumpWidget(build(1));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('test-music')), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is DropdownButton<String> &&
+              widget.value == 'season:2/release:42',
+        ),
+        findsOneWidget,
+      );
+      expect(requested, 1);
+      expect(releases.last, 42);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}

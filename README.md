@@ -71,6 +71,12 @@ Renovar cambia representantes y páginas consultadas. El pool mezcla recomendaci
 
 En **Ajustes → Diagnóstico → Recomendaciones** puedes comprobar los títulos reconocidos, comparar configuraciones con Hit@10, recall@10 y nDCG@10, y consultar o borrar los contadores locales. La prueba reserva hasta tres animes bien valorados y usa el mismo catálogo actual para todas las variantes; no es una predicción temporal ni una medición de cuántos títulos nuevos puede encontrar. Consulta [el algoritmo, sus límites y su evaluación](docs/recommendations.md).
 
+## Detalle por temporada y música
+
+Inicio y Buscar conservan la identidad del anime al abrir su ficha. La temporada o entrega seleccionada actualiza el título, la portada y el fondo, y mantiene coherentes las miniaturas, la acción de continuar y la música. Las listas de episodios originales y unificadas comparten cabecera y tarjetas con número sobre la imagen, botón central, título, fuente/calidad, progreso y duración.
+
+La pestaña **Música**, en escritorio y Android, obtiene openings y endings de **AnimeThemes** con un permiso propio desactivado inicialmente. El audio se inicia manualmente y se detiene antes de abrir un episodio o un tráiler. YouTube y Spotify son botones que abren el navegador. Consulta [el funcionamiento, la caché y los permisos](docs/anime-detail-music.md).
+
 ## Sitio web (Vite/React)
 
 El único proyecto web está en `Web/`. Desde la raíz del repositorio:

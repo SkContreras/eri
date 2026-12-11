@@ -97,7 +97,7 @@ void main(){
     expect(DetailEpisodeLayout.columns(1458,1),5);
     expect(DetailEpisodeLayout.columns(320,2),1);
     expect(DetailEpisodeLayout.columns(2500,1),5);
-    expect(DetailEpisodeLayout.gridHeight(320,1),202);
+    expect(DetailEpisodeLayout.gridHeight(320,1),closeTo(223.2,.01));
     expect(DetailEpisodeLayout.automaticSeason(group('Subtitulado',12),[0,1]),1);
     expect(DetailEpisodeLayout.automaticSeason(group('Subtitulado',12),[0,1,2]),isNull);
     expect(DetailEpisodeLayout.automaticSeason(group('Temporada 2',12),[0,1,2]),2);
@@ -150,7 +150,7 @@ void main(){
     expect(bars,contains(1.0));
     expect(bars,contains(closeTo(756/1422,.00001)));
     expect(bars,contains(0.0));
-    await tester.tap(find.text('detail.ascending'));
+    await tester.tap(find.byTooltip('detail.ascending'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Episodio 12').first);
     expect(opened.last,(group:0,index:11));
@@ -321,7 +321,7 @@ void main(){
     await tester.tap(find.byTooltip('detail.toggle-layout'));
     await tester.pumpAndSettle();
     expect(list,isTrue);
-    await tester.tap(find.text('detail.ascending'));
+    await tester.tap(find.byTooltip('detail.ascending'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Episodio 2').first);
     expect(opened.last,(group:1,index:1));

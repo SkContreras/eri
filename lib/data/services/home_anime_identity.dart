@@ -87,9 +87,10 @@ class KnownAnimeDestination {
   final int? id;
 }
 
-/// Recommendation-only associations. Never silently change the manually linked
-/// AniList tracking ID. The existing discovery permission purge removes these
-/// keys, and no network request is required to read an existing association.
+/// Associations learned by recommendations. Details may reuse one as lookup
+/// evidence, subject to metadata permission and fresh release validation.
+/// Never silently change the manually linked AniList tracking ID. The existing
+/// discovery permission purge removes these keys; reading them requires no I/O.
 class HomeAnimeIdentityStore {
   static String key(AnimeDestination source) =>
       'sameeri.discovery.v3.rec.identity.${jsonEncode([source.package, source.url])}';

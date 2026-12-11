@@ -15,6 +15,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
@@ -751,7 +752,7 @@ class _SettingsPageState extends State<SettingsPage> {
       );
 
   Widget _credentialsSection()=>SettingsSection(icon:Icons.key_outlined,
-    title:'settings.metadata-services'.i18n,subTitle:'AniList · TMDB · IMDb',
+    title:'settings.metadata-services'.i18n,subTitle:'AniList · TMDB · IMDb · AnimeThemes',
     content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                   SettingsIntpuTile(
               title: 'settings.tmdb-key'.i18n,
@@ -780,6 +781,9 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsTile(title:_t('Créditos de TMDB','TMDB attribution'),
         buildSubtitle:()=> 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
         onTap:()=>_openLink(Uri.parse('https://www.themoviedb.org'))),
+      SettingsTile(title:'detail.music-attribution'.i18n,
+        buildSubtitle:()=> 'settings.anime-themes-attribution'.i18n,
+        onTap:()=>_openLink(Uri.parse('https://animethemes.moe'))),
       SettingsTile(title:_t('Importar valoraciones IMDb autorizadas','Import authorized IMDb ratings'),
         buildSubtitle:()=>_t('Uso personal. Importa un JSON con correspondencias verificadas de AniList e IMDb.',
           'Personal use. Import JSON with verified AniList and IMDb mappings.')+' '+ImdbRatingProvider.attribution,
@@ -857,6 +861,10 @@ class _SettingsPageState extends State<SettingsPage> {
         buildSubtitle:()=> 'search.metadata-explanation'.i18n,
         buildValue:()=>AnimeDiscovery.discoverMetadataEnabled,
         onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.discoverOnlineMetadata,v)),
+      SettingsSwitchTile(title:'settings.anime-themes'.i18n,
+        buildSubtitle:()=> 'settings.anime-themes-description'.i18n,
+        buildValue:()=>AnimeThemesProvider.enabled,
+        onChanged:AnimeThemesProvider.setEnabled),
       SettingsSwitchTile(title:_t('Catálogo y recomendaciones en línea','Online catalog and recommendations'),
         buildSubtitle:()=>_t(
           'Muestra estrenos y tendencias, y consulta recomendaciones para hasta cinco títulos representativos. AniList puede recibir hasta veinte nombres del historial y la biblioteca para identificarlos, metadatos de IDs conocidos y hasta tres géneros o etiquetas derivados de tus gustos. Las notas, el progreso y los contadores de clics permanecen en el dispositivo. Al desactivar, Para ti usa solo el catálogo local y se eliminan los datos adicionales de reproducción.',
