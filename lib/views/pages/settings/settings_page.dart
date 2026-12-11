@@ -285,7 +285,7 @@ class _SettingsPageState extends State<SettingsPage> {
     try{
       await MiruLog.flush();
       final file=File(MiruLog.logFilePath);
-      if(!await file.exists()){_notice('settings.no-log-file'.i18n',error:true);return;}
+      if(!await file.exists()){_notice('settings.no-log-file'.i18n,error:true);return;}
       if(Platform.isAndroid){await Share.shareXFiles([XFile(file.path)]);}
       else{
         final destination=await FilePicker.platform.saveFile(type:FileType.custom,
