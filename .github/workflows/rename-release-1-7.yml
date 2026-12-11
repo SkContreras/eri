@@ -1,0 +1,21 @@
+name: Renombrar Release a Sameeri 1.7
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/rename-release-1-7.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  rename:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Cambiar solo el titulo visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit 'v0.1.6-merged.1' --repo "$GITHUB_REPOSITORY" --title 'Sameeri 1.7'
+          gh release view 'v0.1.6-merged.1' --repo "$GITHUB_REPOSITORY" --json name,tagName,url --jq '{name, tagName, url}'
