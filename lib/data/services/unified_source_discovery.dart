@@ -89,16 +89,22 @@ abstract final class UnifiedSourceDiscovery {
             try{
               var result=searchCache[alias];
               if(result==null){
-                var fetched=CatalogPageCache.shared.read(runtime,alias);
-                if(fetched==null){
+                final cachedPage = CatalogPageCache.shared.read(runtime, alias);
+                final List<ExtensionListItem> fetched;
+                if (cachedPage != null) {
+                  fetched = cachedPage;
+                } else {
                   requests++;
-                  fetched=await DiscoverRequestScheduler.shared.schedule(runtime,cancellation,()async{
-                    if(!active(runtime))throw const DiscoverCancelled();
-                    return runtime.search(alias,1);
-                  });
-                  if(active(runtime)&&pageRevision==CatalogPageCache.shared.revision)CatalogPageCache.shared.put(runtime,alias,fetched);
+                  fetched = await DiscoverRequestScheduler.shared.schedule<List<ExtensionListItem>>(
+                    runtime, cancellation, () async {
+                      if (!active(runtime)) throw const DiscoverCancelled();
+                      return runtime.search(alias, 1);
+                    });
+                  if (active(runtime) && pageRevision == CatalogPageCache.shared.revision) {
+                    CatalogPageCache.shared.put(runtime, alias, fetched);
+                  }
                 }
-                result=fetched.take(50).toList(growable:false);
+                result = fetched.take(50).toList(growable: false);
                 searchCache[alias]=result;
               }
               if(!active(runtime))break;

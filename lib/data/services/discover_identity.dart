@@ -168,13 +168,19 @@ class DiscoverIdentityIndex {
       }
       return result;
     }
-    final listed=candidatesFor(item.title);
-    final cached=local?.title==null?<int>{}:candidatesFor(local!.title!);
-    if(listed.isNotEmpty&&cached.isNotEmpty&&listed.intersection(cached).isEmpty){
-      return const CatalogIdentity(conflict:true);
+    final listed = candidatesFor(item.title);
+    final cachedTitle = local?.title;
+    final cached = <int>{};
+    if (cachedTitle != null) {
+      cached.addAll(candidatesFor(cachedTitle));
     }
-    final candidates=listed.isNotEmpty&&cached.isNotEmpty
-      ?listed.intersection(cached):<int>{...listed,...cached};
+    final candidates = <int>{...listed, ...cached};
+    if (listed.isNotEmpty && cached.isNotEmpty) {
+      candidates.retainAll(listed.intersection(cached));
+      if (candidates.isEmpty) {
+        return const CatalogIdentity(conflict: true);
+      }
+    }
     final linked = local?.id;
     if (linked != null && linked > 0) {
       final row = _byId[linked];
