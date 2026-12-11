@@ -33,13 +33,14 @@ class KitsuEpisodeArtwork {
     final ids = <String>{};
     final records = mapping.data?['data'];
     if (records is! List) throw const FormatException('Invalid Kitsu mapping');
-    for (final row in records.whereType<Map>()) {
+    for (final row in records.whereType<Map<String, dynamic>>()) {
       final attributes = row['attributes'];
       if (row['type'] != 'mappings' ||
           attributes is! Map ||
           attributes['externalSite'] != 'myanimelist/anime' ||
-          attributes['externalId'].toString() != '$malId')
+          attributes['externalId'].toString() != '$malId') {
         continue;
+      }
       final item = row['relationships']?['item']?['data'];
       if (item is Map &&
           item['type'] == 'anime' &&
@@ -48,8 +49,9 @@ class KitsuEpisodeArtwork {
         ids.add(item['id'] as String);
       }
     }
-    if (ids.length != 1 || mapping.data?['links']?['next'] != null)
+    if (ids.length != 1 || mapping.data?['links']?['next'] != null) {
       return const {};
+    }
 
     final images = <int, String>{};
     final seen = <int>{};
@@ -66,7 +68,7 @@ class KitsuEpisodeArtwork {
       );
       final data = response.data?['data'];
       if (data is! List) throw const FormatException('Invalid Kitsu episodes');
-      for (final row in data.whereType<Map>()) {
+      for (final row in data.whereType<Map<String, dynamic>>()) {
         final attrs = row['attributes'];
         if (row['type'] != 'episodes' || attrs is! Map) continue;
         final number = attrs['number'];
@@ -88,8 +90,9 @@ class KitsuEpisodeArtwork {
           images[number] = image.toString();
         }
       }
-      if (data.length < _pageSize || response.data?['links']?['next'] == null)
+      if (data.length < _pageSize || response.data?['links']?['next'] == null) {
         break;
+      }
     }
     return Map.unmodifiable(images);
   }

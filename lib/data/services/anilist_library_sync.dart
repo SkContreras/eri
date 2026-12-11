@@ -72,14 +72,14 @@ class AniListLibrarySync {
   Future<void>? _flight;
   DateTime? _lastRefresh;
   String? _lastOwner;
-  Map? _indexedMirror;
+  Map<Object?, Object?>? _indexedMirror;
   Map<int, AniListLibraryEntry> _mappedEntries = const {};
 
   static bool get connected => AniListProvider.anilistToken.isNotEmpty;
 
-  static Map _settingsMap(String key) {
+  static Map<Object?, Object?> _settingsMap(String key) {
     final value = JiruHubStorage.settings.get(key);
-    return value is Map ? value : const {};
+    return value is Map<Object?, Object?> ? value : const {};
   }
 
   Map<int, AniListLibraryEntry> _storedEntries(String owner) {
@@ -143,10 +143,9 @@ class AniListLibrarySync {
       if (raw is List)
         for (final id in raw.whereType<int>())
           if (id > 0) id: true,
-      if (raw is Map)
-        for (final entry in raw.entries)
-          if (entry.key is int && entry.key > 0 && entry.value is bool)
-            entry.key as int: entry.value as bool,
+      if (raw is Map<Object?, Object?>)
+        for (final MapEntry(:key, :value) in raw.entries)
+          if (key is int && key > 0 && value is bool) key: value,
     };
   }
 
