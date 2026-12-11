@@ -3,6 +3,7 @@ import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'preview_player.dart';
+import 'youtube_bridge_protocol.dart';
 
 /// Platform bridge contract. A WebKitGTK or WebView2 host implements this
 /// using the official iframe player API, not extracted media URLs.
@@ -25,16 +26,46 @@ abstract class VisibilityAwareYouTubeHost implements YouTubePreviewHost {
   Future<void> setVisible(bool visible);
 }
 
-class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePreviewPlayer, PreferredPreviewAudio {
+abstract interface class YouTubeMusicPlayback {
+  Stream<YouTubeTimeline> get timeline;
+  Future<void> seek(Duration position);
+}
+
+class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePreviewPlayer, PreferredPreviewAudio, YouTubeMusicPlayback, ConfigurablePreviewDuration {
   YouTubePreviewPlayer(this._host);
   final YouTubePreviewHost _host;
   bool _disposed = false;
   bool _loaded = false;
 
   @override
+  void setPreviewLimit(Duration? limit) {
+    final host = _host;
+    if (host is ConfigurablePreviewDuration) {
+      (host as ConfigurablePreviewDuration).setPreviewLimit(limit);
+    }
+  }
+
+  @override
+  Stream<YouTubeTimeline> get timeline {
+    final host = _host;
+    return host is YouTubeMusicPlayback
+        ? (host as YouTubeMusicPlayback).timeline
+        : const Stream.empty();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    _ensureActive();
+    final host = _host;
+    if (_loaded && host is YouTubeMusicPlayback) {
+      await (host as YouTubeMusicPlayback).seek(position);
+    }
+  }
+
+  @override
   bool get preferredMuted {
     final host = _host;
-    return host is PreferredPreviewAudio ? (host as PreferredPreviewAudio).preferredMuted : true;
+    return host is PreferredPreviewAudio ? (host as PreferredPreviewAudio).preferredMuted : false;
   }
 
   @override

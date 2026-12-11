@@ -70,8 +70,8 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(created, 1);
-    expect(player.calls, ['mute:true','load:abcdefghijk','play','reset',
-      'mute:true','load:abcdefghij2','play']);
+    expect(player.calls, ['mute:false','load:abcdefghijk','play','reset',
+      'mute:false','load:abcdefghij2','play']);
     final episode = gate.reserveEpisode();
     await tester.pump();
     await episode.ready;

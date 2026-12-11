@@ -21,6 +21,7 @@ import 'package:jiruhub/views/pages/extension/extension_settings_page.dart';
 import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
 import 'package:jiruhub/views/pages/main_page.dart';
+import 'package:jiruhub/views/pages/music_library_page.dart';
 import 'package:jiruhub/views/pages/search/extension_searcher_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/views/pages/settings/settings_page.dart';
@@ -61,6 +62,10 @@ final router = GoRouter(
         GoRoute(
           path: '/downloads',
           builder: (context, state) => _animation(const DownloadsPage()),
+        ),
+        GoRoute(
+          path: '/music',
+          builder: (context, state) => _animation(const MusicLibraryPage()),
         ),
         GoRoute(
           path: '/favorites',

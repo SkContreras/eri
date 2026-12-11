@@ -156,7 +156,7 @@ class FeaturedMediaController extends ChangeNotifier {
   HomePerformanceProfile _profile = HomePerformanceProfile.balanced;
   bool _playbackChanging = false;
   bool _muteChanging = false;
-  Duration _limit = const Duration(seconds: 30);
+  Duration? _limit = const Duration(seconds: 30);
   // Controllers sharing a playback gate also serialize native operations.
   // A separate test/session gate never inherits an old pending Future.
 
@@ -185,13 +185,14 @@ class FeaturedMediaController extends ChangeNotifier {
 
   void select(TrailerAsset? asset, {required bool enabled,
       HomePerformanceProfile profile = HomePerformanceProfile.balanced,
-      Duration? limit}) {
+      Duration? limit, bool fullPreview = false}) {
     if (_disposed) return;
     final previousProfile = _profile;
     _recommendationLookup = null;
     _profile = profile;
     final requested = limit ?? profile.previewLimit;
-    _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
+    final capped = requested < profile.previewLimit ? requested : profile.previewLimit;
+    _limit = fullPreview ? null : capped;
     final generation = ++_generation;
     _alternatives.clear();
     _retriedUnknown = false;
@@ -201,7 +202,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _started = false;
     _timer?.cancel();
     error = null;
-    if (!enabled || _scrollPaused || _isolation.episodeReserved || !profile.autoplay || _limit <= Duration.zero || asset == null) {
+    if (!enabled || _scrollPaused || _isolation.episodeReserved || !profile.autoplay || capped <= Duration.zero || asset == null) {
       _release();
       _state(FeaturedMediaState.idle);
       return;
@@ -282,12 +283,12 @@ class FeaturedMediaController extends ChangeNotifier {
   /// Resolves the active selection when embedded YouTube is enabled.
   void selectAnime(Featured anime, {required bool enabled,
       required HomePerformanceProfile profile, bool allowYouTube = false,
-      Duration? limit, bool immediate = false,
+      Duration? limit, bool fullPreview = false, bool immediate = false,
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve,
       Future<List<TrailerAsset>> Function(CancelToken, bool Function())? resolveAlternatives}) {
     if (!enabled || _scrollPaused || !profile.autoplay || _isolation.episodeReserved ||
         (!allowYouTube && resolve == null && resolveAlternatives == null)) {
-      select(null, enabled: enabled, profile: profile, limit: limit);
+      select(null, enabled: enabled, profile: profile, limit: limit, fullPreview: fullPreview);
       return;
     }
     if (_disposed) return;
@@ -302,8 +303,9 @@ class FeaturedMediaController extends ChangeNotifier {
     _started = false;
     _profile = profile;
     final requested = limit ?? profile.previewLimit;
-    _limit = requested < profile.previewLimit ? requested : profile.previewLimit;
-    if (_limit <= Duration.zero) { _release(); _state(FeaturedMediaState.idle); return; }
+    final capped = requested < profile.previewLimit ? requested : profile.previewLimit;
+    _limit = fullPreview ? null : capped;
+    if (capped <= Duration.zero) { _release(); _state(FeaturedMediaState.idle); return; }
     error = null;
     // Publish the waiting phase only after the old surface is detached.
     state = FeaturedMediaState.waiting;
@@ -501,13 +503,16 @@ class FeaturedMediaController extends ChangeNotifier {
         return;
       }
       final player = _player!;
+      if (player is ConfigurablePreviewDuration) {
+        (player as ConfigurablePreviewDuration).setPreviewLimit(_limit);
+      }
       _ready = false;
       _subscription = player.events.listen((event) => _onEvent(event, generation),
         onError: (Object _) => _finish(generation,
           error: const TrailerError(TrailerErrorKind.playback)),
         onDone: () => _finish(generation,
           error: const TrailerError(TrailerErrorKind.unavailable)));
-      muted = player is PreferredPreviewAudio ? (player as PreferredPreviewAudio).preferredMuted : true;
+      muted = player is PreferredPreviewAudio ? (player as PreferredPreviewAudio).preferredMuted : _profile.previewStartsMuted;
       if (_current(generation)) _notifyIfChanged();
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.muteStart, generation: generation);
@@ -566,12 +571,21 @@ class FeaturedMediaController extends ChangeNotifier {
           if (asset != null) _circuit.success(asset.source);
           _log(PreviewDiagnosticEvent.playbackStarted);
           _timer?.cancel();
-          _timer = Timer(_limit, () {
+          final limit = _limit;
+          _timer = limit == null ? null : Timer(limit, () {
             if (_current(generation)) _log(PreviewDiagnosticEvent.durationLimit);
             _finish(generation);
           });
         }
         _state(FeaturedMediaState.playing);
+        break;
+      case PreviewEventType.interactionRequired:
+        if (_ready && !_scrollPaused) {
+          videoVisible = true;
+          playing = false;
+          if (!_started) _waitForPreview(generation, _profile.previewStartTimeout);
+          _state(FeaturedMediaState.paused);
+        }
         break;
       case PreviewEventType.paused:
         if (_started && state != FeaturedMediaState.waiting) {

@@ -25,7 +25,44 @@ class SavedAudioHost extends FakeHost implements PreferredPreviewAudio {
   }
 }
 
+class TimingHost extends FakeHost implements ConfigurablePreviewDuration {
+  TimingHost({super.autoConfirm});
+  final limits = <Duration?>[];
+  @override
+  void setPreviewLimit(Duration? limit) => limits.add(limit);
+}
+
 void main() {
+  testWidgets('full trailer keeps audible playback active past the short limit', (tester) async {
+    final gate = PlaybackIsolation();
+    final host = TimingHost(autoConfirm: false);
+    final media = FeaturedMediaController(
+      isolation: gate,
+      createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)),
+    );
+    const featured = Featured(title: 'Trailer', overview: '', meta: [], backdrop: '', reason: '', match: null);
+    media.selectAnime(featured, enabled: true, profile: HomePerformanceProfile.balanced,
+      fullPreview: true, immediate: true, resolve: (_, __) async => TrailerAsset.youtube('abcdefghijk'));
+    await tester.pump();
+    await tester.pump();
+    expect(host.limits, [null]);
+    expect(host.calls, contains('muted:false'));
+    host.stream.add(const PreviewEvent(PreviewEventType.interactionRequired));
+    await tester.pump();
+    expect(media.state, FeaturedMediaState.paused);
+    expect(media.videoVisible, isTrue);
+    host.stream.add(const PreviewEvent(PreviewEventType.playing));
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 3));
+    expect(media.state, FeaturedMediaState.playing);
+    host.stream.add(const PreviewEvent(PreviewEventType.completed));
+    await tester.pump();
+    expect(media.state, FeaturedMediaState.finished);
+    media.dispose();
+    await tester.pump();
+    gate.dispose();
+  });
+
   testWidgets('duplicate playback events do not notify unchanged UI state', (tester) async {
     final gate = PlaybackIsolation();
     final host = FakeHost();

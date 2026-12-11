@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart' show Get, GetNavigation;
 import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -19,8 +20,11 @@ import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 
-String downloadsText(BuildContext context, String es, String en) =>
-  Localizations.localeOf(context).languageCode == 'es' ? es : en;
+String downloadsText(BuildContext context, String es, String en) {
+  final locale =
+      FlutterI18n.currentLocale(context) ?? Localizations.localeOf(context);
+  return locale.languageCode == 'es' ? es : en;
+}
 
 String downloadStateLabel(BuildContext c, DownloadState state) => switch (state) {
   DownloadState.queued => downloadsText(c, 'En cola', 'Queued'),
@@ -93,9 +97,31 @@ class DownloadsPage extends StatefulWidget {
   State<DownloadsPage> createState() => _DownloadsPageState();
 }
 
+enum _DownloadFilter {
+  all,
+  active,
+  completed,
+  errors;
+
+  static _DownloadFilter forEntry(DownloadEntry entry) => switch (entry.state) {
+    DownloadState.completed => completed,
+    DownloadState.failed ||
+    DownloadState.unavailable ||
+    DownloadState.cancelled => errors,
+    _ => active,
+  };
+
+  String label(BuildContext context) => switch (this) {
+    all => downloadsText(context, 'Todas', 'All'),
+    active => downloadsText(context, 'En curso', 'In progress'),
+    completed => downloadsText(context, 'Completadas', 'Completed'),
+    errors => downloadsText(context, 'Errores', 'Errors'),
+  };
+}
+
 class _DownloadsPageState extends State<DownloadsPage> {
   final manager = episodeDownloads;
-  int filter = 0;
+  _DownloadFilter _filter = _DownloadFilter.all;
   bool _openingOpenCatalog = false;
   static const _openPackage = 'eriopenanimation';
 
@@ -165,14 +191,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  bool _matches(DownloadEntry entry) => switch (filter) {
-    1 => entry.running || entry.state == DownloadState.paused,
-    2 => entry.state == DownloadState.completed,
-    3 => const {DownloadState.failed, DownloadState.unavailable,
-      DownloadState.cancelled}.contains(entry.state),
-    _ => true,
-  };
-
   Future<void> _delete(DownloadEntry entry) async {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: Text(downloadsText(c, 'Eliminar descarga', 'Delete download')),
@@ -195,106 +213,634 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  Widget _entry(DownloadEntry entry) {
+  Widget _header(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 16,
+      runSpacing: 14,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _DownloadIcon(
+              icon: Icons.download_rounded,
+              color: colors.primary,
+              size: 48,
+            ),
+            const SizedBox(width: 14),
+            Flexible(
+              child: Text(
+                downloadsText(context, 'Descargas', 'Downloads'),
+                style: theme.textTheme.headlineLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        OutlinedButton.icon(
+          onPressed: _openingOpenCatalog ? null : _openDownloadableCatalog,
+          icon: const Icon(Icons.video_library_outlined, size: 18),
+          label: Text(
+            downloadsText(
+              context,
+              'Catálogo de animación libre',
+              'Open animation catalog',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _storage(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final folder = manager.folder;
+    final bytes = manager.totalBytes;
+    final quota = manager.quotaBytes;
+    return _DownloadPanel(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _DownloadIcon(
+                  icon: Icons.storage_rounded,
+                  color: colors.primary,
+                  size: 34,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    downloadsText(context, 'Almacenamiento', 'Storage'),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              downloadSize(bytes),
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              downloadsText(
+                context,
+                'de ${downloadSize(quota)}',
+                'of ${downloadSize(quota)}',
+              ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+              value: (bytes / quota).clamp(0.0, 1.0),
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(8),
+              semanticsLabel: downloadsText(
+                context,
+                'Cuota de descargas usada',
+                'Download quota used',
+              ),
+            ),
+            const SizedBox(height: 14),
+            Divider(color: colors.outlineVariant),
+            if (folder != null) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Tooltip(
+                      message: folder,
+                      child: Text(
+                        paths.basename(folder),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    tooltip: downloadsText(context, 'Copiar ruta', 'Copy path'),
+                    onPressed: () => Clipboard.setData(ClipboardData(text: folder)),
+                  ),
+                ],
+              ),
+            ],
+            Tooltip(
+              message: manager.canChangeFolder || !manager.ready
+                  ? ''
+                  : downloadsText(
+                      context,
+                      'Vacía la biblioteca para mover la carpeta.',
+                      'Empty the library to change its folder.',
+                    ),
+              child: TextButton.icon(
+                onPressed: manager.canChangeFolder ? _chooseFolder : null,
+                icon: const Icon(Icons.folder_open_rounded, size: 18),
+                label: Text(
+                  downloadsText(context, 'Cambiar carpeta', 'Change folder'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _series(BuildContext context, List<DownloadEntry> entries) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final count = entries.length;
+    final title = entries.first.title;
+    return _DownloadPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  Color.alphaBlend(
+                    colors.primary.withValues(alpha: .11),
+                    colors.surfaceContainerHigh,
+                  ),
+                  colors.surfaceContainerHigh,
+                ],
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  _DownloadIcon(
+                    icon: Icons.video_library_rounded,
+                    color: colors.primary,
+                    size: 48,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          count == 1
+                              ? downloadsText(
+                                  context,
+                                  '1 episodio',
+                                  '1 episode',
+                                )
+                              : downloadsText(
+                                  context,
+                                  '$count episodios',
+                                  '$count episodes',
+                                ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          for (final entry in entries) ...[
+            Divider(
+              height: 1,
+              color: colors.outlineVariant.withValues(alpha: .65),
+            ),
+            _entry(context, entry),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _entry(BuildContext context, DownloadEntry entry) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final typography = theme.textTheme;
     final playing = manager.isPlaying(entry.id);
     final completed = entry.state == DownloadState.completed;
-    final retry = manager.canRetry(entry.id) && !entry.running && !completed;
-    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(completed ? Icons.check_circle_outline : Icons.movie_outlined, size: 28),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(entry.episode, style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text(entry.group, maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(downloadStateLabel(context, entry.state) + ' · ' + downloadSize(entry.received)),
-          ])),
-          if (entry.canOpen) IconButton(icon: const Icon(Icons.play_arrow),
-            tooltip: downloadsText(context, 'Reproducir', 'Play'),
-            onPressed: playing ? null : () => openDownloadedEpisode(context, entry)),
-          if (entry.running) ...[
-            IconButton(icon: const Icon(Icons.pause), tooltip: downloadsText(context, 'Pausar', 'Pause'),
-              onPressed: () => manager.stop(entry.id, pause: true)),
-            IconButton(icon: const Icon(Icons.close), tooltip: downloadsText(context, 'Cancelar', 'Cancel'),
-              onPressed: () => manager.stop(entry.id, pause: false)),
+    final retry = !entry.running && !completed && manager.canRetry(entry.id);
+    final (statusIcon, statusColor) = switch (entry.state) {
+      DownloadState.completed => (
+        Icons.check_circle_outline_rounded,
+        theme.brightness == Brightness.dark
+            ? const Color(0xff9bdfbc)
+            : const Color(0xff176944),
+      ),
+      DownloadState.failed ||
+      DownloadState.unavailable => (Icons.error_outline_rounded, colors.error),
+      DownloadState.cancelled => (
+        Icons.cancel_outlined,
+        colors.onSurfaceVariant,
+      ),
+      DownloadState.paused => (
+        Icons.pause_circle_outline_rounded,
+        colors.tertiary,
+      ),
+      _ => (Icons.downloading_rounded, colors.primary),
+    };
+    final episode = entry.episode.trim();
+    final title = RegExp(r'^\d+(?:[.,]\d+)?$').hasMatch(episode)
+        ? downloadsText(context, 'Episodio $episode', 'Episode $episode')
+        : episode;
+    final edition = entry.group
+        .split(' · ')
+        .map((part) => part.trim())
+        .where(
+          (part) =>
+              part.isNotEmpty &&
+              part != entry.title.trim() &&
+              part.toLowerCase() != 'unknown',
+        )
+        .join(' · ');
+    final error =
+        entry.error ??
+        (!retry && !entry.running && !completed ? 'reopenEpisode' : null);
+    final fraction = entry.fraction;
+    final playLabel = downloadsText(context, 'Reproducir', 'Play');
+    final VoidCallback? play = playing
+        ? null
+        : () => openDownloadedEpisode(context, entry);
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _DownloadIcon(icon: statusIcon, color: statusColor, size: 40),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: typography.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (edition.isNotEmpty)
+                        Text(
+                          edition,
+                          style: typography.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 2,
+                        children: [
+                          Text(
+                            downloadStateLabel(context, entry.state),
+                            style: typography.labelMedium?.copyWith(
+                              color: statusColor,
+                            ),
+                          ),
+                          if (entry.received > 0)
+                            Text(
+                              downloadSize(entry.received),
+                              style: typography.labelMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                if (entry.canOpen)
+                  if (constraints.maxWidth >= 460 &&
+                      MediaQuery.textScalerOf(context).scale(14) <= 20)
+                    FilledButton.tonalIcon(
+                      onPressed: play,
+                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                      label: Text(playLabel),
+                    )
+                  else
+                    IconButton.filledTonal(
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      tooltip: playLabel,
+                      onPressed: play,
+                    ),
+                if (entry.running) ...[
+                  IconButton(
+                    icon: const Icon(Icons.pause_rounded),
+                    tooltip: downloadsText(context, 'Pausar', 'Pause'),
+                    onPressed: () => manager.stop(entry.id, pause: true),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: downloadsText(context, 'Cancelar', 'Cancel'),
+                    onPressed: () => manager.stop(entry.id, pause: false),
+                  ),
+                ],
+                if (retry)
+                  IconButton(
+                    icon: const Icon(Icons.refresh_rounded),
+                    tooltip: downloadsText(
+                      context,
+                      'Reanudar / reintentar',
+                      'Resume / retry',
+                    ),
+                    onPressed: () => manager.retry(entry.id),
+                  ),
+                if (!entry.running)
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    tooltip: downloadsText(context, 'Eliminar', 'Delete'),
+                    onPressed: playing ? null : () => _delete(entry),
+                  ),
+              ],
+            ),
+            if (entry.running) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: LinearProgressIndicator(
+                      value: fraction,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  if (fraction != null) ...[
+                    const SizedBox(width: 10),
+                    Text(
+                      '${(fraction * 100).floor()}%',
+                      style: typography.labelSmall,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+            if (error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                downloadErrorLabel(context, error),
+                style: typography.bodySmall?.copyWith(color: colors.error),
+              ),
+            ],
           ],
-          if (retry) IconButton(icon: const Icon(Icons.refresh),
-            tooltip: downloadsText(context, 'Reanudar / reintentar', 'Resume / retry'),
-            onPressed: () => manager.retry(entry.id)),
-          if (!entry.running) IconButton(icon: const Icon(Icons.delete_outline),
-            tooltip: downloadsText(context, 'Eliminar', 'Delete'),
-            onPressed: playing ? null : () => _delete(entry)),
-        ]),
-        if (entry.running) Padding(padding: const EdgeInsets.only(top: 8),
-          child: LinearProgressIndicator(value: entry.fraction)),
-        if (entry.error != null) Padding(padding: const EdgeInsets.only(top: 6),
-          child: Text(downloadErrorLabel(context, entry.error))),
-        if (!retry && !entry.running && !completed && entry.error == null)
-          Text(downloadErrorLabel(context, 'reopenEpisode')),
-      ],
-    )));
+        ),
+      ),
+    );
+  }
+
+  Widget _placeholder(BuildContext context, bool hasDownloads) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final error = manager.storageError;
+    return _DownloadPanel(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 38),
+        child: Column(
+          children: [
+            if (!manager.ready && error == null)
+              const CircularProgressIndicator()
+            else ...[
+              _DownloadIcon(
+                icon: error == null
+                    ? Icons.download_for_offline_outlined
+                    : Icons.error_outline_rounded,
+                color: error == null ? colors.primary : colors.error,
+                size: 52,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                error != null
+                    ? downloadErrorLabel(context, error)
+                    : hasDownloads
+                    ? downloadsText(
+                        context,
+                        'No hay descargas con este estado',
+                        'No downloads with this status',
+                      )
+                    : downloadsText(
+                        context,
+                        'Todavía no hay descargas',
+                        'No downloads yet',
+                      ),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: manager.initialize,
+                  child: Text(downloadsText(context, 'Reintentar', 'Retry')),
+                ),
+              ],
+              if (error == null && !hasDownloads) ...[
+                const SizedBox(height: 4),
+                Text(
+                  downloadsText(
+                    context,
+                    'Descarga un episodio desde la ficha de una serie.',
+                    'Download an episode from a series page.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(animation: manager, builder: (c, _) {
-    final items = manager.entries.where(_matches).toList();
-    final groups = <String, List<DownloadEntry>>{};
-    for (final e in items) { groups.putIfAbsent(e.seriesKey, () => []).add(e); }
-    final labels = [
-      downloadsText(context, 'Todas', 'All'),
-      downloadsText(context, 'En curso', 'In progress'),
-      downloadsText(context, 'Completadas', 'Completed'),
-      downloadsText(context, 'Errores', 'Errors'),
-    ];
-    return Material(color: Colors.transparent, child: SafeArea(child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(downloadsText(context, 'Descargas', 'Downloads'),
-              style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 8),
-            Text(downloadsText(context, 'Almacenamiento: ', 'Storage: ') + downloadSize(manager.totalBytes) + ' / ' + downloadSize(manager.quotaBytes)),
-            if (manager.folder != null) SelectableText(manager.folder!, style: Theme.of(context).textTheme.bodySmall),
-            Wrap(spacing:8,runSpacing:4,children:[
-              TextButton.icon(onPressed: manager.canChangeFolder ? _chooseFolder : null,
-                icon: const Icon(Icons.folder_open), label: Text(downloadsText(context,'Cambiar carpeta','Change folder'))),
-              TextButton.icon(onPressed:_openingOpenCatalog?null:_openDownloadableCatalog,
-                icon:const Icon(Icons.video_library_outlined),
-                label:Text(downloadsText(context,'Catálogo de animación libre','Open animation catalog'))),
-            ]),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 4, children: [
-              for (var i = 0; i < labels.length; i++)
-                ChoiceChip(label: Text(labels[i]), selected: i == filter,
-                  onSelected: (_) => setState(() => filter = i)),
-            ]),
-          ])),
-        Expanded(child: !manager.ready
-          ? Center(child: manager.storageError == null ? const CircularProgressIndicator()
-            : Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(downloadErrorLabel(context, manager.storageError)),
-                TextButton(onPressed: manager.initialize,
-                  child: Text(downloadsText(context, 'Reintentar', 'Retry'))),
-              ]))
-          : items.isEmpty
-            ? Center(child: Padding(padding: const EdgeInsets.all(20),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.download_for_offline_outlined, size: 56),
-                const SizedBox(height: 12),
-                Text(downloadsText(context, 'Todavía no hay descargas aquí.', 'No downloads here yet.')),
-                Text(downloadsText(context, 'Usa el botón de descarga de un episodio.', 'Use the download button on an episode.')),
-              ])))
-            : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 20), children: [
-              for (final group in groups.entries) ...[
-                Padding(padding: const EdgeInsets.all(8), child: Text(group.value.first.title,
-                  style: Theme.of(context).textTheme.titleLarge)),
-                for (final entry in group.value) _entry(entry),
-                const SizedBox(height: 12),
-              ],
-            ])),
-      ],
-    )));
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 900;
+              final inset = wide ? 36.0 : 16.0;
+              return AnimatedBuilder(
+                animation: manager,
+                builder: (context, _) {
+                  final items = manager.entries;
+                  final counts = <_DownloadFilter, int>{};
+                  final groups = <String, List<DownloadEntry>>{};
+                  for (final entry in items) {
+                    final category = _DownloadFilter.forEntry(entry);
+                    counts.update(
+                      category,
+                      (count) => count + 1,
+                      ifAbsent: () => 1,
+                    );
+                    if (_filter == _DownloadFilter.all || category == _filter) {
+                      groups.putIfAbsent(entry.seriesKey, () => []).add(entry);
+                    }
+                  }
+                  final series = groups.values.toList(growable: false);
+                  final filters = SliverPadding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    sliver: SliverToBoxAdapter(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final filter in _DownloadFilter.values)
+                            ChoiceChip(
+                              label: Text(
+                                '${filter.label(context)}  ${filter == _DownloadFilter.all ? items.length : counts[filter] ?? 0}',
+                              ),
+                              selected: filter == _filter,
+                              showCheckmark: false,
+                              onSelected: (_) =>
+                                  setState(() => _filter = filter),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                  final library = !manager.ready || series.isEmpty
+                      ? SliverToBoxAdapter(
+                          child: _placeholder(context, items.isNotEmpty),
+                        )
+                      : SliverList.builder(
+                          itemCount: series.length,
+                          itemBuilder: (context, index) => Padding(
+                            key: ValueKey(series[index].first.seriesKey),
+                            padding: EdgeInsets.only(
+                              bottom: index + 1 == series.length ? 0 : 16,
+                            ),
+                            child: _series(context, series[index]),
+                          ),
+                        );
+                  final storage = SliverToBoxAdapter(child: _storage(context));
+                  return CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          inset,
+                          wide ? 36 : 20,
+                          inset,
+                          22,
+                        ),
+                        sliver: SliverToBoxAdapter(child: _header(context)),
+                      ),
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(inset, 0, inset, 28),
+                        sliver: wide
+                            ? SliverCrossAxisGroup(
+                                slivers: [
+                                  SliverMainAxisGroup(
+                                    slivers: [filters, library],
+                                  ),
+                                  SliverConstrainedCrossAxis(
+                                    maxExtent: 310,
+                                    sliver: SliverPadding(
+                                      padding: const EdgeInsets.only(left: 24),
+                                      sliver: storage,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : SliverMainAxisGroup(
+                                slivers: [
+                                  filters,
+                                  library,
+                                  SliverPadding(
+                                    padding: const EdgeInsets.only(top: 20),
+                                    sliver: storage,
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _DownloadPanel extends StatelessWidget {
+  const _DownloadPanel({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainer,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _DownloadIcon extends StatelessWidget {
+  const _DownloadIcon({
+    required this.icon,
+    required this.color,
+    required this.size,
   });
+
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .13),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Icon(icon, color: color, size: size * .55),
+  );
 }
 
 /// Local-only route. No extension runtime, catalog lookup or playback recovery.

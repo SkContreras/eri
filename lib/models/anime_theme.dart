@@ -6,11 +6,15 @@ class AnimeTheme {
     required this.aniListId,
     required this.slug,
     required this.title,
+    this.entryId,
     this.type = '',
     this.artists = const [],
     this.audioUrl,
     this.videoUrl,
     this.pageUrl,
+    this.artworkUrl,
+    this.animeTitle,
+    this.animeYear,
     this.episodes,
     this.spoiler = false,
     this.nsfw = false,
@@ -19,15 +23,51 @@ class AnimeTheme {
   });
 
   final String id;
-  final int aniListId;
+  final int? aniListId, entryId;
   final String slug, type, title;
   final List<String> artists;
   final String? audioUrl, videoUrl, pageUrl, episodes;
+  final String? artworkUrl;
+  final String? animeTitle;
+  final int? animeYear;
   final bool spoiler, nsfw;
   final String? youtubeResourceUrl, spotifyResourceUrl;
 
-  String get key => '$aniListId:$id';
+  String get key => entryId == null ? '$aniListId:$id' : 'entry:$entryId';
   bool get playable => trustedMediaUri(audioUrl) != null && !spoiler;
+
+  String? get displayAnimeTitle {
+    if (animeTitle != null) return animeTitle;
+    final segments = trustedMediaUri(pageUrl)?.pathSegments;
+    if (segments == null || segments.length < 2 || segments.first != 'anime') {
+      return null;
+    }
+    final words = segments[1].split('_').where((word) => word.isNotEmpty);
+    return text(
+      words.map((word) => word[0].toUpperCase() + word.substring(1)).join(' '),
+    );
+  }
+
+  static String? readAnimeTitle(Object? value) {
+    if (value is Map<Object?, Object?>) {
+      return text(value['romaji']) ??
+          text(value['english']) ??
+          text(value['native']);
+    }
+    return text(value);
+  }
+
+  static int? readAnimeYear(Object? value) {
+    final year = integer(value);
+    return year != null && year >= 1900 && year <= 2100 ? year : null;
+  }
+
+  String? get youtubeId {
+    final uri = youtubeUri(youtubeResourceUrl);
+    return uri?.host == 'youtu.be'
+        ? uri!.pathSegments.single
+        : uri?.queryParameters['v'];
+  }
 
   String get _search => [
     title,
@@ -54,6 +94,34 @@ class AnimeTheme {
       return null;
     }
     return uri;
+  }
+
+  static Uri? artworkUri(String? raw) {
+    final uri = _httpsUri(raw);
+    if (uri == null) return null;
+    // AnimeThemes serves some images through its public object storage.
+    if (uri.host == 'pub-92474f7785774e91a790e086dfa6b2ef.r2.dev' &&
+        uri.path.startsWith('/anime/')) {
+      return uri;
+    }
+    return trustedMediaUri(raw);
+  }
+
+  static String? selectArtwork(Object? images) {
+    if (images is! List<Object?>) return null;
+    const priorities = {'BANNER': 3, 'SMALL_COVER': 2, 'LARGE_COVER': 1};
+    String? result;
+    var highest = 0;
+    for (final image in images.whereType<Map<Object?, Object?>>()) {
+      final rank = priorities[text(image['facet'])?.toUpperCase()] ?? 0;
+      if (rank <= highest) continue;
+      final url = artworkUri(text(image['link']));
+      if (url != null) {
+        result = url.toString();
+        highest = rank;
+      }
+    }
+    return result;
   }
 
   static Uri? youtubeUri(String? raw) {
@@ -114,6 +182,7 @@ class AnimeTheme {
   Map<String, Object?> toJson() => {
     'id': id,
     'aniListId': aniListId,
+    'entryId': entryId,
     'slug': slug,
     'type': type,
     'title': title,
@@ -121,6 +190,9 @@ class AnimeTheme {
     'audioUrl': audioUrl,
     'videoUrl': videoUrl,
     'pageUrl': pageUrl,
+    'artworkUrl': artworkUrl,
+    'animeTitle': animeTitle,
+    'animeYear': animeYear,
     'episodes': episodes,
     'spoiler': spoiler,
     'nsfw': nsfw,
@@ -133,11 +205,12 @@ class AnimeTheme {
     if (value is! Map) return null;
     final id = text(value['id']);
     final aniListId = integer(value['aniListId']);
+    final entry = integer(value['entryId']);
+    final entryId = entry != null && entry > 0 ? entry : null;
     final slug = text(value['slug']);
     final title = text(value['title']);
     if (id == null ||
-        aniListId == null ||
-        aniListId <= 0 ||
+        (entryId == null && (aniListId == null || aniListId <= 0)) ||
         slug == null ||
         title == null ||
         value['spoiler'] != false ||
@@ -152,6 +225,7 @@ class AnimeTheme {
     return AnimeTheme(
       id: id,
       aniListId: aniListId,
+      entryId: entryId,
       slug: slug,
       type: text(value['type']) ?? '',
       title: title,
@@ -159,6 +233,9 @@ class AnimeTheme {
       audioUrl: trustedMediaUri(text(value['audioUrl']))?.toString(),
       videoUrl: trustedMediaUri(text(value['videoUrl']))?.toString(),
       pageUrl: trustedMediaUri(text(value['pageUrl']))?.toString(),
+      artworkUrl: artworkUri(text(value['artworkUrl']))?.toString(),
+      animeTitle: text(value['animeTitle']),
+      animeYear: readAnimeYear(value['animeYear']),
       episodes: text(value['episodes']),
       nsfw: value['nsfw'] == true,
       youtubeResourceUrl: youtubeUri(

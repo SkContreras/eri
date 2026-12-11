@@ -13,7 +13,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 class DatabaseService {
   static final db = JiruHubStorage.database;
 
-  static toggleFavorite({
+  static Future<bool> toggleFavorite({
     required String package,
     required String url,
     required String name,
@@ -24,17 +24,18 @@ class DatabaseService {
         package: package,
         url: url,
       )) {
-        return db.favorites
+        await db.favorites
             .where()
             .packageUrlEqualTo(package, url)
             .deleteAll();
+        return false;
       } else {
         final runtime = ExtensionUtils.runtimes[package];
         if (runtime == null) {
           throw Exception('extension not found');
         }
         final extension = runtime.extension;
-        return db.favorites.put(
+        await db.favorites.put(
           Favorite()
             ..cover = cover
             ..title = name
@@ -42,6 +43,7 @@ class DatabaseService {
             ..type = extension.type
             ..url = url,
         );
+        return true;
       }
     });
   }

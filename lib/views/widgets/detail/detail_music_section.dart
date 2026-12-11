@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
+
+import 'music_artwork_thumbnail.dart';
+import 'music_waveform.dart';
 
 /// Presentation only: the parent detail page owns both the permission and the
 /// controller, so changing tabs does not tear down active audio.
@@ -21,6 +25,9 @@ class DetailMusicSection extends StatelessWidget {
     this.onDefer,
     this.onRetry,
     this.onOpenExternal,
+    this.library,
+    this.onFavoritesChanged,
+    this.showLibrary = false,
     this.accent = const Color(0xFF46E6BC),
   });
 
@@ -34,6 +41,9 @@ class DetailMusicSection extends StatelessWidget {
   final VoidCallback? onDefer;
   final VoidCallback? onRetry;
   final Future<bool> Function(Uri uri)? onOpenExternal;
+  final MusicLibrary? library;
+  final VoidCallback? onFavoritesChanged;
+  final bool showLibrary;
   final Color accent;
 
   static const _surface = Color(0xFF222832);
@@ -74,12 +84,14 @@ class DetailMusicSection extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        'detail.music-consent-title'.i18n,
+        (showLibrary ? 'music.enable-title' : 'detail.music-consent-title')
+            .i18n,
         style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
       ),
       const SizedBox(height: 12),
       Text(
-        'detail.music-consent'.i18n,
+        (showLibrary ? 'music.enable-description' : 'detail.music-consent')
+            .i18n,
         style: const TextStyle(color: _muted, height: 1.5),
       ),
       const SizedBox(height: 18),
@@ -114,9 +126,8 @@ class DetailMusicSection extends StatelessWidget {
     MusicPlaybackIssue.failed => 'detail.music-playback-failed'.i18n,
   };
 
-  Widget _theme(BuildContext context, AnimeTheme theme) {
+  Widget _theme(BuildContext context, AnimeTheme theme, int? index) {
     final active = controller.current?.key == theme.key;
-    final index = controller.queue.indexWhere((item) => item.key == theme.key);
     final busy = active && controller.loading;
     final playing = active && controller.playing;
     final artist = theme.artists.isEmpty
@@ -125,131 +136,268 @@ class DetailMusicSection extends StatelessWidget {
     final video =
         AnimeTheme.trustedMediaUri(theme.pageUrl) ??
         AnimeTheme.trustedMediaUri(theme.videoUrl);
-    return Container(
-      key: ValueKey('music-theme-${theme.key}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: active ? accent.withValues(alpha: .07) : Colors.black12,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: active ? accent.withValues(alpha: .6) : Colors.white12,
+    final rowMotion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    final border = active
+        ? accent.withValues(alpha: playing ? .95 : .58)
+        : Colors.white.withValues(alpha: .12);
+    final heading = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: .12),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Text(
+            theme.slug,
+            style: TextStyle(
+              color: accent,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                constraints: const BoxConstraints(minWidth: 46),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: .14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  theme.slug,
-                  style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+              Text(
+                theme.title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      theme.title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 17,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(artist, style: const TextStyle(color: _muted)),
-                    if (theme.episodes case final episodes?
-                        when episodes.trim().isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        '${'detail.music-episodes'.i18n}: $episodes',
-                        style: const TextStyle(color: _muted, fontSize: 12),
-                      ),
-                    ],
-                  ],
+              const SizedBox(height: 3),
+              Text(artist, style: const TextStyle(color: _muted)),
+              if (theme.episodes case final episodes?
+                  when episodes.trim().isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  '${'detail.music-episodes'.i18n}: $episodes',
+                  style: const TextStyle(color: _muted, fontSize: 12),
                 ),
-              ),
-              if (theme.playable) ...[
-                const SizedBox(width: 6),
-                if (busy)
-                  const SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Padding(
-                      padding: EdgeInsets.all(10),
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                else
-                  IconButton.filledTonal(
-                    key: ValueKey('music-play-${theme.key}'),
-                    onPressed: index < 0 || !controller.enabled
-                        ? null
-                        : () => unawaited(controller.toggle(index)),
-                    tooltip: playing
-                        ? 'detail.music-pause'.i18n
-                        : 'detail.music-play'.i18n,
-                    icon: Icon(
-                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    ),
-                    style: IconButton.styleFrom(
-                      foregroundColor: accent,
-                      backgroundColor: accent.withValues(alpha: .12),
-                    ),
-                  ),
               ],
             ],
           ),
-          if (!theme.playable)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                'detail.music-no-audio'.i18n,
-                style: const TextStyle(color: _muted, fontSize: 12),
-              ),
-            ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              TextButton.icon(
-                key: ValueKey('music-youtube-${theme.key}'),
-                onPressed: () => unawaited(_open(context, theme.youtubeUrl)),
-                icon: const Icon(Icons.play_circle_outline, size: 18),
-                label: const Text('YouTube'),
-              ),
-              TextButton.icon(
-                key: ValueKey('music-spotify-${theme.key}'),
-                onPressed: () => unawaited(_open(context, theme.spotifyUrl)),
-                icon: const Icon(Icons.graphic_eq_rounded, size: 18),
-                label: const Text('Spotify'),
-              ),
-              if (video != null)
-                TextButton.icon(
-                  key: ValueKey('music-video-${theme.key}'),
-                  onPressed: () => unawaited(_open(context, video.toString())),
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: Text('detail.music-video'.i18n),
+        ),
+      ],
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (library case final favorites?)
+          ListenableBuilder(
+            listenable: favorites.changes,
+            builder: (context, _) {
+              final saved = favorites.contains(theme);
+              return IconButton(
+                key: ValueKey('music-favorite-${theme.key}'),
+                tooltip: (saved ? 'music.remove' : 'music.save').i18n,
+                color: saved ? accent : _muted,
+                icon: Icon(
+                  saved
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
                 ),
-            ],
+                onPressed: () =>
+                    _setFavorite(context, favorites, theme, !saved),
+              );
+            },
           ),
+        if (busy)
+          const SizedBox.square(
+            dimension: 44,
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        else if (theme.playable)
+          IconButton.filledTonal(
+            key: ValueKey('music-play-${theme.key}'),
+            onPressed: index == null || !controller.enabled
+                ? null
+                : () => unawaited(controller.toggle(index)),
+            tooltip:
+                (playing ? 'detail.music-pause' : 'detail.music-play').i18n,
+            icon: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            ),
+            style: IconButton.styleFrom(
+              foregroundColor: accent,
+              backgroundColor: accent.withValues(alpha: .11),
+              side: active ? BorderSide(color: border) : null,
+            ),
+          ),
+      ],
+    );
+    final links = Wrap(
+      spacing: 6,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton.icon(
+          key: ValueKey('music-youtube-${theme.key}'),
+          onPressed: () => unawaited(_open(context, theme.youtubeUrl)),
+          icon: const Icon(Icons.play_circle_outline, size: 17),
+          label: const Text('YouTube'),
+        ),
+        TextButton.icon(
+          key: ValueKey('music-spotify-${theme.key}'),
+          onPressed: () => unawaited(_open(context, theme.spotifyUrl)),
+          icon: const Icon(Icons.graphic_eq_rounded, size: 17),
+          label: const Text('Spotify'),
+        ),
+        if (video != null)
+          OutlinedButton.icon(
+            key: ValueKey('music-video-${theme.key}'),
+            onPressed: () => unawaited(_open(context, video.toString())),
+            icon: const Icon(Icons.open_in_new, size: 15),
+            label: Text('detail.music-video'.i18n),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: accent,
+              side: BorderSide(color: accent.withValues(alpha: .25)),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: const Size(0, 34),
+            ),
+          ),
+      ],
+    );
+    final artwork = MusicArtworkThumbnail(
+      key: ValueKey('music-artwork-${theme.key}'),
+      theme: theme,
+      accent: accent,
+      allowNetwork: enabled,
+    );
+    final wave = MusicWaveform(
+      key: ValueKey('music-theme-wave-${theme.key}'),
+      playing: playing,
+      accent: accent,
+    );
+
+    return AnimatedContainer(
+      key: ValueKey('music-theme-${theme.key}'),
+      duration: rowMotion,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: active
+              ? [
+                  Color.lerp(const Color(0xFF152831), accent, .12)!,
+                  const Color(0xFF13232D),
+                ]
+              : [const Color(0xFF192831), const Color(0xFF18222C)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
+        boxShadow: [
+          if (active)
+            BoxShadow(
+              color: accent.withValues(alpha: playing ? .15 : .07),
+              blurRadius: 18,
+            ),
         ],
       ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final wide = width >= 580;
+          final showInlineWave = width >= 740;
+          final artWidth = wide ? (width * .20).clamp(138.0, 230.0) : 90.0;
+          final description = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading,
+              if (!theme.playable)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'detail.music-no-audio'.i18n,
+                    style: const TextStyle(color: _muted, fontSize: 12),
+                  ),
+                ),
+            ],
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: artWidth, child: artwork),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: wide
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 4, child: description),
+                                  if (active && showInlineWave)
+                                    Expanded(
+                                      flex: 3,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                        ),
+                                        child: wave,
+                                      ),
+                                    ),
+                                  actions,
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              links,
+                            ],
+                          )
+                        : description,
+                  ),
+                ],
+              ),
+              if (active && !showInlineWave)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: wave,
+                ),
+              if (!wide) ...[
+                const SizedBox(height: 5),
+                Wrap(
+                  runSpacing: 3,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [actions, links],
+                ),
+              ],
+            ],
+          );
+        },
+      ),
     );
+  }
+
+  Future<void> _setFavorite(
+    BuildContext context,
+    MusicLibrary favorites,
+    AnimeTheme theme,
+    bool saved,
+  ) async {
+    try {
+      await favorites.setSaved(theme, saved);
+      onFavoritesChanged?.call();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('settings.save-failed'.i18n)));
+    }
   }
 
   @override
@@ -289,74 +437,87 @@ class DetailMusicSection extends StatelessWidget {
 
   Widget _content() => AnimatedBuilder(
     animation: controller,
-    builder: (context, _) => Container(
-      key: const ValueKey('detail-music-section'),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: _surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!identityAvailable)
-            _message('detail.music-no-identity'.i18n)
-          else if (!enabled)
-            _consent()
-          else ...[
-            if (loading)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 18),
-                child: Row(
-                  children: [
-                    const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text('detail.music-loading'.i18n)),
-                  ],
-                ),
-              ),
-            if (error) ...[
-              _message(
-                'detail.music-unavailable'.i18n,
-                icon: Icons.cloud_off_outlined,
-              ),
-              TextButton.icon(
-                onPressed: loading ? null : onRetry,
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text('detail.music-retry'.i18n),
-              ),
-            ],
-            if (controller.issue case final issue?)
-              _message(_issueText(issue), icon: Icons.info_outline),
-            if (controller.current != null) ...[
-              _MusicControls(
-                key: ValueKey('music-controls-${controller.current!.key}'),
-                controller: controller,
-                accent: accent,
-              ),
-              const SizedBox(height: 16),
-            ],
-            if (themes.isEmpty && !loading && !error)
-              _message('detail.music-empty'.i18n),
-            for (final theme in themes) _theme(context, theme),
-          ],
-          const SizedBox(height: 8),
-          TextButton.icon(
-            onPressed: () =>
-                unawaited(_open(context, 'https://animethemes.moe/')),
-            icon: const Icon(Icons.open_in_new, size: 15),
-            label: Text('detail.music-attribution'.i18n),
-            style: TextButton.styleFrom(foregroundColor: _muted),
+    builder: (context, _) {
+      final queue = {
+        for (final (index, theme) in controller.queue.indexed) theme.key: index,
+      };
+      return Container(
+        key: const ValueKey('detail-music-section'),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF172B34), Color(0xFF151F2A)],
           ),
-        ],
-      ),
-    ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!identityAvailable)
+              _message('detail.music-no-identity'.i18n)
+            else ...[
+              if (!enabled) _consent(),
+              if (enabled || showLibrary) ...[
+                if (loading)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 18),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text('detail.music-loading'.i18n)),
+                      ],
+                    ),
+                  ),
+                if (error) ...[
+                  _message(
+                    'detail.music-unavailable'.i18n,
+                    icon: Icons.cloud_off_outlined,
+                  ),
+                  TextButton.icon(
+                    onPressed: loading ? null : onRetry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text('detail.music-retry'.i18n),
+                  ),
+                ],
+                if (controller.issue case final issue?)
+                  _message(_issueText(issue), icon: Icons.info_outline),
+                if (controller.current != null) ...[
+                  _MusicControls(
+                    key: ValueKey('music-controls-${controller.current!.key}'),
+                    controller: controller,
+                    accent: accent,
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (themes.isEmpty && !loading && !error)
+                  _message(
+                    (showLibrary ? 'music.empty' : 'detail.music-empty').i18n,
+                  ),
+                for (final theme in themes)
+                  _theme(context, theme, queue[theme.key]),
+              ],
+            ],
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () =>
+                  unawaited(_open(context, 'https://animethemes.moe/')),
+              icon: const Icon(Icons.open_in_new, size: 15),
+              label: Text('detail.music-attribution'.i18n),
+              style: TextButton.styleFrom(foregroundColor: _muted),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -391,39 +552,109 @@ class _MusicControlsState extends State<_MusicControls> {
     final position = (_seeking ?? controller.position.inMilliseconds.toDouble())
         .clamp(0.0, maximum)
         .toDouble();
+    final accent = widget.accent;
+    final buttons = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          key: const ValueKey('music-previous'),
+          onPressed: controller.canPrevious && !controller.loading
+              ? () => unawaited(controller.previous())
+              : null,
+          tooltip: 'detail.music-previous'.i18n,
+          icon: const Icon(Icons.skip_previous_rounded),
+        ),
+        IconButton.filled(
+          key: const ValueKey('music-toggle'),
+          onPressed: controller.loading
+              ? null
+              : () => unawaited(controller.toggle()),
+          tooltip:
+              (controller.playing ? 'detail.music-pause' : 'detail.music-play')
+                  .i18n,
+          icon: controller.loading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  controller.playing
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                ),
+          style: IconButton.styleFrom(
+            backgroundColor: accent,
+            foregroundColor: const Color(0xFF10151F),
+            iconSize: 27,
+            minimumSize: const Size.square(48),
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('music-next'),
+          onPressed: controller.canNext && !controller.loading
+              ? () => unawaited(controller.next())
+              : null,
+          tooltip: 'detail.music-next'.i18n,
+          icon: const Icon(Icons.skip_next_rounded),
+        ),
+      ],
+    );
+    final waveform = MusicWaveform(
+      key: const ValueKey('music-player-wave'),
+      playing: controller.playing,
+      accent: accent,
+    );
     return Container(
       key: const ValueKey('music-controls'),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
       decoration: BoxDecoration(
-        color: Colors.black12,
-        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          colors: [
+            Color.lerp(const Color(0xFF152831), accent, .10)!,
+            const Color(0xFF16242E),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: .24)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             controller.current!.title,
-            style: const TextStyle(fontWeight: FontWeight.bold),
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
           ),
-          Slider(
-            key: const ValueKey('music-progress'),
-            min: 0,
-            max: maximum,
-            value: position,
-            activeColor: widget.accent,
-            semanticFormatterCallback: (value) =>
-                '${'detail.music-position'.i18n}: ${_time(Duration(milliseconds: value.round()))}',
-            onChanged: available
-                ? (value) => setState(() => _seeking = value)
-                : null,
-            onChangeEnd: available
-                ? (value) {
-                    setState(() => _seeking = null);
-                    unawaited(
-                      controller.seek(Duration(milliseconds: value.round())),
-                    );
-                  }
-                : null,
+          const SizedBox(height: 4),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              trackHeight: 3.5,
+              activeTrackColor: accent,
+              inactiveTrackColor: accent.withValues(alpha: .21),
+              thumbColor: accent,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+            ),
+            child: Slider(
+              key: const ValueKey('music-progress'),
+              min: 0,
+              max: maximum,
+              value: position,
+              semanticFormatterCallback: (value) =>
+                  '${'detail.music-position'.i18n}: ${_time(Duration(milliseconds: value.round()))}',
+              onChanged: available
+                  ? (value) => setState(() => _seeking = value)
+                  : null,
+              onChangeEnd: available
+                  ? (value) {
+                      setState(() => _seeking = null);
+                      unawaited(
+                        controller.seek(Duration(milliseconds: value.round())),
+                      );
+                    }
+                  : null,
+            ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -432,52 +663,25 @@ class _MusicControlsState extends State<_MusicControls> {
               Text(_time(controller.duration)),
             ],
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 10,
-            children: [
-              IconButton(
-                key: const ValueKey('music-previous'),
-                onPressed: controller.canPrevious && !controller.loading
-                    ? () => unawaited(controller.previous())
-                    : null,
-                tooltip: 'detail.music-previous'.i18n,
-                icon: const Icon(Icons.skip_previous_rounded),
-              ),
-              IconButton.filled(
-                key: const ValueKey('music-toggle'),
-                onPressed: controller.loading
-                    ? null
-                    : () => unawaited(controller.toggle()),
-                tooltip: controller.playing
-                    ? 'detail.music-pause'.i18n
-                    : 'detail.music-play'.i18n,
-                icon: controller.loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Icon(
-                        controller.playing
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                      ),
-                style: IconButton.styleFrom(
-                  backgroundColor: widget.accent,
-                  foregroundColor: const Color(0xFF10151F),
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('music-next'),
-                onPressed: controller.canNext && !controller.loading
-                    ? () => unawaited(controller.next())
-                    : null,
-                tooltip: 'detail.music-next'.i18n,
-                icon: const Icon(Icons.skip_next_rounded),
-              ),
-            ],
+          const SizedBox(height: 6),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 250) {
+                return Column(children: [buttons, waveform]);
+              }
+              return Row(
+                children: [
+                  buttons,
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: waveform,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),

@@ -28,6 +28,7 @@ import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:jiruhub/data/services/anime_themes_sync.dart';
 
 void main(List<String> args) async {
   if (args.contains('-version') || args.contains('--version')) {
@@ -77,6 +78,7 @@ void main(List<String> args) async {
     await JiruHubDirectory.ensureInitialized();
     stderr.writeln('サメeri: initializing storage');
     await JiruHubStorage.ensureInitialized();
+    AnimeThemesSync.shared.start();
     MiruLog.enableFileLogging();
     stderr.writeln('サメeri: initializing application metadata');
     await ApplicationUtils.ensureInitialized();

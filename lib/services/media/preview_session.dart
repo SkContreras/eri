@@ -31,3 +31,13 @@ FutureOr<PreviewSession?> createDesktopPreviewSession(
   }
   return null;
 }
+
+Future<PreviewSession> createDesktopMusicYouTubeSession() async {
+  if (!embeddedYouTubeAvailable) throw UnsupportedError('YouTube player');
+  final host = await WebViewCoreYouTubeHost.prepare(
+    origin: 'https://$_applicationId',
+    profile: HomePerformanceProfile.balanced,
+    music: true,
+  );
+  return PreviewSession(YouTubePreviewPlayer(host), surface: host.surface);
+}

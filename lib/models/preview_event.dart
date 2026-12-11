@@ -1,6 +1,6 @@
 import 'trailer_error.dart';
 
-enum PreviewEventType { loading, ready, buffering, playing, paused, stopped, completed, error }
+enum PreviewEventType { loading, ready, buffering, playing, paused, interactionRequired, stopped, completed, error }
 
 /// A playing event means that playback is visible, not merely requested.
 class PreviewEvent {

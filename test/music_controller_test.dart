@@ -116,6 +116,96 @@ void main() {
     },
   );
 
+  test(
+    'video library opens the verified clip and can switch to YouTube or audio',
+    () async {
+      final gate = PlaybackIsolation();
+      final sources = <MusicSource>[];
+      final players = <ControlledMusicPlayer>[];
+      final music =
+          MusicController(
+            isolation: gate,
+            enabled: true,
+            preferVideo: true,
+            allowYouTube: true,
+            createSource: (source) {
+              sources.add(source);
+              final player = ControlledMusicPlayer();
+              players.add(player);
+              return player;
+            },
+          )..setQueue(const [
+            AnimeTheme(
+              id: '101',
+              aniListId: 10,
+              slug: 'OP1',
+              title: 'Theme',
+              videoUrl: 'https://v.animethemes.moe/Test-OP1.webm',
+              audioUrl: 'https://a.animethemes.moe/Test-OP1.ogg',
+              youtubeResourceUrl: 'https://youtu.be/abcdefghijk',
+            ),
+          ]);
+
+      await music.play(0);
+      expect(music.source, MusicSource.video);
+      expect(
+        players[0].calls,
+        contains('open:https://v.animethemes.moe/Test-OP1.webm'),
+      );
+      await music.play(0, via: MusicSource.youtube);
+      expect(players[0].calls, contains('dispose'));
+      expect(
+        players[1].calls,
+        contains('open:https://www.youtube.com/watch?v=abcdefghijk'),
+      );
+      players[1].durationEvents.add(const Duration(seconds: 90));
+      players[1].completedEvents.add(true);
+      expect(music.canSeek, isFalse);
+      await music.toggle();
+      expect(sources, [
+        MusicSource.video,
+        MusicSource.youtube,
+        MusicSource.youtube,
+      ]);
+      await music.play(0, via: MusicSource.audio);
+      expect(sources.last, MusicSource.audio);
+      expect(
+        players.last.calls,
+        contains('open:https://a.animethemes.moe/Test-OP1.ogg'),
+      );
+      await music.close();
+      music.dispose();
+      gate.dispose();
+    },
+  );
+
+  test('autoplay advances and repeat keeps the current entry', () async {
+    final gate = PlaybackIsolation();
+    final players = <ControlledMusicPlayer>[];
+    final music = MusicController(
+      isolation: gate,
+      enabled: true,
+      createPlayer: () {
+        final player = ControlledMusicPlayer();
+        players.add(player);
+        return player;
+      },
+    )..setQueue([song('1'), song('2')]);
+    music.setAutoAdvance(true);
+    await music.play(0);
+    players.first.completedEvents.add(true);
+    await settle();
+    expect(music.current?.id, '2');
+    music.setRepeat(true);
+    players.last.completedEvents.add(true);
+    await settle();
+    expect(music.current?.id, '2');
+    expect(players.last.calls.where((call) => call == 'play'), hasLength(2));
+    await music.close();
+    music.dispose();
+    gate.dispose();
+  });
+
   test('a preview or episode prevents player creation', () async {
     final isolation = PlaybackIsolation();
     var created = 0;

@@ -1,79 +1,122 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:jiruhub/services/media/music_playback.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
+
+export 'package:jiruhub/services/media/music_playback.dart'
+    show
+        MusicPlaybackBackend,
+        MusicPlaybackFactory,
+        MusicSource,
+        MusicSourceFactory;
 
 enum MusicPlaybackState { idle, loading, playing, paused }
 
 enum MusicPlaybackIssue { disabled, busy, unavailable, failed }
-
-/// Small injectable boundary around the native audio player. The factory is
-/// invoked only while this controller owns the exclusive preview lease.
-abstract interface class MusicPlaybackBackend {
-  Stream<bool> get playing;
-  Stream<bool> get completed;
-  Stream<Duration> get position;
-  Stream<Duration> get duration;
-  Stream<String> get errors;
-  Future<void> open(String url);
-  Future<void> play();
-  Future<void> pause();
-  Future<void> seek(Duration position);
-  Future<void> stop();
-  Future<void> dispose();
-}
-
-typedef MusicPlaybackFactory = FutureOr<MusicPlaybackBackend> Function();
-
-class _MediaKitMusicBackend implements MusicPlaybackBackend {
-  _MediaKitMusicBackend()
-    : _player = Player(
-        configuration: const PlayerConfiguration(title: 'Sameeri — Music'),
-      );
-
-  final Player _player;
-
-  @override
-  Stream<bool> get playing => _player.stream.playing;
-  @override
-  Stream<bool> get completed => _player.stream.completed;
-  @override
-  Stream<Duration> get position => _player.stream.position;
-  @override
-  Stream<Duration> get duration => _player.stream.duration;
-  @override
-  Stream<String> get errors => _player.stream.error;
-
-  @override
-  Future<void> open(String url) => _player.open(Media(url), play: false);
-  @override
-  Future<void> play() => _player.play();
-  @override
-  Future<void> pause() => _player.pause();
-  @override
-  Future<void> seek(Duration position) => _player.seek(position);
-  @override
-  Future<void> stop() => _player.stop();
-  @override
-  Future<void> dispose() => _player.dispose();
-}
 
 /// Audio for one detail page. Loading a queue or changing tabs never starts
 /// playback. Dispose the controller with the page, rather than with its tab.
 class MusicController extends ChangeNotifier {
   MusicController({
     MusicPlaybackFactory? createPlayer,
+    MusicSourceFactory? createSource,
+    this.preferVideo = false,
+    bool? allowYouTube,
     PlaybackIsolation? isolation,
     bool enabled = false,
-  }) : _createPlayer = createPlayer ?? _MediaKitMusicBackend.new,
+  }) : _createPlayer =
+           createSource ??
+           (createPlayer == null ? createMusicPlayer : (_) => createPlayer()),
+       _allowYouTube =
+           allowYouTube ?? (preferVideo && embeddedYouTubeAvailable),
        _isolation = isolation ?? PlaybackIsolation.shared,
        _enabled = enabled {
     _isolation.addListener(_episodeChanged);
   }
 
-  final MusicPlaybackFactory _createPlayer;
+  final MusicSourceFactory _createPlayer;
+  final bool preferVideo, _allowYouTube;
+  bool _youtubeSurfaceFits = true;
+  bool _muted = false;
+  bool _autoAdvance = false, _repeat = false;
+  MusicSource? _source;
+  Widget? _surface;
+
+  Widget? get surface =>
+      _source == MusicSource.youtube && _completed ? null : _surface;
+  bool get canSeek =>
+      _duration > Duration.zero &&
+      !loading &&
+      !(_source == MusicSource.youtube && _completed);
+  MusicSource? get source => _source;
+  bool get muted => _muted;
+  bool get autoAdvance => _autoAdvance;
+  bool get repeat => _repeat;
+
+  void setYouTubeSurfaceFits(bool fits) => _youtubeSurfaceFits = fits;
+
+  void setAutoAdvance(bool value) {
+    _autoAdvance = value;
+    _notify();
+  }
+
+  void setRepeat(bool value) {
+    _repeat = value;
+    _notify();
+  }
+
+  Uri? _uri(AnimeTheme theme, MusicSource source) {
+    if (theme.spoiler) return null;
+    return switch (source) {
+      MusicSource.audio => AnimeTheme.trustedMediaUri(theme.audioUrl),
+      MusicSource.video => _videoUri(theme),
+      MusicSource.youtube =>
+        _allowYouTube && theme.youtubeId != null
+            ? Uri.https('www.youtube.com', '/watch', {'v': theme.youtubeId})
+            : null,
+    };
+  }
+
+  static Uri? _videoUri(AnimeTheme theme) {
+    final uri = AnimeTheme.trustedMediaUri(theme.videoUrl);
+    return uri?.host == 'v.animethemes.moe' && uri!.path.endsWith('.webm')
+        ? uri
+        : null;
+  }
+
+  List<MusicSource> sourcesFor(AnimeTheme theme) => [
+    if (preferVideo && _uri(theme, MusicSource.video) != null)
+      MusicSource.video,
+    if (_uri(theme, MusicSource.youtube) != null) MusicSource.youtube,
+    if (_uri(theme, MusicSource.audio) != null) MusicSource.audio,
+  ];
+
+  MusicSource? _firstSource(AnimeTheme theme) => sourcesFor(theme)
+      .where((source) => source != MusicSource.youtube || _youtubeSurfaceFits)
+      .firstOrNull;
+
+  Future<void> toggleMute() async {
+    _muted = !_muted;
+    final player = _player;
+    _notify();
+    if (player is! MusicVideoSurface) return;
+    final backend = player as MusicVideoSurface;
+    final generation = _generation;
+    await _enqueue(() async {
+      if (_current(generation) && identical(_player, player)) {
+        await backend.setMuted(_muted);
+      }
+    });
+  }
+
+  void _cancelPendingSurface() {
+    final player = _player;
+    if (player is MusicVideoSurface) (player as MusicVideoSurface).cancelLoad();
+  }
+
   final PlaybackIsolation _isolation;
   final _subscriptions = <StreamSubscription<Object?>>[];
   List<AnimeTheme> _queue = const [];
@@ -144,7 +187,8 @@ class MusicController extends ChangeNotifier {
         : _queue.indexWhere(
             (theme) =>
                 theme.key == previous.key &&
-                theme.audioUrl == previous.audioUrl,
+                (_source == null ||
+                    _uri(theme, _source!) == _uri(previous, _source!)),
           );
     _index = matching < 0 ? null : matching;
     if (previous != null && matching < 0) {
@@ -159,7 +203,7 @@ class MusicController extends ChangeNotifier {
     while (true) {
       index += direction;
       if (index < 0 || index >= _queue.length) return null;
-      if (_queue[index].playable) return index;
+      if (_firstSource(_queue[index]) != null) return index;
     }
   }
 
@@ -179,13 +223,13 @@ class MusicController extends ChangeNotifier {
     if (target == _index && playing) {
       await pause();
     } else {
-      await play(target);
+      await play(target, via: target == _index ? _source : null);
     }
   }
 
   /// The only entry point that allocates a player. It is called by a user
   /// action; queue completion does not automatically start another song.
-  Future<void> play(int index) async {
+  Future<void> play(int index, {MusicSource? via}) async {
     if (_disposed) return;
     if (!_enabled) {
       _issue = MusicPlaybackIssue.disabled;
@@ -194,13 +238,16 @@ class MusicController extends ChangeNotifier {
     }
     if (index < 0 || index >= _queue.length) return;
     final theme = _queue[index];
-    final uri = AnimeTheme.trustedMediaUri(theme.audioUrl);
-    if (uri == null) {
+    final selected = via ?? _firstSource(theme);
+    final uri = selected == null ? null : _uri(theme, selected);
+    if (uri == null || selected == null) {
       _issue = MusicPlaybackIssue.unavailable;
       _notify();
       return;
     }
     if (_index == index &&
+        _source == selected &&
+        !(selected == MusicSource.youtube && _completed) &&
         _player != null &&
         _issue == null &&
         _state != MusicPlaybackState.idle) {
@@ -210,7 +257,10 @@ class MusicController extends ChangeNotifier {
     }
 
     final generation = ++_generation;
+    _cancelPendingSurface();
     _detachEvents();
+    _source = selected;
+    _surface = null;
     _index = index;
     _position = Duration.zero;
     _duration = Duration.zero;
@@ -239,30 +289,39 @@ class MusicController extends ChangeNotifier {
       }
       _lease = lease;
       try {
-        final player = await _createPlayer();
+        final player = await _createPlayer(selected);
         _player = player;
         if (!_current(generation)) {
           await _disposePlayer();
           return;
         }
+        final visual = player is MusicVideoSurface
+            ? player as MusicVideoSurface
+            : null;
+        _surface = visual?.surface;
+        _notify();
         _listen(player, generation);
         await player.open(uri.toString());
         if (!_current(generation)) {
           await _disposePlayer();
           return;
         }
+        await visual?.setMuted(_muted);
         await player.play();
         if (!_current(generation)) {
           await _disposePlayer();
           return;
         }
-        _state = _completed
-            ? MusicPlaybackState.paused
-            : MusicPlaybackState.playing;
+        if (_state == MusicPlaybackState.loading) {
+          _state = _completed || selected == MusicSource.youtube
+              ? MusicPlaybackState.paused
+              : MusicPlaybackState.playing;
+        }
         _notify();
       } catch (_) {
         if (_current(generation)) {
           ++_generation;
+          _surface = null;
           _state = MusicPlaybackState.idle;
           _issue = MusicPlaybackIssue.failed;
           _notify();
@@ -286,7 +345,7 @@ class MusicController extends ChangeNotifier {
           _completed = false;
         }
         await player.play();
-        if (_current(generation)) {
+        if (_current(generation) && _source != MusicSource.youtube) {
           _state = _completed
               ? MusicPlaybackState.paused
               : MusicPlaybackState.playing;
@@ -319,7 +378,7 @@ class MusicController extends ChangeNotifier {
   Future<void> seek(Duration position) async {
     final player = _player;
     final generation = _generation;
-    if (player == null || !_current(generation) || _duration <= Duration.zero) {
+    if (player == null || !_current(generation) || !canSeek) {
       return;
     }
     final target = Duration(
@@ -371,11 +430,16 @@ class MusicController extends ChangeNotifier {
         _notify();
       }),
       player.completed.listen((completed) {
-        if (!active() || !completed) return;
+        if (!active() || !completed || _completed) return;
         _completed = true;
         if (_duration > Duration.zero) _position = _duration;
         _state = MusicPlaybackState.paused;
         _notify();
+        if (_repeat) {
+          unawaited(play(_index!, via: _source));
+        } else if (_autoAdvance) {
+          unawaited(next());
+        }
       }),
       player.errors.listen((_) {
         if (active()) _fail();
@@ -397,7 +461,9 @@ class MusicController extends ChangeNotifier {
 
   Future<void> _stop({MusicPlaybackIssue? issue}) {
     ++_generation;
+    _cancelPendingSurface();
     _detachEvents();
+    _surface = null;
     _state = MusicPlaybackState.idle;
     _issue = issue;
     _position = Duration.zero;

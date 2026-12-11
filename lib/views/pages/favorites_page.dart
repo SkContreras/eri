@@ -1,9 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:hive/hive.dart';
+import 'package:get/get.dart';
+import 'package:jiruhub/data/providers/anilist_provider.dart';
+import 'package:jiruhub/data/services/anilist_library_sync.dart';
+import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/views/pages/search/search_page.dart';
+import 'package:jiruhub/views/pages/tracking/anilist_tracking_page.dart';
+import 'package:jiruhub/views/widgets/grid_item_tile.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
@@ -24,6 +32,79 @@ class FavoritesPage extends fluent.StatefulWidget {
 
 class _FavoritesPageState extends fluent.State<FavoritesPage> {
   late Future<List<Favorite>> _favorites;
+  Map<int, int> _linkedIds = const {};
+  final _sync = AniListLibrarySync.shared;
+  bool _syncing = false, _syncError = false;
+  int _syncRequest = 0;
+
+  bool get _showAniList =>
+      widget.type == null || widget.type == ExtensionType.bangumi;
+
+  Future<void> _refreshAniList() async {
+    final request = ++_syncRequest;
+    if (!_showAniList || !AniListLibrarySync.connected) {
+      if (mounted && (_syncing || _syncError))
+        setState(() => _syncing = _syncError = false);
+      return;
+    }
+    setState(() {
+      _syncing = true;
+      _syncError = false;
+    });
+    var failed = false;
+    try {
+      await _sync.refresh();
+    } catch (_) {
+      failed = true;
+    }
+    if (mounted && request == _syncRequest)
+      setState(() {
+        _syncing = false;
+        _syncError = failed;
+      });
+  }
+
+  void _openAniList() {
+    if (Platform.isAndroid) {
+      Get.to<void>(() => const AniListTrackingPage());
+    } else {
+      router.push<void>('/settings/anilist');
+    }
+  }
+
+  void _openAniListEntry(AniListLibraryEntry entry) {
+    if (Platform.isAndroid) {
+      Get.to<void>(
+        () => SearchPage(
+          initialQuery: entry.title,
+          initialAnimeId: entry.id,
+          initialType: ExtensionType.bangumi,
+        ),
+      );
+    } else {
+      router.push<void>(
+        Uri(
+          path: '/search',
+          queryParameters: {
+            'q': entry.title,
+            'type': 'anime',
+            'animeId': '${entry.id}',
+          },
+        ).toString(),
+      );
+    }
+  }
+
+  String _aniListStatus(AniListLibraryEntry entry) {
+    final status = AniListProvider.mediaListStatusToTranslate(
+      AniListProvider.stringToMediaListStatus(entry.status),
+      AnilistType.anime,
+    );
+    return entry.progress > 0
+        ? 'AniList · $status · ${entry.progress}'
+        : 'AniList · $status';
+  }
+
   List<Favorite>? _groupedInput;
   List<Favorite>? _groupedFavorites;
 
@@ -47,6 +128,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
     }
     return _groupedFavorites!;
   }
+
   late final StreamSubscription<void> _favoritesChanges;
   late final StreamSubscription<BoxEvent> _catalogChanges;
 
@@ -59,9 +141,16 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
       if (mounted) setState(_loadFavorites);
     });
     _catalogChanges = JiruHubStorage.settings.watch().listen((event) {
-      if (mounted &&
-          (event.key == UnifiedCatalogStore.bindingsKey ||
-              event.key == UnifiedCatalogStore.preferencesKey)) {
+      if (!mounted) return;
+      if (event.key == SettingKey.aniListToken) {
+        setState(_loadFavorites);
+        unawaited(_refreshAniList());
+      } else if (event.key == AniListLibrarySync.libraryKey ||
+          event.key == SettingKey.enableNSFW ||
+          event.key == SettingKey.aniListUserId) {
+        setState(() {});
+      } else if (event.key == UnifiedCatalogStore.bindingsKey ||
+          event.key == UnifiedCatalogStore.preferencesKey) {
         // Recompute grouping/destinations using the existing query result.
         setState(() {
           if (event.key == UnifiedCatalogStore.bindingsKey) {
@@ -70,16 +159,49 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
         });
       }
     });
+    AniListProvider.collectionChanges.addListener(_collectionChanged);
+    unawaited(_refreshAniList());
+  }
+
+  void _collectionChanged() {
+    if (mounted) unawaited(_refreshAniList());
   }
 
   void _loadFavorites() {
-    _favorites = DatabaseService.getFavoritesByType(type: widget.type);
+    final query = DatabaseService.getFavoritesByType(type: widget.type);
+    if (!_showAniList || !AniListLibrarySync.connected) {
+      _linkedIds = const {};
+      _favorites = query;
+      return;
+    }
+    late final Future<List<Favorite>> enriched;
+    enriched = query.then((items) async {
+      final linkedIds = <int, int>{};
+      for (final item in items.where(
+        (item) => item.type == ExtensionType.bangumi,
+      )) {
+        if (UnifiedCatalogStore.releaseFor(item.package, item.url) != null)
+          continue;
+        final stored = await DatabaseService.getJiruHubDetail(
+          item.package,
+          item.url,
+        );
+        final id = int.tryParse(stored?.aniListID ?? '');
+        if (id != null && id > 0) linkedIds[item.id] = id;
+      }
+      if (mounted && identical(_favorites, enriched)) _linkedIds = linkedIds;
+      return items;
+    });
+    _favorites = enriched;
   }
 
   @override
   void didUpdateWidget(covariant FavoritesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.type != widget.type) _loadFavorites();
+    if (oldWidget.type != widget.type) {
+      _loadFavorites();
+      unawaited(_refreshAniList());
+    }
   }
 
   @override
@@ -87,157 +209,165 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
     ExtensionUtils.runtimeChanges.removeListener(_runtimeChanged);
     _favoritesChanges.cancel();
     _catalogChanges.cancel();
+    AniListProvider.collectionChanges.removeListener(_collectionChanged);
     super.dispose();
   }
 
-  Widget _buildAndroid(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.type == null
-              ? 'Mi biblioteca'
-              : FlutterI18n.translate(
-                  context,
-                  "home.favorite-all",
-                  translationParams: {
-                    "type": ExtensionUtils.typeToString(widget.type!)
-                        .toLowerCase(),
-                  },
-                ),
+  String _title(BuildContext context) => widget.type == null
+      ? 'Mi biblioteca'
+      : FlutterI18n.translate(
+          context,
+          'home.favorite-all',
+          translationParams: {
+            'type': ExtensionUtils.typeToString(widget.type!).toLowerCase(),
+          },
+        );
+
+  Widget _syncControls(BuildContext context) {
+    if (!_showAniList) return const SizedBox.shrink();
+    if (!AniListLibrarySync.connected) {
+      return TextButton.icon(
+        onPressed: _openAniList,
+        icon: const Icon(Icons.link),
+        label: Text('anilist.connect'.i18n),
+      );
+    }
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (_syncError)
+          Text(
+            'anilist.sync-error'.i18n,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        TextButton.icon(
+          onPressed: _syncing ? null : _refreshAniList,
+          icon: _syncing
+              ? const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.sync_rounded),
+          label: Text('anilist.sync-library'.i18n),
         ),
-      ),
-      body: FutureBuilder(
-        future: _favorites,
-        builder: ((context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Text("${snapshot.error}"));
-          }
+        IconButton(
+          onPressed: _openAniList,
+          icon: const Icon(Icons.person_outline),
+          tooltip: 'anilist.title'.i18n,
+        ),
+      ],
+    );
+  }
 
-          if (!snapshot.hasData) {
-            return const SizedBox(
-              height: 300,
-              child: Center(child: ProgressRing()),
+  Widget _grid({required bool desktop}) => FutureBuilder<List<Favorite>>(
+    future: _favorites,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+      final data = snapshot.data;
+      if (data == null) return const Center(child: ProgressRing());
+      final local = _grouped(data);
+      final remote = {
+        for (final item
+            in _showAniList ? _sync.entries : <AniListLibraryEntry>[])
+          item.id: item,
+      };
+      final localLinks = <int, AniListLibraryEntry>{};
+      for (final item in local.where(
+        (item) => item.type == ExtensionType.bangumi,
+      )) {
+        final id =
+            UnifiedCatalogStore.releaseFor(item.package, item.url) ??
+            _linkedIds[item.id];
+        final match = remote.remove(id);
+        if (match != null) localLinks[item.id] = match;
+      }
+      final imported = remote.values.toList(growable: false);
+      if (local.isEmpty && imported.isEmpty) {
+        return Center(
+          child: _syncing
+              ? const ProgressRing()
+              : Text('common.no-result'.i18n),
+        );
+      }
+      return LayoutBuilder(
+        builder: (context, constraints) => GridView.builder(
+          padding: desktop
+              ? const EdgeInsets.only(right: 8, bottom: 8, top: 8)
+              : const EdgeInsets.symmetric(horizontal: 16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: (constraints.maxWidth ~/ (desktop ? 160 : 120))
+                .clamp(1, 100),
+            childAspectRatio: desktop ? .6 : .7,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
+          ),
+          itemCount: local.length + imported.length,
+          itemBuilder: (context, index) {
+            if (index >= local.length) {
+              final item = imported[index - local.length];
+              return GridItemTile(
+                title: item.title,
+                cover: item.cover,
+                subtitle: _aniListStatus(item),
+                onTap: () => _openAniListEntry(item),
+              );
+            }
+            final item = local[index];
+            final target = UnifiedCatalogStore.playableDestination(
+              item.package,
+              item.url,
             );
-          }
-          final data = _grouped(snapshot.data!);
+            final linked = localLinks[item.id];
+            return ExtensionItemCard(
+              title: item.title,
+              url: target.url,
+              package: target.package,
+              cover: item.cover,
+              update: linked == null ? null : _aniListStatus(linked),
+            );
+          },
+        ),
+      );
+    },
+  );
 
-          if (data.isEmpty) {
-            return Center(child: Text("common.no-result".i18n));
-          }
-          return LayoutBuilder(
-            builder: (context, constraints) => GridView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: (constraints.maxWidth ~/ 120)
-                    .clamp(1, 100)
-                    .toInt(),
-                childAspectRatio: 0.7,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-              ),
-              itemCount: data.length,
-              itemBuilder: (context, index) {
-                final item = data[index];
-                final target = UnifiedCatalogStore.playableDestination(
-                  item.package,
-                  item.url,
-                );
-                return ExtensionItemCard(
-                  title: item.title,
-                  url: target.url,
-                  package: target.package,
-                  cover: item.cover,
-                );
-              },
+  Widget _buildAndroid(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(_title(context))),
+    body: Column(
+      children: [
+        if (_showAniList) _syncControls(context),
+        Expanded(child: _grid(desktop: false)),
+      ],
+    ),
+  );
+
+  Widget _buildDesktop(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 16, top: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 16,
+          runSpacing: 8,
+          children: [
+            Text(
+              _title(context),
+              style: fluent.FluentTheme.of(context).typography.subtitle,
             ),
-          );
-        }),
-      ),
-    );
-  }
-
-  Widget _buildDesktop(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 16, right: 16, top: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: Text(
-                  widget.type == null
-                      ? 'Mi biblioteca'
-                      : FlutterI18n.translate(
-                          context,
-                          "home.favorite-all",
-                          translationParams: {
-                            "type": ExtensionUtils.typeToString(widget.type!)
-                                .toLowerCase(),
-                          },
-                        ),
-                  style: fluent.FluentTheme.of(context).typography.subtitle,
-                ),
-              ),
-              const Spacer(),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: FutureBuilder(
-              future: _favorites,
-              builder: ((context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(child: Text(snapshot.error.toString()));
-                }
-
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-
-                final data = _grouped(snapshot.data!);
-
-                return LayoutBuilder(
-                  builder: ((context, constraints) => GridView.builder(
-                    padding: const EdgeInsets.only(right: 8, bottom: 8, top: 8),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: (constraints.maxWidth ~/ 160)
-                          .clamp(1, 100)
-                          .toInt(),
-                      childAspectRatio: 0.6,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                    ),
-                    itemCount: data.length,
-                    itemBuilder: (context, index) {
-                      final item = data[index];
-                      final target = UnifiedCatalogStore.playableDestination(
-                        item.package,
-                        item.url,
-                      );
-                      return ExtensionItemCard(
-                        title: item.title,
-                        url: target.url,
-                        package: target.package,
-                        cover: item.cover,
-                      );
-                    },
-                  )),
-                );
-              }),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+            if (_showAniList) _syncControls(context),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Expanded(child: _grid(desktop: true)),
+      ],
+    ),
+  );
 
   @override
-  Widget build(BuildContext context) {
-    return PlatformBuildWidget(
-      androidBuilder: _buildAndroid,
-      desktopBuilder: _buildDesktop,
-    );
-  }
+  Widget build(BuildContext context) => PlatformBuildWidget(
+    androidBuilder: _buildAndroid,
+    desktopBuilder: _buildDesktop,
+  );
 }

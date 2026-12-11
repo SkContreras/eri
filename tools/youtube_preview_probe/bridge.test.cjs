@@ -160,21 +160,32 @@ test('audio preferences survive new trailers; manual changes are reported while 
   assert.equal(h.messages.length,before);
 });
 
-test('audible autoplay blocked retries once silently without overwriting the preference', () => {
+test('audible autoplay blocked exposes the player without changing audio', () => {
   const h = harness();
-  h.load(1,{audio:{volume:65,muted:false}}); h.show(); h.send('play');
+  h.load(); h.show(); h.send('play');
   const p = h.players[0]; h.ready(p);
   p.events.onAutoplayBlocked();
-  assert.deepEqual(p.calls, ['volume:65','unMute','playVideo','mute','playVideo']);
+  assert.equal(h.messages.at(-1).type, 'autoplayBlocked');
+  assert.equal(h.viewport.hasAttribute('data-started'), true);
+  assert.deepEqual(p.calls, ['volume:100','unMute','playVideo']);
   p.events.onStateChange({data:1}); h.tick(200);
   assert.equal(h.messages.some(m => m.type === 'audioChanged'),false);
-  p.setVolume(30); h.tick(200);
-  assert.deepEqual(h.messages.at(-1).audio,{volume:30,muted:false});
-  p.unMute(); h.tick(200);
-  p.mute(); h.tick(200);
-  assert.deepEqual(h.messages.at(-1).audio,{volume:30,muted:true});
+  assert.equal(p.muted, false);
   h.send('stop');
   assert.equal(h.timers.size,0);
+});
+
+test('full trailer omits the duration cutoff and releases on natural end', () => {
+  const h = harness();
+  h.load(1, {fullPreview: true}); h.show(); h.send('play');
+  const p = h.players[0]; h.ready(p);
+  p.events.onStateChange({data:1});
+  assert.equal([...h.timers.values()].some(v => v.delay === 20000), false);
+  assert.equal(p.volume, 100);
+  assert.equal(p.muted, false);
+  p.events.onStateChange({data:0});
+  assert.equal(h.messages.at(-1).type, 'ended');
+  assert.equal(p.calls.at(-1), 'destroy');
 });
 
 test('invalid audio configuration is rejected', () => {
@@ -214,17 +225,16 @@ test('hidden or undersized surface never starts and visibility loss destroys it'
   assert.equal(h.timers.size, 0);
 });
 
-test('timeout, error 153, autoplay blocked and pagehide destroy the session', () => {
-  for (const kind of ['timeout','error','blocked','pagehide']) {
+test('timeout, error 153 and pagehide destroy the session', () => {
+  for (const kind of ['timeout','error','pagehide']) {
     const h = harness(); h.load(); h.show();
     const p = h.players[0];
     if (kind === 'timeout') h.tick(12000);
     if (kind === 'error') p.events.onError({data:153});
-    if (kind === 'blocked') { p.events.onAutoplayBlocked(); p.events.onAutoplayBlocked(); }
     if (kind === 'pagehide') h.listeners.pagehide();
     assert.equal(p.calls.at(-1), 'destroy');
     assert.equal(h.timers.size, 0);
-    assert.equal(h.messages.at(-1).type, ({timeout:'error',error:'error',blocked:'autoplayBlocked',pagehide:'stopped'})[kind]);
+    assert.equal(h.messages.at(-1).type, ({timeout:'error',error:'error',pagehide:'stopped'})[kind]);
     if (kind === 'error') assert.equal(h.messages.at(-1).code, 153);
   }
 });

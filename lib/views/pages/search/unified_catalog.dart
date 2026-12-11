@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
+import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
@@ -163,84 +164,87 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     final projection = _projection;
     if (projection == null) return;
     final current = bySource
-      ? projection.sections.values.any((groups) => groups.contains(group))
-      : projection.groups.contains(group);
+        ? projection.sections.values.any((groups) => groups.contains(group))
+        : projection.groups.contains(group);
     if (!current) return;
     final available = group.matches.where(_available).toList();
     if (available.isEmpty) return;
     _opening = true;
     try {
-      Widget dialog(BuildContext context) {
-        final visible = available.where(_available).toList();
-        if (visible.isEmpty) return SimpleDialog(title: Text('common.no-result'.i18n));
-        final showTitles = group.possible || group.artwork ||
-            visible.map(group.releaseFor).whereType<int>().toSet().length > 1;
-        return SimpleDialog(
-          title: Text(visible.first.item.title),
-          children: [
-            Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Text('search.available'.i18n)),
-            if (group.possible || group.artwork)
-              Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                child: Text((group.possible ? 'search.possible-matches-explanation'
-                    : 'search.artwork-matches-explanation').i18n)),
-            for (final match in visible)
-              SimpleDialogOption(onPressed: () {
-                if (_available(match)) Navigator.pop(context, match);
-              }, child: Row(children: [
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min, children: [
-                    Text(match.source.name),
-                    if (showTitles)
-                      Text([
-                        match.item.title,
-                        if (DiscoverIdentityIndex.itemYear(match.item) case final year?) '$year',
-                      ].join(' · '), style: Theme.of(context).textTheme.bodySmall),
-                  ])), const Icon(Icons.chevron_right, size: 18),
-              ])),
-          ],
-        );
-      }
-      // The detail engine handles episode selection, not the first provider.
-      // An independently verified single release needs no source chooser.
-      CatalogMatch anchor(){
-        final wanted=widget.preferredAnimeId;
-        final exact=wanted==null?available:available.where((m)=>group.releaseFor(m)==wanted).toList();
-        final candidates=exact.isEmpty?available:exact;
-        final root=group.canonicalRoot??group.releaseFor(candidates.first);
-        final preferred=UnifiedCatalogStore.preference(root).package;
-        return candidates.firstWhere((m)=>m.source.package==preferred,orElse:()=>candidates.first);
-      }
-      final selected = available.length == 1 ? available.first :
-        !bySource&&widget.episodeEngineEnabled&&group.verified ? anchor() : await showDialog<CatalogMatch>(
-        context: context, builder: (context) {
-          final changes = widget.accessChanges;
-          return changes == null ? dialog(context) : ValueListenableBuilder<int>(
-            valueListenable: changes, builder: (context, _, child) => dialog(context));
-        },
+      final wanted = widget.preferredAnimeId;
+      final exact = wanted == null
+          ? available
+          : available.where((match) => group.releaseFor(match) == wanted).toList();
+      final candidates = exact.isEmpty ? available : exact;
+      final preference = UnifiedCatalogStore.preference(
+        group.canonicalRoot ??
+            (group.verified ? group.releaseFor(candidates.first) : null),
       );
-      if (selected == null || !mounted || !_available(selected)) return;
-      final location = DiscoverNavigation.detailLocation(selected.source.package, selected.item.url);
+
+      double score(CatalogMatch match) {
+        final source = match.source;
+        final observation = UnifiedCatalogStore.observation(
+          source.package,
+          source.version,
+        );
+        final preferred = source.package == preference.package &&
+            (preference.mode == SourceMode.favorite ||
+                preference.mode == SourceMode.manual);
+        return SourceScore.evaluate(observation).value(preference.mode) +
+            (preferred ? 2 : 0);
+      }
+
+      var selected = candidates.first;
+      var bestScore = score(selected);
+      for (final candidate in candidates.skip(1)) {
+        final candidateScore = score(candidate);
+        if (candidateScore > bestScore) {
+          selected = candidate;
+          bestScore = candidateScore;
+        }
+      }
+      if (!mounted || !_available(selected)) return;
+      final location = DiscoverNavigation.detailLocation(
+        selected.source.package,
+        selected.item.url,
+      );
       if (location == null) return;
-      final release=group.releaseFor(selected);
-      final hint=release==null?null:SearchCatalogHint(source:selected.source,item:selected.item,
-        releaseId:release,rootId:group.canonicalRoot,
-        alternatives:!bySource&&group.verified?[
-          for(final match in available)
-            if(match!=selected&&_available(match)&&group.releaseFor(match)!=null)
-              SearchCatalogHint(source:match.source,item:match.item,
-                releaseId:group.releaseFor(match)!,rootId:group.canonicalRoot),
-        ]:const []);
+      final release = group.releaseFor(selected);
+      final hint = release == null
+          ? null
+          : SearchCatalogHint(
+              source: selected.source,
+              item: selected.item,
+              releaseId: release,
+              rootId: group.canonicalRoot,
+              alternatives: [
+                if (!bySource && group.verified)
+                  for (final match in available)
+                    if (match != selected &&
+                        _available(match) &&
+                        group.releaseFor(match) != null)
+                      SearchCatalogHint(
+                        source: match.source,
+                        item: match.item,
+                        releaseId: group.releaseFor(match)!,
+                        rootId: group.canonicalRoot,
+                      ),
+              ],
+            );
       final open = widget.onOpenDetail;
-      if(hint!=null&&widget.onOpenVerifiedDetail!=null){
-        await widget.onOpenVerifiedDetail!(selected,hint);
+      if (hint != null && widget.onOpenVerifiedDetail != null) {
+        await widget.onOpenVerifiedDetail!(selected, hint);
       } else if (open != null) {
         await open(selected);
       } else if (Platform.isAndroid) {
-        await Get.to<void>(DetailPage(package: selected.source.package, url: selected.item.url,
-          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url),searchCatalogHint:hint));
+        await Get.to<void>(DetailPage(
+          package: selected.source.package,
+          url: selected.item.url,
+          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url),
+          searchCatalogHint: hint,
+        ));
       } else {
-        await router.push<void>(location,extra:hint);
+        await router.push<void>(location, extra: hint);
       }
     } finally {
       _opening = false;

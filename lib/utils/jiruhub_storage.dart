@@ -147,6 +147,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.homeYouTubePreview, false);
     await _initSetting(SettingKey.homePreviewSeconds, 0);
+    await _initSetting(SettingKey.homeFullPreview, false);
     await _initSetting(SettingKey.homePerformanceProfile, 'balanced');
     await _initSetting(SettingKey.homeRotation, true);
     await _initSetting(SettingKey.homeAnimations, true);
@@ -231,6 +232,7 @@ class SettingKey {
   static const homeMetadata = 'SameeriHomeMetadata';
   static const discoverOnlineMetadata = 'SameeriDiscoverOnlineMetadata';
   static const animeThemesEnabled = 'SameeriAnimeThemesEnabled';
+  static const musicFavorites = 'SameeriMusicFavoritesV1';
   static const homeRotation = 'SameeriHomeRotation';
   static const homeAnimations = 'SameeriHomeAnimations';
   static const homeRecommendationCount = 'SameeriHomeRecommendationCount';
@@ -246,6 +248,7 @@ class SettingKey {
   static const homePersonalRatings = 'SameeriHomePersonalRatings';
   static const homeConsentAnswered = 'SameeriHomeConsentAnswered';
   static const homeYouTubePreview = 'SameeriHomeYouTubePreview';
+  static const homeFullPreview = 'SameeriHomeFullPreview';
   static const homePreviewSeconds = 'SameeriHomePreviewSeconds';
   static const homeAutoplay = 'SameeriHomeAutoplay';
   static const homeLastRecommendation = 'SameeriHomeLastRecommendation';

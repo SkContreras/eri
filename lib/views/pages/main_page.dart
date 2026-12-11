@@ -56,7 +56,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   }
 
   static const _routes = [
-    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify', '/favorites',
+    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify', '/favorites', '/music',
   ];
 
   void _go(int i) {
@@ -208,6 +208,7 @@ class _SideRail extends StatelessWidget {
                             children: [
                               item(Icons.home_outlined, 0, 'common.home'.i18n),
                               item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
+                              item(Icons.library_music_outlined, 8, 'music.library'.i18n),
                               item(Icons.search_rounded, 1, 'common.search'.i18n),
                               item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
                               item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),

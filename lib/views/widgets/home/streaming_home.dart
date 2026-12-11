@@ -597,7 +597,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   late final _viewSettings = JiruHubStorage.settings.listenable(keys: [
     SettingKey.homeConsentAnswered, SettingKey.homeOnlineDiscovery,
     SettingKey.homeMetadata, SettingKey.homeAutoplay, SettingKey.homeYouTubePreview,
-    SettingKey.homePreviewSeconds, SettingKey.homePerformanceProfile,
+    SettingKey.homePreviewSeconds, SettingKey.homeFullPreview, SettingKey.homePerformanceProfile,
     SettingKey.homeRotation, SettingKey.homeAnimations, SettingKey.homeRotationSeconds,
     SettingKey.homeTastePicks, SettingKey.enableNSFW, SettingKey.homeTmdbArtwork,
     SettingKey.tmdbKey, SettingKey.language,
@@ -635,8 +635,15 @@ class _StreamingHomeState extends State<StreamingHome> {
           .map((item) => AnimeDiscovery.normalize(item.title)),
     }..remove('');
     final picks = _settingMap(SettingKey.homeTastePicks);
+    final continueWatching = histories.any((h) => h.type == ExtensionType.bangumi)
+        ? ContinueWatching(key: const ValueKey('home-continue-watching'), histories: histories, onRate: _rateHistory)
+        : null;
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (showHomeConsent) _homeConsent(),
+      if (visibleHero.isEmpty && continueWatching != null) ...[
+        continueWatching,
+        const SizedBox(height: 24),
+      ],
+      if (showHomeConsent && visibleHero.isEmpty) _homeConsent(),
       if (visibleHero.isNotEmpty)
         FeaturedCarousel(
           key: ValueKey(profileKey),
@@ -650,6 +657,7 @@ class _StreamingHomeState extends State<StreamingHome> {
           },
           autoplay: autoplay,
           youtubeAllowed: youtubeAllowed, previewSeconds: previewSeconds,
+          fullPreview: box.get(SettingKey.homeFullPreview) == true,
           profile: performance,
           rotation: rotation, interval: interval, animations: animations,
           onFeedback: _recordFeedback,
@@ -669,6 +677,11 @@ class _StreamingHomeState extends State<StreamingHome> {
             meta: [], backdrop: '', reason: 'Inicio', match: null),
           onView: () => _searchTitle(''),
         ),
+      if (visibleHero.isNotEmpty && continueWatching != null) ...[
+        const SizedBox(height: 24),
+        continueWatching,
+      ],
+      if (showHomeConsent && visibleHero.isNotEmpty) _homeConsent(),
       if (online && visibleHero.isEmpty)
         Align(alignment: Alignment.center,
           child: FeaturedFeedbackControls(
@@ -684,10 +697,6 @@ class _StreamingHomeState extends State<StreamingHome> {
           }, child: const Text('Privacidad')),
         ])),
       const SizedBox(height: 23),
-      if (histories.any((h) => h.type == ExtensionType.bangumi)) ...[
-        ContinueWatching(histories: histories, onRate: _rateHistory),
-        const SizedBox(height: 24),
-      ],
       if (kDebugMode)
         ValueListenableBuilder(
           valueListenable: RecommendationDiagnostics.current,

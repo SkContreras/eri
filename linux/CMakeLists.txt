@@ -104,6 +104,18 @@ if(SYSTEM_MIMALLOC)
   set(MIMALLOC_USE_STATIC_LIBS OFF CACHE BOOL "Use system mimalloc")
 endif()
 include(flutter/generated_plugins.cmake)
+
+# The secure storage plugin bundles an older JSON header whose literal
+# operators trigger a Clang deprecation warning.
+if(TARGET flutter_secure_storage_linux_plugin AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag("-Wdeprecated-literal-operator" HAS_LITERAL_OPERATOR_WARNING)
+  if(HAS_LITERAL_OPERATOR_WARNING)
+    target_compile_options(flutter_secure_storage_linux_plugin PRIVATE
+      -Wno-error=deprecated-literal-operator)
+  endif()
+endif()
+
 # QuickJS-NG and libmpv's MuJS export incompatible js_malloc/js_realloc
 # (also js_free/js_strdup). ELF interposition resolved the QuickJS calls
 # to libmujs.so and crashed in JS_NewContext. Bind functions defined by

@@ -7,7 +7,7 @@ enum HomePerformanceProfile {
 
   bool get autoplay => this != economy;
   int get maxPreviewPlayers => this == economy ? 0 : 1;
-  bool get previewStartsMuted => true;
+  bool get previewStartsMuted => false;
   bool get animations => this != economy;
   int get imageWidth => switch (this) {
     economy => 768, balanced => 1280, cinematic => 1920,

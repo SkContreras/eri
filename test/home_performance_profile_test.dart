@@ -23,7 +23,7 @@ void main() {
     expect(HomePerformanceProfile.balanced.imageWidth, 1280);
     expect(HomePerformanceProfile.cinematic.imageWidth, 1920);
     for (final profile in HomePerformanceProfile.values) {
-      expect(profile.previewStartsMuted, isTrue);
+      expect(profile.previewStartsMuted, isFalse);
     }
   });
 }

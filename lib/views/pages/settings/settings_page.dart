@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
+import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
@@ -821,10 +822,13 @@ class _SettingsPageState extends State<SettingsPage> {
         applyValue:(v)=>JiruHubStorage.setSetting(SettingKey.homeRecommendationCount,v)),
     ]));
   Widget _previewSection(){
+    const defaultAudio = HomeTrailerAudio();
+    final audio = HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio));
     final prefs=HomeMediaPreferences(autoplay:_setting(SettingKey.homeAutoplay,false),
       youtube:_setting(SettingKey.homeYouTubePreview,false),
       profile:HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)),
-      seconds:HomeMediaPreferences.parseSeconds(JiruHubStorage.getSetting(SettingKey.homePreviewSeconds)));
+      seconds:HomeMediaPreferences.parseSeconds(JiruHubStorage.getSetting(SettingKey.homePreviewSeconds)),
+      fullPreview:_setting(SettingKey.homeFullPreview,false));
     return SettingsSection(icon:Icons.ondemand_video,title:_t('Avances de vídeo','Video previews'),
       subTitle:_t('Reproducción y duración','Playback and duration'),
       content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -838,13 +842,24 @@ class _SettingsPageState extends State<SettingsPage> {
             _t('El permiso se guarda, pero la integración nativa no está disponible en esta configuración.','Permission is saved, but native integration is unavailable in this configuration.'),
           buildValue:()=>_setting(SettingKey.homeYouTubePreview,false),
           onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeYouTubePreview,v)),
-        SettingsRadiosTile<int>(title:_t('Duración máxima del avance','Maximum preview duration'),
+        SettingsSwitchTile(title:_t('Reproducir el avance completo','Play full trailer'),
           enabled:prefs.profile.autoplay,
+          buildValue:()=>_setting(SettingKey.homeFullPreview,false),
+          onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeFullPreview,v)),
+        SettingsRadiosTile<int>(title:_t('Duración máxima del avance','Maximum preview duration'),
+          enabled:prefs.profile.autoplay && !prefs.fullPreview,
           itemNameValue:{_t('Según perfil','Profile default'):0,for(final n in [10,15,20,30])'$n s':n},
           buildGroupValue:()=>HomeMediaPreferences.parseSeconds(JiruHubStorage.getSetting(SettingKey.homePreviewSeconds)),
           applyValue:(v)=>JiruHubStorage.setSetting(SettingKey.homePreviewSeconds,v)),
+        if (audio != defaultAudio)
+          SettingsTile(
+            title:_t('Restablecer sonido al 100 %','Reset sound to 100%'),
+            onTap:()=>JiruHubStorage.setSetting(SettingKey.homeTrailerAudio,defaultAudio.toMap()),
+          ),
         Text(!prefs.profile.autoplay?_t('Perfil económico: sin avances integrados.','Economy: no embedded previews.'):
-          '${prefs.automatic?_t("Autoplay activo","Autoplay on"):_t("Reproducción manual","Manual playback")} · ${prefs.limit.inSeconds} s · ${_t("Inicio silenciado","Starts muted")}',
+          '${prefs.automatic?_t("Autoplay activo","Autoplay on"):_t("Reproducción manual","Manual playback")} · '
+          '${prefs.fullPreview?_t("Avance completo","Full trailer"):"${prefs.limit.inSeconds} s"} · '
+          '${audio.muted?_t("Silenciado","Muted"):_t("Volumen inicial ${audio.volume} %","Starting volume ${audio.volume}%")}',
           style:Theme.of(context).textTheme.bodySmall),
       ]));
   }

@@ -7,6 +7,8 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
+import 'package:jiruhub/views/dialogs/anilist_login_dialog.dart';
+import 'package:jiruhub/views/pages/tracking/anilist_webview.dart';
 import 'package:jiruhub/views/widgets/anilist_horizontal_list.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/card.dart';
@@ -65,6 +67,27 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
         (c.anilistIsLogin.value, AniListProvider.anilistToken)) {
       _refreshData();
     }
+  }
+
+  Future<void> _login() async {
+    if (Platform.isAndroid) {
+      final result = await Get.to<String>(() => AnilistWebViewPage(
+        url: TrackingPageController.authorizationUri.toString(),
+      ));
+      if (result == null || !mounted) return;
+      try {
+        await c.connectAniList(result);
+        return;
+      } catch (_) {
+        if (!mounted) return;
+      }
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AniListLoginDialog(tracking: c),
+    );
   }
 
   @override
@@ -155,9 +178,7 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
         Text("anilist.login-hint-2".i18n, style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 20),
         PlatformFilledButton(
-          onPressed: () {
-            c.loginAniList();
-          },
+          onPressed: _login,
           child: Text("common.login".i18n),
         ),
       ];
