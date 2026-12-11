@@ -6,21 +6,41 @@ import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/home/home_section_header.dart';
 import 'home_media_poster.dart';
+import 'home_collapsed_rows.dart';
 
-class MyLibrary extends StatelessWidget {
+class MyLibrary extends StatefulWidget {
   const MyLibrary({super.key, required this.favorites});
   final List<Favorite> favorites;
 
   @override
+  State<MyLibrary> createState() => _MyLibraryState();
+}
+
+class _MyLibraryState extends State<MyLibrary>
+    with HomeCatalogRowsState<MyLibrary> {
+  final _rows = HomeCollapsedRows<Favorite>();
+
+  @override
+  void refreshRows({bool force = false}) {
+    _rows.update(widget.favorites,
+      signature: (f) => (f.id, f.package, f.url, f.type, f.title, f.cover, f.date),
+      project: (rows) {
+        final sorted = List<Favorite>.of(rows)
+          ..sort((a, b) => b.date.compareTo(a.date));
+        return UnifiedCatalogStore.collapse(sorted,
+          type: (f) => f.type, source: (f) => (package: f.package, url: f.url));
+      },
+      force: force,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final sorted=List<Favorite>.of(favorites)..sort((a,b)=>b.date.compareTo(a.date));
-    final items=UnifiedCatalogStore.collapse(sorted,type:(f)=>f.type,source:(f)=>(package:f.package,url:f.url));
+    final items = _rows.items;
     final pc = Get.find<PaletteController>();
-    return Obx(() {
-      final p = pc.palette.value;
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        HomeSectionHeader(label: 'GUARDADO PARA DESPUÉS', title: 'Mi biblioteca',
-          accent: p.accent, onMore: () => router.push('/favorites')),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Obx(() => HomeSectionHeader(label: 'GUARDADO PARA DESPUÉS', title: 'Mi biblioteca',
+          accent: pc.palette.value.accent, onMore: () => router.push('/favorites'))),
         const SizedBox(height: 14),
         if (items.isEmpty)
           const Padding(padding: EdgeInsets.symmetric(vertical: 16),
@@ -36,7 +56,6 @@ class MyLibrary extends StatelessWidget {
                 'url':target.url,'package':target.package,
               }).toString()));
           }),
-      ]);
-    });
+    ]);
   }
 }

@@ -8,6 +8,7 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/home/home_section_header.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'home_media_poster.dart';
+import 'home_collapsed_rows.dart';
 
 /// VideoController stores integer seconds; also accept legacy clock strings.
 Duration? parseVideoProgress(String value) {
@@ -25,20 +26,45 @@ Duration? parseVideoProgress(String value) {
   return Duration(seconds: parts.fold<int>(0, (a, v) => a * 60 + v!));
 }
 
-class ContinueWatching extends StatelessWidget {
+class ContinueWatching extends StatefulWidget {
   const ContinueWatching({super.key, required this.histories, this.onRate});
   final List<History> histories;
   final ValueChanged<History>? onRate;
 
   @override
+  State<ContinueWatching> createState() => _ContinueWatchingState();
+}
+
+class _ContinueWatchingState extends State<ContinueWatching>
+    with HomeCatalogRowsState<ContinueWatching> {
+  final _rows = HomeCollapsedRows<History>();
+
+  @override
+  void refreshRows({bool force = false}) {
+    _rows.update(
+      widget.histories.where((h) => h.type == ExtensionType.bangumi).toList(),
+      signature: (h) => (h.id, h.package, h.url, h.type, h.title, h.cover,
+        h.date, h.episodeGroupId, h.episodeId, h.episodeTitle,
+        h.progress, h.totalProgress),
+      project: (rows) {
+        final sorted = List<History>.of(rows)
+          ..sort((a, b) => b.date.compareTo(a.date));
+        return UnifiedCatalogStore.collapse(sorted,
+          type: (h) => h.type, source: (h) => (package: h.package, url: h.url));
+      },
+      force: force,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final sorted=histories.where((h)=>h.type==ExtensionType.bangumi).toList()..sort((a,b)=>b.date.compareTo(a.date));
-    final items=UnifiedCatalogStore.collapse(sorted,type:(h)=>h.type,source:(h)=>(package:h.package,url:h.url));
+    final items = _rows.items;
     final visible = items.take(3).toList();
+    final onRate = widget.onRate;
     if (visible.isEmpty) return const SizedBox.shrink();
     final pc = Get.find<PaletteController>();
-    return Obx(() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      HomeSectionHeader(label:'TU SESIÓN',title:'Continuar viendo',
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Obx(() => HomeSectionHeader(label:'TU SESIÓN',title:'Continuar viendo',
         accent:pc.palette.value.accent,onMore:()=>showDialog<void>(
           context:context,builder:(_)=>HomePosterScope.dialog(context,Dialog(child:ConstrainedBox(
             constraints:const BoxConstraints(maxWidth:850,maxHeight:500),
@@ -47,11 +73,11 @@ class ContinueWatching extends StatelessWidget {
                 itemCount:items.length,progress:true,itemBuilder:(context,index)=>
                   _ContinueCard(history:items[index],onRate:onRate))),
           ))),
-        )),
+        ))),
       const SizedBox(height:14),
       HomePosterRail(itemCount:visible.length,progress:true,
         itemBuilder:(context,index)=>_ContinueCard(history:visible[index],onRate:onRate)),
-    ]));
+    ]);
   }
 }
 

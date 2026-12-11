@@ -7,6 +7,9 @@ import 'package:jiruhub/models/favorite.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
+import 'package:jiruhub/views/widgets/home/home_collapsed_rows.dart';
+import 'package:jiruhub/views/widgets/home/home_section_header.dart';
 import 'package:jiruhub/views/pages/search/discover_effects.dart';
 import 'package:jiruhub/views/pages/search/discover_glass_theme.dart';
 import 'package:jiruhub/views/pages/search/discover_poster.dart';
@@ -30,6 +33,96 @@ Widget app(Widget child,{HomePerformanceProfile profile=HomePerformanceProfile.b
 void main() {
   setUp(() { Get.testMode=true; Get.put(PaletteController()); });
   tearDown(() { Get.reset(); Get.testMode=false; });
+
+
+  test('collapsed rows reuse equal snapshots and invalidate changed content', () {
+    final cache = HomeCollapsedRows<Favorite>();
+    final date = DateTime(2026, 1, 1);
+    Favorite row(String title) => Favorite()
+      ..package = 'source'
+      ..url = '/favorite'
+      ..type = ExtensionType.bangumi
+      ..date = date
+      ..title = title;
+    var projections = 0;
+    void update(List<Favorite> rows, {bool force = false}) => cache.update(
+      rows,
+      signature: (f) => (f.package, f.url, f.title, f.date),
+      project: (rows) {
+        projections++;
+        return List.of(rows);
+      },
+      force: force,
+    );
+
+    final original = row('Saved');
+    update([original]);
+    final first = cache.items;
+    update([row('Saved')]);
+    expect(cache.items, same(first));
+    expect(projections, 1);
+    original.title = 'Updated';
+    update([original]);
+    expect(projections, 2);
+    expect(cache.items.single.title, 'Updated');
+    update([original], force: true);
+    expect(projections, 3);
+    update([]);
+    expect(cache.items, isEmpty);
+    expect(projections, 4);
+  });
+
+  testWidgets('hero palette changes rebuild headers but not poster rails', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1400, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final favorite = Favorite()
+      ..package = 'source'
+      ..url = '/favorite'
+      ..type = ExtensionType.bangumi
+      ..title = 'Saved anime';
+    final history = History()
+      ..package = 'source'
+      ..url = '/history'
+      ..type = ExtensionType.bangumi
+      ..title = 'Watched anime'
+      ..episodeTitle = 'Episode 1'
+      ..episodeGroupId = 0
+      ..episodeId = 0
+      ..progress = '60'
+      ..totalProgress = '120';
+    Widget content() => app(Column(children: [
+      ContinueWatching(histories: [history]),
+      MyLibrary(favorites: [favorite]),
+    ]));
+
+    await tester.pumpWidget(content());
+    final rails = tester.widgetList<HomePosterRail>(find.byType(HomePosterRail)).toList();
+    expect(rails, hasLength(2));
+    final pc = Get.find<PaletteController>();
+    pc.palette.value = const SameeriPalette(
+      background: Colors.black,
+      surface: Colors.black,
+      accent: Colors.teal,
+      accentSoft: Colors.teal,
+      accentAlt: Colors.cyan,
+    );
+    await tester.pump();
+    final updated = tester.widgetList<HomePosterRail>(find.byType(HomePosterRail)).toList();
+    expect(updated[0], same(rails[0]));
+    expect(updated[1], same(rails[1]));
+    expect(tester.widgetList<HomeSectionHeader>(find.byType(HomeSectionHeader))
+        .map((header) => header.accent), everyElement(Colors.teal));
+
+    history.progress = '90';
+    favorite.title = 'Updated favorite';
+    await tester.pumpWidget(content());
+    final posters = tester.widgetList<MediaPoster>(find.byType(MediaPoster)).toList();
+    expect(posters.first.progress, .75);
+    expect(posters.last.title, 'Updated favorite');
+    expect(tester.takeException(), isNull);
+  });
 
   test('the old DiscoverPoster name and shared MediaPoster are the same widget type', () {
     expect(DiscoverPoster,MediaPoster);

@@ -52,6 +52,25 @@ class _StreamingHomeState extends State<StreamingHome> {
   final _heroSources = <String, HomeAnimeSource>{};
   String? _openedHero;
   final _catalog = HomeCatalogController();
+  HomeCatalogData? _featuredCatalogData;
+  Object? _featuredCatalogLanguage;
+  _HomeCatalog? _featuredCatalog;
+
+  _HomeCatalog _featuresFor(HomeCatalogData data, Object? language) {
+    // HomeCatalogData is a record; its list identities represent the payload.
+    if (_featuredCatalog == null ||
+        !identical(_featuredCatalogData?.recent, data.recent) ||
+        !identical(_featuredCatalogData?.trending, data.trending) ||
+        _featuredCatalogLanguage != language) {
+      _featuredCatalogData = data;
+      _featuredCatalogLanguage = language;
+      _featuredCatalog = (
+        recent: data.recent.map((item) => _catalogFeature(item, 'Estreno reciente')).toList(),
+        trending: data.trending.map((item) => _catalogFeature(item, 'En tendencia')).toList(),
+      );
+    }
+    return _featuredCatalog!;
+  }
   String? _profileKey;
   int _generation = 0;
   bool _loadingRecommendations = false;
@@ -937,163 +956,175 @@ class _StreamingHomeState extends State<StreamingHome> {
           .map((item) => AnimeDiscovery.normalize(item.title)),
     }..remove('');
     final picks = _settingMap(SettingKey.homeTastePicks);
-    return LayoutBuilder(builder: (context, constraints) {
+    final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (showHomeConsent) _homeConsent(),
+      if (visibleHero.isNotEmpty)
+        FeaturedCarousel(
+          key: ValueKey(profileKey),
+          items: visibleHero,
+          tmdbArtwork: artwork,
+          initialIndex: FeaturedSession.shared.indexFor(profileKey, visibleHero),
+          onManualSkip: _skipHero,
+          onSelectionChanged: (item) {
+            _openedHero = null;
+            FeaturedSession.shared.select(profileKey, item);
+          },
+          autoplay: autoplay,
+          youtubeAllowed: youtubeAllowed, previewSeconds: previewSeconds,
+          profile: performance,
+          rotation: rotation, interval: interval, animations: animations,
+          onFeedback: _recordFeedback,
+          onView: (item) {
+            _openedHero = item.identity;
+            unawaited(_openRecommended(item));
+          },
+        )
+      else
+        FeaturedHero(
+          profile: performance, animations: animations,
+          showPreviewActions: false,
+          item: const Featured(
+            title: 'サメeri', overview: 'Explora el catálogo de anime.',
+            meta: [], backdrop: '', reason: 'Inicio', match: null),
+          onView: () => _searchTitle(''),
+        ),
+      if (online)
+        Align(alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _loadingRecommendations ? null : _renewRecommendations,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Renovar recomendaciones'),
+          )),
+      if (!online && !showHomeConsent)
+        Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+          const Expanded(child: Text('Catálogo y recomendaciones en línea desactivados.', style: TextStyle(color: Colors.white60))),
+          TextButton(onPressed: () {
+            Get.find<MainController>().changeTab(4);
+            router.go('/settings');
+          }, child: const Text('Privacidad')),
+        ])),
+      const SizedBox(height: 23),
+      ContinueWatching(histories: histories, onRate: _rateHistory),
+      FutureBuilder<_HomePlan>(
+          key: ValueKey(_recommendation),
+          future: activePlan ? _recommendation : null,
+          builder: (context, snapshot) {
+            if (!activePlan) return const SizedBox.shrink();
+            final plan = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
+            if (plan == null && !snapshot.hasError) {
+              return const Padding(padding: EdgeInsets.only(top: 16),
+                child: Text('Cargando recomendaciones…'));
+            }
+            if (snapshot.hasError) {
+              return Row(children: [
+                const Expanded(child: Text('No se pudieron cargar las recomendaciones.')),
+                TextButton(onPressed: _renewRecommendations, child: const Text('Reintentar')),
+              ]);
+            }
+            final ready = plan!;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (ready.notice != null)
+                Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
+                  Expanded(child: Text(ready.notice!)),
+                  TextButton(onPressed: _loadingRecommendations ? null : _renewRecommendations,
+                    child: const Text('Reintentar')),
+                ])),
+              FutureBuilder<List<_VerifiedFeature>>(
+                future: ready.sequels,
+                builder: (context, verification) {
+                  final entries = verification.data ?? const <_VerifiedFeature>[];
+                  return AnimeCatalogRail(
+                    title: 'Siguiente temporada',
+                    subtitle: 'Continúa las series que terminaste',
+                    items: [for (final entry in entries) entry.item],
+                    onOpen: (item) => _openSource(entries.firstWhere((e) => e.item == item).source),
+                  );
+                },
+              ),
+              AnimeCatalogRail(
+                title: 'Para ti',
+                subtitle: 'Recomendaciones para descubrir',
+                items: ready.items,
+                onOpen: (item) {
+                  final local = [item.title, ...item.artworkAliases]
+                      .map((title) => ready.localSources[AnimeDiscovery.normalize(title)])
+                      .whereType<HomeAnimeSource>().firstOrNull;
+                  if (local != null && item.anilistId == null) {
+                    _openSource(local);
+                  } else {
+                    _openRecommended(item);
+                  }
+                },
+              ),
+            ]);
+          },
+        ),
+      if (online)
+        ListenableBuilder(
+          listenable: _catalog,
+          builder: (context, _) {
+            final data = _catalog.data;
+            if (data == null || data.recent.isEmpty && data.trending.isEmpty) {
+              _featuredCatalogData = null;
+              _featuredCatalog = null;
+              return Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(
+                  _catalog.loading
+                      ? 'Cargando catálogo…' : 'El catálogo de AniList no está disponible ahora.',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              );
+            }
+            final catalog = _featuresFor(data, box.get(SettingKey.language));
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (familiar.length < 3 || picks.isNotEmpty) _tastePicker(catalog),
+                AnimeCatalogRail(
+                  title: 'Estrenos recientes',
+                  subtitle: 'Estrenados en los últimos 90 días',
+                  items: catalog.recent.where(_showInCatalog).toList(),
+                  onOpen: _openRecommended,
+                ),
+                AnimeCatalogRail(
+                  title: 'En tendencia',
+                  subtitle: 'Anime en emisión con más actividad en AniList',
+                  items: catalog.trending.where(_showInCatalog).toList(),
+                  onOpen: _openRecommended,
+                ),
+              ],
+            );
+          },
+        ),
+      if (histories.any((h) => h.type != ExtensionType.bangumi)) ...[
+        const SizedBox(height: 22),
+        HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
+      ],
+      const SizedBox(height: 22),
+      MyLibrary(favorites: favorites.values.expand((v) => v).toList()),
+    ]);
+    return _HomeViewport(child: content);
+  }),
+  );
+}
+
+// The child is constructed outside LayoutBuilder. Resizing changes only the
+// viewport padding, not recommendation/catalog widget construction.
+class _HomeViewport extends StatelessWidget {
+  const _HomeViewport({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
       final horizontalPadding = constraints.maxWidth < 1050 ? 20.0 : 34.0;
       return SingleChildScrollView(
         child: Padding(
           padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 30),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (showHomeConsent) _homeConsent(),
-            if (visibleHero.isNotEmpty)
-              FeaturedCarousel(
-                key: ValueKey(profileKey),
-                items: visibleHero,
-                tmdbArtwork: artwork,
-                initialIndex: FeaturedSession.shared.indexFor(profileKey, visibleHero),
-                onManualSkip: _skipHero,
-                onSelectionChanged: (item) {
-                  _openedHero = null;
-                  FeaturedSession.shared.select(profileKey, item);
-                },
-                autoplay: autoplay,
-                youtubeAllowed: youtubeAllowed, previewSeconds: previewSeconds,
-                profile: performance,
-                rotation: rotation, interval: interval, animations: animations,
-                onFeedback: _recordFeedback,
-                onView: (item) {
-                  _openedHero = item.identity;
-                  unawaited(_openRecommended(item));
-                },
-              )
-            else
-              FeaturedHero(
-                profile: performance, animations: animations,
-                showPreviewActions: false,
-                item: const Featured(
-                  title: 'サメeri', overview: 'Explora el catálogo de anime.',
-                  meta: [], backdrop: '', reason: 'Inicio', match: null),
-                onView: () => _searchTitle(''),
-              ),
-            if (online)
-              Align(alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _loadingRecommendations ? null : _renewRecommendations,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Renovar recomendaciones'),
-                )),
-            if (!online && !showHomeConsent)
-              Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
-                const Expanded(child: Text('Catálogo y recomendaciones en línea desactivados.', style: TextStyle(color: Colors.white60))),
-                TextButton(onPressed: () {
-                  Get.find<MainController>().changeTab(4);
-                  router.go('/settings');
-                }, child: const Text('Privacidad')),
-              ])),
-            const SizedBox(height: 23),
-            ContinueWatching(histories: histories, onRate: _rateHistory),
-            FutureBuilder<_HomePlan>(
-                key: ValueKey(_recommendation),
-                future: activePlan ? _recommendation : null,
-                builder: (context, snapshot) {
-                  if (!activePlan) return const SizedBox.shrink();
-                  final plan = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
-                  if (plan == null && !snapshot.hasError) {
-                    return const Padding(padding: EdgeInsets.only(top: 16),
-                      child: Text('Cargando recomendaciones…'));
-                  }
-                  if (snapshot.hasError) {
-                    return Row(children: [
-                      const Expanded(child: Text('No se pudieron cargar las recomendaciones.')),
-                      TextButton(onPressed: _renewRecommendations, child: const Text('Reintentar')),
-                    ]);
-                  }
-                  final ready = plan!;
-                  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (ready.notice != null)
-                      Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
-                        Expanded(child: Text(ready.notice!)),
-                        TextButton(onPressed: _loadingRecommendations ? null : _renewRecommendations,
-                          child: const Text('Reintentar')),
-                      ])),
-                    FutureBuilder<List<_VerifiedFeature>>(
-                      future: ready.sequels,
-                      builder: (context, verification) {
-                        final entries = verification.data ?? const <_VerifiedFeature>[];
-                        return AnimeCatalogRail(
-                          title: 'Siguiente temporada',
-                          subtitle: 'Continúa las series que terminaste',
-                          items: [for (final entry in entries) entry.item],
-                          onOpen: (item) => _openSource(entries.firstWhere((e) => e.item == item).source),
-                        );
-                      },
-                    ),
-                    AnimeCatalogRail(
-                      title: 'Para ti',
-                      subtitle: 'Recomendaciones para descubrir',
-                      items: ready.items,
-                      onOpen: (item) {
-                        final local = [item.title, ...item.artworkAliases]
-                            .map((title) => ready.localSources[AnimeDiscovery.normalize(title)])
-                            .whereType<HomeAnimeSource>().firstOrNull;
-                        if (local != null && item.anilistId == null) {
-                          _openSource(local);
-                        } else {
-                          _openRecommended(item);
-                        }
-                      },
-                    ),
-                  ]);
-                },
-              ),
-            if (online)
-              ListenableBuilder(
-                listenable: _catalog,
-                builder: (context, _) {
-                  final data = _catalog.data;
-                  if (data == null || data.recent.isEmpty && data.trending.isEmpty) {
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: Text(
-                        _catalog.loading
-                            ? 'Cargando catálogo…' : 'El catálogo de AniList no está disponible ahora.',
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                    );
-                  }
-                  final catalog = (
-                    recent: data.recent.map((item) => _catalogFeature(item, 'Estreno reciente')).toList(),
-                    trending: data.trending.map((item) => _catalogFeature(item, 'En tendencia')).toList(),
-                  );
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (familiar.length < 3 || picks.isNotEmpty) _tastePicker(catalog),
-                      AnimeCatalogRail(
-                        title: 'Estrenos recientes',
-                        subtitle: 'Estrenados en los últimos 90 días',
-                        items: catalog.recent.where(_showInCatalog).toList(),
-                        onOpen: _openRecommended,
-                      ),
-                      AnimeCatalogRail(
-                        title: 'En tendencia',
-                        subtitle: 'Anime en emisión con más actividad en AniList',
-                        items: catalog.trending.where(_showInCatalog).toList(),
-                        onOpen: _openRecommended,
-                      ),
-                    ],
-                  );
-                },
-              ),
-            if (histories.any((h) => h.type != ExtensionType.bangumi)) ...[
-              const SizedBox(height: 22),
-              HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
-            ],
-            const SizedBox(height: 22),
-            MyLibrary(favorites: favorites.values.expand((v) => v).toList()),
-          ]),
+          child: child,
         ),
       );
-    });
-  }),
+    },
   );
 }

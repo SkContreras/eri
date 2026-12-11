@@ -24,6 +24,29 @@ class FavoritesPage extends fluent.StatefulWidget {
 
 class _FavoritesPageState extends fluent.State<FavoritesPage> {
   late Future<List<Favorite>> _favorites;
+  List<Favorite>? _groupedInput;
+  List<Favorite>? _groupedFavorites;
+
+  void _invalidateGrouping() {
+    _groupedInput = null;
+    _groupedFavorites = null;
+  }
+
+  void _runtimeChanged() {
+    if (mounted) setState(_invalidateGrouping);
+  }
+
+  List<Favorite> _grouped(List<Favorite> raw) {
+    if (!identical(_groupedInput, raw)) {
+      _groupedFavorites = UnifiedCatalogStore.collapse(
+        raw,
+        type: (f) => f.type,
+        source: (f) => (package: f.package, url: f.url),
+      );
+      _groupedInput = raw;
+    }
+    return _groupedFavorites!;
+  }
   late final StreamSubscription<void> _favoritesChanges;
   late final StreamSubscription<BoxEvent> _catalogChanges;
 
@@ -31,6 +54,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
   void initState() {
     super.initState();
     _loadFavorites();
+    ExtensionUtils.runtimeChanges.addListener(_runtimeChanged);
     _favoritesChanges = DatabaseService.db.favorites.watchLazy().listen((_) {
       if (mounted) setState(_loadFavorites);
     });
@@ -39,7 +63,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
           (event.key == UnifiedCatalogStore.bindingsKey ||
               event.key == UnifiedCatalogStore.preferencesKey)) {
         // Recompute grouping/destinations using the existing query result.
-        setState(() {});
+        setState(() {
+          if (event.key == UnifiedCatalogStore.bindingsKey) {
+            _invalidateGrouping();
+          }
+        });
       }
     });
   }
@@ -56,6 +84,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
 
   @override
   void dispose() {
+    ExtensionUtils.runtimeChanges.removeListener(_runtimeChanged);
     _favoritesChanges.cancel();
     _catalogChanges.cancel();
     super.dispose();
@@ -90,16 +119,9 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
               child: Center(child: ProgressRing()),
             );
           }
-          final raw = snapshot.data;
-          final data = raw == null
-              ? null
-              : UnifiedCatalogStore.collapse(
-                  raw,
-                  type: (f) => f.type,
-                  source: (f) => (package: f.package, url: f.url),
-                );
+          final data = _grouped(snapshot.data!);
 
-          if (data != null && data.isEmpty) {
+          if (data.isEmpty) {
             return Center(child: Text("common.no-result".i18n));
           }
           return LayoutBuilder(
@@ -113,7 +135,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
               ),
-              itemCount: data!.length,
+              itemCount: data.length,
               itemBuilder: (context, index) {
                 final item = data[index];
                 final target = UnifiedCatalogStore.playableDestination(
@@ -174,18 +196,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage> {
                   return const Center(child: CircularProgressIndicator());
                 }
 
-                final raw = snapshot.data;
-                final data = raw == null
-                    ? null
-                    : UnifiedCatalogStore.collapse(
-                        raw,
-                        type: (f) => f.type,
-                        source: (f) => (package: f.package, url: f.url),
-                      );
-
-                if (data == null) {
-                  return const Center(child: Text('No data'));
-                }
+                final data = _grouped(snapshot.data!);
 
                 return LayoutBuilder(
                   builder: ((context, constraints) => GridView.builder(
