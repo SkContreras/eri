@@ -68,8 +68,6 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     c=Get.isRegistered<SettingsController>()?Get.find<SettingsController>():Get.put(SettingsController(),permanent:true);
-    _crosswalkInit=AnimeListsStore.initialize();
-    unawaited(episodeDownloads.initialize());
   }
 
   Future<void> _saveTmdbCredential(String input) async {
@@ -177,7 +175,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return SettingsSection(icon:Icons.compare_arrows,
       title:es?'Equivalencias de episodios':'Episode crosswalks',
       subTitle:'Anime-Lists · AniDB / TMDB',
-      content:FutureBuilder<void>(future:_crosswalkInit,builder:(context,_)=>
+      content:FutureBuilder<void>(future:_crosswalkInit??=AnimeListsStore.initialize(),builder:(context,_)=>
         ValueListenableBuilder<AnimeListsStatus>(valueListenable:AnimeListsStore.status,builder:(context,state,_){
           return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Text(state.digest==null?(es?'Sin índice importado.':'No imported index.'):
@@ -258,7 +256,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool get _spanish=>_setting(SettingKey.language,'en')=='es';
   String _t(String es,String en)=>_spanish?es:en;
   bool _exportingLogs=false,_checkingUpdate=false;
-  late final Future<void> _crosswalkInit;
+  Future<void>? _crosswalkInit;
   Future<bool> _confirm(String title,String description)async{
     if(!mounted)return false;
     if(Platform.isAndroid){
@@ -683,7 +681,10 @@ class _SettingsPageState extends State<SettingsPage> {
               buildValue: () {
                 return _setting(SettingKey.saveLog,true);
               },
-              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.saveLog,value),
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.saveLog,value);
+                if(!value)await MiruLog.flush();
+              },
             ),
             const SizedBox(height: 10),
             // 导出日志
@@ -725,26 +726,8 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 8),
             Wrap(
               children: [
-                for (final link in c.links.entries)
-                  fluent.Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: () async {
-                          await ExternalBrowserService.open(
-                            Uri.parse(link.value),
-                          );
-                        },
-                        child: Text(
-                          link.key,
-                          style: const TextStyle(
-                            color: Colors.blue,
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
+                for(final link in c.links.entries)
+                  PlatformTextButton(onPressed:()=>_openLink(Uri.parse(link.value)),child:Text(link.key)), 
               ],
             ),
             const SizedBox(height: 10),
@@ -755,19 +738,8 @@ class _SettingsPageState extends State<SettingsPage> {
             Wrap(
               spacing: 10,
               children: [
-                for (final contributor in c.contributors.entries)
-                  MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: () => ExternalBrowserService.open(
-                        Uri.parse(contributor.value),
-                      ),
-                      child: Text(
-                        contributor.key,
-                        style: const TextStyle(color: Colors.blue),
-                      ),
-                    ),
-                  ),
+                for(final contributor in c.contributors.entries)
+                  PlatformTextButton(onPressed:()=>_openLink(Uri.parse(contributor.value)),child:Text(contributor.key)), 
               ],
             ),
           ],
@@ -903,7 +875,9 @@ class _SettingsPageState extends State<SettingsPage> {
         }),
     ]));
 
-  Widget _downloadSection()=>SettingsSection(icon:Icons.download_outlined,
+  Widget _downloadSection(){
+    unawaited(episodeDownloads.initialize());
+    return SettingsSection(icon:Icons.download_outlined,
     title:'settings.downloads'.i18n,subTitle:'settings.downloads-description'.i18n,
     content:AnimatedBuilder(animation:episodeDownloads,builder:(context,_){
       final manager=episodeDownloads;
@@ -922,6 +896,7 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsTile(title:_t('Abrir carpeta','Open folder'),onTap:()=>_openLink(Uri.directory(manager.folder!))),
       ]);
     }));
+  }
   Widget _debugSection()=>SettingsSection(icon:Icons.bug_report_outlined,
     title:'settings.extension-log'.i18n,subTitle:'settings.extension-log-subtitle'.i18n,
     content:Obx((){

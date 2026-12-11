@@ -30,7 +30,7 @@ class BTDialogController extends GetxController{
       if(isClosed)return;
       isInstalled.value=installed;
       await BTServerUtils.checkServer();
-      final remote=await BTServerUtils.getRemoteVersion();
+      final remote=await BTServerUtils.getRemoteVersion().timeout(const Duration(seconds:12),onTimeout:()=>version.value);
       if(!isClosed)remoteVersion.value=remote;
     }catch(_){if(!isClosed)error.value='settings.action-failed'.i18n;}
     finally{if(!isClosed){initializing.value=false;_refreshUpdate();}}
@@ -69,6 +69,8 @@ class BTDialogController extends GetxController{
     isDownloading.value=true;
     try{
       await BTServerUtils.stopServer();
+      await BTServerUtils.checkServer();
+      if(isRuning.value)throw StateError('Stop the external server before replacing its binary');
       await BTServerUtils.downloadLatestBTServer(onReceiveProgress:(received,total){
         if(!isClosed&&total>0)progress.value=(received/total).clamp(0.0,1.0).toDouble();
       });

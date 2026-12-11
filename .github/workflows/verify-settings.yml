@@ -1,0 +1,50 @@
+name: Verificar ajustes
+on:
+  push:
+    branches: [main, 'feat/episode-downloads']
+    paths:
+      - 'lib/views/pages/settings/**'
+      - 'lib/views/widgets/settings/**'
+      - 'lib/controllers/settings_controller.dart'
+      - 'lib/controllers/application_controller.dart'
+      - 'lib/controllers/bt_dialog_controller.dart'
+      - 'lib/controllers/extension/extension_repo_controller.dart'
+      - 'lib/views/dialogs/bt_dialog.dart'
+      - 'lib/utils/settings_validation.dart'
+      - 'lib/utils/bt_server.dart'
+      - 'lib/utils/request.dart'
+      - 'lib/utils/jiruhub_storage.dart'
+      - 'lib/main.dart'
+      - 'assets/i18n/**'
+      - 'test/settings*'
+      - 'pubspec*'
+      - '.github/workflows/verify-settings.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  settings:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter 3.50.1
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Pruebas de ajustes
+        run: flutter test --no-pub --reporter expanded test/settings_responsive_layout_test.dart test/settings_controls_test.dart test/settings_category_layout_test.dart test/settings_validation_test.dart test/home_media_preferences_test.dart test/home_rotation_preferences_test.dart
+      - name: Analizar ajustes e integración
+        if: success() || failure()
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/views/pages/settings lib/views/widgets/settings lib/controllers/settings_controller.dart lib/controllers/application_controller.dart lib/controllers/bt_dialog_controller.dart lib/controllers/extension/extension_repo_controller.dart lib/views/dialogs/bt_dialog.dart lib/utils/settings_validation.dart lib/utils/bt_server.dart lib/utils/request.dart lib/utils/jiruhub_storage.dart lib/main.dart test/settings_controls_test.dart test/settings_category_layout_test.dart test/settings_validation_test.dart

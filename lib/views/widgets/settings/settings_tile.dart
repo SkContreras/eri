@@ -90,7 +90,7 @@ class _SettingsTileState extends State<SettingsTile> {
             Expanded(child: label),
             const SizedBox(width: 16),
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth * (compact?.32:.44)),
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * (compact ? .32 : .44)),
               child: trailing,
             ),
           ],

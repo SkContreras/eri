@@ -211,6 +211,8 @@ class BTServerUtils {
   // 卸载 bt-server
   static Future<void> uninstall() async {
     await stopServer();
+    await checkServer();
+    if(Get.isRegistered<MainController>()&&Get.find<MainController>().btServerisRunning.value)throw StateError('Server is still running');
     final savePath = JiruHubDirectory.getDirectory;
     final btServerPath = path.join(savePath, _getBTServerFilename());
     await File(btServerPath).delete();

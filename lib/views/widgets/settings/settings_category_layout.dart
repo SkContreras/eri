@@ -37,7 +37,7 @@ class _SettingsCategoryLayoutState extends State<SettingsCategoryLayout>{
           Text(widget.description,style:theme.textTheme.bodySmall?.copyWith(color:colors.onSurfaceVariant)),
         ]));
       final list=PageStorage(bucket:_storage,child:ListView(
-        key:PageStorageKey('settings-category-${current.id}'),
+        key:PageStorageKey('settings-category-${current.id}'),primary:false,
         padding:EdgeInsets.fromLTRB(horizontal,8,horizontal,24),
         children:[Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:860),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -49,7 +49,7 @@ class _SettingsCategoryLayoutState extends State<SettingsCategoryLayout>{
       return Material(color:Colors.transparent,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         header,
         if(wide)Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          SizedBox(width:224,child:ListView(padding:const EdgeInsets.fromLTRB(14,8,8,16),children:[
+          SizedBox(width:224,child:ListView(primary:false,padding:const EdgeInsets.fromLTRB(14,8,8,16),children:[
             for(final category in categories)Padding(padding:const EdgeInsets.only(bottom:4),
               child:ListTile(key:ValueKey('settings-nav-${category.id}'),leading:Icon(category.icon,size:21),
                 title:Text(category.title),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
