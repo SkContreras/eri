@@ -12,8 +12,7 @@ VideoController createEpisodeVideoController(Player player) {
     saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
     environment: Platform.environment,
   );
-  final hardware = mode.requestHardware;
-  final hwdec = Platform.isLinux ? mode.linuxHwdec : (hardware ? null : 'no');
+  final (:hardware, :hwdec) = mode.desktopConfiguration(isLinux: Platform.isLinux);
   logger.info('[EpisodeProbe] mode=${mode.name} '
       'render=${hardware ? 'hardware-requested' : 'software'} '
       'hwdec=${hwdec ?? 'auto'}');

@@ -36,6 +36,20 @@ cd eri
 
 Abre **サメeri** desde el menú de aplicaciones. El instalador incluye [JiruHub Latino](extensions/jiruhublatino.js) con la portada corregida. Para contenido de Terabox que requiera autenticación, usa tu propia sesión. También se instalan AnimeAV1, AnimeFenix, AnimeX, HentaiLA, JKAnime, Katanime, MangaDex, TioAnime y TioHentai.
 
+### Fluidez de los episodios en Linux
+
+Al compilar esta versión, **Ajustes → Reproductor de vídeo → Aceleración de episodios → Automático** intenta usar la GPU tanto en línea como en Descargas. Si la imagen aparece en azul o negro, elige **Software** y vuelve a abrir el episodio. Se conservan las preferencias guardadas.
+
+En X11 y XWayland, Flutter usa Skia y ejecuta la interfaz en un hilo separado de GTK. El cambio afecta a toda la ventana. Wayland nativo conserva la configuración de Flutter. Para comparar con el comportamiento anterior, cierra la aplicación y ejecuta el lanzador instalado con estas opciones temporales.
+
+```bash
+SAMEERI_X11_RENDERER=impeller SAMEERI_X11_UI_THREAD=shared \
+  SAMEERI_EPISODE_RENDER_MODE=software \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/sameeri/launch-sameeri"
+```
+
+Al volver a abrir la aplicación desde el menú se usan los ajustes habituales. Consulta las [pruebas de cadencia](docs/pruebas/cadencia-60fps/eedbcf3-ui-separada/README.md) y las [opciones de diagnóstico](docs/media-kit-linux.md).
+
 ## Código fuente
 
 Abre esta carpeta en VS Code. Las compilaciones de esta edición usan Flutter 3.50.1 y Dart 3.14.0. El punto de entrada es [lib/main.dart](lib/main.dart), el selector de fuentes está en [unified_catalog.dart](lib/views/pages/search/unified_catalog.dart) y la integración nativa de Linux en [linux/](linux/). Los recursos y traducciones están en [assets/](assets/).

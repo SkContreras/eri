@@ -207,15 +207,18 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlDartProject) project = fl_dart_project_new();
 #ifdef GDK_WINDOWING_X11
   if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window)))) {
-    if (g_strcmp0(g_getenv("SAMEERI_X11_RENDERER"), "skia") == 0) {
-      fl_dart_project_set_enable_impeller(project, FALSE);
-      g_message("ERI X11 renderer: Skia");
-    }
-    if (g_strcmp0(g_getenv("SAMEERI_X11_UI_THREAD"), "separate") == 0) {
-      fl_dart_project_set_ui_thread_policy(
-          project, FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD);
-      g_message("ERI X11 UI: separate thread");
-    }
+    // X11 and XWayland use GTK to present Flutter's frames. Keep Dart UI
+    // work off that thread and allow either change to be reverted separately.
+    const bool impeller =
+        g_strcmp0(g_getenv("SAMEERI_X11_RENDERER"), "impeller") == 0;
+    const bool shared =
+        g_strcmp0(g_getenv("SAMEERI_X11_UI_THREAD"), "shared") == 0;
+    fl_dart_project_set_enable_impeller(project, impeller);
+    fl_dart_project_set_ui_thread_policy(
+        project, shared ? FL_UI_THREAD_POLICY_RUN_ON_PLATFORM_THREAD
+                        : FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD);
+    g_message("ERI X11 renderer: %s", impeller ? "Impeller" : "Skia");
+    g_message("ERI X11 UI: %s thread", shared ? "shared" : "separate");
   }
 #endif
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);

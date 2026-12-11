@@ -2,22 +2,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 
 void main() {
-  test('missing or invalid preference uses safe automatic mode', () {
-    for (final value in [null, '', 'unknown', 1]) {
-      expect(resolveEpisodeRenderMode(saved: value), EpisodeRenderMode.auto);
+  const cpu = (hardware: false, hwdec: 'no');
+  const linuxGpu = (hardware: true, hwdec: 'auto-copy');
+
+  test('automatic mode follows the platform for new and existing profiles', () {
+    for (final value in [null, '', 'unknown', 1, 'auto']) {
+      final mode = resolveEpisodeRenderMode(saved: value);
+      expect(mode, EpisodeRenderMode.auto);
+      expect(mode.desktopConfiguration(isLinux: true), linuxGpu);
+      expect(mode.desktopConfiguration(isLinux: false), cpu);
     }
-    expect(EpisodeRenderMode.auto.requestHardware, isFalse);
   });
 
-  test('explicit hardware requests GPU; software keeps CPU textures', () {
-    expect(resolveEpisodeRenderMode(saved: 'hardware').requestHardware, isTrue);
-    expect(resolveEpisodeRenderMode(saved: 'software').requestHardware, isFalse);
+  test('explicit hardware preserves the Windows platform decoder', () {
+    final mode = resolveEpisodeRenderMode(saved: 'hardware');
+    expect(mode.desktopConfiguration(isLinux: true), linuxGpu);
+    expect(
+      mode.desktopConfiguration(isLinux: false),
+      (hardware: true, hwdec: null),
+    );
   });
 
-  test('Linux selects supported copy-back decoders only in Hardware mode', () {
-    expect(EpisodeRenderMode.hardware.linuxHwdec, 'auto-copy');
-    expect(EpisodeRenderMode.auto.linuxHwdec, 'no');
-    expect(EpisodeRenderMode.software.linuxHwdec, 'no');
+  test('software disables both GPU paths even with Linux acceleration on', () {
+    for (final mode in [
+      resolveEpisodeRenderMode(saved: 'software'),
+      resolveEpisodeRenderMode(
+        saved: 'auto',
+        environment: const {'SAMEERI_EPISODE_RENDER_MODE': 'software'},
+      ),
+      resolveEpisodeRenderMode(
+        saved: 'auto',
+        environment: const {'SAMEERI_EPISODE_SOFTWARE_RENDER': '1'},
+      ),
+    ]) {
+      expect(mode.desktopConfiguration(isLinux: true), cpu);
+      expect(mode.desktopConfiguration(isLinux: false), cpu);
+    }
   });
 
   test('diagnostic override takes precedence over stored mode and legacy flag', () {

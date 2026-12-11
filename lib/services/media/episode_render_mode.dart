@@ -10,14 +10,15 @@ enum EpisodeRenderMode {
         orElse: () => EpisodeRenderMode.auto,
       );
 
-  /// Auto uses the software texture path for desktop compatibility.
-  /// The native plugin may fall back to software if a hardware request fails.
-  bool get requestHardware => this == EpisodeRenderMode.hardware;
-
-  /// Choose a supported copy-back decoder (e.g. VA-API or NVDEC), keeping frames
-  /// compatible with the software texture fallback. mpv falls back to CPU
-  /// decoding when no supported hardware decoder is available.
-  String get linuxHwdec => requestHardware ? 'auto-copy' : 'no';
+  /// Linux tries EGL with a copy-back decoder so frames remain usable if
+  /// the native plugin falls back to a software texture. Windows keeps its
+  /// software default and lets MediaKit choose the decoder in Hardware mode.
+  ({bool hardware, String? hwdec}) desktopConfiguration({required bool isLinux}) {
+    final accelerated = this == EpisodeRenderMode.hardware ||
+        (isLinux && this == EpisodeRenderMode.auto);
+    if (!accelerated) return (hardware: false, hwdec: 'no');
+    return (hardware: true, hwdec: isLinux ? 'auto-copy' : null);
+  }
 }
 
 /// Explicit diagnostic override, then the old software flag, then settings.

@@ -519,7 +519,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     ? 'settings.episode-acceleration-mode-subtitle'
                     : 'settings.episode-render-mode-subtitle').i18n,
                 itemNameValue: {
-                  'settings.episode-render-auto'.i18n: EpisodeRenderMode.auto.name,
+                  (Platform.isLinux
+                      ? 'settings.episode-acceleration-auto'
+                      : 'settings.episode-render-auto').i18n: EpisodeRenderMode.auto.name,
                   'settings.episode-render-hardware'.i18n: EpisodeRenderMode.hardware.name,
                   'settings.episode-render-software'.i18n: EpisodeRenderMode.software.name,
                 },
