@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse, AppExitType;
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:path/path.dart' as p;
 import 'release_download.dart';
 
@@ -21,10 +24,28 @@ class LinuxUpdater {
   static bool hasAssets(Object? assets) =>
       hasVerifiedReleaseAsset(assets, archiveName);
 
+  /// Run cancelable cleanup before starting the helper's bounded PID wait.
+  /// The required native exit then returns control to the desktop runner.
+  @visibleForTesting
+  static Future<void> finishInstallation(
+      Future<void> Function() startHelper) async {
+    final binding = WidgetsBinding.instance;
+    final response = await binding.handleRequestAppExit();
+    if (response != AppExitResponse.exit) {
+      throw StateError('No se pudo completar el cierre. La actualización se canceló.');
+    }
+    await startHelper();
+    final exit = await binding.exitApplication(AppExitType.required);
+    if (exit != AppExitResponse.exit) {
+      throw StateError('No se pudo cerrar la aplicación para instalar la actualización.');
+    }
+  }
+
   static Future<void> install(String tag, void Function(int, int) progress) async {
     if (!supported || busy) throw StateError('Instalación no compatible o actualización en curso');
     busy = true;
     Directory? work;
+    var helperStarted = false;
     try {
       for (final command in ['python3', 'flock', 'sha256sum', 'bash']) {
         final result = await Process.run('which', [command]);
@@ -47,11 +68,15 @@ class LinuxUpdater {
       // Copy the trusted helper outside the directory it will replace.
       final helper = p.join(work.path, 'apply.sh');
       await File(p.join(appDir, 'update-sameeri')).copy(helper);
-      await Process.start('bash', [helper, appDir, archive.path, manifest, '$pid'],
-          mode: ProcessStartMode.detached, workingDirectory: work.path);
-      exit(0);
+      await finishInstallation(() async {
+        await Process.start('bash', [helper, appDir, archive.path, manifest, '$pid'],
+            mode: ProcessStartMode.detached, workingDirectory: work!.path);
+        helperStarted = true;
+      });
     } catch (_) {
-      if (work != null) await work.delete(recursive: true);
+      // Once started, the helper owns staging and waits for this PID and the
+      // installation lock. Do not delete files while it may still be reading.
+      if (work != null && !helperStarted) await work.delete(recursive: true);
       rethrow;
     } finally {
       busy = false;

@@ -49,6 +49,7 @@ endfunction()
 # Flutter library and tool build rules.
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
+include(terminal_shutdown.cmake)
 
 # System-level dependencies.
 find_package(PkgConfig REQUIRED)
@@ -63,6 +64,8 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
+  "flutter_terminal_shutdown.cc"
+  "terminal_shutdown_registry.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

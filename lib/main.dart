@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -29,13 +29,17 @@ import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
+import 'package:jiruhub/services/media/playback_shutdown.dart';
 
 void main(List<String> args) async {
   if (args.contains('-version') || args.contains('--version')) {
     WidgetsFlutterBinding.ensureInitialized();
     final info = await PackageInfo.fromPlatform();
     print('サメeri v${info.version}');
-    exit(0);
+    // Let the desktop runner shut down its engine before process teardown.
+    // No application or playback owners have been started on this path.
+    await ServicesBinding.instance.exitApplication(AppExitType.required);
+    return;
   }
 
   runZonedGuarded(() async {
@@ -158,6 +162,42 @@ class _MainAppState extends State<MainApp> {
 
   late ApplicationController c;
   late final AppLifecycleListener _logLifecycle;
+  Future<AppExitResponse>? _exitRequest;
+
+  Future<AppExitResponse> _requestExit() => _exitRequest ??= _prepareExit();
+
+  Future<AppExitResponse> _prepareExit() async {
+    logger.info('Application exit: closing playback and checkpointing downloads');
+    try {
+      // shutdown() closes playback admission synchronously, before any await.
+      await Future.wait<void>([
+        PlaybackShutdown.shared.shutdown(),
+        episodeDownloads.pauseForExit(),
+      ]);
+      // Player.dispose returns before upstream's scheduled mpv destruction.
+      // Wait for the real native operation, not an arbitrary exit delay.
+      await MediaKit.waitForPendingDisposals();
+    } catch (error, stack) {
+      logger.severe('Application exit cancelled: cleanup failed', error, stack);
+      if (error is PlaybackShutdownException) {
+        for (final failure in error.failures) {
+          logger.severe('Playback cleanup failed: ${failure.owner}',
+              failure.error, failure.stackTrace);
+        }
+      }
+      try { await MiruLog.flush(); } catch (_) {}
+      // The framework otherwise catches observer errors and still permits exit.
+      return AppExitResponse.cancel;
+    }
+    logger.info('Application exit: playback cleanup completed');
+    try {
+      await MiruLog.flush();
+    } catch (error) {
+      // A log write failure cannot restart playback or undo completed cleanup.
+      stderr.writeln('サメeri: unable to flush the exit log: $error');
+    }
+    return AppExitResponse.exit;
+  }
 
   @override
   void initState() {
@@ -165,11 +205,7 @@ class _MainAppState extends State<MainApp> {
     _logLifecycle = AppLifecycleListener(
       onPause: () => unawaited(MiruLog.flush()),
       onDetach: () => unawaited(MiruLog.flush()),
-      onExitRequested: () async {
-        await episodeDownloads.pauseForExit();
-        await MiruLog.flush();
-        return AppExitResponse.exit;
-      },
+      onExitRequested: _requestExit,
     );
     super.initState();
   }

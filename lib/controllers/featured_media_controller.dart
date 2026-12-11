@@ -10,6 +10,7 @@ import 'package:jiruhub/models/trailer_error.dart';
 import 'package:jiruhub/models/featured_media_state.dart';
 import 'package:jiruhub/services/media/preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/preview_circuit_breaker.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
@@ -26,11 +27,18 @@ class FeaturedMediaController extends ChangeNotifier {
         _isolation = isolation ?? PlaybackIsolation.shared,
         _circuit = circuit ?? PreviewCircuitBreaker.shared,
         _cache = cache ?? TrailerCache.shared {
+    _shutdownRegistration = _isolation.shutdown.register(
+      name: 'featured-preview',
+      close: _close,
+    );
     _lastPublished = _visibleState;
     _isolation.addListener(_onEpisodeReservation);
   }
 
   final PlaybackIsolation _isolation;
+  late final PlaybackShutdownRegistration _shutdownRegistration;
+  final _pendingNativeWork = <Future<void>>{};
+  ({Object error, StackTrace stack})? _releaseFailure;
   final PreviewCircuitBreaker _circuit;
   final TrailerCache _cache;
   final _alternatives = <TrailerAsset>[];
@@ -56,7 +64,7 @@ class FeaturedMediaController extends ChangeNotifier {
     final player = _player;
     if (player is VisibilityAwarePreviewPlayer) {
       final generation = _generation;
-      unawaited(player.setVisible(visible).catchError((Object _) {
+      unawaited(_trackNative(player.setVisible(visible)).catchError((Object _) {
         if (_current(generation) && identical(player,_player) &&
             _surfaceConfirmedVisible == visible) {
           _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
@@ -97,7 +105,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _isolation.previewCommands.enqueue(() async {
       if (!_current(generation) || !identical(player,_player) || _scrollPaused != pause) return;
       try {
-        await (pause ? player.pause() : player.play()).timeout(const Duration(seconds:5));
+        await _trackNative(pause ? player.pause() : player.play()).timeout(const Duration(seconds:5));
       } catch (_) {
         _finish(generation,error:const TrailerError(TrailerErrorKind.playback));
       }
@@ -186,7 +194,7 @@ class FeaturedMediaController extends ChangeNotifier {
   void select(TrailerAsset? asset, {required bool enabled,
       HomePerformanceProfile profile = HomePerformanceProfile.balanced,
       Duration? limit, bool fullPreview = false}) {
-    if (_disposed) return;
+    if (_disposed || _isolation.shutdown.isShuttingDown) return;
     final previousProfile = _profile;
     _recommendationLookup = null;
     _profile = profile;
@@ -256,7 +264,7 @@ class FeaturedMediaController extends ChangeNotifier {
           if (_reuseDisabled || !player.supportsReuse) {
             throw const TrailerError(TrailerErrorKind.unavailable);
           }
-          await player.resetForReuse().timeout(const Duration(seconds: 5));
+          await _trackNative(player.resetForReuse()).timeout(const Duration(seconds: 5));
         } catch (_) {
           _reuseDisabled = true;
           if (_current(generation)) _release();
@@ -286,6 +294,7 @@ class FeaturedMediaController extends ChangeNotifier {
       Duration? limit, bool fullPreview = false, bool immediate = false,
       Future<TrailerAsset?> Function(CancelToken, bool Function())? resolve,
       Future<List<TrailerAsset>> Function(CancelToken, bool Function())? resolveAlternatives}) {
+    if (_disposed || _isolation.shutdown.isShuttingDown) return;
     if (!enabled || _scrollPaused || !profile.autoplay || _isolation.episodeReserved ||
         (!allowYouTube && resolve == null && resolveAlternatives == null)) {
       select(null, enabled: enabled, profile: profile, limit: limit, fullPreview: fullPreview);
@@ -435,7 +444,17 @@ class FeaturedMediaController extends ChangeNotifier {
     return null;
   }
 
-  bool _current(int generation) => !_disposed && generation == _generation;
+  bool _current(int generation) => !_disposed &&
+      !_isolation.shutdown.isShuttingDown && generation == _generation;
+
+  // A command's UI timeout does not finish the underlying native operation.
+  // Retain that operation until it settles so close cannot overtake it.
+  Future<T> _trackNative<T>(Future<T> work) {
+    final settled = work.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _pendingNativeWork.add(settled);
+    unawaited(settled.then<void>((_) { _pendingNativeWork.remove(settled); }));
+    return work;
+  }
 
   Future<void> _start(TrailerAsset asset, int generation) async {
     // Explicit opt-in for a known-good video, never enabled in normal use.
@@ -482,7 +501,12 @@ class FeaturedMediaController extends ChangeNotifier {
         if (!_current(generation) || _scrollPaused || _isolation.episodeReserved || !_lookupAllowed) {
           // Keep the exclusive lease until native teardown has completed.
           // No second player can be allocated if disposal fails.
-          await session?.player.dispose();
+          try {
+            await session?.player.dispose();
+          } catch (error, stack) {
+            _releaseFailure ??= (error: error, stack: stack);
+            rethrow;
+          }
           lease.release();
           if (_current(generation)) suspend();
           return;
@@ -516,16 +540,16 @@ class FeaturedMediaController extends ChangeNotifier {
       if (_current(generation)) _notifyIfChanged();
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.muteStart, generation: generation);
-      await player.setMuted(muted).timeout(const Duration(seconds: 5));
+      await _trackNative(player.setMuted(muted)).timeout(const Duration(seconds: 5));
       if (!_current(generation)) return;
       PreviewDiagnostics.trace(PreviewTraceStage.loadStart, generation: generation);
-      await player.load(asset).timeout(_profile.previewSetupTimeout);
+      await _trackNative(player.load(asset)).timeout(_profile.previewSetupTimeout);
       if (!_current(generation)) return;
       // Some hosts can report ready before the load command returns.
       if (!_ready && !_started) _waitForPreview(generation, _profile.previewLoadTimeout);
       PreviewDiagnostics.trace(PreviewTraceStage.loadDone, generation: generation);
       PreviewDiagnostics.trace(PreviewTraceStage.playStart, generation: generation);
-      await player.play().timeout(const Duration(seconds: 5));
+      await _trackNative(player.play()).timeout(const Duration(seconds: 5));
       PreviewDiagnostics.trace(PreviewTraceStage.playDone, generation: generation);
     } on TimeoutException {
       _finish(generation, error: const TrailerError(TrailerErrorKind.loadTimeout));
@@ -692,9 +716,9 @@ class FeaturedMediaController extends ChangeNotifier {
     _playbackChanging = true;
     try {
       if (playing) {
-        await player.pause().timeout(const Duration(seconds: 5));
+        await _trackNative(player.pause()).timeout(const Duration(seconds: 5));
       } else {
-        await player.play().timeout(const Duration(seconds: 5));
+        await _trackNative(player.play()).timeout(const Duration(seconds: 5));
       }
     } catch (_) {
       _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
@@ -709,7 +733,7 @@ class FeaturedMediaController extends ChangeNotifier {
     if (player == null || _muteChanging) return;
     _muteChanging = true;
     try {
-      await player.setMuted(!muted).timeout(const Duration(seconds: 5));
+      await _trackNative(player.setMuted(!muted)).timeout(const Duration(seconds: 5));
       if (_current(generation)) { muted = !muted; _notifyIfChanged(); }
     } catch (_) {
       _finish(generation, error: const TrailerError(TrailerErrorKind.playback));
@@ -742,14 +766,15 @@ class FeaturedMediaController extends ChangeNotifier {
     if (player == null && lease == null) return;
     _isolation.previewCommands.enqueue(() async {
       if (player == null) { lease?.release(); return; }
-      try { await player.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
+      try { await player.stop(); } catch (_) {}
       try {
-        // A timeout must not release the lease: the native player may still exist.
-        await player.dispose().then<void>((_) {
-          lease?.release();
-          PreviewDiagnostics.record(PreviewDiagnosticEvent.released, generation:releasedGeneration, source:releasedSource);
-        }).timeout(const Duration(seconds: 5));
-      } catch (_) {
+        // Disposal owns the queue slot until its actual Future settles. A UI
+        // timeout must never stand in for the release acknowledgement.
+        await player.dispose();
+        lease?.release();
+        PreviewDiagnostics.record(PreviewDiagnosticEvent.released, generation:releasedGeneration, source:releasedSource);
+      } catch (error, stack) {
+        _releaseFailure ??= (error: error, stack: stack);
         if (releasedSource != null && !failureAlreadyCounted) {
           _circuit.failure(releasedSource, const TrailerError(TrailerErrorKind.infrastructure));
         }
@@ -759,14 +784,37 @@ class FeaturedMediaController extends ChangeNotifier {
     });
   }
 
-  @override
-  void dispose() {
+  /// Remains registered after widget disposal, including while a native
+  /// session is still being created or a previous session is being released.
+  Future<void> close() => _shutdownRegistration.close();
+
+  Future<void> _close() {
     _disposed = true;
     _isolation.removeListener(_onEpisodeReservation);
     ++_generation;
     _cancelResolution();
     _timer?.cancel();
     _release();
+    final done = Completer<void>();
+    // This fence follows creation, stale-session disposal and queued releases.
+    _isolation.previewCommands.enqueue(() async {
+      while (_pendingNativeWork.isNotEmpty) {
+        await Future.wait(List<Future<void>>.of(_pendingNativeWork));
+      }
+      final failure = _releaseFailure;
+      if (failure == null) {
+        done.complete();
+      } else {
+        done.completeError(failure.error, failure.stack);
+      }
+    });
+    return done.future;
+  }
+
+  @override
+  void dispose() {
+    // The shutdown registration keeps failures visible to the app exit request.
+    unawaited(close().catchError((Object _, StackTrace __) {}));
     super.dispose();
   }
 }

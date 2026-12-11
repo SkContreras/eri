@@ -35,6 +35,7 @@ import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'package:jiruhub/services/media/torrent_lease.dart';
@@ -192,7 +193,21 @@ class VideoPlayerController extends GetxController {
     this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,
     this.recoverableKeys=const {},this.onCatalogRecovery,this.onSegmentComplete,
     Player? player,
-  }) : player = player ?? Player();
+  }) : player = _createPlayer(playbackLease, player) {
+    _shutdownRegistration = playbackLease.shutdown.register(
+      name: 'Online episode',
+      close: _close,
+    );
+  }
+
+  static Player _createPlayer(EpisodePlaybackLease lease, Player? player) {
+    if (lease.shutdown.isShuttingDown || !lease.isActive) {
+      throw StateError('Cannot create a player after playback admission closes.');
+    }
+    return player ?? Player();
+  }
+
+  late final PlaybackShutdownRegistration _shutdownRegistration;
 
   // 播放器
   final Player player;
@@ -212,11 +227,11 @@ class VideoPlayerController extends GetxController {
       RouterUtils.pop();
     },
     LogicalKeyboardKey.keyF: () => toggleFullscreen(),
-    LogicalKeyboardKey.mediaPlay: () {if(!segmented||_windowReady&&!_segmentFinishing)player.play();},
-    LogicalKeyboardKey.mediaPause: () => player.pause(),
+    LogicalKeyboardKey.mediaPlay: () {if(!_closing&&(!segmented||_windowReady&&!_segmentFinishing))player.play();},
+    LogicalKeyboardKey.mediaPause: () {if(!_closing)player.pause();},
     LogicalKeyboardKey.mediaPlayPause: () => playOrPause(),
-    LogicalKeyboardKey.mediaTrackNext: () {if(!segmented)player.next();},
-    LogicalKeyboardKey.mediaTrackPrevious: () {if(!segmented)player.previous();},
+    LogicalKeyboardKey.mediaTrackNext: () {if(!_closing&&!segmented)player.next();},
+    LogicalKeyboardKey.mediaTrackPrevious: () {if(!_closing&&!segmented)player.previous();},
     LogicalKeyboardKey.space: () => playOrPause(),
     LogicalKeyboardKey.keyJ: () {
       final rate = position.value +
@@ -1584,6 +1599,7 @@ class VideoPlayerController extends GetxController {
   }
 
   seek(Duration duration) async {
+    if (_closing) return;
     _noteQualitySeek();
     if (dlnaDevice.value == null) {
       if(segmented){if(_windowReady&&!_segmentFinishing)await player.seek(playbackWindow!.physical(duration));}
@@ -1595,9 +1611,9 @@ class VideoPlayerController extends GetxController {
     await dlnaDevice.value!.seekByCurrent(curr, diff.inSeconds);
   }
 
-  @override
-  void onClose() async {
-    if (_closing) return;
+  Future<void> close() => _shutdownRegistration.close();
+
+  Future<void> _close() async {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
@@ -1613,8 +1629,11 @@ class VideoPlayerController extends GetxController {
     _manifestCancellation?.cancel('Player closed');
     _recoveryTimer?.cancel();
     try {
-    await cancelPlaying;
-    await saveProgress;await saveQuality;
+    await Future.wait<void>([
+      if (cancelPlaying != null) cancelPlaying,
+      saveProgress,
+      saveQuality,
+    ]);
     await _tastePermission?.cancel();
     await _flushTaste();
     _resetTaste();
@@ -1644,21 +1663,23 @@ class VideoPlayerController extends GetxController {
     try {
       await player.stop();
       unawaited(_releaseTorrent());
-      // Dar tiempo a libmpv para liquidar su estado antes de dispose
-      await Future.delayed(const Duration(milliseconds: 400));
     } catch (_) {}
     } finally {
       unawaited(_releaseTorrent());
-      try {
-        await player.dispose();
-        playbackLease.release();
-      } catch (e) {
-        // Keep previews blocked if actual episode teardown fails.
-        logger.severe('player.dispose error: $e');
-      }
-      logger.info('dispose video controller');
-      super.onClose();
+      // A failed dispose keeps the lease and the failed shutdown registration.
+      // Neither a timeout nor a completed stop proves native cleanup finished.
+      await player.dispose();
+      playbackLease.release();
+      logger.info('Playback cleanup completed: online episode');
     }
+  }
+
+  @override
+  void onClose() {
+    unawaited(close().catchError((Object error, StackTrace stack) {
+      logger.severe('Online episode cleanup failed', error, stack);
+    }));
+    super.onClose();
   }
 }
 

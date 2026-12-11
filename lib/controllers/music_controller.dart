@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/music_playback.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
 
@@ -34,6 +35,10 @@ class MusicController extends ChangeNotifier {
            allowYouTube ?? (preferVideo && embeddedYouTubeAvailable),
        _isolation = isolation ?? PlaybackIsolation.shared,
        _enabled = enabled {
+    _shutdownRegistration = _isolation.shutdown.register(
+      name: 'music',
+      close: _close,
+    );
     _isolation.addListener(_episodeChanged);
   }
 
@@ -118,6 +123,7 @@ class MusicController extends ChangeNotifier {
   }
 
   final PlaybackIsolation _isolation;
+  late final PlaybackShutdownRegistration _shutdownRegistration;
   final _subscriptions = <StreamSubscription<Object?>>[];
   List<AnimeTheme> _queue = const [];
   MusicPlaybackBackend? _player;
@@ -127,7 +133,7 @@ class MusicController extends ChangeNotifier {
   bool _enabled;
   bool _disposed = false;
   bool _completed = false;
-  Future<void>? _closed;
+  ({Object error, StackTrace stack})? _releaseFailure;
 
   MusicPlaybackState _state = MusicPlaybackState.idle;
   MusicPlaybackIssue? _issue;
@@ -150,6 +156,7 @@ class MusicController extends ChangeNotifier {
 
   bool _current(int generation) =>
       !_disposed &&
+      !_isolation.shutdown.isShuttingDown &&
       _enabled &&
       generation == _generation &&
       !_isolation.episodeReserved;
@@ -230,7 +237,7 @@ class MusicController extends ChangeNotifier {
   /// The only entry point that allocates a player. It is called by a user
   /// action; queue completion does not automatically start another song.
   Future<void> play(int index, {MusicSource? via}) async {
-    if (_disposed) return;
+    if (_disposed || _isolation.shutdown.isShuttingDown) return;
     if (!_enabled) {
       _issue = MusicPlaybackIssue.disabled;
       _notify();
@@ -499,7 +506,14 @@ class MusicController extends ChangeNotifier {
       }
       // Fail closed if disposal fails. A second native player must not be
       // created while this one might still own audio resources.
-      await player.dispose();
+      try {
+        await player.dispose();
+      } catch (error, stack) {
+        // UI commands report a playback issue, but application shutdown must
+        // also retain the failed native release instead of accepting exit.
+        _releaseFailure ??= (error: error, stack: stack);
+        rethrow;
+      }
     }
     lease?.release();
   }
@@ -522,20 +536,28 @@ class MusicController extends ChangeNotifier {
     return done.future;
   }
 
-  Future<void> close() {
-    final existing = _closed;
-    if (existing != null) return existing;
+  /// The registration outlives the widget until this close actually settles.
+  Future<void> close() => _shutdownRegistration.close();
+
+  Future<void> _close() {
     _disposed = true;
     _enabled = false;
     _isolation.removeListener(_episodeChanged);
-    final closing = _stop();
-    _closed = closing;
-    return closing;
+    // The queued stop also waits for a pending creation or open. Those paths
+    // see the invalidated generation and dispose their result without playing.
+    return _stop().then((_) {
+      final failure = _releaseFailure;
+      if (failure != null) {
+        Error.throwWithStackTrace(failure.error, failure.stack);
+      }
+    });
   }
 
   @override
   void dispose() {
-    unawaited(close());
+    // The coordinator retains the error for the exit request. Widget disposal
+    // cannot await it and must not produce a separate unhandled zone error.
+    unawaited(close().catchError((Object _, StackTrace __) {}));
     super.dispose();
   }
 }

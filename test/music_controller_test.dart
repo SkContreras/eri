@@ -501,7 +501,7 @@ void main() {
     expect(music.issue, MusicPlaybackIssue.failed);
     expect(isolation.previewReserved, isTrue);
     expect(isolation.tryAcquirePreview(), isNull);
-    await music.close();
+    await expectLater(music.close(), throwsStateError);
     music.dispose();
     isolation.dispose();
   });

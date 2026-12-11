@@ -27,6 +27,9 @@ class _NativePlayer extends Fake implements NativePlayer {
   final _streams = _PlayerStreams();
   final videoReady = Completer<void>();
   final setupStarted = Completer<void>();
+  final disposeStarted = Completer<void>();
+  Completer<void>? disposing;
+  int disposals = 0;
   final properties = <String, String>{};
   final writes = <String>[];
 
@@ -53,7 +56,12 @@ class _NativePlayer extends Fake implements NativePlayer {
       {bool open = false, bool notify = true, bool synchronized = true}) async {}
 
   @override
-  Future<void> dispose({bool synchronized = true}) => _streams.dispose();
+  Future<void> dispose({bool synchronized = true}) async {
+    disposals++;
+    if (!disposeStarted.isCompleted) disposeStarted.complete();
+    await disposing?.future;
+    await _streams.dispose();
+  }
 }
 
 class _Controller extends VideoPlayerController {
@@ -112,5 +120,35 @@ void main() {
         isolation.dispose();
       }
     }
+  });
+
+  test('shutdown waits for episode disposal and cancels a pending setup',
+      () async {
+    final native = _NativePlayer()..disposing = Completer<void>();
+    final isolation = PlaybackIsolation();
+    final lease = isolation.reserveEpisode();
+    final controller = _Controller(Player(platformPlayer: native), lease);
+    controller.onInit();
+    await native.setupStarted.future;
+
+    var exited = false;
+    final exit = isolation.shutdown.shutdown();
+    unawaited(exit.then((_) => exited = true));
+    await native.disposeStarted.future;
+    // Navigation can dispose the controller while app cleanup already owns it.
+    controller.onClose();
+    expect(identical(controller.close(), controller.close()), isTrue);
+    native.videoReady.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.playbackStarted.isCompleted, isFalse);
+    expect(exited, isFalse);
+    expect(lease.isActive, isTrue);
+    expect(native.disposals, 1);
+
+    native.disposing!.complete();
+    await exit;
+    expect(lease.isActive, isFalse);
+    expect(native.disposals, 1);
+    isolation.dispose();
   });
 }

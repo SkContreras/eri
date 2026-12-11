@@ -1,10 +1,16 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'playback_shutdown.dart';
 import 'serial_task_queue.dart';
 
 /// Process-local coordination only. Never stores history, progress or volume.
 class PlaybackIsolation extends ChangeNotifier {
-  static final shared = PlaybackIsolation();
+  PlaybackIsolation({PlaybackShutdown? shutdown})
+      : shutdown = shutdown ?? PlaybackShutdown();
+
+  static final shared = PlaybackIsolation(shutdown: PlaybackShutdown.shared);
+
+  final PlaybackShutdown shutdown;
 
   final previewCommands = SerialTaskQueue();
   final _episodes = <EpisodePlaybackLease>{};
@@ -14,13 +20,16 @@ class PlaybackIsolation extends ChangeNotifier {
   bool get previewReserved => _preview != null;
 
   PreviewPlaybackLease? tryAcquirePreview() {
-    if (episodeReserved || _preview != null) return null;
+    if (shutdown.isShuttingDown || episodeReserved || _preview != null) return null;
     return _preview = PreviewPlaybackLease._(this);
   }
 
   /// Reserve synchronously, before allocating an episode player.
   /// Readiness is resolved only after the actual preview disposal.
   EpisodePlaybackLease reserveEpisode() {
+    if (shutdown.isShuttingDown) {
+      throw StateError('Cannot open an episode during application shutdown.');
+    }
     final lease = EpisodePlaybackLease._(this, _preview?._released.future ?? Future.value());
     _episodes.add(lease);
     notifyListeners();
@@ -51,6 +60,7 @@ class PreviewPlaybackLease {
 class EpisodePlaybackLease {
   EpisodePlaybackLease._(this._owner, this.ready);
   final PlaybackIsolation _owner;
+  PlaybackShutdown get shutdown => _owner.shutdown;
   final Future<void> ready;
   final _released=Completer<void>();
   Future<void> get released=>_released.future;

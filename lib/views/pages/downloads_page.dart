@@ -19,6 +19,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/playback_shutdown.dart';
+import 'package:jiruhub/utils/log.dart';
 
 String downloadsText(BuildContext context, String es, String en) {
   final locale =
@@ -855,6 +857,7 @@ class _OfflineEpisodePlayer extends StatefulWidget {
 class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   late final EpisodePlaybackLease lease;
   late final Future<void> startup;
+  PlaybackShutdownRegistration? _shutdownRegistration;
   Player? player;
   VideoController? video;
   StreamSubscription<String>? errors;
@@ -864,14 +867,29 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   @override
   void initState() {
     super.initState();
+    if (PlaybackIsolation.shared.shutdown.isShuttingDown) {
+      closing = true;
+      failed = true;
+      loading = false;
+      return;
+    }
     lease = PlaybackIsolation.shared.reserveEpisode();
+    _shutdownRegistration = lease.shutdown.register(
+      name: 'Local episode',
+      close: _release,
+    );
     startup = _start();
   }
 
   Future<void> _start() async {
     try {
-      await lease.ready;
-      if (closing) return;
+      // Closing a route that is still waiting for a preview must not depend
+      // on that preview successfully releasing its lease.
+      await Future.any<void>([
+        lease.ready,
+        _shutdownRegistration!.whenClosing,
+      ]);
+      if (closing || lease.shutdown.isShuttingDown) return;
       final p = player = Player(configuration:const PlayerConfiguration(
         protocolWhitelist:['file','data']));
       video = createEpisodeVideoController(p);
@@ -905,26 +923,35 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   }
 
   Future<void> _release() async {
+    closing = true;
+    saveTimer?.cancel();
+    await startup;
+    final p = player;
     try {
-      await startup;
-      final p = player;
       await errors?.cancel();
       if (p != null) {
         if (opened && !failed) await episodeDownloads.savePosition(widget.entry.id, p.state.position);
-        await p.dispose();
       }
-    } catch (_) { /* Always release the local lease. */ }
-    finally {
+    } finally {
+      // Persistence or subscription failures must not skip native cleanup.
+      // Keep the lease if disposal fails instead of permitting a replacement.
+      if (p != null) await p.dispose();
       lease.release();
       episodeDownloads.close(widget.entry.id);
+      logger.info('Playback cleanup completed: local episode');
     }
   }
 
   @override
   void dispose() {
-    closing = true;
-    saveTimer?.cancel();
-    unawaited(_release());
+    final registration = _shutdownRegistration;
+    if (registration != null) {
+      unawaited(registration.close().catchError((Object error, StackTrace stack) {
+        logger.severe('Local episode cleanup failed', error, stack);
+      }));
+    } else {
+      episodeDownloads.close(widget.entry.id);
+    }
     super.dispose();
   }
 
@@ -944,16 +971,18 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
             final position = snapshot.data?.inMilliseconds ?? 0;
             return Slider(value: duration <= 0 ? 0 : position.clamp(0,duration).toDouble(),
               max: duration <= 0 ? 1 : duration.toDouble(),
-              onChanged: duration <= 0 ? null : (value) => p.seek(Duration(milliseconds: value.round())));
+              onChanged: duration <= 0 ? null : (value) {
+                if (!closing) p.seek(Duration(milliseconds: value.round()));
+              });
           }),
         SafeArea(top: false, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           IconButton(icon: const Icon(Icons.replay_10, color: Colors.white),
-            onPressed: () => p.seek(Duration(seconds: (p.state.position.inSeconds - 10).clamp(0,1<<31).toInt()))),
+            onPressed: () { if (!closing) p.seek(Duration(seconds: (p.state.position.inSeconds - 10).clamp(0,1<<31).toInt())); }),
           StreamBuilder<bool>(stream: p.stream.playing, initialData: p.state.playing,
             builder: (_, snap) => IconButton(icon: Icon(snap.data == true ? Icons.pause : Icons.play_arrow, color: Colors.white),
-              onPressed: () => p.playOrPause())),
+              onPressed: () { if (!closing) p.playOrPause(); })),
           IconButton(icon: const Icon(Icons.forward_10, color: Colors.white),
-            onPressed: () => p.seek(Duration(seconds: (p.state.position.inSeconds + 10).clamp(0,p.state.duration.inSeconds).toInt()))),
+            onPressed: () { if (!closing) p.seek(Duration(seconds: (p.state.position.inSeconds + 10).clamp(0,p.state.duration.inSeconds).toInt())); }),
           if (widget.local.subtitles.isNotEmpty) PopupMenuButton<String>(
             icon: const Icon(Icons.subtitles_outlined, color: Colors.white),
             tooltip: downloadsText(context, 'Subtítulos', 'Subtitles'),
@@ -963,6 +992,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
                 PopupMenuItem<String>(value: sub.key.path, child: Text(sub.value)),
             ],
             onSelected: (path) async {
+              if (closing) return;
               if (path.isNotEmpty) {
                 final file = widget.local.subtitles.keys.firstWhere((f) => f.path == path);
                 await p.setSubtitleTrack(SubtitleTrack.uri(file.uri.toString(), title: widget.local.subtitles[file]));

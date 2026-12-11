@@ -47,7 +47,7 @@ class VideoPlayer extends StatefulWidget {
 
 class _VideoPlayerState extends State<VideoPlayer> {
   late VideoPlayerController _c;
-  late final EpisodePlaybackLease _lease;
+  EpisodePlaybackLease? _lease;
   bool _initialized = false;
   bool _opening = false;
   String? _openingError;
@@ -55,16 +55,28 @@ class _VideoPlayerState extends State<VideoPlayer> {
   @override
   void initState() {
     super.initState();
+    if (PlaybackIsolation.shared.shutdown.isShuttingDown) {
+      _openingError = 'La aplicación se está cerrando.';
+      return;
+    }
     _lease = PlaybackIsolation.shared.reserveEpisode();
     _openWhenExclusive();
   }
 
   Future<void> _openWhenExclusive() async {
-    if (_opening || _initialized) return;
+    final lease = _lease;
+    if (_opening || _initialized || lease == null) return;
+    if (lease.shutdown.isShuttingDown) {
+      lease.release();
+      return;
+    }
     _opening = true;
     try {
-      await _lease.ready.timeout(const Duration(seconds: 12));
-      if (!mounted || !_lease.isActive) return;
+      await lease.ready.timeout(const Duration(seconds: 12));
+      if (!mounted || !lease.isActive || lease.shutdown.isShuttingDown) {
+        lease.release();
+        return;
+      }
       if (Get.isRegistered<VideoPlayerController>(tag: widget.title)) {
         throw StateError('Ya existe un reproductor para este título.');
       }
@@ -78,17 +90,17 @@ class _VideoPlayerState extends State<VideoPlayer> {
           episodeGroupId: widget.episodeGroupId,
           runtime: widget.runtime,
           anilistID: widget.anilistID,
-          playbackLease: _lease,
+          playbackLease: lease,
           canonicalKeys:widget.canonicalKeys,canonicalEditions:widget.canonicalEditions,playbackWindow:widget.playbackWindow,
           prepared:widget.prepared,preparedManifest:widget.preparedManifest,extractionMs:widget.extractionMs,sourceMode:widget.sourceMode,recoverableKeys:widget.recoverableKeys,
           onSegmentComplete:(key)async{
             if(!mounted||!(ModalRoute.of(context)?.isCurrent??false))return false;
-            Navigator.of(context,rootNavigator:true).pop(CatalogPlaybackRecovery(key,_lease.released,segmentCompleted:true));
+            Navigator.of(context,rootNavigator:true).pop(CatalogPlaybackRecovery(key,lease.released,segmentCompleted:true));
             return true;
           },
           onCatalogRecovery:(key)async{
             if(!mounted||!(ModalRoute.of(context)?.isCurrent??false))return false;
-            Navigator.of(context,rootNavigator:true).pop(CatalogPlaybackRecovery(key,_lease.released));
+            Navigator.of(context,rootNavigator:true).pop(CatalogPlaybackRecovery(key,lease.released));
             return true;
           },
         ),
@@ -109,7 +121,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
     if (_initialized) {
       Get.delete<VideoPlayerController>(tag: widget.title);
     } else {
-      _lease.release();
+      _lease?.release();
     }
     super.dispose();
   }

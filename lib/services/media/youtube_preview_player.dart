@@ -36,6 +36,7 @@ class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePrev
   final YouTubePreviewHost _host;
   bool _disposed = false;
   bool _loaded = false;
+  Future<void>? _disposeWork;
 
   @override
   void setPreviewLimit(Duration? limit) {
@@ -135,11 +136,16 @@ class YouTubePreviewPlayer implements ReusablePreviewPlayer, VisibilityAwarePrev
   }
 
   @override
-  Future<void> dispose() async {
-    if (_disposed) return;
+  Future<void> dispose() {
+    final existing = _disposeWork;
+    if (existing != null) return existing;
+    final done = Completer<void>();
+    _disposeWork = done.future;
     _disposed = true;
     _loaded = false;
-    await _host.dispose();
+    Future<void>.sync(_host.dispose).then(done.complete,
+      onError: (Object error, StackTrace stack) => done.completeError(error, stack));
+    return done.future;
   }
 
   /// The browser fallback cannot provide embedded playback events.

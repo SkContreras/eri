@@ -1,0 +1,11 @@
+name: eri_shutdown_fixture
+description: Real-engine terminal shutdown verification for ERI on Linux.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.11.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter

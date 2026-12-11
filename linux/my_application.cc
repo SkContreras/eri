@@ -1,4 +1,5 @@
 #include "my_application.h"
+#include "flutter_terminal_shutdown.h"
 
 #include <algorithm>
 #include <flutter_linux/flutter_linux.h>
@@ -181,6 +182,12 @@ static void scene_clipboard_call(FlMethodChannel* channel,
                               g_object_ref(call));
 }
 
+// Implements GApplication::startup.
+static void my_application_startup(GApplication* application) {
+  G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+  eri_flutter_shutdown_observe_views();
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -198,6 +205,7 @@ static void my_application_activate(GApplication* application) {
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
+  eri_flutter_shutdown_track_view(view);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 
@@ -246,6 +254,7 @@ static void my_application_dispose(GObject* object) {
 }
 
 static void my_application_class_init(MyApplicationClass* klass) {
+  G_APPLICATION_CLASS(klass)->startup = my_application_startup;
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
   G_APPLICATION_CLASS(klass)->local_command_line = my_application_local_command_line;
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;

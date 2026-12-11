@@ -1,0 +1,124 @@
+name: Verificar cierre de reproducción
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'fix/bugs-and-stability']
+    paths:
+      - '.github/workflows/verify-playback-shutdown.yml'
+      - '.fvmrc'
+      - 'lib/**'
+      - 'linux/**'
+      - 'third_party/media_kit/**'
+      - 'tools/linux_shutdown/**'
+      - 'test/**'
+      - 'pubspec.*'
+      - 'scripts/build-release.sh'
+  pull_request:
+    paths:
+      - '.github/workflows/verify-playback-shutdown.yml'
+      - '.fvmrc'
+      - 'lib/**'
+      - 'linux/**'
+      - 'third_party/media_kit/**'
+      - 'tools/linux_shutdown/**'
+      - 'test/**'
+      - 'pubspec.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playback-shutdown-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+  DART_SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  dart-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter fijado por el proyecto
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolver dependencias sin modificar el lockfile
+        run: flutter --suppress-analytics --no-version-check pub get --enforce-lockfile
+      - name: Regresiones de cierre, reproducción y errores
+        run: |
+          flutter --suppress-analytics --no-version-check test --no-pub --reporter expanded \
+            test/playback_shutdown_test.dart \
+            test/playback_isolation_test.dart \
+            test/episode_player_initialization_test.dart \
+            test/media_owners_shutdown_test.dart \
+            test/native_disposal_queue_test.dart \
+            test/application_exit_test.dart \
+            test/application_update_test.dart \
+            test/music_controller_test.dart \
+            test/featured_media_state_test.dart \
+            test/preview_player_contract_test.dart \
+            test/preview_error_recovery_test.dart \
+            test/youtube_preview_reuse_test.dart
+          git diff --exit-code -- pubspec.lock
+
+  linux-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar dependencias nativas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config \
+            libgtk-3-dev libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev \
+            libgl1-mesa-dri libegl-mesa0 xvfb xauth ripgrep
+      - name: Preparar Flutter fijado por el proyecto
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Verificar referencias débiles y orden terminal
+        run: |
+          cmake -S tools/linux_shutdown -B build/linux-shutdown-tests -G Ninja
+          cmake --build build/linux-shutdown-tests
+          ctest --test-dir build/linux-shutdown-tests --output-on-failure
+      - name: Verificar parada real del motor Flutter bajo X11
+        run: tools/linux_shutdown/run_fixture.sh "$RUNNER_TEMP/eri-shutdown-fixture"
+      - name: Compilar ERI Linux release
+        run: |
+          bash scripts/build-release.sh
+          git diff --exit-code -- pubspec.lock
+      - name: Verificar destrucción real de libmpv
+        env:
+          ERI_NATIVE_SHUTDOWN_TEST: '1'
+        run: flutter --suppress-analytics --no-version-check test --no-pub --reporter expanded test/native_player_shutdown_test.dart
+      - name: Guardar diagnóstico del cierre nativo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-shutdown-diagnostics
+          path: |
+            ${{ runner.temp }}/eri-shutdown-fixture/shutdown.log
+            ${{ runner.temp }}/eri-shutdown-fixture/xvfb.log
+            build/linux-shutdown-tests/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+      - name: Guardar paquete Linux de esta revisión
+        uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-linux-shutdown-test
+          path: |
+            build/linux/x64/release/sameeri-linux-x86_64.tar.gz
+            build/linux/x64/release/sameeri-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0

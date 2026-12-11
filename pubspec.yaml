@@ -76,6 +76,12 @@ dependencies:
   auto_orientation: ^2.3.1
   dlna_dart: ^0.0.8
 
+# Preserve media_kit's normal disposal timing, but make its scheduled native
+# destruction awaitable during application exit. See third_party/media_kit.
+dependency_overrides:
+  media_kit:
+    path: third_party/media_kit
+
 dev_dependencies:
   fake_async: ^1.3.1
   flutter_test:
