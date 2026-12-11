@@ -4,7 +4,7 @@ on:
     branches: [codex/diagnostico-pestanas-linux]
     paths: ['.github/workflows/profile-tabs.yml', 'tools/profile_tabs/**']
 env:
-  APP_REF: 50a09f1b4ca4d87d74ad17148e9adb552498a951
+  APP_REF: ac40fd706e9a5bc2a85ebb416c1c0f617bddb5c7
 permissions:
   contents: read
 jobs:
@@ -52,3 +52,32 @@ jobs:
           path: measurements/
           if-no-files-found: warn
           retention-days: 14
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Preparar SDK y QuickJS
+        run: |
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-native-test"
+          echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-native-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
+      - run: flutter pub get --enforce-lockfile
+      - name: Analizar los archivos modificados
+        run: |
+          mapfile -t changed < <(git diff --name-only 50a09f1b4ca4d87d74ad17148e9adb552498a951 -- 'lib/*.dart' 'test/*.dart')
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings "${changed[@]}"
+      - name: Comprobar la navegación y la geometría de la ventana
+        if: success() || failure()
+        run: flutter test --no-pub --reporter expanded test/retained_tabs_test.dart
+      - name: Ejecutar las pruebas de regresión
+        if: success() || failure()
+        run: |
+          mapfile -t suites < <(find test -maxdepth 1 -name '*_test.dart' ! -name 'preview_discover_test.dart' ! -name 'retained_tabs_test.dart' | sort)
+          flutter test --no-pub --reporter expanded "${suites[@]}"
