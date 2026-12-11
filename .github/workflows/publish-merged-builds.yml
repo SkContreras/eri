@@ -45,7 +45,9 @@ jobs:
           from pathlib import Path
           expected = "63a2107e7a9c226ad6bdc6658b8fb9fff5378140"
           for platform in ("linux", "windows"):
-              info = json.loads((Path("dist") / platform / "build-info.json").read_text(encoding="utf-8-sig"))
+              candidates = list((Path("dist") / platform).rglob("build-info.json"))
+              assert len(candidates) == 1, (platform, [str(x) for x in candidates])
+              info = json.loads(candidates[0].read_text(encoding="utf-8-sig"))
               assert info["source_commit"] == expected, (platform, info["source_commit"])
               assert info["version"].split("+")[0] == "0.1.6", info
               print(platform, info["version"], info["source_commit"])
