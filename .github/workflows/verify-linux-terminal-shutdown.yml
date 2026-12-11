@@ -38,10 +38,16 @@ jobs:
           persist-credentials: false
       - name: Preparar únicamente el toolchain del fixture
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
-            libgl1-mesa-dri libegl1 xvfb xauth ripgrep
+          # Use the runner's signed Ubuntu sources; Microsoft packages are
+          # unrelated to this fixture and its feed can return HTTP 403.
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$ubuntu_sources" ]]; then ubuntu_sources=/etc/apt/sources.list; fi
+          test -s "$ubuntu_sources"
+          apt_sources=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libgl1-mesa-dri libegl1 xvfb xauth ripgrep dbus at-spi2-core
       - name: Preparar Flutter fijado por el proyecto
         run: |
           version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')

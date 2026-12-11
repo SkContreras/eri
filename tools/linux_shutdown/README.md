@@ -126,8 +126,8 @@ el motor Flutter, OpenGL, Mesa ni libmpv.**
 
 ## Fixture con Flutter real
 
-Además del toolchain de Linux de Flutter se necesitan `xvfb`, `xauth`, Mesa con
-renderizado por CPU y `ripgrep`. El script genera una aplicación temporal con
+Además del toolchain de Linux de Flutter se necesitan `xvfb`, `xauth`, `dbus`,
+`at-spi2-core`, Mesa con renderizado por CPU y `ripgrep`. El script genera una aplicación temporal con
 el SDK elegido, copia los mismos fuentes nativos que usa ERI y la compila en
 release. No modifica el build de la aplicación principal.
 
@@ -137,7 +137,8 @@ FLUTTER_BIN=/ruta/flutter-3.50.1/bin/flutter \
 ```
 
 La carpeta de salida no debe contener ya un proyecto Flutter. El script define
-las variables de CI y supresión de analytics, ejecuta el fixture bajo Xvfb y
+las variables de CI y supresión de analytics, ejecuta el fixture bajo Xvfb
+dentro de una sesión D-Bus propia y
 guarda `shutdown.log` y `xvfb.log` junto al bundle. El fixture anima varios cuadros, solicita
 una salida cancelable mediante el canal de plataforma y verifica que:
 
@@ -150,6 +151,17 @@ una salida cancelable mediante el canal de plataforma y verifica que:
 
 El registro de la vista del fixture depende del observer de `realize`, para
 verificar la ruta que cubre vistas creadas fuera del runner principal.
+
+La accesibilidad debe estar disponible también en este entorno sin escritorio.
+El script elimina `NO_AT_BRIDGE` del entorno del fixture y mantiene
+`G_DEBUG=fatal-criticals`. Flutter crea un `AtkPlug` durante la construcción de
+`FlView`; con el bridge desactivado, `atk_plug_get_id` devuelve `NULL` y
+`atk_socket_embed` emite un error crítico antes de que empiece el ensayo de
+cierre. La sesión D-Bus y `at-spi2-core` permiten activar el bridge, sin ocultar
+ese error ni reducir las comprobaciones del motor. Fuentes:
+[construcción de FlView](https://github.com/flutter/flutter/blob/4d35714800b9266b6693a58e1225ecd7e9e45ed7/engine/src/flutter/shell/platform/linux/fl_view.cc#L681-L687),
+[NO_AT_BRIDGE y su comprobación](https://github.com/GNOME/at-spi2-core/blob/AT_SPI2_CORE_2_52_0/atk-adaptor/bridge.c#L970-L985),
+[contrato de atk_plug_get_id](https://github.com/GNOME/at-spi2-core/blob/AT_SPI2_CORE_2_52_0/atk/atkplug.c#L162-L191).
 
 Xvfb con Mesa por CPU permite comprobar la barrera real de Flutter y el camino
 OpenGL/X11. No reproduce el controlador Intel/Mesa de la captura original ni

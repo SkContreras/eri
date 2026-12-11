@@ -37,9 +37,12 @@ runtime_dir="$(mktemp -d -t eri-shutdown-runtime-XXXXXX)"
 trap 'rmdir -- "$runtime_dir" 2>/dev/null || true' EXIT
 chmod 700 "$runtime_dir"
 set +e
-env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 \
+# FlView embeds an AtkPlug during construction. It needs the AT-SPI bridge and
+# its session bus even in Xvfb; disabling it makes atk_plug_get_id return NULL.
+env -u NO_AT_BRIDGE GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \
   G_DEBUG=fatal-criticals XDG_RUNTIME_DIR="$runtime_dir" \
   timeout 30s xvfb-run -a -e "$fixture_dir/xvfb.log" \
+  dbus-run-session -- \
   "$fixture_dir/build/linux/x64/release/bundle/eri_shutdown_fixture" \
   >"$fixture_dir/shutdown.log" 2>&1
 fixture_status=$?
