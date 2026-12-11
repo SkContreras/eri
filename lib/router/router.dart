@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -144,6 +145,7 @@ final router = GoRouter(
             return _animation(DetailPage(url: url!, package: package!,
               tag: DiscoverNavigation.detailTag(package, url),
               scenePlayback: state.extra is ScenePlaybackIntent ? state.extra as ScenePlaybackIntent : null,
+              historyPlayback: state.extra is HistoryPlaybackIntent ? state.extra as HistoryPlaybackIntent : null,
               searchCatalogHint:state.extra is SearchCatalogHint?state.extra as SearchCatalogHint:null));
           },
         ),

@@ -1,5 +1,6 @@
 {
   "common": {
+    "library": "Mi biblioteca",
     "anime": "Anime",
     "manga": "Manga",
     "home": "Inicio",

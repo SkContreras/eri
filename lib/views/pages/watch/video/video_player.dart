@@ -18,12 +18,14 @@ class VideoPlayer extends StatefulWidget {
     required this.episodeGroupId,
     required this.playerIndex,
     required this.title,
+    this.cover,
     required this.detailUrl,
     required this.anilistID,
     this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,this.recoverableKeys=const {},
   });
 
   final String title;
+  final String? cover;
   final List<ExtensionEpisode> playList;
   final String detailUrl;
   final int playerIndex;
@@ -69,6 +71,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
       _c = Get.put(
         VideoPlayerController(
           title: widget.title,
+          cover: widget.cover,
           playList: widget.playList,
           detailUrl: widget.detailUrl,
           playIndex: widget.playerIndex,

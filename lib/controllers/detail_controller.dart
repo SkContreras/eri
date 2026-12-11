@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -64,6 +65,7 @@ class DetailPageController extends GetxController {
   final RxString aniListID = ''.obs;
   final Rx<TMDBDetail?> tmdb = Rx(null);
   final Rx<OfficialAnimeStructure?> officialStructure = Rx(null);
+  final RxBool structureLoading = false.obs;
   int _structureEpoch=0;
   final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
   final RxBool catalogLoading=false.obs;
@@ -144,6 +146,31 @@ class DetailPageController extends GetxController {
 
   bool get sourceAvailable => _sourceAvailable;
   bool _scenePlaybackTaken = false;
+  bool _historyPlaybackTaken = false;
+
+  bool historyPlaybackPending(HistoryPlaybackIntent intent) {
+    if (intent.package != package || intent.url != url || !_sourceAvailable ||
+        error.value.isNotEmpty) return false;
+    final selected = detail, catalog = unifiedCatalog.value;
+    // The original verified source is sufficient; do not wait for probes of
+    // other extensions or optional artwork before resuming that destination.
+    if (selected != null && catalog != null && intent.resolve(selected,
+        package: package, url: url, version: extension!.version,
+        catalog: catalog)?.canonical != null) return false;
+    return (intent.timeline != null || (int.tryParse(aniListID.value) ?? 0) > 0 ||
+        UnifiedCatalogStore.releaseFor(package, url) != null) &&
+        (structureLoading.value || catalogLoading.value);
+  }
+
+  HistoryPlaybackSelection? takeHistoryPlayback(HistoryPlaybackIntent intent) {
+    if (isLoading.value || _historyPlaybackTaken) return null;
+    _historyPlaybackTaken = true;
+    final selected = detail;
+    if (!_sourceAvailable || error.value.isNotEmpty || selected == null ||
+        type != ExtensionType.bangumi) return null;
+    return intent.resolve(selected, package: package, url: url,
+        version: extension!.version, catalog: unifiedCatalog.value);
+  }
 
   /// A scene card can request one opening after the detail has loaded. Returning
   /// from the player, rebuilding, or refreshing must never open it a second time.
@@ -351,7 +378,11 @@ class DetailPageController extends GetxController {
     bool current()=>_sourceAvailable && identical(detail,selected) &&
       epoch==_structureEpoch &&
       (int.tryParse(aniListID.value)==linked);
-    if(selected==null||type!=ExtensionType.bangumi||extension?.nsfw==true||!current())return;
+    if(selected==null||type!=ExtensionType.bangumi||extension?.nsfw==true||!current()){
+      if (!_closed) structureLoading.value=false;
+      return;
+    }
+    structureLoading.value=true;
     try {
       final counts=OfficialInstallment.detailCounts(selected);
       final artworkId=DiscoverIdentityIndex.artworkAniListId(selected.cover);
@@ -445,6 +476,8 @@ class DetailPageController extends GetxController {
       }
     } catch (_) {
       // Metadata is optional. Existing source playback remains available.
+    } finally {
+      if (!_closed && epoch == _structureEpoch) structureLoading.value = false;
     }
   }
 
@@ -676,23 +709,32 @@ class DetailPageController extends GetxController {
           stableLocator:d.episode.downloadLocatorStable)]);
   }
 
-  Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{
+  Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference,
+      {EpisodeDestination? resumeDestination})async{
     if(_catalogPublishTimer!=null)_publishCatalog();
     final catalog=unifiedCatalog.value;
     if(catalog==null||!_sourceAvailable||(!AnimeDiscovery.metadataEnabled&&!_localCatalogOnly))return;
     final currentEpisode=catalog.episodeFor(episode.key);
     if(currentEpisode==null)return;
+    bool selectedDestination(EpisodeDestination destination) => resumeDestination == null ||
+        destination.source.key == resumeDestination.source.key &&
+        destination.source.version == resumeDestination.source.version &&
+        destination.group == resumeDestination.group && destination.index == resumeDestination.index &&
+        destination.episode.url == resumeDestination.episode.url &&
+        destination.timeline?.scope == resumeDestination.timeline?.scope;
     if(_localCatalogOnly){
       // Offline identification does not grant permission to query another
       // extension or metadata service. Resolve only the already-open source.
       final target=currentEpisode.destinations.where((d)=>d.source.package==package&&
-        d.source.url==url&&_destinationAvailable(d)&&SourceSelection.matches(d,preference)).firstOrNull;
+        d.source.url==url&&_destinationAvailable(d)&&SourceSelection.matches(d,preference)&&
+        selectedDestination(d)).firstOrNull;
       if(target!=null)await goWatch(context,target.episodeGroup.urls,target.index,target.group,
         destination:target,canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),sourceMode:preference.mode,releaseId:currentEpisode.release.id);
       else if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n);
       return;
     }
-    final candidates=currentEpisode.destinations.where(_destinationAvailable).toList();
+    final candidates=currentEpisode.destinations.where((d)=>_destinationAvailable(d)&&
+        selectedDestination(d)).toList();
     final coverage=SourceSelection.coverageFor(catalog,preference,available:_destinationAvailable);
     final ranked=SourceSelection.rank(candidates,preference,
       (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),coverage:coverage,origin:package);

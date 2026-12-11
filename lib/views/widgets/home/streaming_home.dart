@@ -13,6 +13,7 @@ import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
+import 'package:jiruhub/views/widgets/home/featured_feedback_controls.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +28,6 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/views/widgets/home/featured_hero.dart';
-import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
@@ -1008,6 +1008,10 @@ class _StreamingHomeState extends State<StreamingHome> {
     }..remove('');
     final picks = _settingMap(SettingKey.homeTastePicks);
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (histories.any((h) => h.type == ExtensionType.bangumi)) ...[
+        ContinueWatching(histories: histories, onRate: _rateHistory),
+        const SizedBox(height: 24),
+      ],
       if (showHomeConsent) _homeConsent(),
       if (visibleHero.isNotEmpty)
         FeaturedCarousel(
@@ -1025,6 +1029,8 @@ class _StreamingHomeState extends State<StreamingHome> {
           profile: performance,
           rotation: rotation, interval: interval, animations: animations,
           onFeedback: _recordFeedback,
+          onRefresh: online ? _renewRecommendations : null,
+          refreshing: _loadingRecommendations,
           onView: (item) {
             _openedHero = item.identity;
             unawaited(_openRecommended(item));
@@ -1039,12 +1045,11 @@ class _StreamingHomeState extends State<StreamingHome> {
             meta: [], backdrop: '', reason: 'Inicio', match: null),
           onView: () => _searchTitle(''),
         ),
-      if (online)
-        Align(alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: _loadingRecommendations ? null : _renewRecommendations,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Renovar recomendaciones'),
+      if (online && visibleHero.isEmpty)
+        Align(alignment: Alignment.center,
+          child: FeaturedFeedbackControls(
+            onRefresh: _renewRecommendations,
+            refreshing: _loadingRecommendations,
           )),
       if (!online && !showHomeConsent)
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
@@ -1055,7 +1060,6 @@ class _StreamingHomeState extends State<StreamingHome> {
           }, child: const Text('Privacidad')),
         ])),
       const SizedBox(height: 23),
-      ContinueWatching(histories: histories, onRate: _rateHistory),
       FutureBuilder<_HomePlan>(
           key: ValueKey(_recommendation),
           future: activePlan ? _recommendation : null,
@@ -1152,8 +1156,6 @@ class _StreamingHomeState extends State<StreamingHome> {
         const SizedBox(height: 22),
         HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
       ],
-      const SizedBox(height: 22),
-      MyLibrary(favorites: favorites.values.expand((v) => v).toList()),
     ]);
     return _HomeViewport(child: content);
   }),

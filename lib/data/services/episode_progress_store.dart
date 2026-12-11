@@ -189,6 +189,30 @@ class EpisodeProgressStore {
   });
   static Future<void> remove(String package,String url)=>_serial(()async{
     final all=_read()..remove(titleKey(package,url));
+    for(final title in all.entries.toList(growable:false)){
+      if(title.key is! String||title.value is! Map<Object?,Object?>)continue;
+      try{
+        final identity=jsonDecode(title.key as String);
+        if(identity is! List||identity.length!=2||identity[0]!='canonical-release'||identity[1] is! int)continue;
+        final original=title.value as Map<Object?,Object?>;
+        Map<Object?,Object?>? remaining;
+        for(final episode in original.entries){
+          final progress=EpisodeProgress.decode(episode.value);
+          if(progress?.scope==null)continue;
+          try{
+            final scope=jsonDecode(progress!.scope!);
+            if(scope is List&&scope.length==8&&scope[0]==package&&scope[2]==url&&
+                scope[3]==identity[1]&&episode.key is String&&
+                scope[4]==int.tryParse(episode.key as String)){
+              (remaining??=Map<Object?,Object?>.of(original)).remove(episode.key);
+            }
+          }catch(_){/* Unverified scopes belong to no demonstrable source. */}
+        }
+        if(remaining==null)continue;
+        if(remaining.isEmpty){all.remove(title.key);}
+        else{all[title.key]=remaining;}
+      }catch(_){/* Preserve malformed or non-canonical title entries. */}
+    }
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
   });
   static Future<void> clear()=>_serial(()=>JiruHubStorage.settings.delete(SettingKey.episodeProgress));

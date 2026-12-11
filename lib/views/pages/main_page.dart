@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jiruhub/views/pages/extension/extension_page.dart';
+import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -55,7 +56,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   }
 
   static const _routes = [
-    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify',
+    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify', '/favorites',
   ];
 
   void _go(int i) {
@@ -206,6 +207,7 @@ class _SideRail extends StatelessWidget {
                           child: Column(
                             children: [
                               item(Icons.home_outlined, 0, 'common.home'.i18n),
+                              item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
                               item(Icons.search_rounded, 1, 'common.search'.i18n),
                               item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
                               item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
@@ -321,6 +323,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     SettingsPage(),
     DownloadsPage(),
     IdentifyAnimePage(),
+    FavoritesPage(),
   ];
 
   @override
@@ -343,6 +346,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
           Icons.settings_outlined, Icons.settings, 'common.settings'.i18n),
       _Destination(Icons.download_outlined, Icons.download, downloadsText(context,'Descargas','Downloads')),
       _Destination(Icons.image_search_outlined, Icons.image_search, sceneText(context,'Identificar anime','Identify anime')),
+      _Destination(Icons.favorite_outline_rounded, Icons.favorite_rounded, 'common.library'.i18n),
     ];
     return Obx(
       () => Scaffold(

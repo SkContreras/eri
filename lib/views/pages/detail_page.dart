@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:dio/dio.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -56,13 +57,14 @@ class DetailPage extends StatefulWidget {
     required this.url,
     required this.package,
     this.tag,
-    this.scenePlayback,this.searchCatalogHint,
+    this.scenePlayback,this.searchCatalogHint,this.historyPlayback,
   });
   final String url;
   final String package;
   final String? tag;
   final ScenePlaybackIntent? scenePlayback;
   final SearchCatalogHint? searchCatalogHint;
+  final HistoryPlaybackIntent? historyPlayback;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -75,19 +77,42 @@ class _DetailPageState extends State<DetailPage> {
   CancelToken? _trailer;
   bool _openingEpisode=false,_savingFavorite=false;
   Worker? _scenePlaybackReady;
+  final _historyPlaybackReady = <Worker>[];
+  Timer? _historyPlaybackDeadline;
+  bool _historyPlaybackExpired = false;
   bool _scenePlaybackQueued = false;
 
   void _queueScenePlayback() {
     final intent = widget.scenePlayback;
-    if (intent == null || _scenePlaybackQueued || c.isLoading.value) return;
+    final historyIntent = widget.historyPlayback;
+    if (intent == null && historyIntent == null || _scenePlaybackQueued || c.isLoading.value) return;
+    if (historyIntent != null && !_historyPlaybackExpired && c.historyPlaybackPending(historyIntent)) {
+      _historyPlaybackDeadline ??= Timer(const Duration(seconds: 10), () {
+        if (!mounted) return;
+        _historyPlaybackExpired = true;
+        _queueScenePlayback();
+      });
+      return;
+    }
     _scenePlaybackQueued = true;
+    _historyPlaybackDeadline?.cancel();
     _scenePlaybackReady?.dispose();
     _scenePlaybackReady = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      final selected = c.takeScenePlayback(intent);
-      if (selected != null) {
-        unawaited(_playEpisode(selected.group, selected.index).catchError((Object _) {
+      final scene = intent == null ? null : c.takeScenePlayback(intent);
+      final history = historyIntent == null ? null : c.takeHistoryPlayback(historyIntent);
+      final canonical = history?.canonical;
+      final destination = history?.destination;
+      final Future<void>? playback = scene != null ? _playEpisode(scene.group, scene.index)
+          : history == null ? null
+          : canonical != null && destination != null
+              ? _playUnified(canonical, SourcePreference(mode:SourceMode.manual,
+                  package:destination.source.package,audio:destination.audio,
+                  edition:destination.edition),resumeDestination:destination)
+              : _playEpisode(history.group, history.index);
+      if (playback != null) {
+        unawaited(playback.catchError((Object _) {
           if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
           final es = Localizations.localeOf(context).languageCode == 'es';
           showPlatformSnackbar(context: context, content: es
@@ -96,9 +121,11 @@ class _DetailPageState extends State<DetailPage> {
         }));
       } else if (c.sourceAvailable && c.error.value.isEmpty) {
         final es = Localizations.localeOf(context).languageCode == 'es';
-        showPlatformSnackbar(context: context, content: es
-          ? 'Anime encontrado. Elige un episodio: la fuente no permite confirmar el capítulo de la imagen.'
-          : 'Anime found. Choose an episode: this source cannot confirm the chapter in the image.');
+        showPlatformSnackbar(context: context, content: historyIntent != null
+          ? es ? 'No se pudo confirmar el episodio guardado. Elige el capítulo que quieres continuar.'
+              : 'The saved episode could not be confirmed. Choose the episode to continue.'
+          : es ? 'Anime encontrado. Elige un episodio: la fuente no permite confirmar el capítulo de la imagen.'
+              : 'Anime found. Choose an episode: this source cannot confirm the chapter in the image.');
       }
     });
   }
@@ -148,11 +175,12 @@ class _DetailPageState extends State<DetailPage> {
     finally{_openingEpisode=false;}
   }
 
-  Future<void> _playUnified(CanonicalEpisode episode,SourcePreference preference)async{
+  Future<void> _playUnified(CanonicalEpisode episode,SourcePreference preference,
+      {EpisodeDestination? resumeDestination})async{
     if(_openingEpisode||!c.sourceAvailable)return;
     _trailer?.cancel('Episode selected');
     setState(()=>_openingEpisode=true);
-    try{await c.playUnified(context,episode,preference);}
+    try{await c.playUnified(context,episode,preference,resumeDestination:resumeDestination);}
     finally{if(mounted)setState(()=>_openingEpisode=false);}
   }
   Future<void> _editTimelines()async{
@@ -240,8 +268,15 @@ class _DetailPageState extends State<DetailPage> {
       ),
       tag: _controllerTag,
     );
-    if (widget.scenePlayback != null) {
+    if (widget.scenePlayback != null || widget.historyPlayback != null) {
       _scenePlaybackReady = ever<bool>(c.isLoading, (_) => _queueScenePlayback());
+      if (widget.historyPlayback != null) {
+        _historyPlaybackReady.addAll([
+          ever<bool>(c.structureLoading, (_) => _queueScenePlayback()),
+          ever<bool>(c.catalogLoading, (_) => _queueScenePlayback()),
+          ever<UnifiedEpisodeCatalog?>(c.unifiedCatalog, (_) => _queueScenePlayback()),
+        ]);
+      }
       _queueScenePlayback();
     }
     super.initState();
@@ -250,6 +285,8 @@ class _DetailPageState extends State<DetailPage> {
   @override
   void dispose() {
     _scenePlaybackReady?.dispose();
+    _historyPlaybackDeadline?.cancel();
+    for (final worker in _historyPlaybackReady) { worker.dispose(); }
     _trailer?.cancel('Detail closed');
     Get.delete<DetailPageController>(
       tag: _controllerTag,

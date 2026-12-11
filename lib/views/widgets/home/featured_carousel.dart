@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
+import 'featured_feedback_controls.dart';
 import 'featured_hero.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 
@@ -12,6 +13,7 @@ class FeaturedCarousel extends StatefulWidget {
     this.profile = HomePerformanceProfile.balanced, this.rotation = true,
     this.interval = const Duration(seconds: 12), this.animations = true,
     this.youtubeAllowed = false, this.previewSeconds = 0, this.onFeedback,
+    this.onRefresh, this.refreshing = false,
     this.initialIndex = 0, this.onSelectionChanged, this.onManualSkip, this.tmdbArtwork = false});
   final List<Featured> items;
   final ValueChanged<Featured> onView;
@@ -23,6 +25,8 @@ class FeaturedCarousel extends StatefulWidget {
   final bool tmdbArtwork;
   final ValueChanged<Featured>? onSelectionChanged, onManualSkip;
   final void Function(Featured, String)? onFeedback;
+  final VoidCallback? onRefresh;
+  final bool refreshing;
   final HomePerformanceProfile profile;
 
   @override
@@ -183,12 +187,13 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
               padding: EdgeInsets.zero, tooltip: 'Siguiente',
               onPressed: _controller.next, icon: const Icon(Icons.chevron_right))),
           ]),
-          if (widget.onFeedback != null)
-            Wrap(alignment: WrapAlignment.center, children: [
-              TextButton(onPressed: () => widget.onFeedback!(item, 'hide'), child: const Text('No me interesa')),
-              TextButton(onPressed: () => widget.onFeedback!(item, 'later'), child: const Text('Ocultar temporalmente')),
-              TextButton(onPressed: () => widget.onFeedback!(item, 'similar'), child: const Text('Más como este')),
-            ]),
+          if (widget.onFeedback != null || widget.onRefresh != null)
+            FeaturedFeedbackControls(
+              onFeedback: widget.onFeedback == null
+                  ? null : (action) => widget.onFeedback!(item, action),
+              onRefresh: widget.onRefresh,
+              refreshing: widget.refreshing,
+            ),
           if (widget.items.length > 1)
             Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
               for (var i = 0; i < widget.items.length; i++)

@@ -16,6 +16,7 @@
     "zhHant": "繁體中文"
   },
   "common": {
+    "library": "My library",
     "anime": "Anime",
     "manga": "Manga",
     "home": "Home",

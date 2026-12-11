@@ -57,6 +57,12 @@ La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporada
 
 La dependencia de avances de YouTube está fijada a `webview_core: 1.1.0`. Los scripts de distribución de Windows y Linux configuran el reproductor integrado. Consulta [los requisitos y las pruebas de WebView](docs/webview-core.md) antes de compilar.
 
+## Inicio, biblioteca y episodios recientes
+
+**Continuar viendo** ocupa la primera sección de Inicio. Muestra el último episodio de cada anime, ordenado por actividad reciente, con portada, porcentaje y tiempo restante. Las tarjetas reanudan el episodio guardado cuando su identidad sigue verificada; una fuente o lista incompatible abre la ficha para elegir el capítulo. El historial también recupera progreso ya guardado mediante las fichas locales, sin consultar otra web. Los intervalos del motor unificado conservan sus coordenadas y su edición.
+
+**Mi biblioteca** se abre desde el corazón de la barra lateral; en Android también tiene un destino de navegación propio. Las recomendaciones usan una sola fila de iconos: pulgar abajo, ojo tachado, pulgar arriba y renovar. Los nombres permanecen como ayudas al pasar el cursor y etiquetas accesibles.
+
 ## Sitio web (Vite/React)
 
 El único proyecto web está en `Web/`. Desde la raíz del repositorio:

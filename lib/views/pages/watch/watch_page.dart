@@ -44,6 +44,7 @@ class WatchPage extends StatelessWidget {
       case ExtensionType.bangumi:
         return VideoPlayer(
           title: title,
+          cover: cover,
           playList: playList,
           runtime: runtime,
           playerIndex: playerIndex,
