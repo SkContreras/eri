@@ -460,7 +460,7 @@ class _SettingsPageState extends State<SettingsPage> {
               trailing: PlatformWidget(
                 androidWidget: TextButton(
                   onPressed: () {
-                    showDialog(
+                    showDialog<void>(
                       context: context,barrierDismissible:false,
                       builder: (context) => const BTDialog(),
                     );
@@ -611,7 +611,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (!Platform.isAndroid) {
                   router.push('/settings/anilist');
                 } else {
-                  Get.to(() => const AniListTrackingPage());
+                  Get.to<void>(() => const AniListTrackingPage());
                 }
               },
             ),
@@ -942,7 +942,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     final report = snapshot.evaluate();
-    Map interactions;
+    Map<dynamic, dynamic> interactions;
     try { interactions = await RecommendationInteractionStore.read(); }
     catch (_) { interactions = {}; }
     if (!mounted) return;

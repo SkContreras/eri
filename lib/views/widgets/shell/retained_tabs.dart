@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show TooltipVisibility;
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
@@ -60,7 +61,12 @@ class _RetainedTabsState extends State<RetainedTabs> with WidgetsBindingObserver
           excluding: !selected,
           child: HeroMode(
             enabled: selected,
-            child: RepaintBoundary(child: page),
+            // A tooltip overlay outlives an offstage child if its reverse
+            // animation is muted with the rest of the inactive tab.
+            child: TooltipVisibility(
+              visible: selected,
+              child: RepaintBoundary(child: page),
+            ),
           ),
         ),
       ),

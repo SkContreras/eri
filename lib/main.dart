@@ -165,12 +165,21 @@ class _MainAppState extends State<MainApp> {
       primary: Color(0xFFFF9ECB),
       onPrimary: Color(0xFF2C1020),
       secondary: Color(0xFF77E4DA),
+      secondaryContainer: Color(0xFF254549),
+      onSecondaryContainer: Color(0xFFB4F5EF),
+      primaryContainer: Color(0xFF512B46),
+      onPrimaryContainer: Color(0xFFFFDBEB),
       surface: Color(0xFF171A2D),
       surfaceContainer: Color(0xFF202438),
       surfaceContainerHighest: Color(0xFF30354D),
       onSurface: Color(0xFFF6F5FC),
       onSurfaceVariant: Color(0xFFCACBDC),
       outline: Color(0xFF74798F),
+      outlineVariant: Color(0xFF42465D),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: Color(0xFF77E4DA),
+      linearTrackColor: Color(0xFF373B50),
     ),
     tooltipTheme: const TooltipThemeData(
       waitDuration: Duration(milliseconds: 450),
@@ -240,7 +249,7 @@ class _MainAppState extends State<MainApp> {
   }
 
   Widget _buildMobileMain(BuildContext context) {
-    final cjkFontFallback = const [
+    const cjkFontFallback = [
       "Noto Sans CJK JP",
       "Noto Sans CJK KR",
       "Noto Sans CJK TC",

@@ -58,7 +58,7 @@ class CatalogWelcome extends StatelessWidget {
               ),
               padding: EdgeInsets.all(inset),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: compact ? 345 : 510),
+                constraints: BoxConstraints(maxWidth: compact ? 430 : 625),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,

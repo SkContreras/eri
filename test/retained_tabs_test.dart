@@ -36,11 +36,16 @@ void main() {
     final scroll = tester.state<ScrollableState>(
       find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
     );
+    final hint = tester.state<TooltipState>(find.byType(Tooltip));
+    expect(hint.ensureTooltipVisible(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Poster hint'), findsOneWidget);
     final offset = scroll.position.pixels;
     expect(offset, greaterThan(0));
     router.go('/favorites');
     await tester.pumpAndSettle();
     expect(find.text('Eri'), findsNothing);
+    expect(find.text('Poster hint'), findsNothing);
     final hidden = tester.state<_ProbeState>(find.byWidgetPredicate(
       (w) => w is _Probe && w.name == '/search', skipOffstage: false));
     expect(hidden.visible, isFalse);
@@ -139,7 +144,7 @@ class _ProbeState extends State<_Probe> {
   Widget build(BuildContext context) {
     visible = TickerMode.valuesOf(context).enabled;
     return Column(children: [
-      Text(widget.name),
+      Tooltip(message: 'Poster hint', child: Text(widget.name)),
       TextField(focusNode: focus),
       Expanded(child: ListView.builder(
         itemExtent: 50, itemCount: 100, itemBuilder: (_, i) => Text('Row $i'),
