@@ -635,12 +635,15 @@ class _StreamingHomeState extends State<StreamingHome> {
           .map((item) => AnimeDiscovery.normalize(item.title)),
     }..remove('');
     final picks = _settingMap(SettingKey.homeTastePicks);
+    final continueWatching = histories.any((h) => h.type == ExtensionType.bangumi)
+        ? ContinueWatching(key: const ValueKey('home-continue-watching'), histories: histories, onRate: _rateHistory)
+        : null;
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (histories.any((h) => h.type == ExtensionType.bangumi)) ...[
-        ContinueWatching(histories: histories, onRate: _rateHistory),
+      if (visibleHero.isEmpty && continueWatching != null) ...[
+        continueWatching,
         const SizedBox(height: 24),
       ],
-      if (showHomeConsent) _homeConsent(),
+      if (showHomeConsent && visibleHero.isEmpty) _homeConsent(),
       if (visibleHero.isNotEmpty)
         FeaturedCarousel(
           key: ValueKey(profileKey),
@@ -673,6 +676,11 @@ class _StreamingHomeState extends State<StreamingHome> {
             meta: [], backdrop: '', reason: 'Inicio', match: null),
           onView: () => _searchTitle(''),
         ),
+      if (visibleHero.isNotEmpty && continueWatching != null) ...[
+        const SizedBox(height: 24),
+        continueWatching,
+      ],
+      if (showHomeConsent && visibleHero.isNotEmpty) _homeConsent(),
       if (online && visibleHero.isEmpty)
         Align(alignment: Alignment.center,
           child: FeaturedFeedbackControls(

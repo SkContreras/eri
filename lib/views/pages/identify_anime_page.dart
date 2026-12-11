@@ -343,10 +343,22 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
   }
 
   Widget _match(SceneMatch match, int index) {
-    final score = (match.similarity * 100).toStringAsFixed(1) + '%';
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final score = '${(match.similarity * 100).toStringAsFixed(1)}%';
     final strong = match.similarity >= .90;
     final opening = identical(_openingMatch, match);
     return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: colors.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: index == 0
+              ? colors.primary.withValues(alpha: .48)
+              : colors.outlineVariant,
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: Key('scene-match-$index'),
@@ -357,10 +369,15 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                index == 0 ? _t('Mejor coincidencia', 'Best match') : _t('Otra coincidencia', 'Other match'),
-                style: Theme.of(context).textTheme.labelMedium,
+                index == 0
+                    ? _t('Mejor coincidencia', 'Best match')
+                    : _t('Otra coincidencia', 'Other match'),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: index == 0 ? colors.primary : colors.onSurfaceVariant,
+                ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -376,7 +393,9 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                         errorBuilder: (_, __, ___) => const SizedBox(
                           width: 118,
                           height: 80,
-                          child: Center(child: Icon(Icons.image_not_supported_outlined)),
+                          child: Center(
+                            child: Icon(Icons.image_not_supported_outlined),
+                          ),
                         ),
                       ),
                     ),
@@ -386,33 +405,49 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(match.title, style: Theme.of(context).textTheme.titleMedium),
-                        if (match.romaji.isNotEmpty && match.romaji != match.title)
-                          Text(match.romaji, style: Theme.of(context).textTheme.bodySmall),
+                        Text(
+                          match.title,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (match.romaji.isNotEmpty &&
+                            match.romaji != match.title)
+                          Text(
+                            match.romaji,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         const SizedBox(height: 6),
                         Text(
-                          score +
-                              ' ' +
-                              _t('de similitud', 'similarity') +
-                              ' · ' +
-                              (strong
-                                  ? _t('Coincidencia probable', 'Likely match')
-                                  : _t('Coincidencia incierta', 'Uncertain match')),
+                          '$score ${_t('de similitud', 'similarity')} · ${strong ? _t('Coincidencia probable', 'Likely match') : _t('Coincidencia incierta', 'Uncertain match')}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: strong
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
                         ),
                         Text(
                           (match.episode == null
-                                  ? _t('Episodio no identificado', 'Episode unknown')
-                                  : _t('Episodio ', 'Episode ') + match.episode!) +
+                                  ? _t(
+                                      'Episodio no identificado',
+                                      'Episode unknown',
+                                    )
+                                  : _t('Episodio ', 'Episode ') +
+                                        match.episode!) +
                               ' · ' +
                               _time(match.from),
                         ),
-                        if ((_result?.searchedFrames ?? 0) > 1 && match.agreement > 0)
+                        if ((_result?.searchedFrames ?? 0) > 1 &&
+                            match.agreement > 0)
                           Text(
                             match.agreement.toString() +
                                 '/' +
                                 _result!.searchedFrames.toString() +
                                 ' ' +
-                                _t('fotogramas coincidentes', 'matching frames'),
+                                _t(
+                                  'fotogramas coincidentes',
+                                  'matching frames',
+                                ),
                           ),
                       ],
                     ),
@@ -428,7 +463,11 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                     key: Key('scene-watch-$index'),
                     onPressed: _busy ? null : () => _openMatch(match),
                     icon: opening
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Icon(Icons.play_arrow),
                     label: Text(
                       opening
@@ -457,182 +496,399 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     );
   }
 
+  Widget _preview(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (_frames.isEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: AspectRatio(
+          aspectRatio: 16 / 10,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                'assets/images/scene-example.webp',
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x10051424),
+                      Color(0x00051424),
+                      Color(0xc4051424),
+                    ],
+                    stops: [0, .48, 1],
+                  ),
+                ),
+              ),
+              for (final corner in [
+                Alignment.topLeft,
+                Alignment.topRight,
+                Alignment.bottomLeft,
+                Alignment.bottomRight,
+              ])
+                Align(
+                  alignment: corner,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: corner.y < 0
+                              ? const BorderSide(
+                                  color: Colors.white70,
+                                  width: 2,
+                                )
+                              : BorderSide.none,
+                          bottom: corner.y > 0
+                              ? const BorderSide(
+                                  color: Colors.white70,
+                                  width: 2,
+                                )
+                              : BorderSide.none,
+                          left: corner.x < 0
+                              ? const BorderSide(
+                                  color: Colors.white70,
+                                  width: 2,
+                                )
+                              : BorderSide.none,
+                          right: corner.x > 0
+                              ? const BorderSide(
+                                  color: Colors.white70,
+                                  width: 2,
+                                )
+                              : BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 16, 32, 32),
+                  child: Text(
+                    _t('Ejemplo de captura', 'Example screenshot'),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final multiple = _frames.length > 1;
+        const gap = 8.0;
+        final columns = multiple && constraints.maxWidth >= 260 ? 2 : 1;
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final bytes in _frames)
+              SizedBox(
+                width: width,
+                child: AspectRatio(
+                  aspectRatio: 16 / 10,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: ColoredBox(
+                      color: colors.surfaceContainerLowest,
+                      child: Image.memory(
+                        bytes,
+                        key: const Key('scene-image-preview'),
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const Center(
+                          child: Icon(Icons.broken_image_outlined),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _operationStatus(BuildContext context) {
+    final message = _searching
+        ? '${_t('Buscando escena', 'Searching frame')} $_done/$_total'
+        : _openingMatch != null
+        ? _t(
+            'Buscando el anime en tus extensiones…',
+            'Finding the anime in your extensions…',
+          )
+        : _t('Preparando archivo local…', 'Preparing local file…');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        LinearProgressIndicator(
+          value: _searching && _total > 0 ? _done / _total : null,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(message, style: Theme.of(context).textTheme.bodySmall),
+            TextButton(
+              key: const Key('scene-cancel'),
+              onPressed: () => _operation?.cancel(),
+              child: Text(_t('Cancelar', 'Cancel')),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _composer(BuildContext context, {required bool wide}) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasFrames = _frames.isNotEmpty;
+    final preview = _preview(context);
+    final input = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _t('Identificar anime', 'Identify anime'),
+          style:
+              (wide
+                      ? theme.textTheme.headlineLarge
+                      : theme.textTheme.headlineMedium)
+                  ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.6),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _t(
+            'Usa una captura nítida y sin subtítulos para encontrar el anime y el episodio.',
+            'Use a clear screenshot without subtitles to find the anime and episode.',
+          ),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+            height: 1.45,
+          ),
+        ),
+        if (!wide && hasFrames) ...[const SizedBox(height: 16), preview],
+        const SizedBox(height: 22),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (_desktopClipboard)
+              if (hasFrames)
+                OutlinedButton.icon(
+                  key: const Key('scene-paste-image'),
+                  onPressed: _busy ? null : _paste,
+                  icon: const Icon(Icons.content_paste_rounded, size: 18),
+                  label: Text(_t('Pegar imagen', 'Paste image')),
+                )
+              else
+                FilledButton.tonalIcon(
+                  key: const Key('scene-paste-image'),
+                  onPressed: _busy ? null : _paste,
+                  icon: const Icon(Icons.content_paste_rounded, size: 18),
+                  label: Text(
+                    _t('Pegar imagen · Ctrl+V', 'Paste image · Ctrl+V'),
+                  ),
+                ),
+            OutlinedButton.icon(
+              key: const Key('scene-select-image'),
+              onPressed: _busy ? null : () => _pick(),
+              icon: const Icon(Icons.image_outlined, size: 18),
+              label: Text(_t('Seleccionar imagen', 'Select image')),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 4,
+          runSpacing: 6,
+          children: [
+            if (AnimeSceneClip.supported)
+              TextButton.icon(
+                onPressed: _busy ? null : () => _pick(video: true),
+                icon: const Icon(Icons.video_file_outlined, size: 18),
+                label: Text(_t('Importar vídeo corto', 'Import short video')),
+              ),
+            if (hasFrames)
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _replaceFrames(const []);
+                        _error = null;
+                      }),
+                child: Text(_t('Quitar', 'Clear')),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              size: 16,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _t(
+                  'Al identificar, trace.moe recibe solo las capturas que ves aquí. Los resultados incluyen datos de AniList.',
+                  'When you identify a scene, trace.moe receives only the frames shown here. Results include AniList data.',
+                ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.icon(
+            key: const Key('scene-identify'),
+            onPressed: _busy || !hasFrames ? null : _identify,
+            icon: const Icon(Icons.search_rounded),
+            label: Text(_t('Identificar escena', 'Identify scene')),
+          ),
+        ),
+        if (_busy) _operationStatus(context),
+      ],
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainer,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(23),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(wide ? 30 : 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (wide)
+              Row(
+                children: [
+                  Expanded(flex: 5, child: input),
+                  const SizedBox(width: 28),
+                  Expanded(flex: 7, child: preview),
+                ],
+              )
+            else ...[
+              input,
+              if (!hasFrames) ...[const SizedBox(height: 18), preview],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = _result;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: SafeArea(
         child: CallbackShortcuts(
           bindings: {
             if (_desktopClipboard)
-              const SingleActivator(LogicalKeyboardKey.keyV, control: true): () {
+              const SingleActivator(
+                LogicalKeyboardKey.keyV,
+                control: true,
+              ): () {
                 if (!_busy) unawaited(_paste());
               },
           },
           child: Focus(
             focusNode: _pasteFocus,
             autofocus: true,
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Text(_t('Identificar anime', 'Identify anime'), style: Theme.of(context).textTheme.headlineMedium),
-                const SizedBox(height: 6),
-                Text(
-                  _desktopClipboard
-                      ? _t(
-                          'Copia una captura de un anime y pégala con Ctrl+V, o selecciona una imagen para buscar su origen.',
-                          'Copy an anime screenshot and paste it with Ctrl+V, or select an image to find its source.',
-                        )
-                      : _t(
-                          'Selecciona una captura de un anime para buscar su origen.',
-                          'Select an anime screenshot to find its source.',
-                        ),
-                ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1240),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 900;
+                    return ListView(
+                      padding: wide
+                          ? const EdgeInsets.fromLTRB(36, 36, 36, 32)
+                          : const EdgeInsets.all(16),
                       children: [
-                        if (_frames.isEmpty)
-                          const Padding(padding: EdgeInsets.all(24), child: Icon(Icons.image_search_outlined, size: 64))
-                        else
-                          Center(
-                            child: Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 10,
-                              runSpacing: 10,
-                              children: [
-                                for (final bytes in _frames)
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Image.memory(
-                                      bytes,
-                                      key: const Key('scene-image-preview'),
-                                      width: 220,
-                                      height: 132,
-                                      fit: BoxFit.contain,
-                                      errorBuilder: (_, __, ___) => const SizedBox(
-                                        width: 220,
-                                        height: 132,
-                                        child: Icon(Icons.broken_image_outlined),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                        _composer(context, wide: wide),
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Text(
+                              _message(_error!),
+                              style: TextStyle(color: colors.error),
                             ),
                           ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              key: const Key('scene-select-image'),
-                              onPressed: _busy ? null : () => _pick(),
-                              icon: const Icon(Icons.image_outlined),
-                              label: Text(_t('Seleccionar imagen', 'Select image')),
-                            ),
-                            if (_desktopClipboard)
-                              OutlinedButton.icon(
-                                key: const Key('scene-paste-image'),
-                                onPressed: _busy ? null : _paste,
-                                icon: const Icon(Icons.content_paste),
-                                label: Text(_t('Pegar imagen', 'Paste image')),
-                              ),
-                            if (AnimeSceneClip.supported)
-                              OutlinedButton.icon(
-                                onPressed: _busy ? null : () => _pick(video: true),
-                                icon: const Icon(Icons.video_file_outlined),
-                                label: Text(_t('Importar vídeo corto', 'Import short video')),
-                              ),
-                            if (_frames.isNotEmpty)
-                              TextButton(
-                                onPressed: _busy
-                                    ? null
-                                    : () => setState(() {
-                                        _replaceFrames(const []);
-                                        _error = null;
-                                      }),
-                                child: Text(_t('Quitar', 'Clear')),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          _t(
-                            'Al pulsar Identificar se enviarán solo las capturas mostradas a trace.moe. '
-                                'ERI no guarda las imágenes ni sube el vídeo completo. Los resultados incluyen datos de AniList.',
-                            'Identify sends only the displayed frames to trace.moe. ERI does not save your images or upload the full video. Results include AniList data.',
-                          ),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton.icon(
-                          key: const Key('scene-identify'),
-                          onPressed: _busy || _frames.isEmpty ? null : _identify,
-                          icon: const Icon(Icons.search),
-                          label: Text(_t('Identificar anime', 'Identify anime')),
-                        ),
-                        if (_busy) ...[
-                          const SizedBox(height: 10),
-                          LinearProgressIndicator(value: _searching && _total > 0 ? _done / _total : null),
+                        if (result != null) ...[
+                          const SizedBox(height: 24),
                           Text(
-                            _searching
-                                ? _t('Buscando escena ', 'Searching frame ') +
-                                      _done.toString() +
-                                      '/' +
-                                      _total.toString()
-                                : _openingMatch != null
-                                ? _t('Buscando el anime en tus extensiones…', 'Finding the anime in your extensions…')
-                                : _t('Preparando archivo local…', 'Preparing local file…'),
+                            _t('Coincidencias', 'Matches'),
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          TextButton(
-                            key: const Key('scene-cancel'),
-                            onPressed: () => _operation?.cancel(),
-                            child: Text(_t('Cancelar', 'Cancel')),
-                          ),
+                          const SizedBox(height: 8),
+                          if (result.warning != null)
+                            Text(
+                              _t('Búsqueda parcial. ', 'Partial search. ') +
+                                  _message(result.warning!),
+                            ),
+                          if (result.matches.isEmpty)
+                            Text(
+                              _t(
+                                'No se encontraron coincidencias. Prueba una escena más nítida o sin texto.',
+                                'No matches found. Try a clearer scene or a frame without overlaid text.',
+                              ),
+                            ),
+                          for (var i = 0; i < result.matches.length; i++)
+                            _match(result.matches[i], i),
+                          if (result.matches.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Text(
+                                _t(
+                                  'Pulsa una coincidencia para abrir el anime en tus extensiones. Los episodios verificados empiezan a reproducirse al abrirlos. El minuto corresponde a la edición indexada.',
+                                  'Select a match to open it in your extensions. Verified episodes start playing when opened. The timestamp refers to the indexed edition.',
+                                ),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
                         ],
                       ],
-                    ),
-                  ),
+                    );
+                  },
                 ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(_message(_error!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                  ),
-                if (result != null) ...[
-                  const SizedBox(height: 18),
-                  Text(_t('Coincidencias', 'Matches'), style: Theme.of(context).textTheme.titleLarge),
-                  if (result.warning != null)
-                    Text(_t('Búsqueda parcial. ', 'Partial search. ') + _message(result.warning!)),
-                  if (result.matches.isEmpty)
-                    Text(
-                      _t(
-                        'No se encontraron coincidencias. Prueba una escena más nítida o un fotograma sin texto.',
-                        'No matches found. Try a clearer scene or a frame without overlaid text.',
-                      ),
-                    ),
-                  for (var i = 0; i < result.matches.length; i++) _match(result.matches[i], i),
-                  const SizedBox(height: 8),
-                  Text(
-                    _t(
-                      'Pulsa una tarjeta para abrir el anime en tus extensiones. Si se verifica el episodio, empezará la reproducción; '
-                          'si no, podrás elegirlo en su ficha. La similitud no garantiza la identidad: las imágenes editadas, fan art o '
-                          'animes sin indexar pueden no coincidir. El minuto corresponde a la edición indexada.',
-                      'Click a card to open the anime in your extensions. A verified episode starts playing; otherwise, choose one '
-                          'from the anime details. Similarity is not certainty: edited images, fan art and unindexed anime may not match. '
-                          'The timestamp refers to the indexed edition.',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
