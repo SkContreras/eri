@@ -229,8 +229,10 @@ class DetailPageController extends GetxController {
     runtime.value = ExtensionUtils.runtimes[package];
     try {
       if (!_sourceAvailable) throw StateError('search.source-blocked'.i18n);
-      await refreshFavorite();
-      if (!_sourceAvailable) return;
+      // Favorite state is optional; never serialize it ahead of details.
+      final favorite=refreshFavorite().catchError((Object _){});
+      final historyRequest=DatabaseService.getHistoryByPackageAndUrl(package,url)
+        .catchError((Object _)=>null);
       _miruDetail = await DatabaseService.getJiruHubDetail(package, url);
       if (!_sourceAvailable) return;
       _tmdbID = _miruDetail?.tmdbID ?? -1;
@@ -242,7 +244,11 @@ class DetailPageController extends GetxController {
       getTMDBDetail().catchError((Object _) {});
       unawaited(_loadOfficialStructure());
       if (!_sourceAvailable) return;
-      try { await getHistory(); } catch (_) {}
+      // These local queries started before remote detail extraction. Commit
+      // their results before user interaction, so late history cannot change
+      // the episode group that the user just selected.
+      await favorite;
+      try{await getHistory(pending:historyRequest);}catch(_){}
     } catch (_) {
       if (!_closed) error.value = 'search.detail-load-failed'.i18n;
     } finally {
@@ -330,14 +336,18 @@ class DetailPageController extends GetxController {
       final counts=OfficialInstallment.detailCounts(selected);
       final artworkId=DiscoverIdentityIndex.artworkAniListId(selected.cover);
       final existing=linked!=null&&linked>0?linked:verified;
-      final local=await OfflineAnimeDatabase.resolve(selected.title,
-        count:counts.length==1?counts.single:null,verifiedId:existing);
-      if(!current())return;
-      final known=existing??(local?.strong==true?local!.identity.anilist:null);
       final permitted=AnimeDiscovery.metadataEnabled;
+      final localFuture=OfflineAnimeDatabase.resolve(selected.title,
+        count:counts.length==1?counts.single:null,verifiedId:existing);
+      // Existing IDs do not depend on the optional local index lookup.
+      final remoteFuture=permitted&&existing!=null&&existing>0
+        ?AnimeDiscovery.seriesInstallmentById(existing):null;
+      final local=await localFuture;
+      if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
+      final known=existing??(local?.strong==true?local!.identity.anilist:null);
       Map<Object?,Object?>? raw;
       if(permitted){
-        raw=known!=null&&known>0
+        raw=remoteFuture!=null?await remoteFuture:known!=null&&known>0
           ?await AnimeDiscovery.seriesInstallmentById(known)
           :await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
       }
@@ -652,12 +662,12 @@ class DetailPageController extends GetxController {
     unawaited(_loadOfficialStructure());
   }
 
-  getHistory() async {
-    // 获取历史记录
-    final history_ = await DatabaseService.getHistoryByPackageAndUrl(
+  Future<void> getHistory({Future<History?>? pending}) async {
+    final history_ = await (pending??DatabaseService.getHistoryByPackageAndUrl(
       package,
       url,
-    );
+    ));
+    if(!_sourceAvailable)return;
     if (history_ != null) {
       // 并且剧集的数量大于历史记录的剧集列表数量 防止历史记录超出剧集列表数量
       final groups = detail?.episodes;

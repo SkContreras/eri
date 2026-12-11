@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
 enum IdentityConfidence { weak, probable, strong, confirmed }
@@ -124,8 +125,16 @@ class OfflineAnimeIndex {
     await output.create(recursive:true);
     final records=await _records(output).open(mode:FileMode.write);
     final buffers=<int,StringBuffer>{};
+    // Buffer record writes, without materializing the dataset in RAM.
+    // Offsets remain byte offsets into the identical on-disk JSONL format.
+    final recordBuffer=BytesBuilder(copy:false);
+    const recordBatchBytes=128*1024;
     var buffered=0,offset=0,count=0,lines=0;
+    Future<void> flushRecords()async{
+      if(recordBuffer.isNotEmpty)await records.writeFrom(recordBuffer.takeBytes());
+    }
     Future<void> flush()async{
+      await flushRecords();
       for(final e in buffers.entries){
         await _indexFile(output,e.key).writeAsString(e.value.toString(),mode:FileMode.append);
       }
@@ -145,7 +154,12 @@ class OfflineAnimeIndex {
         final entry=OfflineAnimeIdentity.parse(raw);
         if(entry==null)continue;
         final bytes=utf8.encode(jsonEncode(entry.toJson())+'\n');
-        await records.writeFrom(bytes);
+        if(recordBuffer.length+bytes.length>recordBatchBytes)await flushRecords();
+        if(bytes.length>=recordBatchBytes){
+          await records.writeFrom(bytes);
+        }else{
+          recordBuffer.add(bytes);
+        }
         final keys=<String>{
           for(final alias in entry.aliases)if(OfflineAnimeIdentity.key(alias).isNotEmpty)'title:'+OfflineAnimeIdentity.key(alias),
           for(final provider in entry.ids.entries)for(final id in provider.value)'${provider.key}:$id',
@@ -191,19 +205,29 @@ class OfflineAnimeIndex {
   Future<List<OfflineAnimeIdentity>> lookup(Iterable<String> keys)async{
     final offsets=<(int,int)>{};
     try{
+      final grouped=<int,List<String>>{};
       for(final key in keys.toSet().take(12)){
-        final rows=await _readShard(shard(key));
-        offsets.addAll(rows[key]??const []);
-        if(offsets.length>64)return const [];
+        (grouped[shard(key)]??=[]).add(key);
+      }
+      for(final entry in grouped.entries){
+        final rows=await _readShard(entry.key);
+        for(final key in entry.value){
+          offsets.addAll(rows[key]??const []);
+          if(offsets.length>64)return const [];
+        }
       }
       if(offsets.isEmpty)return const [];
       final file=await _records(directory).open();
       try{
         final length=await file.length(),result=<OfflineAnimeIdentity>[];
-        for(final location in offsets){
+        final ordered=offsets.toList()..sort((a,b)=>a.$1.compareTo(b.$1));
+        var position=0;
+        for(final location in ordered){
           if(location.$1+location.$2>length)return const [];
-          await file.setPosition(location.$1);
+          if(position!=location.$1)await file.setPosition(location.$1);
           final raw=await file.read(location.$2);
+          if(raw.length!=location.$2)return const [];
+          position=location.$1+location.$2;
           final row=OfflineAnimeIdentity.decode(jsonDecode(utf8.decode(raw)));
           if(row!=null)result.add(row);
         }

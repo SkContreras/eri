@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -72,6 +73,21 @@ void main(){
     const overlap=OfficialEpisodeEquivalence(anilistId:3,tmdbId:42,season:2,firstEpisode:1,count:12);
     expect(graph.placements(metadata(),equivalences:[decoded,overlap]),isEmpty);
   });
+  test('independent neighboring releases start in the same bounded wave',()async{
+    final pending=<int,Completer<OfficialInstallment?>>{};
+    final work=OfficialSeriesLoader.load(third,(id){
+      final request=Completer<OfficialInstallment?>();
+      pending[id]=request;return request.future;
+    },current:()=>true);
+    expect(pending.keys.toSet(),{2,4});
+    pending[2]!.complete(second);
+    pending[4]!.complete(fourth);
+    await Future<void>.delayed(Duration.zero);
+    expect(pending.keys.toSet(),{1,2,4});
+    pending[1]!.complete(first);
+    expect((await work).releases.map((r)=>r.id),[1,2,3,4]);
+  });
+
   test('bounded traversal fetches each ID once and respects cancellation',()async{
     final calls=<int>[];
     final graph=await OfficialSeriesLoader.load(third,(id)async{

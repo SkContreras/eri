@@ -302,6 +302,74 @@ class AnimeDiscovery {
     return data is Map ? data : null;
   }
 
+  /// Resolve the same exact-alias candidates as lookup(), in groups of four
+  /// instead of one HTTP round trip per seed. Reuse the existing title cache.
+  static Future<Map<String,Map>> lookupRecommendationTitles(Iterable<String> input)async{
+    final result=<String,Map>{};
+    if(!enabled)return result;
+    final token=_token(true),box=JiruHubStorage.settings;
+    final queries=<String,String>{};
+    for(final title in input){
+      final key=normalize(title);
+      if(key.isNotEmpty)queries.putIfAbsent(key,()=>title);
+      if(queries.length>=8)break;
+    }
+    final missing=<MapEntry<String,String>>[];
+    final now=DateTime.now().millisecondsSinceEpoch;
+    String cacheKey(String key)=>'sameeri.discovery.v3.rec.title.$key';
+    for(final entry in queries.entries){
+      final saved=box.get(cacheKey(entry.key));
+      if(saved is Map&&saved['at'] is int&&(saved['at'] as int)<=now&&
+          now-(saved['at'] as int)<const Duration(hours:24).inMilliseconds){
+        final data=saved['data'];
+        if(data is Map)result[entry.key]=data;
+      }else{
+        missing.add(entry);
+      }
+    }
+    bool active()=>enabled&&!token.isCancelled;
+    Future<void> batch(List<MapEntry<String,String>> entries)async{
+      if(!active()||entries.isEmpty)return;
+      try{
+        final declarations=<String>[],sections=<String>[];
+        final variables=<String,dynamic>{};
+        for(var i=0;i<entries.length;i++){
+          declarations.add('\$q$i:String!');
+          sections.add('t$i:Page(page:1,perPage:8){media(search:\$q$i,type:ANIME,isAdult:false){'+_fields+'}}');
+          variables['q$i']=entries[i].value;
+        }
+        final data=await _query('query(${declarations.join(',')}){${sections.join(' ')}}',variables,token,stage:'home-seeds');
+        if(!active())return;
+        if(data==null)throw StateError('Missing seed metadata');
+        final writes=<String,dynamic>{};
+        for(var i=0;i<entries.length;i++){
+          final page=data['t$i'],key=entries[i].key;
+          final rows=page is Map?page['media']:null;
+          if(rows is! List)throw StateError('Invalid seed metadata');
+          final matches=rows.whereType<Map>().where((row)=>row['isAdult']==false&&
+              titles(row).any((title)=>normalize(title)==key)).toList();
+          final row=matches.length==1?matches.single:null;
+          if(row!=null)result[key]=row;
+          writes[cacheKey(key)]={'at':DateTime.now().millisecondsSinceEpoch,'data':row};
+        }
+        if(active())await box.putAll(writes);
+        unawaited(pruneCache());
+      }catch(_){
+        // Preserve the old per-title fallback if the provider rejects a
+        // combined GraphQL query. Each batch stays sequential on fallback.
+        for(final entry in entries){
+          if(!active())return;
+          final row=await lookup(entry.value);
+          if(row!=null&&active())result[entry.key]=row;
+        }
+      }
+    }
+    await Future.wait([
+      for(var i=0;i<missing.length;i+=4)batch(missing.skip(i).take(4).toList()),
+    ]);
+    return active()?result:<String,Map>{};
+  }
+
   static Future<Map<Object?, Object?>?> trailerMediaById(int id) async {
     if (id <= 0 || !metadataEnabled) return null;
     final value = await _cached('trailer.media.$id', (token) async {
@@ -427,8 +495,28 @@ class AnimeDiscovery {
       return {'recent': recent['media'], 'trending': trending['media']};
     }, recommendation: true, ttl: homeCatalogTtl, refresh: refresh, onStale: () => stale = true);
 
-    if (!enabled || data is! Map || data['recent'] is! List || data['trending'] is! List) return null;
+    return _selectHomeCatalog(data,lower:lower,upper:upper,stale:stale);
+  }
 
+  /// Render the last valid public catalog while refreshing it. Reuses
+  /// the existing disk cache and the same date/adult/duplicate filters.
+  static HomeCatalogData? cachedHomeCatalog(){
+    try{
+      if(!enabled)return null;
+      final saved=JiruHubStorage.settings.get('sameeri.discovery.v3.rec.home.catalog.v1');
+      if(saved is! Map||saved['at'] is! int)return null;
+      final now=DateTime.now(),at=saved['at'] as int;
+      final age=now.millisecondsSinceEpoch-at;
+      if(age<0||age>=const Duration(days:1).inMilliseconds)return null;
+      final today=DateTime.utc(now.year,now.month,now.day);
+      int key(DateTime d)=>d.year*10000+d.month*100+d.day;
+      return _selectHomeCatalog(saved['data'],lower:key(today.subtract(homeReleaseWindow)),
+        upper:key(today.add(const Duration(days:1))),stale:age>=homeCatalogTtl.inMilliseconds);
+    }catch(_){return null;}
+  }
+
+  static HomeCatalogData? _selectHomeCatalog(Object? data,{required int lower,required int upper,required bool stale}){
+    if (!enabled || data is! Map || data['recent'] is! List || data['trending'] is! List) return null;
     final seen = <int>{};
     List<Map> select(Object? source, {required bool dated}) {
       if (source is! List) return [];

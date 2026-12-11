@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 
 class HomeCatalogController extends ChangeNotifier {
-  HomeCatalogController({this.load = AnimeDiscovery.homeCatalog});
+  HomeCatalogController({this.load = AnimeDiscovery.homeCatalog,
+    this.readCached = AnimeDiscovery.cachedHomeCatalog});
   final Future<HomeCatalogData?> Function({bool refresh}) load;
+  final HomeCatalogData? Function() readCached;
 
   HomeCatalogData? data;
   bool loading = false;
@@ -20,7 +22,7 @@ class HomeCatalogController extends ChangeNotifier {
     _enabled = enabled;
     _generation++;
     _timer?.cancel();
-    data = null;
+    data = enabled ? readCached() : null;
     loading = false;
     _retrySeconds = 30;
     if (enabled) unawaited(_request(refresh: false));

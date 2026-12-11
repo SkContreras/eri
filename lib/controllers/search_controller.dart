@@ -164,25 +164,27 @@ class SearchPageController extends GetxController {
       source.error = null;
     }
     searchResultList.refresh();
+    Future<void> loadSchema(SearchResult source,{bool optional=false}) async {
+      if (!source.runitme.extension.discoverFilters || source.nativeSchema != null ||
+          !current(source)) return;
+      try {
+        final schema = await _scheduler.schedule(source.runitme, request,
+          () => source.runitme.createFilter(), background:optional);
+        if (current(source)) {
+          source.nativeSchema = DiscoverFilters.compatible(schema);
+          if(optional)searchResultList.refresh();
+        }
+      } catch (_) {
+        // A failed capability probe must not block the catalog.
+      }
+    }
+    final firstPages=sources.where((source)=>source.page==0).toList();
     await Future.wait(sources.map((source) async {
       if (!current(source)) return;
       final next = source.page + 1;
       try {
-        Future<void> loadSchema() async {
-          if (!source.runitme.extension.discoverFilters || source.nativeSchema != null ||
-              !current(source)) return;
-          try {
-            final schema = await _scheduler.schedule(source.runitme, request,
-              () => source.runitme.createFilter());
-            if (current(source)) source.nativeSchema = DiscoverFilters.compatible(schema);
-          } catch (_) {
-            // A failed capability probe is not a failed catalog request.
-            // Keep local filtering available, and retry the probe on renewal.
-          }
-        }
-
         if (next == 1 && DiscoverFilters.active(selection)) {
-          await loadSchema();
+          await loadSchema(source);
           if (!current(source)) return;
           source.nativeApplied = DiscoverFilters.native(source.nativeSchema ?? const {}, selection);
         }
@@ -198,9 +200,8 @@ class SearchPageController extends GetxController {
         source.noProgress = advance.noProgress;
         source.endReason = advance.end;
         source.hasMore = advance.hasMore;
-        // Publish the page before fetching optional native filter choices.
-        searchResultList.refresh();
-        if (next == 1 && !DiscoverFilters.active(selection)) await loadSchema();
+        // The finally block publishes data and completion together. Optional
+        // filters must never occupy slots ahead of the other first pages.
       } catch (error) {
         if (current(source)) source.error = error is TimeoutException
             ? 'Timeout' : error.runtimeType.toString();
@@ -211,6 +212,11 @@ class SearchPageController extends GetxController {
         }
       }
     }));
+    if(!DiscoverFilters.active(selection)&&!request.cancelled){
+      for(final source in firstPages){
+        if(source.error==null&&current(source))unawaited(loadSchema(source,optional:true));
+      }
+    }
   }
 
   void callRefresh() {

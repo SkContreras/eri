@@ -284,20 +284,21 @@ class DatabaseService {
     );
   }
 
-  // 获取 TMDB 数据
-  static Future<TMDBDetail?> getTMDBDetail(int tmdbID) async {
-    final tmdb = await db.tMDBs.get(tmdbID);
-    if (tmdb == null) {
-      return null;
-    }
-    try {
-      return TMDBDetail.fromJson(
-        Map<String, dynamic>.from(
-          jsonDecode(tmdb.data) as Map<String, dynamic>,
-        ),
-      );
-    } catch (e) {
-      return null;
-    }
+  // Read distinct local IDs in one Isar operation, not one query per anime.
+  static Future<Map<int,TMDBDetail>> getTMDBDetails(Iterable<int> ids) async {
+    final keys=ids.where((id)=>id>=0).toSet().toList();
+    if(keys.isEmpty)return {};
+    final rows=await db.tMDBs.getAll(keys);
+    return {for(var i=0;i<keys.length;i++)
+      if(_decodeTMDB(rows[i]) case final detail?)keys[i]:detail};
   }
+
+  static TMDBDetail? _decodeTMDB(TMDB? tmdb){
+    if(tmdb==null)return null;
+    try{return TMDBDetail.fromJson(
+      Map<String,dynamic>.from(jsonDecode(tmdb.data) as Map<String,dynamic>));}
+    catch(_){return null;}
+  }
+  static Future<TMDBDetail?> getTMDBDetail(int tmdbID) async =>
+    _decodeTMDB(await db.tMDBs.get(tmdbID));
 }

@@ -289,18 +289,33 @@ abstract final class OfficialSeriesLoader {
       {required bool Function() current})async{
     final nodes=<int,OfficialInstallment>{seed.id:seed},seen=<int>{seed.id};
     final queue=<OfficialInstallment>[seed],clock=Stopwatch()..start();
-    for(var i=0;i<queue.length&&seen.length<12&&current();i++){
-      final row=queue[i];
-      for(final id in {...row.prequels,...row.sequels}){
-        if(!current()||seen.length>=12||clock.elapsed>const Duration(seconds:15))break;
-        if(!seen.add(id))continue;
-        try{
-          final node=await fetch(id);
-          if(!current())break;
-          if(node==null||node.id!=id)continue;
-          nodes[id]=node;
+    // Prequel and sequel can load together. Keep discovery order and
+    // the original twelve-node and fifteen-second bounds.
+    var cursor=0;
+    while(cursor<queue.length&&seen.length<12&&current()&&
+        clock.elapsed<const Duration(seconds:15)){
+      final frontier=<int>[];
+      while(cursor<queue.length&&seen.length<12){
+        final row=queue[cursor++];
+        for(final id in {...row.prequels,...row.sequels}){
+          if(seen.length>=12)break;
+          if(seen.add(id))frontier.add(id);
+        }
+      }
+      for(var i=0;i<frontier.length&&current()&&clock.elapsed<const Duration(seconds:15);i+=2){
+        final loaded=await Future.wait(frontier.skip(i).take(2).map((id)async{
+          try{
+            final remaining=const Duration(seconds:15)-clock.elapsed;
+            if(remaining<=Duration.zero||!current())return null;
+            final node=await fetch(id).timeout(remaining);
+            return node?.id==id?node:null;
+          }catch(_){return null;}
+        }));
+        if(!current())break;
+        for(final node in loaded.whereType<OfficialInstallment>()){
+          nodes[node.id]=node;
           if(OfficialAnimeStructure.compatible(seed,node))queue.add(node);
-        }catch(_){}
+        }
       }
     }
     return OfficialAnimeStructure.build(seed,nodes.values);

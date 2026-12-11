@@ -13,29 +13,24 @@ class HomePageController extends GetxController {
     super.onInit();
   }
 
-  refreshHistory() async {
-    resents.clear();
-    resents.addAll(
-      await DatabaseService.getHistorysByType(),
-    );
+  int _historyGeneration=0,_favoritesGeneration=0;
+  Future<void> refreshHistory() async {
+    final generation=++_historyGeneration;
+    final rows=await DatabaseService.getHistorysByType();
+    if(!isClosed&&generation==_historyGeneration)resents.assignAll(rows);
   }
 
-  onRefresh() async {
-    favorites.clear();
-    await refreshHistory();
-    favorites.addAll({
-      ExtensionType.bangumi: await DatabaseService.getFavoritesByType(
-        type: ExtensionType.bangumi,
-        limit: 20,
-      ),
-      ExtensionType.manga: await DatabaseService.getFavoritesByType(
-        type: ExtensionType.manga,
-        limit: 20,
-      ),
-      ExtensionType.fikushon: await DatabaseService.getFavoritesByType(
-        type: ExtensionType.fikushon,
-        limit: 20,
-      ),
+  Future<void> onRefresh() async {
+    final generation=++_favoritesGeneration;
+    // Keep the previous rows visible while independent local reads settle.
+    final history=refreshHistory();
+    final types=[ExtensionType.bangumi,ExtensionType.manga,ExtensionType.fikushon];
+    final library=Future.wait(types.map((type)=>
+      DatabaseService.getFavoritesByType(type:type,limit:20))).then((rows){
+      if(!isClosed&&generation==_favoritesGeneration){
+        favorites.assignAll({for(var i=0;i<types.length;i++)types[i]:rows[i]});
+      }
     });
+    await Future.wait([history,library]);
   }
 }

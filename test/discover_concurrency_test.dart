@@ -30,6 +30,32 @@ class _Source extends ExtensionService {
 }
 
 void main() {
+  test('optional jobs leave capacity for foreground catalog requests', () async {
+    final scheduler=DiscoverRequestScheduler(concurrency:3);
+    final scope=DiscoverCancellation();
+    final first=Completer<int>(),second=Completer<int>();
+    var secondStarted=false;
+    final a=scheduler.schedule(Object(),scope,()=>first.future,background:true);
+    final b=scheduler.schedule(Object(),scope,(){
+      secondStarted=true;return second.future;
+    },background:true);
+    expect(scheduler.activeCount,1);
+    expect(secondStarted,isFalse);
+    final visible=await Future.wait([
+      scheduler.schedule(Object(),scope,()async=>3),
+      scheduler.schedule(Object(),scope,()async=>4),
+    ]);
+    expect(visible,[3,4]);
+    expect(secondStarted,isFalse);
+    first.complete(1);
+    expect(await a,1);
+    await tick();
+    expect(secondStarted,isTrue);
+    second.complete(2);
+    expect(await b,2);
+    expect(scheduler.activeCount,0);
+  });
+
   test('at most three operations run, even with many sources', () async {
     final scheduler = DiscoverRequestScheduler();
     final generation = DiscoverCancellation();

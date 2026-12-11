@@ -134,12 +134,11 @@ class _StreamingHomeState extends State<StreamingHome> {
     final feedback = _feedback;
     final ratings = _settingMap(SettingKey.homePersonalRatings);
     final picks = _settingMap(SettingKey.homeTastePicks);
-    final exposure = online
-        ? await JiruHubStorage.homeActivity?.readMap(HomeActivityStore.exposureKey) ?? {}
-        : <dynamic, dynamic>{};
-    if (!current()) return empty();
-    final favorites = await DatabaseService.getFavoritesByType(type: ExtensionType.bangumi);
-    final local = await HomeRecommendationSources.localCatalog(adultAllowed: adultAllowed);
+    final (exposure,favorites,local)=await (
+      online?JiruHubStorage.homeActivity?.readMap(HomeActivityStore.exposureKey)??Future<Map>.value({}):Future<Map>.value({}),
+      DatabaseService.getFavoritesByType(type: ExtensionType.bangumi),
+      HomeRecommendationSources.localCatalog(adultAllowed:adultAllowed),
+    ).wait;
     if (!current()) return empty();
     final localByTitle = <String, LocalCatalogAnime>{};
     final localById = <int, LocalCatalogAnime>{};
@@ -305,37 +304,45 @@ class _StreamingHomeState extends State<StreamingHome> {
 
     final selected = online ? sample.take(8).toList() : sample
         .where(localByTitle.containsKey).toList();
-    final linkedMedia = <int, Map>{
-      if (online)
-        for (final media in await AnimeDiscovery.publicAnimeByIds(
-          selected.map(linkedId).whereType<int>()))
-          if (media['id'] is int) media['id'] as int: media,
-    };
-    if (!current()) return empty();
-    for (var i = 0; i < selected.length && current(); i += 2) {
-      await Future.wait(selected.skip(i).take(2).map((key) async {
-        final bound = linkedId(key);
-        final cached = bound != null ? localById[bound]?.media : localByTitle[key]?.media;
-        final title = titles[key]!;
-        final media = bound != null
-            ? linkedMedia[bound] ?? cached
-            : online ? await AnimeDiscovery.lookup(title) ?? cached : cached;
-        if (!current() || media == null) return;
-        final id = media['id'];
-        if (id is! int || bound != null && id != bound) return;
-        if (online && id > 0) lookupMedia[id] = media;
-        if (!current()) return;
-        final complete = TasteSignalService.seriesComplete(media, coverage[key] ?? []);
-        if (complete) completed.add(id);
-        addSeed(media, weightOf(key, complete: complete), liked.contains(key));
-      }));
-    }
-
     final pickedIds = picks.keys.map((id) => int.tryParse(id.toString())).whereType<int>().take(3).toSet();
     final likedIds = feedback.entries.toList().reversed.where((entry) =>
       entry.value is Map && (entry.value as Map)['action'] == 'similar')
       .map((entry) => int.tryParse(entry.key.toString())).whereType<int>().take(5).toSet();
-    final extra = await AnimeDiscovery.publicAnimeByIds({...pickedIds, ...likedIds});
+    final linkedIds=selected.map(linkedId).whereType<int>().toSet();
+    final extraIds={...pickedIds,...likedIds};
+    final hydrated=<int,Map>{};
+    if(online){
+      final ids={...linkedIds,...extraIds}.toList();
+      // At most two ID batches, each with the original eight-row limit.
+      final batches=await Future.wait([
+        for(var i=0;i<ids.length;i+=8)
+          AnimeDiscovery.publicAnimeByIds(ids.skip(i).take(8)),
+      ]);
+      for(final batch in batches){
+        for(final media in batch){
+          if(media['id'] is int)hydrated[media['id'] as int]=media;
+        }
+      }
+    }
+    final linkedMedia={for(final id in linkedIds)if(hydrated.containsKey(id))id:hydrated[id]!};
+    if (!current()) return empty();
+    final titleMedia=online?await AnimeDiscovery.lookupRecommendationTitles(
+      selected.where((key)=>linkedId(key)==null).map((key)=>titles[key]!)):<String,Map>{};
+    if(!current())return empty();
+    for(final key in selected){
+      final bound=linkedId(key);
+      final cached=bound!=null?localById[bound]?.media:localByTitle[key]?.media;
+      final media=bound!=null?linkedMedia[bound]??cached:titleMedia[AnimeDiscovery.normalize(titles[key]!)]??cached;
+      if(media==null)continue;
+      final id=media['id'];
+      if(id is! int||bound!=null&&id!=bound)continue;
+      if(online&&id>0)lookupMedia[id]=media;
+      final complete=TasteSignalService.seriesComplete(media,coverage[key]??[]);
+      if(complete)completed.add(id);
+      addSeed(media,weightOf(key,complete:complete),liked.contains(key));
+    }
+
+    final extra=[for(final id in extraIds)if(hydrated.containsKey(id))hydrated[id]!];
     if (!current()) return empty();
     for (final item in extra) {
       final favorite = pickedIds.contains(item['id']);
@@ -843,6 +850,11 @@ class _StreamingHomeState extends State<StreamingHome> {
     Map playbackRows;
     try {
       feedback = await JiruHubStorage.homeActivity?.readMap(HomeActivityStore.feedbackKey) ?? {};
+      if (!mounted || readGeneration != _profileReadGeneration ||
+          online != AnimeDiscovery.enabled) return;
+      _feedback=feedback;
+      // Public catalog needs the hide filter, not the complete playback history.
+      _catalog.setEnabled(online);
       playbackRows = await PlaybackTasteStore.read();
     } catch (error, stack) {
       logger.warning('[Home] Local activity read failed', error, stack);
