@@ -6,11 +6,13 @@ import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/detail_release_presentation.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/views/widgets/detail/detail_media_gallery.dart';
+import 'package:jiruhub/views/widgets/detail/detail_episode_toolbar.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -20,7 +22,8 @@ import 'package:jiruhub/views/pages/search/discover_effects.dart';
 import 'package:jiruhub/views/pages/search/discover_motion.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
-import 'package:jiruhub/views/widgets/home/home_media_poster.dart' show storedArtworkFile;
+import 'package:jiruhub/views/widgets/home/home_media_poster.dart'
+    show storedArtworkFile;
 import 'package:jiruhub/views/widgets/media_poster.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 
@@ -29,90 +32,149 @@ const _background = Color(0xFF10151F);
 const _surface = Color(0xFF222832);
 const _muted = Color(0xFFBBC6CF);
 
-enum DetailSection { episodes, details, cast, related }
+enum DetailSection { episodes, details, cast, music, related }
 
-typedef DetailPlay = void Function(int group,int index);
-typedef DetailSeasonLoader = Future<Map<int,TmdbEpisodeArtwork>> Function(int id,int season);
+typedef DetailPlay = void Function(int group, int index);
+typedef DetailSeasonLoader =
+    Future<Map<int, TmdbEpisodeArtwork>> Function(int id, int season);
 typedef _EpisodeImage = ({String? url, Map<String, String>? headers});
 
-List<_EpisodeImage> _seriesArtwork(ExtensionDetail detail, TMDBDetail? tmdb) => [
-  (url:detail.backdrop,headers:detail.headers),
-  if(tmdb?.backdrop case final backdrop? when backdrop.isNotEmpty)
-    (url:TmdbApi.getImageUrl(backdrop),headers:null),
-  (url:detail.cover,headers:detail.headers),
-  if(tmdb != null && tmdb.cover.isNotEmpty)
-    (url:TmdbApi.getImageUrl(tmdb.cover),headers:null),
-];
+class _DetailReleaseChoice {
+  const _DetailReleaseChoice(this.section, this.release);
+  final CanonicalSection section;
+  final OfficialInstallment release;
+  String get value => '${section.id}/release:${release.id}';
+}
+
+final _releaseChoicesCache = Expando<List<_DetailReleaseChoice>>();
+List<_DetailReleaseChoice> _releaseChoices(UnifiedEpisodeCatalog catalog) =>
+    _releaseChoicesCache[catalog] ??= (() {
+      final releases = <String, Map<int, OfficialInstallment>>{};
+      for (final episode in catalog.episodes) {
+        (releases[episode.section] ??= {})[episode.release.id] =
+            episode.release;
+      }
+      return List<_DetailReleaseChoice>.unmodifiable([
+        for (final section in catalog.sections)
+          for (final release
+              in (releases[section.id] ?? {section.release.id: section.release})
+                  .values)
+            _DetailReleaseChoice(section, release),
+      ]);
+    })();
+
+List<_EpisodeImage> _seriesArtwork(ExtensionDetail detail, TMDBDetail? tmdb) =>
+    [
+      (url: detail.backdrop, headers: detail.headers),
+      if (tmdb?.backdrop case final backdrop? when backdrop.isNotEmpty)
+        (url: TmdbApi.getImageUrl(backdrop), headers: null),
+      (url: detail.cover, headers: detail.headers),
+      if (tmdb != null && tmdb.cover.isNotEmpty)
+        (url: TmdbApi.getImageUrl(tmdb.cover), headers: null),
+    ];
 
 /// A source may expose named seasons or audio variants. Preserve the actual
 /// group and episode indices; sorting is presentation-only.
 abstract final class DetailEpisodeLayout {
-  static int columns(double width,double scale) =>
-    (width/(265*scale)).floor().clamp(1,5).toInt();
+  static int columns(double width, double scale) =>
+      (width / (265 * scale)).floor().clamp(1, 5).toInt();
 
   /// Compact cinematic crop and independent caption, as in the reference.
-  static double gridHeight(double cardWidth,double scale) =>
-    math.max(72.0,cardWidth*.35)+86*scale+4;
+  static double gridHeight(double cardWidth, double scale) =>
+      math.max(92.0, cardWidth * .36) + 104 * scale + 4;
 
-  static int? automaticSeason(ExtensionEpisodeGroup? group,List<int> seasons){
-    if(group==null||group.urls.isEmpty)return null;
-    final match=RegExp(r'\b(?:temporada|season|s)\s*([0-9]{1,3})\b',caseSensitive:false).firstMatch(group.title);
-    final named=group.seasonNumber??int.tryParse(match?.group(1)??'');
-    if(named!=null)return seasons.contains(named)?named:null;
-    if(RegExp(r'\b(?:specials?|especial(?:es)?|ova|oad|extras?|pel[ií]culas?|movies?)\b',caseSensitive:false).hasMatch(group.title))return null;
-    final regular=seasons.where((s)=>s>0).toSet();
-    if(regular.length!=1)return null;
-    final numbers=group.urls.map(number).toSet();
-    if(numbers.length!=group.urls.length||numbers.contains(null))return null;
-    for(var n=1;n<=group.urls.length;n++){
-      if(!numbers.contains(n))return null;
+  static int? automaticSeason(ExtensionEpisodeGroup? group, List<int> seasons) {
+    if (group == null || group.urls.isEmpty) return null;
+    final match = RegExp(
+      r'\b(?:temporada|season|s)\s*([0-9]{1,3})\b',
+      caseSensitive: false,
+    ).firstMatch(group.title);
+    final named = group.seasonNumber ?? int.tryParse(match?.group(1) ?? '');
+    if (named != null) return seasons.contains(named) ? named : null;
+    if (RegExp(
+      r'\b(?:specials?|especial(?:es)?|ova|oad|extras?|pel[ií]culas?|movies?)\b',
+      caseSensitive: false,
+    ).hasMatch(group.title))
+      return null;
+    final regular = seasons.where((s) => s > 0).toSet();
+    if (regular.length != 1) return null;
+    final numbers = group.urls.map(number).toSet();
+    if (numbers.length != group.urls.length || numbers.contains(null))
+      return null;
+    for (var n = 1; n <= group.urls.length; n++) {
+      if (!numbers.contains(n)) return null;
     }
     return regular.single;
   }
 
-  static String? audioLabel(ExtensionEpisodeGroup? group){
-    if(group==null)return null;
-    final label=ExtensionDetail.readOptionalText(group.audioLabel);
-    if(label!=null)return label;
-    final title=group.title.trim();
-    return RegExp(r'^(?:subtitulado|subtitulado en español|doblado|latino|castellano|sub|dub|subbed|dubbed)$',caseSensitive:false).hasMatch(title)?title:null;
+  static String? audioLabel(ExtensionEpisodeGroup? group) {
+    if (group == null) return null;
+    final label = ExtensionDetail.readOptionalText(group.audioLabel);
+    if (label != null) return label;
+    final title = group.title.trim();
+    return RegExp(
+          r'^(?:subtitulado|subtitulado en español|doblado|latino|castellano|sub|dub|subbed|dubbed)$',
+          caseSensitive: false,
+        ).hasMatch(title)
+        ? title
+        : null;
   }
 
   /// Preserve source indices; only numerically sort unambiguous numbers.
-  static List<int> ordered(List<ExtensionEpisode> episodes,bool descending){
-    final indices=List<int>.generate(episodes.length,(i)=>i);
-    final numbers=episodes.map(number).toList();
-    if(numbers.every((n)=>n!=null)&&numbers.toSet().length==numbers.length){
-      indices.sort((a,b)=>numbers[a]!.compareTo(numbers[b]!));
+  static List<int> ordered(List<ExtensionEpisode> episodes, bool descending) {
+    final indices = List<int>.generate(episodes.length, (i) => i);
+    final numbers = episodes.map(number).toList();
+    if (numbers.every((n) => n != null) &&
+        numbers.toSet().length == numbers.length) {
+      indices.sort((a, b) => numbers[a]!.compareTo(numbers[b]!));
     }
-    return descending?indices.reversed.toList():indices;
+    return descending ? indices.reversed.toList() : indices;
   }
 
   static int? number(ExtensionEpisode ep) {
-    if(ep.episodeNumber!=null && ep.episodeNumber!>0)return ep.episodeNumber;
-    final match=RegExp(r'^(?:(?:episodio|episode|ep\.?|cap[ií]tulo|cap\.?)\s*)?(\d{1,4})$',caseSensitive:false).firstMatch(ep.name.trim());
-    final number=int.tryParse(match?.group(1)??'');
-    return number!=null&&number>0?number:null;
+    if (ep.episodeNumber != null && ep.episodeNumber! > 0)
+      return ep.episodeNumber;
+    final match = RegExp(
+      r'^(?:(?:episodio|episode|ep\.?|cap[ií]tulo|cap\.?)\s*)?(\d{1,4})$',
+      caseSensitive: false,
+    ).firstMatch(ep.name.trim());
+    final number = int.tryParse(match?.group(1) ?? '');
+    return number != null && number > 0 ? number : null;
   }
 
-  static ({int group,int index})? resume(List<ExtensionEpisodeGroup> groups,History? h,
-      [Map<String,EpisodeProgress> saved=const {}]){
-    ({int group,int index})? target;
-    var newest=-1;
-    if(h!=null&&h.episodeGroupId>=0&&h.episodeGroupId<groups.length){
-      final urls=groups[h.episodeGroupId].urls;
-      if(h.episodeId>=0&&h.episodeId<urls.length&&urls[h.episodeId].name==h.episodeTitle){
-        target=(group:h.episodeGroupId,index:h.episodeId);
-        newest=h.date.millisecondsSinceEpoch;
+  static ({int group, int index})? resume(
+    List<ExtensionEpisodeGroup> groups,
+    History? h, [
+    Map<String, EpisodeProgress> saved = const {},
+  ]) {
+    ({int group, int index})? target;
+    var newest = -1;
+    if (h != null &&
+        h.episodeGroupId >= 0 &&
+        h.episodeGroupId < groups.length) {
+      final urls = groups[h.episodeGroupId].urls;
+      if (h.episodeId >= 0 &&
+          h.episodeId < urls.length &&
+          urls[h.episodeId].name == h.episodeTitle) {
+        target = (group: h.episodeGroupId, index: h.episodeId);
+        newest = h.date.millisecondsSinceEpoch;
       }
     }
-    if(saved.isNotEmpty){
-      for(var g=0;g<groups.length;g++){
-        final urls=groups[g].urls;
-        for(var i=0;i<urls.length;i++){
-          final p=saved[EpisodeProgressStore.episodeKey(g,urls[i].name,urls[i].url)];
-          if(p!=null&&p.savedAt>=newest&&(p.position>0||p.completed)){
-            newest=p.savedAt;target=(group:g,index:i);
+    if (saved.isNotEmpty) {
+      for (var g = 0; g < groups.length; g++) {
+        final urls = groups[g].urls;
+        for (var i = 0; i < urls.length; i++) {
+          final p =
+              saved[EpisodeProgressStore.episodeKey(
+                g,
+                urls[i].name,
+                urls[i].url,
+              )];
+          if (p != null &&
+              p.savedAt >= newest &&
+              (p.position > 0 || p.completed)) {
+            newest = p.savedAt;
+            target = (group: g, index: i);
           }
         }
       }
@@ -120,89 +182,163 @@ abstract final class DetailEpisodeLayout {
     return target;
   }
 
-  static ({int group,int index})? first(List<ExtensionEpisodeGroup> groups,int selected){
-    if(selected>=0&&selected<groups.length&&groups[selected].urls.isNotEmpty){
-      return (group:selected,index:0);
+  static ({int group, int index})? first(
+    List<ExtensionEpisodeGroup> groups,
+    int selected,
+  ) {
+    if (selected >= 0 &&
+        selected < groups.length &&
+        groups[selected].urls.isNotEmpty) {
+      return (group: selected, index: 0);
     }
-    final index=groups.indexWhere((g)=>g.urls.isNotEmpty);
-    return index<0?null:(group:index,index:0);
+    final index = groups.indexWhere((g) => g.urls.isNotEmpty);
+    return index < 0 ? null : (group: index, index: 0);
   }
 
-  static EpisodeProgress? progress(ExtensionEpisode ep,int group,int index,
-      Map<String,EpisodeProgress> progress,History? h){
-    final stored=progress[EpisodeProgressStore.episodeKey(group,ep.name,ep.url)];
-    if(stored!=null)return stored;
-    if(h==null||h.episodeGroupId!=group||h.episodeId!=index||h.episodeTitle!=ep.name)return null;
-    final position=parseVideoProgress(h.progress),duration=parseVideoProgress(h.totalProgress);
-    if(position==null||duration==null||duration.inSeconds<=0)return null;
-    return EpisodeProgress(position.inSeconds.clamp(0,duration.inSeconds).toInt(),duration.inSeconds);
+  static EpisodeProgress? progress(
+    ExtensionEpisode ep,
+    int group,
+    int index,
+    Map<String, EpisodeProgress> progress,
+    History? h,
+  ) {
+    final stored =
+        progress[EpisodeProgressStore.episodeKey(group, ep.name, ep.url)];
+    if (stored != null) return stored;
+    if (h == null ||
+        h.episodeGroupId != group ||
+        h.episodeId != index ||
+        h.episodeTitle != ep.name)
+      return null;
+    final position = parseVideoProgress(h.progress),
+        duration = parseVideoProgress(h.totalProgress);
+    if (position == null || duration == null || duration.inSeconds <= 0)
+      return null;
+    return EpisodeProgress(
+      position.inSeconds.clamp(0, duration.inSeconds).toInt(),
+      duration.inSeconds,
+    );
   }
 
-  static String time(int seconds){
-    final hours=seconds~/3600;
-    final minutes=(seconds~/60)%60;
-    final rest=(seconds%60).toString().padLeft(2,'0');
-    return hours>0?'$hours:${minutes.toString().padLeft(2,'0')}:$rest':'$minutes:$rest';
+  static String time(int seconds) {
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds ~/ 60) % 60;
+    final rest = (seconds % 60).toString().padLeft(2, '0');
+    return hours > 0
+        ? '$hours:${minutes.toString().padLeft(2, '0')}:$rest'
+        : '$minutes:$rest';
   }
 }
 
 class AnimeDetailView extends StatefulWidget {
-  const AnimeDetailView({super.key,required this.detail,required this.sourceName,
-    required this.scrollController,required this.group,required this.onGroup,
-    required this.onPlay,required this.favorite,required this.onFavorite,
-    this.tmdb,this.structure,this.history,this.progress=const {},this.onTrailer,
-    this.trailerBusy=false,this.onRelated,this.onBind,this.tracking,
-    this.onPerson,this.onWork,this.loadExtras,this.extrasKey,
-    this.loadSeason,this.profile=HomePerformanceProfile.balanced,
-    this.animations=true,this.listMode=false,this.onListMode,
-    this.catalog,this.catalogLoading=false,this.unifiedBusy=false,this.originPackage,
-    this.canonicalProgress=const {},this.onUnifiedPlay,this.equivalences=const [],this.onEditEquivalences,this.onEditTimelines});
+  const AnimeDetailView({
+    super.key,
+    required this.detail,
+    required this.sourceName,
+    required this.scrollController,
+    required this.group,
+    required this.onGroup,
+    required this.onPlay,
+    required this.favorite,
+    required this.onFavorite,
+    this.tmdb,
+    this.structure,
+    this.history,
+    this.progress = const {},
+    this.onTrailer,
+    this.trailerBusy = false,
+    this.onRelated,
+    this.onBind,
+    this.tracking,
+    this.onPerson,
+    this.onWork,
+    this.loadExtras,
+    this.extrasKey,
+    this.aniListId,
+    this.musicSection,
+    this.musicDismissEpoch = 0,
+    this.onMusicSelected,
+    this.onReleaseChanged,
+    this.loadSeason,
+    this.profile = HomePerformanceProfile.balanced,
+    this.animations = true,
+    this.listMode = false,
+    this.onListMode,
+    this.catalog,
+    this.catalogLoading = false,
+    this.unifiedBusy = false,
+    this.originPackage,
+    this.canonicalProgress = const {},
+    this.onUnifiedPlay,
+    this.episodeDownload,
+    this.unifiedDownload,
+    this.equivalences = const [],
+    this.onEditEquivalences,
+    this.onEditTimelines,
+  });
   final ExtensionDetail detail;
   final TMDBDetail? tmdb;
   final OfficialAnimeStructure? structure;
   final List<OfficialEpisodeEquivalence> equivalences;
-  final VoidCallback? onEditEquivalences,onEditTimelines;
+  final VoidCallback? onEditEquivalences, onEditTimelines;
   final UnifiedEpisodeCatalog? catalog;
-  final bool catalogLoading,unifiedBusy;
+  final bool catalogLoading, unifiedBusy;
   final String? originPackage;
-  final Map<CanonicalEpisodeKey,EpisodeProgress> canonicalProgress;
-  final Future<void> Function(CanonicalEpisode,SourcePreference)? onUnifiedPlay;
+  final Map<CanonicalEpisodeKey, EpisodeProgress> canonicalProgress;
+  final Future<void> Function(CanonicalEpisode, SourcePreference)?
+  onUnifiedPlay;
+  final Widget Function(int group, int index)? episodeDownload;
+  final Widget Function(CanonicalEpisode, SourcePreference)? unifiedDownload;
   final History? history;
-  final Map<String,EpisodeProgress> progress;
+  final Map<String, EpisodeProgress> progress;
   final String sourceName;
   final ScrollController scrollController;
   final int group;
   final ValueChanged<int> onGroup;
   final DetailPlay onPlay;
-  final bool favorite,trailerBusy,animations,listMode;
+  final bool favorite, trailerBusy, animations, listMode;
   final VoidCallback onFavorite;
-  final VoidCallback? onTrailer,onBind;
+  final VoidCallback? onTrailer, onBind;
   final ValueChanged<ExtensionListItem>? onRelated;
   final ValueChanged<TMDBCast>? onPerson;
   final Future<void> Function(DetailWork)? onWork;
   final Future<DetailMediaExtras> Function()? loadExtras;
   final Object? extrasKey;
+  final int? aniListId;
+  final Widget? musicSection;
+  final int musicDismissEpoch;
+  final VoidCallback? onMusicSelected;
+  final ValueChanged<int?>? onReleaseChanged;
   final ValueChanged<bool>? onListMode;
   final Widget? tracking;
   final DetailSeasonLoader? loadSeason;
   final HomePerformanceProfile profile;
 
   @override
-  State<AnimeDetailView> createState()=>_AnimeDetailViewState();
+  State<AnimeDetailView> createState() => _AnimeDetailViewState();
 }
 
 class _AnimeDetailViewState extends State<AnimeDetailView> {
-  DetailSection _section=DetailSection.episodes;
-  bool _descending=false,_showOriginal=false,_openingWork=false;
+  DetailSection _section = DetailSection.episodes;
+  bool _descending = false,
+      _showOriginal = false,
+      _openingWork = false,
+      _episodeOptions = false;
+  String? _selectedUnifiedSection;
+  int? _selectedUnifiedRelease;
+  int? _reportedRelease;
+  bool _hasReportedRelease = false;
   Future<DetailMediaExtras>? _extras;
 
   void _selectSection(DetailSection section) {
     setState(() {
       _section = section;
-      if (section == DetailSection.details || section == DetailSection.related) {
+      if (section == DetailSection.details ||
+          section == DetailSection.related) {
         _extras ??= widget.loadExtras?.call();
       }
     });
+    if (section == DetailSection.music) widget.onMusicSelected?.call();
   }
 
   Future<void> _openWork(DetailWork work) async {
@@ -215,534 +351,1382 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       if (mounted) setState(() => _openingWork = false);
     }
   }
-  bool get _hasUnified=>widget.catalog?.playable==true&&widget.onUnifiedPlay!=null;
-  CanonicalEpisode? get _unifiedResume {
-    final catalog=widget.catalog;
-    if(!_hasUnified||_showOriginal||catalog==null)return null;
-    final playable=catalog.episodes.where((e)=>e.destinations.isNotEmpty).toList();
-    final watched=playable.where((e)=>widget.canonicalProgress.containsKey(e.key)).toList()
-      ..sort((a,b)=>widget.canonicalProgress[b.key]!.savedAt.compareTo(widget.canonicalProgress[a.key]!.savedAt));
-    if(watched.isNotEmpty)return watched.first;
-    return playable.where((e)=>e.release.id==catalog.structure.seedId).firstOrNull??playable.firstOrNull;
+
+  bool get _hasUnified =>
+      widget.catalog?.playable == true && widget.onUnifiedPlay != null;
+  CanonicalSection? get _unifiedSection {
+    final catalog = widget.catalog;
+    if (!_hasUnified || catalog == null || catalog.sections.isEmpty)
+      return null;
+    final selected = catalog.sections
+        .where((s) => s.id == _selectedUnifiedSection)
+        .firstOrNull;
+    if (selected != null) return selected;
+    final watched =
+        catalog.episodes
+            .where(
+              (e) =>
+                  e.destinations.isNotEmpty &&
+                  widget.canonicalProgress.containsKey(e.key),
+            )
+            .toList()
+          ..sort(
+            (a, b) => widget.canonicalProgress[b.key]!.savedAt.compareTo(
+              widget.canonicalProgress[a.key]!.savedAt,
+            ),
+          );
+    final initial =
+        watched.firstOrNull?.section ??
+        catalog.episodes
+            .where(
+              (e) =>
+                  e.release.id == catalog.structure.seedId &&
+                  e.destinations.isNotEmpty,
+            )
+            .firstOrNull
+            ?.section;
+    return catalog.sections.where((s) => s.id == initial).firstOrNull ??
+        catalog.sections.first;
   }
-  int _seasonEpoch=0;
+
+  OfficialInstallment? get _unifiedRelease {
+    final catalog = widget.catalog, section = _unifiedSection;
+    if (catalog == null || section == null) return null;
+    final choices = _releaseChoices(
+      catalog,
+    ).where((choice) => choice.section.id == section.id).toList();
+    final selected = choices
+        .where((choice) => choice.release.id == _selectedUnifiedRelease)
+        .firstOrNull;
+    if (selected != null) return selected.release;
+    final watched =
+        catalog.episodes
+            .where(
+              (episode) =>
+                  episode.section == section.id &&
+                  episode.destinations.isNotEmpty &&
+                  widget.canonicalProgress.containsKey(episode.key),
+            )
+            .toList()
+          ..sort(
+            (a, b) => widget.canonicalProgress[b.key]!.savedAt.compareTo(
+              widget.canonicalProgress[a.key]!.savedAt,
+            ),
+          );
+    if (watched.isNotEmpty) return watched.first.release;
+    return choices
+            .where((choice) => choice.release.id == catalog.structure.seedId)
+            .firstOrNull
+            ?.release ??
+        choices.firstOrNull?.release;
+  }
+
+  DetailReleasePresentation get _presentation =>
+      DetailReleasePresentation.resolve(
+        detail: widget.detail,
+        tmdb: widget.tmdb,
+        structure: widget.structure ?? widget.catalog?.structure,
+        activeReleaseId: _hasUnified && !_showOriginal
+            ? _unifiedRelease?.id
+            : null,
+        slice: _hasUnified && !_showOriginal ? null : _slice,
+        equivalences: widget.equivalences,
+        fallbackAniListId: widget.aniListId,
+      );
+
+  void _reportRelease() {
+    final id = _presentation.aniListId;
+    if (_hasReportedRelease && _reportedRelease == id) return;
+    _hasReportedRelease = true;
+    _reportedRelease = id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _presentation.aniListId == id)
+        widget.onReleaseChanged?.call(id);
+    });
+  }
+
+  CanonicalEpisode? get _unifiedResume {
+    final catalog = widget.catalog;
+    if (!_hasUnified || _showOriginal || catalog == null) return null;
+    final sectionId = _unifiedSection?.id, releaseId = _unifiedRelease?.id;
+    final playable = catalog.episodes
+        .where(
+          (e) =>
+              e.destinations.isNotEmpty &&
+              e.section == sectionId &&
+              e.release.id == releaseId,
+        )
+        .toList();
+    final watched =
+        playable
+            .where((e) => widget.canonicalProgress.containsKey(e.key))
+            .toList()
+          ..sort(
+            (a, b) => widget.canonicalProgress[b.key]!.savedAt.compareTo(
+              widget.canonicalProgress[a.key]!.savedAt,
+            ),
+          );
+    if (watched.isNotEmpty) return watched.first;
+    return playable
+            .where((e) => e.release.id == catalog.structure.seedId)
+            .firstOrNull ??
+        playable.firstOrNull;
+  }
+
+  int _seasonEpoch = 0;
   int? _season;
   int? _chosenSlice;
   late List<SeasonSlice> _slices;
-  bool _seasonLoading=false,_seasonFailed=false;
-  Map<int,TmdbEpisodeArtwork> _seasonArtwork={};
-  List<ExtensionEpisodeGroup> get _groups=>widget.detail.episodes??const [];
-  int get _group=>_groups.isEmpty?0:widget.group.clamp(0,_groups.length-1).toInt();
-  ExtensionEpisodeGroup? get _selected=>_groups.isEmpty?null:_groups[_group];
+  bool _seasonLoading = false, _seasonFailed = false;
+  Map<int, TmdbEpisodeArtwork> _seasonArtwork = {};
+  List<ExtensionEpisodeGroup> get _groups => widget.detail.episodes ?? const [];
+  int get _group =>
+      _groups.isEmpty ? 0 : widget.group.clamp(0, _groups.length - 1).toInt();
+  ExtensionEpisodeGroup? get _selected =>
+      _groups.isEmpty ? null : _groups[_group];
   int get _sliceIndex {
-    if (_chosenSlice != null && _chosenSlice! < _slices.length && _slices[_chosenSlice!].group == _group) return _chosenSlice!;
-    final resume = DetailEpisodeLayout.resume(_groups, widget.history, widget.progress);
-    final historySlice = _slices.indexWhere((s) => s.group == _group && resume?.group == _group && s.indices.contains(resume?.index));
+    if (_chosenSlice != null &&
+        _chosenSlice! < _slices.length &&
+        _slices[_chosenSlice!].group == _group)
+      return _chosenSlice!;
+    final resume = DetailEpisodeLayout.resume(
+      _groups,
+      widget.history,
+      widget.progress,
+    );
+    final historySlice = _slices.indexWhere(
+      (s) =>
+          s.group == _group &&
+          resume?.group == _group &&
+          s.indices.contains(resume?.index),
+    );
     if (historySlice >= 0) return historySlice;
     final first = _slices.indexWhere((s) => s.group == _group);
     return first < 0 ? 0 : first;
   }
-  SeasonSlice? get _slice=>_slices.isEmpty?null:_slices[_sliceIndex];
-  List<int> get _indices=>_slice?.indices??const [];
-  List<SeasonSlice> _resolveSlices(){
-    final structure=widget.structure;
-    final placement=structure==null?null:structure.placements(widget.tmdb,equivalences:widget.equivalences)[structure.seedId];
-    return SeasonResolver.resolve(widget.detail,widget.tmdb,
-      extraAliases:placement==null?const []:structure!.seed.aliases,
-      officialPlacement:placement);
+
+  SeasonSlice? get _slice => _slices.isEmpty ? null : _slices[_sliceIndex];
+  List<int> get _indices => _slice?.indices ?? const [];
+  List<SeasonSlice> _resolveSlices() {
+    final structure = widget.structure;
+    final placement = structure == null
+        ? null
+        : structure.placements(
+            widget.tmdb,
+            equivalences: widget.equivalences,
+          )[structure.seedId];
+    return SeasonResolver.resolve(
+      widget.detail,
+      widget.tmdb,
+      extraAliases: placement == null ? const [] : structure!.seed.aliases,
+      officialPlacement: placement,
+    );
   }
+
   String _sliceLabel(SeasonSlice slice) {
     final group = _groups[slice.group];
     final season = slice.season;
-    if (season == null || (slice.indices.length==group.urls.length &&
-      (group.seasonNumber==season || SeasonTitle.parse(group.title).season==season))) {
+    if (season == null ||
+        (slice.indices.length == group.urls.length &&
+            (group.seasonNumber == season ||
+                SeasonTitle.parse(group.title).season == season))) {
       return '${group.title} (${slice.indices.length})';
     }
     final audio = DetailEpisodeLayout.audioLabel(group);
-    return ["${'detail.season'.i18n} $season", if(slice.part != null) '· Part ${slice.part}',
-      if(audio != null) '· $audio', '(${slice.indices.length})'].join(' ');
+    return [
+      "${'detail.season'.i18n} $season",
+      if (slice.part != null) '· Part ${slice.part}',
+      if (audio != null) '· $audio',
+      '(${slice.indices.length})',
+    ].join(' ');
   }
+
   void _chooseSlice(int index) {
     if (index < 0 || index >= _slices.length || index == _sliceIndex) return;
     final target = _slices[index];
-    setState(() { _chosenSlice=index; _clearSeason(); });
-    if(target.group != _group) widget.onGroup(target.group);
+    setState(() {
+      _chosenSlice = index;
+      _clearSeason();
+    });
+    if (target.group != _group) widget.onGroup(target.group);
     _scheduleAutomaticSeason();
   }
 
   @override
-  void initState(){
+  void initState() {
     super.initState();
-    _slices=_resolveSlices();
+    _slices = _resolveSlices();
     _scheduleAutomaticSeason();
   }
 
-  void _scheduleAutomaticSeason(){
-    final epoch=_seasonEpoch;
-    final tmdb=widget.tmdb;
-    final slice=_slice;
-    final season=tmdb?.mediaType=='tv'&&widget.loadSeason!=null&&slice?.artworkOffset!=null
-      ?slice?.season:null;
-    if(season==null)return;
-    WidgetsBinding.instance.addPostFrameCallback((_){
-      if(!mounted||epoch!=_seasonEpoch||_season!=null)return;
-      _loadSeason(season,automatic:true);
+  void _scheduleAutomaticSeason() {
+    if (_hasUnified && !_showOriginal) return;
+    final epoch = _seasonEpoch;
+    final tmdb = widget.tmdb;
+    final slice = _slice;
+    final season =
+        tmdb?.mediaType == 'tv' &&
+            widget.loadSeason != null &&
+            slice?.artworkOffset != null
+        ? slice?.season
+        : null;
+    if (season == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || epoch != _seasonEpoch || _season != null) return;
+      _loadSeason(season, automatic: true);
     });
   }
 
-  void _clearSeason(){
-    ++_seasonEpoch;_season=null;_seasonLoading=false;_seasonFailed=false;_seasonArtwork={};
+  void _clearSeason() {
+    ++_seasonEpoch;
+    _season = null;
+    _seasonLoading = false;
+    _seasonFailed = false;
+    _seasonArtwork = {};
+  }
+
+  void _showSourceEpisodes(bool show) {
+    setState(() {
+      _showOriginal = show;
+      _clearSeason();
+    });
+    if (show) _scheduleAutomaticSeason();
   }
 
   @override
-  void didUpdateWidget(covariant AnimeDetailView oldWidget){
+  void didUpdateWidget(covariant AnimeDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.extrasKey != widget.extrasKey || oldWidget.detail != widget.detail) {
-      _extras = (_section == DetailSection.details || _section == DetailSection.related)
+    if (oldWidget.musicDismissEpoch != widget.musicDismissEpoch &&
+        _section == DetailSection.music) {
+      _section = DetailSection.episodes;
+    }
+    if (_hasUnified && !_showOriginal && oldWidget.catalog?.playable != true)
+      _clearSeason();
+    if (oldWidget.extrasKey != widget.extrasKey ||
+        oldWidget.detail != widget.detail) {
+      _extras =
+          (_section == DetailSection.details ||
+              _section == DetailSection.related)
           ? widget.loadExtras?.call()
           : null;
     }
-    if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName){
-      _section=DetailSection.episodes;
-      _descending=false;
-      _chosenSlice=null;
-      _showOriginal=false;
+    if (oldWidget.detail != widget.detail ||
+        oldWidget.sourceName != widget.sourceName) {
+      _section = DetailSection.episodes;
+      _descending = false;
+      _chosenSlice = null;
+      _showOriginal = false;
+      _selectedUnifiedSection = null;
+      _selectedUnifiedRelease = null;
     }
-    if(oldWidget.detail!=widget.detail||oldWidget.sourceName!=widget.sourceName||oldWidget.group!=widget.group||(oldWidget.loadSeason==null)!=(widget.loadSeason==null)||
-        oldWidget.tmdb?.id!=widget.tmdb?.id||oldWidget.tmdb?.mediaType!=widget.tmdb?.mediaType||
-        oldWidget.tmdb?.seasonNumbers.join(',')!=widget.tmdb?.seasonNumbers.join(',')||
-        oldWidget.tmdb?.seasonEpisodeCounts.toString()!=widget.tmdb?.seasonEpisodeCounts.toString()||
-        oldWidget.tmdb?.seasonAirDates.toString()!=widget.tmdb?.seasonAirDates.toString()||
-        oldWidget.structure!=widget.structure||
-        oldWidget.equivalences.map((r)=>r.toJson().toString()).join()!=widget.equivalences.map((r)=>r.toJson().toString()).join()){
-      final oldIndex=_chosenSlice;
-      final oldSlice=oldWidget.detail==widget.detail&&oldIndex!=null&&oldIndex>=0&&oldIndex<_slices.length?_slices[oldIndex]:null;
-      _slices=_resolveSlices();
-      if(oldWidget.detail!=widget.detail||oldWidget.tmdb!=widget.tmdb||oldWidget.structure!=widget.structure||
-        oldWidget.equivalences.map((r)=>r.toJson().toString()).join()!=widget.equivalences.map((r)=>r.toJson().toString()).join()) {
-        final same=_slices.indexWhere((s)=>s.group==widget.group&&s.season==oldSlice?.season&&s.part==oldSlice?.part);
-        _chosenSlice=same<0?null:same;
+    if (oldWidget.detail != widget.detail ||
+        oldWidget.sourceName != widget.sourceName ||
+        oldWidget.group != widget.group ||
+        (oldWidget.loadSeason == null) != (widget.loadSeason == null) ||
+        oldWidget.tmdb != widget.tmdb ||
+        oldWidget.structure != widget.structure ||
+        oldWidget.equivalences.map((r) => r.toJson().toString()).join() !=
+            widget.equivalences.map((r) => r.toJson().toString()).join()) {
+      final oldIndex = _chosenSlice;
+      final oldSlice =
+          oldWidget.detail == widget.detail &&
+              oldIndex != null &&
+              oldIndex >= 0 &&
+              oldIndex < _slices.length
+          ? _slices[oldIndex]
+          : null;
+      _slices = _resolveSlices();
+      if (oldWidget.detail != widget.detail ||
+          oldWidget.tmdb != widget.tmdb ||
+          oldWidget.structure != widget.structure ||
+          oldWidget.equivalences.map((r) => r.toJson().toString()).join() !=
+              widget.equivalences.map((r) => r.toJson().toString()).join()) {
+        final same = _slices.indexWhere(
+          (s) =>
+              s.group == widget.group &&
+              s.season == oldSlice?.season &&
+              s.part == oldSlice?.part,
+        );
+        _chosenSlice = same < 0 ? null : same;
       }
       _clearSeason();
       _scheduleAutomaticSeason();
     }
   }
 
-  Future<void> _loadSeason(int? season,{bool automatic=false})async{
-    final tmdb=widget.tmdb,load=widget.loadSeason;
-    if(season==null){setState(_clearSeason);return;}
-    if(tmdb==null||load==null||!tmdb.seasonNumbers.contains(season))return;
-    final epoch=++_seasonEpoch;
-    setState((){_season=season;_seasonLoading=true;_seasonFailed=false;_seasonArtwork={};});
-    try{
-      final rows=await load(tmdb.id,season);
-      if(!mounted||epoch!=_seasonEpoch)return;
-      final slice=_slice;
-      final selected=_selected;
+  Future<void> _loadSeason(int? season, {bool automatic = false}) async {
+    final tmdb = widget.tmdb, load = widget.loadSeason;
+    if (season == null) {
+      setState(_clearSeason);
+      return;
+    }
+    if (tmdb == null || load == null || !tmdb.seasonNumbers.contains(season))
+      return;
+    final epoch = ++_seasonEpoch;
+    setState(() {
+      _season = season;
+      _seasonLoading = true;
+      _seasonFailed = false;
+      _seasonArtwork = {};
+    });
+    try {
+      final rows = await load(tmdb.id, season);
+      if (!mounted || epoch != _seasonEpoch) return;
+      final slice = _slice;
+      final selected = _selected;
       // The season and offset have already been verified by the resolver.
       // TMDB may provide artwork for only some episodes during airing.
       // Preserve valid rows and leave other episodes on their source fallback.
-      final compatible=!automatic||(slice!=null&&selected!=null&&slice.season==season&&slice.artworkOffset!=null&&
-        slice.indices.any((i)=>rows.containsKey(slice.episodeNumber(selected.urls[i]))));
-      setState((){
-        _seasonArtwork=compatible?rows:{};
-        _seasonLoading=false;
-        if(!compatible)_season=null;
+      final compatible =
+          !automatic ||
+          (slice != null &&
+              selected != null &&
+              slice.season == season &&
+              slice.artworkOffset != null &&
+              slice.indices.any(
+                (i) => rows.containsKey(slice.episodeNumber(selected.urls[i])),
+              ));
+      setState(() {
+        _seasonArtwork = compatible ? rows : {};
+        _seasonLoading = false;
+        if (!compatible) _season = null;
       });
-    }catch(_){
-      if(mounted&&epoch==_seasonEpoch)setState((){_seasonLoading=false;_seasonFailed=true;});
+    } catch (_) {
+      if (mounted && epoch == _seasonEpoch)
+        setState(() {
+          _seasonLoading = false;
+          _seasonFailed = true;
+        });
     }
   }
 
   @override
-  void dispose(){++_seasonEpoch;super.dispose();}
+  void dispose() {
+    ++_seasonEpoch;
+    super.dispose();
+  }
 
   String get _overview {
-    final overview=widget.tmdb?.overview?.trim();
-    if(overview!=null&&overview.isNotEmpty)return overview;
-    return widget.detail.desc?.trim()??'';
+    return _presentation.overview;
   }
 
-  Widget _hero(double width,double outer){
-    final textScale=MediaQuery.textScalerOf(context).scale(14)/14;
-    final compact=width<700||width<900&&textScale>1.4;
-    final posterWidth=compact?112.0:width<1000?162.0:214.0;
-    final sourceBackdrop=PublicCoverRequest.url(widget.detail.backdrop);
-    final tmdbBackdrop=widget.tmdb?.backdrop;
-    final panoramic=sourceBackdrop??(tmdbBackdrop==null||tmdbBackdrop.isEmpty?null:
-      PublicCoverRequest.url(TmdbApi.getImageUrl(tmdbBackdrop)));
-    final sourcePoster=PublicCoverRequest.url(widget.detail.cover);
-    final tmdbPoster=widget.tmdb?.cover;
-    final posterUrl=sourcePoster??(tmdbPoster==null||tmdbPoster.isEmpty?null:
-      PublicCoverRequest.url(TmdbApi.getImageUrl(tmdbPoster)));
-    final backdrop=panoramic??posterUrl;
-    final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
-    final first=_indices.isEmpty?null:(group:_group,index:_indices.first);
-    final target=resume??first??DetailEpisodeLayout.first(_groups,_group);
-    final unified=_unifiedResume;
-    final unifiedProgress=unified==null?null:widget.canonicalProgress[unified.key];
-    final hasResume=unified!=null?unifiedProgress!=null:resume!=null;
-    final history=widget.history;
-    final progress=unified!=null?unifiedProgress:resume==null?null:DetailEpisodeLayout.progress(
-      _groups[resume.group].urls[resume.index],resume.group,resume.index,widget.progress,history);
-    final date=ExtensionListItem.readReleaseDate(widget.tmdb?.releaseDate);
-    final meta=<String>[
-      if(widget.tmdb?.mediaType=='tv') 'TV',
-      if(widget.tmdb?.mediaType=='movie') 'detail.movie'.i18n,
-      if(_selected!=null) '${_indices.length} ${'video.episodes'.i18n.toLowerCase()}',
-      if(date!=null) date.substring(0,4),
-      if(DetailEpisodeLayout.audioLabel(_selected)!=null) DetailEpisodeLayout.audioLabel(_selected)!,
-      if(widget.tmdb?.genres.isNotEmpty==true) widget.tmdb!.genres.join(', '),
-    ];
-    final actions=Wrap(spacing:12,runSpacing:10,children:[
-      FilledButton(
-        key:const ValueKey('detail-resume'),
-        style:FilledButton.styleFrom(backgroundColor:detailAccent,foregroundColor:const Color(0xFF092921),
-          minimumSize:Size(compact?150.0:hasResume?264.0:190.0,56),padding:const EdgeInsets.symmetric(horizontal:24,vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
-        onPressed:widget.unifiedBusy?null:unified!=null?()=>widget.onUnifiedPlay!(unified,
-          UnifiedCatalogStore.preference(widget.catalog!.structure.root.id)):
-          target==null?null:()=>widget.onPlay(target.group,target.index),
-        child:Row(mainAxisSize:MainAxisSize.min,children:[
-          const Icon(Icons.play_arrow_rounded,size:26),const SizedBox(width:9),
-          Flexible(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(!hasResume?'video.watch-now'.i18n:'detail.resume'.i18n,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15)),
-            if(hasResume)Text([
-              if(unified!=null) "${'detail.canonical-episode'.i18n} ${unified.displayNumber} · ${unified.release.title}"
-              else if(resume!=null)_groups[resume.group].urls[resume.index].name,
-              if(progress!=null) '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
-            ].join(' · '),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
-          ])),
-        ]),
-      ),
-      _action(widget.favorite?Icons.bookmark:Icons.bookmark_border,
-        (widget.favorite?'detail.favorited':'detail.favorite').i18n,widget.onFavorite),
-      _action(Icons.play_circle_outline,'detail.watch-trailer'.i18n,
-        widget.trailerBusy?null:widget.onTrailer),
-      if(widget.tracking!=null)widget.tracking!,
-    ]);
-    final information=Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
-      DecoratedBox(decoration:BoxDecoration(color:detailAccent.withValues(alpha:.12),
-        border:Border.all(color:detailAccent.withValues(alpha:.55)),borderRadius:BorderRadius.circular(22)),
-        child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
-          child:Text('Anime',style:const TextStyle(color:detailAccent,fontWeight:FontWeight.w700,fontSize:13)))),
-      const SizedBox(height:10),
-      Text(widget.detail.title,key:const ValueKey('detail-title'),style:TextStyle(fontSize:compact?25:36,height:1.15,fontWeight:FontWeight.w800,color:Colors.white)),
-      const SizedBox(height:9),
-      if(meta.isNotEmpty)Wrap(spacing:10,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        const Icon(Icons.tv_rounded,size:17,color:Colors.white),
-        for(var i=0;i<meta.length;i++)...[
-          if(i>0)const Text('|',style:TextStyle(color:_muted,fontSize:13)),
-          Text(meta[i],style:const TextStyle(fontSize:15,color:Colors.white,fontWeight:FontWeight.w500)),
-        ],
-      ]),
-      if(_overview.isNotEmpty)...[
-        const SizedBox(height:13),
-        Text(_overview,maxLines:4,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(fontSize:16,height:1.35,color:Colors.white)),
-      ],
-      const SizedBox(height:18),
-      actions,
-    ]);
-    final poster=ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(
-      width:posterWidth,height:posterWidth*1.46,
-      child:Semantics(image:true,label:widget.detail.title,child:Cover(alt:widget.detail.title,url:posterUrl,
-        headers:sourcePoster!=null?widget.detail.headers:null,thumbnail:true,noText:true))));
-    return Stack(children:[
-      Positioned.fill(child:ClipRect(child:Stack(fit:StackFit.expand,children:[
-        const ColoredBox(color:_background),
-        if(backdrop!=null)Align(alignment:Alignment.centerRight,child:FractionallySizedBox(widthFactor:1,
-          heightFactor:1,child:Opacity(opacity:panoramic == null ? 0.30 : 1.0,child:_DetailBackdrop(url:backdrop,
-            headers:backdrop==sourceBackdrop||backdrop==sourcePoster?widget.detail.headers:null,
-            fallback:panoramic!=null&&posterUrl!=backdrop?posterUrl:null,
-            fallbackHeaders:sourcePoster!=null?widget.detail.headers:null,profile:widget.profile)))),
-        const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-          begin:Alignment.centerLeft,end:Alignment.centerRight,
-          colors:[Color(0xEF10151F),Color(0xB810151F),Color(0x4510151F),Color(0x0010151F)],
-          stops:[0,.30,.62,1]))),
-        DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-          begin:Alignment.topCenter,end:Alignment.bottomCenter,
-          colors:compact?const [Color(0x6610151F),Color(0xE810151F),_background]:
-            const [Color(0x0010151F),Color(0x1010151F),_background],stops:const [0,.60,1]))),
-      ]))),
-      Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      ConstrainedBox(constraints:BoxConstraints(minHeight:compact?0:366),child:Padding(padding:EdgeInsets.fromLTRB(compact?18:width>=1100?84:40,34,compact?18:40,14),
-        child:compact?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          poster,const SizedBox(height:18),information,
-        ]):Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
-          poster,const SizedBox(width:36),
-          Expanded(child:Align(alignment:Alignment.centerLeft,child:ConstrainedBox(
-            constraints:const BoxConstraints(maxWidth:670),child:information))),
-        ]))),
-        _tabs(outer+16),
-      ]),
-    ]);
-  }
-
-  Widget _action(IconData icon,String text,VoidCallback? action)=>OutlinedButton.icon(
-    style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
-      backgroundColor:Colors.white.withValues(alpha:.075),
-      disabledForegroundColor:_muted.withValues(alpha:.55),
-      side:const BorderSide(color:Color(0xFF78838C)),
-      minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:24,vertical:15),
-      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
-    onPressed:action,icon:Icon(icon,size:20),label:Text(text,maxLines:1,overflow:TextOverflow.ellipsis));
-
-  Widget _tabs(double outer)=>Padding(padding:EdgeInsets.symmetric(horizontal:outer),
-    child:DecoratedBox(decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:Color(0xFF414A56)))),
-      child:Wrap(spacing:26,runSpacing:4,children:[
-        for(final entry in const {
-          DetailSection.episodes:(Icons.live_tv_outlined,'video.episodes'),
-          DetailSection.details:(Icons.info_outline,'detail.details-tab'),
-          DetailSection.cast:(Icons.people_outline,'detail.cast'),
-          DetailSection.related:(Icons.auto_awesome_outlined,'detail.related-tab'),
-        }.entries)
-          Semantics(selected:_section==entry.key,button:true,child:InkWell(
-            key:ValueKey('detail-tab-${entry.key.name}'),
-            onTap:()=>_selectSection(entry.key),
-            child:Container(padding:const EdgeInsets.fromLTRB(12,14,12,13),
-              decoration:BoxDecoration(border:Border(bottom:BorderSide(
-                color:_section==entry.key?detailAccent:Colors.transparent,width:4)),
-                boxShadow:_section==entry.key?[BoxShadow(color:detailAccent.withValues(alpha:.12),blurRadius:12,spreadRadius:-5,offset:const Offset(0,5))]:const []),
-              child:Row(mainAxisSize:MainAxisSize.min,children:[
-                Icon(entry.value.$1,size:21,color:_section==entry.key?detailAccent:_muted),
-                const SizedBox(width:9),
-                Flexible(child:Text(entry.value.$2.i18n,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(
-                  color:_section==entry.key?Colors.white:_muted,fontSize:15,
-                  fontWeight:_section==entry.key?FontWeight.w700:FontWeight.w400))),
-              ])),
-          )),
-      ])));
-
-  Widget _episodesHeader(double width){
-    final group=_selected;
-    final seasons=widget.tmdb?.seasonNumbers??const <int>[];
-    final seasonAvailable=widget.tmdb?.mediaType=='tv'&&seasons.isNotEmpty&&widget.loadSeason!=null;
-    final heading=Row(mainAxisSize:MainAxisSize.min,children:[
-      Flexible(child:Text('video.episodes'.i18n,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:27))),
-      const SizedBox(width:12),
-      DecoratedBox(decoration:BoxDecoration(color:detailAccent.withValues(alpha:.15),borderRadius:BorderRadius.circular(18)),
-        child:Padding(padding:const EdgeInsets.symmetric(horizontal:11,vertical:4),
-          child:Text('${_indices.length}',style:const TextStyle(fontWeight:FontWeight.w700)))),
-    ]);
-    final audio=DetailEpisodeLayout.audioLabel(group);
-    final controls=Wrap(alignment:WrapAlignment.end,spacing:12,runSpacing:8,
-      crossAxisAlignment:WrapCrossAlignment.center,children:[
-        if(_hasUnified)TextButton.icon(onPressed:()=>setState(()=>_showOriginal=false),
-          icon:const Icon(Icons.layers_outlined),label:Text('detail.catalog-unified'.i18n)),
-        if(widget.catalogLoading)const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)),
-        if(_slices.isNotEmpty)_selector(SizedBox(
-          width:math.max(0.0,math.min(196.0,width-42)),
-          child:DropdownButton<int>(key:const ValueKey('detail-group'),isExpanded:true,
-            isDense:true,underline:const SizedBox(),dropdownColor:_surface,value:_sliceIndex,
-            items:[for(var i=0;i<_slices.length;i++)DropdownMenuItem(value:i,
-              child:Text(widget.tmdb==null?'${_groups[_slices[i].group].title} (${_slices[i].indices.length})':_sliceLabel(_slices[i]),maxLines:1,overflow:TextOverflow.ellipsis))],
-            onChanged:(value){if(value!=null)_chooseSlice(value);},
-          ))),
-        if(audio!=null&&group?.seasonNumber!=null&&
-            _groups.where((g)=>g.seasonNumber==group!.seasonNumber&&DetailEpisodeLayout.audioLabel(g)!=null).length>1)
-          _selector(SizedBox(width:math.max(0.0,math.min(155.0,width-42)),child:DropdownButton<int>(
-            key:const ValueKey('detail-audio-variant'),isExpanded:true,isDense:true,
-            dropdownColor:_surface,underline:const SizedBox(),value:_group,
-            items:[for(var i=0;i<_groups.length;i++)
-              if(_groups[i].seasonNumber==group!.seasonNumber&&DetailEpisodeLayout.audioLabel(_groups[i])!=null)
-                DropdownMenuItem(value:i,child:Text(DetailEpisodeLayout.audioLabel(_groups[i])!,overflow:TextOverflow.ellipsis))],
-            onChanged:(v){if(v!=null&&v!=_group)widget.onGroup(v);}))),
-        if(seasonAvailable)PopupMenuButton<int>(
-          tooltip:'detail.tmdb-season-art'.i18n,
-          onSelected:(value)=>_loadSeason(value<0?null:value),
-          itemBuilder:(_)=>[
-            PopupMenuItem(value:-1,child:Text('detail.source-artwork'.i18n)),
-            for(final season in seasons)PopupMenuItem(value:season,child:Text('TMDB · ${'detail.season'.i18n} $season')),
-          ],
-          child:_selector(Row(mainAxisSize:MainAxisSize.min,children:[
-            const Icon(Icons.photo_library_outlined,size:17),const SizedBox(width:8),
-            Flexible(child:Text(_season==null?'TMDB':'${'detail.season'.i18n} $_season',maxLines:1,overflow:TextOverflow.ellipsis)),
-            const SizedBox(width:6),const Icon(Icons.keyboard_arrow_down,size:18),
-          ]))),
-        if(_seasonLoading)const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)),
-        if(_seasonFailed)TextButton(onPressed:()=>_loadSeason(_season),child:Text('search.retry'.i18n)),
-        _action(_descending?Icons.south:Icons.north,
-          (_descending?'detail.descending':'detail.ascending').i18n,
-          ()=>setState(()=>_descending=!_descending)),
-        if(widget.onListMode!=null)IconButton(tooltip:'detail.toggle-layout'.i18n,
-          onPressed:()=>widget.onListMode!(!widget.listMode),
-          icon:Icon(widget.listMode?Icons.grid_view_rounded:Icons.view_list_rounded)),
-    ]);
-    return Padding(padding:const EdgeInsets.fromLTRB(8,2,8,18),child:
-      width>=900&&MediaQuery.textScalerOf(context).scale(14)<19
-        ?Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
-          heading,const SizedBox(width:18),Expanded(child:controls)])
-        :Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          heading,const SizedBox(height:10),controls,
-        ]));
-  }
-
-  Widget _selector(Widget child)=>Container(
-    padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),
-    decoration:BoxDecoration(color:Colors.white.withValues(alpha:.035),
-      borderRadius:BorderRadius.circular(20),border:Border.all(color:const Color(0xFF58616C))),
-    child:child);
-
-  Widget _episode(int index,({int group,int index})? resume,Map<int,int> numberCounts){
-    final group=_group;
-    final ep=_groups[group].urls[index];
-    final slice=_slice;
-    final n=slice?.season==_season&&slice?.artworkOffset!=null?slice?.episodeNumber(ep):DetailEpisodeLayout.number(ep);
-    final artwork=n==null||numberCounts[n]!=1?null:_seasonArtwork[n];
-    final progress=DetailEpisodeLayout.progress(ep,_group,index,widget.progress,widget.history);
-    final current=resume?.group==_group&&resume?.index==index;
-    final title=ExtensionDetail.readOptionalText(ep.title)??artwork?.title;
-    final sourceThumbnail=PublicCoverRequest.url(ep.thumbnail);
-    final h=widget.history;
-    final local=h!=null&&h.episodeGroupId==_group&&h.episodeId==index&&h.episodeTitle==ep.name
-      ?storedArtworkFile(h.cover):null;
-    return _EpisodeCard(key:ValueKey((_group,ep.url,index)),name:slice?.artworkOffset!=null&&slice!.artworkOffset!=0&&slice.episodeNumber(ep)!=null
-      ?'${'detail.canonical-episode'.i18n} ${slice.episodeNumber(ep)}':ep.name,
-      title:title,images:[
-        (url:sourceThumbnail,headers:widget.detail.headers),
-        (url:artwork?.still,headers:null),
-      ],seriesImages:_seriesArtwork(widget.detail,widget.tmdb),
-      duration:progress?.duration??ep.durationSeconds??artwork?.durationSeconds,
-      progress:progress,current:current,listMode:widget.listMode,localArtwork:local,
-      onTap:()=>widget.onPlay(group,index));
-  }
-
-  Widget _body(double width){
-    if(_section==DetailSection.episodes){
-      if(_hasUnified&&!_showOriginal)return _UnifiedEpisodeSliver(
-        key:ValueKey(widget.catalog!.structure.root.id),catalog:widget.catalog!,
-        tmdb:widget.tmdb,loadSeason:widget.loadSeason,progress:widget.canonicalProgress,
-        width:width,listMode:widget.listMode,onListMode:widget.onListMode,
-        seriesDetail:widget.detail,
-        loading:widget.catalogLoading,busy:widget.unifiedBusy,origin:widget.originPackage,
-        onPlay:widget.onUnifiedPlay!,onLegacy:()=>setState(()=>_showOriginal=true));
-      final count=_indices.length;
-      final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
-      final numberCounts=<int,int>{};
-      if(_seasonArtwork.isNotEmpty&&_selected!=null){for(final i in _indices){
-        final ep=_selected!.urls[i];
-        final slice=_slice;
-        final n=slice?.season==_season&&slice?.artworkOffset!=null?slice?.episodeNumber(ep):DetailEpisodeLayout.number(ep);
-        if(n!=null)numberCounts[n]=(numberCounts[n]??0)+1;
-      }}
-      final scale=(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble();
-      final columns=DetailEpisodeLayout.columns(width,scale);
-      final cardWidth=math.max(0.0,(width-(columns-1)*12)/columns);
-      final height=DetailEpisodeLayout.gridHeight(cardWidth,scale);
-      final allowed=_indices.toSet();
-      final ordered=DetailEpisodeLayout.ordered(_selected?.urls??const [],_descending).where(allowed.contains).toList();
-      return SliverMainAxisGroup(slivers:[
-        SliverToBoxAdapter(child:_episodesHeader(width)),
-        if(count==0)SliverToBoxAdapter(child:_empty('video.no-episodes'.i18n))
-        else if(widget.listMode)SliverList.builder(itemCount:count,itemBuilder:(context,i)=>
-          Padding(padding:const EdgeInsets.only(bottom:8),
-            child:SizedBox(height:math.max(92.0,84*scale),child:_episode(ordered[i],resume,numberCounts))))
-        else SliverGrid(
-          gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:columns,mainAxisSpacing:12,crossAxisSpacing:12,mainAxisExtent:height),
-          delegate:SliverChildBuilderDelegate((context,i)=>_episode(ordered[i],resume,numberCounts),
-            childCount:count,addAutomaticKeepAlives:false)),
-      ]);
-    }
-    if(_section==DetailSection.details){
-      final tmdb=widget.tmdb;
-      final official=widget.structure;
-      final placements=official?.placements(tmdb,equivalences:widget.equivalences)??const <int,OfficialSeasonPlacement>{};
-      return SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(10),
-        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          FutureBuilder<DetailMediaExtras>(
-            key: ValueKey(widget.extrasKey),
-            future: _extras,
-            builder: (context, snapshot) {
-              final media = snapshot.data;
-              final backdrops = <String>{
-                ...?media?.backdrops,
-                ...?tmdb?.images.map(DetailWork.image).whereType<String>(),
-                if (DetailWork.image(tmdb?.backdrop) case final image?) image,
-                if (PublicCoverRequest.url(widget.detail.backdrop) case final image?) image,
-              };
-              final posters = <String>{
-                ...?media?.posters,
-                if (DetailWork.image(tmdb?.cover, size: 'w500') case final image?) image,
-                if (PublicCoverRequest.url(widget.detail.cover) case final image?) image,
-              };
-              return DetailMediaGallery(
-                title: widget.detail.title,
-                backdrops: backdrops.take(16).toList(),
-                posters: posters.take(16).toList(),
-                onTrailer: widget.onTrailer,
-                trailerBusy: widget.trailerBusy,
-              );
-            },
-          ),
-          Text('detail.overview'.i18n,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700)),
-          Text(widget.sourceName,style:const TextStyle(color:_muted)),
-          const SizedBox(height:12),
-          SelectableText(_overview.isEmpty?'detail.no-description'.i18n:_overview,style:const TextStyle(height:1.6)),
-          if(official!=null) ...[
-            const SizedBox(height:24),
-            Text('detail.official-structure'.i18n,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700)),
-            Text('detail.official-structure-note'.i18n,style:const TextStyle(color:_muted)),
-            if(widget.onEditEquivalences!=null&&tmdb?.mediaType=='tv')
-              TextButton.icon(onPressed:widget.onEditEquivalences,icon:const Icon(Icons.edit_outlined),
-                label:Text(Localizations.localeOf(context).languageCode=='es'?'Corregir equivalencias':'Edit episode mappings')),
-            if(widget.onEditTimelines!=null)TextButton.icon(onPressed:widget.onEditTimelines,icon:const Icon(Icons.edit_outlined),
-              label:Text(Localizations.localeOf(context).languageCode=='es'?'Intervalos de reproducción':'Playback intervals')),
-            for(final release in official.releases) Padding(padding:const EdgeInsets.symmetric(vertical:7),
-              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(release.title,style:const TextStyle(fontWeight:FontWeight.w600)),
-                Text([
-                  if(placements[release.id] case final mapped?)
-                    "${'detail.season'.i18n} ${mapped.season} · ${'video.episodes'.i18n} ${mapped.firstEpisode}–${mapped.firstEpisode+mapped.count-1}"
-                  else 'detail.official-unmapped'.i18n,
-                  if(release.count!=null) '${release.count} ${'video.episodes'.i18n}',
-                  if(release.date!=null) release.date!,
-                ].join(' · '),style:const TextStyle(color:_muted)),
-              ])),
-            if(!official.complete) Text('detail.official-incomplete'.i18n,style:const TextStyle(color:_muted)),
-          ],
-          if(tmdb!=null)...[
-            const SizedBox(height:20),
-            for(final pair in [
-              ('tmdb.status',tmdb.status),('tmdb.genres',tmdb.genres.join(', ')),
-              ('tmdb.languages',tmdb.languages.join(', ')),('tmdb.release-date',tmdb.releaseDate),
-              ('tmdb.original-title',tmdb.originalTitle),
-            ])if(pair.$2.isNotEmpty)Padding(padding:const EdgeInsets.only(bottom:10),
-              child:Text('${pair.$1.i18n}: ${pair.$2}')),
-          ],
-          if(widget.onBind!=null)TextButton(onPressed:widget.onBind,child:Text('detail.modify-tmdb-binding'.i18n)),
-        ])));
-    }
-    if(_section==DetailSection.cast){
-      final cast=widget.tmdb?.casts??const <TMDBCast>[];
-      if(cast.isEmpty)return SliverToBoxAdapter(child:_empty('detail.no-tmdb-data'.i18n));
-      return SliverGrid(
-        gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent:300,mainAxisExtent:104,crossAxisSpacing:12,mainAxisSpacing:12),
-        delegate:SliverChildBuilderDelegate((context,i){
-          final actor=cast[i];
-          final open = widget.onPerson;
-          return Material(
-            color: const Color(0xFF262E39),
-            borderRadius: BorderRadius.circular(14),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: open == null || actor.id <= 0 ? null : () => open(actor),
-              child: Padding(padding: const EdgeInsets.all(8), child: Row(children:[
-                ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(width:62,height:88,
-                  child:Cover(alt:actor.name,url:DetailWork.image(actor.profilePath,size:'w185'),
-                    headers:null,thumbnail:true,noText:true))),
-                const SizedBox(width:10),Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
-                  crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text(actor.name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
-                    Text(actor.character,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_muted)),
-                  ])),
-                if (open != null && actor.id > 0)
-                  const Icon(Icons.chevron_right, size: 18, color: _muted),
-              ])),
-            ),
+  Widget _hero(double width, double outer) {
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final compact = width < 700 || width < 900 && textScale > 1.4;
+    final posterWidth = compact
+        ? 112.0
+        : width < 1000
+        ? 162.0
+        : 214.0;
+    final presentation = _presentation;
+    final panoramic = presentation.backdrop;
+    final posterUrl = presentation.cover;
+    final backdrop = panoramic ?? posterUrl;
+    final remembered = DetailEpisodeLayout.resume(
+      _groups,
+      widget.history,
+      widget.progress,
+    );
+    final resume =
+        remembered != null &&
+            remembered.group == _group &&
+            _indices.contains(remembered.index)
+        ? remembered
+        : null;
+    final first = _indices.isEmpty
+        ? null
+        : (group: _group, index: _indices.first);
+    final target =
+        resume ?? first ?? DetailEpisodeLayout.first(_groups, _group);
+    final unified = _unifiedResume;
+    final unifiedProgress = unified == null
+        ? null
+        : widget.canonicalProgress[unified.key];
+    final hasResume = unified != null
+        ? unifiedProgress != null
+        : resume != null;
+    final history = widget.history;
+    final progress = unified != null
+        ? unifiedProgress
+        : resume == null
+        ? null
+        : DetailEpisodeLayout.progress(
+            _groups[resume.group].urls[resume.index],
+            resume.group,
+            resume.index,
+            widget.progress,
+            history,
           );
-        },childCount:cast.take(100).length,addAutomaticKeepAlives:false));
+    final meta = <String>[
+      if (presentation.format != null)
+        presentation.format == 'MOVIE'
+            ? 'detail.movie'.i18n
+            : presentation.format!,
+      if (presentation.episodeCount != null)
+        '${presentation.episodeCount} ${'video.episodes'.i18n.toLowerCase()}'
+      else if (_selected != null)
+        '${_indices.length} ${'video.episodes'.i18n.toLowerCase()}',
+      if (presentation.year != null) '${presentation.year}',
+      if (DetailEpisodeLayout.audioLabel(_selected) != null)
+        DetailEpisodeLayout.audioLabel(_selected)!,
+      if (widget.tmdb?.genres.isNotEmpty == true)
+        widget.tmdb!.genres.join(', '),
+    ];
+    final actions = Wrap(
+      spacing: 12,
+      runSpacing: 10,
+      children: [
+        FilledButton(
+          key: const ValueKey('detail-resume'),
+          style: FilledButton.styleFrom(
+            backgroundColor: detailAccent,
+            foregroundColor: const Color(0xFF092921),
+            minimumSize: Size(
+              compact
+                  ? 150.0
+                  : hasResume
+                  ? 264.0
+                  : 190.0,
+              56,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(13),
+            ),
+          ),
+          onPressed: widget.unifiedBusy
+              ? null
+              : unified != null
+              ? () => widget.onUnifiedPlay!(
+                  unified,
+                  UnifiedCatalogStore.preference(
+                    widget.catalog!.structure.root.id,
+                  ),
+                )
+              : target == null
+              ? null
+              : () => widget.onPlay(target.group, target.index),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.play_arrow_rounded, size: 26),
+              const SizedBox(width: 9),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      !hasResume
+                          ? 'video.watch-now'.i18n
+                          : 'detail.resume'.i18n,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    if (hasResume)
+                      Text(
+                        [
+                          if (unified != null)
+                            "${'detail.canonical-episode'.i18n} ${unified.displayNumber} · ${unified.release.title}"
+                          else if (resume != null)
+                            _groups[resume.group].urls[resume.index].name,
+                          if (progress != null)
+                            '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        _action(
+          widget.favorite ? Icons.bookmark : Icons.bookmark_border,
+          (widget.favorite ? 'detail.favorited' : 'detail.favorite').i18n,
+          widget.onFavorite,
+        ),
+        _action(
+          Icons.play_circle_outline,
+          'detail.watch-trailer'.i18n,
+          widget.trailerBusy ? null : widget.onTrailer,
+        ),
+        if (widget.tracking != null) widget.tracking!,
+      ],
+    );
+    final information = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: detailAccent.withValues(alpha: .12),
+            border: Border.all(color: detailAccent.withValues(alpha: .55)),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            child: Text(
+              'Anime',
+              style: const TextStyle(
+                color: detailAccent,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          presentation.title,
+          key: const ValueKey('detail-title'),
+          style: TextStyle(
+            fontSize: compact ? 25 : 36,
+            height: 1.15,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 9),
+        if (meta.isNotEmpty)
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Icon(Icons.tv_rounded, size: 17, color: Colors.white),
+              for (var i = 0; i < meta.length; i++) ...[
+                if (i > 0)
+                  const Text(
+                    '|',
+                    style: TextStyle(color: _muted, fontSize: 13),
+                  ),
+                Text(
+                  meta[i],
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        if (_overview.isNotEmpty) ...[
+          const SizedBox(height: 13),
+          Text(
+            _overview,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 16,
+              height: 1.35,
+              color: Colors.white,
+            ),
+          ),
+        ],
+        const SizedBox(height: 18),
+        actions,
+      ],
+    );
+    final poster = ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: SizedBox(
+        width: posterWidth,
+        height: posterWidth * 1.46,
+        child: Semantics(
+          image: true,
+          label: presentation.title,
+          child: Cover(
+            alt: presentation.title,
+            url: posterUrl,
+            headers: presentation.coverHeaders,
+            thumbnail: true,
+            noText: true,
+          ),
+        ),
+      ),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: _background),
+                if (backdrop != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FractionallySizedBox(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Opacity(
+                        opacity: panoramic == null ? 0.30 : 1.0,
+                        child: _DetailBackdrop(
+                          url: backdrop,
+                          headers: panoramic == null
+                              ? presentation.coverHeaders
+                              : presentation.backdropHeaders,
+                          fallback: panoramic != null && posterUrl != backdrop
+                              ? posterUrl
+                              : null,
+                          fallbackHeaders: presentation.coverHeaders,
+                          profile: widget.profile,
+                        ),
+                      ),
+                    ),
+                  ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Color(0xEF10151F),
+                        Color(0xB810151F),
+                        Color(0x4510151F),
+                        Color(0x0010151F),
+                      ],
+                      stops: [0, .30, .62, 1],
+                    ),
+                  ),
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: compact
+                          ? const [
+                              Color(0x6610151F),
+                              Color(0xE810151F),
+                              _background,
+                            ]
+                          : const [
+                              Color(0x0010151F),
+                              Color(0x1010151F),
+                              _background,
+                            ],
+                      stops: const [0, .60, 1],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: compact ? 0 : 366),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact
+                      ? 18
+                      : width >= 1100
+                      ? 84
+                      : 40,
+                  34,
+                  compact ? 18 : 40,
+                  14,
+                ),
+                child: compact
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          poster,
+                          const SizedBox(height: 18),
+                          information,
+                        ],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          poster,
+                          const SizedBox(width: 36),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 670,
+                                ),
+                                child: information,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+            _tabs(outer + 16),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _action(IconData icon, String text, VoidCallback? action) =>
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: Colors.white.withValues(alpha: .075),
+          disabledForegroundColor: _muted.withValues(alpha: .55),
+          side: const BorderSide(color: Color(0xFF78838C)),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(13),
+          ),
+        ),
+        onPressed: action,
+        icon: Icon(icon, size: 20),
+        label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+
+  Widget _tabs(double outer) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: outer),
+    child: DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Color(0xFF414A56))),
+      ),
+      child: Wrap(
+        spacing: 26,
+        runSpacing: 4,
+        children: [
+          for (final entry in const {
+            DetailSection.episodes: (Icons.live_tv_outlined, 'video.episodes'),
+            DetailSection.details: (Icons.info_outline, 'detail.details-tab'),
+            DetailSection.cast: (Icons.people_outline, 'detail.cast'),
+            DetailSection.music: (Icons.music_note_outlined, 'detail.music'),
+            DetailSection.related: (
+              Icons.auto_awesome_outlined,
+              'detail.related-tab',
+            ),
+          }.entries)
+            Semantics(
+              selected: _section == entry.key,
+              button: true,
+              child: InkWell(
+                key: ValueKey('detail-tab-${entry.key.name}'),
+                onTap: () => _selectSection(entry.key),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 13),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: _section == entry.key
+                            ? detailAccent
+                            : Colors.transparent,
+                        width: 4,
+                      ),
+                    ),
+                    boxShadow: _section == entry.key
+                        ? [
+                            BoxShadow(
+                              color: detailAccent.withValues(alpha: .12),
+                              blurRadius: 12,
+                              spreadRadius: -5,
+                              offset: const Offset(0, 5),
+                            ),
+                          ]
+                        : const [],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        entry.value.$1,
+                        size: 21,
+                        color: _section == entry.key ? detailAccent : _muted,
+                      ),
+                      const SizedBox(width: 9),
+                      Flexible(
+                        child: Text(
+                          entry.value.$2.i18n,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _section == entry.key
+                                ? Colors.white
+                                : _muted,
+                            fontSize: 15,
+                            fontWeight: _section == entry.key
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _episodesHeader(double width) {
+    final group = _selected;
+    final seasons = widget.tmdb?.seasonNumbers ?? const <int>[];
+    final seasonAvailable =
+        widget.tmdb?.mediaType == 'tv' &&
+        seasons.isNotEmpty &&
+        widget.loadSeason != null;
+    final audio = DetailEpisodeLayout.audioLabel(group);
+    return DetailEpisodeToolbar(
+      count: _indices.length,
+      summary: widget.sourceName,
+      loading: widget.catalogLoading || _seasonLoading,
+      onRetry: _seasonFailed ? () => _loadSeason(_season) : null,
+      controls: [
+        if (_slices.isNotEmpty)
+          _selector(
+            SizedBox(
+              width: math.max(0.0, math.min(196.0, width - 42)),
+              child: DropdownButton<int>(
+                key: const ValueKey('detail-group'),
+                isExpanded: true,
+                isDense: true,
+                underline: const SizedBox(),
+                dropdownColor: _surface,
+                value: _sliceIndex,
+                items: [
+                  for (var i = 0; i < _slices.length; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text(
+                        widget.tmdb == null
+                            ? '${_groups[_slices[i].group].title} (${_slices[i].indices.length})'
+                            : _sliceLabel(_slices[i]),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) _chooseSlice(value);
+                },
+              ),
+            ),
+          ),
+        IconButton(
+          tooltip:
+              (_descending ? 'detail.descending' : 'detail.ascending').i18n,
+          onPressed: () => setState(() => _descending = !_descending),
+          icon: Icon(_descending ? Icons.south : Icons.north),
+        ),
+        if (widget.onListMode != null)
+          IconButton(
+            tooltip: 'detail.toggle-layout'.i18n,
+            onPressed: () => widget.onListMode!(!widget.listMode),
+            icon: Icon(
+              widget.listMode
+                  ? Icons.grid_view_rounded
+                  : Icons.view_list_rounded,
+            ),
+          ),
+        OutlinedButton.icon(
+          key: const ValueKey('detail-episode-options'),
+          onPressed: () => setState(() => _episodeOptions = !_episodeOptions),
+          icon: Icon(
+            _episodeOptions ? Icons.expand_less : Icons.tune,
+            size: 18,
+          ),
+          label: Text('detail.episode-options'.i18n),
+        ),
+      ],
+      options: !_episodeOptions
+          ? null
+          : Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (_hasUnified)
+                  TextButton.icon(
+                    onPressed: () => _showSourceEpisodes(false),
+                    icon: const Icon(Icons.layers_outlined),
+                    label: Text('detail.catalog-unified'.i18n),
+                  ),
+                if (audio != null &&
+                    group?.seasonNumber != null &&
+                    _groups
+                            .where(
+                              (g) =>
+                                  g.seasonNumber == group!.seasonNumber &&
+                                  DetailEpisodeLayout.audioLabel(g) != null,
+                            )
+                            .length >
+                        1)
+                  _selector(
+                    SizedBox(
+                      width: math.max(0.0, math.min(155.0, width - 42)),
+                      child: DropdownButton<int>(
+                        key: const ValueKey('detail-audio-variant'),
+                        isExpanded: true,
+                        isDense: true,
+                        dropdownColor: _surface,
+                        underline: const SizedBox(),
+                        value: _group,
+                        items: [
+                          for (var i = 0; i < _groups.length; i++)
+                            if (_groups[i].seasonNumber ==
+                                    group!.seasonNumber &&
+                                DetailEpisodeLayout.audioLabel(_groups[i]) !=
+                                    null)
+                              DropdownMenuItem(
+                                value: i,
+                                child: Text(
+                                  DetailEpisodeLayout.audioLabel(_groups[i])!,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null && value != _group)
+                            widget.onGroup(value);
+                        },
+                      ),
+                    ),
+                  ),
+                if (seasonAvailable)
+                  PopupMenuButton<int>(
+                    tooltip: 'detail.tmdb-season-art'.i18n,
+                    onSelected: (value) =>
+                        _loadSeason(value < 0 ? null : value),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: -1,
+                        child: Text('detail.source-artwork'.i18n),
+                      ),
+                      for (final season in seasons)
+                        PopupMenuItem(
+                          value: season,
+                          child: Text('TMDB · ${'detail.season'.i18n} $season'),
+                        ),
+                    ],
+                    child: _selector(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.photo_library_outlined, size: 17),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              _season == null
+                                  ? 'TMDB'
+                                  : 'TMDB · ${'detail.season'.i18n} $_season',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.keyboard_arrow_down, size: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _selector(Widget child) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: .035),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: const Color(0xFF58616C)),
+    ),
+    child: child,
+  );
+
+  Widget _episode(
+    int index,
+    ({int group, int index})? resume,
+    Map<int, int> numberCounts,
+  ) {
+    final group = _group;
+    final ep = _groups[group].urls[index];
+    final slice = _slice;
+    final n = slice?.season == _season && slice?.artworkOffset != null
+        ? slice?.episodeNumber(ep)
+        : DetailEpisodeLayout.number(ep);
+    final artwork = n == null || numberCounts[n] != 1
+        ? null
+        : _seasonArtwork[n];
+    final progress = DetailEpisodeLayout.progress(
+      ep,
+      _group,
+      index,
+      widget.progress,
+      widget.history,
+    );
+    final current = resume?.group == _group && resume?.index == index;
+    final title = ExtensionDetail.readOptionalText(ep.title) ?? artwork?.title;
+    final sourceThumbnail = PublicCoverRequest.url(ep.thumbnail);
+    final h = widget.history;
+    final local =
+        h != null &&
+            h.episodeGroupId == _group &&
+            h.episodeId == index &&
+            h.episodeTitle == ep.name
+        ? storedArtworkFile(h.cover)
+        : null;
+    return _EpisodeCard(
+      key: ValueKey((_group, ep.url, index)),
+      name:
+          slice?.artworkOffset != null &&
+              slice!.artworkOffset != 0 &&
+              slice.episodeNumber(ep) != null
+          ? '${'detail.canonical-episode'.i18n} ${slice.episodeNumber(ep)}'
+          : ep.name,
+      title: title,
+      subtitle: widget.sourceName,
+      images: [
+        (url: sourceThumbnail, headers: widget.detail.headers),
+        (url: artwork?.still, headers: null),
+      ],
+      seriesImages: _seriesArtwork(widget.detail, widget.tmdb),
+      duration:
+          progress?.duration ?? ep.durationSeconds ?? artwork?.durationSeconds,
+      progress: progress,
+      current: current,
+      listMode: widget.listMode,
+      localArtwork: local,
+      download: widget.episodeDownload?.call(group, index),
+      onTap: () => widget.onPlay(group, index),
+    );
+  }
+
+  Widget _body(double width) {
+    if (_section == DetailSection.episodes) {
+      if (_hasUnified && !_showOriginal)
+        return _UnifiedEpisodeSliver(
+          key: ValueKey(widget.catalog!.structure.root.id),
+          catalog: widget.catalog!,
+          tmdb: widget.tmdb,
+          loadSeason: widget.loadSeason,
+          progress: widget.canonicalProgress,
+          width: width,
+          listMode: widget.listMode,
+          onListMode: widget.onListMode,
+          seriesDetail: widget.detail,
+          sectionId: _unifiedSection!.id,
+          releaseId: _unifiedRelease!.id,
+          onSelectionChanged: (section, release) => setState(() {
+            _selectedUnifiedSection = section;
+            _selectedUnifiedRelease = release;
+          }),
+          loading: widget.catalogLoading,
+          busy: widget.unifiedBusy,
+          origin: widget.originPackage,
+          onPlay: widget.onUnifiedPlay!,
+          download: widget.unifiedDownload,
+          onLegacy: () => _showSourceEpisodes(true),
+        );
+      final count = _indices.length;
+      final resume = DetailEpisodeLayout.resume(
+        _groups,
+        widget.history,
+        widget.progress,
+      );
+      final numberCounts = <int, int>{};
+      if (_seasonArtwork.isNotEmpty && _selected != null) {
+        for (final i in _indices) {
+          final ep = _selected!.urls[i];
+          final slice = _slice;
+          final n = slice?.season == _season && slice?.artworkOffset != null
+              ? slice?.episodeNumber(ep)
+              : DetailEpisodeLayout.number(ep);
+          if (n != null) numberCounts[n] = (numberCounts[n] ?? 0) + 1;
+        }
+      }
+      final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
+          .clamp(1.0, 3.0)
+          .toDouble();
+      final columns = DetailEpisodeLayout.columns(width, scale);
+      final cardWidth = math.max(0.0, (width - (columns - 1) * 12) / columns);
+      final height = DetailEpisodeLayout.gridHeight(cardWidth, scale);
+      final allowed = _indices.toSet();
+      final ordered = DetailEpisodeLayout.ordered(
+        _selected?.urls ?? const [],
+        _descending,
+      ).where(allowed.contains).toList();
+      return SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(child: _episodesHeader(width)),
+          if (count == 0)
+            SliverToBoxAdapter(child: _empty('video.no-episodes'.i18n))
+          else if (widget.listMode)
+            SliverList.builder(
+              itemCount: count,
+              itemBuilder: (context, i) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: SizedBox(
+                  height: math.max(112.0, 106 * scale),
+                  child: _episode(ordered[i], resume, numberCounts),
+                ),
+              ),
+            )
+          else
+            SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                mainAxisExtent: height,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, i) => _episode(ordered[i], resume, numberCounts),
+                childCount: count,
+                addAutomaticKeepAlives: false,
+              ),
+            ),
+        ],
+      );
+    }
+    if (_section == DetailSection.music)
+      return SliverToBoxAdapter(
+        child: widget.musicSection ?? _empty('detail.music-no-identity'.i18n),
+      );
+    if (_section == DetailSection.details) {
+      final tmdb = widget.tmdb;
+      final official = widget.structure;
+      final placements =
+          official?.placements(tmdb, equivalences: widget.equivalences) ??
+          const <int, OfficialSeasonPlacement>{};
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FutureBuilder<DetailMediaExtras>(
+                key: ValueKey(widget.extrasKey),
+                future: _extras,
+                builder: (context, snapshot) {
+                  final media = snapshot.data;
+                  final backdrops = <String>{
+                    ...?media?.backdrops,
+                    ...?tmdb?.images.map(DetailWork.image).whereType<String>(),
+                    if (DetailWork.image(tmdb?.backdrop) case final image?)
+                      image,
+                    if (PublicCoverRequest.url(widget.detail.backdrop)
+                        case final image?)
+                      image,
+                  };
+                  final posters = <String>{
+                    ...?media?.posters,
+                    if (DetailWork.image(tmdb?.cover, size: 'w500')
+                        case final image?)
+                      image,
+                    if (PublicCoverRequest.url(widget.detail.cover)
+                        case final image?)
+                      image,
+                  };
+                  return DetailMediaGallery(
+                    title: widget.detail.title,
+                    backdrops: backdrops.take(16).toList(),
+                    posters: posters.take(16).toList(),
+                    onTrailer: widget.onTrailer,
+                    trailerBusy: widget.trailerBusy,
+                  );
+                },
+              ),
+              Text(
+                'detail.overview'.i18n,
+                style: const TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(widget.sourceName, style: const TextStyle(color: _muted)),
+              const SizedBox(height: 12),
+              SelectableText(
+                _overview.isEmpty ? 'detail.no-description'.i18n : _overview,
+                style: const TextStyle(height: 1.6),
+              ),
+              if (official != null) ...[
+                const SizedBox(height: 24),
+                Text(
+                  'detail.official-structure'.i18n,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  'detail.official-structure-note'.i18n,
+                  style: const TextStyle(color: _muted),
+                ),
+                if (widget.onEditEquivalences != null &&
+                    tmdb?.mediaType == 'tv')
+                  TextButton.icon(
+                    onPressed: widget.onEditEquivalences,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: Text(
+                      Localizations.localeOf(context).languageCode == 'es'
+                          ? 'Corregir equivalencias'
+                          : 'Edit episode mappings',
+                    ),
+                  ),
+                if (widget.onEditTimelines != null)
+                  TextButton.icon(
+                    onPressed: widget.onEditTimelines,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: Text(
+                      Localizations.localeOf(context).languageCode == 'es'
+                          ? 'Intervalos de reproducción'
+                          : 'Playback intervals',
+                    ),
+                  ),
+                for (final release in official.releases)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          release.title,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          [
+                            if (placements[release.id] case final mapped?)
+                              "${'detail.season'.i18n} ${mapped.season} · ${'video.episodes'.i18n} ${mapped.firstEpisode}–${mapped.firstEpisode + mapped.count - 1}"
+                            else
+                              'detail.official-unmapped'.i18n,
+                            if (release.count != null)
+                              '${release.count} ${'video.episodes'.i18n}',
+                            if (release.date != null) release.date!,
+                          ].join(' · '),
+                          style: const TextStyle(color: _muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (!official.complete)
+                  Text(
+                    'detail.official-incomplete'.i18n,
+                    style: const TextStyle(color: _muted),
+                  ),
+              ],
+              if (tmdb != null) ...[
+                const SizedBox(height: 20),
+                for (final pair in [
+                  ('tmdb.status', tmdb.status),
+                  ('tmdb.genres', tmdb.genres.join(', ')),
+                  ('tmdb.languages', tmdb.languages.join(', ')),
+                  ('tmdb.release-date', tmdb.releaseDate),
+                  ('tmdb.original-title', tmdb.originalTitle),
+                ])
+                  if (pair.$2.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text('${pair.$1.i18n}: ${pair.$2}'),
+                    ),
+              ],
+              if (widget.onBind != null)
+                TextButton(
+                  onPressed: widget.onBind,
+                  child: Text('detail.modify-tmdb-binding'.i18n),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_section == DetailSection.cast) {
+      final cast = widget.tmdb?.casts ?? const <TMDBCast>[];
+      if (cast.isEmpty)
+        return SliverToBoxAdapter(child: _empty('detail.no-tmdb-data'.i18n));
+      return SliverGrid(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 300,
+          mainAxisExtent: 104,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, i) {
+            final actor = cast[i];
+            final open = widget.onPerson;
+            return Material(
+              color: const Color(0xFF262E39),
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: open == null || actor.id <= 0 ? null : () => open(actor),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: SizedBox(
+                          width: 62,
+                          height: 88,
+                          child: Cover(
+                            alt: actor.name,
+                            url: DetailWork.image(
+                              actor.profilePath,
+                              size: 'w185',
+                            ),
+                            headers: null,
+                            thumbnail: true,
+                            noText: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              actor.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              actor.character,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: _muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (open != null && actor.id > 0)
+                        const Icon(
+                          Icons.chevron_right,
+                          size: 18,
+                          color: _muted,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+          childCount: cast.take(100).length,
+          addAutomaticKeepAlives: false,
+        ),
+      );
     }
     return SliverToBoxAdapter(
       child: FutureBuilder<DetailMediaExtras>(
@@ -752,9 +1736,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           final keys = <String>{SeasonTitle.key(widget.detail.title)};
           final cards = <Widget>[];
           for (final item in widget.detail.related) {
-            if (widget.onRelated == null || !keys.add(SeasonTitle.key(item.title))) continue;
-            cards.add(MediaPoster(title: item.title, subtitle: widget.sourceName,
-              cover: item.cover, headers: item.headers, onTap: () => widget.onRelated!(item)));
+            if (widget.onRelated == null ||
+                !keys.add(SeasonTitle.key(item.title)))
+              continue;
+            cards.add(
+              MediaPoster(
+                title: item.title,
+                subtitle: widget.sourceName,
+                cover: item.cover,
+                headers: item.headers,
+                onTap: () => widget.onRelated!(item),
+              ),
+            );
           }
           final official = widget.structure;
           final linked = [
@@ -762,34 +1755,67 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             if (official != null)
               for (final release in official.releases)
                 if (release.id != official.seedId)
-                  DetailWork(title: release.title, aliases: release.aliases, anilistId: release.id,
-                    year: int.tryParse(release.date?.split('-').first ?? '')),
+                  DetailWork(
+                    title: release.title,
+                    aliases: release.aliases,
+                    anilistId: release.id,
+                    year: int.tryParse(release.date?.split('-').first ?? ''),
+                  ),
           ];
           for (final work in linked) {
-            if (widget.onWork == null || !keys.add(SeasonTitle.key(work.title))) continue;
+            if (widget.onWork == null || !keys.add(SeasonTitle.key(work.title)))
+              continue;
             final caption = switch (work.caption) {
               'PREQUEL' => 'detail.prequel'.i18n,
               'SEQUEL' => 'detail.sequel'.i18n,
               _ => work.year?.toString() ?? '',
             };
-            cards.add(MediaPoster(title: work.title, subtitle: caption, cover: work.poster,
-              headers: null, onTap: () => unawaited(_openWork(work))));
+            cards.add(
+              MediaPoster(
+                title: work.title,
+                subtitle: caption,
+                cover: work.poster,
+                headers: null,
+                onTap: () => unawaited(_openWork(work)),
+              ),
+            );
           }
           final loading = snapshot.connectionState == ConnectionState.waiting;
-          if (cards.isEmpty && !loading) return _empty('detail.no-related'.i18n);
+          if (cards.isEmpty && !loading)
+            return _empty('detail.no-related'.i18n);
           final columns = (width / 150).floor().clamp(1, 9);
-          final cardWidth = math.max(0.0, (width - (columns - 1) * 14) / columns);
+          final cardWidth = math.max(
+            0.0,
+            (width - (columns - 1) * 14) / columns,
+          );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('detail.related-tab'.i18n,
-                style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700)),
+              Text(
+                'detail.related-tab'.i18n,
+                style: const TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 13),
               if (loading || _openingWork)
-                const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
-              Wrap(spacing: 14, runSpacing: 14, children: [
-                for (final card in cards.take(30)) SizedBox(width: cardWidth, height: cardWidth * 1.54, child: card),
-              ]),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: LinearProgressIndicator(),
+                ),
+              Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  for (final card in cards.take(30))
+                    SizedBox(
+                      width: cardWidth,
+                      height: cardWidth * 1.54,
+                      child: card,
+                    ),
+                ],
+              ),
             ],
           );
         },
@@ -797,401 +1823,1137 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     );
   }
 
-  Widget _empty(String label)=>Padding(padding:const EdgeInsets.all(38),
-    child:Center(child:Text(label,style:const TextStyle(color:_muted))));
+  Widget _empty(String label) => Padding(
+    padding: const EdgeInsets.all(38),
+    child: Center(
+      child: Text(label, style: const TextStyle(color: _muted)),
+    ),
+  );
 
   @override
-  Widget build(BuildContext context){
-    final effects=DiscoverEffects.fromProfile(widget.profile);
-    return Theme(data:Theme.of(context).copyWith(brightness:Brightness.dark,
-      colorScheme:const ColorScheme.dark(primary:detailAccent,surface:_surface)),
-      child:Material(color:_background,child:DefaultTextStyle.merge(
-        style:const TextStyle(color:Colors.white),
-        child:DiscoverEffectsScope(effects:effects,active:TickerMode.of(context),animations:widget.animations,
-          child:LayoutBuilder(builder:(context,constraints){
-            final outer=constraints.maxWidth>=1100?46.0:14.0;
-            final inner=constraints.maxWidth>=1100?26.0:16.0;
-            return CustomScrollView(controller:widget.scrollController,
-              cacheExtent:effects.cacheExtent,slivers:[
-                SliverToBoxAdapter(child:_hero(constraints.maxWidth,outer)),
-                SliverPadding(padding:EdgeInsets.fromLTRB(outer,18,outer,24),
-                  sliver:DecoratedSliver(decoration:BoxDecoration(
-                    gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-                      colors:[Color(0xE82C333D),Color(0xE8181D27)]),borderRadius:BorderRadius.circular(20),
-                    border:Border.all(color:const Color(0xFF3B444F))),
-                    sliver:SliverPadding(padding:EdgeInsets.all(inner),
-                      sliver:_body(math.max(0.0,constraints.maxWidth-2*outer-2*inner))))),
-              ]);
-          })))));
+  Widget build(BuildContext context) {
+    _reportRelease();
+    final effects = DiscoverEffects.fromProfile(widget.profile);
+    return Theme(
+      data: Theme.of(context).copyWith(
+        brightness: Brightness.dark,
+        colorScheme: const ColorScheme.dark(
+          primary: detailAccent,
+          surface: _surface,
+        ),
+      ),
+      child: Material(
+        color: _background,
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: Colors.white),
+          child: DiscoverEffectsScope(
+            effects: effects,
+            active: TickerMode.of(context),
+            animations: widget.animations,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final outer = constraints.maxWidth >= 1100 ? 46.0 : 14.0;
+                final inner = constraints.maxWidth >= 1100 ? 26.0 : 16.0;
+                return CustomScrollView(
+                  controller: widget.scrollController,
+                  cacheExtent: effects.cacheExtent,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _hero(constraints.maxWidth, outer),
+                    ),
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(outer, 18, outer, 24),
+                      sliver: DecoratedSliver(
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xE82C333D), Color(0xE8181D27)],
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFF3B444F)),
+                        ),
+                        sliver: SliverPadding(
+                          padding: EdgeInsets.all(inner),
+                          sliver: _body(
+                            math.max(
+                              0.0,
+                              constraints.maxWidth - 2 * outer - 2 * inner,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
 class _DetailBackdrop extends StatelessWidget {
-  const _DetailBackdrop({required this.url,this.headers,this.fallback,this.fallbackHeaders,required this.profile});
+  const _DetailBackdrop({
+    required this.url,
+    this.headers,
+    this.fallback,
+    this.fallbackHeaders,
+    required this.profile,
+  });
   final String url;
   final String? fallback;
-  final Map<String,String>? headers,fallbackHeaders;
+  final Map<String, String>? headers, fallbackHeaders;
   final HomePerformanceProfile profile;
   @override
-  Widget build(BuildContext context){
-    final address=PublicCoverRequest.url(url);
-    if(address==null)return const SizedBox.expand();
-    final width=switch(profile){
-      HomePerformanceProfile.economy=>768,
-      HomePerformanceProfile.balanced=>1280,
-      HomePerformanceProfile.cinematic=>1600,
+  Widget build(BuildContext context) {
+    final address = PublicCoverRequest.url(url);
+    if (address == null) return const SizedBox.expand();
+    final width = switch (profile) {
+      HomePerformanceProfile.economy => 768,
+      HomePerformanceProfile.balanced => 1280,
+      HomePerformanceProfile.cinematic => 1600,
     };
-    return Image(image:ResizeImage(NetworkImage(address,headers:PublicCoverRequest.headers(address,headers)),
-      width:width,height:(width*9/16).round(),policy:ResizeImagePolicy.fit,allowUpscaling:false),
-      alignment:const Alignment(1,-0.85),fit:BoxFit.cover,filterQuality:FilterQuality.medium,
-      errorBuilder:(_,__,___)=>fallback==null?const SizedBox.expand():Opacity(opacity:.30,
-        child:_DetailBackdrop(url:fallback!,headers:fallbackHeaders,profile:profile)),excludeFromSemantics:true);
+    return Image(
+      image: ResizeImage(
+        NetworkImage(
+          address,
+          headers: PublicCoverRequest.headers(address, headers),
+        ),
+        width: width,
+        height: (width * 9 / 16).round(),
+        policy: ResizeImagePolicy.fit,
+        allowUpscaling: false,
+      ),
+      alignment: const Alignment(1, -0.85),
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: (_, __, ___) => fallback == null
+          ? const SizedBox.expand()
+          : Opacity(
+              opacity: .30,
+              child: _DetailBackdrop(
+                url: fallback!,
+                headers: fallbackHeaders,
+                profile: profile,
+              ),
+            ),
+      excludeFromSemantics: true,
+    );
   }
 }
 
 class _EpisodeCard extends StatefulWidget {
-  const _EpisodeCard({super.key,required this.name,this.title,required this.images,required this.seriesImages,
-    this.duration,this.progress,this.localArtwork,required this.current,required this.listMode,required this.onTap});
+  const _EpisodeCard({
+    super.key,
+    required this.name,
+    this.title,
+    this.subtitle,
+    required this.images,
+    required this.seriesImages,
+    this.duration,
+    this.progress,
+    this.localArtwork,
+    this.download,
+    required this.current,
+    required this.listMode,
+    required this.onTap,
+  });
   final String name;
-  final String? title;
-  final List<_EpisodeImage> images,seriesImages;
+  final String? title, subtitle;
+  final List<_EpisodeImage> images, seriesImages;
   final int? duration;
   final File? localArtwork;
   final EpisodeProgress? progress;
-  final bool current,listMode;
+  final bool current, listMode;
   final VoidCallback? onTap;
+  final Widget? download;
   @override
-  State<_EpisodeCard> createState()=>_EpisodeCardState();
+  State<_EpisodeCard> createState() => _EpisodeCardState();
 }
 
 class _EpisodeCardState extends State<_EpisodeCard> {
-  bool _hover=false,_focus=false;
+  bool _hover = false, _focus = false;
   @override
-  Widget build(BuildContext context){
-    final w=widget;
-    final active=w.current||_hover||_focus;
-    final progress=w.progress;
-    final effects=DiscoverEffectsScope.maybeOf(context)?.effects??DiscoverEffects.balanced;
-    const placeholder=Center(child:Icon(Icons.movie_outlined,size:32,color:Color(0xFF8295A4)));
-    final seen=<String>{};
-    List<_EpisodeImage> valid(List<_EpisodeImage> candidates)=>[
-      for(final image in candidates)
-        if(PublicCoverRequest.url(image.url) case final url?)
-          if(seen.add(url)) (url:url,headers:PublicCoverRequest.headers(url,image.headers)),
+  Widget build(BuildContext context) {
+    final w = widget;
+    final active = w.current || _hover || _focus;
+    final progress = w.progress;
+    const accent = Color(0xFFAA8CF6);
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
+        .clamp(1.0, 3.0)
+        .toDouble();
+    final effects =
+        DiscoverEffectsScope.maybeOf(context)?.effects ??
+        DiscoverEffects.balanced;
+    const placeholder = Center(
+      child: Icon(Icons.movie_outlined, size: 32, color: Color(0xFF8295A4)),
+    );
+    final seen = <String>{};
+    List<_EpisodeImage> valid(List<_EpisodeImage> candidates) => [
+      for (final image in candidates)
+        if (PublicCoverRequest.url(image.url) case final url?)
+          if (seen.add(url))
+            (url: url, headers: PublicCoverRequest.headers(url, image.headers)),
     ];
-    final episodeImages=valid(w.images);
-    final seriesImages=valid(w.seriesImages);
-    Widget thumbnail=placeholder;
-    final seriesLabel=Align(alignment:Alignment.bottomLeft,child:ColoredBox(
-      color:const Color(0xCC10151F),child:Padding(
-        padding:const EdgeInsets.symmetric(horizontal:6,vertical:3),
-        child:Text('detail.series-artwork'.i18n,maxLines:1,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(color:Colors.white,fontSize:10)),
+    final episodeImages = valid(w.images);
+    final seriesImages = valid(w.seriesImages);
+    Widget thumbnail = placeholder;
+    final seriesLabel = Align(
+      alignment: Alignment.bottomLeft,
+      child: ColoredBox(
+        color: const Color(0xCC10151F),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          child: Text(
+            'detail.series-artwork'.i18n,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 10),
+          ),
+        ),
       ),
-    ));
-    for(final image in seriesImages.reversed){
-      thumbnail=DiscoverThumbnail(url:image.url!,headers:image.headers,
-        errorFallback:thumbnail,loadedOverlay:seriesLabel);
+    );
+    for (final image in seriesImages.reversed) {
+      thumbnail = DiscoverThumbnail(
+        url: image.url!,
+        headers: image.headers,
+        errorFallback: thumbnail,
+        loadedOverlay: seriesLabel,
+      );
     }
-    if(w.localArtwork!=null){
-      thumbnail=DiscoverThumbnail(url:'',localFile:w.localArtwork,errorFallback:thumbnail);
+    if (w.localArtwork != null) {
+      thumbnail = DiscoverThumbnail(
+        url: '',
+        localFile: w.localArtwork,
+        errorFallback: thumbnail,
+      );
     }
-    for(final image in episodeImages.reversed){
-      thumbnail=DiscoverThumbnail(url:image.url!,headers:image.headers,errorFallback:thumbnail);
+    for (final image in episodeImages.reversed) {
+      thumbnail = DiscoverThumbnail(
+        url: image.url!,
+        headers: image.headers,
+        errorFallback: thumbnail,
+      );
     }
-    final artwork=Stack(fit:StackFit.expand,children:[
-      const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-        colors:[Color(0xFF293C48),Color(0xFF17212E)],begin:Alignment.topLeft,end:Alignment.bottomRight))),
-      thumbnail,
-      if(active)const Align(alignment:Alignment.bottomRight,child:Padding(
-        padding:EdgeInsets.all(9),child:Icon(Icons.play_arrow_rounded,color:Colors.white,size:22))),
-    ]);
-    final caption=Padding(padding:const EdgeInsets.fromLTRB(11,7,11,8),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
-        Row(children:[
-          Expanded(child:Text(w.name,maxLines:1,overflow:TextOverflow.ellipsis,
-            style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15,color:Colors.white))),
-          if(progress?.completed==true)const Icon(Icons.check_circle,size:16,color:detailAccent)
-          else if(w.current)const Icon(Icons.play_circle_fill,size:17,color:detailAccent),
-        ]),
-        if(w.title!=null&&w.title!=w.name)Text(w.title!,maxLines:1,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(fontSize:14,color:Colors.white)),
-        const SizedBox(height:3),
-        if(w.duration!=null&&w.duration!>0)Row(children:[
-          const Icon(Icons.schedule,size:14,color:_muted),const SizedBox(width:5),
-          Expanded(child:Text(DetailEpisodeLayout.time(w.duration!),maxLines:1,
-            style:const TextStyle(fontSize:12,color:_muted))),
-          if(progress!=null&&w.current)Flexible(child:Text(
-            '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
-            overflow:TextOverflow.ellipsis,maxLines:1,style:const TextStyle(fontSize:10,color:_muted))),
-        ])else Text('detail.duration-unknown'.i18n,style:const TextStyle(fontSize:11,color:_muted),maxLines:1,overflow:TextOverflow.ellipsis),
-        const Spacer(),
-        ClipRRect(borderRadius:BorderRadius.circular(6),child:LinearProgressIndicator(
-          key:const ValueKey('detail-episode-progress'),
-          value:progress?.fraction??0,minHeight:7,
-          color:detailAccent,backgroundColor:const Color(0xFF48505D))),
-      ]));
-    return Semantics(button:w.onTap!=null,selected:w.current,label:[
-      w.name,if(w.title!=null)w.title!,
-      if(progress?.completed==true)'detail.watched'.i18n,
-      if(progress!=null)'${(progress.fraction*100).round()}%',
-    ].join(', '),child:AnimatedContainer(
-      duration:DiscoverMotion.duration(context,DiscoverMotion.control),curve:DiscoverMotion.curve,
-      decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),
-        border:Border.all(color:active?detailAccent:const Color(0xFF505963),width:active?1.6:1),
-        boxShadow:active&&effects.shadows?[BoxShadow(color:detailAccent.withValues(alpha:.22),blurRadius:10,spreadRadius:-2)]:const []),
-      child:ClipRRect(borderRadius:BorderRadius.circular(10),child:Material(
-        color:const Color(0xFF222833),child:InkWell(
-          onTap:w.onTap,onHover:(v)=>setState(()=>_hover=v),onFocusChange:(v)=>setState(()=>_focus=v),
-          child:w.listMode?LayoutBuilder(builder:(context,constraints)=>Row(children:[SizedBox(width:math.min(120.0,constraints.maxWidth*.36),child:artwork),Expanded(child:caption)]))
-            :Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              Expanded(child:artwork),SizedBox(height:86.0*(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble(),child:caption),
-            ]),
-        )))));
+    final artwork = ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF293C48), Color(0xFF17212E)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+          ),
+          thumbnail,
+          Positioned(
+            top: 8,
+            left: 8,
+            right: w.download == null ? 8 : 45,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Container(
+                key: const ValueKey('detail-episode-badge'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xEBAA70DE), Color(0xEB6550B8)],
+                  ),
+                  border: Border.all(color: Colors.white.withValues(alpha: .2)),
+                ),
+                child: Text(
+                  w.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: w.listMode ? 11 : 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Center(
+            child: IgnorePointer(
+              child: AnimatedContainer(
+                key: const ValueKey('detail-episode-play'),
+                duration: DiscoverMotion.duration(
+                  context,
+                  DiscoverMotion.control,
+                ),
+                width: w.listMode ? 34 : 44,
+                height: w.listMode ? 34 : 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: w.onTap == null
+                      ? const Color(0x70242A35)
+                      : active
+                      ? const Color(0xCC6F55BB)
+                      : const Color(0x90504A5A),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: active ? .65 : .3),
+                  ),
+                ),
+                child: Icon(
+                  w.onTap == null
+                      ? Icons.lock_outline_rounded
+                      : Icons.play_arrow_rounded,
+                  color: Colors.white.withValues(
+                    alpha: w.onTap == null ? .5 : 1,
+                  ),
+                  size: w.listMode ? 24 : 30,
+                ),
+              ),
+            ),
+          ),
+          if (w.download != null)
+            Positioned(
+              top: 3,
+              right: 3,
+              child: Material(
+                color: const Color(0xCC19212D),
+                shape: const CircleBorder(),
+                child: w.download,
+              ),
+            ),
+        ],
+      ),
+    );
+    final caption = Padding(
+      padding: EdgeInsets.fromLTRB(
+        w.listMode ? 12 : 14,
+        9,
+        w.listMode ? 10 : 14,
+        12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  w.title?.trim().isNotEmpty == true ? w.title! : w.name,
+                  key: const ValueKey('detail-episode-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 17,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              if (progress?.completed == true)
+                const Icon(Icons.check_circle, size: 16, color: detailAccent)
+              else if (w.current)
+                const Icon(Icons.play_circle_fill, size: 17, color: accent),
+            ],
+          ),
+          if (w.subtitle?.isNotEmpty == true) ...[
+            const SizedBox(height: 3),
+            Text(
+              w.subtitle!,
+              key: const ValueKey('detail-episode-source'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, color: Color(0xFFC8C3DB)),
+            ),
+          ],
+          const Spacer(),
+          Row(
+            children: [
+              Expanded(
+                child: Tooltip(
+                  message: progress == null
+                      ? '0%'
+                      : '${(progress.fraction * 100).round()}%',
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      key: const ValueKey('detail-episode-progress'),
+                      value: progress?.fraction ?? 0,
+                      minHeight: 6,
+                      color: accent,
+                      backgroundColor: const Color(0xFF48465D),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 11),
+              const Icon(
+                Icons.schedule_rounded,
+                size: 16,
+                color: Color(0xFFD6D0E5),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                flex: 0,
+                child: Tooltip(
+                  message: w.duration == null
+                      ? 'detail.duration-unknown'.i18n
+                      : progress == null
+                      ? DetailEpisodeLayout.time(w.duration!)
+                      : '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(w.duration!)}',
+                  child: Text(
+                    w.duration != null && w.duration! > 0
+                        ? DetailEpisodeLayout.time(w.duration!)
+                        : '—',
+                    key: const ValueKey('detail-episode-duration'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFFD6D0E5),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      button: w.onTap != null,
+      selected: w.current,
+      label: [
+        w.name,
+        if (w.title != null) w.title!,
+        if (w.subtitle != null) w.subtitle!,
+        if (progress?.completed == true) 'detail.watched'.i18n,
+        if (progress != null) '${(progress.fraction * 100).round()}%',
+      ].join(', '),
+      child: AnimatedContainer(
+        duration: DiscoverMotion.duration(context, DiscoverMotion.control),
+        curve: DiscoverMotion.curve,
+        padding: const EdgeInsets.all(1.25),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(19),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: active
+                ? const [
+                    Color(0xFFE0C7FF),
+                    Color(0xFF9772E3),
+                    Color(0xFFC4B0FF),
+                  ]
+                : const [
+                    Color(0xFFB7A0DB),
+                    Color(0xFF65548C),
+                    Color(0xFF8064B8),
+                  ],
+          ),
+          boxShadow: active && effects.shadows
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: .18),
+                    blurRadius: 13,
+                    spreadRadius: -3,
+                  ),
+                ]
+              : const [],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Material(
+            color: const Color(0xFF191B2C),
+            child: InkWell(
+              onTap: w.onTap,
+              onHover: (v) => setState(() => _hover = v),
+              onFocusChange: (v) => setState(() => _focus = v),
+              child: w.listMode
+                  ? LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        children: [
+                          SizedBox(
+                            width: math.min(190.0, constraints.maxWidth * .34),
+                            child: artwork,
+                          ),
+                          Expanded(child: caption),
+                        ],
+                      ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: artwork),
+                        SizedBox(height: 104 * scale, child: caption),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
 /// Same canonical season/episode list in every source mode. An unavailable
 /// episode is not playable; the original source list remains accessible.
 class _UnifiedEpisodeSliver extends StatefulWidget {
-  const _UnifiedEpisodeSliver({super.key,required this.catalog,required this.tmdb,
-    required this.loadSeason,required this.progress,required this.width,required this.seriesDetail,
-    required this.listMode,required this.onListMode,required this.loading,
-    required this.busy,required this.origin,required this.onPlay,required this.onLegacy});
+  const _UnifiedEpisodeSliver({
+    super.key,
+    required this.catalog,
+    required this.tmdb,
+    required this.loadSeason,
+    required this.progress,
+    required this.width,
+    required this.seriesDetail,
+    required this.listMode,
+    required this.onListMode,
+    required this.loading,
+    required this.busy,
+    required this.origin,
+    required this.onPlay,
+    this.download,
+    required this.onLegacy,
+    required this.sectionId,
+    required this.releaseId,
+    required this.onSelectionChanged,
+  });
+  final String sectionId;
+  final int releaseId;
+  final void Function(String section, int release) onSelectionChanged;
   final UnifiedEpisodeCatalog catalog;
   final ExtensionDetail seriesDetail;
   final TMDBDetail? tmdb;
   final DetailSeasonLoader? loadSeason;
-  final Map<CanonicalEpisodeKey,EpisodeProgress> progress;
+  final Map<CanonicalEpisodeKey, EpisodeProgress> progress;
   final double width;
-  final bool listMode,loading,busy;
+  final bool listMode, loading, busy;
   final String? origin;
   final ValueChanged<bool>? onListMode;
-  final Future<void> Function(CanonicalEpisode,SourcePreference) onPlay;
+  final Future<void> Function(CanonicalEpisode, SourcePreference) onPlay;
+  final Widget Function(CanonicalEpisode, SourcePreference)? download;
   final VoidCallback onLegacy;
   @override
-  State<_UnifiedEpisodeSliver> createState()=>_UnifiedEpisodeSliverState();
+  State<_UnifiedEpisodeSliver> createState() => _UnifiedEpisodeSliverState();
 }
-class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
-  late String _sectionId;
+
+class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
+  String get _sectionId => widget.sectionId;
   late SourcePreference _preference;
-  bool _descending=false;
-  bool _optionsExpanded=false;
-  int _epoch=0;
-  bool _artLoading=false,_artFailed=false;
-  Map<int,TmdbEpisodeArtwork> _artwork={};
-  final _artCache=<(int,int),Map<int,TmdbEpisodeArtwork>>{};
-  CanonicalSection get _section=>widget.catalog.sections.firstWhere((s)=>s.id==_sectionId,
-    orElse:()=>widget.catalog.sections.first);
-  String _initialSection(){
-    final rows=widget.catalog.episodes.where((e)=>e.destinations.isNotEmpty&&widget.progress.containsKey(e.key)).toList()
-      ..sort((a,b)=>widget.progress[b.key]!.savedAt.compareTo(widget.progress[a.key]!.savedAt));
-    if(rows.isNotEmpty)return rows.first.section;
-    return widget.catalog.episodes.where((e)=>e.release.id==widget.catalog.structure.seedId&&e.destinations.isNotEmpty)
-      .firstOrNull?.section??widget.catalog.sections.first.id;
-  }
+  bool _descending = false;
+  bool _optionsExpanded = false;
+  int _epoch = 0;
+  bool _artLoading = false, _artFailed = false;
+  Map<int, TmdbEpisodeArtwork> _artwork = {};
+  final _artCache = <(int, int), Map<int, TmdbEpisodeArtwork>>{};
+  CanonicalSection get _section => widget.catalog.sections.firstWhere(
+    (s) => s.id == _sectionId,
+    orElse: () => widget.catalog.sections.first,
+  );
   @override
-  void initState(){
+  void initState() {
     super.initState();
-    _sectionId=_initialSection();
-    _preference=UnifiedCatalogStore.preference(widget.catalog.structure.root.id);
+    _preference = UnifiedCatalogStore.preference(
+      widget.catalog.structure.root.id,
+    );
     _scheduleArtwork();
   }
+
   @override
-  void didUpdateWidget(covariant _UnifiedEpisodeSliver oldWidget){
+  void didUpdateWidget(covariant _UnifiedEpisodeSliver oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if(!widget.catalog.sections.any((s)=>s.id==_sectionId)){
-      _sectionId=_initialSection();_invalidateArtwork();_scheduleArtwork();
-    }else if(oldWidget.tmdb?.id!=widget.tmdb?.id||
-        (oldWidget.loadSeason==null)!=(widget.loadSeason==null)){
-      _artCache.clear();_invalidateArtwork();_scheduleArtwork();
+    if (oldWidget.sectionId != widget.sectionId) {
+      _invalidateArtwork();
+      _scheduleArtwork();
+    } else if (oldWidget.tmdb?.id != widget.tmdb?.id ||
+        (oldWidget.loadSeason == null) != (widget.loadSeason == null)) {
+      _artCache.clear();
+      _invalidateArtwork();
+      _scheduleArtwork();
     }
   }
-  void _invalidateArtwork(){
-    ++_epoch;_artwork={};_artLoading=false;_artFailed=false;
+
+  void _invalidateArtwork() {
+    ++_epoch;
+    _artwork = {};
+    _artLoading = false;
+    _artFailed = false;
   }
-  void _scheduleArtwork(){
-    final generation=_epoch;
-    WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted&&generation==_epoch)unawaited(_loadArtwork());
+
+  void _scheduleArtwork() {
+    final generation = _epoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _epoch) unawaited(_loadArtwork());
     });
   }
-  Future<void> _loadArtwork()async{
-    final meta=widget.tmdb,season=_section.season,load=widget.loadSeason;
-    if(meta==null||season==null||load==null)return;
-    final key=(meta.id,season);
-    final cached=_artCache[key];
-    if(cached!=null){setState(()=>_artwork=cached);return;}
-    final generation=++_epoch;
-    setState((){_artLoading=true;_artFailed=false;});
-    try{
-      final value=await load(meta.id,season);
-      if(!mounted||generation!=_epoch)return;
-      _artCache[key]=value;
-      while(_artCache.length>4){_artCache.remove(_artCache.keys.first);}
-      setState((){_artwork=value;_artLoading=false;});
-    }catch(_){
-      if(mounted&&generation==_epoch)setState((){_artLoading=false;_artFailed=true;});
+
+  Future<void> _loadArtwork() async {
+    final meta = widget.tmdb,
+        season = _section.season,
+        load = widget.loadSeason;
+    if (meta == null || season == null || load == null) return;
+    final key = (meta.id, season);
+    final cached = _artCache[key];
+    if (cached != null) {
+      setState(() => _artwork = cached);
+      return;
+    }
+    final generation = ++_epoch;
+    setState(() {
+      _artLoading = true;
+      _artFailed = false;
+    });
+    try {
+      final value = await load(meta.id, season);
+      if (!mounted || generation != _epoch) return;
+      _artCache[key] = value;
+      while (_artCache.length > 4) {
+        _artCache.remove(_artCache.keys.first);
+      }
+      setState(() {
+        _artwork = value;
+        _artLoading = false;
+      });
+    } catch (_) {
+      if (mounted && generation == _epoch)
+        setState(() {
+          _artLoading = false;
+          _artFailed = true;
+        });
     }
   }
+
   @override
-  void dispose(){++_epoch;super.dispose();}
-  void _save(SourcePreference value){
-    setState(()=>_preference=value);
-    unawaited(UnifiedCatalogStore.savePreference(widget.catalog.structure.root.id,value));
+  void dispose() {
+    ++_epoch;
+    super.dispose();
   }
-  Widget _menu<T>(String label,T? selected,List<DropdownMenuItem<T>> items,ValueChanged<T?> change)=>
-    SizedBox(width:math.max(0.0,math.min(240.0,widget.width-20)),
-      child:InputDecorator(decoration:InputDecoration(labelText:label,isDense:true,
-        border:OutlineInputBorder(borderRadius:BorderRadius.circular(12))),
-        child:DropdownButtonHideUnderline(child:DropdownButton<T>(isDense:true,isExpanded:true,
-          value:selected,items:items,onChanged:widget.busy?null:change))));
-  Widget _sourceQualityRow(String name,SourceObservation row,double coverage,bool es){
-    final stream=row.stream,ratio=row.bufferRatio;
-    final info=<String>[
-      if(row.height!=null)'${row.height}p (${es?"reproducido":"played"})',
-      if(stream?.label.isNotEmpty==true)'${stream!.label} (${es?"manifiesto":"manifest"})',
-      if(stream?.mbPerHour!=null)'${stream!.averageBandwidth!=null?"≈":(es?"Pico estimado: ":"Estimated peak: ")}${stream.mbPerHour!.round()} MB/h',
-      if(row.attempts>0)'${row.successes}/${row.attempts} ${es?"inicios correctos":"successful starts"}',
-      if(row.startMs!=null)'${(row.startMs!/1000).toStringAsFixed(1)} s ${es?"inicio":"startup"}',
-      if(ratio!=null)'${(ratio*100).toStringAsFixed(1)}% buffering · ${row.interruptions} ${es?"pausas de red":"stalls"}',
-      '${(coverage*100).round()}% ${es?"cobertura":"coverage"}',
+
+  void _save(SourcePreference value) {
+    setState(() => _preference = value);
+    unawaited(
+      UnifiedCatalogStore.savePreference(
+        widget.catalog.structure.root.id,
+        value,
+      ),
+    );
+  }
+
+  Widget _menu<T>(
+    String label,
+    T? selected,
+    List<DropdownMenuItem<T>> items,
+    ValueChanged<T?> change, {
+    Key? key,
+  }) => SizedBox(
+    width: math.max(0.0, math.min(240.0, widget.width - 20)),
+    child: InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          key: key,
+          isDense: true,
+          isExpanded: true,
+          value: selected,
+          items: items,
+          onChanged: widget.busy ? null : change,
+        ),
+      ),
+    ),
+  );
+  Widget _sourceQualityRow(
+    String name,
+    SourceObservation row,
+    double coverage,
+    bool es,
+  ) {
+    final stream = row.stream, ratio = row.bufferRatio;
+    final info = <String>[
+      if (row.height != null)
+        '${row.height}p (${es ? "reproducido" : "played"})',
+      if (stream?.label.isNotEmpty == true)
+        '${stream!.label} (${es ? "manifiesto" : "manifest"})',
+      if (stream?.mbPerHour != null)
+        '${stream!.averageBandwidth != null ? "≈" : (es ? "Pico estimado: " : "Estimated peak: ")}${stream.mbPerHour!.round()} MB/h',
+      if (row.attempts > 0)
+        '${row.successes}/${row.attempts} ${es ? "inicios correctos" : "successful starts"}',
+      if (row.startMs != null)
+        '${(row.startMs! / 1000).toStringAsFixed(1)} s ${es ? "inicio" : "startup"}',
+      if (ratio != null)
+        '${(ratio * 100).toStringAsFixed(1)}% buffering · ${row.interruptions} ${es ? "pausas de red" : "stalls"}',
+      '${(coverage * 100).round()}% ${es ? "cobertura" : "coverage"}',
     ];
-    return Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(name,style:const TextStyle(fontWeight:FontWeight.w700)),
-      if(row.attempts==0)Text(es?'Sin mediciones de reproducción':'No playback measurements',style:const TextStyle(color:_muted)),
-      Text(info.join(' · '),style:const TextStyle(color:_muted)),
-    ]));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+          if (row.attempts == 0)
+            Text(
+              es
+                  ? 'Sin mediciones de reproducción'
+                  : 'No playback measurements',
+              style: const TextStyle(color: _muted),
+            ),
+          Text(info.join(' · '), style: const TextStyle(color: _muted)),
+        ],
+      ),
+    );
   }
+
   @override
-  Widget build(BuildContext context){
-    final catalog=widget.catalog;
-    final rows=catalog.forSection(_sectionId);
-    final summary=catalog.sourceSummary;
-    final packages={for(final e in summary.sources.entries)e.key:e.value.name};
-    final observations={for(final e in summary.sources.entries)
-      e.key:UnifiedCatalogStore.observation(e.key,e.value.version)};
-    final coverage=SourceSelection.coverageFor(catalog,_preference);
-    final audios=summary.audios;
-    List<EpisodeDestination> rank(CanonicalEpisode ep)=>SourceSelection.rank(ep.destinations,_preference,
-      (d)=>observations[d.source.package]??const SourceObservation(),coverage:coverage,origin:widget.origin);
-    final ordered=_descending?rows.reversed.toList():rows;
+  Widget build(BuildContext context) {
+    final catalog = widget.catalog;
+    final rows = catalog
+        .forSection(_sectionId)
+        .where((episode) => episode.release.id == widget.releaseId)
+        .toList();
+    final choices = _releaseChoices(catalog);
+    final choiceCounts = <String, int>{};
+    for (final choice in choices) {
+      choiceCounts.update(
+        choice.section.id,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    final summary = catalog.sourceSummary;
+    final packages = {
+      for (final e in summary.sources.entries) e.key: e.value.name,
+    };
+    final observations = {
+      for (final e in summary.sources.entries)
+        e.key: UnifiedCatalogStore.observation(e.key, e.value.version),
+    };
+    final coverage = SourceSelection.coverageFor(catalog, _preference);
+    final audios = summary.audios;
+    List<EpisodeDestination> rank(CanonicalEpisode ep) => SourceSelection.rank(
+      ep.destinations,
+      _preference,
+      (d) => observations[d.source.package] ?? const SourceObservation(),
+      coverage: coverage,
+      origin: widget.origin,
+    );
+    final ordered = _descending ? rows.reversed.toList() : rows;
     // The count only needs eligibility, not a full quality ranking for
     // every episode (visible cards still rank their own destinations).
-    final count=rows.where((e)=>e.destinations.any((d)=>SourceSelection.matches(d,_preference))).length;
-    final audioName=_preference.audio?.name??'any';
-    final editions=summary.editions;
-    final es=Localizations.localeOf(context).languageCode=='es';
-    String editionLabel(EpisodeEdition e)=>switch(e){
-      EpisodeEdition.unknown=>es?'Sin identificar':'Unknown',EpisodeEdition.television=>'TV',
-      EpisodeEdition.bluray=>'Blu-ray',EpisodeEdition.uncut=>es?'Sin censura':'Uncut',
-      EpisodeEdition.censored=>es?'Censurada':'Censored',EpisodeEdition.extended=>es?'Extendida':'Extended'};
-    final seasonMenu=_menu<String>('detail.season'.i18n,_sectionId,[
-        for(final section in catalog.sections)DropdownMenuItem(value:section.id,child:Text(
-          section.specials?(Localizations.localeOf(context).languageCode=='es'?'Especiales · ':'Specials · ')+section.release.title:section.season==null?section.release.title:"${'detail.season'.i18n} ${section.season}",
-          maxLines:1,overflow:TextOverflow.ellipsis)),
-      ],(value){if(value!=null&&value!=_sectionId){
-        setState((){_sectionId=value;_invalidateArtwork();});_scheduleArtwork();
-      }});
-    final controls=Wrap(spacing:10,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      _menu<SourceMode>('detail.catalog-mode'.i18n,_preference.mode,[
-        for(final mode in SourceMode.values)DropdownMenuItem(value:mode,child:Text(
-          'detail.catalog-mode-${mode.name}'.i18n,maxLines:1,overflow:TextOverflow.ellipsis)),
-      ],(value){
-        if(value==null)return;
-        final needsSource=value==SourceMode.favorite||value==SourceMode.manual;
-        _save(SourcePreference(mode:value,package:needsSource?
-          (_preference.package??widget.origin??packages.keys.firstOrNull):_preference.package,audio:_preference.audio,edition:_preference.edition,recover:_preference.recover));
-      }),
-      if(_preference.mode==SourceMode.favorite||_preference.mode==SourceMode.manual)
-        _menu<String>('detail.catalog-source'.i18n,packages.containsKey(_preference.package)?_preference.package:null,[
-          for(final entry in packages.entries)DropdownMenuItem(value:entry.key,
-            child:Text(entry.value,maxLines:1,overflow:TextOverflow.ellipsis)),
-        ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:value,audio:_preference.audio,edition:_preference.edition,recover:_preference.recover));}),
-      _menu<String>('detail.catalog-audio'.i18n,audioName,[
-        DropdownMenuItem(value:'any',child:Text('detail.catalog-audio-any'.i18n)),
-        for(final audio in {...audios,if(_preference.audio!=null)_preference.audio!})
-          DropdownMenuItem(value:audio.name,child:Text('detail.catalog-audio-${audio.name}'.i18n,
-            maxLines:1,overflow:TextOverflow.ellipsis)),
-      ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:_preference.package,
-        audio:CatalogAudio.values.where((a)=>a.name==value).firstOrNull,edition:_preference.edition,recover:_preference.recover));}),
-      _menu<String>(es?'Edición':'Edition',_preference.edition?.name??'any',[
-        DropdownMenuItem(value:'any',child:Text(es?'Cualquiera':'Any')),
-        for(final e in {...editions,if(_preference.edition!=null)_preference.edition!})
-          DropdownMenuItem(value:e.name,child:Text(editionLabel(e))),
-      ],(value){if(value!=null)_save(SourcePreference(mode:_preference.mode,package:_preference.package,
-        audio:_preference.audio,edition:EpisodeEdition.values.where((e)=>e.name==value).firstOrNull,recover:_preference.recover));}),
-      if(_preference.mode!=SourceMode.manual)FilterChip(
-        label:Text(Localizations.localeOf(context).languageCode=='es'?'Recuperación automática':'Automatic recovery'),
-        selected:_preference.recover,onSelected:widget.busy?null:(value)=>_save(SourcePreference(
-          mode:_preference.mode,package:_preference.package,audio:_preference.audio,edition:_preference.edition,recover:value))),
-      TextButton(onPressed:widget.busy?null:()=>UnifiedCatalogStore.savePreference(null,_preference),
-        child:Text('detail.catalog-global'.i18n)),
-      TextButton(onPressed:widget.busy?null:()async{
-        await UnifiedCatalogStore.useGlobalPreference(catalog.structure.root.id);
-        if(mounted)setState(()=>_preference=UnifiedCatalogStore.preference(catalog.structure.root.id));
-      },child:Text(es?'Restaurar ajustes globales':'Use global defaults')),
-      TextButton(onPressed:widget.busy?null:widget.onLegacy,child:Text('detail.catalog-original'.i18n)),
-    ]);
-    final scale=(MediaQuery.textScalerOf(context).scale(14)/14).clamp(1.0,3.0).toDouble();
-    final columns=DetailEpisodeLayout.columns(widget.width,scale);
-    final cardWidth=math.max(0.0,(widget.width-(columns-1)*12)/columns);
-    Widget card(int index){
-      final episode=ordered[index], ranked=rank(episode),best=ranked.firstOrNull;
-      final art=episode.artworkNumber==null?null:_artwork[episode.artworkNumber],progress=widget.progress[episode.key];
-      final quality=best==null?null:observations[best.source.package]?.height;
-      final series=best?.source.detail??widget.seriesDetail;
-      final caption=best==null?'detail.catalog-unavailable'.i18n:
-        '${best.source.name} · ${quality==null?"detail.catalog-quality-unknown".i18n:"${quality}p (${es?"histórico":"history"})"}';
-      return _EpisodeCard(key:ValueKey(episode.key),name:"${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
-        title:[if(art?.title!=null)art!.title!,caption,if(best!=null&&best.edition!=EpisodeEdition.unknown)editionLabel(best.edition),
-          if(best?.timeline!=null)(es?'Intervalos verificados':'Reviewed intervals')].join(' · '),
-        images:[
-          (url:art?.still,headers:null),
-          for(final destination in ranked) (url:destination.episode.thumbnail,headers:destination.source.detail.headers),
-        ],seriesImages:_seriesArtwork(series,widget.tmdb),
-        duration:best?.timeline?.canonicalDuration??progress?.duration??best?.episode.durationSeconds??art?.durationSeconds,
-        progress:progress,current:false,listMode:widget.listMode,
-        onTap:best==null||widget.busy?null:()=>unawaited(widget.onPlay(episode,_preference)));
+    final count = rows
+        .where(
+          (e) => e.destinations.any(
+            (d) => SourceSelection.matches(d, _preference),
+          ),
+        )
+        .length;
+    final audioName = _preference.audio?.name ?? 'any';
+    final editions = summary.editions;
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    String editionLabel(EpisodeEdition e) => switch (e) {
+      EpisodeEdition.unknown => es ? 'Sin identificar' : 'Unknown',
+      EpisodeEdition.television => 'TV',
+      EpisodeEdition.bluray => 'Blu-ray',
+      EpisodeEdition.uncut => es ? 'Sin censura' : 'Uncut',
+      EpisodeEdition.censored => es ? 'Censurada' : 'Censored',
+      EpisodeEdition.extended => es ? 'Extendida' : 'Extended',
+    };
+    String choiceLabel(_DetailReleaseChoice choice) {
+      if (choice.section.specials) {
+        return '${es ? 'Especiales' : 'Specials'} · ${choice.release.title}';
+      }
+      if (choice.section.season == null) return choice.release.title;
+      final label = "${'detail.season'.i18n} ${choice.section.season}";
+      if ((choiceCounts[choice.section.id] ?? 0) <= 1) return label;
+      final part = SeasonTitle.parse(
+        choice.release.title,
+        allowRoman: true,
+      ).part;
+      return [
+        label,
+        if (part != null) '${es ? 'Parte' : 'Part'} $part',
+        choice.release.title,
+      ].join(' · ');
     }
-    return SliverMainAxisGroup(slivers:[
-      SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.only(bottom:16),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Wrap(spacing:16,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-            Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('detail.catalog-unified'.i18n,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w800)),
-              Text('$count/${rows.length} · ${packages.length} ${'detail.catalog-sources'.i18n}',
-                style:const TextStyle(color:_muted)),
-            ]),
-            seasonMenu,
-            Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
-              IconButton(tooltip:(_descending?'detail.descending':'detail.ascending').i18n,
-                onPressed:()=>setState(()=>_descending=!_descending),icon:Icon(_descending?Icons.south:Icons.north)),
-              if(widget.onListMode!=null)IconButton(tooltip:'detail.toggle-layout'.i18n,
-                onPressed:()=>widget.onListMode!(!widget.listMode),icon:Icon(widget.listMode?Icons.grid_view:Icons.view_list)),
-              OutlinedButton.icon(key:const ValueKey('detail-episode-options'),
-                onPressed:()=>setState(()=>_optionsExpanded=!_optionsExpanded),
-                icon:Icon(_optionsExpanded?Icons.expand_less:Icons.tune,size:18),
-                label:Text('detail.episode-options'.i18n)),
-            ]),
-          ]),
-          if(widget.loading||widget.busy||_artLoading)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
-          if(_artFailed)TextButton(onPressed:_loadArtwork,child:Text('search.retry'.i18n)),
-          if(_optionsExpanded)Padding(padding:const EdgeInsets.only(top:16),child:Column(
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-              controls,
-              ExpansionTile(tilePadding:EdgeInsets.zero,title:Text(es?'Comparar fuentes':'Compare sources'),
-                subtitle:Text(es?'Mediciones locales; la calidad de cada episodio puede variar.':'Local measurements; quality varies by episode.'),
-                children:[for(final p in packages.keys) _sourceQualityRow(packages[p]!,observations[p]!,coverage[p]??0,es)]),
+
+    final seasonMenu = _menu<String>(
+      'detail.season'.i18n,
+      '$_sectionId/release:${widget.releaseId}',
+      [
+        for (final choice in choices)
+          DropdownMenuItem(
+            value: choice.value,
+            child: Text(
+              choiceLabel(choice),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      (value) {
+        final choice = choices.where((item) => item.value == value).firstOrNull;
+        if (choice != null &&
+            (choice.section.id != _sectionId ||
+                choice.release.id != widget.releaseId)) {
+          widget.onSelectionChanged(choice.section.id, choice.release.id);
+        }
+      },
+      key: const ValueKey('detail-unified-season'),
+    );
+    final controls = Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _menu<SourceMode>(
+          'detail.catalog-mode'.i18n,
+          _preference.mode,
+          [
+            for (final mode in SourceMode.values)
+              DropdownMenuItem(
+                value: mode,
+                child: Text(
+                  'detail.catalog-mode-${mode.name}'.i18n,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          (value) {
+            if (value == null) return;
+            final needsSource =
+                value == SourceMode.favorite || value == SourceMode.manual;
+            _save(
+              SourcePreference(
+                mode: value,
+                package: needsSource
+                    ? (_preference.package ??
+                          widget.origin ??
+                          packages.keys.firstOrNull)
+                    : _preference.package,
+                audio: _preference.audio,
+                edition: _preference.edition,
+                recover: _preference.recover,
+              ),
+            );
+          },
+        ),
+        if (_preference.mode == SourceMode.favorite ||
+            _preference.mode == SourceMode.manual)
+          _menu<String>(
+            'detail.catalog-source'.i18n,
+            packages.containsKey(_preference.package)
+                ? _preference.package
+                : null,
+            [
+              for (final entry in packages.entries)
+                DropdownMenuItem(
+                  value: entry.key,
+                  child: Text(
+                    entry.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
             ],
-          )),
-        ]))),
-      if(ordered.isEmpty)SliverToBoxAdapter(child:Text('video.no-episodes'.i18n))
-      else if(widget.listMode)SliverList.builder(itemCount:ordered.length,itemBuilder:(context,i)=>
-        Padding(padding:const EdgeInsets.only(bottom:8),child:SizedBox(height:math.max(92.0,84*scale),child:card(i))))
-      else SliverGrid(gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:columns,
-        mainAxisSpacing:12,crossAxisSpacing:12,mainAxisExtent:DetailEpisodeLayout.gridHeight(cardWidth,scale)),
-        delegate:SliverChildBuilderDelegate((context,i)=>card(i),childCount:ordered.length,addAutomaticKeepAlives:false)),
-    ]);
+            (value) {
+              if (value != null)
+                _save(
+                  SourcePreference(
+                    mode: _preference.mode,
+                    package: value,
+                    audio: _preference.audio,
+                    edition: _preference.edition,
+                    recover: _preference.recover,
+                  ),
+                );
+            },
+          ),
+        _menu<String>(
+          'detail.catalog-audio'.i18n,
+          audioName,
+          [
+            DropdownMenuItem(
+              value: 'any',
+              child: Text('detail.catalog-audio-any'.i18n),
+            ),
+            for (final audio in {
+              ...audios,
+              if (_preference.audio != null) _preference.audio!,
+            })
+              DropdownMenuItem(
+                value: audio.name,
+                child: Text(
+                  'detail.catalog-audio-${audio.name}'.i18n,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          (value) {
+            if (value != null)
+              _save(
+                SourcePreference(
+                  mode: _preference.mode,
+                  package: _preference.package,
+                  audio: CatalogAudio.values
+                      .where((a) => a.name == value)
+                      .firstOrNull,
+                  edition: _preference.edition,
+                  recover: _preference.recover,
+                ),
+              );
+          },
+        ),
+        _menu<String>(
+          es ? 'Edición' : 'Edition',
+          _preference.edition?.name ?? 'any',
+          [
+            DropdownMenuItem(
+              value: 'any',
+              child: Text(es ? 'Cualquiera' : 'Any'),
+            ),
+            for (final e in {
+              ...editions,
+              if (_preference.edition != null) _preference.edition!,
+            })
+              DropdownMenuItem(value: e.name, child: Text(editionLabel(e))),
+          ],
+          (value) {
+            if (value != null)
+              _save(
+                SourcePreference(
+                  mode: _preference.mode,
+                  package: _preference.package,
+                  audio: _preference.audio,
+                  edition: EpisodeEdition.values
+                      .where((e) => e.name == value)
+                      .firstOrNull,
+                  recover: _preference.recover,
+                ),
+              );
+          },
+        ),
+        if (_preference.mode != SourceMode.manual)
+          FilterChip(
+            label: Text(
+              Localizations.localeOf(context).languageCode == 'es'
+                  ? 'Recuperación automática'
+                  : 'Automatic recovery',
+            ),
+            selected: _preference.recover,
+            onSelected: widget.busy
+                ? null
+                : (value) => _save(
+                    SourcePreference(
+                      mode: _preference.mode,
+                      package: _preference.package,
+                      audio: _preference.audio,
+                      edition: _preference.edition,
+                      recover: value,
+                    ),
+                  ),
+          ),
+        TextButton(
+          onPressed: widget.busy
+              ? null
+              : () => UnifiedCatalogStore.savePreference(null, _preference),
+          child: Text('detail.catalog-global'.i18n),
+        ),
+        TextButton(
+          onPressed: widget.busy
+              ? null
+              : () async {
+                  await UnifiedCatalogStore.useGlobalPreference(
+                    catalog.structure.root.id,
+                  );
+                  if (mounted)
+                    setState(
+                      () => _preference = UnifiedCatalogStore.preference(
+                        catalog.structure.root.id,
+                      ),
+                    );
+                },
+          child: Text(
+            es ? 'Restaurar ajustes globales' : 'Use global defaults',
+          ),
+        ),
+        TextButton(
+          onPressed: widget.busy ? null : widget.onLegacy,
+          child: Text('detail.catalog-original'.i18n),
+        ),
+      ],
+    );
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
+        .clamp(1.0, 3.0)
+        .toDouble();
+    final columns = DetailEpisodeLayout.columns(widget.width, scale);
+    final cardWidth = math.max(
+      0.0,
+      (widget.width - (columns - 1) * 12) / columns,
+    );
+    Widget card(int index) {
+      final episode = ordered[index],
+          ranked = rank(episode),
+          best = ranked.firstOrNull;
+      final art = episode.artworkNumber == null
+              ? null
+              : _artwork[episode.artworkNumber],
+          progress = widget.progress[episode.key];
+      final quality = best == null
+          ? null
+          : observations[best.source.package]?.height;
+      final series = best?.source.detail ?? widget.seriesDetail;
+      final caption = best == null
+          ? 'detail.catalog-unavailable'.i18n
+          : [
+              best.source.name,
+              if (quality != null)
+                '${quality}p (${es ? "histórico" : "history"})',
+            ].join(' · ');
+      return _EpisodeCard(
+        key: ValueKey(episode.key),
+        name: "${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
+        title:
+            art?.title ?? ExtensionDetail.readOptionalText(best?.episode.title),
+        subtitle: [
+          caption,
+          if (best != null && best.edition != EpisodeEdition.unknown)
+            editionLabel(best.edition),
+        ].join(' · '),
+        images: [
+          (url: art?.still, headers: null),
+          for (final destination in ranked)
+            (
+              url: destination.episode.thumbnail,
+              headers: destination.source.detail.headers,
+            ),
+        ],
+        seriesImages: _seriesArtwork(series, widget.tmdb),
+        duration:
+            best?.timeline?.canonicalDuration ??
+            progress?.duration ??
+            best?.episode.durationSeconds ??
+            art?.durationSeconds,
+        progress: progress,
+        current: false,
+        listMode: widget.listMode,
+        download: best == null
+            ? null
+            : widget.download?.call(episode, _preference),
+        onTap: best == null || widget.busy
+            ? null
+            : () => unawaited(widget.onPlay(episode, _preference)),
+      );
+    }
+
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: DetailEpisodeToolbar(
+            count: rows.length,
+            summary:
+                '$count/${rows.length} · ${packages.length} ${'detail.catalog-sources'.i18n}',
+            loading: widget.loading || widget.busy || _artLoading,
+            onRetry: _artFailed ? _loadArtwork : null,
+            controls: [
+              seasonMenu,
+              IconButton(
+                tooltip:
+                    (_descending ? 'detail.descending' : 'detail.ascending')
+                        .i18n,
+                onPressed: () => setState(() => _descending = !_descending),
+                icon: Icon(_descending ? Icons.south : Icons.north),
+              ),
+              if (widget.onListMode != null)
+                IconButton(
+                  tooltip: 'detail.toggle-layout'.i18n,
+                  onPressed: () => widget.onListMode!(!widget.listMode),
+                  icon: Icon(
+                    widget.listMode
+                        ? Icons.grid_view_rounded
+                        : Icons.view_list_rounded,
+                  ),
+                ),
+              OutlinedButton.icon(
+                key: const ValueKey('detail-episode-options'),
+                onPressed: () =>
+                    setState(() => _optionsExpanded = !_optionsExpanded),
+                icon: Icon(
+                  _optionsExpanded ? Icons.expand_less : Icons.tune,
+                  size: 18,
+                ),
+                label: Text('detail.episode-options'.i18n),
+              ),
+            ],
+            options: !_optionsExpanded
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      controls,
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(
+                          es ? 'Comparar fuentes' : 'Compare sources',
+                        ),
+                        subtitle: Text(
+                          es
+                              ? 'Mediciones locales; la calidad de cada episodio puede variar.'
+                              : 'Local measurements; quality varies by episode.',
+                        ),
+                        children: [
+                          for (final p in packages.keys)
+                            _sourceQualityRow(
+                              packages[p]!,
+                              observations[p]!,
+                              coverage[p] ?? 0,
+                              es,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+        if (ordered.isEmpty)
+          SliverToBoxAdapter(child: Text('video.no-episodes'.i18n))
+        else if (widget.listMode)
+          SliverList.builder(
+            itemCount: ordered.length,
+            itemBuilder: (context, i) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SizedBox(
+                height: math.max(112.0, 106 * scale),
+                child: card(i),
+              ),
+            ),
+          )
+        else
+          SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              mainAxisExtent: DetailEpisodeLayout.gridHeight(cardWidth, scale),
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => card(i),
+              childCount: ordered.length,
+              addAutomaticKeepAlives: false,
+            ),
+          ),
+      ],
+    );
   }
 }

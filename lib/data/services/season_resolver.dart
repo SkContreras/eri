@@ -80,7 +80,8 @@ abstract final class SeasonResolver {
   static int? number(ExtensionEpisode episode)=>EpisodeOrdinal.read(episode)?.regularNumber;
 
   static List<String> aliases(TMDBDetail? tmdb) => tmdb == null ? const [] :
-      [tmdb.title, tmdb.originalTitle].where((title) => title.trim().isNotEmpty).toSet().toList();
+      [tmdb.title, tmdb.originalTitle,...tmdb.alternativeTitles]
+        .where((title) => title.trim().isNotEmpty).toSet().toList();
 
   static List<SeasonSlice> resolve(ExtensionDetail detail, TMDBDetail? tmdb,
       {Iterable<String> extraAliases = const [],bool regularOnly=false,

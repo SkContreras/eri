@@ -73,8 +73,10 @@ tipado**, sin errores nuevos. Los 67 restantes están en 24 archivos fuera de lo
 cambios de esta optimización. No se desactivaron las reglas del analizador.
 
 La prueba de exportación `preview_discover_test.dart` requiere las imágenes de
-su fixture y `RUNNER_TEMP`; queda fuera de esta batería, como se indica en el
-comando. Sí se ejecutaron las pruebas de geometría, estilos, efectos, tamaños
+su fixture y `RUNNER_TEMP`; se activa con `ERI_DISCOVER_PREVIEW=1` después de
+ejecutar `python3 test/preview_covers.py`. Sin ese indicador se omite en la
+batería normal; con él, cualquier fixture ausente sigue siendo un error.
+El workflow de vistas previas lo activa expresamente. Sí se ejecutaron las pruebas de geometría, estilos, efectos, tamaños
 adaptativos y comportamiento de Descubrir, Hero y YouTube.
 
 No se realizaron mediciones de FPS/RAM/CPU ni una sesión interactiva de vídeo en

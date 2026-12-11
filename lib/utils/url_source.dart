@@ -1,30 +1,228 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/extension.dart';
 
 const _animeYtHome = 'https://animeyt.cc/';
 
 String _packageFor(String address) =>
     'urlsource.${sha256.convert(utf8.encode(address))}';
 
-Future<String> resolveUrlSourceScript(String url, String fallback) async {
-  final uri = Uri.parse(url.trim());
-  if (uri.host != 'animeyt.cc' ||
-      !const {'https', 'http'}.contains(uri.scheme) ||
-      uri.hasPort ||
-      uri.hasQuery ||
-      !const {'', '/', '/tv', '/tv/'}.contains(uri.path)) {
-    return fallback;
-  }
-  final adapter = await rootBundle.loadString('extensions/animeyt.cc.js');
-  return adapter.replaceFirst(
-    RegExp(r'^// @package\s+animeyt\.cc$', multiLine: true),
-    '// @package ${_packageFor(_animeYtHome)}',
-  );
+enum UrlSourceKind { catalog, media, page }
+
+class UrlSourceImport {
+  const UrlSourceImport({required this.script, required this.name,
+    required this.package, required this.kind, required this.itemCount,
+    this.replaces = const {}});
+
+  final String script, name, package;
+  final UrlSourceKind kind;
+  final int itemCount;
+  final Map<String, String> replaces;
 }
 
-/// Generates a single-link extension using only the URL and name entered in ERI.
+class UrlSourceImportException implements Exception {
+  const UrlSourceImportException(this.code);
+  final String code;
+  @override
+  String toString() => 'UrlSourceImportException: $code';
+}
+
+const _catalogAdapters = <String, String>{
+  'tioanime.com': 'extensions/tioanime.js',
+  'animeav1.com': 'extensions/animeav1.com.js',
+  'jkanime.net': 'extensions/jkanime.net.js',
+  'animeyt.cc': 'extensions/animeyt.cc.js',
+};
+
+String _catalogHost(Uri uri) => uri.host.startsWith('www.')
+    ? uri.host.substring(4) : uri.host;
+
+/// Recognizes a site independently of the pasted catalogue/detail path.
+/// Unknown subdomains are deliberately not treated as official adapters.
+String? urlSourceAdapterAsset(Uri uri) =>
+    (!uri.hasPort || uri.port == 80 || uri.port == 443)
+        ? _catalogAdapters[_catalogHost(uri)] : null;
+
+Uri normalizeUrlSource(String value) {
+  var input = value.trim();
+  input = input.replaceFirstMapped(RegExp(r'^(https?)\\://', caseSensitive: false),
+      (match) => '${match[1]}://');
+  if (!input.contains('://') &&
+      RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}(?::\d+)?(?:[/?#]|$)').hasMatch(input)) {
+    input = 'https://$input';
+  }
+  final uri = Uri.tryParse(input);
+  if (uri == null || !const {'http', 'https'}.contains(uri.scheme) ||
+      uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.authority.contains('@') ||
+      RegExp(r'[\s\\\x00-\x1F\x7F]').hasMatch(input)) {
+    throw const UrlSourceImportException('invalid_url');
+  }
+  return uri.removeFragment().replace(path: uri.path.isEmpty ? '/' : uri.path);
+}
+
+Future<String> resolveUrlSourceScript(String url, String fallback) async {
+  final uri = normalizeUrlSource(url);
+  final asset = urlSourceAdapterAsset(uri);
+  if (asset == null) return fallback;
+  final adapter = await rootBundle.loadString(asset);
+  // Keep the identifier used by the previously supported AnimeYT importer.
+  return _catalogHost(uri) == 'animeyt.cc'
+      ? adapter.replaceFirst(
+          RegExp(r'^// @package\s+animeyt\.cc$', multiLine: true),
+          '// @package ${_packageFor(_animeYtHome)}')
+      : adapter;
+}
+
+typedef UrlSourceProbe = Future<List<ExtensionListItem>> Function(
+    Extension extension, String script, DiscoverCancellation cancellation);
+
+bool _unchangedLegacyPlaceholder(String script) {
+  final match = RegExp(r'^const url = ("[^\r\n]+");$', multiLine: true).firstMatch(script);
+  if (match == null) return false;
+  try {
+    final address = jsonDecode(match[1]!) as String;
+    return script == buildUrlSourceScript(address,
+        name: ExtensionUtils.parseExtension(script).name);
+  } catch (_) { return false; }
+}
+
+/// The injectable probe lets import decisions be tested without a network or
+/// native VM. Production uses the same runtime as Search and the detail page.
+class UrlSourceImporter {
+  const UrlSourceImporter({this.probe = _probeUrlSource,
+    this.timeout = const Duration(seconds: 20)});
+  final UrlSourceProbe probe;
+  final Duration timeout;
+
+  Future<UrlSourceImport> prepare(String url, {String name = '',
+      DiscoverCancellation? cancellation}) async {
+    final caller = cancellation ?? DiscoverCancellation();
+    if (caller.cancelled) throw const UrlSourceImportException('cancelled');
+    final uri = normalizeUrlSource(url);
+    final direct = RegExp(r'\.(?:mp4|m3u8)$', caseSensitive: false).hasMatch(uri.path);
+    final asset = urlSourceAdapterAsset(uri);
+    final fallback = buildUrlSourceScript(uri.toString(), name: name);
+    var script = direct ? fallback : await resolveUrlSourceScript(uri.toString(), fallback);
+    if (!direct && asset == null) {
+      final template = await rootBundle.loadString('assets/js/url_source_adapter.js');
+      final metadata = ExtensionUtils.parseExtension(fallback);
+      final values = <String, String>{
+        '__ERI_SOURCE_URL__': uri.toString(),
+        '__ERI_SOURCE_NAME__': name.trim().isEmpty ? '' : metadata.name,
+      };
+      script = '${fallback.substring(0, fallback.indexOf('// ==/JiruHubExtension==') + '// ==/JiruHubExtension=='.length)}\n\n'
+          '${template.replaceAllMapped(RegExp(r'__ERI_SOURCE_(?:URL|NAME)__'),
+              (match) => jsonEncode(values[match[0]]!).replaceAll('@', r'\u0040'))}';
+    } else if (!direct && name.trim().isNotEmpty) {
+      final display = ExtensionUtils.parseExtension(fallback).name;
+      script = script.replaceFirst(RegExp(r'^// @name\s+[^\r\n]+', multiLine: true),
+          '// @name $display');
+    }
+    var extension = ExtensionUtils.parseExtension(script);
+    final operation = DiscoverCancellation();
+    var timedOut = false;
+    final detach = caller.onCancel(operation.cancel);
+    final timer = Timer(timeout, () {
+      timedOut = true;
+      operation.cancel(const UrlSourceImportException('timeout'));
+    });
+    try {
+      final interrupted = Completer<List<ExtensionListItem>>();
+      final cancelProbe = operation.onCancel((_) {
+        if (!interrupted.isCompleted) {
+          interrupted.completeError(UrlSourceImportException(timedOut ? 'timeout' : 'cancelled'));
+        }
+      });
+      late final List<ExtensionListItem> items;
+      try {
+        items = direct
+            ? [ExtensionListItem(title: extension.name, url: uri.toString())]
+            : await Future.any([probe(extension, script, operation), interrupted.future]);
+      } finally { cancelProbe(); }
+      if (caller.cancelled) throw const UrlSourceImportException('cancelled');
+      if (timedOut) throw const UrlSourceImportException('timeout');
+      final valid = items.where((item) {
+        final destination = Uri.tryParse(item.url);
+        return item.title.trim().isNotEmpty && destination != null &&
+            const {'http', 'https'}.contains(destination.scheme) &&
+            destination.host.isNotEmpty && destination.userInfo.isEmpty;
+      }).toList(growable: false);
+      if (valid.isEmpty) throw const UrlSourceImportException('empty_catalog');
+      final kind = direct ? UrlSourceKind.media :
+          asset == null && valid.length == 1 && valid.single.url == uri.toString()
+              ? UrlSourceKind.page : UrlSourceKind.catalog;
+      if (kind == UrlSourceKind.catalog && asset == null) {
+        // Different catalogue paths/locale queries update one site integration.
+        // This identifier is independent of the URL actually requested.
+        final canonical = Uri(scheme: 'https', host: uri.host, path: '/').toString();
+        script = script.replaceFirst(RegExp(r'^// @package\s+[^\r\n]+', multiLine: true),
+            '// @package ${_packageFor(canonical)}');
+        extension = ExtensionUtils.parseExtension(script);
+      }
+      final knownHost = _catalogHost(uri);
+      final origins = asset == null ? {uri.origin} : {
+        'https://$knownHost', 'http://$knownHost',
+        'https://www.$knownHost', 'http://www.$knownHost',
+      };
+      final replaces = kind == UrlSourceKind.catalog
+          ? await ExtensionUtils.legacyUrlSourcesFor(uri,
+              except: extension.package, origins: origins,
+              isGenerated: _unchangedLegacyPlaceholder)
+          : const <String, String>{};
+      if (caller.cancelled) throw const UrlSourceImportException('cancelled');
+      if (timedOut) throw const UrlSourceImportException('timeout');
+      return UrlSourceImport(script: script, name: extension.name,
+          package: extension.package, kind: kind, itemCount: valid.length,
+          replaces: replaces);
+    } on UrlSourceImportException { rethrow;
+    } catch (error) {
+      if (caller.cancelled) throw const UrlSourceImportException('cancelled');
+      if (timedOut || error is TimeoutException) throw const UrlSourceImportException('timeout');
+      final message = error.toString();
+      if (message.contains('TimeoutException')) throw const UrlSourceImportException('timeout');
+      if (message.contains('SourcePageException: blocked') || RegExp(r'\b(?:401|403|429)\b').hasMatch(message)) {
+        throw const UrlSourceImportException('blocked');
+      }
+      if (message.contains('SourcePageException: unsupported')) {
+        throw const UrlSourceImportException('unsupported');
+      }
+      throw const UrlSourceImportException('network');
+    } finally { timer.cancel(); detach(); }
+  }
+}
+
+Future<List<ExtensionListItem>> _probeUrlSource(Extension extension, String script,
+    DiscoverCancellation cancellation) async {
+  final runtime = ExtensionService.deferred(extension, script: script);
+  try {
+    return await DiscoverRequestScheduler.shared.schedule(runtime, cancellation,
+        () => runtime.latest(1));
+  } finally { unawaited(runtime.retire()); }
+}
+
+Future<UrlSourceImport> prepareUrlSource(String url, {String name = '',
+    DiscoverCancellation? cancellation}) =>
+    const UrlSourceImporter().prepare(url, name: name, cancellation: cancellation);
+
+Future<void> installUrlSource(UrlSourceImport source,
+    {DiscoverCancellation? cancellation}) async {
+  if (cancellation?.cancelled == true) throw const UrlSourceImportException('cancelled');
+  try {
+    await ExtensionUtils.installValidatedScript(source.script,
+        cancellation: cancellation, replaceLegacy: source.replaces);
+  } catch (_) {
+    throw UrlSourceImportException(cancellation?.cancelled == true ? 'cancelled' : 'install_failed');
+  }
+}
+
+/// Keeps the persisted direct-link format stable. HTML registration must use
+/// prepareUrlSource so a homepage is never accepted without catalog preflight.
 String buildUrlSourceScript(String url, {String name = ''}) {
   final input = url.trim();
   final uri = Uri.tryParse(input);

@@ -1,3 +1,6 @@
+import 'package:jiruhub/views/pages/downloads_page.dart';
+import 'package:jiruhub/views/pages/identify_anime_page.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -6,6 +9,8 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -50,6 +55,14 @@ final router = GoRouter(
           builder: (context, state) => _animation(const HomePage()),
         ),
         GoRoute(
+          path: '/identify',
+          builder: (context, state) => _animation(const IdentifyAnimePage()),
+        ),
+        GoRoute(
+          path: '/downloads',
+          builder: (context, state) => _animation(const DownloadsPage()),
+        ),
+        GoRoute(
           path: '/favorites',
           builder: (context, state) => _animation(
             FavoritesPage(
@@ -61,7 +74,9 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/search',
-          builder: (context, state) => _animation(SearchPage(initialQuery: state.uri.queryParameters['q'])),
+          builder: (context, state) => _animation(SearchPage(initialQuery: state.uri.queryParameters['q'],
+            initialType: state.uri.queryParameters['type']=='anime' ? ExtensionType.bangumi : null,
+            initialAnimeId: int.tryParse(state.uri.queryParameters['animeId']??''))),
         ),
         GoRoute(
           path: '/search_extension',
@@ -128,7 +143,10 @@ final router = GoRouter(
               return Center(child: Text('search.invalid-destination'.i18n));
             }
             return _animation(DetailPage(url: url!, package: package!,
-              tag: DiscoverNavigation.detailTag(package, url)));
+              tag: DiscoverNavigation.detailTag(package, url),
+              scenePlayback: state.extra is ScenePlaybackIntent ? state.extra as ScenePlaybackIntent : null,
+              historyPlayback: state.extra is HistoryPlaybackIntent ? state.extra as HistoryPlaybackIntent : null,
+              searchCatalogHint:state.extra is SearchCatalogHint?state.extra as SearchCatalogHint:null));
           },
         ),
       ],

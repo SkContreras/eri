@@ -1,0 +1,58 @@
+name: Verificar fuentes por URL
+on:
+  push:
+    branches: [main, 'feat/episode-downloads']
+    paths:
+      - 'lib/utils/url_source.dart'
+      - 'lib/utils/extension.dart'
+      - 'lib/data/services/extension_service.dart'
+      - 'lib/data/services/public_source_page.dart'
+      - 'lib/views/dialogs/add_url_source_dialog.dart'
+      - 'lib/views/pages/extension/**'
+      - 'assets/js/url_source_adapter.js'
+      - 'assets/i18n/**'
+      - 'extensions/tioanime.js'
+      - 'extensions/jkanime.net.js'
+      - 'extensions/animeav1.com.js'
+      - 'extensions/animeyt.cc.js'
+      - 'test/*url_source*'
+      - 'test/public_source_page_test.dart'
+      - '.github/workflows/verify-url-sources.yml'
+      - 'pubspec*'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+jobs:
+  sources:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter 3.50.1
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Preparar QuickJS nativo en Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-source-test"
+          echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-source-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
+      - name: Probar detección, instalación, cancelación y transporte
+        run: flutter test --no-pub --reporter expanded test/url_source_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart test/extension_lifecycle_test.dart test/extension_javascript_runtime_native_test.dart
+      - name: Probar los lectores de catálogos y episodios
+        run: node --test test/generic_url_source_adapter.test.cjs test/url_source_adapters.test.cjs
+      - name: Analizar la integración
+        if: success() || failure()
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/utils/url_source.dart lib/utils/extension.dart lib/data/services/extension_service.dart lib/data/services/public_source_page.dart lib/views/dialogs/add_url_source_dialog.dart lib/views/pages/extension/extension_page.dart test/url_source_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart

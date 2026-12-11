@@ -1,0 +1,424 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/services/anime_scene_lookup.dart';
+import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/views/pages/identify_anime_page.dart';
+
+const _channel = MethodChannel('sameeri/anime_scene_clipboard');
+const _preview = Key('scene-image-preview');
+const _identify = Key('scene-identify');
+
+class _Picker extends FilePicker {
+  FilePickerResult? result;
+  Object? error;
+  int calls = 0;
+  List<String>? extensions;
+  bool? requestedBytes;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    void Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 30,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    calls++;
+    extensions = allowedExtensions;
+    requestedBytes = withData;
+    if (error != null) throw error!;
+    return result;
+  }
+}
+
+class _Source extends ExtensionService {
+  _Source() {
+    extension = Extension(
+      package: 'scene.test',
+      name: 'Test source',
+      version: '1',
+      author: '',
+      lang: 'es',
+      license: '',
+      type: ExtensionType.bangumi,
+      webSite: '',
+    );
+    isinit = true;
+  }
+}
+
+ScenePlaybackDestination _destination() => ScenePlaybackDestination(
+  package: 'scene.test',
+  url: '/anime/73',
+  intent: ScenePlaybackIntent(
+    anilistId: 73,
+    aliases: ['Recognized anime'],
+    episode: '5',
+    episodeIsAmbiguous: false,
+    runtime: _Source(),
+    package: 'scene.test',
+    url: '/anime/73',
+    preference: const SourcePreference(),
+    episodeUrl: '/episode/5',
+  ),
+);
+
+Map<String, Object?> _response() => {
+  'error': '',
+  'result': [
+    {
+      'anilist': {
+        'id': 73,
+        'isAdult': false,
+        'title': {'english': 'Recognized anime', 'romaji': 'Anime romaji', 'native': 'アニメ'},
+      },
+      'episode': 5,
+      'from': 120.5,
+      'to': 121.5,
+      'similarity': .97,
+    },
+  ],
+};
+
+Future<Uint8List> _image() async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(const ui.Color(0xff336699), ui.BlendMode.src);
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(64, 36);
+  try {
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return Uint8List.fromList(data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  } finally {
+    image.dispose();
+    picture.dispose();
+  }
+}
+
+Future<void> _show(
+  WidgetTester tester, {
+  AnimeSceneLookup? lookup,
+  ScenePlaybackResolver? resolve,
+  ScenePlaybackNavigation? open,
+  GlobalKey<NavigatorState>? navigatorKey,
+  double width = 1000,
+  double scale = 1,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, 1000);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      navigatorKey: navigatorKey,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: IdentifyAnimePage(
+          lookup: lookup ?? AnimeSceneLookup(transport: (_, __) async => _response()),
+          resolvePlayback: resolve,
+          openPlayback: open,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _paste(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await _finishInput(tester);
+}
+
+// Native image decoding and file reads need the real event loop. Keep UI
+// animations in the test clock and wait only for the bounded input operation.
+Future<void> _finishInput(WidgetTester tester) async {
+  await tester.pump();
+  await tester.runAsync(() async {
+    for (var attempt = 0; attempt < 200; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await tester.pump();
+      if (find.byKey(const Key('scene-cancel')).evaluate().isEmpty) return;
+    }
+  });
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 5),
+  );
+}
+
+Future<void> _recognize(WidgetTester tester) async {
+  await _paste(tester);
+  await tester.ensureVisible(find.byKey(_identify));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(_identify));
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(find.byKey(const Key('scene-match-0')), 300);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  late Uint8List png;
+  late _Picker picker;
+  late FilePicker originalPicker;
+  setUpAll(() async {
+    png = await _image();
+  });
+  setUp(() {
+    originalPicker = FilePicker.platform;
+    FilePicker.platform = picker = _Picker();
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
+      expect(call.method, 'readImage');
+      return png;
+    });
+  });
+  tearDown(() {
+    FilePicker.platform = originalPicker;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
+  });
+
+  testWidgets('Ctrl+V previews locally, Identify returns a clickable anime and episode', (tester) async {
+    var requests = 0;
+    SceneMatch? resolved;
+    ScenePlaybackDestination? opened;
+    final destination = _destination();
+    await _show(
+      tester,
+      lookup: AnimeSceneLookup(
+        transport: (bytes, _) async {
+          requests++;
+          expect(bytes.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+          return _response();
+        },
+      ),
+      resolve: (match, {required current, cancellation}) async {
+        expect(current(), isTrue);
+        resolved = match;
+        return destination;
+      },
+      open: (_, value) async {
+        opened = value;
+      },
+    );
+    expect(tester.widget<FilledButton>(find.byKey(_identify)).onPressed, isNull);
+    await _paste(tester);
+    expect(find.byKey(_preview), findsOneWidget);
+    expect(requests, 0, reason: 'Pasting must not upload before Identify.');
+    await tester.tap(find.byKey(_identify));
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    await tester.ensureVisible(find.text('Recognized anime'));
+    await tester.tap(find.text('Recognized anime'));
+    await tester.pumpAndSettle();
+    expect(resolved?.anilistId, 73);
+    expect(resolved?.episode, '5');
+    expect(resolved?.searchAliases, contains('アニメ'));
+    expect(opened, same(destination));
+    expect(opened?.intent.episodeUrl, '/episode/5');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selecting a local downloaded image normalizes it and restores paste focus', (tester) async {
+    final directory = Directory.systemTemp.createTempSync('eri-scene-picker-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/capture.png')..writeAsBytesSync(png);
+    picker.result = FilePickerResult([PlatformFile(name: 'capture.png', path: file.path, size: png.length)]);
+    await _show(tester);
+    await tester.tap(find.byKey(const Key('scene-select-image')));
+    await _finishInput(tester);
+    expect(picker.calls, 1);
+    expect(picker.extensions, containsAll(['jpg', 'png', 'webp', 'bmp']));
+    expect(picker.requestedBytes, isFalse);
+    expect(find.byKey(_preview), findsOneWidget);
+    var clipboardCalls = 0;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (_) async {
+      clipboardCalls++;
+      return png;
+    });
+    await _paste(tester);
+    expect(clipboardCalls, 1);
+    expect(find.byKey(_preview), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('picker bytes work without a local path and cancelling keeps the preview', (tester) async {
+    picker.result = FilePickerResult([PlatformFile(name: 'capture.png', bytes: png, size: png.length)]);
+    await _show(tester);
+    await tester.tap(find.byKey(const Key('scene-select-image')));
+    await _finishInput(tester);
+    expect(find.byKey(_preview), findsOneWidget);
+    picker.result = null;
+    await tester.tap(find.byKey(const Key('scene-select-image')));
+    await _finishInput(tester);
+    expect(find.byKey(_preview), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(_identify)).onPressed, isNotNull);
+  });
+
+  testWidgets('Linux uses the native chooser if desktop picker programs are missing', (tester) async {
+    final directory = Directory.systemTemp.createTempSync('eri-scene-native-picker-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/capture.png')..writeAsBytesSync(png);
+    picker.error = StateError('No zenity, kdialog or qarma');
+    var nativeCalls = 0;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
+      expect(call.method, 'pickImage');
+      nativeCalls++;
+      return file.path;
+    });
+    await _show(tester);
+    await tester.tap(find.byKey(const Key('scene-select-image')));
+    await _finishInput(tester);
+    expect(nativeCalls, 1);
+    expect(find.byKey(_preview), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(_identify)).onPressed, isNotNull);
+  }, skip: !Platform.isLinux);
+
+  testWidgets('clipboard size and empty errors remain distinct and retryable', (tester) async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (_) async => throw PlatformException(code: 'image_size'),
+    );
+    await _show(tester);
+    await _paste(tester);
+    expect(find.textContaining('Image too large'), findsOneWidget);
+    expect(find.textContaining('No image in the clipboard'), findsNothing);
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (_) async => null);
+    await _paste(tester);
+    expect(find.textContaining('No image in the clipboard'), findsOneWidget);
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (_) async => png);
+    await _paste(tester);
+    expect(find.byKey(_preview), findsOneWidget);
+    expect(find.textContaining('No image in the clipboard'), findsNothing);
+  });
+
+  testWidgets('card and play button cannot start duplicate source lookups', (tester) async {
+    final pending = Completer<ScenePlaybackDestination?>();
+    var resolutions = 0, navigations = 0;
+    await _show(
+      tester,
+      resolve: (match, {required current, cancellation}) {
+        resolutions++;
+        return pending.future;
+      },
+      open: (_, __) async {
+        navigations++;
+      },
+    );
+    await _recognize(tester);
+    await tester.tap(find.byKey(const Key('scene-watch-0')));
+    await tester.pump();
+    await tester.tap(find.text('Recognized anime'));
+    await tester.tap(find.byKey(const Key('scene-watch-0')));
+    expect(resolutions, 1);
+    pending.complete(_destination());
+    await tester.pumpAndSettle();
+    expect(navigations, 1);
+  });
+
+  testWidgets('cancelling source lookup rejects a late destination', (tester) async {
+    final pending = Completer<ScenePlaybackDestination?>();
+    ({bool Function() current, DiscoverCancellation? cancellation})? pendingState;
+    var navigations = 0;
+    await _show(
+      tester,
+      resolve: (match, {required current, cancellation}) {
+        pendingState = (current: current, cancellation: cancellation);
+        return pending.future;
+      },
+      open: (_, __) async {
+        navigations++;
+      },
+    );
+    await _recognize(tester);
+    await tester.tap(find.text('Recognized anime'));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('scene-cancel')));
+    await tester.tap(find.byKey(const Key('scene-cancel')));
+    await tester.pump();
+    expect(pendingState!.current(), isFalse);
+    expect(pendingState!.cancellation?.cancelled, isTrue);
+    pending.complete(_destination());
+    await tester.pumpAndSettle();
+    expect(navigations, 0);
+    expect(find.byKey(const Key('scene-match-0')), findsOneWidget);
+  });
+
+  testWidgets('a source lookup cannot navigate after another route takes focus', (tester) async {
+    final pending = Completer<ScenePlaybackDestination?>();
+    final navigator = GlobalKey<NavigatorState>();
+    var navigations = 0;
+    await _show(
+      tester,
+      navigatorKey: navigator,
+      resolve: (_, {required current, cancellation}) => pending.future,
+      open: (_, __) async {
+        navigations++;
+      },
+    );
+    await _recognize(tester);
+    await tester.tap(find.text('Recognized anime'));
+    await tester.pump();
+    unawaited(
+      navigator.currentState!.push<void>(MaterialPageRoute(builder: (_) => const Scaffold(body: Text('Another page')))),
+    );
+    await tester.pump();
+    pending.complete(_destination());
+    await tester.pumpAndSettle();
+    expect(navigations, 0);
+    expect(find.text('Another page'), findsOneWidget);
+  });
+
+  testWidgets('leaving during recognition discards a late provider response', (tester) async {
+    final pending = Completer<Object?>();
+    await _show(tester, lookup: AnimeSceneLookup(transport: (_, __) => pending.future));
+    await _paste(tester);
+    await tester.tap(find.byKey(_identify));
+    await tester.pump();
+    await tester.pumpWidget(const MaterialApp(home: Text('Closed')));
+    pending.complete(_response());
+    await tester.pumpAndSettle();
+    expect(find.text('Closed'), findsOneWidget);
+    expect(find.text('Recognized anime'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no verified source leaves the result and a manual search action', (tester) async {
+    await _show(tester, resolve: (_, {required current, cancellation}) async => null);
+    await _recognize(tester);
+    await tester.tap(find.text('Recognized anime'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No verified source was found'), findsOneWidget);
+    expect(find.byKey(const Key('scene-match-0')), findsOneWidget);
+    expect(find.text('Search by title'), findsOneWidget);
+  });
+
+  testWidgets('narrow layout and large text keep image inputs and result usable', (tester) async {
+    await _show(tester, width: 360, scale: 1.5, resolve: (_, {required current, cancellation}) async => null);
+    await _recognize(tester);
+    expect(find.text('Recognized anime'), findsOneWidget);
+    expect(find.byKey(const Key('scene-watch-0')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

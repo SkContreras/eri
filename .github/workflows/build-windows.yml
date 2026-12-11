@@ -3,7 +3,7 @@ name: Compilar Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/windows-desktop]
+    branches: [main, codex/windows-desktop, 'feat/episode-downloads']
     paths:
       - .github/workflows/build-windows.yml
       - scripts/build-windows.ps1

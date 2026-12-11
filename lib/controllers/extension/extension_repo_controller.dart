@@ -1,6 +1,7 @@
 import 'dart:convert';
+import 'package:dio/dio.dart';
+import 'package:jiruhub/utils/settings_validation.dart';
 
-import 'package:fluent_ui/fluent_ui.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -10,6 +11,8 @@ class ExtensionRepoPageController extends GetxController {
   List<Map<String, String>> extensions = [];
 
   final isLoading = false.obs;
+  CancelToken? _request;
+  int _generation=0;
   final isError = false.obs;
   final search = ''.obs;
   final Rx<ExtensionType?> searchType = Rx(null);
@@ -25,14 +28,20 @@ class ExtensionRepoPageController extends GetxController {
     super.onInit();
   }
 
-  onRefresh() async {
+  Future<void> onRefresh() async {
+    final generation=++_generation;
+    _request?.cancel();
+    final token=CancelToken();_request=token;
+    bool current()=>!isClosed&&generation==_generation&&!token.isCancelled;
     isLoading.value = true;
     isError.value = false;
 
     try {
-      final url = '${JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl)}/index.json';
-      debugPrint('🔍 Extension repo URL: $url');
-      final res = await dio.get<String>(url);
+      final raw=JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl);
+      final base=raw is String?SettingsValidation.repository(raw):null;
+      if(base==null)throw const FormatException('Invalid repository URL');
+      final res=await dio.get<String>('$base/index.json',cancelToken:token);
+      if(!current())return;
       final Object? index = jsonDecode(res.data!);
       if (index is! List<Object?>) throw const FormatException('Invalid extension repository index');
       final allowAdult = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
@@ -45,11 +54,12 @@ class ExtensionRepoPageController extends GetxController {
               if (row['nsfw'] is bool) 'nsfw': row['nsfw'].toString(),
             },
       ];
-    } catch (e) {
-      isError.value = true;
-      debugPrint('❌ Extension repo error: ${e.toString()}');
+    } catch (_) {
+      if(current()){extensions=[];isError.value=true;}
     } finally {
-      isLoading.value = false;
+      if(current())isLoading.value=false;
     }
   }
+  @override
+  void onClose(){++_generation;_request?.cancel();super.onClose();}
 }

@@ -66,7 +66,7 @@ class SettingsExpanderTile extends StatelessWidget {
             appBar: AppBar(
               title: Text(title),
             ),
-            body: content,
+            body: SafeArea(child: SingleChildScrollView(padding:const EdgeInsets.all(16),child:content)),
           ),
         );
       },

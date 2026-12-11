@@ -211,6 +211,7 @@ class ExtensionEpisode {
     this.episodeNumber,
     this.episodeOrdinal,
     this.edition,
+    this.downloadLocatorStable = false,
   });
   final String name;
   final String url;
@@ -224,6 +225,8 @@ class ExtensionEpisode {
   final int? episodeNumber;
   @JsonKey(fromJson: ExtensionDetail.readOptionalText)
   final String? episodeOrdinal;
+  /// Opt in only for a public, stable episode locator without credentials.
+  final bool downloadLocatorStable;
   @JsonKey(fromJson: ExtensionDetail.readOptionalText)
   final String? edition;
 
@@ -241,19 +244,40 @@ class ExtensionBangumiWatch {
     this.subtitles,
     this.headers,
     this.audioTrack,
+    this.downloadAllowed,
   });
   final ExtensionWatchBangumiType type;
   final String url;
   final List<ExtensionBangumiWatchSubtitle>? subtitles;
   late Map<String, String>? headers;
   late String? audioTrack;
+  /// Optional download capability. Older extensions omit it; an explicit
+  /// false disables downloads for this media even when it can be played.
+  @JsonKey(fromJson: readDownloadAllowed, includeIfNull: false)
+  final bool? downloadAllowed;
+  static bool? readDownloadAllowed(Object? value) =>
+      value == null ? null : value == true;
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  List<ExtensionBangumiWatch> downloadAlternatives = const [];
   @JsonKey(includeFromJson: false, includeToJson: false)
   String? browserFallbackUrl;
   @JsonKey(includeFromJson: false, includeToJson: false)
   List<ExtensionBangumiWatch> publicStreams = const [];
 
-  factory ExtensionBangumiWatch.fromJson(Map<String, dynamic> json) =>
-      _$ExtensionBangumiWatchFromJson(json);
+  factory ExtensionBangumiWatch.fromJson(Map<String, dynamic> json) {
+    final result = _$ExtensionBangumiWatchFromJson(json);
+    final alternatives = json['downloadAlternatives'];
+    if (alternatives is List) {
+      final rows = <ExtensionBangumiWatch>[];
+      for (final row in alternatives.take(8)) {
+        if (row is! Map) continue;
+        try { rows.add(_$ExtensionBangumiWatchFromJson(Map<String, dynamic>.from(row))); }
+        catch (_) { /* Ignore malformed optional alternatives. */ }
+      }
+      result.downloadAlternatives = List.unmodifiable(rows);
+    }
+    return result;
+  }
 
   Map<String, dynamic> toJson() => _$ExtensionBangumiWatchToJson(this);
 }

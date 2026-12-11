@@ -6,7 +6,7 @@ import 'package:jiruhub/views/widgets/home/home_media_poster.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
-import 'package:jiruhub/views/widgets/home/home_favorites.dart';
+import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'package:jiruhub/views/widgets/home/streaming_home.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -31,8 +31,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildContent() {
     return Obx(
       () {
-        if (c.resents.isEmpty &&
-            c.favorites.values.every((element) => element.isEmpty)) {
+        if (c.resents.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -59,26 +58,16 @@ class _HomePageState extends State<HomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (c.resents.isNotEmpty) ...[
+                if (c.resents.any((h) => h.type == ExtensionType.bangumi)) ...[
+                  ContinueWatching(histories: c.resents.toList()),
+                  const SizedBox(height: 16),
+                ],
+                if (c.resents.any((h) => h.type != ExtensionType.bangumi)) ...[
                   HomeRecent(
-                    data: c.resents,
+                    data: c.resents.where((h) => h.type != ExtensionType.bangumi).toList(),
                   ),
                   const SizedBox(height: 16),
                 ],
-                if (c.favorites.isNotEmpty) ...[
-                  HomeFavorites(
-                    type: ExtensionType.bangumi,
-                    data: c.favorites[ExtensionType.bangumi]!,
-                  ),
-                  HomeFavorites(
-                    type: ExtensionType.manga,
-                    data: c.favorites[ExtensionType.manga]!,
-                  ),
-                  HomeFavorites(
-                    type: ExtensionType.fikushon,
-                    data: c.favorites[ExtensionType.fikushon]!,
-                  ),
-                ]
               ],
             ),
           ),

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -129,7 +131,10 @@ void main() {
     expect(storedArtworkFile('https://example.invalid/a.png'),isNull);
     expect(storedArtworkFile('ftp://example.invalid/a.png'),isNull);
     expect(storedArtworkFile('/tmp/history.png')?.path,'/tmp/history.png');
-    expect(storedArtworkFile('file:///tmp/history.png')?.path,'/tmp/history.png');
+    expect(
+      storedArtworkFile('file:///tmp/history.png')?.path,
+      Platform.isWindows ? r'\tmp\history.png' : '/tmp/history.png',
+    );
   });
 
   testWidgets('recommendations and favorites use the shared renderer and preserve content', (tester) async {

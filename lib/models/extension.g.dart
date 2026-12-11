@@ -151,6 +151,7 @@ ExtensionEpisode _$ExtensionEpisodeFromJson(Map<String, dynamic> json) =>
       episodeNumber: ExtensionListItem.readPositiveInt(json['episodeNumber']),
       episodeOrdinal: ExtensionDetail.readOptionalText(json['episodeOrdinal']),
       edition: ExtensionDetail.readOptionalText(json['edition']),
+      downloadLocatorStable: json['downloadLocatorStable'] == true,
     );
 
 Map<String, dynamic> _$ExtensionEpisodeToJson(ExtensionEpisode instance) =>
@@ -163,6 +164,7 @@ Map<String, dynamic> _$ExtensionEpisodeToJson(ExtensionEpisode instance) =>
       'episodeNumber': instance.episodeNumber,
       'episodeOrdinal': instance.episodeOrdinal,
       'edition': instance.edition,
+      'downloadLocatorStable': instance.downloadLocatorStable,
     };
 
 ExtensionBangumiWatch _$ExtensionBangumiWatchFromJson(
@@ -178,6 +180,8 @@ ExtensionBangumiWatch _$ExtensionBangumiWatchFromJson(
         (k, e) => MapEntry(k, e as String),
       ),
       audioTrack: json['audioTrack'] as String?,
+      downloadAllowed:
+          ExtensionBangumiWatch.readDownloadAllowed(json['downloadAllowed']),
     );
 
 Map<String, dynamic> _$ExtensionBangumiWatchToJson(
@@ -188,6 +192,8 @@ Map<String, dynamic> _$ExtensionBangumiWatchToJson(
       'subtitles': instance.subtitles,
       'headers': instance.headers,
       'audioTrack': instance.audioTrack,
+      if (instance.downloadAllowed != null)
+        'downloadAllowed': instance.downloadAllowed,
     };
 
 const _$ExtensionWatchBangumiTypeEnumMap = {

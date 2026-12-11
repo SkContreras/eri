@@ -42,6 +42,7 @@ class CatalogResults {
   CatalogResults(List<SearchResult> sources, String query, {
     Iterable<CatalogMedia> cachedMedia = const [],
     Map<CatalogDestination, CatalogEvidence> localEvidence = const {},
+    int? preferredAnimeId,
   }) {
     final index = DiscoverIdentityIndex(cachedMedia);
     final buckets = <(ExtensionType, bool, String), List<({
@@ -139,8 +140,9 @@ class CatalogResults {
 
     _normalizePopularity();
     final text = _titleKey(query);
-    if (text.isNotEmpty) {
+    if (text.isNotEmpty || preferredAnimeId!=null) {
       int rank(CatalogTitle group) {
+        if(preferredAnimeId!=null&&group.anilistId==preferredAnimeId&&!group.identityConflict)return -1;
         final keys = group.matches.map((m) => _titleKey(m.item.title));
         if (keys.contains(text)) return 0;
         if (keys.any((key) => key.startsWith(text))) return 1;
@@ -225,24 +227,28 @@ class CatalogResultsCache {
   List<CatalogMedia>? _media;
   Map<CatalogDestination, CatalogEvidence>? _evidence;
   String? _query;
+  int? _preferredAnimeId;
   CatalogResults? _catalog;
 
   CatalogResults resolve(List<SearchResult> sources, String query, {
     Iterable<CatalogMedia> media = const [],
     Map<CatalogDestination, CatalogEvidence> evidence = const {},
+    int? preferredAnimeId,
   }) {
     final snapshot = [
       for (final source in sources)
         (source: source.runitme.extension, rows: source.result),
     ];
     final rows = media.toList(growable: false);
-    if (_catalog != null && _query == query && listEquals(_sources, snapshot) &&
+    if (_catalog != null && _query == query && _preferredAnimeId==preferredAnimeId && listEquals(_sources, snapshot) &&
         listEquals(_media, rows) && mapEquals(_evidence, evidence)) return _catalog!;
     _sources = snapshot;
     _media = rows;
     _evidence = Map.of(evidence);
     _query = query;
-    return _catalog = CatalogResults(sources, query, cachedMedia: rows, localEvidence: evidence);
+    _preferredAnimeId=preferredAnimeId;
+    return _catalog = CatalogResults(sources, query, cachedMedia: rows, localEvidence: evidence,
+      preferredAnimeId:preferredAnimeId);
   }
 }
 
@@ -251,12 +257,19 @@ class CatalogResultsCache {
 class CatalogDisplayGroup {
   CatalogDisplayGroup(Iterable<CatalogMatch> rows, {
     this.possible = false, this.artwork = false,this.canonicalRoot,this.canonicalTitle,
-  }) : matches = List.unmodifiable(rows);
+    Map<CatalogDestination,int> verifiedReleases=const {},
+  }) : matches = List.unmodifiable(rows),verifiedReleases=Map.unmodifiable(verifiedReleases);
 
   final List<CatalogMatch> matches;
   final bool possible, artwork;
   final int? canonicalRoot;
   final String? canonicalTitle;
+  // A series root is never substituted for a sequel's release ID.
+  final Map<CatalogDestination,int> verifiedReleases;
+  int? releaseFor(CatalogMatch match)=>verifiedReleases[(package:match.source.package,url:match.item.url)];
+  bool get verified => !possible&&!artwork&&matches.isNotEmpty&&
+    matches.every((m)=>releaseFor(m)!=null)&&
+    (canonicalRoot!=null||matches.map(releaseFor).toSet().length==1);
   late final int sourceCount = matches.map((match) => match.source.package).toSet().length;
 }
 
@@ -273,7 +286,7 @@ class CatalogProjection {
   CatalogProjection(List<CatalogTitle> rows, {List<CatalogTitle>? allTitles,
     Map<int,({int root,String title})> series=const {},
     Map<CatalogDestination,({int root,int release,String title})> bindings=const {},
-  }) : _rows = rows {
+  }) : _rows = rows, _bindings=bindings {
     final official=<CatalogTitle,({int root,String title})>{};
     for(final row in allTitles??rows){
       if(row.identityConflict||row.matches.any((m)=>m.source.type!=ExtensionType.bangumi||m.source.nsfw))continue;
@@ -348,13 +361,14 @@ class CatalogProjection {
           final members=byRoot[verified.root]!;
           final matches=[for(final member in members.where((m)=>m.anilistId==verified.root))...member.matches,
             for(final member in members.where((m)=>m.anilistId!=verified.root))...member.matches];
-          display.add(CatalogDisplayGroup(matches,canonicalRoot:verified.root,canonicalTitle:verified.title));
+          display.add(CatalogDisplayGroup(matches,canonicalRoot:verified.root,canonicalTitle:verified.title,
+            verifiedReleases:{for(final member in members)..._verified(member)}));
         }
         continue;
       }
       final association = associations[row];
       if (association == null) {
-        display.add(CatalogDisplayGroup(row.matches));
+        display.add(CatalogDisplayGroup(row.matches,verifiedReleases:_verified(row)));
       } else if (emitted.add(association)) {
         final candidates = selected[association]!;
         display.add(CatalogDisplayGroup(candidates.expand((t) => t.matches),
@@ -366,6 +380,23 @@ class CatalogProjection {
   }
 
   final List<CatalogTitle> _rows;
+  final Map<CatalogDestination,({int root,int release,String title})> _bindings;
+  Map<CatalogDestination,int> _verified(CatalogTitle row) {
+    if(row.identityConflict)return const {};
+    final result=<CatalogDestination,int>{};
+    for(final m in row.matches){
+      if(m.source.type!=ExtensionType.bangumi||m.source.nsfw)continue;
+      final key=(package:m.source.package,url:m.item.url);
+      final known=_bindings[key]?.release;
+      final id=row.anilistId??known;
+      if(id==null||id<=0||known!=null&&known!=id||
+          m.item.anilistId!=null&&m.item.anilistId!=id)continue;
+      final art=DiscoverIdentityIndex.artworkAniListId(m.item.cover);
+      if(art!=null&&art!=id)continue;
+      result[key]=id;
+    }
+    return result;
+  }
   late final List<CatalogDisplayGroup> groups;
   late final Map<String, List<CatalogDisplayGroup>> sections = _sections();
 
@@ -377,7 +408,7 @@ class CatalogProjection {
         (byPackage[match.source.package] ??= []).add(match);
       }
       for (final entry in byPackage.entries) {
-        (result[entry.key] ??= []).add(CatalogDisplayGroup(entry.value));
+        (result[entry.key] ??= []).add(CatalogDisplayGroup(entry.value,verifiedReleases:_verified(row)));
       }
     }
     return result;

@@ -1,0 +1,300 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+function extension(name) {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'extensions', name + '.js'), 'utf8');
+  const Type = vm.runInNewContext(
+    source.replace('export default class extends Extension', '(class extends Extension') + ')',
+    {Extension: class {}, encodeURIComponent},
+  );
+  const instance = new Type();
+  instance.getSetting = async () => '';
+  return instance;
+}
+
+// Small fixtures preserve the public site's markup/data shapes without copying
+// whole pages. TioAnime and AnimeAV1 shapes were checked against their public
+// catalogue, Naruto search, and Naruto detail responses on 2026-12-11.
+const tioCatalog = `
+  <ul class="animes list-unstyled row">
+    <li><article class="anime">
+      <a href="/anime/naruto"><img src="/uploads/portadas/2.jpg"></a>
+      <h3><a href="/anime/naruto">Naruto</a></h3>
+    </article></li>
+    <li><article class="anime">
+      <a href="/anime/one-piece"><img data-src="/uploads/portadas/3.jpg" src="/placeholder.jpg"></a>
+      <h3><a href="/anime/one-piece">One Piece</a></h3>
+    </article></li>
+  </ul>`;
+
+function tioDetail(episodes = '[3,2,2,1]') {
+  return `
+    <meta property="og:image" content="https://tioanime.com/background.jpg">
+    <img src="/uploads/portadas/2.jpg">
+    <h1 class="title">Naruto</h1>
+    <p class="sinopsis">Ninja &amp; amigos.</p>
+    <script>var anime_info = ["2","naruto","Naruto"];
+      var episodes = ${episodes};</script>`;
+}
+
+test('TioAnime loads a paginated catalogue with real detail URLs and posters', async () => {
+  const source = extension('tioanime');
+  source.request = async (_, options) => {
+    assert.equal(options.headers['Miru-Url'], 'https://tioanime.com/directorio?p=2');
+    assert.equal(options.headers.Referer, 'https://tioanime.com/directorio');
+    return tioCatalog;
+  };
+  const rows = await source.latest(2);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].title, 'Naruto');
+  assert.equal(rows[0].url, 'https://tioanime.com/anime/naruto');
+  assert.equal(rows[1].cover, 'https://tioanime.com/uploads/portadas/3.jpg');
+});
+
+test('TioAnime search encodes the query and preserves a genuine empty result', async () => {
+  const source = extension('tioanime');
+  source.request = async (_, options) => {
+    assert.equal(options.headers['Miru-Url'], 'https://tioanime.com/directorio?q=Naruto%20%26%20amigos&p=1');
+    return tioCatalog;
+  };
+  assert.equal((await source.search(' Naruto & amigos ', 1)).length, 2);
+  source.request = async () => '<main><ul class="animes list-unstyled row">\n </ul></main>';
+  assert.equal((await source.search('no matches', 1)).length, 0);
+});
+
+test('TioAnime propagates request failures and rejects unrecognized catalogue HTML', async () => {
+  const source = extension('tioanime');
+  source.request = async () => {throw new Error('HTTP 403');};
+  await assert.rejects(source.latest(1), /HTTP 403/);
+  await assert.rejects(source.search('Naruto', 1), /HTTP 403/);
+  for (const html of ['', '<h1>Temporarily unavailable</h1>', '<ul class="animes"><li>Unexpected card</li></ul>']) {
+    source.request = async () => html;
+    await assert.rejects(source.latest(1), /catálogo de TioAnime/);
+  }
+});
+
+test('TioAnime detail builds the complete sorted, deduplicated script episode list', async () => {
+  const source = extension('tioanime');
+  source.request = async (_, options) => {
+    assert.equal(options.headers['Miru-Url'], 'https://tioanime.com/anime/naruto');
+    return tioDetail();
+  };
+  const detail = await source.detail('/anime/naruto');
+  assert.equal(detail.title, 'Naruto');
+  assert.equal(detail.cover, 'https://tioanime.com/uploads/portadas/2.jpg');
+  assert.equal(detail.desc, 'Ninja & amigos.');
+  assert.equal(detail.episodes.length, 1);
+  assert.equal(detail.episodes[0].urls.map(row => row.url).join(','),
+    [1, 2, 3].map(n => 'https://tioanime.com/ver/naruto-' + n).join(','));
+});
+
+test('TioAnime also reads episode links and permits an explicitly empty episode array', async () => {
+  const source = extension('tioanime');
+  source.request = async () => `<h1 class="title">Naruto</h1>
+    <a href="/ver/naruto-2">Episodio 2</a>
+    <a href="/ver/naruto-1">Episodio 1</a>
+    <a href="/ver/naruto-2">Episodio 2</a>`;
+  const rows = (await source.detail('/anime/naruto')).episodes[0].urls;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].url, 'https://tioanime.com/ver/naruto-1');
+  source.request = async () => tioDetail('[]');
+  assert.equal((await source.detail('/anime/naruto')).episodes.length, 0);
+});
+
+test('TioAnime detail cannot turn missing or malformed episode data into success', async () => {
+  const source = extension('tioanime');
+  source.request = async () => {throw new Error('network unavailable');};
+  await assert.rejects(source.detail('/anime/naruto'), /network unavailable/);
+  for (const html of ['', '<title>Not Found</title>', '<h1 class="title">Naruto</h1>', tioDetail('[null]'), tioDetail('[invalid]')]) {
+    source.request = async () => html;
+    await assert.rejects(source.detail('/anime/naruto'), /TioAnime/);
+  }
+});
+
+// AnimeAV1's Svelte data is an indexed table, including shared references to
+// category labels and page numbers. These are wire fixtures, not decoded mocks.
+function avCatalog(currentPage = 1, totalPages = 3, results = [2, 8]) {
+  return {type: 'data', nodes: [null, {type: 'data', data: [{user: 1}, null]}, {
+    type: 'data', data: [
+      {results: 1, pagination: 13}, results,
+      {id: 3, title: 4, slug: 5, category: 6}, '190', 'Naruto', 'naruto', {name: 7}, 'TV Anime',
+      {id: 9, title: 10, slug: 11, category: 12}, '6', 'One Piece', 'one-piece', {name: 7},
+      {currentPage: 14, totalPages: 15}, currentPage, totalPages,
+    ],
+  }]};
+}
+
+function avDetail(episodes = [7, 9, 11]) {
+  return {type: 'data', nodes: [null, {type: 'data', data: [
+    {media: 1}, {id: 2, title: 3, slug: 4, synopsis: 5, episodes: 6},
+    '190', 'Naruto', 'naruto', 'Ninja y amigos.', episodes,
+    {number: 8}, 1, {number: 10}, 2, {number: 12}, 3,
+  ]}]};
+}
+
+test('AnimeAV1 decodes catalogue wire data and requests the selected page', async () => {
+  const source = extension('animeav1.com');
+  source.request = async (_, options) => {
+    assert.equal(options.headers['Miru-Url'], 'https://animeav1.com/catalogo/__data.json?page=2');
+    return avCatalog(2);
+  };
+  const rows = await source.latest(2);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].title, 'Naruto');
+  assert.equal(rows[0].url, 'https://animeav1.com/media/naruto');
+  assert.equal(rows[0].cover, 'https://cdn.animeav1.com/covers/190.jpg');
+  assert.equal(rows[1].subIndicator, 'TV Anime');
+});
+
+test('AnimeAV1 search encodes text, rejects repeated pages, and accepts zero matches', async () => {
+  const source = extension('animeav1.com');
+  source.request = async (_, options) => {
+    assert.equal(options.headers['Miru-Url'], 'https://animeav1.com/catalogo/__data.json?page=1&search=Naruto%20%26%20amigos');
+    return avCatalog();
+  };
+  assert.equal((await source.search(' Naruto & amigos ', 1)).length, 2);
+  source.request = async () => avCatalog(1);
+  assert.equal((await source.latest(2)).length, 0);
+  source.request = async () => avCatalog(1, 0, []);
+  assert.equal((await source.search('no matches', 1)).length, 0);
+});
+
+test('AnimeAV1 detail expands every episode in its wire data', async () => {
+  const source = extension('animeav1.com');
+  source.request = async (_, options) => {
+    assert.equal(options.headers['Miru-Url'], 'https://animeav1.com/media/naruto/__data.json');
+    return avDetail();
+  };
+  const detail = await source.detail('https://animeav1.com/media/naruto/');
+  assert.equal(detail.title, 'Naruto');
+  assert.equal(detail.desc, 'Ninja y amigos.');
+  assert.equal(detail.episodes[0].urls.map(row => row.url).join(','),
+    [1, 2, 3].map(n => 'https://animeav1.com/media/naruto/' + n).join(','));
+  source.request = async () => avDetail([]);
+  assert.equal((await source.detail('https://animeav1.com/media/naruto')).episodes.length, 0);
+});
+
+test('AnimeAV1 rejects missing wire data and preserves network errors', async () => {
+  const source = extension('animeav1.com');
+  for (const body of [{nodes: []}, {nodes: [{type: 'error', status: 403}]}, '<h1>Unavailable</h1>']) {
+    source.request = async () => body;
+    await assert.rejects(source.latest(1), /AnimeAV1 no devolvió/);
+  }
+  source.request = async () => {throw new Error('HTTP 503');};
+  await assert.rejects(source.latest(1), /HTTP 503/);
+  await assert.rejects(source.detail('https://animeav1.com/media/naruto'), /HTTP 503/);
+});
+
+// JKAnime's public Naruto page advertises 220 completed episodes. Direct
+// catalogue fetching was HTTP 403 during the audit; these tests exercise the
+// existing markup/AJAX contract without bypassing that restriction.
+function jkCatalog(page = 1) {
+  return 'var animes = ' + JSON.stringify({current_page: page, data: [
+    {title: 'Naruto &amp; amigos', url: 'https://jkanime.net/naruto/', image: 'https://cdn.jkdesa.com/assets/images/animes/image/naruto.jpg'},
+    {title: 'One Piece', url: 'https://jkanime.net/one-piece/', image: 'https://cdn.jkdesa.com/assets/images/animes/image/one-piece.jpg'},
+  ]}) + ';';
+}
+
+function jkDetail(extra = '') {
+  return `<meta property="og:title" content="Naruto - anime Naruto online JkAnime">
+    <meta property="og:image" content="https://cdn.jkdesa.com/assets/images/animes/image/naruto.jpg">
+    <meta name="description" content="Ninja &amp; amigos.">${extra}`;
+}
+
+test('JKAnime loads catalogue rows and stops when the server repeats an earlier page', async () => {
+  const source = extension('jkanime.net');
+  source.request = async (_, options) => {
+    assert.equal(options.headers['Miru-Url'], 'https://jkanime.net/directorio?p=2');
+    return jkCatalog(2);
+  };
+  const rows = await source.latest(2);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].title, 'Naruto & amigos');
+  assert.equal(rows[0].url, 'https://jkanime.net/naruto/');
+  source.request = async () => jkCatalog();
+  assert.equal((await source.latest(2)).length, 0);
+});
+
+test('JKAnime rejects malformed catalogue pagination instead of declaring no results', async () => {
+  const source = extension('jkanime.net');
+  for (const html of ['', '<h1>Access denied</h1>', 'var animes = {"error":"unavailable"};', 'var animes = {"current_page":1};']) {
+    source.request = async () => html;
+    await assert.rejects(source.latest(1), /directorio de JKAnime/);
+  }
+  source.request = async () => {throw new Error('HTTP 403');};
+  await assert.rejects(source.latest(1), /HTTP 403/);
+});
+
+test('JKAnime search reads catalogue cards and does not repeat its first page', async () => {
+  const source = extension('jkanime.net');
+  let calls = 0;
+  source.request = async (_, options) => {
+    calls++;
+    assert.equal(options.headers['Miru-Url'], 'https://jkanime.net/buscar/Naruto%20Shippuden/');
+    return `<div class="anime__item"><div data-setbg="https://cdn.jkdesa.com/poster.jpg"></div>
+      <h5><a href="https://jkanime.net/naruto-shippuden/">Naruto Shippuden</a></h5></div>`;
+  };
+  const rows = await source.search(' Naruto Shippuden ', 1);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].cover, 'https://cdn.jkdesa.com/poster.jpg');
+  assert.equal((await source.search('Naruto Shippuden', 2)).length, 0);
+  assert.equal(calls, 1);
+});
+
+test('JKAnime completed detail uses the published episode count', async () => {
+  const source = extension('jkanime.net');
+  source.request = async () => jkDetail('<span class="finished">Concluido</span><li><span>Episodios:</span> 220</li>');
+  const detail = await source.detail('https://jkanime.net/naruto/');
+  assert.equal(detail.title, 'Naruto');
+  assert.equal(detail.desc, 'Ninja & amigos.');
+  assert.equal(detail.episodes[0].urls.length, 220);
+  assert.equal(detail.episodes[0].urls[219].url, 'https://jkanime.net/naruto/220/');
+});
+
+test('JKAnime detail follows all episode AJAX pages and validates their pagination', async () => {
+  const source = extension('jkanime.net');
+  let calls = 0;
+  const html = jkDetail('<meta name="csrf-token" content="fixture-token">https://jkanime.net/ajax/episodes/2/');
+  source.request = async (_, options) => {
+    if (options.headers['Miru-Url'] === 'https://jkanime.net/naruto/') return html;
+    calls++;
+    assert.equal(options.method, 'POST');
+    assert.equal(options.data, '_token=fixture-token');
+    const page = Number(options.headers['Miru-Url'].split('/').at(-1));
+    return {current_page: page, last_page: 2, data: page === 1
+      ? [{number: 1, image: 'one.jpg'}, {number: 2, image: '../untrusted.jpg'}]
+      : [{number: 3, image: 'three.webp'}]};
+  };
+  const episodes = (await source.detail('https://jkanime.net/naruto/')).episodes[0].urls;
+  assert.equal(calls, 2);
+  assert.equal(episodes.length, 3);
+  assert.equal(episodes[0].thumbnail, 'https://cdn.jkdesa.com/assets/images/animes/video/image_thumb/one.jpg');
+  assert.equal(episodes[1].thumbnail, undefined);
+  assert.equal(episodes[2].url, 'https://jkanime.net/naruto/3/');
+  source.request = async (_, options) => options.method === 'POST'
+    ? {current_page: 1, last_page: 0, data: []} : html;
+  await assert.rejects(source.detail('https://jkanime.net/naruto/'), /Paginación de episodios/);
+});
+
+test('JKAnime retains known episode URLs if optional artwork fails', async () => {
+  const source = extension('jkanime.net');
+  source.request = async (_, options) => {
+    if (options.method === 'POST') throw new Error('artwork unavailable');
+    return jkDetail('<a href="https://jkanime.net/naruto/3/" id="uep">Último episodio</a>' +
+      '<meta name="csrf-token" content="fixture-token">https://jkanime.net/ajax/episodes/2/');
+  };
+  assert.equal((await source.detail('https://jkanime.net/naruto/')).episodes[0].urls.length, 3);
+});
+
+test('JKAnime detail requires episode evidence but accepts an explicitly empty AJAX list', async () => {
+  const source = extension('jkanime.net');
+  source.request = async () => jkDetail();
+  await assert.rejects(source.detail('https://jkanime.net/naruto/'), /lista de episodios de JKAnime/);
+  source.request = async (_, options) => options.method === 'POST'
+    ? {current_page: 1, last_page: 1, data: []}
+    : jkDetail('<meta name="csrf-token" content="fixture-token">https://jkanime.net/ajax/episodes/2/');
+  assert.equal((await source.detail('https://jkanime.net/naruto/')).episodes.length, 0);
+});

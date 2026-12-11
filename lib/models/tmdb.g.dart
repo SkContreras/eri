@@ -883,6 +883,10 @@ TMDBDetail _$TMDBDetailFromJson(Map<String, dynamic> json) => TMDBDetail(
       seasonNumbers: (json['seasonNumbers'] as List<dynamic>?)?.whereType<int>().where((n)=>n>=0).toList() ?? const [],
       seasonEpisodeCounts: TMDBDetail.readSeasonCounts(json['seasonEpisodeCounts']),
       seasonAirDates: TMDBDetail.readSeasonDates(json['seasonAirDates']),
+      seasonCovers: TMDBDetail.readSeasonText(json['seasonCovers']),
+      seasonTitles: TMDBDetail.readSeasonText(json['seasonTitles']),
+      seasonOverviews: TMDBDetail.readSeasonText(json['seasonOverviews']),
+      alternativeTitles: (json['alternativeTitles'] as List<dynamic>?)?.whereType<String>().toList() ?? const [],
     );
 
 Map<String, dynamic> _$TMDBDetailToJson(TMDBDetail instance) =>
@@ -904,6 +908,10 @@ Map<String, dynamic> _$TMDBDetailToJson(TMDBDetail instance) =>
       'seasonNumbers': instance.seasonNumbers,
       'seasonEpisodeCounts': instance.seasonEpisodeCounts.map((key, value) => MapEntry(key.toString(), value)),
       'seasonAirDates': instance.seasonAirDates.map((key,value)=>MapEntry(key.toString(),value)),
+      'seasonCovers': instance.seasonCovers.map((key,value)=>MapEntry(key.toString(),value)),
+      'seasonTitles': instance.seasonTitles.map((key,value)=>MapEntry(key.toString(),value)),
+      'seasonOverviews': instance.seasonOverviews.map((key,value)=>MapEntry(key.toString(),value)),
+      'alternativeTitles': instance.alternativeTitles,
     };
 
 TMDBCast _$TMDBCastFromJson(Map<String, dynamic> json) => TMDBCast(

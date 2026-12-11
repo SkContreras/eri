@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
@@ -34,7 +35,8 @@ class UnifiedCatalog extends StatefulWidget {
     this.localEvidence = const {}, this.metadataEnabled = false,
     this.metadataLoading = false, this.metadataFailed = false,
     this.onMetadataChanged, this.onMetadataRetry,
-    this.filterSelection, this.onFiltersChanged, this.onOpenDetail,
+    this.filterSelection, this.onFiltersChanged, this.onOpenDetail,this.onOpenVerifiedDetail,
+    this.preferredAnimeId,this.episodeEngineEnabled=false,this.onEpisodeEngineChanged,
     this.performanceProfile = HomePerformanceProfile.balanced,
     this.animationsEnabled = true, this.onPerformanceProfileChanged});
   final HomePerformanceProfile performanceProfile;
@@ -48,6 +50,10 @@ class UnifiedCatalog extends StatefulWidget {
   final DiscoverFilterSelection? filterSelection;
   final ValueChanged<DiscoverFilterSelection>? onFiltersChanged;
   final Future<void> Function(CatalogMatch)? onOpenDetail;
+  final Future<void> Function(CatalogMatch,SearchCatalogHint)? onOpenVerifiedDetail;
+  final int? preferredAnimeId;
+  final bool episodeEngineEnabled;
+  final ValueChanged<bool>? onEpisodeEngineChanged;
   final VoidCallback? onMetadataRetry;
   final String query;
   final ExtensionType? type;
@@ -167,6 +173,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       Widget dialog(BuildContext context) {
         final visible = available.where(_available).toList();
         if (visible.isEmpty) return SimpleDialog(title: Text('common.no-result'.i18n));
+        final showTitles = group.possible || group.artwork ||
+            visible.map(group.releaseFor).whereType<int>().toSet().length > 1;
         return SimpleDialog(
           title: Text(visible.first.item.title),
           children: [
@@ -183,7 +191,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min, children: [
                     Text(match.source.name),
-                    if (group.possible || group.artwork)
+                    if (showTitles)
                       Text([
                         match.item.title,
                         if (DiscoverIdentityIndex.itemYear(match.item) case final year?) '$year',
@@ -193,9 +201,18 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           ],
         );
       }
-      // A verified series opens directly; its detail screen handles all sources.
-      // Unverified visual groups keep the explicit source chooser.
-      final selected = available.length == 1 || group.canonicalRoot!=null ? available.first : await showDialog<CatalogMatch>(
+      // The detail engine handles episode selection, not the first provider.
+      // An independently verified single release needs no source chooser.
+      CatalogMatch anchor(){
+        final wanted=widget.preferredAnimeId;
+        final exact=wanted==null?available:available.where((m)=>group.releaseFor(m)==wanted).toList();
+        final candidates=exact.isEmpty?available:exact;
+        final root=group.canonicalRoot??group.releaseFor(candidates.first);
+        final preferred=UnifiedCatalogStore.preference(root).package;
+        return candidates.firstWhere((m)=>m.source.package==preferred,orElse:()=>candidates.first);
+      }
+      final selected = available.length == 1 ? available.first :
+        !bySource&&widget.episodeEngineEnabled&&group.verified ? anchor() : await showDialog<CatalogMatch>(
         context: context, builder: (context) {
           final changes = widget.accessChanges;
           return changes == null ? dialog(context) : ValueListenableBuilder<int>(
@@ -205,14 +222,25 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       if (selected == null || !mounted || !_available(selected)) return;
       final location = DiscoverNavigation.detailLocation(selected.source.package, selected.item.url);
       if (location == null) return;
+      final release=group.releaseFor(selected);
+      final hint=release==null?null:SearchCatalogHint(source:selected.source,item:selected.item,
+        releaseId:release,rootId:group.canonicalRoot,
+        alternatives:!bySource&&group.verified?[
+          for(final match in available)
+            if(match!=selected&&_available(match)&&group.releaseFor(match)!=null)
+              SearchCatalogHint(source:match.source,item:match.item,
+                releaseId:group.releaseFor(match)!,rootId:group.canonicalRoot),
+        ]:const []);
       final open = widget.onOpenDetail;
-      if (open != null) {
+      if(hint!=null&&widget.onOpenVerifiedDetail!=null){
+        await widget.onOpenVerifiedDetail!(selected,hint);
+      } else if (open != null) {
         await open(selected);
       } else if (Platform.isAndroid) {
         await Get.to<void>(DetailPage(package: selected.source.package, url: selected.item.url,
-          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url)));
+          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url),searchCatalogHint:hint));
       } else {
-        await router.push<void>(location);
+        await router.push<void>(location,extra:hint);
       }
     } finally {
       _opening = false;
@@ -352,6 +380,15 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         Text('search.performance-shared'.i18n,
           style: const TextStyle(color: _muted, fontSize: 12)),
       ],
+      if (widget.onEpisodeEngineChanged!=null&&(widget.type==null||widget.type==ExtensionType.bangumi)) ...[
+        const SizedBox(height:4),
+        Row(children:[
+          Expanded(child:Text('search.unified-engine'.i18n,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
+          Switch(key:const ValueKey('discover-episode-engine'),value:widget.episodeEngineEnabled,
+            onChanged:widget.onEpisodeEngineChanged),
+        ]),
+        Text('search.unified-engine-explanation'.i18n,style:const TextStyle(color:_muted,fontSize:12,height:1.4)),
+      ],
       if (_hasMetadataPreferences) ...[
         const SizedBox(height: 4),
         Row(children: [
@@ -487,10 +524,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final changes = widget.accessChanges;
-    if (changes == null) return _buildCatalog(context);
     return ValueListenableBuilder<int>(
-      valueListenable: changes,
-      builder: (context, _, child) => _buildCatalog(context),
+      valueListenable:UnifiedCatalogStore.changes,
+      builder:(context,_,child)=>changes==null?_buildCatalog(context):
+        ValueListenableBuilder<int>(valueListenable:changes,
+          builder:(context,_,child)=>_buildCatalog(context)),
     );
   }
 
@@ -506,7 +544,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     }
     final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
     final catalog = _catalogCache.resolve(sources, widget.query, media: widget.cachedMedia,
-      evidence: widget.localEvidence);
+      evidence: widget.localEvidence,preferredAnimeId:widget.preferredAnimeId);
     final rows = catalog.select(tag: tag, year: year, order: order);
     final bindingGeneration=UnifiedCatalogStore.changes.value;
     if (!identical(_projectedRows, rows)||_bindingGeneration!=bindingGeneration) {
@@ -542,6 +580,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _header(width),
                 if (_hasPreferences && preferencesOpen) _preferencePanel(),
+                if (widget.onEpisodeEngineChanged!=null&&!widget.episodeEngineEnabled&&
+                    (widget.type==null||widget.type==ExtensionType.bangumi))
+                  Padding(padding:const EdgeInsets.only(top:6),child:Row(children:[
+                    Expanded(child:Text('search.unified-engine-disabled'.i18n,style:const TextStyle(color:_muted,fontSize:12))),
+                    TextButton(onPressed:()=>widget.onEpisodeEngineChanged!(true),child:Text('search.unified-engine-enable'.i18n)),
+                  ])),
                 if (_hasMetadataPreferences && widget.metadataEnabled &&
                     (widget.metadataLoading || widget.metadataFailed)) _metadataStatus(),
                 if (filtersOpen) _filters(catalog, sources)

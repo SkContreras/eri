@@ -13,7 +13,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/data/providers/bt_server_provider.dart';
 import 'package:jiruhub/models/index.dart';
@@ -33,9 +32,10 @@ import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
-import 'package:jiruhub/services/media/episode_render_mode.dart';
+import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'package:jiruhub/services/media/torrent_lease.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
@@ -47,13 +47,13 @@ import 'package:jiruhub/views/pages/watch/video/video_player_sidebar.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:path/path.dart' as path;
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
-import 'package:crypto/crypto.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/unified_playback_selection.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 
 class VideoPlayerController extends GetxController {
   final String title;
+  final String? cover;
   final List<ExtensionEpisode> playList;
   final String detailUrl;
   final int playIndex;
@@ -180,6 +180,7 @@ class VideoPlayerController extends GetxController {
 
   VideoPlayerController({
     required this.title,
+    this.cover,
     required this.playList,
     required this.detailUrl,
     required this.playIndex,
@@ -190,35 +191,12 @@ class VideoPlayerController extends GetxController {
     this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,
     this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,
     this.recoverableKeys=const {},this.onCatalogRecovery,this.onSegmentComplete,
-  });
+    Player? player,
+  }) : player = player ?? Player();
 
   // 播放器
-  final player = Player();
-  // Read the persisted preference only when creating a new player.
-  // Keep Linux decoding on CPU while independently testing texture rendering.
-  late final videoController = _createVideoController();
-
-  VideoController _createVideoController() {
-    if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
-    final mode = resolveEpisodeRenderMode(
-      saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
-      environment: Platform.environment,
-    );
-    // Auto uses pixel buffers on both platforms. Windows shared GPU textures
-    // can have presentation issues with the Flutter Impeller renderer.
-    final hardware = mode.requestHardware;
-    final hwdec = Platform.isLinux || !hardware ? 'no' : null;
-    logger.info('[EpisodeProbe] mode=${mode.name} '
-        'render=${hardware ? 'hardware-requested' : 'software'} '
-        'hwdec=${hwdec ?? 'auto'}');
-    return VideoController(
-      player,
-      configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: hardware,
-        hwdec: hwdec,
-      ),
-    );
-  }
+  final Player player;
+  late final videoController = createEpisodeVideoController(player);
 
   final showSidebar = false.obs;
   final isOpenSidebar = false.obs;
@@ -481,16 +459,12 @@ class VideoPlayerController extends GetxController {
       _tasteResetGeneration = PlaybackTasteStore.resetGeneration;
     });
     _syncSamplingTimers(player.state.playing);
-    // Configurar libmpv para evitar crashes en Linux:
-    // - hwdec=no: evita error vaapi not supported by libswscale
-    // - reconnect=0: evita SIGSEGV ~16s post-EHOSTUNREACH cuando
-    //   libmpv intenta reconectar HLS y falla en la limpieza interna
-    // - network-timeout=5: fallo rápido
+    // Disable HLS reconnects to avoid native cleanup crashes after a network error.
     if (player.platform is NativePlayer) {
       final np = player.platform as NativePlayer;
       if (_closing) return;
-      await np.setProperty('hwdec', 'no');
-      if (_closing) return;
+      // VideoController owns hwdec. Native setters wait for its initialization,
+      // so writing hwdec here would override the selected platform decoder.
       await np.setProperty('network-timeout', '5');
       if (_closing) return;
       await np.setProperty(
@@ -626,12 +600,14 @@ class VideoPlayerController extends GetxController {
         EpisodeProgressStore.episodeKey(episodeGroupId,episode.name,episode.url)];
       final legacy=history!=null&&history.episodeId==requested&&
         history.episodeGroupId==episodeGroupId&&history.episodeTitle==episode.name
-          ?int.tryParse(history.progress):null;
+          ?parseHistorySeconds(history.progress):null;
       final key=canonicalKeys[requested];
       final shared=key==null?null:EpisodeProgressStore.canonical(key);
       final resume=EpisodeProgressStore.compatibleResume(shared,event.inSeconds,
         edition:canonicalEditions[requested]??EpisodeEdition.unknown,scope:_scope(requested));
-      final localResume=saved!=null?(saved.completed?0:saved.position):legacy;
+      // "Completed" also records an earlier viewing. A partial rewatch still
+      // resumes at its latest position. A stored EOF starts from the beginning.
+      final localResume=saved==null?legacy:saved.position>=saved.duration?0:saved.position;
       final seconds=shared!=null&&(saved==null||shared.savedAt>saved.savedAt)&&resume!=null?resume:localResume;
       _isAutoSeekPosition=true;
       if(seconds!=null&&seconds>0&&seconds<event.inSeconds){
@@ -1314,52 +1290,45 @@ class VideoPlayerController extends GetxController {
     final total=player.state.duration.inSeconds;
     final position=player.state.position.inSeconds;
     if(total<=0||(!completed&&position<=0))return;
+    // Snapshot the active episode before stopping or changing the playlist.
+    // A missing screenshot must never discard watch history.
+    final history = History()
+      ..url = detailUrl
+      ..cover = cover
+      ..episodeGroupId = episodeGroupId
+      ..package = runtime.extension.package
+      ..type = runtime.extension.type
+      ..episodeId = i
+      ..episodeTitle = ep.name
+      ..title = title
+      ..progress = (completed ? total : position.clamp(0, total)).toString()
+      ..totalProgress = total.toString();
     await EpisodeProgressStore.record(package:runtime.extension.package,url:detailUrl,
       group:episodeGroupId,episodeName:ep.name,episodeUrl:ep.url,
       position:completed?total:position,duration:total,completed:completed,canonicalKey:canonicalKeys[i],
       edition:canonicalEditions[i]??EpisodeEdition.unknown,scope:_scope(i))
       .catchError((Object _){});
+    await _persistHistory(history);
   }
 
-  // 保存历史记录
-  _saveHistory() async {
-    if (segmented || duration.value.inSeconds == 0) {
-      return;
-    }
-
-    final tempDir = JiruHubDirectory.getCacheDirectory;
-    final coverDir = path.join(tempDir, 'history_cover');
-    await Directory(coverDir).create(recursive: true);
-    final epName = playList[index.value].name;
-    final filename = '${title}_$epName';
-    final file = File(
-        path.join(coverDir, md5.convert(utf8.encode(filename)).toString()));
-    if (await file.exists()) {
-      await file.delete(recursive: true);
-    }
-
-    final data = await player.screenshot();
-    if (data == null) {
-      return;
-    }
-    await file.writeAsBytes(data);
-
-    logger.info('save history');
-
-    await DatabaseService.putHistory(
-      History()
-        ..url = detailUrl
-        ..cover = file.path
-        ..episodeGroupId = episodeGroupId
-        ..package = runtime.extension.package
-        ..type = runtime.extension.type
-        ..episodeId = index.value
-        ..episodeTitle = epName
-        ..title = title
-        ..progress = player.state.position.inSeconds.toString()
-        ..totalProgress = player.state.duration.inSeconds.toString(),
-    );
-    await Get.find<HomePageController>().onRefresh();
+  // Serialize rapid episode changes and close/reopen so an older save cannot
+  // replace a newer session. Canonical windows use EpisodeProgressStore and
+  // are projected into Home with their verified timeline, not physical time.
+  static Future<void> _historyWrites = Future<void>.value();
+  static Future<void> _persistHistory(History history) {
+    final next = _historyWrites.then((_) async {
+      final previous = await DatabaseService.getLatestAnimeHistory(history.package, history.url);
+      if (previous != null && previous.date.isAfter(history.date)) return;
+      if (history.cover?.isNotEmpty != true) history.cover = previous?.cover;
+      await DatabaseService.putHistory(history);
+      if (Get.isRegistered<HomePageController>()) {
+        await Get.find<HomePageController>().refreshHistory();
+      }
+    });
+    _historyWrites = next.catchError((Object error) {
+      logger.warning('Could not save watch history: $error');
+    });
+    return _historyWrites;
   }
 
   // 判断文件是否是字幕
@@ -1677,9 +1646,6 @@ class VideoPlayerController extends GetxController {
       unawaited(_releaseTorrent());
       // Dar tiempo a libmpv para liquidar su estado antes de dispose
       await Future.delayed(const Duration(milliseconds: 400));
-    } catch (_) {}
-    try {
-      await _saveHistory();
     } catch (_) {}
     } finally {
       unawaited(_releaseTorrent());

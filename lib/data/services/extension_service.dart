@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:quickjs_engine/extensions/fetch.dart';
 import 'package:get/get.dart';
@@ -14,6 +15,7 @@ import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
@@ -120,6 +122,14 @@ class ExtensionService {
 
       final method = options['method'] as String? ?? 'get';
       final requestBody = options['data'];
+
+      if (options['publicSource'] == true) {
+        if (method.toLowerCase() != 'get' || requestBody != null) {
+          throw const SourcePageException('unsupported');
+        }
+        return PublicSourcePage.read(url, referer: headers['Referer'] as String?,
+            cancellation: scope);
+      }
 
       final log = ExtensionNetworkLog(
         extension: extension,
@@ -293,6 +303,14 @@ class ExtensionService {
       return elements;
     }
 
+    if (extension.package.startsWith('urlsource.')) {
+      runtime.onMessage('savedEpisodePage', (dynamic args) async {
+        _checkActive();
+        final url = args[0] as String;
+        if (url.length > 4096) return '';
+        return await DatabaseService.savedEpisodePage(extension.package, url) ?? '';
+      });
+    }
     runtime.onMessage('getSetting', (dynamic args) => jsGetMessage(args));
     // 日志
     runtime.onMessage('log', (args) => jsLog(args));
@@ -344,7 +362,23 @@ class ExtensionService {
     await _initRunExtension(content);
   }
 
-  _initRunExtension(String extScript) async {
+  // Previously imported generic sources embed the adapter in their script.
+  // Substitute only the exact shipped implementation, preserving custom edits.
+  static Future<String> _currentUrlAdapter(String script) async {
+    final header = RegExp(r'^const sourceUrl = (".*");\r?\nconst sourceName = (".*");',
+        multiLine: true).firstMatch(script);
+    if (header == null) return script;
+    final body = script.substring(header.end).replaceAll('\r\n', '\n');
+    const declarations = 'const sourceUrl = __ERI_SOURCE_URL__;\nconst sourceName = __ERI_SOURCE_NAME__;';
+    if (sha256.convert(utf8.encode(declarations + body)).toString() !=
+        'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f') return script;
+    final current = await rootBundle.loadString('assets/js/url_source_adapter.js');
+    return script.substring(0, header.start) + current.replaceAllMapped(
+      RegExp(r'__ERI_SOURCE_(URL|NAME)__'), (match) => header[match[1] == 'URL' ? 1 : 2]!);
+  }
+
+  Future<void> _initRunExtension(String extScript) async {
+    if (extension.package.startsWith('urlsource.')) extScript = await _currentUrlAdapter(extScript);
     final cryptoJs = await rootBundle.loadString('assets/js/CryptoJS.min.js');
     final jsencrypt = await rootBundle.loadString('assets/js/jsencrypt.min.js');
     final md5 = await rootBundle.loadString('assets/js/md5.min.js');
@@ -426,8 +460,8 @@ console.log = function (message) {
   DartBridge.sendMessage("log$className", JSON.stringify([message.toString()]));
 };
 class Extension {
-  package = "${extension.package}";
-  name = "${extension.name}";
+  package = ${jsonEncode(extension.package)};
+  name = ${jsonEncode(extension.name)};
   // 在 load 中注册的 keys
   settingKeys = [];
   
@@ -437,9 +471,9 @@ class Extension {
    async request(url, options) {
     options = options || {};
     options.headers = options.headers || {};
-    const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+    const miruUrl = options.headers["Miru-Url"] || ${jsonEncode(extension.webSite)};
     options.method = options.method || "get";
-    const message = await handlePromise("request$className",JSON.stringify([miruUrl + url, options,"${extension.package}"]));
+    const message = await handlePromise("request$className",JSON.stringify([miruUrl + url, options,${jsonEncode(extension.package)}]));
     try {
       return JSON.parse(message);
     }catch(e){
@@ -601,15 +635,19 @@ async function stringify(callback) {
             sendMessage("log", JSON.stringify([message.toString()]));
           };
           class Extension {
-            package = "${extension.package}";
-            name = "${extension.name}";
+            package = ${jsonEncode(extension.package)};
+            name = ${jsonEncode(extension.name)};
             // 在 load 中注册的 keys
             settingKeys = [];
             pendingSettings = [];
+            async savedEpisodePage(url) {
+              if (!this.package.startsWith('urlsource.')) return '';
+              return sendMessage("savedEpisodePage", JSON.stringify([url]));
+            }
             async request(url, options) {
               options = options || {};
               options.headers = options.headers || {};
-              const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+              const miruUrl = options.headers["Miru-Url"] || ${jsonEncode(extension.webSite)};
               options.method = options.method || "get";
               const res = await sendMessage(
                 "request",
@@ -895,21 +933,35 @@ async function stringify(callback) {
     });
   }
 
-  Future<Object?> watch(String url) async {
+  Future<Object?> watch(String url) => _watch(url);
+
+  /// Prefer a provider's download endpoint when supplied. Its null/false result
+  /// means unavailable and never falls back to watch(). Older extensions can
+  /// return direct media through watch(), retaining any explicit opt-out.
+  /// Neither path invokes the browser-only playback extractor for downloads.
+  Future<Object?> watchForDownload(String url) => _watch(url, forDownload: true);
+
+  Future<Object?> _watch(String url, {bool forDownload = false}) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
             ? '${className}Instance.watch("$url")'
-            : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
+            : forDownload && extension.type == ExtensionType.bangumi
+              ? 'stringify(()=>typeof ${className}Instance.downloadEpisode === "function"'
+                '? ${className}Instance.downloadEpisode(${jsonEncode(url)})'
+                ': ${className}Instance.watch(${jsonEncode(url)}))'
+              : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
         timeout: _promiseTimeout,
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final data = jsonDecode(jsResult.stringResult) as Map<String, dynamic>;
+      final decoded = jsonDecode(jsResult.stringResult);
+      if (forDownload && (decoded == null || decoded == false)) return null;
+      final data = decoded as Map<String, dynamic>;
 
       switch (extension.type) {
         case ExtensionType.bangumi:
           final result = ExtensionBangumiWatch.fromJson(data);
-          if (result.type == ExtensionWatchBangumiType.browser) {
+          if (!forDownload && result.type == ExtensionWatchBangumiType.browser) {
             final resolved = await PublicVideoResolver.resolve(
               result.url,
               isActive: () => !_retired && _activeDiscovery?.cancelled != true,
@@ -918,7 +970,18 @@ async function stringify(callback) {
               return resolved;
             }
           }
-          result.headers ??= await _defaultHeaders;
+          if (forDownload) {
+            // Default cookies belong to the provider origin, not the media CDN.
+            final defaults = <String, String>{
+              'User-Agent': JiruHubStorage.getUASetting().toString(),
+            };
+            result.headers ??= Map.of(defaults);
+            for (final alternative in result.downloadAlternatives) {
+              alternative.headers ??= Map.of(defaults);
+            }
+          } else {
+            result.headers ??= await _defaultHeaders;
+          }
           return result;
         case ExtensionType.manga:
           final result = ExtensionMangaWatch.fromJson(data);

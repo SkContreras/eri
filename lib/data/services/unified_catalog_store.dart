@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
@@ -346,7 +347,7 @@ abstract final class UnifiedCatalogStore {
 
 /// A cheap generation for callers caching projections; does not require
 /// initializing storage in isolated catalog tests.
-class ValueNotifierBridge {
-  int value=0;
+class ValueNotifierBridge extends ValueNotifier<int> {
+  ValueNotifierBridge():super(0);
   void bump(){value++;}
 }

@@ -13,6 +13,7 @@ import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/utils/startup_options.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -163,6 +164,7 @@ class _MainAppState extends State<MainApp> {
       onPause: () => unawaited(MiruLog.flush()),
       onDetach: () => unawaited(MiruLog.flush()),
       onExitRequested: () async {
+        await episodeDownloads.pauseForExit();
         await MiruLog.flush();
         return AppExitResponse.exit;
       },
@@ -187,25 +189,27 @@ class _MainAppState extends State<MainApp> {
       "SimSun",
       "Arial Unicode MS",
     ];
-    return GetMaterialApp(
+    return Obx(()=>GetMaterialApp(
       title: "サメeri",
       debugShowCheckedModeBanner: false,
       themeMode: c.theme,
       theme: _buildTheme(Brightness.light, cjkFontFallback),
-      darkTheme: _buildTheme(Brightness.dark, cjkFontFallback),
+      darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
       home: const AndroidMainPage(),
       localizationsDelegates: [
         I18nUtils.flutterI18nDelegate,
       ],
-    );
+    ));
   }
 
-  ThemeData _buildTheme(Brightness brightness, List<String> fallback) {
+  ThemeData _buildTheme(Brightness brightness, List<String> fallback,{bool black=false}) {
     final base = brightness == Brightness.dark 
         ? ThemeData.dark(useMaterial3: true) 
         : ThemeData.light(useMaterial3: true);
     return base.copyWith(
       textTheme: _buildTextTheme(brightness, fallback),
+      scaffoldBackgroundColor:black?Colors.black:null,
+      colorScheme:black?base.colorScheme.copyWith(surface:Colors.black):null,
     );
   }
 

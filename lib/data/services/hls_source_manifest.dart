@@ -5,7 +5,8 @@ class HlsSourceVariant {
   final Uri uri;
   final StreamQuality quality;
   /// Only safe to select directly if the master has no external renditions,
-  /// session keys, variable definitions or steering, and URI is same-origin.
+  /// session keys, variable definitions or steering. Same-origin is required
+  /// unless the parser's caller validates each cross-origin transfer itself.
   final bool independent;
 }
 class HlsSourceManifest {
@@ -43,7 +44,7 @@ class HlsSourceManifest {
   }
   static bool httpUri(Uri uri)=>const {'http','https'}.contains(uri.scheme)&&uri.host.isNotEmpty&&uri.userInfo.isEmpty;
   static bool sameOrigin(Uri a,Uri b)=>a.scheme==b.scheme&&a.host==b.host&&a.port==b.port;
-  static HlsSourceManifest? parse(String raw,Uri master){
+  static HlsSourceManifest? parse(String raw,Uri master,{bool allowCrossOriginVariants=false}){
     if(raw.length>maxBytes||!httpUri(master))return null;
     final lines=raw.replaceFirst('\uFEFF','').split('\n').map((l)=>l.trim()).toList();
     if(lines.isEmpty||lines.first!='#EXTM3U')return null;
@@ -77,7 +78,7 @@ class HlsSourceManifest {
         hasAudio:hasAudio?true:null,hasSubtitles:a.containsKey('SUBTITLES')?true:null);
       // Audio-only variants must never win the low-data video mode.
       if(height==null&&width==null&&q.codec==null)continue;
-      final safe=!external&&sameOrigin(master,uri)&&!a.containsKey('AUDIO')&&!a.containsKey('VIDEO')&&
+      final safe=!external&&(allowCrossOriginVariants||sameOrigin(master,uri))&&!a.containsKey('AUDIO')&&!a.containsKey('VIDEO')&&
         !a.containsKey('SUBTITLES')&&(a['CLOSED-CAPTIONS']==null||a['CLOSED-CAPTIONS']=='NONE')&&
         !line.contains(r'{$');
       variants.add(HlsSourceVariant(uri,q,safe));

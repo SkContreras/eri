@@ -1,41 +1,43 @@
 import 'dart:async';
 
-import 'package:jiruhub/data/services/recommendation_service.dart';
+import 'package:jiruhub/data/services/home_recommendation_service.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/data/services/home_catalog_presentation.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
+import 'package:jiruhub/views/widgets/home/featured_feedback_controls.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:jiruhub/data/services/recommendation_diagnostics.dart';
+import 'package:jiruhub/data/services/recommendation_feedback.dart';
+import 'package:jiruhub/data/services/recommendation_interaction_store.dart';
+import 'package:jiruhub/data/services/recommendation_presentation_cache.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
 import 'package:jiruhub/controllers/home_catalog_controller.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
-import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/views/widgets/home/featured_hero.dart';
-import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
 
 typedef _HomeCatalog = ({List<Featured> recent, List<Featured> trending});
-typedef _VerifiedFeature = ({Featured item, HomeAnimeSource source});
-typedef _HomePlan = ({List<Featured> items, Future<List<_VerifiedFeature>> sequels,
-  Map<String, HomeAnimeSource> localSources, String? notice});
 
 class StreamingHome extends StatefulWidget {
   const StreamingHome({super.key});
@@ -48,7 +50,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   final _home = Get.find<HomePageController>();
   bool _savingHomeConsent = false;
   int _openGeneration = 0;
-  Future<_HomePlan>? _recommendation;
+  Future<HomeRecommendationPlan>? _recommendation;
+  HomeRecommendationPlan? _warmPlan;
   List<Featured> _hero = const [];
   final _heroSources = <String, HomeAnimeSource>{};
   String? _openedHero;
@@ -73,7 +76,9 @@ class _StreamingHomeState extends State<StreamingHome> {
     return _featuredCatalog!;
   }
   String? _profileKey;
+  String? _persistentProfileKey;
   int _generation = 0;
+  int _recommendationRotation = 0;
   bool _loadingRecommendations = false;
   bool? _planOnline, _planAdultAllowed;
   Timer? _profileTimer;
@@ -90,490 +95,73 @@ class _StreamingHomeState extends State<StreamingHome> {
     final value = JiruHubStorage.getSetting(SettingKey.homeRecommendationCount);
     return [3,6,8].contains(value) ? value as int : 6;
   }
-  String _feedbackKey(Featured item) =>
-      item.anilistId?.toString() ?? 'title:${AnimeDiscovery.normalize(item.title)}';
-
   bool _showInCatalog(Featured item) {
-    final feedback = _feedback;
-    final id = feedback[_feedbackKey(item)];
-    final title = feedback['title:${AnimeDiscovery.normalize(item.title)}'];
-    return !(id is Map && id['action'] == 'hide') &&
-        !(title is Map && title['action'] == 'hide');
+    return !RecommendationFeedback.isHidden(_feedback, item, DateTime.now());
   }
 
   Future<void> _recordFeedback(Featured item, String action) async {
     if (!AnimeDiscovery.enabled) return;
-    final id = _feedbackKey(item);
+    final permissionEpoch = AnimeDiscovery.recommendationPermissionEpoch;
     await JiruHubStorage.homeActivity?.updateMap(HomeActivityStore.feedbackKey, (feedback) {
-      feedback.remove(id);
-      feedback[id] = {'action': action, 'at': DateTime.now().millisecondsSinceEpoch, 'genres': item.genres};
-      while (feedback.length > 200) { feedback.remove(feedback.keys.first); }
-    }, allowed: () => AnimeDiscovery.enabled);
-
+      RecommendationFeedback.replace(feedback, item, action, DateTime.now());
+    }, allowed: () => AnimeDiscovery.enabled &&
+      permissionEpoch == AnimeDiscovery.recommendationPermissionEpoch);
+    if (permissionEpoch == AnimeDiscovery.recommendationPermissionEpoch) _recordInteraction(item, action);
   }
 
-  static _HomePlan _emptyPlan({String? notice}) => (
+  void _recordInteraction(Featured item, String action) {
+    unawaited(RecommendationInteractionStore.record(item, action).catchError((Object error) {
+      logger.warning('[Home] Local interaction write failed: ${error.runtimeType}');
+    }));
+  }
+
+  static HomeRecommendationPlan _emptyPlan({String? notice}) => (
     items: const <Featured>[],
-    sequels: Future.value(const <_VerifiedFeature>[]),
+    sequels: Future.value(const <VerifiedHomeFeature>[]),
     localSources: const <String, HomeAnimeSource>{},
     notice: notice,
   );
 
-  Future<_HomePlan> _recommend(List<History> histories, {
+  Future<HomeRecommendationPlan> _recommend(List<History> histories, {
     required bool adultAllowed, required DateTime now,
     required int generation, required Map playbackRows,
     bool refresh = false, Set<int> previousHero = const {},
-  }) async {
-    final sessionKey = _profileKey;
+  }) {
     final online = AnimeDiscovery.enabled;
-    bool current() => mounted && AnimeDiscovery.enabled == online && generation == _generation &&
+    final permissionEpoch = AnimeDiscovery.recommendationPermissionEpoch;
+    final sessionKey = _profileKey;
+    final persistentKey = _persistentProfileKey;
+    bool current() => mounted && online == AnimeDiscovery.enabled &&
+        permissionEpoch == AnimeDiscovery.recommendationPermissionEpoch &&
+        generation == _generation &&
         (JiruHubStorage.getSetting(SettingKey.enableNSFW) == true) == adultAllowed;
-    _HomePlan empty() => _emptyPlan();
-    if (!current()) return empty();
-
-    final feedback = _feedback;
-    final ratings = _settingMap(SettingKey.homePersonalRatings);
-    final picks = _settingMap(SettingKey.homeTastePicks);
-    final (exposure,favorites,local)=await (
-      online?JiruHubStorage.homeActivity?.readMap(HomeActivityStore.exposureKey)??Future<Map>.value({}):Future<Map>.value({}),
-      DatabaseService.getFavoritesByType(type: ExtensionType.bangumi),
-      HomeRecommendationSources.localCatalog(adultAllowed:adultAllowed),
-    ).wait;
-    if (!current()) return empty();
-    final localByTitle = <String, LocalCatalogAnime>{};
-    final localById = <int, LocalCatalogAnime>{};
-    for (final entry in local) {
-      localById.putIfAbsent(entry.media['id'] as int, () => entry);
-      for (final title in AnimeDiscovery.titles(entry.media)) {
-        localByTitle.putIfAbsent(AnimeDiscovery.normalize(title), () => entry);
-      }
-    }
-
-    final titles = <String, String>{};
-    final liked = <String>{};
-    final lastSeen = <String, DateTime>{};
-    final coverage = <String, List<Map>>{};
-    for (final favorite in favorites) {
-      final key = AnimeDiscovery.normalize(favorite.title);
-      if (key.isEmpty) continue;
-      titles[key] = favorite.title;
-      liked.add(key);
-    }
-    for (final history in histories.where((item) => item.type == ExtensionType.bangumi)) {
-      final key = AnimeDiscovery.normalize(history.title);
-      if (key.isEmpty) continue;
-      titles.putIfAbsent(key, () => history.title);
-      final previous = lastSeen[key];
-      if (previous == null || history.date.isAfter(previous)) lastSeen[key] = history.date;
-    }
-    for (final row in playbackRows.values.whereType<Map>()) {
-      final title = row['title'];
-      if (title is! String) continue;
-      final key = AnimeDiscovery.normalize(title);
-      if (key.isEmpty) continue;
-      titles.putIfAbsent(key, () => title);
-      (coverage[key] ??= []).add(row);
-    }
-    for (final title in ratings.values.whereType<Map>().map((row) => row['title']).whereType<String>()) {
-      final key = AnimeDiscovery.normalize(title);
-      if (key.isNotEmpty) titles.putIfAbsent(key, () => title);
-    }
-    final profileDate = DateTime(now.year, now.month, now.day);
-    DateTime? dateOf(Object? raw) => raw is int
-        ? DateTime.fromMillisecondsSinceEpoch(raw) : null;
-    double weightOf(String key, {bool complete = false}) {
-      final rating = ratings[key];
-      final groups = coverage[key] ?? const <Map>[];
-      final activity = TasteSignalService.activity(groups, now);
-      final historical = lastSeen[key];
-      final last = historical == null ||
-          (activity.last != null && activity.last!.isAfter(historical))
-          ? activity.last : historical;
-      final covered = TasteSignalService.coverageSeconds(groups);
-      final watchedSeconds = activity.seconds > covered ? activity.seconds : covered;
-      final score = rating is Map ? rating['score'] : null;
-      return RecommendationService.seedWeight(
-        favorite: liked.contains(key), completed: complete, watched: last != null,
-        dropped: rating is Map && rating['dropped'] == true,
-        lastWatched: last, ratedAt: rating is Map ? dateOf(rating['at']) : null,
-        rating: score is num ? score.toDouble() : null, now: profileDate,
-        watchedSeconds: groups.isEmpty ? null : watchedSeconds,
-        activeDays: activity.days,
-      );
-    }
-
-    final watchedTitles = <String>{...lastSeen.keys, ...coverage.keys};
-    final knownTitles = <String>{...liked, ...watchedTitles,
-      for (final entry in ratings.entries)
-        if (entry.key is String && entry.value is Map &&
-            (entry.value as Map)['dropped'] == true) entry.key as String,
-    };
-    final knownIds = <int>{};
-    final watchedIds = <int>{};
-    final blockedIds = <int>{};
-
-    // Identity exclusion covers every history/library destination, not just
-    // the recent catalog or eight titles selected for taste profiling.
-    final inputs = <AnimeDestination, KnownAnimeInput>{};
-    void observe(String package, String url, String title, {required bool watched, int? count}) {
-      if (package.isEmpty || url.isEmpty || title.trim().isEmpty) return;
-      final source = (package: package, url: url);
-      final previous = inputs[source];
-      inputs[source] = (title: title, watched: watched || (previous?.watched ?? false),
-        counts: {...?previous?.counts, if (count != null && count > 0) count});
-    }
-    for (final favorite in favorites) {
-      observe(favorite.package, favorite.url, favorite.title, watched: false);
-    }
-    for (final history in histories.where((item) => item.type == ExtensionType.bangumi)) {
-      observe(history.package, history.url, history.title, watched: true);
-    }
-    for (final row in playbackRows.values.whereType<Map>()) {
-      final package = row['package'], url = row['url'], title = row['title'];
-      if (package is String && url is String && title is String) {
-        observe(package, url, title, watched: true, count: HomeAnimeIdentity.positiveId(row['count']));
-      }
-    }
-    final observations = await HomeAnimeIdentityStore.load(inputs, current: current);
-    if (!current()) return empty();
-    final linkedByTitle = <String, Set<int>>{};
-    final lookupMedia = <int, Map>{};
-    void exclude(KnownAnimeDestination observation, int id, Iterable<String> aliases) {
-      knownIds.add(id);
-      if (observation.watched) watchedIds.add(id);
-      for (final title in {...observation.titles, ...aliases}) {
-        final key = AnimeDiscovery.normalize(title);
-        if (key.isEmpty) continue;
-        knownTitles.add(key);
-        if (observation.watched) watchedTitles.add(key);
-        (linkedByTitle[key] ??= <int>{}).add(id);
-      }
-    }
-    for (final observation in observations) {
-      for (final title in observation.titles) {
-        final key = AnimeDiscovery.normalize(title);
-        if (key.isEmpty) continue;
-        knownTitles.add(key);
-        if (observation.watched) watchedTitles.add(key);
-      }
-      if (observation.id != null) exclude(observation, observation.id!, const []);
-    }
-    int? linkedId(String key) {
-      final ids = linkedByTitle[key];
-      return ids != null && ids.length == 1 ? ids.single : null;
-    }
-    final newlyLinked = <AnimeDestination>{};
-    Future<void> reconcile(KnownAnimeDestination observation, Iterable<Map> candidates) async {
-      if (!current() || observation.id != null || newlyLinked.contains(observation.source)) return;
-      final match = HomeAnimeIdentity.uniqueMatch(candidates, observation.titles, observation.counts);
-      if (match == null || !current()) return;
-      final id = HomeAnimeIdentity.positiveId(match['id'])!;
-      newlyLinked.add(observation.source);
-      exclude(observation, id, AnimeDiscovery.titles(match));
-      if (online) await HomeAnimeIdentityStore.remember(observation.source, match, current: current);
-    }
-    for (final key in knownTitles) {
-      final entry = localByTitle[key];
-      if (entry != null && (entry.media['id'] as int) < 0) {
-        final id = entry.media['id'] as int;
-        knownIds.add(id);
-        if (watchedTitles.contains(key)) watchedIds.add(id);
-      }
-    }
-
-    final weights = {for (final key in titles.keys) key: weightOf(key)};
-    final sample = weights.keys.where((key) => weights[key] != 0).toList()
-      ..sort((a, b) {
-        final order = weights[b]!.abs().compareTo(weights[a]!.abs());
-        return order != 0 ? order : a.compareTo(b);
-      });
-    final seeds = <int, AnimeTaste>{};
-    final completed = <int>{};
-    void addSeed(Map media, double weight, bool favorite) {
-      final id = media['id'];
-      if (id is! int || weight == 0 || !adultAllowed && media['isAdult'] != false) return;
-      final previous = seeds[id];
-      if (previous == null) {
-        seeds[id] = (media: media, weight: weight, favorite: favorite);
-      } else {
-        final strongest = previous.weight.abs() >= weight.abs() ? previous : (media: media, weight: weight, favorite: favorite);
-        seeds[id] = (media: strongest.media, weight: strongest.weight,
-          favorite: previous.favorite || favorite);
-      }
-    }
-
-    final selected = online ? sample.take(8).toList() : sample
-        .where(localByTitle.containsKey).toList();
-    final pickedIds = picks.keys.map((id) => int.tryParse(id.toString())).whereType<int>().take(3).toSet();
-    final likedIds = feedback.entries.toList().reversed.where((entry) =>
-      entry.value is Map && (entry.value as Map)['action'] == 'similar')
-      .map((entry) => int.tryParse(entry.key.toString())).whereType<int>().take(5).toSet();
-    final linkedIds=selected.map(linkedId).whereType<int>().toSet();
-    final extraIds={...pickedIds,...likedIds};
-    final hydrated=<int,Map>{};
-    if(online){
-      final ids={...linkedIds,...extraIds}.toList();
-      // At most two ID batches, each with the original eight-row limit.
-      final batches=await Future.wait([
-        for(var i=0;i<ids.length;i+=8)
-          AnimeDiscovery.publicAnimeByIds(ids.skip(i).take(8)),
-      ]);
-      for(final batch in batches){
-        for(final media in batch){
-          if(media['id'] is int)hydrated[media['id'] as int]=media;
-        }
-      }
-    }
-    final linkedMedia={for(final id in linkedIds)if(hydrated.containsKey(id))id:hydrated[id]!};
-    if (!current()) return empty();
-    final titleMedia=online?await AnimeDiscovery.lookupRecommendationTitles(
-      selected.where((key)=>linkedId(key)==null).map((key)=>titles[key]!)):<String,Map>{};
-    if(!current())return empty();
-    for(final key in selected){
-      final bound=linkedId(key);
-      final cached=bound!=null?localById[bound]?.media:localByTitle[key]?.media;
-      final media=bound!=null?linkedMedia[bound]??cached:titleMedia[AnimeDiscovery.normalize(titles[key]!)]??cached;
-      if(media==null)continue;
-      final id=media['id'];
-      if(id is! int||bound!=null&&id!=bound)continue;
-      if(online&&id>0)lookupMedia[id]=media;
-      final complete=TasteSignalService.seriesComplete(media,coverage[key]??[]);
-      if(complete)completed.add(id);
-      addSeed(media,weightOf(key,complete:complete),liked.contains(key));
-    }
-
-    final extra=[for(final id in extraIds)if(hydrated.containsKey(id))hydrated[id]!];
-    if (!current()) return empty();
-    for (final item in extra) {
-      final favorite = pickedIds.contains(item['id']);
-      addSeed(item, favorite ? 6 : 3, favorite);
-      if (favorite) {
-        knownIds.add(item['id'] as int);
-        knownTitles.addAll(AnimeDiscovery.titles(item).map(AnimeDiscovery.normalize));
-      }
-    }
-    knownIds.addAll(pickedIds);
-
-    for (final entry in feedback.entries) {
-      final id = int.tryParse(entry.key.toString());
-      final row = entry.value;
-      if (row is! Map) continue;
-      final date = dateOf(row['at']);
-      if (row['action'] == 'hide' || (row['action'] == 'later' && date != null &&
-          now.difference(date) < const Duration(days: 7))) {
-        if (id != null) {
-          knownIds.add(id);
-          blockedIds.add(id);
-        }
-        final key = entry.key;
-        if (key is String && key.startsWith('title:')) {
-          knownTitles.add(key.substring(6));
-          watchedTitles.add(key.substring(6));
-        }
-      }
-    }
-
-    for (final key in sample) {
-      if (selected.contains(key)) continue;
-      final media = localByTitle[key]?.media;
-      if (media != null && !seeds.containsKey(media['id'])) {
-        addSeed(media, weightOf(key), liked.contains(key));
-      }
-    }
-
-    final representatives = seeds.entries.where((entry) => entry.key > 0 && entry.value.weight > 0).toList()
-      ..sort((a, b) {
-        final order = b.value.weight.compareTo(a.value.weight);
-        return order != 0 ? order : a.key.compareTo(b.key);
-      });
-    final poolFuture = AnimeDiscovery.recommendationPool(
-        representatives.take(5).map((e) => e.key), adultAllowed: adultAllowed, refresh: refresh);
-    // Do not make the Hero wait on an unavailable global reference catalog.
-    final frequencyFuture = online && representatives.isNotEmpty
-        ? AnimeDiscovery.globalTraitFrequency()
-            .timeout(const Duration(seconds: 3), onTimeout: () => null)
-            .catchError((Object _) => null)
-        : null;
-    final pool = await poolFuture;
-    if (!current()) return empty();
-
-    // Reuse metadata already returned by AniList for every unresolved
-    // history destination, without sending the rest of the history to AniList.
-    if (online) {
-      final candidates = [...pool.media, ...linkedMedia.values, ...lookupMedia.values, ...extra];
-      for (var i = 0; i < observations.length && current(); i += 16) {
-        await Future.wait(observations.skip(i).take(16).map((entry) => reconcile(entry, candidates)));
-      }
-    }
-    if (!current()) return empty();
-
-    // A known ID is authoritative. Do not hide a different season solely
-    // because AniList lists a shared alias. Keep text fallback for unbound titles.
-    final unresolved = <String>{};
-    final unresolvedWatched = <String>{};
-    for (final observation in observations) {
-      if (observation.id != null || newlyLinked.contains(observation.source)) continue;
-      final keys = observation.titles.map(AnimeDiscovery.normalize).where((key) => key.isNotEmpty);
-      unresolved.addAll(keys);
-      if (observation.watched) unresolvedWatched.addAll(keys);
-    }
-    final titleFallback = knownTitles.where((key) => !linkedByTitle.containsKey(key) ||
-        unresolved.contains(key) || ratings[key] is Map && (ratings[key] as Map)['dropped'] == true)
-        .toSet();
-    final watchedFallback = watchedTitles.where((key) => !linkedByTitle.containsKey(key) ||
-        unresolvedWatched.contains(key)).toSet();
-
-    final sequelIds = <int>{};
-    for (final id in completed) {
-      final relations = seeds[id]?.media['relations'];
-      final edges = relations is Map ? relations['edges'] : null;
-      if (edges is! List) continue;
-      for (final edge in edges.whereType<Map>()) {
-        final node = edge['node'];
-        if (edge['relationType'] == 'SEQUEL' && node is Map &&
-            node['type'] == 'ANIME' && node['id'] is int &&
-            !watchedIds.contains(node['id']) && !blockedIds.contains(node['id'])) sequelIds.add(node['id'] as int);
-      }
-    }
-    Future<List<Map>> loadSequels() async {
-      final sequelMedia = <int, Map>{for (final item in pool.media)
-        if (sequelIds.contains(item['id'])) item['id'] as int: item};
-      final missing = sequelIds.where((id) => !sequelMedia.containsKey(id)).take(8).toList();
-      for (final item in await AnimeDiscovery.publicAnimeByIds(missing)) {
-        sequelMedia[item['id'] as int] = item;
-      }
-      if (!current()) return [];
-      sequelMedia.removeWhere((_, item) => (!adultAllowed && item['isAdult'] != false) ||
-        item['status'] == 'NOT_YET_RELEASED' || item['status'] == 'CANCELLED' ||
-        AnimeDiscovery.titles(item).isEmpty ||
-        watchedIds.contains(item['id']) ||
-        AnimeDiscovery.titles(item).map(AnimeDiscovery.normalize).any(watchedFallback.contains));
-      return sequelMedia.values.toList();
-    }
-
-    final localPool = local.where((entry) => !knownIds.contains(entry.media['id']) &&
-        !AnimeDiscovery.titles(entry.media).map(AnimeDiscovery.normalize).any(
-          (entry.media['id'] as int) < 0 ? knownTitles.contains : titleFallback.contains))
-      .take(25).map((entry) => entry.media).toList();
-    final remote = [...pool.media.where((item) => pool.links.containsKey(item['id'])),
-      ...pool.media.where((item) => !pool.links.containsKey(item['id']))];
-    final traitFrequency = frequencyFuture == null ? null : await frequencyFuture;
-    if (!current()) return empty();
-    final ranked = RecommendationService.rank([
-      ...remote.take(100 - localPool.length), ...localPool,
-    ], seeds.values, community: pool.links, knownIds: {...knownIds, ...sequelIds},
-      knownTitles: titleFallback, adultAllowed: adultAllowed, now: now,
-      traitFrequency: traitFrequency,
-      exposed: {for (final entry in exposure.entries)
-        if (entry.key is int && dateOf(entry.value) != null)
-          entry.key as int: dateOf(entry.value)!});
-    final displayRanked = refresh
-        ? RecommendationService.renewOrder(ranked, previousHero)
-        : ranked;
-    final franchises = RecommendationService.franchises([
-      ...ranked.map((item) => item.media), ...seeds.values.map((seed) => seed.media),
-    ]);
-    final personalized = RecommendationService.diversify(displayRanked,
-      limit: 12, franchiseIds: franchises);
-    final percentiles = RecommendationService.affinityPercentiles(ranked, seeds.values,
-      adultAllowed: adultAllowed);
-    Featured feature(RankedAnime entry) => _catalogFeature(entry.media,
-        entry.reason ?? 'Para descubrir', match: percentiles[entry.media['id']]);
-
-    LocalCatalogAnime? localFor(Map media) => localById[media['id']] ??
-        AnimeDiscovery.titles(media).map((title) => localByTitle[AnimeDiscovery.normalize(title)])
-          .whereType<LocalCatalogAnime>().firstOrNull;
-    final heroCandidates = RecommendationService.diversify(displayRanked,
-      limit: _count, franchiseIds: franchises);
-    final hero = heroCandidates.map(feature).toList();
-    if (!current()) return empty();
-
-    // Ranking determines what is displayed. Source verification only enriches
-    // destinations, so an unavailable extension cannot hide recommendations.
-    setState(() {
-      _hero = hero;
-      for (var i = 0; i < heroCandidates.length; i++) {
-        final local = localFor(heroCandidates[i].media);
-        if (local != null && local.media['id'] == heroCandidates[i].media['id']) {
-          _heroSources[hero[i].identity] = local.source;
-        }
-      }
-    });
-    if (sessionKey != null) FeaturedSession.shared.remember(sessionKey, hero, now);
-
-    final sequels = online
-        ? _verifyHomePlan(heroCandidates, loadSequels, localFor,
-            adultAllowed: adultAllowed, current: current, feature: feature)
-          .catchError((Object error, StackTrace stack) {
-            if (current()) logger.warning('[Home] Source verification failed: ${error.runtimeType}', null, stack);
-            return const <_VerifiedFeature>[];
-          })
-        : Future.value(const <_VerifiedFeature>[]);
-    return (items: personalized.map(feature).toList(), sequels: sequels,
-      localSources: {for (final entry in localByTitle.entries) entry.key: entry.value.source},
-      notice: online && pool.media.isEmpty
-          ? 'No se pudieron cargar recomendaciones de AniList. Puedes volver a intentarlo.'
-          : personalized.isEmpty ? 'No hay recomendaciones nuevas disponibles.' : null);
-  }
-
-  Future<List<_VerifiedFeature>> _verifyHomePlan(
-      List<RankedAnime> heroCandidates, Future<List<Map>> Function() loadSequels,
-      LocalCatalogAnime? Function(Map) localFor, {
-      required bool adultAllowed, required bool Function() current,
-      required Featured Function(RankedAnime) feature,
-  }) async {
-    final sources = HomeRecommendationSources.enabledAnimeSources(adultAllowed: adultAllowed);
-    if (sources.isEmpty) return [];
-    final confirmed = <_VerifiedFeature>[];
-
-    Future<HomeAnimeSource?> verify(Map media, Duration remaining, bool Function() active) {
-      const perTitle = HomeRecommendationSources.titleVerificationBudget;
-      return HomeRecommendationSources.verify(media, sources: sources, current: active,
-          budget: remaining < perTitle ? remaining : perTitle, local: localFor(media)?.source,
-          rememberIdentity: true);
-    }
-
-    return HomeRecommendationSources.withinBudget<List<_VerifiedFeature>>(
-      HomeRecommendationSources.homeVerificationBudget,
-      current: current,
-      fallback: () => current() ? List.of(confirmed) : [],
-      work: (active, remaining) async {
-        final left = remaining();
-        final heroBudget = left < HomeRecommendationSources.heroVerificationBudget
-            ? left : HomeRecommendationSources.heroVerificationBudget;
-        await HomeRecommendationSources.withinBudget<bool>(heroBudget,
-          current: active,
-          fallback: () => false,
-          work: (heroActive, heroRemaining) async {
-            // Check only the displayed candidates, without reordering the carousel.
-            final known = heroCandidates.where((entry) => localFor(entry.media) != null).firstOrNull;
-            final candidates = [if (known != null) known,
-              ...heroCandidates.where((entry) => entry != known)];
-            for (final entry in candidates) {
-              if (!heroActive()) break;
-              final source = await verify(entry.media, heroRemaining(), heroActive);
-              if (!heroActive()) break;
-              if (source != null) _heroSources[feature(entry).identity] = source;
-            }
-            return true;
-          },
-        );
-
-        if (!active()) return List.of(confirmed);
-        // This lookup also counts against the global deadline.
-        final sequels = await loadSequels();
-        if (!active()) return List.of(confirmed);
-        for (final media in sequels.take(4)) {
-          if (!active()) break;
-          final source = await verify(media, remaining(), active);
-          if (!active()) break;
-          if (source != null) {
-            confirmed.add((item: _catalogFeature(media, 'Siguiente temporada'), source: source));
-          }
-        }
-        return List.of(confirmed);
+    return HomeRecommendationService(featureBuilder: _catalogFeature).recommend(
+      histories, adultAllowed: adultAllowed, now: now, isCurrent: current,
+      playbackRows: playbackRows, feedback: Map.of(_feedback),
+      rawRatings: _settingMap(SettingKey.homePersonalRatings),
+      picks: _settingMap(SettingKey.homeTastePicks), count: _count,
+      refresh: refresh, rotation: _recommendationRotation, previousHero: previousHero,
+      onHeroReady: (hero, sources) {
+        if (!current()) return;
+        setState(() {
+          _hero = hero;
+          _heroSources.addAll(sources);
+        });
+        if (sessionKey != null) FeaturedSession.shared.remember(sessionKey, hero, now);
       },
-    );
+      onSourceResolved: (identity, source) {
+        if (current()) _heroSources[identity] = source;
+      },
+    ).then((plan) {
+      if (current() && online && persistentKey != null && plan.items.isNotEmpty) {
+        unawaited(RecommendationPresentationCache.write(persistentKey,
+          (hero: List.of(_hero), items: plan.items), now, current: current)
+          .catchError((Object error) {
+            logger.warning('[Home] Presentation cache write failed: ${error.runtimeType}');
+          }));
+      }
+      return plan;
+    });
   }
 
   Featured _catalogFeature(Map item, String reason, {int? match}) {
@@ -609,6 +197,7 @@ class _StreamingHomeState extends State<StreamingHome> {
   }
 
   Future<void> _openRecommended(Featured item) async {
+    _recordInteraction(item, 'open');
     final attempt = ++_openGeneration;
     final generation = _generation;
     bool current() => mounted && attempt == _openGeneration && generation == _generation &&
@@ -619,7 +208,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     );
     final known = _heroSources[item.identity];
     if (known != null && sources.containsKey(known.package)) {
-      _openSource(known);
+      _openSource(known, item:item);
       return;
     }
     final match = item.anilistId != null
@@ -635,7 +224,7 @@ class _StreamingHomeState extends State<StreamingHome> {
             sources: sources, current: current);
     if (!current()) return;
     if (match != null) {
-      _openSource(match);
+      _openSource(match, item:item);
     } else {
       showPlatformSnackbar(context: context, title: 'Disponibilidad',
         content: 'No se pudo confirmar un destino para este anime. Puedes buscarlo en las fuentes manualmente.',
@@ -650,16 +239,25 @@ class _StreamingHomeState extends State<StreamingHome> {
     router.go(Uri(path: '/search', queryParameters: {'q': title}).toString());
   }
 
-  void _openSource(HomeAnimeSource source) {
+  void _openSource(HomeAnimeSource source, {Featured? item}) {
     ++_openGeneration;
+    final runtime=ExtensionUtils.runtimes[source.package];
+    final id=item?.anilistId;
+    final hint=runtime!=null&&item!=null&&id!=null&&id>0&&!runtime.extension.nsfw
+      ?SearchCatalogHint(source:runtime.extension,item:ExtensionListItem(
+          title:item.title,url:source.url,episodeCount:item.episodeCount,
+          releaseDate:item.artworkYear?.toString(),anilistId:id),releaseId:id,
+          sourceIdentityConfirmed:false)
+      :null;
     router.push(Uri(path: '/detail', queryParameters: {
       'package': source.package, 'url': source.url,
-    }).toString());
+    }).toString(),extra:hint);
   }
 
   void _skipHero(Featured item) {
     final id = item.recommendationId;
     if (id == null || _openedHero == item.identity || !AnimeDiscovery.enabled) return;
+    _recordInteraction(item, 'skip');
     final now = DateTime.now().millisecondsSinceEpoch;
     final store = JiruHubStorage.homeActivity;
     if (store == null) return;
@@ -789,8 +387,10 @@ class _StreamingHomeState extends State<StreamingHome> {
       children: [
         Text('Recomendaciones y avances', style: Theme.of(context).textTheme.titleMedium),
         const Text(
-          'AniList proporciona el catálogo y sugerencias a partir de hasta cinco títulos representativos. '
-          'Para identificarlos, podemos consultar hasta ocho títulos de tu historial y favoritos. Tus notas y progreso se quedan aquí. Jikan ayuda a buscar avances y YouTube '
+          'AniList proporciona el catálogo y sugerencias a partir de hasta cinco títulos representativos, '
+          'que cambian al renovar. Para identificar tu perfil, podemos consultar hasta veinte nombres '
+          'de tu historial y biblioteca, metadatos de sus IDs conocidos y hasta tres géneros o etiquetas derivados de tus gustos. '
+          'Tus notas, progreso y contadores de clics se quedan en este dispositivo. Jikan ayuda a buscar avances y YouTube '
           'los reproduce. Con una credencial válida de TMDB, el destacado consulta imágenes, logotipos y la sinopsis en español por título y año. '
           'Al pulsar Activar, permites el catálogo, los metadatos, YouTube, la reproducción automática de avances y las imágenes de TMDB. '
           'Los avances empiezan sin sonido cuando el perfil de rendimiento y la integración de YouTube lo permiten; el perfil Económico no los reproduce automáticamente. '
@@ -844,6 +444,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     if (!mounted) return;
     final readGeneration = ++_profileReadGeneration;
     final online = AnimeDiscovery.enabled;
+    final permissionEpoch = AnimeDiscovery.recommendationPermissionEpoch;
     // Disable immediately; enable only once hidden-title feedback is loaded.
     if (!online) _catalog.setEnabled(false);
     Map feedback;
@@ -851,7 +452,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     try {
       feedback = await JiruHubStorage.homeActivity?.readMap(HomeActivityStore.feedbackKey) ?? {};
       if (!mounted || readGeneration != _profileReadGeneration ||
-          online != AnimeDiscovery.enabled) return;
+          online != AnimeDiscovery.enabled ||
+          permissionEpoch != AnimeDiscovery.recommendationPermissionEpoch) return;
       _feedback=feedback;
       // Public catalog needs the hide filter, not the complete playback history.
       _catalog.setEnabled(online);
@@ -864,7 +466,8 @@ class _StreamingHomeState extends State<StreamingHome> {
       playbackRows = {};
     }
     if (!mounted || readGeneration != _profileReadGeneration ||
-        online != AnimeDiscovery.enabled) return;
+        online != AnimeDiscovery.enabled ||
+          permissionEpoch != AnimeDiscovery.recommendationPermissionEpoch) return;
     _feedback = feedback;
     _catalog.setEnabled(online);
     final histories = _home.resents.toList();
@@ -902,12 +505,30 @@ class _StreamingHomeState extends State<StreamingHome> {
     ]..sort();
     final sources = HomeRecommendationSources.enabledAnimeSources(adultAllowed: adultAllowed)
         .entries.map((entry) => '${entry.key}:${entry.value.extension.version}').toList()..sort();
-    final profileKey = [
-      online, adultAllowed, _count, now.year, now.month, now.day,
+    final savedRotation = JiruHubStorage.settings.get(RecommendationPresentationCache.rotationKey);
+    _recommendationRotation = online && savedRotation is int && savedRotation >= 0
+        ? savedRotation : 0;
+    if (refresh && online) {
+      _recommendationRotation = (_recommendationRotation + 1) % 1000000;
+      try {
+        await JiruHubStorage.settings.put(RecommendationPresentationCache.rotationKey,
+          _recommendationRotation);
+      } catch (error) {
+        logger.warning('[Home] Rotation persistence failed: ${error.runtimeType}');
+      }
+      if (!mounted || readGeneration != _profileReadGeneration ||
+          online != AnimeDiscovery.enabled ||
+          permissionEpoch != AnimeDiscovery.recommendationPermissionEpoch) return;
+    }
+    final persistentProfileKey = [
+      'recommendations-v2', _recommendationRotation,
+      online, adultAllowed, _count,
       familiar.toList()..sort(), animeFavorites.map((item) => item.title).toSet().toList()..sort(),
-      watchDays, activityBuckets, completedGroups, sources, ExtensionUtils.runtimeChanges.value,
+      watchDays, activityBuckets, completedGroups, sources,
       JiruHubStorage.getSetting(SettingKey.language), _feedback, picks, ratings,
     ].join('|');
+    final profileKey = '$persistentProfileKey|day:${now.year}-${now.month}-${now.day}'
+      '|runtime:${ExtensionUtils.runtimeChanges.value}|permission:$permissionEpoch';
     if (!refresh && _profileKey == profileKey) return;
     final previousHero = refresh
         ? _hero.map((item) => item.recommendationId).whereType<int>().toSet()
@@ -916,11 +537,18 @@ class _StreamingHomeState extends State<StreamingHome> {
     if (refresh && online) unawaited(_catalog.refresh());
     final generation = ++_generation;
     ++_openGeneration;
+    final cached = online && !refresh
+        ? RecommendationPresentationCache.read(persistentProfileKey, now) : null;
     setState(() {
       _profileKey = profileKey;
+      _persistentProfileKey = persistentProfileKey;
       _planOnline = online;
       _planAdultAllowed = adultAllowed;
-      _hero = const [];
+      _hero = cached?.hero ?? const [];
+      _warmPlan = cached == null ? null : (
+        items: cached.items, sequels: Future.value(const <VerifiedHomeFeature>[]),
+        localSources: const <String, HomeAnimeSource>{}, notice: null,
+      );
       _heroSources.clear();
       _openedHero = null;
       _loadingRecommendations = true;
@@ -1008,6 +636,10 @@ class _StreamingHomeState extends State<StreamingHome> {
     }..remove('');
     final picks = _settingMap(SettingKey.homeTastePicks);
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (histories.any((h) => h.type == ExtensionType.bangumi)) ...[
+        ContinueWatching(histories: histories, onRate: _rateHistory),
+        const SizedBox(height: 24),
+      ],
       if (showHomeConsent) _homeConsent(),
       if (visibleHero.isNotEmpty)
         FeaturedCarousel(
@@ -1025,6 +657,8 @@ class _StreamingHomeState extends State<StreamingHome> {
           profile: performance,
           rotation: rotation, interval: interval, animations: animations,
           onFeedback: _recordFeedback,
+          onRefresh: online ? _renewRecommendations : null,
+          refreshing: _loadingRecommendations,
           onView: (item) {
             _openedHero = item.identity;
             unawaited(_openRecommended(item));
@@ -1039,12 +673,11 @@ class _StreamingHomeState extends State<StreamingHome> {
             meta: [], backdrop: '', reason: 'Inicio', match: null),
           onView: () => _searchTitle(''),
         ),
-      if (online)
-        Align(alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: _loadingRecommendations ? null : _renewRecommendations,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Renovar recomendaciones'),
+      if (online && visibleHero.isEmpty)
+        Align(alignment: Alignment.center,
+          child: FeaturedFeedbackControls(
+            onRefresh: _renewRecommendations,
+            refreshing: _loadingRecommendations,
           )),
       if (!online && !showHomeConsent)
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
@@ -1055,13 +688,19 @@ class _StreamingHomeState extends State<StreamingHome> {
           }, child: const Text('Privacidad')),
         ])),
       const SizedBox(height: 23),
-      ContinueWatching(histories: histories, onRate: _rateHistory),
-      FutureBuilder<_HomePlan>(
+      if (kDebugMode)
+        ValueListenableBuilder(
+          valueListenable: RecommendationDiagnostics.current,
+          builder: (context, data, _) => data == null ? const SizedBox.shrink() :
+            Text('${data.recognizedTitles} de ${data.totalTitles} títulos reconocidos',
+              style: Theme.of(context).textTheme.bodySmall),
+        ),
+      FutureBuilder<HomeRecommendationPlan>(
           key: ValueKey(_recommendation),
           future: activePlan ? _recommendation : null,
           builder: (context, snapshot) {
             if (!activePlan) return const SizedBox.shrink();
-            final plan = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
+            final plan = snapshot.connectionState == ConnectionState.done ? snapshot.data : _warmPlan;
             if (plan == null && !snapshot.hasError) {
               return const Padding(padding: EdgeInsets.only(top: 16),
                 child: Text('Cargando recomendaciones…'));
@@ -1080,15 +719,18 @@ class _StreamingHomeState extends State<StreamingHome> {
                   TextButton(onPressed: _loadingRecommendations ? null : _renewRecommendations,
                     child: const Text('Reintentar')),
                 ])),
-              FutureBuilder<List<_VerifiedFeature>>(
+              FutureBuilder<List<VerifiedHomeFeature>>(
                 future: ready.sequels,
                 builder: (context, verification) {
-                  final entries = verification.data ?? const <_VerifiedFeature>[];
+                  final entries = verification.data ?? const <VerifiedHomeFeature>[];
                   return AnimeCatalogRail(
                     title: 'Siguiente temporada',
                     subtitle: 'Continúa las series que terminaste',
                     items: [for (final entry in entries) entry.item],
-                    onOpen: (item) => _openSource(entries.firstWhere((e) => e.item == item).source),
+                    onOpen: (item) {
+                      _recordInteraction(item, 'open');
+                      _openSource(entries.firstWhere((e) => e.item == item).source, item:item);
+                    },
                   );
                 },
               ),
@@ -1101,7 +743,8 @@ class _StreamingHomeState extends State<StreamingHome> {
                       .map((title) => ready.localSources[AnimeDiscovery.normalize(title)])
                       .whereType<HomeAnimeSource>().firstOrNull;
                   if (local != null && item.anilistId == null) {
-                    _openSource(local);
+                    _recordInteraction(item, 'open');
+                    _openSource(local, item:item);
                   } else {
                     _openRecommended(item);
                   }
@@ -1152,8 +795,6 @@ class _StreamingHomeState extends State<StreamingHome> {
         const SizedBox(height: 22),
         HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
       ],
-      const SizedBox(height: 22),
-      MyLibrary(favorites: favorites.values.expand((v) => v).toList()),
     ]);
     return _HomeViewport(child: content);
   }),

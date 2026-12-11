@@ -87,9 +87,10 @@ class KnownAnimeDestination {
   final int? id;
 }
 
-/// Recommendation-only associations. Never silently change the manually linked
-/// AniList tracking ID. The existing discovery permission purge removes these
-/// keys, and no network request is required to read an existing association.
+/// Associations learned by recommendations. Details may reuse one as lookup
+/// evidence, subject to metadata permission and fresh release validation.
+/// Never silently change the manually linked AniList tracking ID. The existing
+/// discovery permission purge removes these keys; reading them requires no I/O.
 class HomeAnimeIdentityStore {
   static String key(AnimeDestination source) =>
       'sameeri.discovery.v3.rec.identity.${jsonEncode([source.package, source.url])}';
@@ -104,7 +105,8 @@ class HomeAnimeIdentityStore {
       HomeAnimeIdentity.positiveId(manualId) ?? HomeAnimeIdentity.positiveId(cached(source)?['id']);
 
   static Future<List<KnownAnimeDestination>> load(
-      Map<AnimeDestination, KnownAnimeInput> inputs, {required bool Function() current}) async {
+      Map<AnimeDestination, KnownAnimeInput> inputs, {required bool Function() current,
+      Map<AnimeDestination, List<String>> aliasesByDestination = const {}}) async {
     final result = <KnownAnimeDestination>[];
     final entries = inputs.entries.toList();
     for (var i = 0; i < entries.length && current(); i += 16) {
@@ -112,7 +114,7 @@ class HomeAnimeIdentityStore {
         final source = entry.key;
         final input = entry.value;
         final saved = cached(source);
-        final aliases = <String>{input.title};
+        final aliases = <String>{input.title, ...?aliasesByDestination[source]};
         int? manualId;
         ExtensionDetail? detail;
         try {

@@ -17,7 +17,8 @@ class BTServerUtils {
   static MainController? _monitorOwner;
   static bool _checking = false;
   static int _monitorGeneration = 0;
-  static bool _starting = false;
+  static bool _starting = false,_stopping=false;
+  static int _serverEpoch=0;
   static Process? _process;
 
   // 下载 bt-server
@@ -37,7 +38,7 @@ class BTServerUtils {
     if (Platform.isAndroid) {
       final supportedAbis = androidDeviceInfo.supportedAbis;
       if (supportedAbis.contains("armeabi-v7a")) {
-        arch = "armv7a ";
+        arch = "armv7a";
       }
       if (supportedAbis.contains("x86_64")) {
         arch = "amd64";
@@ -79,7 +80,7 @@ class BTServerUtils {
     final mainController = Get.find<MainController>();
     final isRunner = mainController.btServerisRunning.value;
 
-    if (isRunner || _starting || _process != null) {
+    if (isRunner || _starting || _stopping || _process != null) {
       return;
     }
 
@@ -87,6 +88,7 @@ class BTServerUtils {
     final btServerPath = path.join(savePath, _getBTServerFilename());
 
     _starting = true;
+    ++_serverEpoch;
     try {
       if (Platform.isWindows) {
         _process = await Process.start(
@@ -127,11 +129,20 @@ class BTServerUtils {
     await checkServer();
   }
 
-  static stopServer() async {
-    _process?.kill();
-    if (Get.isRegistered<MainController>()) {
-      Get.find<MainController>().btServerisRunning.value = false;
-    }
+  static Future<void> stopServer() async {
+    if(_starting||_stopping)throw StateError('BT-Server is busy');
+    final process=_process;
+    if(process==null)return; // Never pretend to stop an externally owned process.
+    _stopping=true;++_serverEpoch;
+    try{
+      process.kill();
+      await process.exitCode.timeout(const Duration(seconds:6));
+      if(identical(_process,process))_process=null;
+      if(Get.isRegistered<MainController>()){
+        final owner=Get.find<MainController>();
+        owner.btServerisRunning.value=false;owner.btServerVersion.value='';
+      }
+    }finally{_stopping=false;}
   }
 
   // One monitor per controller; no work tied to rendering frames.
@@ -142,31 +153,32 @@ class BTServerUtils {
       stopMonitoring();
       _monitorOwner = owner;
     }
-    if (timer?.isActive == true) return;
     final generation = _monitorGeneration;
-    timer = Timer.periodic(const Duration(seconds: 10), (_) {
+    if(timer?.isActive!=true)timer = Timer.periodic(const Duration(seconds: 10), (_) {
       _probe(owner, generation);
     });
     await _probe(owner, generation);
   }
 
   static Future<void> _probe(MainController owner, int generation) async {
-    if (_checking || generation != _monitorGeneration) return;
+    if (_checking || _stopping || generation != _monitorGeneration) return;
+    final epoch=_serverEpoch;
+    bool current()=>generation==_monitorGeneration&&epoch==_serverEpoch&&!_stopping;
     _checking = true;
     try {
       if (!await isInstalled()) {
-        if (generation == _monitorGeneration) {
+        if (current()) {
           owner.btServerisRunning.value = false;
           owner.btServerVersion.value = '';
         }
         return;
       }
       final version = await BTServerApi.getVersion();
-      if (generation != _monitorGeneration) return;
+      if (!current()) return;
       owner.btServerVersion.value = version;
       owner.btServerisRunning.value = true;
     } catch (_) {
-      if (generation == _monitorGeneration) {
+      if (current()) {
         owner.btServerisRunning.value = false;
         owner.btServerVersion.value = '';
       }
@@ -198,7 +210,9 @@ class BTServerUtils {
 
   // 卸载 bt-server
   static Future<void> uninstall() async {
-    stopServer();
+    await stopServer();
+    await checkServer();
+    if(Get.isRegistered<MainController>()&&Get.find<MainController>().btServerisRunning.value)throw StateError('Server is still running');
     final savePath = JiruHubDirectory.getDirectory;
     final btServerPath = path.join(savePath, _getBTServerFilename());
     await File(btServerPath).delete();

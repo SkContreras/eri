@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/pages/downloads_page.dart';
+import 'package:jiruhub/views/pages/identify_anime_page.dart';
 import 'dart:ui' show ImageFilter;
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -5,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jiruhub/views/pages/extension/extension_page.dart';
+import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -53,7 +56,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   }
 
   static const _routes = [
-    '/', '/search', '/extension', '/extension_repo', '/settings',
+    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify', '/favorites',
   ];
 
   void _go(int i) {
@@ -75,10 +78,15 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Obx(() => _SideRail(
-                        selected: c.selectedTab.value,
-                        onSelect: _go,
-                      )),
+                  Obx(() {
+                    // Always subscribe before selecting the route-derived value.
+                    final fallback = c.selectedTab.value;
+                    final routeIndex = _routes.indexOf(widget.state.uri.path);
+                    return _SideRail(
+                      selected: routeIndex >= 0 ? routeIndex : fallback,
+                      onSelect: _go,
+                    );
+                  }),
                   Expanded(child: widget.child),
                 ],
               ),
@@ -199,7 +207,10 @@ class _SideRail extends StatelessWidget {
                           child: Column(
                             children: [
                               item(Icons.home_outlined, 0, 'common.home'.i18n),
+                              item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
                               item(Icons.search_rounded, 1, 'common.search'.i18n),
+                              item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
+                              item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
                               item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
                             ],
                           ),
@@ -310,6 +321,9 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     SearchPage(),
     ExtensionPage(),
     SettingsPage(),
+    DownloadsPage(),
+    IdentifyAnimePage(),
+    FavoritesPage(),
   ];
 
   @override
@@ -330,6 +344,9 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
           Icons.extension_outlined, Icons.extension, 'common.extension'.i18n),
       _Destination(
           Icons.settings_outlined, Icons.settings, 'common.settings'.i18n),
+      _Destination(Icons.download_outlined, Icons.download, downloadsText(context,'Descargas','Downloads')),
+      _Destination(Icons.image_search_outlined, Icons.image_search, sceneText(context,'Identificar anime','Identify anime')),
+      _Destination(Icons.favorite_outline_rounded, Icons.favorite_rounded, 'common.library'.i18n),
     ];
     return Obx(
       () => Scaffold(

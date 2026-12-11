@@ -1,5 +1,6 @@
 #include "my_application.h"
 
+#include <algorithm>
 #include <flutter_linux/flutter_linux.h>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -10,6 +11,175 @@ struct _MyApplication {
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+// Explicit read-only clipboard action. GTK negotiates the native image
+// format; no text, URLs, files or other clipboard data are requested.
+static void scene_clipboard_received(GtkClipboard* clipboard,
+                                     GdkPixbuf* pixbuf, gpointer data) {
+  // Own the reference retained until GTK completes the asynchronous request.
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+  if (pixbuf == nullptr) {
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    return;
+  }
+
+  const gint64 width = gdk_pixbuf_get_width(pixbuf);
+  const gint64 height = gdk_pixbuf_get_height(pixbuf);
+  if (width <= 0 || height <= 0 || width > 16384 || height > 16384 ||
+      width * height > 32000000) {
+    fl_method_call_respond_error(call, "image_size", nullptr, nullptr, nullptr);
+    return;
+  }
+
+  // Bound the encoded transfer, including high-resolution screenshots. The
+  // original pixbuf belongs to GTK; only the resized copy is owned here.
+  g_autoptr(GdkPixbuf) scaled = nullptr;
+  GdkPixbuf* image = pixbuf;
+  const gint64 longest = std::max(width, height);
+  if (longest > 960) {
+    const gint target_width =
+        static_cast<gint>(std::max<gint64>(1, width * 960 / longest));
+    const gint target_height =
+        static_cast<gint>(std::max<gint64>(1, height * 960 / longest));
+    scaled = gdk_pixbuf_scale_simple(pixbuf, target_width, target_height,
+                                    GDK_INTERP_BILINEAR);
+    if (scaled == nullptr) {
+      fl_method_call_respond_error(call, "clipboard_unavailable", nullptr,
+                                   nullptr, nullptr);
+      return;
+    }
+    image = scaled;
+  }
+
+  g_autofree gchar* bytes = nullptr;
+  gsize length = 0;
+  g_autoptr(GError) error = nullptr;
+  if (!gdk_pixbuf_save_to_buffer(image, &bytes, &length, "png", &error,
+                                 nullptr) || length == 0) {
+    fl_method_call_respond_error(call, "clipboard_unavailable", nullptr,
+                                 nullptr, nullptr);
+    return;
+  }
+  if (length > 24u * 1024u * 1024u) {
+    fl_method_call_respond_error(call, "image_size", nullptr, nullptr, nullptr);
+    return;
+  }
+
+  g_autoptr(FlValue) result = fl_value_new_uint8_list(
+      reinterpret_cast<const uint8_t*>(bytes), length);
+  fl_method_call_respond_success(call, result, nullptr);
+}
+
+static void scene_picker_destroyed(GtkWidget* dialog, gpointer user_data) {
+  // Destroying the parent can close the chooser without a response signal.
+  // Taking the stored reference guarantees that a call is answered only once.
+  g_autoptr(FlMethodCall) call = static_cast<FlMethodCall*>(
+      g_object_steal_data(G_OBJECT(dialog), "eri-scene-picker-call"));
+  if (call != nullptr) {
+    fl_method_call_respond_success(call, nullptr, nullptr);
+  }
+}
+
+static void scene_picker_response(GtkDialog* dialog, gint response,
+                                  gpointer user_data) {
+  g_autoptr(FlMethodCall) call = static_cast<FlMethodCall*>(
+      g_object_steal_data(G_OBJECT(dialog), "eri-scene-picker-call"));
+  if (call != nullptr) {
+    if (response == GTK_RESPONSE_ACCEPT) {
+      g_autofree gchar* filename =
+          gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+      if (filename == nullptr || !g_path_is_absolute(filename) ||
+          !g_utf8_validate(filename, -1, nullptr) ||
+          !g_file_test(filename, G_FILE_TEST_IS_REGULAR)) {
+        fl_method_call_respond_error(call, "picker_unavailable", nullptr,
+                                     nullptr, nullptr);
+      } else {
+        g_autoptr(FlValue) result = fl_value_new_string(filename);
+        fl_method_call_respond_success(call, result, nullptr);
+      }
+    } else {
+      fl_method_call_respond_success(call, nullptr, nullptr);
+    }
+  }
+  gtk_widget_destroy(GTK_WIDGET(dialog));
+}
+
+// A GTK fallback for Linux installations without zenity, kdialog or qarma.
+// Signals keep Flutter's main loop running while the user chooses a file.
+static void scene_pick_file(FlMethodCall* call, GWeakRef* parent_ref,
+                            bool is_clip) {
+  g_autoptr(GtkWindow) parent = GTK_WINDOW(g_weak_ref_get(parent_ref));
+  if (parent == nullptr || gtk_widget_in_destruction(GTK_WIDGET(parent))) {
+    fl_method_call_respond_error(call, "picker_unavailable", nullptr,
+                                 nullptr, nullptr);
+    return;
+  }
+  GtkWidget* dialog = gtk_file_chooser_dialog_new(
+      is_clip ? "Seleccionar clip" : "Seleccionar imagen", parent,
+      GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancelar", GTK_RESPONSE_CANCEL,
+      "_Abrir", GTK_RESPONSE_ACCEPT, nullptr);
+  if (dialog == nullptr) {
+    fl_method_call_respond_error(call, "picker_unavailable", nullptr,
+                                 nullptr, nullptr);
+    return;
+  }
+  gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
+  gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
+  GtkFileChooser* chooser = GTK_FILE_CHOOSER(dialog);
+  gtk_file_chooser_set_local_only(chooser, TRUE);
+  gtk_file_chooser_set_select_multiple(chooser, FALSE);
+  GtkFileFilter* filter = gtk_file_filter_new();
+  gtk_file_filter_set_name(filter, is_clip ? "Clips de video" : "Imágenes");
+  const char* image_patterns[] = {"*.jpg", "*.jpeg", "*.png", "*.webp",
+                                  "*.gif", "*.bmp", nullptr};
+  const char* clip_patterns[] = {"*.mp4", "*.mov", "*.m4v", "*.webm",
+                                 "*.mkv", nullptr};
+  const char** patterns = is_clip ? clip_patterns : image_patterns;
+  for (const char** pattern = patterns; *pattern != nullptr; ++pattern) {
+    gtk_file_filter_add_pattern(filter, *pattern);
+    g_autofree gchar* uppercase = g_ascii_strup(*pattern, -1);
+    gtk_file_filter_add_pattern(filter, uppercase);
+  }
+  // The chooser owns the initially floating filter reference.
+  gtk_file_chooser_add_filter(chooser, filter);
+  gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+  g_object_set_data_full(G_OBJECT(dialog), "eri-scene-picker-call",
+                         g_object_ref(call), g_object_unref);
+  g_signal_connect(dialog, "response", G_CALLBACK(scene_picker_response),
+                    nullptr);
+  g_signal_connect(dialog, "destroy", G_CALLBACK(scene_picker_destroyed),
+                    nullptr);
+  gtk_widget_show_all(dialog);
+}
+
+static void scene_parent_ref_free(gpointer data) {
+  GWeakRef* parent_ref = static_cast<GWeakRef*>(data);
+  g_weak_ref_clear(parent_ref);
+  g_free(parent_ref);
+}
+
+static void scene_clipboard_call(FlMethodChannel* channel,
+                                 FlMethodCall* call, gpointer user_data) {
+  const gchar* method = fl_method_call_get_name(call);
+  if (g_strcmp0(method, "pickImage") == 0 ||
+      g_strcmp0(method, "pickClip") == 0) {
+    scene_pick_file(call, static_cast<GWeakRef*>(user_data),
+                    g_strcmp0(method, "pickClip") == 0);
+    return;
+  }
+  if (g_strcmp0(method, "readImage") != 0) {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+  if (clipboard == nullptr) {
+    fl_method_call_respond_error(call, "clipboard_unavailable", nullptr,
+                                 nullptr, nullptr);
+    return;
+  }
+  gtk_clipboard_request_image(clipboard, scene_clipboard_received,
+                              g_object_ref(call));
+}
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
@@ -34,6 +204,16 @@ static void my_application_activate(GApplication* application) {
   // Keep the normal GTK mapping lifecycle so the Flutter engine can render.
   // Do not wait for a Dart frame from an unmapped GTK window.
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  FlMethodChannel* clipboard_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "sameeri/anime_scene_clipboard", FL_METHOD_CODEC(codec));
+  GWeakRef* scene_parent_ref = g_new0(GWeakRef, 1);
+  g_weak_ref_init(scene_parent_ref, G_OBJECT(window));
+  fl_method_channel_set_method_call_handler(clipboard_channel,
+      scene_clipboard_call, scene_parent_ref, scene_parent_ref_free);
+  g_object_set_data_full(G_OBJECT(view), "eri-scene-clipboard", clipboard_channel,
+                         g_object_unref);
   gtk_widget_show(GTK_WIDGET(window));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

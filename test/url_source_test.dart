@@ -26,7 +26,7 @@ void main() {
           'https://animeyt.cc/123/anime/episodio/',
           oldScript,
         ),
-        oldScript,
+        script,
       );
     },
   );

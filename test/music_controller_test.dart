@@ -1,0 +1,418 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
+
+class ControlledMusicPlayer implements MusicPlaybackBackend {
+  final playingEvents = StreamController<bool>.broadcast(sync: true);
+  final completedEvents = StreamController<bool>.broadcast(sync: true);
+  final positionEvents = StreamController<Duration>.broadcast(sync: true);
+  final durationEvents = StreamController<Duration>.broadcast(sync: true);
+  final errorEvents = StreamController<String>.broadcast(sync: true);
+  final calls = <String>[];
+  Completer<void>? opening;
+  Completer<void>? disposing;
+  bool failOpen = false;
+  bool failStop = false;
+  bool failDispose = false;
+
+  @override
+  Stream<bool> get playing => playingEvents.stream;
+  @override
+  Stream<bool> get completed => completedEvents.stream;
+  @override
+  Stream<Duration> get position => positionEvents.stream;
+  @override
+  Stream<Duration> get duration => durationEvents.stream;
+  @override
+  Stream<String> get errors => errorEvents.stream;
+  @override
+  Future<void> open(String url) async {
+    calls.add('open:$url');
+    await opening?.future;
+    if (failOpen) throw StateError('open');
+  }
+
+  @override
+  Future<void> play() async {
+    calls.add('play');
+    playingEvents.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    playingEvents.add(false);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    calls.add('seek:${position.inSeconds}');
+    positionEvents.add(position);
+  }
+
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    if (failStop) throw StateError('stop');
+  }
+
+  @override
+  Future<void> dispose() async {
+    calls.add('dispose');
+    await disposing?.future;
+    if (failDispose) throw StateError('dispose');
+    await Future.wait([
+      playingEvents.close(),
+      completedEvents.close(),
+      positionEvents.close(),
+      durationEvents.close(),
+      errorEvents.close(),
+    ]);
+  }
+}
+
+AnimeTheme song(
+  String id, {
+  int anime = 1,
+  String? audio = 'https://a.animethemes.moe/Example-OP1.ogg',
+}) => AnimeTheme(
+  id: id,
+  aniListId: anime,
+  slug: 'OP$id',
+  title: 'Song $id',
+  audioUrl: audio,
+);
+
+Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+void main() {
+  test(
+    'metadata and disabled permission never allocate native audio',
+    () async {
+      final isolation = PlaybackIsolation();
+      var created = 0;
+      final music = MusicController(
+        isolation: isolation,
+        createPlayer: () {
+          created++;
+          return ControlledMusicPlayer();
+        },
+      );
+      music.setQueue([song('1')]);
+      await settle();
+      expect(created, 0);
+      await music.play(0);
+      expect(created, 0);
+      expect(music.issue, MusicPlaybackIssue.disabled);
+      music.setEnabled(true);
+      await settle();
+      expect(created, 0);
+      await music.close();
+      music.dispose();
+      isolation.dispose();
+    },
+  );
+
+  test('a preview or episode prevents player creation', () async {
+    final isolation = PlaybackIsolation();
+    var created = 0;
+    final music = MusicController(
+      enabled: true,
+      isolation: isolation,
+      createPlayer: () {
+        created++;
+        return ControlledMusicPlayer();
+      },
+    )..setQueue([song('1')]);
+    final preview = isolation.tryAcquirePreview()!;
+    await music.play(0);
+    expect(created, 0);
+    expect(music.issue, MusicPlaybackIssue.busy);
+    preview.release();
+    final episode = isolation.reserveEpisode();
+    await episode.ready;
+    await music.play(0);
+    expect(created, 0);
+    expect(music.issue, MusicPlaybackIssue.busy);
+    episode.release();
+    await music.close();
+    music.dispose();
+    isolation.dispose();
+  });
+
+  test('unsafe and unavailable audio never reaches media kit', () async {
+    final isolation = PlaybackIsolation();
+    var created = 0;
+    final music = MusicController(
+      enabled: true,
+      isolation: isolation,
+      createPlayer: () {
+        created++;
+        return ControlledMusicPlayer();
+      },
+    );
+    for (final url in [
+      null,
+      'http://a.animethemes.moe/song.ogg',
+      'https://animethemes.moe.evil.example/song.ogg',
+      'https://user:pass@a.animethemes.moe/song.ogg',
+      'https://www.youtube.com/watch?v=12345678901',
+      'file:///tmp/audio.ogg',
+    ]) {
+      music.setQueue([song('1', audio: url)]);
+      await music.play(0);
+      expect(music.issue, MusicPlaybackIssue.unavailable);
+    }
+    expect(created, 0);
+    expect(isolation.previewReserved, isFalse);
+    await music.close();
+    music.dispose();
+    isolation.dispose();
+  });
+
+  test(
+    'pause, seek, replay and explicit queue navigation work without autoplay',
+    () async {
+      final isolation = PlaybackIsolation();
+      final players = <ControlledMusicPlayer>[];
+      final music = MusicController(
+        enabled: true,
+        isolation: isolation,
+        createPlayer: () {
+          expect(isolation.previewReserved, isTrue);
+          final player = ControlledMusicPlayer();
+          players.add(player);
+          return player;
+        },
+      )..setQueue([song('1'), song('2', audio: null), song('3')]);
+      expect(players, isEmpty);
+      await music.play(0);
+      final first = players.single;
+      expect(first.calls, [
+        'open:https://a.animethemes.moe/Example-OP1.ogg',
+        'play',
+      ]);
+      expect(music.playing, isTrue);
+      first.durationEvents.add(const Duration(seconds: 90));
+      first.positionEvents.add(const Duration(seconds: 20));
+      expect(music.position.inSeconds, 20);
+      await music.pause();
+      expect(music.state, MusicPlaybackState.paused);
+      await music.seek(const Duration(seconds: 500));
+      expect(music.position.inSeconds, 90);
+      expect(first.calls.last, 'seek:90');
+      first.completedEvents.add(true);
+      await settle();
+      expect(players, hasLength(1));
+      expect(music.state, MusicPlaybackState.paused);
+      await music.play(0);
+      expect(first.calls.sublist(first.calls.length - 2), ['seek:0', 'play']);
+      expect(players, hasLength(1));
+      await music.next();
+      expect(music.current?.id, '3');
+      expect(players, hasLength(2));
+      expect(first.calls.sublist(first.calls.length - 2), ['stop', 'dispose']);
+      expect(music.canNext, isFalse);
+      expect(music.canPrevious, isTrue);
+      await music.previous();
+      expect(music.current?.id, '1');
+      expect(players, hasLength(3));
+      await music.close();
+      music.dispose();
+      isolation.dispose();
+    },
+  );
+
+  test('episode readiness waits until real audio disposal completes', () async {
+    final isolation = PlaybackIsolation();
+    final player = ControlledMusicPlayer()..disposing = Completer<void>();
+    final music = MusicController(
+      enabled: true,
+      isolation: isolation,
+      createPlayer: () => player,
+    )..setQueue([song('1')]);
+    await music.play(0);
+    final episode = isolation.reserveEpisode();
+    var ready = false;
+    unawaited(episode.ready.then((_) => ready = true));
+    await settle();
+    expect(music.state, MusicPlaybackState.idle);
+    expect(player.calls, containsAllInOrder(['stop', 'dispose']));
+    expect(ready, isFalse);
+    expect(isolation.previewReserved, isTrue);
+    player.positionEvents.add(const Duration(seconds: 80));
+    expect(music.position, Duration.zero);
+    player.disposing!.complete();
+    await episode.ready;
+    expect(ready, isTrue);
+    expect(isolation.previewReserved, isFalse);
+    expect(isolation.tryAcquirePreview(), isNull);
+    episode.release();
+    await music.close();
+    music.dispose();
+    isolation.dispose();
+  });
+
+  test(
+    'reservation during async creation disposes stale player before handoff',
+    () async {
+      final isolation = PlaybackIsolation();
+      final creating = Completer<MusicPlaybackBackend>();
+      final player = ControlledMusicPlayer()..disposing = Completer<void>();
+      final music = MusicController(
+        enabled: true,
+        isolation: isolation,
+        createPlayer: () => creating.future,
+      )..setQueue([song('1')]);
+      final starting = music.play(0);
+      await settle();
+      expect(isolation.previewReserved, isTrue);
+      final episode = isolation.reserveEpisode();
+      var ready = false;
+      unawaited(episode.ready.then((_) => ready = true));
+      creating.complete(player);
+      await settle();
+      expect(player.calls, ['stop', 'dispose']);
+      expect(ready, isFalse);
+      player.disposing!.complete();
+      await starting;
+      await episode.ready;
+      expect(ready, isTrue);
+      expect(player.calls, isNot(contains('play')));
+      episode.release();
+      await music.close();
+      music.dispose();
+      isolation.dispose();
+    },
+  );
+
+  test(
+    'revoking and immediately re-enabling cannot revive a pending open',
+    () async {
+      final isolation = PlaybackIsolation();
+      final player = ControlledMusicPlayer()..opening = Completer<void>();
+      final music = MusicController(
+        enabled: true,
+        isolation: isolation,
+        createPlayer: () => player,
+      )..setQueue([song('1')]);
+      final starting = music.play(0);
+      await settle();
+      expect(player.calls, hasLength(1));
+      music.setEnabled(false);
+      music.setEnabled(true);
+      music.setQueue([song('2')]);
+      player.opening!.complete();
+      await starting;
+      await settle();
+      expect(player.calls, isNot(contains('play')));
+      expect(player.calls, containsAllInOrder(['stop', 'dispose']));
+      expect(isolation.previewReserved, isFalse);
+      expect(music.current, isNull);
+      await music.close();
+      music.dispose();
+      isolation.dispose();
+    },
+  );
+
+  test(
+    'season or NSFW filtering stops removed theme and never starts replacement',
+    () async {
+      final isolation = PlaybackIsolation();
+      final player = ControlledMusicPlayer();
+      var created = 0;
+      final music = MusicController(
+        enabled: true,
+        isolation: isolation,
+        createPlayer: () {
+          created++;
+          return player;
+        },
+      )..setQueue([song('1')]);
+      await music.play(0);
+      music.setQueue([song('1')]);
+      await settle();
+      expect(music.playing, isTrue);
+      expect(player.calls, isNot(contains('stop')));
+      music.setQueue([song('1', anime: 2)]);
+      await settle();
+      expect(created, 1);
+      expect(music.current, isNull);
+      expect(music.playing, isFalse);
+      expect(player.calls, containsAllInOrder(['stop', 'dispose']));
+      expect(isolation.previewReserved, isFalse);
+      await music.close();
+      music.dispose();
+      isolation.dispose();
+    },
+  );
+
+  test('native error reports failure and releases resources', () async {
+    final isolation = PlaybackIsolation();
+    final player = ControlledMusicPlayer()..failStop = true;
+    final music = MusicController(
+      enabled: true,
+      isolation: isolation,
+      createPlayer: () => player,
+    )..setQueue([song('1')]);
+    await music.play(0);
+    player.errorEvents.add('native failure with a private raw URL');
+    await settle();
+    expect(music.issue, MusicPlaybackIssue.failed);
+    expect(music.playing, isFalse);
+    expect(player.calls, containsAllInOrder(['stop', 'dispose']));
+    expect(isolation.previewReserved, isFalse);
+    await music.close();
+    music.dispose();
+    isolation.dispose();
+  });
+
+  test(
+    'disposing a page during open prevents play and waits for cleanup',
+    () async {
+      final isolation = PlaybackIsolation();
+      final player = ControlledMusicPlayer()..opening = Completer<void>();
+      final music = MusicController(
+        enabled: true,
+        isolation: isolation,
+        createPlayer: () => player,
+      )..setQueue([song('1')]);
+      final starting = music.play(0);
+      await settle();
+      music.dispose();
+      var closed = false;
+      unawaited(music.close().then((_) => closed = true));
+      await settle();
+      expect(closed, isFalse);
+      player.opening!.complete();
+      await starting;
+      await music.close();
+      expect(closed, isTrue);
+      expect(player.calls, isNot(contains('play')));
+      expect(player.calls, containsAllInOrder(['stop', 'dispose']));
+      expect(isolation.previewReserved, isFalse);
+      isolation.dispose();
+    },
+  );
+
+  test('failed disposal does not authorize a second native player', () async {
+    final isolation = PlaybackIsolation();
+    final player = ControlledMusicPlayer()..failDispose = true;
+    final music = MusicController(
+      enabled: true,
+      isolation: isolation,
+      createPlayer: () => player,
+    )..setQueue([song('1')]);
+    await music.play(0);
+    await music.stop();
+    expect(music.issue, MusicPlaybackIssue.failed);
+    expect(isolation.previewReserved, isTrue);
+    expect(isolation.tryAcquirePreview(), isNull);
+    await music.close();
+    music.dispose();
+    isolation.dispose();
+  });
+}

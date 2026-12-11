@@ -51,11 +51,31 @@ El script compila con el identificador de escritorio `com.skcontreras.sameeri` p
 
 El instalador usa el paquete que recibe y añade las mismas diez extensiones que instala Windows al iniciar por primera vez. Para comparar los cambios recientes en ambas plataformas, compila los dos paquetes desde el mismo commit. El paquete histórico de `app/` conserva las funciones de su compilación original.
 
-En **Extensiones → Agregar fuente**, pega un enlace de video, de episodio o del catálogo de AnimeYT. El reproductor integrado prueba los servidores publicados y puede abrir el episodio en el navegador cuando falta un flujo compatible.
+En **Extensiones → Agregar fuente**, pega una dirección del sitio o un enlace directo MP4/HLS. ERI reconoce TioAnime, AnimeAV1, JKAnime y AnimeYT aunque pegues un enlace interno, y comprueba su catálogo antes de añadir o actualizar la extensión. Para otras webs intenta leer tarjetas, fichas, episodios y reproductores publicados en HTML o datos estructurados. Si no obtiene contenido o el sitio impide el acceso, muestra el motivo y permite reintentar; no crea una tarjeta vacía con el dominio. El reproductor integrado conserva la apertura en navegador cuando no hay un flujo compatible. Consulta [la importación de fuentes por URL](docs/url-source-imports.md) para conocer su alcance.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 
 La dependencia de avances de YouTube está fijada a `webview_core: 1.1.0`. Los scripts de distribución de Windows y Linux configuran el reproductor integrado. Consulta [los requisitos y las pruebas de WebView](docs/webview-core.md) antes de compilar.
+
+## Inicio, biblioteca y episodios recientes
+
+**Continuar viendo** ocupa la primera sección de Inicio. Muestra el último episodio de cada anime, ordenado por actividad reciente, con portada, porcentaje y tiempo restante. Las tarjetas reanudan el episodio guardado cuando su identidad sigue verificada; una fuente o lista incompatible abre la ficha para elegir el capítulo. El historial también recupera progreso ya guardado mediante las fichas locales, sin consultar otra web. Los intervalos del motor unificado conservan sus coordenadas y su edición.
+
+**Mi biblioteca** se abre desde el corazón de la barra lateral; en Android también tiene un destino de navegación propio. Las recomendaciones usan una sola fila de iconos: pulgar abajo, ojo tachado, pulgar arriba y renovar. Los nombres permanecen como ayudas al pasar el cursor y etiquetas accesibles.
+
+### Cómo aprende el recomendador
+
+Guardar un anime sin verlo aporta una señal débil de 0.75. El pulgar arriba aporta 6 y el pulgar abajo −6; las notas bajas y el abandono conservan su señal negativa aunque el anime siga guardado. El perfil separa afinidades positivas y negativas, protege los géneros amplios frente a un rechazo aislado y combina la afinidad con recomendaciones comunitarias y calidad.
+
+Renovar cambia representantes y páginas consultadas. El pool mezcla recomendaciones comunitarias, tendencias, populares y hasta tres búsquedas por géneros o etiquetas del perfil. Los candidatos y sus metadatos se guardan en la caché local; una instantánea pequeña permite mostrar Inicio al reabrir mientras se actualiza. El consentimiento de AniList describe las consultas de hasta veinte nombres para identificar el perfil, IDs conocidos y los rasgos derivados; las notas, el progreso y los contadores de interacción permanecen en el dispositivo.
+
+En **Ajustes → Diagnóstico → Recomendaciones** puedes comprobar los títulos reconocidos, comparar configuraciones con Hit@10, recall@10 y nDCG@10, y consultar o borrar los contadores locales. La prueba reserva hasta tres animes bien valorados y usa el mismo catálogo actual para todas las variantes; no es una predicción temporal ni una medición de cuántos títulos nuevos puede encontrar. Consulta [el algoritmo, sus límites y su evaluación](docs/recommendations.md).
+
+## Detalle por temporada y música
+
+Inicio y Buscar conservan la identidad del anime al abrir su ficha. La temporada o entrega seleccionada actualiza el título, la portada y el fondo, y mantiene coherentes las miniaturas, la acción de continuar y la música. Las listas de episodios originales y unificadas comparten cabecera y tarjetas con número sobre la imagen, botón central, título, fuente/calidad, progreso y duración.
+
+La pestaña **Música**, en escritorio y Android, obtiene openings y endings de **AnimeThemes** con un permiso propio desactivado inicialmente. El audio se inicia manualmente y se detiene antes de abrir un episodio o un tráiler. YouTube y Spotify son botones que abren el navegador. Consulta [el funcionamiento, la caché y los permisos](docs/anime-detail-music.md).
 
 ## Sitio web (Vite/React)
 
@@ -364,3 +384,13 @@ La traza aportada por el usuario confirma el fallo en MaterialLocalizations.of d
 ### Variedad de recomendaciones
 
 Se consultan hasta tres géneros frecuentes (35 resultados por género), con respaldo al catálogo popular si no hay resultados. La similitud ponderada penaliza géneros ajenos y gustos omitidos; el porcentaje es una heurística, no una probabilidad. Se selecciona entre hasta 12 títulos cercanos al mejor resultado y se evita repetir el último si existe alternativa. El botón Otra recomendación permite rotar sin reiniciar. Se mantiene el consentimiento previo, caché de 24 horas y exclusión de títulos conocidos. La última recomendación se elimina al desactivar el permiso. Validar con varias bibliotecas y sin red. No se ejecutaron pruebas.
+
+
+### Descargas de episodios (rama de desarrollo)
+
+En **Descargas → Episodios con descarga disponible**, ERI permite instalar y abrir la fuente opcional **Animación libre** con los tres cortos de Caminandes (licencia Creative Commons). Pulsa el icono de descarga junto a un episodio y vuelve a Descargas para reproducirlo cuando se complete. Los créditos y licencias están en la ficha y en [el contrato de proveedores](docs/episode-download-provider-contract.md). Otras extensiones necesitan anunciar una oferta de descarga autorizada; no se cambia su comportamiento de reproducción.
+
+
+### Identificar anime desde una imagen
+
+En **Identificar anime** selecciona una captura o pégala con **Ctrl+V** en Linux/Windows. Pulsa **Identificar anime** y después la tarjeta del resultado: ERI busca el anime en tus extensiones y abre el episodio reconocido cuando puede verificarlo; en caso de ambigüedad abre la ficha para elegirlo. También puedes importar un clip corto local si FFmpeg y ffprobe están instalados. No se envía el vídeo completo ni se guardan las imágenes. Véase [identificación de escenas](docs/anime-scene-identification.md) para entradas, reproducción, límites y pruebas.

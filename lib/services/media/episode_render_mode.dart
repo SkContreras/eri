@@ -1,4 +1,4 @@
-/// Preferences for texture rendering in the desktop episode player.
+/// Preferences for video acceleration in the desktop episode player.
 enum EpisodeRenderMode {
   auto,
   hardware,
@@ -13,6 +13,11 @@ enum EpisodeRenderMode {
   /// Auto uses the software texture path for desktop compatibility.
   /// The native plugin may fall back to software if a hardware request fails.
   bool get requestHardware => this == EpisodeRenderMode.hardware;
+
+  /// Choose a supported copy-back decoder (e.g. VA-API or NVDEC), keeping frames
+  /// compatible with the software texture fallback. mpv falls back to CPU
+  /// decoding when no supported hardware decoder is available.
+  String get linuxHwdec => requestHardware ? 'auto-copy' : 'no';
 }
 
 /// Explicit diagnostic override, then the old software flag, then settings.
