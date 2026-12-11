@@ -256,7 +256,8 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
     try {
       await lease.ready;
       if (closing) return;
-      final p = player = Player();
+      final p = player = Player(configuration:const PlayerConfiguration(
+        protocolWhitelist:['file','data']));
       video = VideoController(p, configuration: VideoControllerConfiguration(
         enableHardwareAcceleration: !(Platform.isWindows || Platform.isLinux),
         hwdec: Platform.isWindows || Platform.isLinux ? 'no' : 'auto'));

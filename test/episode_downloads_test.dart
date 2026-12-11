@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:jiruhub/data/services/episode_download_manager.dart';
+import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/data/services/episode_download_transport.dart';
 import 'package:jiruhub/models/extension.dart';
 
@@ -382,6 +383,27 @@ void main() {
     expect(EpisodeDownloadTransport.validLocalPlaylist(valid,{'seg-00000.ts'}),true);
     expect(EpisodeDownloadTransport.validLocalPlaylist(valid.replaceFirst('#EXT-X-TARGETDURATION:4\n',''),{'seg-00000.ts'}),false);
     expect(EpisodeDownloadTransport.validLocalPlaylist(valid.replaceFirst('seg-00000','seg-00001'),{'seg-00001.ts'}),false);
+  });
+
+  test('provider contract falls back only to explicitly authorized media', () async {
+    final value=ExtensionBangumiWatch.fromJson({
+      'type':'browser','url':base.resolve('embed').toString(),
+      'downloadAlternatives':[
+        {'type':'mp4','url':base.resolve('mp4').toString()},
+        {'type':'browser','url':base.resolve('embed').toString(),'downloadAllowed':true},
+        {'type':'mp4','url':base.resolve('html').toString(),'downloadAllowed':true},
+        {'type':'mp4','url':base.resolve('mp4').toString(),'downloadAllowed':true},
+      ],
+    });
+    final candidates=authorizedDownloadMedia(value).toList();
+    expect(candidates.map((m)=>m.uri.path),['/html','/mp4']);
+    final manager=EpisodeDownloadManager(directory:()=>destination('provider-contract'),
+      transport:transport,resolver:(_,__) async* {yield* Stream.fromIterable(candidates);});
+    final r=request();
+    await manager.enqueue(r);
+    await until(()=>manager.entryFor(r.id)?.state==DownloadState.completed);
+    expect(hits['/embed'],isNull);
+    expect(hits['/mp4'],1);
   });
 
   test('no authorized source is a clear unavailable state', () async {

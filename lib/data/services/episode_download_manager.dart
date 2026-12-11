@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -491,14 +490,16 @@ class EpisodeDownloadManager extends ChangeNotifier {
     int? free;
     try { free = await spaceProbe?.call(_root); } catch (_) { /* Quota still applies. */ }
     token.check();
-    final reserved = _reservations.values.fold(0,(int sum,n)=>sum+n);
+    final reserved = _reservations.values.fold<int>(0,(sum,n)=>sum+n);
     final stored = _entries.values.where((e)=>e.id!=entry.id && !_reservations.containsKey(e.id))
-      .fold(0,(int sum,e)=>sum+math.max(0,e.received));
-    var limit = math.min(_transport.maxBytes, quotaBytes - stored - reserved);
+      .fold<int>(0,(sum,e)=>sum+(e.received>0?e.received:0));
+    final quotaRemaining = quotaBytes - stored - reserved;
+    var limit = _transport.maxBytes < quotaRemaining ? _transport.maxBytes : quotaRemaining;
     if (free != null) {
       // Free space already excludes this job's existing partial. Other
       // outstanding reservations are conservatively subtracted in full.
-      limit = math.min(limit, free - diskReserveBytes - reserved + math.max(0,entry.received));
+      final available = free - diskReserveBytes - reserved + (entry.received>0?entry.received:0);
+      if (available < limit) limit = available;
     }
     if (limit <= 0) throw const DownloadFailure('insufficientSpace');
     _reservations[entry.id] = limit;

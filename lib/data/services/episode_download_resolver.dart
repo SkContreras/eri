@@ -80,35 +80,13 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
         () => runtime.watchForDownload(candidate.episodeUrl), background: true);
       token.check();
       if (!allowed() || value is! ExtensionBangumiWatch) continue;
-      for (final watch in [value, ...value.downloadAlternatives]) {
-        if (!watch.downloadAllowed ||
-            (watch.type != ExtensionWatchBangumiType.mp4 &&
-             watch.type != ExtensionWatchBangumiType.hls)) continue;
-        final uri = Uri.tryParse(watch.url);
-        if (uri == null || !EpisodeDownloadTransport.validUri(uri)) continue;
-        // An explicit audio choice must not change when switching servers.
-        if (watch != value && watch.audioTrack != value.audioTrack) continue;
-        final key = candidate.package + '\n' + watch.type.name + '\n' + uri.toString();
+      for (final media in authorizedDownloadMedia(value,
+          lowData: request.lowData, allowed: allowed)) {
+        final key = candidate.package + '\n' + media.hls.toString() + '\n' +
+          media.uri.toString() + '\n' + (media.audio?.toString() ?? '');
         if (!seen.add(key)) continue;
-        final audio = watch.audioTrack == null ? null : Uri.tryParse(watch.audioTrack!);
-        if (watch.audioTrack != null && (audio == null || !EpisodeDownloadTransport.validUri(audio))) {
-          resolutionFailed = true; continue;
-        }
-        final subtitles = <DownloadSubtitle>[];
-        var valid = true;
-        for (final sub in watch.subtitles ?? const <ExtensionBangumiWatchSubtitle>[]) {
-          final parsed = Uri.tryParse(sub.url);
-          if (parsed == null || !EpisodeDownloadTransport.validUri(parsed)) {
-            valid = false; break;
-          }
-          subtitles.add(DownloadSubtitle(parsed, sub.title));
-        }
-        if (!valid) continue;
         yielded = true;
-        yield DownloadMedia(uri, hls: watch.type == ExtensionWatchBangumiType.hls,
-          audio: audio,
-          headers: Map.unmodifiable(watch.headers ?? const <String,String>{}),
-          subtitles: subtitles, lowData: request.lowData, allowed: allowed);
+        yield media;
       }
     } catch (_) {
       token.check();
@@ -120,4 +98,33 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
     }
   }
   if (!yielded && resolutionFailed) throw const DownloadFailure('resolutionError');
+}
+
+
+/// Pure provider contract, shared by resolution and offline regression tests.
+/// Playback-only server lists are never interpreted as download authorization.
+Iterable<DownloadMedia> authorizedDownloadMedia(ExtensionBangumiWatch value,
+    {bool lowData=false, bool Function()? allowed}) sync* {
+  for (final watch in [value,...value.downloadAlternatives]) {
+    if (!watch.downloadAllowed ||
+        (watch.type!=ExtensionWatchBangumiType.mp4 && watch.type!=ExtensionWatchBangumiType.hls)) continue;
+    if (watch!=value && watch.audioTrack!=value.audioTrack) continue;
+    final uri=Uri.tryParse(watch.url);
+    if (uri==null || !EpisodeDownloadTransport.validUri(uri)) continue;
+    final audio=watch.audioTrack==null?null:Uri.tryParse(watch.audioTrack!);
+    if (watch.audioTrack!=null && (audio==null || !EpisodeDownloadTransport.validUri(audio))) continue;
+    final subtitles=<DownloadSubtitle>[];
+    var valid=true;
+    for (final sub in watch.subtitles??const <ExtensionBangumiWatchSubtitle>[]) {
+      final parsed=Uri.tryParse(sub.url);
+      if (parsed==null || !EpisodeDownloadTransport.validUri(parsed)) {
+        valid=false; break;
+      }
+      subtitles.add(DownloadSubtitle(parsed,sub.title));
+    }
+    if (!valid) continue;
+    yield DownloadMedia(uri,hls:watch.type==ExtensionWatchBangumiType.hls,
+      audio:audio,headers:Map.unmodifiable(watch.headers??const <String,String>{}),
+      subtitles:subtitles,lowData:lowData,allowed:allowed);
+  }
 }
