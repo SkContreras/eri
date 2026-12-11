@@ -67,7 +67,7 @@ def run(width):
         (temp/folder).mkdir()
     (temp/'fixture').touch()
     (temp/'config/user-dirs.dirs').write_text(f'XDG_DOCUMENTS_DIR="{temp}/documents"\n')
-    env=dict(os.environ, ERI_PROBE_ROOT=str(temp), ERI_POSTER_PORT=str(server.server_port),
+    env=dict(os.environ, ERI_PROBE_ROOT=str(temp), ERI_CAPTURE=str(int(width==800)), ERI_POSTER_PORT=str(server.server_port),
         GDK_BACKEND='x11', LIBGL_ALWAYS_SOFTWARE='1',NO_PROXY='localhost,127.0.0.1',
         no_proxy='localhost,127.0.0.1',XDG_CONFIG_HOME=str(temp/'config'),
         XDG_CACHE_HOME=str(temp/'cache'),XDG_STATE_HOME=str(temp/'state'),
@@ -126,6 +126,13 @@ def run(width):
         print('Image handle sizes',a['imageHandles'])
         assert data['profile'] and len(data['samples'])==14
         assert len(data['frames'])>12 and len(marks)>0 and server.hits
+        if width==800:
+            (temp/'capture').touch()
+            wait_for(lambda:(temp/'captured').exists() or (temp/'done').read_text()=='error',proc,100)
+            images=list(temp.glob('*.png'))
+            for path in images: shutil.copy(path,out/path.name)
+            print('Screenshots after profiling',len(images))
+            assert len(images)==16
         if 'Flutter error:' in read() or 'startup failed:' in read(): raise RuntimeError('Flutter reported an error')
     finally:
         if proc.poll()==None:

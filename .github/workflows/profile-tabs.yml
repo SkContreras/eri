@@ -3,6 +3,8 @@ on:
   push:
     branches: [codex/diagnostico-pestanas-linux]
     paths: ['.github/workflows/profile-tabs.yml', 'tools/profile_tabs/**']
+env:
+  APP_REF: 50a09f1b4ca4d87d74ad17148e9adb552498a951
 permissions:
   contents: read
 jobs:
@@ -26,13 +28,15 @@ jobs:
           sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
             build-essential clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev \
             libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev libgl1-mesa-dri libegl-mesa0 \
-            xdg-user-dirs xvfb xauth dbus-x11 at-spi2-core python3-pil python3-websocket
+            xdg-user-dirs xvfb xauth dbus-x11 at-spi2-core python3-pil python3-websocket scrot
           sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
           git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Preparar una copia instrumentada para la medición
         run: |
-          git diff --exit-code 50a09f1b4ca4d87d74ad17148e9adb552498a951 -- lib linux pubspec.lock
+          git restore --source="$APP_REF" -- lib linux pubspec.lock
+          git diff --exit-code "$APP_REF" -- lib linux pubspec.lock
+          echo "App $APP_REF"
           flutter pub get --enforce-lockfile
           python3 tools/profile_tabs/instrument.py
           git diff --check -- lib

@@ -154,6 +154,24 @@ Future<void> start(void Function(int) go) async {
       }]
     }));
     await _done.writeAsString('ok');
+    if (Platform.environment['ERI_CAPTURE'] == '1') {
+      while (!await File('$root/capture').exists()) {
+        await _delay(100);
+      }
+      final destinations = {0:'inicio',7:'biblioteca',1:'descubrir',5:'descargas',
+          4:'ajustes',6:'identificar',2:'extensiones',8:'musica'};
+      for (final width in [1280, 760]) {
+        await windowManager.setSize(Size(width.toDouble(),width==1280?720:560));
+        await _delay(900);
+        for (final entry in destinations.entries) {
+          if (entry.key!=0 || width!=1280) go(entry.key);
+          await _delay(2000);
+          final result = await Process.run('scrot', ['-o', '$root/$width-${entry.value}.png']);
+          if (result.exitCode != 0) throw StateError('Capture failed ${result.stderr}');
+        }
+      }
+      await File('$root/captured').writeAsString('ok');
+    }
   } catch (e, st) {
     stderr.writeln('ERI probe exception: $e\n$st');
     await _done.writeAsString('error');
