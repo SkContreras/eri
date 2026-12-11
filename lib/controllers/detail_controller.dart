@@ -428,6 +428,7 @@ class DetailPageController extends GetxController {
     _catalogProjections.clear();
     _catalogSources.clear();_catalogHistory.clear();_localCatalogOnly=false;_crosswalks=const {};
     unifiedCatalog.value=null;
+    _downloadIndexCatalog=null; _downloadIndex.clear();
     catalogLoading.value=false;
   }
   bool _destinationAvailable(EpisodeDestination d){
@@ -514,6 +515,32 @@ class DetailPageController extends GetxController {
     }
   }
 
+  UnifiedEpisodeCatalog? _downloadIndexCatalog;
+  final _downloadIndex = <(String,String,int,int,String),
+    List<({CanonicalEpisode episode, EpisodeDestination destination})>>{};
+
+  void _ensureDownloadIndex(UnifiedEpisodeCatalog catalog) {
+    if (identical(_downloadIndexCatalog, catalog)) return;
+    _downloadIndexCatalog = catalog;
+    _downloadIndex.clear();
+    for (final e in catalog.episodes) {
+      for (final d in e.destinations) {
+        if (d.timeline != null) continue;
+        final key = (d.source.package, d.source.url, d.group, d.index, d.episode.url);
+        _downloadIndex.putIfAbsent(key, () => []).add((episode:e,destination:d));
+      }
+    }
+  }
+
+  List<List<Object?>> _sourceDownloadIds(String source, String series, int group,
+      int index, ExtensionEpisodeGroup g, ExtensionEpisode ep) {
+    final legacy = <Object?>['source',source,series,group,g.title,index,ep.url];
+    // Reordering a list should not duplicate a uniquely identified episode.
+    final stable = <Object?>['source-v2',source,series,group,g.title,ep.url,
+      if(g.urls.where((e)=>e.url==ep.url).length!=1)index];
+    return [stable,legacy];
+  }
+
   /// Construct stable requests without resolving streams or retaining a screen.
   EpisodeDownloadRequest? originalDownloadRequest(int group, int index) {
     final selected = detail, rt = runtime.value;
@@ -523,26 +550,29 @@ class DetailPageController extends GetxController {
         index < 0 || index >= groups[group].urls.length) return null;
     final g = groups[group], ep = g.urls[index];
     final catalog = unifiedCatalog.value;
-    // A verified exact source mapping allows both views to share an identity.
     if (catalog != null) {
-      final matches = <({CanonicalEpisode episode, EpisodeDestination destination})>[];
-      for (final e in catalog.episodes) {
-        for (final d in e.destinations) {
-          if (d.timeline == null && d.source.package == package &&
-              d.source.url == url && d.group == group && d.index == index &&
-              d.episode.url == ep.url && _destinationAvailable(d)) {
-            matches.add((episode: e, destination: d));
-          }
-        }
-      }
-      if (matches.length == 1) {
+      _ensureDownloadIndex(catalog);
+      final matches = _downloadIndex[(package,url,group,index,ep.url)];
+      if (matches?.length == 1 && _destinationAvailable(matches!.single.destination)) {
         final match = matches.single;
-        return _downloadRequest(match.episode, [match.destination],
-          const SourcePreference(mode: SourceMode.manual));
+        final preference = UnifiedCatalogStore.preference(catalog.structure.root.id);
+        final origin = match.destination;
+        final alternatives = !_localCatalogOnly && AnimeDiscovery.metadataEnabled &&
+          preference.mode != SourceMode.manual
+          ? SourceSelection.rank(match.episode.destinations.where((d) =>
+              d.timeline == null && !identical(d,origin) &&
+              _destinationAvailable(d) && compatibleRecoveryAudio(origin,d)),
+              SourcePreference(mode:preference.mode, package:preference.package),
+              (d)=>UnifiedCatalogStore.observation(d.source.package,d.source.version),
+              origin:package)
+          : <EpisodeDestination>[];
+        return _downloadRequest(match.episode, [origin,...alternatives], preference);
       }
     }
+    final ids = _sourceDownloadIds(package,url,group,index,g,ep);
     return EpisodeDownloadRequest(
-      identity: ['source', package, url, group, g.title, index, ep.url],
+      identity: ids.first, aliasIdentities: ids.skip(1),
+      seriesIdentity: ['source-series',package,url],
       title: selected.title, group: g.title, episode: ep.name,
       candidates: [DownloadCandidate(package, rt.extension.version, ep.url,
         stableLocator: ep.downloadLocatorStable)]);
@@ -555,8 +585,11 @@ class DetailPageController extends GetxController {
         (!AnimeDiscovery.metadataEnabled && !_localCatalogOnly)) return null;
     final current = catalog.episodeFor(episode.key);
     if (current == null) return null;
+    _ensureDownloadIndex(catalog);
+    // A segmented destination is not a complete downloadable episode.
+    // Pick the best whole-episode destination satisfying the chosen filters.
     final ranked = SourceSelection.rank(current.destinations.where((d) =>
-      _destinationAvailable(d) && (!_localCatalogOnly ||
+      d.timeline == null && _destinationAvailable(d) && (!_localCatalogOnly ||
         (d.source.package == package && d.source.url == url))),
       preference, (d) => UnifiedCatalogStore.observation(d.source.package, d.source.version),
       origin: package);
@@ -567,21 +600,34 @@ class DetailPageController extends GetxController {
   EpisodeDownloadRequest _downloadRequest(CanonicalEpisode episode,
       List<EpisodeDestination> ranked, SourcePreference preference) {
     final first = ranked.first;
-    // Unknown audio/edition never justifies a cross-provider fallback.
+    final unknown = first.audio==CatalogAudio.unknown || first.edition==EpisodeEdition.unknown;
     final compatible = ranked.where((d) => d.timeline == null &&
-      (identical(d, first) || compatibleRecoveryAudio(first, d)));
+      (identical(d, first) || compatibleRecoveryAudio(first, d))).take(12).toList();
+    List<Object?> previousId(EpisodeDestination d) =>
+      ['canonical',episode.key.releaseId,episode.key.number,d.audio.name,d.audioLabel,d.edition.name,
+        if (d.audio==CatalogAudio.unknown || d.edition==EpisodeEdition.unknown)
+          [d.source.package,d.source.url,d.group,d.index]];
+    final aliases = <List<Object?>>[];
+    for (final d in compatible) {
+      aliases.add(previousId(d));
+      final matches = _downloadIndex[(d.source.package,d.source.url,d.group,d.index,d.episode.url)];
+      if (matches?.length == 1 && matches!.single.episode.key == episode.key) {
+        aliases.addAll(_sourceDownloadIds(d.source.package,d.source.url,d.group,d.index,d.episodeGroup,d.episode));
+      }
+    }
     return EpisodeDownloadRequest(
-      identity: ['canonical', episode.key.releaseId, episode.key.number,
-        first.audio.name, first.audioLabel, first.edition.name,
-        if (first.audio == CatalogAudio.unknown || first.edition == EpisodeEdition.unknown)
-          [first.source.package, first.source.url, first.group, first.index]],
+      identity: ['canonical-v2',episode.key.releaseId,episode.key.number,first.audio.name,
+        if(first.audio==CatalogAudio.other||first.audio==CatalogAudio.unknown)first.audioLabel.trim().toLowerCase(),
+        first.edition.name,if(unknown)[first.source.package,first.source.url,first.group,first.episode.url]],
+      canonical:true, aliasIdentities:aliases,
+      seriesIdentity:['canonical-series',unifiedCatalog.value?.structure.root.id??episode.release.id],
       title: unifiedCatalog.value?.structure.root.title ?? episode.release.title,
-      group: [episode.release.title, first.audioLabel, if(first.edition!=EpisodeEdition.unknown)first.edition.name].join(' · '),
-      episode: episode.displayNumber,
-      lowData: preference.mode == SourceMode.data,
-      candidates: [for (final d in compatible)
-        DownloadCandidate(d.source.package, d.source.version, d.episode.url,
-          stableLocator: d.episode.downloadLocatorStable)]);
+      group: [episode.release.title,first.audioLabel,
+        if(first.edition!=EpisodeEdition.unknown)first.edition.name].join(' · '),
+      episode: episode.displayNumber, lowData: preference.mode==SourceMode.data,
+      candidates: [for(final d in compatible)
+        DownloadCandidate(d.source.package,d.source.version,d.episode.url,
+          stableLocator:d.episode.downloadLocatorStable)]);
   }
 
   Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{

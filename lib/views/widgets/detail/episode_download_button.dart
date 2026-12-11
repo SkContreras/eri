@@ -14,48 +14,85 @@ class EpisodeDownloadButton extends StatefulWidget {
 
 class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
   final manager = episodeDownloads;
+  Object? _last;
+
+  Object? _snapshot() {
+    final request = widget.request;
+    if (request == null) return null;
+    final entry = manager.lookupRequest(request);
+    // All visible buttons receive a cheap notification, but only the button
+    // whose state actually changes rebuilds.
+    return (entry?.id,entry?.state,entry?.fraction,entry?.error,
+      manager.ready,manager.storageError,
+      entry!=null && manager.isPlaying(entry.id));
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final next = _snapshot();
+    if (next == _last) return;
+    _last = next;
+    setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    _last = _snapshot();
+    manager.addListener(_changed);
     unawaited(manager.initialize());
+  }
+
+  @override
+  void didUpdateWidget(covariant EpisodeDownloadButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _last = _snapshot();
+  }
+
+  @override
+  void dispose() {
+    manager.removeListener(_changed);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final request = widget.request;
     if (request == null) return const SizedBox.shrink();
-    return AnimatedBuilder(animation: manager, builder: (context, _) {
-      final entry = manager.entryFor(request.id);
-      final completed = entry?.state == DownloadState.completed;
-      final running = entry?.running == true;
-      final label = entry == null
+    final entry = manager.lookupRequest(request);
+    final completed = entry?.state == DownloadState.completed;
+    final running = entry?.running == true;
+    final label = !manager.ready && manager.storageError!=null
+      ? downloadErrorLabel(context,manager.storageError)
+      : entry == null
         ? downloadsText(context, 'Descargar episodio', 'Download episode')
         : downloadStateLabel(context, entry.state);
-      return IconButton(
-        key: ValueKey('episode-download-' + request.id),
-        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-        padding: EdgeInsets.zero,
-        iconSize: 20,
-        tooltip: label,
-        icon: running ? SizedBox(width: 18, height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2, value: entry?.fraction))
-          : Icon(completed ? Icons.download_done : Icons.download_outlined),
-        onPressed: running || !manager.ready || manager.isPlaying(request.id) ? null : () async {
+    return IconButton(
+      key: ValueKey('episode-download-' + request.id),
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      padding: EdgeInsets.zero,
+      iconSize: 20,
+      tooltip: label,
+      icon: running ? SizedBox(width:18,height:18,
+        child:CircularProgressIndicator(strokeWidth:2,value:entry?.fraction))
+        : Icon(completed ? Icons.download_done : Icons.download_outlined),
+      onPressed: running || !manager.ready || (entry!=null && manager.isPlaying(entry.id))
+        ? null : () async {
           if (completed && entry != null) {
+            manager.reconcile(request);
             await openDownloadedEpisode(context, entry);
           } else {
             try { await manager.enqueue(request); }
             catch (_) {
               if (context.mounted) {
-                await showDialog<void>(context: context, builder: (c) => AlertDialog(
-                  title: Text(downloadErrorLabel(c, 'storageError')),
-                  actions: [TextButton(onPressed: () => Navigator.of(c).pop(),
-                    child: Text(downloadsText(c, 'Cerrar', 'Close')))]));
+                await showDialog<void>(context:context,builder:(c)=>AlertDialog(
+                  title:Text(downloadErrorLabel(c,'storageError')),
+                  actions:[TextButton(onPressed:()=>Navigator.of(c).pop(),
+                    child:Text(downloadsText(c,'Cerrar','Close')))]));
               }
             }
           }
         },
-      );
-    });
+    );
   }
 }

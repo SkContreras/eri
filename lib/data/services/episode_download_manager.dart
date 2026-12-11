@@ -51,21 +51,35 @@ class DownloadCandidate {
 class EpisodeDownloadRequest {
   EpisodeDownloadRequest({required List<Object?> identity, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
-    this.lowData = false})
-    : id = sha256.convert(utf8.encode(jsonEncode(identity))).toString(),
+    List<Object?>? seriesIdentity, Iterable<List<Object?>> aliasIdentities = const [],
+    this.canonical = false, this.lowData = false})
+    : id = hashIdentity(identity),
+      seriesKey = hashIdentity(seriesIdentity ?? identity),
+      aliases = Set.unmodifiable(aliasIdentities.take(64).map(hashIdentity)),
       candidates = List.unmodifiable(candidates);
   EpisodeDownloadRequest.restore({required this.id, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
-    this.lowData = false}) : candidates = List.unmodifiable(candidates);
-  final String id, title, group, episode;
+    required this.seriesKey, Set<String> aliases = const {}, this.canonical = false,
+    this.lowData = false}) : candidates = List.unmodifiable(candidates),
+    aliases = Set.unmodifiable(aliases);
+  final String id, title, group, episode, seriesKey;
+  final Set<String> aliases;
   final List<DownloadCandidate> candidates;
-  final bool lowData;
+  final bool canonical, lowData;
+  static String hashIdentity(List<Object?> identity) =>
+    sha256.convert(utf8.encode(jsonEncode(identity))).toString();
+  static bool validHash(Object? value) => value is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
 }
 
 class DownloadEntry {
   DownloadEntry({required this.id, required this.title, required this.group,
-    required this.episode});
-  final String id, title, group, episode;
+    required this.episode, String? seriesKey, this.canonicalId,
+    Iterable<String> aliases = const []})
+    : seriesKey = seriesKey ?? id, aliases = aliases.toSet();
+  final String id;
+  String title, group, episode, seriesKey;
+  String? canonicalId;
+  final Set<String> aliases;
   DownloadState state = DownloadState.queued;
   int received = 0;
   int? total;
@@ -82,6 +96,7 @@ class DownloadEntry {
 
   Map<String, Object?> toJson() => {
     'version': 1, 'id': id, 'title': title, 'group': group, 'episode': episode,
+    'seriesKey': seriesKey, 'canonicalId': canonicalId, 'aliases': aliases.toList(),
     'state': state.name, 'received': received, 'total': total, 'error': error,
     'entry': entry, 'audio': audio, 'position': position, 'created': created.toIso8601String(),
     'files': {for (final f in files.entries) f.key:
@@ -91,8 +106,12 @@ class DownloadEntry {
 
   static DownloadEntry fromJson(Map<String, dynamic> json, String id) {
     if (json['version'] != 1 || json['id'] != id) throw const FormatException();
+    final key = json['seriesKey'], canonical = json['canonicalId'], aliases = json['aliases'];
     final value = DownloadEntry(id: id, title: json['title'] as String,
-      group: json['group'] as String, episode: json['episode'] as String);
+      group: json['group'] as String, episode: json['episode'] as String,
+      seriesKey: EpisodeDownloadRequest.validHash(key) ? key as String : id,
+      canonicalId: EpisodeDownloadRequest.validHash(canonical) ? canonical as String : null,
+      aliases: aliases is List ? aliases.take(64).where(EpisodeDownloadRequest.validHash).cast<String>() : const []);
     value.state = DownloadState.values.byName(json['state'] as String);
     value.received = json['received'] as int;
     value.total = json['total'] as int?;
@@ -150,6 +169,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
   final EpisodeDownloadTransport _transport;
   final int concurrency;
   final _entries = <String, DownloadEntry>{};
+  final _aliases = <String, Set<String>>{};
   final _requests = <String, EpisodeDownloadRequest>{};
   final _resume = <String, Mp4Resume>{};
   final _queue = Queue<String>();
@@ -168,6 +188,69 @@ class EpisodeDownloadManager extends ChangeNotifier {
   List<DownloadEntry> get entries => List.unmodifiable(
     _entries.values.toList()..sort((a,b) => b.created.compareTo(a.created)));
   DownloadEntry? entryFor(String id) => _entries[id];
+
+  void _indexEntry(DownloadEntry entry) {
+    for (final alias in [entry.id, if (entry.canonicalId != null) entry.canonicalId!, ...entry.aliases]) {
+      _aliases.putIfAbsent(alias, () => <String>{}).add(entry.id);
+    }
+  }
+
+  void _unindexEntry(DownloadEntry entry) {
+    for (final alias in [entry.id, if (entry.canonicalId != null) entry.canonicalId!, ...entry.aliases]) {
+      final ids = _aliases[alias];
+      ids?.remove(entry.id);
+      if (ids?.isEmpty == true) _aliases.remove(alias);
+    }
+  }
+
+  /// Only exact source aliases from an unambiguous catalog projection are
+  /// allowed. A changed canonical mapping must not claim a different episode.
+  DownloadEntry? lookupRequest(EpisodeDownloadRequest request) {
+    final exact = _entries[request.id];
+    if (exact != null && (!request.canonical || exact.canonicalId == null ||
+        exact.canonicalId == request.id)) return exact;
+    final ids = <String>{};
+    for (final alias in [request.id, ...request.aliases]) {
+      ids.addAll(_aliases[alias] ?? const <String>{});
+    }
+    final matches = ids.map((id) => _entries[id]).whereType<DownloadEntry>()
+      .where((e) => !request.canonical || e.canonicalId == null ||
+        e.canonicalId == request.id).toList();
+    if (matches.isEmpty) return null;
+    if (matches.length == 1) return matches.single;
+    // For a verified canonical request, distinct historical copies may already
+    // exist. Reuse a ready copy but never silently delete another file.
+    if (!request.canonical) return null;
+    matches.sort((a,b) {
+      int priority(DownloadEntry e) => e.state == DownloadState.completed ? 0 : e.running ? 1 : 2;
+      final d = priority(a).compareTo(priority(b));
+      return d != 0 ? d : a.created.compareTo(b.created);
+    });
+    return matches.first;
+  }
+
+  bool _adopt(DownloadEntry entry, EpisodeDownloadRequest request) {
+    var changed = false;
+    if (request.canonical && entry.canonicalId == null) {
+      entry.canonicalId = request.id;
+      entry.seriesKey = request.seriesKey;
+      entry.title = request.title; entry.group = request.group; entry.episode = request.episode;
+      changed = true;
+    }
+    for (final alias in [request.id, ...request.aliases]) {
+      if (entry.aliases.length >= 64) break;
+      changed = entry.aliases.add(alias) || changed;
+    }
+    if (changed) _indexEntry(entry);
+    return changed;
+  }
+
+  void reconcile(EpisodeDownloadRequest request) {
+    final entry = lookupRequest(request);
+    if (entry == null || _deleting.contains(entry.id) || !_adopt(entry, request)) return;
+    try { _persist(entry); } catch (_) { entry.error = 'storageError'; }
+    notifyListeners();
+  }
   bool canRetry(String id) => !_active.containsKey(id) && _requests.containsKey(id);
   bool isPlaying(String id) => _playing.contains(id);
   String? get folder => ready ? _root.path : null;
@@ -275,7 +358,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
             if (candidates.isNotEmpty) {
               _requests[id] = EpisodeDownloadRequest.restore(id: id, title: value.title,
                 group: value.group, episode: value.episode, candidates: candidates,
-                lowData: data['lowData'] == true);
+                seriesKey: value.seriesKey, aliases: value.aliases,
+                canonical: value.canonicalId == id, lowData: data['lowData'] == true);
             }
           }
           final checkpoint = Mp4Resume.fromCheckpoint(data['resume']);
@@ -324,6 +408,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
             _requests.remove(id); _resume.remove(id);
           }
           _entries[id] = value;
+          _indexEntry(value);
           _persist(value);
         } catch (_) { /* A corrupt record must not block the library. */ }
       }
@@ -354,13 +439,20 @@ class EpisodeDownloadManager extends ChangeNotifier {
     await initialize();
     if (_switching || _shuttingDown) throw const DownloadFailure('storageError');
     if (!ready) throw const DownloadFailure('storageError');
-    if (_deleting.contains(request.id) || _active.containsKey(request.id) ||
-        _playing.contains(request.id)) return;
-    final prior = _entries[request.id];
-    if (prior?.running == true || prior?.state == DownloadState.completed) return;
+    final prior = lookupRequest(request);
+    final actualId = prior?.id ?? request.id;
+    if (_deleting.contains(actualId)) return;
+    if (prior != null && (_active.containsKey(actualId) || _playing.contains(actualId) ||
+        prior.running || prior.state == DownloadState.completed)) {
+      reconcile(request);
+      return;
+    }
     final e = prior ?? DownloadEntry(id: request.id, title: request.title,
-      group: request.group, episode: request.episode);
+      group: request.group, episode: request.episode, seriesKey: request.seriesKey,
+      canonicalId: request.canonical ? request.id : null, aliases: request.aliases);
+    _adopt(e, request);
     _entries[e.id] = e;
+    _indexEntry(e);
     _requests[e.id] = request;
     e.state = DownloadState.queued;
     e.error = null;
@@ -440,7 +532,10 @@ class EpisodeDownloadManager extends ChangeNotifier {
           _state(e, DownloadState.verifying);
           token.check();
           staging.renameSync(_child(job, 'media').path);
-          _state(e, DownloadState.completed);
+          // A failed final metadata rename must not destroy verified media;
+          // the previously persisted verification journal can recover it.
+          try { _state(e, DownloadState.completed); }
+          catch (_) { e.state = DownloadState.completed; e.error = 'storageError'; notifyListeners(); }
           _requests.remove(e.id);
           _resume.remove(e.id);
           return;
@@ -554,7 +649,9 @@ class EpisodeDownloadManager extends ChangeNotifier {
       _queue.remove(id);
       final dir = _job(id);
       if (await dir.exists()) await dir.delete(recursive: true);
-      _entries.remove(id); _requests.remove(id); _resume.remove(id);
+      final entry = _entries.remove(id);
+      if (entry != null) _unindexEntry(entry);
+      _requests.remove(id); _resume.remove(id);
     } finally { _deleting.remove(id); notifyListeners(); }
   }
 

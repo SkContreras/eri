@@ -177,7 +177,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
   Widget build(BuildContext context) => AnimatedBuilder(animation: manager, builder: (c, _) {
     final items = manager.entries.where(_matches).toList();
     final groups = <String, List<DownloadEntry>>{};
-    for (final e in items) { groups.putIfAbsent(e.title, () => []).add(e); }
+    for (final e in items) { groups.putIfAbsent(e.seriesKey, () => []).add(e); }
     final labels = [
       downloadsText(context, 'Todas', 'All'),
       downloadsText(context, 'En curso', 'In progress'),
@@ -215,7 +215,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               ])))
             : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 20), children: [
               for (final group in groups.entries) ...[
-                Padding(padding: const EdgeInsets.all(8), child: Text(group.key,
+                Padding(padding: const EdgeInsets.all(8), child: Text(group.value.first.title,
                   style: Theme.of(context).textTheme.titleLarge)),
                 for (final entry in group.value) _entry(entry),
                 const SizedBox(height: 12),

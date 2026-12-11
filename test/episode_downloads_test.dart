@@ -325,6 +325,40 @@ void main() {
     expect(const DownloadCandidate('fixture','1','/episode/1',stableLocator:true).toRetryJson(),isNotNull);
   });
 
+  test('verified alias prevents duplicate downloads when canonical catalog arrives', () async {
+    final root=destination('aliases');
+    final original=EpisodeDownloadRequest(identity:['original'],seriesIdentity:['source-series'],
+      title:'Original',group:'S1',episode:'1',candidates:const []);
+    final canonical=EpisodeDownloadRequest(identity:['canonical'],seriesIdentity:['canonical-series'],
+      canonical:true,aliasIdentities:[['original']],title:'Canonical',
+      group:'Season 1',episode:'1',candidates:const []);
+    final different=EpisodeDownloadRequest(identity:['different'],seriesIdentity:['different-series'],
+      canonical:true,aliasIdentities:[['original']],title:'Canonical',
+      group:'Season 1',episode:'1',candidates:const []);
+    final manager=EpisodeDownloadManager(directory:()=>root,transport:transport,
+      resolver:(_,__) async* {yield DownloadMedia(base.resolve('mp4'),hls:false);});
+    await manager.enqueue(original);
+    await until(()=>manager.entryFor(original.id)?.state==DownloadState.completed);
+    expect(manager.lookupRequest(canonical)?.id,original.id);
+    await manager.enqueue(canonical);
+    expect(manager.entries.length,1);
+    expect(manager.entries.single.seriesKey,canonical.seriesKey);
+    expect(manager.lookupRequest(different),isNull);
+    expect(hits['/mp4'],1);
+    final restored=EpisodeDownloadManager(directory:()=>root,resolver:(_,__) async* {});
+    await restored.initialize();
+    expect(restored.lookupRequest(canonical)?.id,original.id);
+    expect(restored.lookupRequest(different),isNull);
+  });
+
+  test('same display title does not identify a series', () {
+    final a=EpisodeDownloadRequest(identity:['a',1],seriesIdentity:['a'],
+      title:'Same',group:'1',episode:'1',candidates:const []);
+    final b=EpisodeDownloadRequest(identity:['b',1],seriesIdentity:['b'],
+      title:'Same',group:'1',episode:'1',candidates:const []);
+    expect(a.seriesKey,isNot(b.seriesKey));
+  });
+
   test('no authorized source is a clear unavailable state', () async {
     final root = destination('unavailable');
     final manager = EpisodeDownloadManager(directory: () => root,
