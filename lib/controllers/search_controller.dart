@@ -85,12 +85,15 @@ class SearchPageController extends GetxController {
   int _generation = 0;
   bool needRefresh = true;
   bool isPageOpen = false;
+  String? _submittedQuery;
   // 是否打开了这个页面
 
   @override
   void onInit() {
     _searchWorker = ever(search, (_) {
-      if (!_closed) unawaited(getResult(_nextGeneration()));
+      if (!_closed && search.value.trim() != _submittedQuery) {
+        unawaited(getResult(_nextGeneration()));
+      }
     });
     _permissionSubscription = (_permissionChanges ??
         JiruHubStorage.settings.watch(key: SettingKey.enableNSFW))
@@ -109,9 +112,15 @@ class SearchPageController extends GetxController {
     super.onClose();
   }
 
-  void getRuntime({ExtensionType? type, bool resetFilters = false}) {
+  // A deep link supplies its type and text together. Do not run a first
+  // query against the old category while switching to the requested one.
+  void getRuntime({ExtensionType? type, bool resetFilters = false, String? query}) {
     if (_closed) return;
     final generation = _nextGeneration();
+    if (query != null) {
+      _submittedQuery = query.trim();
+      search.value = query;
+    }
     if (resetFilters || cuurentExtensionType.value != type) filterSelection = DiscoverFilters.empty;
     cuurentExtensionType.value = type;
     final exts = _runtimes().toList();
@@ -132,6 +141,7 @@ class SearchPageController extends GetxController {
     if (_closed || generation != _generation) return;
     searchResultList.removeWhere((source) => !_allowed(source.runitme));
     final query = search.value.trim();
+    _submittedQuery = query;
     final sources = searchResultList.toList();
     for (final source in sources) {
       source.page = 0;

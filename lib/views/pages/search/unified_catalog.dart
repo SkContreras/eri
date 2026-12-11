@@ -92,6 +92,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
   int _bindingGeneration=-1;
+  int? _accessGeneration;
+  List<CatalogMedia>? _seriesMedia;
+  Map<int, ({int root, String title})> _series = const {};
+  Map<CatalogDestination, ({int root, int release, String title})> _bindings = const {};
   bool get _hasMetadataPreferences => widget.onMetadataChanged != null &&
       (widget.type == null || widget.type == ExtensionType.bangumi);
   bool get _hasPreferences => _hasMetadataPreferences || widget.onPerformanceProfileChanged != null;
@@ -170,7 +174,17 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         ? projection.sections.values.any((groups) => groups.contains(group))
         : projection.groups.contains(group);
     if (!current) return;
-    final available = group.matches.where(_available).toList();
+    // Membership in the current projection already proves this row was
+    // present when built. Check each live source once, including revocations.
+    final byPackage = {
+      for (final source in widget.sources) source.runitme.extension.package: source,
+    };
+    final available = group.matches.where((match) {
+      final source = byPackage[match.source.package];
+      return source != null && identical(source.runitme.extension, match.source) &&
+          _allowed(match.source) && DiscoverNavigation.valid(match.item.url) &&
+          (source.result?.any((item) => identical(item, match.item)) ?? false);
+    }).toList();
     if (available.isEmpty) return;
     _opening = true;
     try {
@@ -228,6 +242,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       );
       if (location == null) return;
       final release = group.releaseFor(selected);
+      final verifiedGroup = group.verified;
       final hint = SearchCatalogHint(
               source: selected.source,
               item: selected.item,
@@ -235,10 +250,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
               sourceIdentityConfirmed: release != null,
               rootId: group.canonicalRoot,
               alternatives: [
-                if (!bySource && group.verified)
+                if (!bySource && verifiedGroup)
                   for (final match in available)
                     if (match != selected &&
-                        _available(match) &&
                         group.releaseFor(match) != null)
                       SearchCatalogHint(
                         source: match.source,
@@ -578,10 +592,20 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       preferredMangaId: widget.preferredMangaId);
     final rows = catalog.select(tag: tag, year: year, order: order);
     final bindingGeneration=UnifiedCatalogStore.changes.value;
-    if (!identical(_projectedRows, rows)||_bindingGeneration!=bindingGeneration) {
-      _projectedRows = rows;_bindingGeneration=bindingGeneration;
+    final access = widget.accessChanges?.value;
+    final changed = _bindingGeneration != bindingGeneration || _accessGeneration != access;
+    if (!identical(_projectedRows, rows) || changed) {
+      final media = widget.cachedMedia.toList(growable: false);
+      if (changed || !listEquals(_seriesMedia, media)) {
+        _seriesMedia = media;
+        _series = UnifiedCatalogStore.seriesIndex(media);
+      }
+      if (changed) _bindings = UnifiedCatalogStore.destinationIndex();
+      _projectedRows = rows;
+      _bindingGeneration = bindingGeneration;
+      _accessGeneration = access;
       _projection = CatalogProjection(rows, allTitles: catalog.titles,
-        series:UnifiedCatalogStore.seriesIndex(widget.cachedMedia),bindings:UnifiedCatalogStore.destinationIndex());
+          series: _series, bindings: _bindings);
     }
     final projection = _projection!;
     final activeFilters = tag != null || year != null;

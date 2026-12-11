@@ -232,17 +232,24 @@ class DiscoverGlassPanel extends StatelessWidget {
       radius: DiscoverGlassTheme.panelRadius, accent: light.accent,
       alternate: light.alternate, panel: true,
       highlights: !effects.dynamicLighting || !active ? 0 : effects.fullLighting ? 2 : 1),
-    child: DecoratedBox(
-      decoration: const BoxDecoration(gradient: DiscoverGlassTheme.panelGradient),
-      child: Stack(fit: StackFit.expand, children: [
-        Positioned.fill(child: IgnorePointer(child: RepaintBoundary(
-          child: effects.dynamicLighting && active
-            ? CustomPaint(painter: DiscoverAmbientPainter(light, full: effects.fullLighting))
-            : const SizedBox.expand(),
-        ))),
-        content,
-      ]),
-    ),
+    // Clip just the glass. A viewport-sized rounded clip around every
+    // glyph, shadow and poster forces the rasterizer to mask the whole grid.
+    child: Stack(fit: StackFit.expand, children: [
+      Positioned.fill(child: IgnorePointer(child: RepaintBoundary(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(gradient: DiscoverGlassTheme.panelGradient),
+            child: effects.dynamicLighting && active
+                ? CustomPaint(painter: DiscoverAmbientPainter(light, full: effects.fullLighting))
+                : const SizedBox.expand(),
+          ),
+        ),
+      ))),
+      // The scroll view clips vertically. Its 12+ px horizontal insets
+      // keep cards inside the 20 px corners at either scroll limit.
+      Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: content),
+    ]),
   );
 
   @override
@@ -263,9 +270,7 @@ class DiscoverGlassPanel extends StatelessWidget {
       : const BoxDecoration();
     return DecoratedBox(
       decoration: decoration,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
-        child: controller == null ? _paint(DiscoverArtworkColors.fallback, content, effects, active) :
+      child: controller == null ? _paint(DiscoverArtworkColors.fallback, content, effects, active) :
           ValueListenableBuilder<DiscoverLight>(
             valueListenable: controller, child: content,
             builder: (context, light, content) => TweenAnimationBuilder<DiscoverLight>(
@@ -276,7 +281,6 @@ class DiscoverGlassPanel extends StatelessWidget {
                 animate ? color : visibleLight(light), content!, effects, active),
             ),
           ),
-      ),
     );
   }
 }
