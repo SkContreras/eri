@@ -156,7 +156,7 @@ class AnimeDetailView extends StatefulWidget {
     this.loadSeason,this.profile=HomePerformanceProfile.balanced,
     this.animations=true,this.listMode=false,this.onListMode,
     this.catalog,this.catalogLoading=false,this.unifiedBusy=false,this.originPackage,
-    this.canonicalProgress=const {},this.onUnifiedPlay,this.equivalences=const [],this.onEditEquivalences,this.onEditTimelines});
+    this.canonicalProgress=const {},this.onUnifiedPlay,this.episodeDownload,this.unifiedDownload,this.equivalences=const [],this.onEditEquivalences,this.onEditTimelines});
   final ExtensionDetail detail;
   final TMDBDetail? tmdb;
   final OfficialAnimeStructure? structure;
@@ -167,6 +167,8 @@ class AnimeDetailView extends StatefulWidget {
   final String? originPackage;
   final Map<CanonicalEpisodeKey,EpisodeProgress> canonicalProgress;
   final Future<void> Function(CanonicalEpisode,SourcePreference)? onUnifiedPlay;
+  final Widget Function(int group,int index)? episodeDownload;
+  final Widget Function(CanonicalEpisode,SourcePreference)? unifiedDownload;
   final History? history;
   final Map<String,EpisodeProgress> progress;
   final String sourceName;
@@ -604,6 +606,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       ],seriesImages:_seriesArtwork(widget.detail,widget.tmdb),
       duration:progress?.duration??ep.durationSeconds??artwork?.durationSeconds,
       progress:progress,current:current,listMode:widget.listMode,localArtwork:local,
+      download:widget.episodeDownload?.call(group,index),
       onTap:()=>widget.onPlay(group,index));
   }
 
@@ -615,7 +618,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         width:width,listMode:widget.listMode,onListMode:widget.onListMode,
         seriesDetail:widget.detail,
         loading:widget.catalogLoading,busy:widget.unifiedBusy,origin:widget.originPackage,
-        onPlay:widget.onUnifiedPlay!,onLegacy:()=>setState(()=>_showOriginal=true));
+        onPlay:widget.onUnifiedPlay!,download:widget.unifiedDownload,onLegacy:()=>setState(()=>_showOriginal=true));
       final count=_indices.length;
       final resume=DetailEpisodeLayout.resume(_groups,widget.history,widget.progress);
       final numberCounts=<int,int>{};
@@ -851,7 +854,7 @@ class _DetailBackdrop extends StatelessWidget {
 
 class _EpisodeCard extends StatefulWidget {
   const _EpisodeCard({super.key,required this.name,this.title,required this.images,required this.seriesImages,
-    this.duration,this.progress,this.localArtwork,required this.current,required this.listMode,required this.onTap});
+    this.duration,this.progress,this.localArtwork,this.download,required this.current,required this.listMode,required this.onTap});
   final String name;
   final String? title;
   final List<_EpisodeImage> images,seriesImages;
@@ -860,6 +863,7 @@ class _EpisodeCard extends StatefulWidget {
   final EpisodeProgress? progress;
   final bool current,listMode;
   final VoidCallback? onTap;
+  final Widget? download;
   @override
   State<_EpisodeCard> createState()=>_EpisodeCardState();
 }
@@ -903,6 +907,8 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
         colors:[Color(0xFF293C48),Color(0xFF17212E)],begin:Alignment.topLeft,end:Alignment.bottomRight))),
       thumbnail,
+      if(w.download!=null)Positioned(top:3,right:3,child:Material(
+        color:const Color(0xCC19212D),shape:const CircleBorder(),child:w.download)),
       if(active)const Align(alignment:Alignment.bottomRight,child:Padding(
         padding:EdgeInsets.all(9),child:Icon(Icons.play_arrow_rounded,color:Colors.white,size:22))),
     ]);
@@ -957,7 +963,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
   const _UnifiedEpisodeSliver({super.key,required this.catalog,required this.tmdb,
     required this.loadSeason,required this.progress,required this.width,required this.seriesDetail,
     required this.listMode,required this.onListMode,required this.loading,
-    required this.busy,required this.origin,required this.onPlay,required this.onLegacy});
+    required this.busy,required this.origin,required this.onPlay,this.download,required this.onLegacy});
   final UnifiedEpisodeCatalog catalog;
   final ExtensionDetail seriesDetail;
   final TMDBDetail? tmdb;
@@ -968,6 +974,7 @@ class _UnifiedEpisodeSliver extends StatefulWidget {
   final String? origin;
   final ValueChanged<bool>? onListMode;
   final Future<void> Function(CanonicalEpisode,SourcePreference) onPlay;
+  final Widget Function(CanonicalEpisode,SourcePreference)? download;
   final VoidCallback onLegacy;
   @override
   State<_UnifiedEpisodeSliver> createState()=>_UnifiedEpisodeSliverState();
@@ -1152,6 +1159,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
         ],seriesImages:_seriesArtwork(series,widget.tmdb),
         duration:best?.timeline?.canonicalDuration??progress?.duration??best?.episode.durationSeconds??art?.durationSeconds,
         progress:progress,current:false,listMode:widget.listMode,
+        download:best==null?null:widget.download?.call(episode,_preference),
         onTap:best==null||widget.busy?null:()=>unawaited(widget.onPlay(episode,_preference)));
     }
     return SliverMainAxisGroup(slivers:[

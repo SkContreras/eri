@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/detail/episode_download_button.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -431,6 +432,8 @@ class _DetailPageState extends State<DetailPage> {
             sourceName:source,scrollController:c.scrollController,
             onGroup:(value)=>c.selectEpGroup.value=value,
             onPlay:_playEpisode,favorite:favorite,onFavorite:_favorite,
+            episodeDownload:(group,index)=>EpisodeDownloadButton(request:c.originalDownloadRequest(group,index)),
+            unifiedDownload:(episode,preference)=>EpisodeDownloadButton(request:c.unifiedDownloadRequest(episode,preference)),
             onTrailer:AnimeDiscovery.metadataEnabled?_openTrailer:null,
             trailerBusy:_trailer!=null,
             onBind:c.modifyTMDBBinding,

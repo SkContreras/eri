@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -48,6 +49,10 @@ final router = GoRouter(
         GoRoute(
           path: '/',
           builder: (context, state) => _animation(const HomePage()),
+        ),
+        GoRoute(
+          path: '/downloads',
+          builder: (context, state) => _animation(const DownloadsPage()),
         ),
         GoRoute(
           path: '/favorites',

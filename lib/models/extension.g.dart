@@ -178,6 +178,7 @@ ExtensionBangumiWatch _$ExtensionBangumiWatchFromJson(
         (k, e) => MapEntry(k, e as String),
       ),
       audioTrack: json['audioTrack'] as String?,
+      downloadAllowed: json['downloadAllowed'] == true,
     );
 
 Map<String, dynamic> _$ExtensionBangumiWatchToJson(
@@ -188,6 +189,7 @@ Map<String, dynamic> _$ExtensionBangumiWatchToJson(
       'subtitles': instance.subtitles,
       'headers': instance.headers,
       'audioTrack': instance.audioTrack,
+      'downloadAllowed': instance.downloadAllowed,
     };
 
 const _$ExtensionWatchBangumiTypeEnumMap = {

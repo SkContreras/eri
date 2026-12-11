@@ -895,7 +895,12 @@ async function stringify(callback) {
     });
   }
 
-  Future<Object?> watch(String url) async {
+  Future<Object?> watch(String url) => _watch(url);
+
+  /// Offline resolution never invokes the browser-only playback extractor.
+  Future<Object?> watchForDownload(String url) => _watch(url, forDownload: true);
+
+  Future<Object?> _watch(String url, {bool forDownload = false}) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
@@ -909,7 +914,7 @@ async function stringify(callback) {
       switch (extension.type) {
         case ExtensionType.bangumi:
           final result = ExtensionBangumiWatch.fromJson(data);
-          if (result.type == ExtensionWatchBangumiType.browser) {
+          if (!forDownload && result.type == ExtensionWatchBangumiType.browser) {
             final resolved = await PublicVideoResolver.resolve(
               result.url,
               isActive: () => !_retired && _activeDiscovery?.cancelled != true,

@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/detail/episode_download_button.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -95,7 +96,10 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
                 ? 0
                 : episodes[c.selectEpGroup.value].urls.length,
             itemBuilder: (context, index) {
+              final group = c.selectEpGroup.value;
+              final actualIndex = isRevered ? episodes[group].urls.length - 1 - index : index;
               return ListTile(
+                trailing: c.type == ExtensionType.bangumi ? EpisodeDownloadButton(request:c.originalDownloadRequest(group,actualIndex)) : null,
                 title: isRevered
                     ? Text(episodes[c.selectEpGroup.value]
                         .urls[episodes[c.selectEpGroup.value].urls.length -
@@ -202,9 +206,11 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
               ),
               itemBuilder: (context, index) {
                 return fluent.Button(
-                  child: Center(
-                      child: Text(
-                          episodes[c.selectEpGroup.value].urls[index].name)),
+                  child: Row(children:[
+                    Expanded(child:Text(episodes[c.selectEpGroup.value].urls[index].name,
+                      textAlign:TextAlign.center,overflow:TextOverflow.ellipsis)),
+                    if(c.type==ExtensionType.bangumi)EpisodeDownloadButton(request:c.originalDownloadRequest(c.selectEpGroup.value,index)),
+                  ]),
                   onPressed: () async {
                     c.goWatch(
                       context,
@@ -230,6 +236,7 @@ class _DetailEpisodesState extends State<DetailEpisodes> {
             episodes.isEmpty ? 0 : episodes[c.selectEpGroup.value].urls.length,
         itemBuilder: (context, index) {
           return fluent.ListTile(
+            trailing: c.type == ExtensionType.bangumi ? EpisodeDownloadButton(request:c.originalDownloadRequest(c.selectEpGroup.value,index)) : null,
             title: Text(episodes[c.selectEpGroup.value].urls[index].name),
             onPressed: () {
               c.goWatch(

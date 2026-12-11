@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/episode_download_manager.dart';
 // ignore_for_file: use_build_context_synchronously
 
 import 'dart:async';
@@ -512,6 +513,74 @@ class DetailPageController extends GetxController {
       }
     }
   }
+
+  /// Construct stable requests without resolving streams or retaining a screen.
+  EpisodeDownloadRequest? originalDownloadRequest(int group, int index) {
+    final selected = detail, rt = runtime.value;
+    final groups = selected?.episodes;
+    if (!_sourceAvailable || type != ExtensionType.bangumi || selected == null ||
+        rt == null || groups == null || group < 0 || group >= groups.length ||
+        index < 0 || index >= groups[group].urls.length) return null;
+    final g = groups[group], ep = g.urls[index];
+    final catalog = unifiedCatalog.value;
+    // A verified exact source mapping allows both views to share an identity.
+    if (catalog != null) {
+      final matches = <({CanonicalEpisode episode, EpisodeDestination destination})>[];
+      for (final e in catalog.episodes) {
+        for (final d in e.destinations) {
+          if (d.timeline == null && d.source.package == package &&
+              d.source.url == url && d.group == group && d.index == index &&
+              d.episode.url == ep.url && _destinationAvailable(d)) {
+            matches.add((episode: e, destination: d));
+          }
+        }
+      }
+      if (matches.length == 1) {
+        final match = matches.single;
+        return _downloadRequest(match.episode, [match.destination],
+          const SourcePreference(mode: SourceMode.manual));
+      }
+    }
+    return EpisodeDownloadRequest(
+      identity: ['source', package, url, group, g.title, index, ep.url],
+      title: selected.title, group: g.title, episode: ep.name,
+      candidates: [DownloadCandidate(package, rt.extension.version, ep.url)]);
+  }
+
+  EpisodeDownloadRequest? unifiedDownloadRequest(CanonicalEpisode episode,
+      SourcePreference preference) {
+    final catalog = unifiedCatalog.value;
+    if (catalog == null || !_sourceAvailable ||
+        (!AnimeDiscovery.metadataEnabled && !_localCatalogOnly)) return null;
+    final current = catalog.episodeFor(episode.key);
+    if (current == null) return null;
+    final ranked = SourceSelection.rank(current.destinations.where((d) =>
+      _destinationAvailable(d) && (!_localCatalogOnly ||
+        (d.source.package == package && d.source.url == url))),
+      preference, (d) => UnifiedCatalogStore.observation(d.source.package, d.source.version),
+      origin: package);
+    if (ranked.isEmpty) return null;
+    return _downloadRequest(current, ranked, preference);
+  }
+
+  EpisodeDownloadRequest _downloadRequest(CanonicalEpisode episode,
+      List<EpisodeDestination> ranked, SourcePreference preference) {
+    final first = ranked.first;
+    // Unknown audio/edition never justifies a cross-provider fallback.
+    final compatible = ranked.where((d) => d.timeline == null &&
+      (identical(d, first) || compatibleRecoveryAudio(first, d)));
+    return EpisodeDownloadRequest(
+      identity: ['canonical', episode.key.releaseId, episode.key.number,
+        first.audio.name, first.audioLabel, first.edition.name,
+        if (first.audio == CatalogAudio.unknown || first.edition == EpisodeEdition.unknown)
+          [first.source.package, first.source.url, first.group, first.index]],
+      title: episode.release.title, group: episode.section,
+      episode: episode.displayNumber,
+      lowData: preference.mode == SourceMode.data,
+      candidates: [for (final d in compatible)
+        DownloadCandidate(d.source.package, d.source.version, d.episode.url)]);
+  }
+
   Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference)async{
     if(_catalogPublishTimer!=null)_publishCatalog();
     final catalog=unifiedCatalog.value;

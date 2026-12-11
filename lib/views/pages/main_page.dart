@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'dart:ui' show ImageFilter;
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -53,7 +54,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   }
 
   static const _routes = [
-    '/', '/search', '/extension', '/extension_repo', '/settings',
+    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads',
   ];
 
   void _go(int i) {
@@ -76,7 +77,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Obx(() => _SideRail(
-                        selected: c.selectedTab.value,
+                        selected: widget.state.uri.path == '/downloads' ? 5 : c.selectedTab.value,
                         onSelect: _go,
                       )),
                   Expanded(child: widget.child),
@@ -200,6 +201,7 @@ class _SideRail extends StatelessWidget {
                             children: [
                               item(Icons.home_outlined, 0, 'common.home'.i18n),
                               item(Icons.search_rounded, 1, 'common.search'.i18n),
+                              item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
                               item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
                             ],
                           ),
@@ -310,6 +312,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     SearchPage(),
     ExtensionPage(),
     SettingsPage(),
+    DownloadsPage(),
   ];
 
   @override
@@ -330,6 +333,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
           Icons.extension_outlined, Icons.extension, 'common.extension'.i18n),
       _Destination(
           Icons.settings_outlined, Icons.settings, 'common.settings'.i18n),
+      _Destination(Icons.download_outlined, Icons.download, downloadsText(context,'Descargas','Downloads')),
     ];
     return Obx(
       () => Scaffold(

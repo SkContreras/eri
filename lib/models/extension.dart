@@ -241,19 +241,36 @@ class ExtensionBangumiWatch {
     this.subtitles,
     this.headers,
     this.audioTrack,
+    this.downloadAllowed = false,
   });
   final ExtensionWatchBangumiType type;
   final String url;
   final List<ExtensionBangumiWatchSubtitle>? subtitles;
   late Map<String, String>? headers;
   late String? audioTrack;
+  /// Explicit permission from the provider for offline copies; playback is not permission.
+  final bool downloadAllowed;
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  List<ExtensionBangumiWatch> downloadAlternatives = const [];
   @JsonKey(includeFromJson: false, includeToJson: false)
   String? browserFallbackUrl;
   @JsonKey(includeFromJson: false, includeToJson: false)
   List<ExtensionBangumiWatch> publicStreams = const [];
 
-  factory ExtensionBangumiWatch.fromJson(Map<String, dynamic> json) =>
-      _$ExtensionBangumiWatchFromJson(json);
+  factory ExtensionBangumiWatch.fromJson(Map<String, dynamic> json) {
+    final result = _$ExtensionBangumiWatchFromJson(json);
+    final alternatives = json['downloadAlternatives'];
+    if (alternatives is List) {
+      final rows = <ExtensionBangumiWatch>[];
+      for (final row in alternatives.take(8)) {
+        if (row is! Map || row['downloadAllowed'] != true) continue;
+        try { rows.add(_$ExtensionBangumiWatchFromJson(Map<String, dynamic>.from(row))); }
+        catch (_) { /* Ignore malformed optional alternatives. */ }
+      }
+      result.downloadAlternatives = List.unmodifiable(rows);
+    }
+    return result;
+  }
 
   Map<String, dynamic> toJson() => _$ExtensionBangumiWatchToJson(this);
 }
