@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
@@ -59,6 +60,35 @@ void main(){
     settings.valuesByKey.clear();
   });
   tearDown(()=>ExtensionUtils.runtimes.clear());
+
+  test('verified Search destination feeds existing discovery without repeating its query',()async{
+    final source=_Source('source',fetch:(_)async=>ExtensionDetail(title:second.title));
+    ExtensionUtils.runtimes['source']=source;
+    final hint=SearchCatalogHint(source:source.extension,
+      item:ExtensionListItem(title:second.title,url:'/known',episodeCount:1),
+      releaseId:2,rootId:1);
+    final found=<CatalogSourceDetail>[];
+    await UnifiedSourceDiscovery.discover(graph,origin:origin,
+      cancellation:DiscoverCancellation(),current:()=>true,onFound:found.add,
+      searchCandidates:[hint]);
+    expect(found.single.url,'/known');
+    expect(found.single.releaseHint,2);
+    expect(source.details,['/known']);
+    expect(source.searches, isNot(contains(second.title)));
+  });
+
+  test('conflicting source artwork cannot be accepted through a Search hint',()async{
+    final source=_Source('source',fetch:(_)async=>ExtensionDetail(title:second.title,
+      cover:'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx3-AbCdEf123.jpg'));
+    ExtensionUtils.runtimes['source']=source;
+    final hint=SearchCatalogHint(source:source.extension,
+      item:ExtensionListItem(title:second.title,url:'/known'),releaseId:2,rootId:1);
+    final found=<CatalogSourceDetail>[];
+    await UnifiedSourceDiscovery.discover(graph,origin:origin,
+      cancellation:DiscoverCancellation(),current:()=>true,onFound:found.add,
+      searchCandidates:[hint]);
+    expect(found,isEmpty);
+  });
 
   test('shared aliases reuse search results and a stale hint reuses detail',()async{
     final source=_Source('source',lookup:(query)async=>query=='Common'?[

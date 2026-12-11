@@ -530,8 +530,14 @@ class DetailPageController extends GetxController {
     unawaited(_refreshCrosswalks());
     try{
       if(!current())return;
+      final hint=searchCatalogHint;
+      final candidates=hint!=null&&hint.applies(extension,url,selected,
+        knownIds:[int.tryParse(aniListID.value),UnifiedCatalogStore.releaseFor(package,url)])&&
+        hint.confirms(structure.seed,selected)&&
+        (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id)
+        ?hint.alternatives:const <SearchCatalogHint>[];
       await UnifiedSourceDiscovery.discover(structure,origin:origin,cancellation:token,current:current,
-        onFound:(source){
+        searchCandidates:candidates,onFound:(source){
           if(!current())return;
           _catalogSources[source.key]=source;
           _scheduleCatalogPublish();

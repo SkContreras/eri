@@ -28,6 +28,12 @@ void main() {
     expect(group.canonicalRoot,isNull);
     expect(group.matches.map(group.releaseFor),[42,42]);
   });
+  test('recognized ID prioritizes only a verified matching release', () {
+    final c=CatalogResults([source('A',[row('Hoshi',date:'2024-04-03',count:12,url:'/a'),
+      row('Estrella',date:'2025-04-03',count:12,url:'/b')])],'Hoshi',
+      cachedMedia:[anime(42),anime(43,year:2025)],preferredAnimeId:43);
+    expect(c.titles.first.anilistId,43);
+  });
   testWidgets('verified anime opens direct with its release evidence', (tester) async {
     tester.view.physicalSize=const Size(1648,1080);tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);

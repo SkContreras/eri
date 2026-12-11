@@ -16,9 +16,10 @@ import 'extension_searcher_page.dart';
 import 'unified_catalog.dart';
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.initialQuery, this.initialType});
+  const SearchPage({super.key, this.initialQuery, this.initialType,this.initialAnimeId});
   final String? initialQuery;
   final ExtensionType? initialType;
+  final int? initialAnimeId;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -31,6 +32,7 @@ class _SearchPageState extends State<SearchPage> {
   final _workers = <Worker>[];
   final _subscriptions = <StreamSubscription<dynamic>>[];
   bool _openingSource = false;
+  int? _preferredAnimeId;
   late HomePerformanceProfile _performanceProfile;
   late bool _animationsEnabled;
 
@@ -59,6 +61,7 @@ class _SearchPageState extends State<SearchPage> {
         if (mounted) setState(_readPerformance);
       }));
     }
+    _preferredAnimeId=widget.initialAnimeId;
     _query = TextEditingController(text: widget.initialQuery ?? c.search.value);
     if (widget.initialQuery != null) c.search.value = _query.text;
     c.isPageOpen = true;
@@ -69,6 +72,9 @@ class _SearchPageState extends State<SearchPage> {
     _workers.add(ever(c.search, (_) => _syncMetadata()));
     _workers.add(ever(c.cuurentExtensionType, (_) => _syncMetadata()));
     AnimeDiscovery.catalogChanges.addListener(_syncMetadata);
+    _subscriptions.add(JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
+      if(mounted)setState((){});
+    }));
     for (final key in [SettingKey.discoverOnlineMetadata, SettingKey.homeOnlineDiscovery]) {
       _subscriptions.add(JiruHubStorage.settings.watch(key: key).listen((_) =>
         _updateMetadata(permissionsChanged: true)));
@@ -79,6 +85,9 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void didUpdateWidget(covariant SearchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(widget.initialAnimeId!=oldWidget.initialAnimeId||widget.initialQuery!=oldWidget.initialQuery){
+      _preferredAnimeId=widget.initialAnimeId;
+    }
     if (widget.initialQuery != oldWidget.initialQuery && widget.initialQuery != null) {
       _query.text = widget.initialQuery!;
       c.search.value = _query.text;
@@ -139,13 +148,23 @@ class _SearchPageState extends State<SearchPage> {
       animationsEnabled: _animationsEnabled,
       onPerformanceProfileChanged: (profile) => unawaited(JiruHubStorage.setSetting(
         SettingKey.homePerformanceProfile, profile.name)),
+      preferredAnimeId:_preferredAnimeId,
+      episodeEngineEnabled:AnimeDiscovery.metadataEnabled,
+      onEpisodeEngineChanged:(value)=>unawaited(AnimeDiscovery.setMetadataEnabled(value)),
       metadataEnabled: _metadata.enabled,
       metadataLoading: _metadata.loading,
       metadataFailed: _metadata.failed,
       onMetadataChanged: (value) => unawaited(JiruHubStorage.setSetting(SettingKey.discoverOnlineMetadata, value)),
       onMetadataRetry: _metadata.retry,
-      onSearch: (value) => c.search.value = value.trim(),
-      onType: (type) => c.getRuntime(type: type),
+      onSearch: (value) {
+        final query=value.trim();
+        if(query!=c.search.value&&_preferredAnimeId!=null)setState(()=>_preferredAnimeId=null);
+        c.search.value=query;
+      },
+      onType: (type) {
+        if(type!=null&&type!=ExtensionType.bangumi&&_preferredAnimeId!=null)setState(()=>_preferredAnimeId=null);
+        c.getRuntime(type:type);
+      },
       onMore: c.loadMore,
       onRetry: c.retryFailed,
       canOpenSource: c.canOpenSource,

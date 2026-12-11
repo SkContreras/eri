@@ -74,7 +74,8 @@ final router = GoRouter(
         GoRoute(
           path: '/search',
           builder: (context, state) => _animation(SearchPage(initialQuery: state.uri.queryParameters['q'],
-            initialType: state.uri.queryParameters['type']=='anime' ? ExtensionType.bangumi : null)),
+            initialType: state.uri.queryParameters['type']=='anime' ? ExtensionType.bangumi : null,
+            initialAnimeId: int.tryParse(state.uri.queryParameters['animeId']??''))),
         ),
         GoRoute(
           path: '/search_extension',

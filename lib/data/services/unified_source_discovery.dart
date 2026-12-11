@@ -3,6 +3,7 @@ import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
@@ -17,6 +18,7 @@ abstract final class UnifiedSourceDiscovery {
   static Future<void> discover(OfficialAnimeStructure structure,{
     required CatalogSourceDetail origin,required DiscoverCancellation cancellation,
     required bool Function() current,required void Function(CatalogSourceDetail) onFound,
+    Iterable<SearchCatalogHint> searchCandidates=const [],
   })async{
     final clock=Stopwatch()..start();
     final runtimes=ExtensionUtils.runtimes.values.where((runtime)=>runtime.isAvailable&&
@@ -38,6 +40,11 @@ abstract final class UnifiedSourceDiscovery {
       identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)&&!runtime.extension.nsfw;
     final cachedByPackage=UnifiedCatalogStore.knownSourcesByPackage(
       structure.root.id,runtimes.map((r)=>r.extension.package));
+    final hints=<String,List<SearchCatalogHint>>{};
+    for(final candidate in searchCandidates.take(24)){
+      if(candidate.rootId!=null&&structure.complete&&candidate.rootId!=structure.root.id)continue;
+      hints.putIfAbsent(candidate.package,()=>[]).add(candidate);
+    }
     final seen=<CatalogSourceKey>{origin.key};
     final queue=runtimes.iterator;
     Future<void> worker()async{
@@ -61,9 +68,38 @@ abstract final class UnifiedSourceDiscovery {
           detailCache[url]=detail;
           return detail;
         }
+        // Reuse already verified Search destinations before issuing more
+        // title searches. Recheck runtime/version, metadata and fresh detail.
+        final acceptedReleases=<int>{};
+        final candidates=hints[runtime.extension.package]??const <SearchCatalogHint>[];
+        final counts=<int,int>{};
+        for(final row in candidates){counts[row.releaseId]=(counts[row.releaseId]??0)+1;}
+        for(final row in candidates){
+          if(!active(runtime)||requests>=6)break;
+          if(counts[row.releaseId]!=1||row.version!=runtime.extension.version)continue;
+          final release=releases.where((r)=>r.id==row.releaseId).firstOrNull;
+          final key=(package:row.package,url:row.url);
+          if(release==null||seen.contains(key))continue;
+          try{
+            final detail=await detailFor(row.url);
+            if(!active(runtime)||!row.applies(runtime.extension,row.url,detail,
+                knownIds:[UnifiedCatalogStore.releaseFor(row.package,row.url)])||
+                !row.confirms(release,detail))continue;
+            final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
+              name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.releaseId,
+              releaseDate:row.releaseDate,reportedCount:row.reportedCount,
+              reportedId:row.reportedId,verifiedRelease:true);
+            if(UnifiedEpisodeCatalog.identify(structure,source)!=null&&seen.add(key)){
+              if(detailRevision==CatalogDetailCache.shared.revision)CatalogDetailCache.shared.put(runtime,row.url,detail,finished:release.finished);
+              acceptedReleases.add(release.id);
+              onFound(source);
+            }
+          }catch(_){}
+        }
         final cached=cachedByPackage[runtime.extension.package]??const [];
         for(final row in cached){
           if(!active(runtime)||requests>=6)break;
+          if(acceptedReleases.contains(row.release))continue;
           final key=(package:runtime.extension.package,url:row.url);
           if(seen.contains(key))continue;
           try{
@@ -82,6 +118,7 @@ abstract final class UnifiedSourceDiscovery {
         }
         for(final release in releases){
           if(!active(runtime)||requests>=12)break;
+          if(acceptedReleases.contains(release.id))continue;
           final queries=<String>{release.title,...release.aliases}.where((s)=>s.trim().isNotEmpty&&s.length<=200).take(3);
           final matches=<String,ExtensionListItem>{};
           for(final alias in queries){

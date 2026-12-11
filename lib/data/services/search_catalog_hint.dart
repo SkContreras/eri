@@ -6,16 +6,18 @@ import 'package:jiruhub/models/extension.dart';
 /// The current source version and official release must still be verified.
 class SearchCatalogHint {
   SearchCatalogHint({required Extension source,required ExtensionListItem item,
-    required this.releaseId,this.rootId})
+    required this.releaseId,this.rootId,Iterable<SearchCatalogHint> alternatives=const []})
     : package=source.package,version=source.version,url=item.url,
       listedTitle=item.title,releaseDate=item.releaseDate,
       reportedCount=item.episodeCount,reportedId=item.anilistId,
-      artworkId=DiscoverIdentityIndex.artworkAniListId(item.cover);
+      artworkId=DiscoverIdentityIndex.artworkAniListId(item.cover),
+      alternatives=List.unmodifiable(alternatives.take(24));
 
   final String package,version,url,listedTitle;
   final String? releaseDate;
   final int releaseId;
   final int? rootId,reportedCount,reportedId,artworkId;
+  final List<SearchCatalogHint> alternatives;
 
   bool applies(Extension? source,String destination,ExtensionDetail detail,
       {Iterable<int?> knownIds=const []}) {

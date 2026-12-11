@@ -42,6 +42,7 @@ class CatalogResults {
   CatalogResults(List<SearchResult> sources, String query, {
     Iterable<CatalogMedia> cachedMedia = const [],
     Map<CatalogDestination, CatalogEvidence> localEvidence = const {},
+    int? preferredAnimeId,
   }) {
     final index = DiscoverIdentityIndex(cachedMedia);
     final buckets = <(ExtensionType, bool, String), List<({
@@ -139,8 +140,9 @@ class CatalogResults {
 
     _normalizePopularity();
     final text = _titleKey(query);
-    if (text.isNotEmpty) {
+    if (text.isNotEmpty || preferredAnimeId!=null) {
       int rank(CatalogTitle group) {
+        if(preferredAnimeId!=null&&group.anilistId==preferredAnimeId&&!group.identityConflict)return -1;
         final keys = group.matches.map((m) => _titleKey(m.item.title));
         if (keys.contains(text)) return 0;
         if (keys.any((key) => key.startsWith(text))) return 1;
@@ -225,24 +227,28 @@ class CatalogResultsCache {
   List<CatalogMedia>? _media;
   Map<CatalogDestination, CatalogEvidence>? _evidence;
   String? _query;
+  int? _preferredAnimeId;
   CatalogResults? _catalog;
 
   CatalogResults resolve(List<SearchResult> sources, String query, {
     Iterable<CatalogMedia> media = const [],
     Map<CatalogDestination, CatalogEvidence> evidence = const {},
+    int? preferredAnimeId,
   }) {
     final snapshot = [
       for (final source in sources)
         (source: source.runitme.extension, rows: source.result),
     ];
     final rows = media.toList(growable: false);
-    if (_catalog != null && _query == query && listEquals(_sources, snapshot) &&
+    if (_catalog != null && _query == query && _preferredAnimeId==preferredAnimeId && listEquals(_sources, snapshot) &&
         listEquals(_media, rows) && mapEquals(_evidence, evidence)) return _catalog!;
     _sources = snapshot;
     _media = rows;
     _evidence = Map.of(evidence);
     _query = query;
-    return _catalog = CatalogResults(sources, query, cachedMedia: rows, localEvidence: evidence);
+    _preferredAnimeId=preferredAnimeId;
+    return _catalog = CatalogResults(sources, query, cachedMedia: rows, localEvidence: evidence,
+      preferredAnimeId:preferredAnimeId);
   }
 }
 
