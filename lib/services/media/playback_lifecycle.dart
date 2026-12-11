@@ -81,6 +81,45 @@ class PlaybackPoller {
   }
 }
 
+/// Local playback owns the two periodic metric samplers only while playing.
+/// Repeated playing events are idempotent; disposal cannot restart sampling.
+class PlaybackSamplingTimers {
+  PlaybackSamplingTimers({required this.onQuality, required this.onTaste});
+
+  final void Function() onQuality;
+  final void Function() onTaste;
+  Timer? _qualityTimer;
+  Timer? _tasteTimer;
+  bool _playing = false;
+  bool _disposed = false;
+
+  /// Returns true for a real transition, so callers can reset their baselines.
+  bool setPlaying(bool playing) {
+    if (_disposed || playing == _playing) return false;
+    _playing = playing;
+    if (playing) {
+      _qualityTimer = Timer.periodic(const Duration(seconds: 1), (_) => onQuality());
+      _tasteTimer = Timer.periodic(const Duration(seconds: 2), (_) => onTaste());
+    } else {
+      _cancel();
+    }
+    return true;
+  }
+
+  void _cancel() {
+    _qualityTimer?.cancel();
+    _tasteTimer?.cancel();
+    _qualityTimer = null;
+    _tasteTimer = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _playing = false;
+    _cancel();
+  }
+}
+
 /// A visible message owns one cancelable timer. Closing drops pending widgets.
 class PlaybackMessages<T> {
   PlaybackMessages({required this.duration, required this.onChanged});

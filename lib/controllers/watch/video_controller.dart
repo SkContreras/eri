@@ -118,7 +118,11 @@ class VideoPlayerController extends GetxController {
   final int extractionMs;
   PlaybackQualitySession? _qualitySession;
   Stopwatch? _qualityClock;
-  Timer? _qualityTimer;
+  StreamSubscription<bool>? _playingSubscription;
+  late final _samplingTimers = PlaybackSamplingTimers(
+    onQuality: _sampleQuality,
+    onTaste: _sampleTaste,
+  );
   DiscoverCancellation? _manifestCancellation;
   HlsSourceManifest? _qualityManifest;
   Uri? _qualityVariant;
@@ -137,11 +141,11 @@ class VideoPlayerController extends GetxController {
     _qualityServer=null;_qualityManifest=null;_qualityVariant=null;
     qualityMap.clear();currentQuality.value='';
   }
-  void _sampleQuality(){
+  void _sampleQuality({bool? playing}){
     final session=_qualitySession,clock=_qualityClock;
     if(session==null||clock==null||_closing)return;
     session.tick(now:clock.elapsedMilliseconds,positionMs:player.state.position.inMilliseconds,
-      playing:player.state.playing,buffering:player.state.buffering,
+      playing:playing??player.state.playing,buffering:player.state.buffering,
       eligible:!_qualityChanging&&!isGettingWatchData.value&&dlnaDevice.value==null&&
         _progressEpisode==index.value&&watchData?.type!=ExtensionWatchBangumiType.torrent&&
         (!segmented||_windowReady&&!_segmentFinishing),
@@ -370,13 +374,22 @@ class VideoPlayerController extends GetxController {
   int _dlnaGeneration = 0;
   Future<void> _dlnaCommands = Future<void>.value();
   DLNADevice? _activeDLNADevice;
-  Timer? _tasteTimer;
   StreamSubscription<dynamic>? _tastePermission;
   int? _tasteEpisode, _tasteLastPosition;
   int _tasteDuration = 0, _tasteSeconds = 0;
   List<List<int>> _tasteRanges = [];
   final _tasteClock = Stopwatch();
   int _tasteLastTick = 0;
+
+  void _syncSamplingTimers(bool playing) {
+    final active = !_closing && playing && dlnaDevice.value == null;
+    if (!_samplingTimers.setPlaying(active)) return;
+    // Reset both sampling baselines at pause/resume boundaries. In particular,
+    // a seek while paused must not be mistaken for watched progress.
+    _tasteLastPosition = null;
+    _tasteLastTick = _tasteClock.elapsedMilliseconds;
+    _sampleQuality(playing: false);
+  }
 
   void _resetTaste() {
     _tasteEpisode = null;
@@ -446,11 +459,10 @@ class VideoPlayerController extends GetxController {
     }
     if (_closing || !playbackLease.isActive) return;
     _initSettings();
-    _initPlayer();
     _tasteClock.start();
+    _initPlayer();
     _tastePermission = JiruHubStorage.settings.watch(key: SettingKey.homeOnlineDiscovery).listen((_) { _resetTaste(); });
-    _tasteTimer = Timer.periodic(const Duration(seconds: 2), (_) => _sampleTaste());
-    _qualityTimer=Timer.periodic(const Duration(seconds:1),(_)=>_sampleQuality());
+    _syncSamplingTimers(player.state.playing);
     // Configurar libmpv para evitar crashes en Linux:
     // - hwdec=no: evita error vaapi not supported by libswscale
     // - reconnect=0: evita SIGSEGV ~16s post-EHOSTUNREACH cuando
@@ -651,7 +663,9 @@ class VideoPlayerController extends GetxController {
     });
 
     // 监听播放状态
-    player.stream.playing.listen((event) {
+    _playingSubscription = player.stream.playing.listen((event) {
+      if (_closing) return;
+      _syncSamplingTimers(event);
       if (dlnaDevice.value != null) {
         return;
       }
@@ -1295,13 +1309,13 @@ class VideoPlayerController extends GetxController {
 
     final tempDir = JiruHubDirectory.getCacheDirectory;
     final coverDir = path.join(tempDir, 'history_cover');
-    Directory(coverDir).createSync(recursive: true);
+    await Directory(coverDir).create(recursive: true);
     final epName = playList[index.value].name;
     final filename = '${title}_$epName';
     final file = File(
         path.join(coverDir, md5.convert(utf8.encode(filename)).toString()));
-    if (file.existsSync()) {
-      file.deleteSync(recursive: true);
+    if (await file.exists()) {
+      await file.delete(recursive: true);
     }
 
     final data = await player.screenshot();
@@ -1390,6 +1404,7 @@ class VideoPlayerController extends GetxController {
     final generation = ++_dlnaGeneration;
     _dlnaPoller.stop();
     dlnaDevice.value = device;
+    _syncSamplingTimers(false);
     bool current() => !_closing && generation == _dlnaGeneration &&
       identical(dlnaDevice.value, device);
     await _queueDLNA(() async {
@@ -1415,7 +1430,10 @@ class VideoPlayerController extends GetxController {
       } finally {
         if (!connected) {
           try { await device.stop(); } catch (_) {}
-          if (current()) dlnaDevice.value = null;
+          if (current()) {
+            dlnaDevice.value = null;
+            _syncSamplingTimers(player.state.playing);
+          }
         }
       }
     });
@@ -1425,6 +1443,7 @@ class VideoPlayerController extends GetxController {
     ++_dlnaGeneration;
     _dlnaPoller.stop();
     dlnaDevice.value = null;
+    if (!_closing) _syncSamplingTimers(player.state.playing);
     return _queueDLNA(() async {
       final device = _activeDLNADevice;
       _activeDLNADevice = null;
@@ -1593,6 +1612,8 @@ class VideoPlayerController extends GetxController {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
+    _samplingTimers.dispose();
+    final cancelPlaying = _playingSubscription?.cancel();
     _cancelTorrentLoad('Player closed');
     _messages.dispose();
     cuurentMessageWidget.value = null;
@@ -1600,11 +1621,11 @@ class VideoPlayerController extends GetxController {
     // Remote cleanup has its own serialized, error-handled queue. A slow LAN
     // device must not delay native teardown or the next home preview.
     unawaited(disconnectDLNADevice());
-    _qualityTimer?.cancel();_manifestCancellation?.cancel('Player closed');
+    _manifestCancellation?.cancel('Player closed');
     _recoveryTimer?.cancel();
     try {
+    await cancelPlaying;
     await saveProgress;await saveQuality;
-    _tasteTimer?.cancel();
     await _tastePermission?.cancel();
     _flushTaste();
     _resetTaste();
