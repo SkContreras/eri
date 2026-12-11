@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         JKAnime
 // @package      jkanime.net
-// @version      v0.2.3
+// @version      v0.2.4
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -27,6 +27,10 @@ export default class extends Extension {
     const match = html.match(/\bvar\s+animes\s*=\s*(\{[^\n]+\});/);
     if (!match) throw new Error("No se pudo leer el directorio de JKAnime.");
     const catalog = JSON.parse(match[1]);
+    if (!catalog || !Array.isArray(catalog.data) ||
+        !Number.isSafeInteger(Number(catalog.current_page)) || Number(catalog.current_page) < 1) {
+      throw new Error("Respuesta inesperada al cargar el directorio de JKAnime.");
+    }
     if (Number(catalog.current_page) !== number) return [];
     return catalog.data.map(item => ({
       title: clean(item.title), url: item.url, cover: item.image
@@ -55,6 +59,7 @@ export default class extends Extension {
     const count = finished && html.match(/<span>\s*Episodios:\s*<\/span>\s*(\d+)\s*<\/li>/i);
     const numbered = last || count;
     const urls = [];
+    let hasEpisodeData = Boolean(numbered);
     for (let n = 1; numbered && n <= Number(numbered[1]); n++) {
       urls.push({ name: "Episodio " + n, url: url + n + "/" });
     }
@@ -80,6 +85,7 @@ export default class extends Extension {
           if (!Array.isArray(result.data) || Number(result.current_page) !== page) {
             throw new Error("Respuesta inesperada al cargar los episodios de JKAnime.");
           }
+          hasEpisodeData = true;
           lastPage = Number(result.last_page);
           if (!Number.isSafeInteger(lastPage) || lastPage < page) {
             throw new Error("Paginación de episodios inesperada en JKAnime.");
@@ -102,8 +108,12 @@ export default class extends Extension {
         if (!numbered) throw error;
       }
     }
-    return { title: meta("og:title").split(" - anime ")[0], cover, desc: meta("description"),
-      episodes: [{ title: "Subtitulado", urls }] };
+    const title = meta("og:title").split(" - anime ")[0];
+    if (!hasEpisodeData) {
+      throw new Error("No se pudo leer el detalle o la lista de episodios de JKAnime.");
+    }
+    return { title, cover, desc: meta("description"),
+      episodes: urls.length ? [{ title: "Subtitulado", urls }] : [] };
   }
 
   async watch(url) {

@@ -51,7 +51,7 @@ El script compila con el identificador de escritorio `com.skcontreras.sameeri` p
 
 El instalador usa el paquete que recibe y añade las mismas diez extensiones que instala Windows al iniciar por primera vez. Para comparar los cambios recientes en ambas plataformas, compila los dos paquetes desde el mismo commit. El paquete histórico de `app/` conserva las funciones de su compilación original.
 
-En **Extensiones → Agregar fuente**, pega un enlace de video, de episodio o del catálogo de AnimeYT. El reproductor integrado prueba los servidores publicados y puede abrir el episodio en el navegador cuando falta un flujo compatible.
+En **Extensiones → Agregar fuente**, pega una dirección del sitio o un enlace directo MP4/HLS. ERI reconoce TioAnime, AnimeAV1, JKAnime y AnimeYT aunque pegues un enlace interno, y comprueba su catálogo antes de añadir o actualizar la extensión. Para otras webs intenta leer tarjetas, fichas, episodios y reproductores publicados en HTML o datos estructurados. Si no obtiene contenido o el sitio impide el acceso, muestra el motivo y permite reintentar; no crea una tarjeta vacía con el dominio. El reproductor integrado conserva la apertura en navegador cuando no hay un flujo compatible. Consulta [la importación de fuentes por URL](docs/url-source-imports.md) para conocer su alcance.
 
 La base es JiruHub v0.1.3. Las personalizaciones de サメeri están incorporadas en el código. Se incluye el proyecto web en `Web/`, los archivos disponibles de las otras plataformas y los flujos de GitHub Actions originales, estos últimos como referencia en `upstream/.github/`.
 

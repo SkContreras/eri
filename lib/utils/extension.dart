@@ -1,5 +1,6 @@
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -240,6 +241,107 @@ class ExtensionUtils {
         );
       }
       rethrow;
+    }
+  }
+
+  static bool _legacyUrlPlaceholder(String script) =>
+      script.contains('// @author ERI') &&
+      script.contains('// @version v0.1.0') &&
+      script.contains('return Number(page) > 1 ? [] : [{ title, url, episodeCount: 1 }];') &&
+      script.contains('return { type: "browser", url, headers: {} };');
+
+  /// Only obsolete, generated homepage placeholders are replaced. Handwritten
+  /// extensions and individual media/page links retain their own identities.
+  static Future<Map<String, String>> legacyUrlSourcesFor(Uri uri,
+      {required String except, Set<String>? origins,
+      required bool Function(String) isGenerated}) async {
+    final matches = <String, String>{};
+    for (final extension in installedExtensions.values.toList(growable: false)) {
+      if (extension.package == except || !extension.package.startsWith('urlsource.')) continue;
+      try {
+        final file = File(path.join(extensionsDir, '${extension.package}.js'));
+        if (!await file.exists() || await file.length() > 16384) continue;
+        final script = await file.readAsString();
+        if (!_legacyUrlPlaceholder(script) || !isGenerated(script)) continue;
+        final match = RegExp(r'^const url = ("[^\r\n]+");$', multiLine: true).firstMatch(script);
+        if (match == null) continue;
+        final value = jsonDecode(match[1]!) as String;
+        final old = Uri.tryParse(value);
+        if (old == null || !old.hasAuthority || old.hasQuery || old.hasFragment ||
+            !(origins ?? {uri.origin}).contains(old.origin) ||
+            !const {'', '/', '/tv', '/tv/'}.contains(old.path)) continue;
+        final expected = 'urlsource.${sha256.convert(utf8.encode(value))}';
+        if (extension.package == expected) matches[extension.package] = sha256.convert(utf8.encode(script)).toString();
+      } catch (_) { /* Never remove an unreadable or user-edited source. */ }
+    }
+    return Map.unmodifiable(matches);
+  }
+
+  /// Publishes a preflighted source only after its file and enabled preference
+  /// are ready. Until the synchronous commit, the old file/runtime stay intact.
+  static Future<void> installValidatedScript(String script, {
+    DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
+  }) async {
+    cancellation?.throwIfCancelled();
+    final extension = parseExtension(script);
+    final package = extension.package;
+    final enabledKey = _enabledKey(package);
+    final previousEnabled = JiruHubStorage.settings.get(enabledKey);
+    if (!_loading.add(package)) throw StateError('The extension is being updated.');
+    File? temporary;
+    var enabledChanged = false;
+    var committed = false;
+    try {
+      await Directory(extensionsDir).create(recursive: true);
+      temporary = File(path.join(extensionsDir,
+          '.$package.import-${DateTime.now().microsecondsSinceEpoch}.tmp'));
+      await temporary.writeAsString(script, flush: true);
+      cancellation?.throwIfCancelled();
+      if (previousEnabled != true) {
+        enabledChanged = true;
+        await JiruHubStorage.setSetting(enabledKey, true);
+      }
+      cancellation?.throwIfCancelled();
+      final runtime = ExtensionService.deferred(extension, script: script);
+      // No awaits from the last cancellation check through publication. The
+      // source cannot be installed later by an abandoned dialog continuation.
+      temporary.renameSync(path.join(extensionsDir, '$package.js'));
+      _retireRuntime(package);
+      installedExtensions[package] = extension;
+      runtimes[package] = runtime;
+      _scriptDigests[package] = sha256.convert(utf8.encode(script));
+      extensionErrorMap.remove(path.join(extensionsDir, '$package.js'));
+      committed = true;
+      for (final entry in replaceLegacy.entries) {
+        final oldPackage = entry.key;
+        if (oldPackage == package || !oldPackage.startsWith('urlsource.') ||
+            _loading.contains(oldPackage)) continue;
+        try {
+          final file = File(path.join(extensionsDir, '$oldPackage.js'));
+          if (!file.existsSync()) continue;
+          final previousScript = file.readAsStringSync();
+          if (!_legacyUrlPlaceholder(previousScript) ||
+              sha256.convert(utf8.encode(previousScript)).toString() != entry.value) continue;
+          file.deleteSync();
+          _retireRuntime(oldPackage);
+          installedExtensions.remove(oldPackage);
+          _scriptDigests.remove(oldPackage);
+        } catch (_) { /* A legacy file may have been edited during preflight. */ }
+      }
+      _safeReloadPage();
+    } finally {
+      try {
+        if (!committed && enabledChanged) {
+          if (previousEnabled == null) {
+            await JiruHubStorage.settings.delete(enabledKey);
+          } else {
+            await JiruHubStorage.setSetting(enabledKey, previousEnabled);
+          }
+        }
+      } finally {
+        try { if (temporary?.existsSync() == true) temporary!.deleteSync(); } catch (_) {}
+        _loading.remove(package);
+      }
     }
   }
 

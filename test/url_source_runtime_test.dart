@@ -1,0 +1,342 @@
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:isar/isar.dart';
+import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/extension_setting.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/url_source.dart';
+import 'package:quickjs_engine/quickjs_engine.dart' show JavascriptRuntime;
+
+class _FixtureSettings extends Fake implements Box<dynamic> {
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) => switch (key) {
+    SettingKey.androidWebviewUA ||
+    SettingKey.windowsWebviewUA => 'NativeSourceFixture/1.0',
+    _ => defaultValue,
+  };
+}
+
+const _source =
+    'https://catalogue.example/library/'
+    '?note=%22quoted%22&literal=__ERI_SOURCE_NAME__';
+const _name = 'Native "quoted" \\source __ERI_SOURCE_URL__';
+const _series = 'https://catalogue.example/series/river/';
+const _episode = '${_series}episode-1';
+const _media = 'https://cdn.example/public/river.mp4?quality=720';
+
+const _pages = <String, String>{
+  _source: '''
+    <!doctype html><html><head><title>Public catalogue</title></head><body>
+      <nav><a href="/login">Log in</a></nav>
+      <article class="card"><a href="/series/river/">
+        <img src="//images.example/river.jpg"><h2>River &amp; Forest</h2>
+      </a></article>
+      <script>globalThis.remoteScriptExecuted = true;</script>
+    </body></html>
+  ''',
+  _series: '''
+    <html><body><h1>River &amp; Forest</h1>
+      <div class="poster"><img src="/covers/river.jpg"></div>
+      <p class="synopsis">A public journey through forests and rivers.</p>
+      <div class="episodes"><a href="./episode-1">Episode 1: Arrival</a></div>
+    </body></html>
+  ''',
+  _episode:
+      '''
+    <html><body><h1>Episode 1: Arrival</h1>
+      <video controls><source src="$_media" type="video/mp4"></video>
+    </body></html>
+  ''',
+};
+
+Future<UrlSourceImport> _generatedSource({
+  String address = _source,
+  String name = _name,
+}) => UrlSourceImporter(
+  // This test exercises generated script/runtime behavior. Network preflight
+  // and installation have their own tests, so preparation uses a neutral item.
+  probe: (_, _, _) async => [
+    ExtensionListItem(title: 'River & Forest', url: _series),
+  ],
+).prepare(address, name: name);
+
+Future<Object?> _jsonCall(
+  ExtensionJavascriptRuntime runtime,
+  String expression,
+) async {
+  final result = await runtime.handlePromise(
+    runtime.evaluate('(async () => JSON.stringify(await ($expression)))()'),
+    timeout: const Duration(seconds: 5),
+  );
+  expect(result.isError, isFalse, reason: result.stringResult);
+  return jsonDecode(result.stringResult);
+}
+
+Map<String, dynamic> _requestOptions(dynamic value) {
+  final options = Map<String, dynamic>.from(value as Map);
+  expect(options['publicSource'], isTrue);
+  expect(options['timeoutMs'], 8000);
+  final headers = Map<String, dynamic>.from(options['headers'] as Map);
+  expect(headers['Accept'], 'text/html,application/xhtml+xml');
+  expect(headers['Referer'], _source);
+  expect(headers.containsKey('Cookie'), isFalse);
+  return options;
+}
+
+void _replaceRequestBridge(
+  ExtensionJavascriptRuntime runtime,
+  Future<String> Function(dynamic) fixture,
+) {
+  // QuickJS refuses duplicate bridge registration. Remove this runtime's
+  // production callback first, then retain the wrapper's normal lifetime guard.
+  final callbacks = JavascriptRuntime
+      .channelFunctionsRegistered[runtime.getEngineInstanceId()]!;
+  expect(callbacks.remove('request'), isNotNull);
+  expect(runtime.setupBridge('request', fixture), isTrue);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // Match the optional native-runtime gate used by the existing engine tests.
+  final library = Platform.environment['LIBQUICKJSC_TEST_PATH'];
+  final nativeAvailable = library != null && File(library).existsSync();
+  final nativeSkip = nativeAvailable
+      ? false
+      : 'Set LIBQUICKJSC_TEST_PATH to a built quickjs_engine bridge';
+  final isarLibrary = File('${Directory.current.path}/app/lib/libisar.so');
+  final serviceAvailable =
+      nativeAvailable &&
+      Platform.isLinux &&
+      Abi.current() == Abi.linuxX64 &&
+      isarLibrary.existsSync();
+  final serviceSkip = !nativeAvailable
+      ? nativeSkip
+      : serviceAvailable
+      ? false
+      : 'The real ExtensionService fixture also needs the bundled Linux x64 Isar core';
+  Directory? directory;
+
+  setUpAll(() async {
+    JiruHubStorage.settings = _FixtureSettings();
+    if (serviceAvailable) {
+      directory = await Directory.systemTemp.createTemp('url-source-runtime-');
+      await JiruHubDirectory.ensureInitialized(
+        documentsDirectory: directory,
+        cacheDirectory: directory,
+      );
+      await Isar.initializeIsarCore(
+        libraries: {Abi.linuxX64: isarLibrary.absolute.path},
+      );
+      JiruHubStorage.database = await Isar.open(
+        [ExtensionSettingSchema],
+        directory: directory!.path,
+        name: 'url-source-runtime',
+      );
+    }
+  });
+
+  tearDownAll(() async {
+    if (directory != null) {
+      await JiruHubStorage.database.close(deleteFromDisk: true);
+      await directory!.delete(recursive: true);
+    }
+  });
+
+  test(
+    'generated catalogue runs in native QuickJS without DOMParser or URL',
+    () async {
+      final imported = await _generatedSource();
+      final runtime = ExtensionJavascriptRuntime();
+      final requests = <String>[];
+      try {
+        runtime.onMessage('fixtureRequest', (dynamic args) async {
+          final list = args as List;
+          expect(list[0], '');
+          final options = _requestOptions(list[1]);
+          final headers = Map<String, dynamic>.from(options['headers'] as Map);
+          final address = headers['Miru-Url'] as String;
+          expect(
+            _pages.containsKey(address),
+            isTrue,
+            reason: 'Unexpected fixture request: $address',
+          );
+          requests.add(address);
+          return _pages[address]!;
+        });
+        final script = imported.script.replaceFirst(
+          'export default class extends Extension',
+          'class GeneratedSource extends Extension',
+        );
+        final initialized = runtime.evaluate('''
+          globalThis.DOMParser = undefined;
+          globalThis.URL = undefined;
+          class Extension {
+            async request(url, options) {
+              return await sendMessage('fixtureRequest', JSON.stringify([url, options]));
+            }
+          }
+          $script
+          var sourceInstance = new GeneratedSource();
+        ''');
+        expect(initialized.isError, isFalse, reason: initialized.stringResult);
+
+        final catalogue =
+            await _jsonCall(runtime, 'sourceInstance.latest(1)') as List;
+        expect(catalogue, [
+          {
+            'title': 'River & Forest',
+            'url': _series,
+            'cover': 'https://images.example/river.jpg',
+          },
+        ]);
+        final detail =
+            await _jsonCall(
+                  runtime,
+                  'sourceInstance.detail(${jsonEncode(_series)})',
+                )
+                as Map;
+        expect(detail['title'], 'River & Forest');
+        expect(detail['desc'], 'A public journey through forests and rivers.');
+        expect((detail['episodes'] as List).single['urls'], [
+          {'name': 'Episode 1: Arrival', 'url': _episode},
+        ]);
+        expect(
+          await _jsonCall(
+            runtime,
+            'sourceInstance.watch(${jsonEncode(_episode)})',
+          ),
+          {
+            'type': 'mp4',
+            'url': _media,
+            'headers': {'Referer': _episode},
+          },
+        );
+        expect(await _jsonCall(runtime, '({sourceUrl, sourceName})'), {
+          'sourceUrl': _source,
+          'sourceName': _name,
+        });
+        expect(
+          runtime.evaluate('typeof remoteScriptExecuted').stringResult,
+          'undefined',
+        );
+        expect(requests, [_source, _series, _episode]);
+      } finally {
+        await runtime.close();
+      }
+    },
+    skip: nativeSkip,
+  );
+
+  test(
+    'real ExtensionService preserves escaped metadata and publicSource through catalogue detail and watch',
+    () async {
+      final imported = await _generatedSource();
+      final metadata = ExtensionUtils.parseExtension(imported.script);
+      final service = ExtensionService.deferred(
+        metadata,
+        script: imported.script,
+      );
+      final requests = <String>[];
+      try {
+        await service.ensureReady();
+        expect(service.isinit, isTrue);
+        expect(
+          await _jsonCall(service.runtime, '''({
+          sourceUrl, sourceName,
+          runtimeName: ${service.className}Instance.name,
+          runtimePackage: ${service.className}Instance.package
+        })'''),
+          {
+            'sourceUrl': _source,
+            'sourceName': _name,
+            'runtimeName': _name,
+            'runtimePackage': imported.package,
+          },
+        );
+        // Keep the production Extension.request and bootstrap. Substitute only
+        // its host callback so no DNS, cookies, or external requests are used.
+        _replaceRequestBridge(service.runtime, (dynamic args) async {
+          final list = args as List;
+          final address = list[0] as String;
+          final options = _requestOptions(list[1]);
+          expect(options['method'], 'get');
+          expect(
+            _pages.containsKey(address),
+            isTrue,
+            reason: 'Unexpected fixture request: $address',
+          );
+          requests.add(address);
+          return _pages[address]!;
+        });
+
+        final catalogue = await service.latest(1);
+        expect(catalogue.single.title, 'River & Forest');
+        expect(catalogue.single.url, _series);
+        expect(catalogue.single.cover, 'https://images.example/river.jpg');
+        final detail = await service.detail(catalogue.single.url);
+        expect(detail.title, 'River & Forest');
+        expect(detail.cover, 'https://catalogue.example/covers/river.jpg');
+        expect(detail.desc, 'A public journey through forests and rivers.');
+        final episode = detail.episodes!.single.urls.single;
+        expect(episode.name, 'Episode 1: Arrival');
+        expect(episode.url, _episode);
+        final watched =
+            await service.watch(episode.url) as ExtensionBangumiWatch;
+        expect(watched.type, ExtensionWatchBangumiType.mp4);
+        expect(watched.url, _media);
+        expect(watched.headers, {'Referer': _episode});
+        expect(
+          service.runtime.evaluate('typeof remoteScriptExecuted').stringResult,
+          'undefined',
+        );
+        expect(requests, [_source, _series, _episode]);
+      } finally {
+        await service.retire();
+      }
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'real bootstrap treats quoted names as data and metadata-only HTML stays empty',
+    () async {
+      const name =
+          'Native "; globalThis.nameInjected = true; // __ERI_SOURCE_URL__';
+      final imported = await _generatedSource(name: name);
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      try {
+        await service.ensureReady();
+        expect(
+          await _jsonCall(service.runtime, '${service.className}Instance.name'),
+          name,
+        );
+        expect(
+          service.runtime.evaluate('typeof nameInjected').stringResult,
+          'undefined',
+        );
+        _replaceRequestBridge(service.runtime, (dynamic args) async {
+          expect((args as List)[0], _source);
+          _requestOptions(args[1]);
+          return '<html><head><title>Public Catalogue</title>'
+              '<meta property="og:image" content="/logo.jpg"></head>'
+              '<body><div id="root"></div></body></html>';
+        });
+        expect(await service.latest(1), isEmpty);
+      } finally {
+        await service.retire();
+      }
+    },
+    skip: serviceSkip,
+  );
+}

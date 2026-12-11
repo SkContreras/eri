@@ -103,8 +103,17 @@
       "title": "Agregar fuente",
       "url": "URL de la fuente",
       "name": "Nombre (opcional)",
-      "help": "Los sitios compatibles importan su catálogo. Los enlaces individuales crean una ficha.",
-      "invalid-url": "Escribe una URL válida que empiece con https:// o http://."
+      "help": "Pega la URL de una fuente o un enlace directo MP4/HLS. ERI detecta las fuentes compatibles y comprueba su catálogo antes de agregarlas.",
+      "checking": "Detectando la fuente y comprobando su catálogo…",
+      "installing": "Agregando fuente…",
+      "invalid-url": "Escribe una URL válida que empiece con https:// o http://, sin nombre de usuario ni contraseña.",
+      "unsupported": "ERI no puede importar esta fuente automáticamente. Usa la URL de una fuente compatible o un enlace directo MP4/HLS.",
+      "empty-catalog": "No se encontraron entradas en el catálogo. Comprueba la URL de la fuente e inténtalo de nuevo.",
+      "timeout": "La fuente tardó demasiado en responder. Comprueba tu conexión e inténtalo de nuevo.",
+      "network": "No se pudo conectar con la fuente. Comprueba la URL y tu conexión e inténtalo de nuevo.",
+      "blocked": "Este sitio requiere iniciar sesión o una verificación, o deniega el acceso. ERI no puede leer su catálogo automáticamente. Prueba otra fuente pública.",
+      "cancelled": "Se canceló la importación. Intenta agregar la fuente de nuevo.",
+      "install-failed": "No se pudo guardar la fuente. Comprueba que la aplicación puede escribir en su almacenamiento e inténtalo de nuevo."
     },
     "import": {
       "title": "Importar extensión",

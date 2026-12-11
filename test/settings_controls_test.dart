@@ -63,8 +63,17 @@ void main(){
       onChanged:(draft)async{writes++;value=draft;})));
     Future<void> open()async{
       await tester.tap(find.text('Repository').first);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('settings-edit-input')),findsOneWidget);
+      await tester.pump();
+      final editor=find.byKey(const ValueKey('settings-edit-input'));
+      expect(editor,findsOneWidget);
+      // SettingsTile keeps an indeterminate spinner while awaiting this modal.
+      // Wait for the route transition rather than for every animation to stop.
+      final route=ModalRoute.of(tester.element(editor))!;
+      await tester.pump(route.transitionDuration);
+      // AnimationStatus completes on the first frame after the duration boundary.
+      await tester.pump(const Duration(milliseconds:16));
+      expect(route.animation!.status,AnimationStatus.completed);
+      expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text,value);
     }
     await open();
     await tester.enterText(find.byType(EditableText),'https://discard.example');
@@ -75,7 +84,8 @@ void main(){
     await open();
     await tester.enterText(find.byType(EditableText),'invalid');
     await tester.tap(find.byKey(const ValueKey('settings-edit-save')));
-    await tester.pumpAndSettle();
+    // Validation updates in place; the tile remains busy until the modal closes.
+    await tester.pump();
     expect(find.text('Invalid repository'),findsOneWidget);
     expect(writes,0);
     await tester.enterText(find.byType(EditableText),'https://valid.example');

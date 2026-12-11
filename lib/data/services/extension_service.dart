@@ -14,6 +14,7 @@ import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
@@ -120,6 +121,14 @@ class ExtensionService {
 
       final method = options['method'] as String? ?? 'get';
       final requestBody = options['data'];
+
+      if (options['publicSource'] == true) {
+        if (method.toLowerCase() != 'get' || requestBody != null) {
+          throw const SourcePageException('unsupported');
+        }
+        return PublicSourcePage.read(url, referer: headers['Referer'] as String?,
+            cancellation: scope);
+      }
 
       final log = ExtensionNetworkLog(
         extension: extension,
@@ -426,8 +435,8 @@ console.log = function (message) {
   DartBridge.sendMessage("log$className", JSON.stringify([message.toString()]));
 };
 class Extension {
-  package = "${extension.package}";
-  name = "${extension.name}";
+  package = ${jsonEncode(extension.package)};
+  name = ${jsonEncode(extension.name)};
   // 在 load 中注册的 keys
   settingKeys = [];
   
@@ -437,9 +446,9 @@ class Extension {
    async request(url, options) {
     options = options || {};
     options.headers = options.headers || {};
-    const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+    const miruUrl = options.headers["Miru-Url"] || ${jsonEncode(extension.webSite)};
     options.method = options.method || "get";
-    const message = await handlePromise("request$className",JSON.stringify([miruUrl + url, options,"${extension.package}"]));
+    const message = await handlePromise("request$className",JSON.stringify([miruUrl + url, options,${jsonEncode(extension.package)}]));
     try {
       return JSON.parse(message);
     }catch(e){
@@ -601,15 +610,15 @@ async function stringify(callback) {
             sendMessage("log", JSON.stringify([message.toString()]));
           };
           class Extension {
-            package = "${extension.package}";
-            name = "${extension.name}";
+            package = ${jsonEncode(extension.package)};
+            name = ${jsonEncode(extension.name)};
             // 在 load 中注册的 keys
             settingKeys = [];
             pendingSettings = [];
             async request(url, options) {
               options = options || {};
               options.headers = options.headers || {};
-              const miruUrl = options.headers["Miru-Url"] || "${extension.webSite}";
+              const miruUrl = options.headers["Miru-Url"] || ${jsonEncode(extension.webSite)};
               options.method = options.method || "get";
               const res = await sendMessage(
                 "request",

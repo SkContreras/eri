@@ -5,13 +5,14 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
 import 'package:jiruhub/views/widgets/extension/extension_tile.dart';
 import 'package:jiruhub/views/pages/extension/extension_repo_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/router.dart';
-import 'package:jiruhub/utils/url_source.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -26,6 +27,7 @@ class ExtensionPage extends StatefulWidget {
 
 class _ExtensionPageState extends State<ExtensionPage> {
   late ExtensionPageController c;
+  DiscoverCancellation? _sourceImportCancellation;
 
   @override
   void initState() {
@@ -39,97 +41,25 @@ class _ExtensionPageState extends State<ExtensionPage> {
 
   @override
   void dispose() {
+    _sourceImportCancellation?.cancel();
     c.isPageOpen = false;
     super.dispose();
   }
 
   Future<void> _addSource() async {
-    String url = '';
-    String name = '';
-    final invalidUrl = ValueNotifier(false);
-    final script = await showPlatformDialog(
-      context: context,
-      title: 'extension.add-source.title'.i18n,
-      maxWidth: 500,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          PlatformWidget(
-            androidWidget: TextField(
-              autofocus: true,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                labelText: 'extension.add-source.url'.i18n,
-                hintText: 'https://…',
-              ),
-              onChanged: (value) {
-                url = value;
-                invalidUrl.value = false;
-              },
-            ),
-            desktopWidget: fluent.TextBox(
-              autofocus: true,
-              placeholder: 'extension.add-source.url'.i18n,
-              onChanged: (value) {
-                url = value;
-                invalidUrl.value = false;
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          PlatformWidget(
-            androidWidget: TextField(
-              decoration: InputDecoration(
-                labelText: 'extension.add-source.name'.i18n,
-              ),
-              onChanged: (value) => name = value,
-            ),
-            desktopWidget: fluent.TextBox(
-              placeholder: 'extension.add-source.name'.i18n,
-              onChanged: (value) => name = value,
-            ),
-          ),
-          const SizedBox(height: 12),
-          ValueListenableBuilder<bool>(
-            valueListenable: invalidUrl,
-            builder: (context, invalid, _) => Text(
-              invalid
-                  ? 'extension.add-source.invalid-url'.i18n
-                  : 'extension.add-source.help'.i18n,
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        Builder(
-          builder: (dialogContext) => PlatformButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text('common.cancel'.i18n),
-          ),
-        ),
-        Builder(
-          builder: (dialogContext) => PlatformFilledButton(
-            onPressed: () {
-              try {
-                final script = buildUrlSourceScript(url, name: name);
-                Navigator.of(dialogContext).pop(script);
-              } on FormatException {
-                invalidUrl.value = true;
-              }
-            },
-            child: Text('extension.add-source.title'.i18n),
-          ),
-        ),
-      ],
-    );
-    if (script is! String || !mounted) return;
+    if (_sourceImportCancellation != null) return;
+    final cancellation = DiscoverCancellation(isCurrent: () => mounted);
+    _sourceImportCancellation = cancellation;
     try {
-      final source = await resolveUrlSourceScript(url, script);
-      if (!mounted) return;
-      await ExtensionUtils.installByScript(source, context);
-    } catch (_) {
-      // The installer shows its error in the extension page.
+      await showAddUrlSourceDialog(
+        context: context,
+        cancellation: cancellation,
+      );
+    } finally {
+      cancellation.cancel();
+      if (identical(_sourceImportCancellation, cancellation)) {
+        _sourceImportCancellation = null;
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version      v0.2.2
+// @version      v0.2.3
 // @author       JiruHub
 // @lang         es
 // @license      MIT
@@ -62,7 +62,7 @@ export default class extends Extension {
     return base + "/" + u;
   }
 
-  async _get(url, referer) {
+  async _get(url, referer, throwOnError = false) {
     const headers = {
       "Miru-Url": url,
       "User-Agent": UA,
@@ -73,7 +73,8 @@ export default class extends Extension {
     if (referer) headers["Referer"] = referer;
     try {
       return await this.request("", { headers });
-    } catch (_) {
+    } catch (error) {
+      if (throwOnError) throw error;
       return "";
     }
   }
@@ -91,7 +92,7 @@ export default class extends Extension {
   async latest(page) {
     const base = await this._base();
     const p = Number(page) > 0 ? Number(page) : 1;
-    const html = await this._get(base + "/directorio?p=" + p, base + "/directorio");
+    const html = await this._get(base + "/directorio?p=" + p, base + "/directorio", true);
     return this._parseList(html, base);
   }
 
@@ -101,7 +102,8 @@ export default class extends Extension {
     const q = encodeURIComponent(String(kw || "").trim());
     const html = await this._get(
       base + "/directorio?q=" + q + "&p=" + p,
-      base + "/directorio"
+      base + "/directorio",
+      true
     );
     return this._parseList(html, base);
   }
@@ -112,7 +114,9 @@ export default class extends Extension {
 
   _parseList(html, base) {
     const out = [];
-    if (!html || typeof html !== "string") return out;
+    if (!html || typeof html !== "string") {
+      throw new Error("No se pudo leer el catálogo de TioAnime.");
+    }
     const seen = new Set();
     const blocks =
       html.match(/<article[^>]*class="[^"]*anime[^"]*"[^>]*>[\s\S]*?<\/article>/gi) || [];
@@ -147,6 +151,11 @@ export default class extends Extension {
         subIndicator: type ? this._clean(type) : "",
       });
     }
+    // El sitio deja esta lista vacía cuando la búsqueda o página no tiene resultados.
+    // Una página de error o un formato desconocido no es un catálogo vacío.
+    if (!out.length && !/<ul\b[^>]*class=["'][^"']*\banimes\b[^"']*["'][^>]*>\s*<\/ul>/i.test(html)) {
+      throw new Error("No se pudo leer el catálogo de TioAnime.");
+    }
     return out;
   }
 
@@ -178,9 +187,9 @@ export default class extends Extension {
   async detail(url) {
     const base = await this._base();
     const pageUrl = this._abs(url, base);
-    const html = await this._get(pageUrl, base + "/directorio");
+    const html = await this._get(pageUrl, base + "/directorio", true);
     if (!html || typeof html !== "string") {
-      return { title: "", url: pageUrl, episodes: [] };
+      throw new Error("No se pudo leer el detalle de TioAnime.");
     }
 
     const titleRaw =
@@ -227,6 +236,7 @@ export default class extends Extension {
     }
 
     // Respaldo: var anime_info + var episodes del propio HTML.
+    let hasEpisodeData = episodes.length > 0;
     if (!episodes.length) {
       const slug = (html.match(/var\s+anime_info\s*=\s*\[[^\]]*?,\s*"([^"]+)"/i) || [])[1];
       const arrRaw = (html.match(/var\s+episodes\s*=\s*(\[[^\]]*\])/i) || [])[1];
@@ -234,15 +244,26 @@ export default class extends Extension {
         try {
           const nums = JSON.parse(arrRaw);
           if (Array.isArray(nums)) {
+            hasEpisodeData = true;
             for (const n of nums) {
+              if ((typeof n !== "number" && typeof n !== "string") ||
+                  !Number.isFinite(Number(n)) || Number(n) < 0 || String(n).trim() === "") {
+                throw new Error("Numeración de episodios inesperada en TioAnime.");
+              }
               const epUrl = base + "/ver/" + slug + "-" + n;
               if (seen.has(epUrl)) continue;
               seen.add(epUrl);
               episodes.push({ number: Number(n) || 0, title: "Episodio " + n, url: epUrl });
             }
           }
-        } catch (_) {}
+        } catch (_) {
+          throw new Error("No se pudo leer la lista de episodios de TioAnime.");
+        }
       }
+    }
+
+    if (!title || !hasEpisodeData) {
+      throw new Error("No se pudo leer el detalle o la lista de episodios de TioAnime.");
     }
 
     episodes.sort((a, b) => a.number - b.number);

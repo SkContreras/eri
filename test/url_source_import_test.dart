@@ -1,0 +1,262 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/url_source.dart';
+
+class _Settings extends Fake implements Box<dynamic> {
+  final valuesByKey = <dynamic, dynamic>{};
+  Future<void> Function(dynamic, dynamic)? saving;
+  bool failRead = false;
+
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) {
+    if (failRead) throw StateError('Settings unavailable');
+    return valuesByKey.containsKey(key) ? valuesByKey[key] : defaultValue;
+  }
+
+  @override
+  Future<void> put(dynamic key, dynamic value) async {
+    valuesByKey[key] = value;
+    await saving?.call(key, value);
+  }
+
+  @override
+  Future<void> delete(dynamic key) async => valuesByKey.remove(key);
+}
+
+class _ExistingRuntime extends ExtensionService {
+  bool retired = false;
+  @override
+  Future<void> retire() async { retired = true; }
+}
+
+Matcher failure(String code) => throwsA(isA<UrlSourceImportException>()
+    .having((error) => error.code, 'code', code));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final settings = _Settings();
+  late Directory temporary;
+  final importer = UrlSourceImporter(probe: (_, __, ___) async => [
+    ExtensionListItem(title: 'River Adventure', url: 'https://catalogue.example/series/river/'),
+  ]);
+
+  setUpAll(() async {
+    temporary = await Directory.systemTemp.createTemp('eri-source-import-');
+    await JiruHubDirectory.ensureInitialized(documentsDirectory: temporary, cacheDirectory: temporary);
+    JiruHubStorage.settings = settings;
+  });
+  setUp(() async {
+    for (final runtime in ExtensionUtils.runtimes.values.toList()) {
+      await runtime.retire();
+    }
+    ExtensionUtils.runtimes.clear();
+    ExtensionUtils.installedExtensions.clear();
+    settings.valuesByKey.clear();
+    settings.saving = null;
+    settings.failRead = false;
+    final directory = Directory(ExtensionUtils.extensionsDir);
+    if (directory.existsSync()) directory.deleteSync(recursive: true);
+    await directory.create(recursive: true);
+  });
+  tearDownAll(() async {
+    for (final runtime in ExtensionUtils.runtimes.values) { await runtime.retire(); }
+    ExtensionUtils.runtimes.clear();
+    ExtensionUtils.installedExtensions.clear();
+    await temporary.delete(recursive: true);
+  });
+
+  Future<String> saveLegacy(String url, {String suffix = ''}) async {
+    final script = buildUrlSourceScript(url) + suffix;
+    final extension = ExtensionUtils.parseExtension(script);
+    await File('${ExtensionUtils.extensionsDir}/${extension.package}.js').writeAsString(script);
+    ExtensionUtils.installedExtensions[extension.package] = extension;
+    return extension.package;
+  }
+
+  test('normalizes pasted domains, escaped schemes, fragments and empty paths', () {
+    for (final input in ['tioanime.com', ' https://tioanime.com ',
+      r'https\://tioanime.com/', 'https://tioanime.com/#latest']) {
+      expect(normalizeUrlSource(input).toString(), 'https://tioanime.com/');
+    }
+    for (final input in ['', 'javascript:alert(1)', 'file:///tmp/show',
+      'https://name:secret@example.com/', 'https://example.com/a b']) {
+      expect(() => normalizeUrlSource(input), throwsA(isA<UrlSourceImportException>()));
+    }
+  });
+
+  test('known home, directory and episode URLs use the existing provider package', () async {
+    final expected = {'tioanime.com': 'tioanime', 'animeav1.com': 'animeav1.com',
+      'jkanime.net': 'jkanime.net'};
+    for (final entry in expected.entries) {
+      for (final url in ['https://${entry.key}/',
+        'http://www.${entry.key}/some/episode/?hl=es#player']) {
+        final source = await importer.prepare(url);
+        expect(source.package, entry.value);
+        expect(source.kind, UrlSourceKind.catalog);
+        expect(source.itemCount, 1);
+        expect(source.script, isNot(contains('return Number(page) > 1 ? [] : [{ title, url, episodeCount: 1 }];')));
+      }
+    }
+    expect(urlSourceAdapterAsset(Uri.parse('https://tioanime.com.example.org/')), isNull);
+    expect(urlSourceAdapterAsset(Uri.parse('https://not.tioanime.com/')), isNull);
+  });
+
+  test('unknown catalogues have a stable site identity across paths and query variants', () async {
+    final home = await importer.prepare('https://catalogue.example');
+    for (final url in ['https://catalogue.example/',
+      'https://catalogue.example/library/?lang=es', 'http://catalogue.example/library/']) {
+      expect((await importer.prepare(url)).package, home.package);
+    }
+    expect(home.kind, UrlSourceKind.catalog);
+    expect(home.script, contains('publicSource: true'));
+  });
+
+  test('template sentinels in URL or display name remain literal data', () async {
+    final source = await importer.prepare('https://catalogue.example/__ERI_SOURCE_NAME__',
+        name: 'A "quote" __ERI_SOURCE_URL__');
+    expect(source.script, contains('const sourceUrl = "https://catalogue.example/__ERI_SOURCE_NAME__";'));
+    expect(source.script, contains(r'const sourceName = "A \"quote\" __ERI_SOURCE_URL__";'));
+  });
+
+  test('empty or malformed catalogue cannot produce a registered placeholder', () async {
+    for (final rows in [<ExtensionListItem>[],
+      [ExtensionListItem(title: '', url: 'https://catalogue.example/show')],
+      [ExtensionListItem(title: 'Bad', url: 'javascript:alert(1)')]]) {
+      final empty = UrlSourceImporter(probe: (_, __, ___) async => rows);
+      await expectLater(empty.prepare('https://catalogue.example/'), failure('empty_catalog'));
+      expect(ExtensionUtils.installedExtensions, isEmpty);
+      expect(Directory(ExtensionUtils.extensionsDir).listSync(), isEmpty);
+    }
+  });
+
+  test('direct media remains playable without treating its body as HTML or removing a source', () async {
+    final legacy = await saveLegacy('https://catalogue.example/');
+    final direct = UrlSourceImporter(probe: (_, __, ___) async => throw StateError('Unexpected HTML fetch'));
+    final source = await direct.prepare('https://catalogue.example/clip.mp4?token=one');
+    expect(source.kind, UrlSourceKind.media);
+    expect(source.script, contains('type: "mp4"'));
+    expect(source.replaces, isEmpty);
+    await installUrlSource(source);
+    expect(ExtensionUtils.installedExtensions.containsKey(legacy), isTrue);
+  });
+
+  test('cancellation rejects a pending probe and ignores its late result', () async {
+    final pending = Completer<List<ExtensionListItem>>(), started = Completer<void>();
+    final cancellation = DiscoverCancellation();
+    final blocked = UrlSourceImporter(probe: (_, __, token) {
+      started.complete();
+      return pending.future;
+    });
+    final work = blocked.prepare('https://catalogue.example/', cancellation: cancellation);
+    final observed = expectLater(work, failure('cancelled'));
+    await started.future;
+    cancellation.cancel();
+    await observed;
+    pending.complete([ExtensionListItem(title: 'Late', url: 'https://catalogue.example/late')]);
+    await Future<void>.delayed(Duration.zero);
+    expect(ExtensionUtils.installedExtensions, isEmpty);
+  });
+
+  test('timeout cancels the probe without cancelling the dialog token', () async {
+    final pending = Completer<List<ExtensionListItem>>();
+    final caller = DiscoverCancellation();
+    DiscoverCancellation? probeToken;
+    final slow = UrlSourceImporter(timeout: const Duration(milliseconds: 20),
+      probe: (_, __, token) { probeToken = token; return pending.future; });
+    await expectLater(slow.prepare('https://catalogue.example/', cancellation: caller), failure('timeout'));
+    expect(caller.cancelled, isFalse);
+    expect(probeToken?.cancelled, isTrue);
+    pending.completeError(StateError('Late transport error'));
+    await Future<void>.delayed(Duration.zero);
+  });
+
+  test('re-adding updates and enables one canonical installed source', () async {
+    final source = await importer.prepare('https://tioanime.com/');
+    final file = File('${ExtensionUtils.extensionsDir}/${source.package}.js');
+    await file.writeAsString('old installed content');
+    final previous = _ExistingRuntime();
+    ExtensionUtils.runtimes[source.package] = previous;
+    settings.valuesByKey['${SettingKey.extensionEnabledPrefix}${source.package}'] = false;
+    await installUrlSource(source);
+    expect(await file.readAsString(), source.script);
+    expect(ExtensionUtils.isEnabled(source.package), isTrue);
+    expect(ExtensionUtils.installedExtensions.keys, [source.package]);
+    expect(ExtensionUtils.runtimes[source.package]?.isAvailable, isTrue);
+    expect(previous.retired, isTrue);
+    await installUrlSource(source);
+    expect(ExtensionUtils.installedExtensions.keys, [source.package]);
+  });
+
+  test('cancel during preference persistence keeps old file and runtime and restores setting', () async {
+    final source = await importer.prepare('https://tioanime.com/');
+    final file = File('${ExtensionUtils.extensionsDir}/${source.package}.js');
+    await file.writeAsString('previous script');
+    final previous = _ExistingRuntime();
+    ExtensionUtils.runtimes[source.package] = previous;
+    final key = '${SettingKey.extensionEnabledPrefix}${source.package}';
+    settings.valuesByKey[key] = false;
+    final saving = Completer<void>(), release = Completer<void>();
+    settings.saving = (storedKey, value) async {
+      if (storedKey == key && value == true) { saving.complete(); await release.future; }
+    };
+    final cancellation = DiscoverCancellation();
+    final work = installUrlSource(source, cancellation: cancellation);
+    final observed = expectLater(work, failure('cancelled'));
+    await saving.future;
+    cancellation.cancel();
+    release.complete();
+    await observed;
+    expect(await file.readAsString(), 'previous script');
+    expect(ExtensionUtils.runtimes[source.package], same(previous));
+    expect(previous.retired, isFalse);
+    expect(settings.valuesByKey[key], isFalse);
+    expect(Directory(ExtensionUtils.extensionsDir).listSync().length, 1);
+    settings.saving = null;
+    await installUrlSource(source);
+    expect(await file.readAsString(), source.script);
+  });
+
+  test('failed settings reads do not leave the package locked', () async {
+    final source = await importer.prepare('https://tioanime.com/');
+    settings.failRead = true;
+    await expectLater(installUrlSource(source), failure('install_failed'));
+    settings.failRead = false;
+    await installUrlSource(source);
+    expect(ExtensionUtils.installedExtensions.containsKey(source.package), isTrue);
+  });
+
+  test('only unchanged generated home placeholders are migrated', () async {
+    final old = await saveLegacy('https://tioanime.com/');
+    final parameterized = await saveLegacy('https://tioanime.com/?episode=7');
+    final differentPort = await saveLegacy('https://tioanime.com:8443/');
+    final edited = await saveLegacy('http://tioanime.com/', suffix: '\n// User customization\n');
+    final source = await importer.prepare('https://tioanime.com/anime/one');
+    expect(source.replaces.keys, [old]);
+    await installUrlSource(source);
+    expect(ExtensionUtils.installedExtensions.containsKey(old), isFalse);
+    for (final package in [parameterized, differentPort, edited]) {
+      expect(ExtensionUtils.installedExtensions.containsKey(package), isTrue);
+      expect(File('${ExtensionUtils.extensionsDir}/$package.js').existsSync(), isTrue);
+    }
+  });
+
+  test('a placeholder edited after preflight is retained at publication', () async {
+    final old = await saveLegacy('https://tioanime.com/');
+    final source = await importer.prepare('https://tioanime.com/');
+    expect(source.replaces.keys, [old]);
+    final file = File('${ExtensionUtils.extensionsDir}/$old.js');
+    await file.writeAsString('${await file.readAsString()}\n// An edit after checking\n');
+    await installUrlSource(source);
+    expect(file.existsSync(), isTrue);
+    expect(ExtensionUtils.installedExtensions.containsKey(old), isTrue);
+  });
+}
