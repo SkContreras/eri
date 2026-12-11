@@ -31,7 +31,7 @@ class _NumberTileDialogState extends State<NumberTileDialog> {
     super.dispose();
   }
 
-  _buildContent() {
+  Widget _buildContent() {
     if (widget.value == null || widget.value == widget.min) {
       return Text(widget.title);
     }

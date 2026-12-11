@@ -35,9 +35,6 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
       ): child,
   };
 
-  // media list id
-  int id = 0;
-
   AnilistMediaListStatus selectStatus = AnilistMediaListStatus.current;
   int? episodes = 0;
   int? maxEpisodes = 0;
@@ -52,54 +49,37 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
     _initData();
   }
 
-  _initData() async {
-    dynamic res;
+  Future<void> _initData() async {
+    Map<String, Object?>? media;
     try {
-      res = await AniListProvider.getMediaList(c.aniListID.value);
+      media = await AniListProvider.getMediaList(c.aniListID.value);
     } catch (e) {
       debugPrint(e.toString());
-    } finally {
-      setState(() {
-        loading = false;
-      });
     }
-    if (res == null) {
-      return;
-    }
-    if (res['mediaListEntry'] != null) {
-      final data = res['mediaListEntry'];
-      setState(() {
-        id = data["id"];
-        selectStatus = AniListProvider.stringToMediaListStatus(data["status"]);
-        episodes = data["progress"];
-        score = data["score"].toDouble();
-        if (_dateIsNotNull(data["startedAt"])) {
-          startDate = DateTime(
-            data["startedAt"]["year"] ?? 0,
-            data["startedAt"]["month"] ?? 0,
-            data["startedAt"]["day"] ?? 0,
-          );
-        }
-        if (_dateIsNotNull(data["completedAt"])) {
-          endDate = DateTime(
-            data["completedAt"]["year"] ?? 0,
-            data["completedAt"]["month"] ?? 0,
-            data["completedAt"]["day"] ?? 0,
-          );
-        }
-      });
-    }
+    if (!mounted) return;
+    final entry = media?['mediaListEntry'];
+    final total = media?['episodes'];
     setState(() {
-      maxEpisodes = res["episodes"];
+      loading = false;
+      if (media == null) return;
+      maxEpisodes = total is int ? total : null;
+      if (entry is! Map<String, Object?>) return;
+      final status = entry['status'];
+      if (status is String) selectStatus = AniListProvider.stringToMediaListStatus(status);
+      final progress = entry['progress'];
+      episodes = progress is int ? progress : null;
+      final rating = entry['score'];
+      score = rating is num ? rating.toDouble() : null;
+      startDate = _readDate(entry['startedAt']);
+      endDate = _readDate(entry['completedAt']);
     });
   }
 
-  _dateIsNotNull(dynamic data) {
-    if (data["year"] == null || data["month"] == null || data["day"] == null) {
-      return false;
-    }
-    return true;
-  }
+  DateTime? _readDate(Object? value) => switch (value) {
+    {'year': final int year, 'month': final int month, 'day': final int day} =>
+      DateTime(year, month, day),
+    _ => null,
+  };
 
   Widget _buildAndroidContent(BuildContext context) {
     if (loading) {

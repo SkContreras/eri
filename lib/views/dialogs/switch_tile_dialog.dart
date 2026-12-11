@@ -26,7 +26,7 @@ class _SwitchTileDialogState<T> extends State<SwitchTileDialog<T>> {
     Navigator.pop(context);
   }
 
-  _buildContent() {
+  Widget _buildContent() {
     if (widget.value == null) {
       return Text(widget.title);
     }

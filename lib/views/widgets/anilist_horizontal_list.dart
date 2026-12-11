@@ -27,19 +27,23 @@ class AnilistHorizontalList extends StatefulWidget {
 class _AnilistHorizontalListState extends State<AnilistHorizontalList> {
   @override
   Widget build(BuildContext context) {
-    final data = widget.data;
     final type = widget.anilistType;
-    final count = data["CURRENT"]?.length ?? 0;
+    final Object? current = widget.data["CURRENT"];
+    final entries = current is List<Object?> ? current : const <Object?>[];
 
     return HorizontalList(
       title: (type == AnilistType.anime)
           ? "common.anime".i18n
           : "common.manga".i18n,
       itemBuilder: (context, index) {
-        final itemData = data["CURRENT"][index];
-
-        final title = itemData["media"]["title"]["userPreferred"];
-        final cover = itemData["media"]["coverImage"]["large"];
+        final entry = entries[index];
+        final media = entry is Map<String, Object?> ? entry['media'] : null;
+        if (media is! Map<String, Object?>) return null;
+        final titles = media['title'];
+        final title = titles is Map<String, Object?> ? titles['userPreferred'] : null;
+        if (title is! String) return null;
+        final artwork = media['coverImage'];
+        final cover = artwork is Map<String, Object?> ? artwork['large'] : null;
 
         return GridItemTile(
           onTap: () {
@@ -52,10 +56,10 @@ class _AnilistHorizontalListState extends State<AnilistHorizontalList> {
             c.search.value = title;
           },
           title: title,
-          cover: cover,
+          cover: cover is String ? cover : null,
         );
       },
-      itemCount: count,
+      itemCount: entries.length,
       onClickMore: () {
         if (Platform.isAndroid) {
           Get.to(

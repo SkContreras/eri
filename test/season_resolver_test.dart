@@ -64,7 +64,7 @@ void main(){
   });
   test('counts survive JSON roundtrip and invalid legacy fields are ignored',(){
     final value=metadata({1:12,2:24});
-    final decoded=TMDBDetail.fromJson(Map<String,dynamic>.from(jsonDecode(jsonEncode(value))));
+    final decoded=TMDBDetail.fromJson(jsonDecode(jsonEncode(value)) as Map<String, dynamic>);
     expect(decoded.seasonEpisodeCounts,{1:12,2:24});
     expect(TMDBDetail.readSeasonCounts({'1':12,'0':3,'2':-5,'x':7,'3':'12'}),{1:12});
   });

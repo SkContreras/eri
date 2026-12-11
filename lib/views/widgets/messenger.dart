@@ -8,14 +8,17 @@ showPlatformSnackbar({
   required BuildContext context,
   required String content,
   String title = '',
-  dynamic action,
+  Widget? action,
   fluent.InfoBarSeverity severity = fluent.InfoBarSeverity.info,
 }) {
   if (Platform.isAndroid) {
+    final message = Text("$title $content");
     return material.ScaffoldMessenger.of(context).showSnackBar(
       material.SnackBar(
-        content: Text("$title $content"),
-        action: action,
+        content: action == null || action is material.SnackBarAction
+            ? message
+            : Row(children: [Expanded(child: message), action]),
+        action: action is material.SnackBarAction ? action : null,
       ),
     );
   }

@@ -65,7 +65,11 @@ class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
   void initState() {
     DesktopMultiWindow.setMethodHandler((call, fromWindowId) async {
       if (call.method == "addLog") {
-        final log = ExtensionLog.fromJson(jsonDecode(call.arguments));
+        final Object? payload = call.arguments;
+        if (payload is! String) return null;
+        final Object? data = jsonDecode(payload);
+        if (data is! Map<String, dynamic>) return null;
+        final log = ExtensionLog.fromJson(data);
         if (_selectedExtension == null) {
           setState(() {
             _logs.add(log);
@@ -80,9 +84,14 @@ class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
       }
 
       if (call.method == "addNetworkLog") {
-        final args = jsonDecode(call.arguments);
-        final key = args["key"];
-        final log = ExtensionNetworkLog.fromJson(args["log"]);
+        final Object? payload = call.arguments;
+        if (payload is! String) return null;
+        final Object? args = jsonDecode(payload);
+        if (args is! Map<String, Object?>) return null;
+        final key = args['key'];
+        final data = args['log'];
+        if (key is! String || data is! Map<String, dynamic>) return null;
+        final log = ExtensionNetworkLog.fromJson(data);
         if (_selectedExtension == null) {
           setState(() {
             _networkLogs[key] = log;
@@ -125,15 +134,13 @@ class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
 
   // 获取已安装扩展列表
   _getInstalledExtensions() async {
-    final extensions = await callMethod("getInstalledExtensions");
-    debugPrint(extensions.toString());
-    List<dynamic> list = List<dynamic>.from(extensions);
-    final extList = list.map((e) => Map<String, dynamic>.from(e)).toList();
+    final Object? extensions = await callMethod("getInstalledExtensions");
+    if (!mounted || extensions is! List<Object?>) return;
+    final extList = extensions.whereType<Map<Object?, Object?>>()
+        .map((row) => Extension.fromJson(Map<String, dynamic>.from(row)));
     setState(() {
       _extensions.clear();
-      _extensions.addAll(
-        extList.map((e) => Extension.fromJson(e)).toList(),
-      );
+      _extensions.addAll(extList);
     });
   }
 

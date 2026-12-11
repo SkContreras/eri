@@ -74,7 +74,7 @@ class JiruHubStorage {
       final tmdbList = await database.tMDBs.where().findAll();
       final localIds = <int, int>{};
       for (final tmdb in tmdbList) {
-        final metadata = TMDBDetail.fromJson(jsonDecode(tmdb.data));
+        final metadata = TMDBDetail.fromJson(jsonDecode(tmdb.data) as Map<String, dynamic>);
         tmdb.mediaType = metadata.mediaType;
         localIds[tmdb.tmdbID] = tmdb.id;
       }
@@ -95,7 +95,7 @@ class JiruHubStorage {
   // 获取数据库版本
   static Future<int> getDatabaseVersion() async {
     // 先获取数据库版本
-    final version = await settings.get(SettingKey.databaseVersion);
+    final Object? version = settings.get(SettingKey.databaseVersion);
     // 如果没有版本号，并且没有数据库文件说明是第一次使用，返回最新的数据库版本
     if (version == null) {
       final path = JiruHubDirectory.getDirectory;
@@ -108,7 +108,8 @@ class JiruHubStorage {
       return _lastDatabaseVersion;
     }
     // 如果有版本号，返回版本号
-    return version;
+    if (version is int) return version;
+    throw FormatException('Invalid database version', version);
   }
 
   static _initSettings() async {
@@ -193,11 +194,10 @@ class JiruHubStorage {
     return settings.get(key);
   }
 
-  static getUASetting() {
-    if (Platform.isAndroid) {
-      return settings.get(SettingKey.androidWebviewUA);
-    }
-    return settings.get(SettingKey.windowsWebviewUA);
+  static String? getUASetting() {
+    final key = Platform.isAndroid ? SettingKey.androidWebviewUA : SettingKey.windowsWebviewUA;
+    final Object? value = settings.get(key);
+    return value is String ? value : null;
   }
 
   static setUASetting(String value) async {

@@ -25,7 +25,7 @@ class ComicController extends ReaderController<ExtensionMangaWatch> {
     'rightToLeft': MangaReadMode.rightToLeft,
     'webTonn': MangaReadMode.webTonn,
   };
-  final String setting = JiruHubStorage.getSetting(SettingKey.readingMode);
+  final Object? setting = JiruHubStorage.getSetting(SettingKey.readingMode);
 
   final readType = MangaReadMode.standard.obs;
 
@@ -189,7 +189,7 @@ class ComicController extends ReaderController<ExtensionMangaWatch> {
         pages.toString(),
       );
     }
-    if (JiruHubStorage.getSetting(SettingKey.autoTracking) && anilistID != "") {
+    if (JiruHubStorage.getSetting(SettingKey.autoTracking) == true && anilistID != "") {
       AniListProvider.editList(
         status: AnilistMediaListStatus.current,
         progress: playIndex + 1,

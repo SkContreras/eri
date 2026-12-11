@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:extended_image/extended_image.dart';
@@ -35,7 +36,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
   final Widget? placeholder;
   final ExtendedImageMode mode;
 
-  _errorBuild() {
+  Widget _errorBuild() {
     if (fallback != null) {
       return fallback!;
     }
@@ -113,25 +114,32 @@ class _ThumnailPageState extends State<_ThumnailPage> {
     super.dispose();
   }
 
-  _saveImage() async {
+  Future<void> _saveImage() async {
     final url = widget.url;
     final fileName = url.split('/').last;
-    final res = await dio.get(
+    final res = await dio.get<Uint8List>(
       url,
       options: Options(
         responseType: ResponseType.bytes,
         headers: widget.headers,
       ),
     );
+    final bytes = res.data;
+    if (bytes == null || bytes.isEmpty) {
+      if (mounted) showPlatformSnackbar(context: context, content: 'common.error-message'.i18n);
+      return;
+    }
     if (Platform.isAndroid) {
-      final result = await ImageGallerySaver.saveImage(
-        res.data,
+      final Object? result = await ImageGallerySaver.saveImage(
+        bytes,
         name: fileName,
       );
       if (mounted) {
-        final msg = result['isSuccess'] == true
-            ? 'common.save-success'.i18n
-            : result['errorMessage'];
+        final msg = switch (result) {
+          {'isSuccess': true} => 'common.save-success'.i18n,
+          {'errorMessage': final String message} => message,
+          _ => 'common.error-message'.i18n,
+        };
         showPlatformSnackbar(
           context: context,
           content: msg,
@@ -149,7 +157,7 @@ class _ThumnailPageState extends State<_ThumnailPage> {
       return;
     }
     // 保存
-    File(path).writeAsBytesSync(res.data);
+    await File(path).writeAsBytes(bytes);
   }
 
   Widget _buildContent(BuildContext context) {

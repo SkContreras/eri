@@ -1,15 +1,24 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:jiruhub/controllers/extension/extension_repo_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/request.dart' as network;
 
 class _Settings extends Fake implements Box<dynamic> {
+  bool allowAdult = false;
+
   @override
-  dynamic get(dynamic key, {dynamic defaultValue}) => defaultValue;
+  dynamic get(dynamic key, {dynamic defaultValue}) => switch (key) {
+    SettingKey.enableNSFW => allowAdult,
+    SettingKey.jiruhubRepoUrl => 'https://example.invalid',
+    _ => defaultValue,
+  };
 }
 
 String script({String version = '1', String body = ''}) => '''
@@ -28,8 +37,30 @@ $body
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final settings = _Settings();
   setUpAll(() {
-    JiruHubStorage.settings = _Settings();
+    JiruHubStorage.settings = settings;
+  });
+
+  test('repository refresh handles Boolean and string adult flags', () async {
+    const index = '[{"name":"Public"},{"name":"A","nsfw":true},{"name":"B","nsfw":"true"}]';
+    network.dio = Dio()..interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) => handler.resolve(Response<String>(
+        requestOptions: options, data: index, statusCode: 200,
+      )),
+    ));
+    addTearDown(() {
+      settings.allowAdult = false;
+      network.dio.close(force: true);
+    });
+    final controller = ExtensionRepoPageController();
+    await controller.onRefresh();
+    expect(controller.isError.value, isFalse);
+    expect(controller.extensions.map((row) => row['name']), ['Public']);
+    settings.allowAdult = true;
+    await controller.onRefresh();
+    expect(controller.extensions.map((row) => row['name']), ['Public', 'A', 'B']);
+    expect(controller.extensions.skip(1).map((row) => row['nsfw']), ['true', 'true']);
   });
 
   test('only metadata in the MiruExtension block is parsed', () {

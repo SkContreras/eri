@@ -26,7 +26,8 @@ class NovelController extends ReaderController<ExtensionFikushonWatch> {
   @override
   void onInit() {
     super.onInit();
-    fontSize.value = JiruHubStorage.getSetting(SettingKey.novelFontSize);
+    final Object? savedSize = JiruHubStorage.getSetting(SettingKey.novelFontSize);
+    if (savedSize is num) fontSize.value = savedSize.toDouble();
 
     itemPositionsListener.itemPositions.addListener(() {
       if (itemPositionsListener.itemPositions.value.isEmpty) {

@@ -44,12 +44,13 @@ class BTDialogController extends GetxController {
         },
       );
     } catch (e) {
-      context.mounted &&
-          showPlatformSnackbar(
-            context: context,
-            content: e.toString(),
-            severity: fluent.InfoBarSeverity.error,
-          );
+      if (context.mounted) {
+        showPlatformSnackbar(
+          context: context,
+          content: e.toString(),
+          severity: fluent.InfoBarSeverity.error,
+        );
+      }
     } finally {
       isDownloading.value = false;
     }

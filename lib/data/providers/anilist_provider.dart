@@ -318,7 +318,7 @@ class AniListProvider {
     return savedId.toString();
   }
 
-  static Future<dynamic> getMediaList(String id) async {
+  static Future<Map<String, Object?>?> getMediaList(String id) async {
     final query = """
 {
    Media(id: $id) {
@@ -372,6 +372,7 @@ class AniListProvider {
     // debugPrint(query);
     final res = await postRequest(queryString: query);
     debugPrint(res.toString());
-    return res["data"]["Media"];
+    final Object? media = res["data"]?["Media"];
+    return media is Map<String, Object?> ? media : null;
   }
 }

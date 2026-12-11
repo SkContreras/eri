@@ -7,8 +7,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
 
 class ExtensionRepoPageController extends GetxController {
-  List<dynamic> extensions = <dynamic>[].obs;
-  List<dynamic> extensionsTemp = <dynamic>[];
+  List<Map<String, String>> extensions = [];
 
   final isLoading = false.obs;
   final isError = false.obs;
@@ -34,12 +33,18 @@ class ExtensionRepoPageController extends GetxController {
       final url = '${JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl)}/index.json';
       debugPrint('🔍 Extension repo URL: $url');
       final res = await dio.get<String>(url);
-      extensions = jsonDecode(res.data!);
-      if (!JiruHubStorage.getSetting(SettingKey.enableNSFW)) {
-        extensions.removeWhere((element) => element['nsfw'] == "true");
-      }
-      extensionsTemp.clear();
-      extensionsTemp.addAll(extensions);
+      final Object? index = jsonDecode(res.data!);
+      if (index is! List<Object?>) throw const FormatException('Invalid extension repository index');
+      final allowAdult = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
+      extensions = [
+        for (final row in index.whereType<Map<String, Object?>>())
+          if (allowAdult || (row['nsfw'] != true && row['nsfw'] != 'true'))
+            {
+              for (final field in row.entries)
+                if (field.value case final String value) field.key: value,
+              if (row['nsfw'] is bool) 'nsfw': row['nsfw'].toString(),
+            },
+      ];
     } catch (e) {
       isError.value = true;
       debugPrint('❌ Extension repo error: ${e.toString()}');
