@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -160,14 +161,17 @@ class LocalDownload {
 class EpisodeDownloadManager extends ChangeNotifier {
   EpisodeDownloadManager({required Directory Function() directory,
     required DownloadResolver resolver, EpisodeDownloadTransport? transport,
-    this.concurrency = 2})
+    this.concurrency = 2, this.quotaBytes = 64 * 1024 * 1024 * 1024,
+    this.spaceProbe, this.diskReserveBytes = 256 * 1024 * 1024})
     : _directory = directory, _resolve = resolver,
       _transport = transport ?? EpisodeDownloadTransport(),
-      assert(concurrency > 0 && concurrency <= 4);
+      assert(concurrency > 0 && concurrency <= 4), assert(quotaBytes > 0);
   final Directory Function() _directory;
   final DownloadResolver _resolve;
   final EpisodeDownloadTransport _transport;
-  final int concurrency;
+  final int concurrency, quotaBytes, diskReserveBytes;
+  final Future<int?> Function(Directory)? spaceProbe;
+  final _reservations = <String,int>{};
   final _entries = <String, DownloadEntry>{};
   final _aliases = <String, Set<String>>{};
   final _requests = <String, EpisodeDownloadRequest>{};
@@ -483,6 +487,24 @@ class EpisodeDownloadManager extends ChangeNotifier {
     }
   }
 
+  Future<int> _reserve(DownloadEntry entry, DownloadToken token) async {
+    int? free;
+    try { free = await spaceProbe?.call(_root); } catch (_) { /* Quota still applies. */ }
+    token.check();
+    final reserved = _reservations.values.fold(0,(int sum,n)=>sum+n);
+    final stored = _entries.values.where((e)=>e.id!=entry.id && !_reservations.containsKey(e.id))
+      .fold(0,(int sum,e)=>sum+math.max(0,e.received));
+    var limit = math.min(_transport.maxBytes, quotaBytes - stored - reserved);
+    if (free != null) {
+      // Free space already excludes this job's existing partial. Other
+      // outstanding reservations are conservatively subtracted in full.
+      limit = math.min(limit, free - diskReserveBytes - reserved + math.max(0,entry.received));
+    }
+    if (limit <= 0) throw const DownloadFailure('insufficientSpace');
+    _reservations[entry.id] = limit;
+    return limit;
+  }
+
   void _state(DownloadEntry e, DownloadState state, {String? error}) {
     e.state = state; e.error = error;
     _persist(e);
@@ -497,6 +519,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       _removeChild(job, 'media');
       if (!_resume.containsKey(e.id)) _removeChild(job, 'staging');
       _state(e, DownloadState.resolving);
+      final limit = await _reserve(e,token);
       String? failure;
       var supported = false;
       await for (final media in _resolve(request, token)) {
@@ -504,11 +527,12 @@ class EpisodeDownloadManager extends ChangeNotifier {
         if (media.hls) {
           _resume.remove(e.id);
           _removeChild(job, 'staging');
+          e.received = 0; e.total = null;
         }
         final staging = _child(job, 'staging');
         await staging.create();
         try {
-          e.received = 0; e.total = null;
+          if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
           _state(e, DownloadState.downloading);
           final result = await _transport.transfer(media, staging, token, (n,total) {
             e.received = n; e.total = total;
@@ -516,7 +540,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
               _changed.reset(); notifyListeners();
             }
           }, verifying: () => _state(e, DownloadState.verifying),
-            resume: _resume[e.id], onResume: (value) {
+            resume: _resume[e.id], byteLimit: limit, onResume: (value) {
               if (value == null) { _resume.remove(e.id); }
               else { _resume[e.id] = value; }
             });
@@ -596,6 +620,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
         if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
         try { _persist(e); } catch (_) { e.error = 'storageError'; }
       }
+      _reservations.remove(e.id);
       _active.remove(e.id); _stopStates.remove(e.id);
       notifyListeners(); _pump();
     }

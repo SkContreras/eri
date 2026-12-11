@@ -359,6 +359,31 @@ void main() {
     expect(a.seriesKey,isNot(b.seriesKey));
   });
 
+  test('quota and free-space checks stop work before source resolution', () async {
+    var resolutions=0;
+    final manager=EpisodeDownloadManager(directory:()=>destination('quota'),
+      transport:transport,spaceProbe:(_) async=>100,diskReserveBytes:200,
+      resolver:(_,__) async* {resolutions++;yield DownloadMedia(base.resolve('mp4'),hls:false);});
+    final r=request();
+    await manager.enqueue(r);
+    await until(()=>manager.entryFor(r.id)?.state==DownloadState.failed);
+    expect(manager.entryFor(r.id)?.error,'insufficientSpace');
+    expect(resolutions,0);
+  });
+
+  test('byte reservation limits the total transfer', () async {
+    await expectLater(transport.transfer(DownloadMedia(base.resolve('mp4'),hls:false),
+      destination('byte-limit'),DownloadToken(),(_,__) {},byteLimit:mp4.length-1),
+      throwsA(isA<DownloadFailure>().having((e)=>e.code,'code','sizeLimit')));
+  });
+
+  test('generated local HLS rejects malformed sequence and missing target duration', () {
+    const valid='#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg-00000.ts\n#EXT-X-ENDLIST\n';
+    expect(EpisodeDownloadTransport.validLocalPlaylist(valid,{'seg-00000.ts'}),true);
+    expect(EpisodeDownloadTransport.validLocalPlaylist(valid.replaceFirst('#EXT-X-TARGETDURATION:4\n',''),{'seg-00000.ts'}),false);
+    expect(EpisodeDownloadTransport.validLocalPlaylist(valid.replaceFirst('seg-00000','seg-00001'),{'seg-00001.ts'}),false);
+  });
+
   test('no authorized source is a clear unavailable state', () async {
     final root = destination('unavailable');
     final manager = EpisodeDownloadManager(directory: () => root,

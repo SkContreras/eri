@@ -532,12 +532,18 @@ class DetailPageController extends GetxController {
     }
   }
 
+  final _downloadUrlCounts = Expando<Map<String,int>>();
+
   List<List<Object?>> _sourceDownloadIds(String source, String series, int group,
       int index, ExtensionEpisodeGroup g, ExtensionEpisode ep) {
     final legacy = <Object?>['source',source,series,group,g.title,index,ep.url];
     // Reordering a list should not duplicate a uniquely identified episode.
+    final counts = _downloadUrlCounts[g] ??= <String,int>{};
+    if (counts.isEmpty) {
+      for (final row in g.urls) { counts[row.url]=(counts[row.url]??0)+1; }
+    }
     final stable = <Object?>['source-v2',source,series,group,g.title,ep.url,
-      if(g.urls.where((e)=>e.url==ep.url).length!=1)index];
+      if(counts[ep.url]!=1)index];
     return [stable,legacy];
   }
 

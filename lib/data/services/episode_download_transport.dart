@@ -281,25 +281,41 @@ class EpisodeDownloadTransport {
   /// native demuxer, even when the on-disk index has also been modified.
   static bool validLocalPlaylist(String raw, Set<String> files) {
     if (raw.length > _manifestLimit || !raw.startsWith('#EXTM3U\n')) return false;
-    var ended = false, pending = false, count = 0;
-    for (final line in raw.split('\n').where((l) => l.isNotEmpty)) {
+    var ended = false, pending = false, count = 0, initialized = false;
+    final tags = <String>{};
+    final used = <String>{};
+    for (final line in raw.split('\n').skip(1).where((l) => l.isNotEmpty)) {
       if (ended) return false;
       if (line == '#EXT-X-ENDLIST') { ended = true; if (pending) return false; }
       else if (line == '#EXT-X-MAP:URI="init.mp4"') {
-        if (!files.contains('init.mp4') || pending) return false;
+        if (!files.contains('init.mp4') || pending || initialized || count!=0) return false;
+        initialized = true; used.add('init.mp4');
       } else if (RegExp(r'^#EXTINF:[0-9]+(?:\.[0-9]+)?,$').hasMatch(line)) {
-        if (pending) return false;
+        final duration = double.tryParse(line.substring(8,line.length-1));
+        if (pending || duration==null || !duration.isFinite || duration<=0) return false;
         pending = true;
       } else if (RegExp(r'^seg-[0-9]{5}\.(ts|m4s)$').hasMatch(line)) {
-        if (!pending || !files.contains(line) || ++count > _maxSegments) return false;
+        final expected = 'seg-' + count.toString().padLeft(5,'0') +
+          (initialized ? '.m4s' : '.ts');
+        if (!pending || line!=expected || !files.contains(line) ||
+            !used.add(line) || ++count > _maxSegments) return false;
         pending = false;
-      } else if (line != '#EXTM3U' && line != '#EXT-X-INDEPENDENT-SEGMENTS' &&
-          line != '#EXT-X-DISCONTINUITY' && line != '#EXT-X-PLAYLIST-TYPE:VOD' &&
-          !RegExp(r'^#EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE):[0-9]+$').hasMatch(line)) {
+      } else if (line == '#EXT-X-DISCONTINUITY') {
+        if (pending) return false;
+      } else if (line == '#EXT-X-INDEPENDENT-SEGMENTS' ||
+          line == '#EXT-X-PLAYLIST-TYPE:VOD' ||
+          RegExp(r'^#EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE):[0-9]+$').hasMatch(line)) {
+        final tag = line.split(':').first;
+        if (!tags.add(tag)) return false;
+        if (tag == '#EXT-X-TARGETDURATION' &&
+            (int.tryParse(line.split(':').last) ?? 0) <= 0) return false;
+      } else {
         return false;
       }
     }
-    return ended && count > 0 && !pending;
+    final mediaFiles = files.where((f)=>f=='init.mp4'||f.startsWith('seg-')).toSet();
+    return ended && count > 0 && !pending && tags.contains('#EXT-X-TARGETDURATION') &&
+      used.length==mediaFiles.length && used.containsAll(mediaFiles);
   }
 
   Future<int> _file(HttpClient client, DownloadMedia media, Uri uri, File file,
@@ -344,8 +360,11 @@ class EpisodeDownloadTransport {
     final response = actual.response;
     final remaining = response.contentLength;
     final total = remaining < 0 ? -1 : remaining + offset;
-    if (remaining == 0 || total > limit ||
-        response.headers.contentType?.mimeType == 'text/html') {
+    if (total > limit) {
+      await _discard(response);
+      throw const DownloadFailure('sizeLimit');
+    }
+    if (remaining == 0 || response.headers.contentType?.mimeType == 'text/html') {
       await _discard(response);
       throw const DownloadFailure('invalidMedia');
     }
@@ -408,7 +427,7 @@ class EpisodeDownloadTransport {
   /// features before fetching segments. The resulting playlist has only
   /// generated local names; no remote URI or credential reaches disk.
   Future<String> _hls(HttpClient client, DownloadMedia media, Directory dir,
-      DownloadToken token, DownloadProgress progress) async {
+      DownloadToken token, DownloadProgress progress, int byteLimit) async {
     var manifest = await _manifest(client, media, media.uri, token);
     if (manifest.body.contains('#EXT-X-STREAM-INF:')) {
       final master = HlsSourceManifest.parse(manifest.body, manifest.uri);
@@ -420,6 +439,9 @@ class EpisodeDownloadTransport {
       manifest = await _manifest(client, media, variant.uri, token);
     }
     final lines = manifest.body.split(RegExp(r'\r?\n')).map((s) => s.trim()).toList();
+    if (lines.isEmpty || lines.first != '#EXTM3U') {
+      throw const DownloadFailure('invalidMedia');
+    }
     final local = <String>[];
     final parts = <({Uri uri, String name})>[];
     var ended = false, pending = false, segments = 0, initialized = false;
@@ -475,7 +497,7 @@ class EpisodeDownloadTransport {
     var received = 0;
     for (final part in parts) {
       _check(media, token);
-      final remaining = maxBytes - received;
+      final remaining = byteLimit - received;
       if (remaining <= 0) throw const DownloadFailure('sizeLimit');
       received += await _file(client, media, part.uri,
         File(p.join(dir.path, part.name)), token,
@@ -483,13 +505,20 @@ class EpisodeDownloadTransport {
         (n, _) => progress(received + n, null), kind: 'segment');
     }
     const entry = 'episode.m3u8';
-    await File(p.join(dir.path, entry)).writeAsString(local.join('\n') + '\n', flush: true);
+    final playlist = local.join('\n') + '\n';
+    if (!validLocalPlaylist(playlist, parts.map((p) => p.name).toSet())) {
+      throw const DownloadFailure('invalidMedia');
+    }
+    await File(p.join(dir.path, entry)).writeAsString(playlist, flush: true);
     return entry;
   }
 
   Future<DownloadResult> transfer(DownloadMedia media, Directory directory,
       DownloadToken token, DownloadProgress progress,
-      {void Function()? verifying, Mp4Resume? resume, void Function(Mp4Resume?)? onResume}) async {
+      {void Function()? verifying, Mp4Resume? resume, void Function(Mp4Resume?)? onResume,
+      int? byteLimit}) async {
+    final limit = byteLimit == null || byteLimit > maxBytes ? maxBytes : byteLimit;
+    if (limit <= 0) throw const DownloadFailure('sizeLimit');
     if (!validUri(media.uri) || (media.audio != null && !validUri(media.audio!)) ||
         media.subtitles.any((s) => !validUri(s.uri))) {
       throw const DownloadFailure('unsafeAddress');
@@ -504,11 +533,11 @@ class EpisodeDownloadTransport {
       _check(media, token);
       final String entry;
       if (media.hls) {
-        entry = await _hls(client, media, directory, token, progress);
+        entry = await _hls(client, media, directory, token, progress, limit);
       } else {
         entry = 'episode.mp4';
         await _file(client, media, media.uri, File(p.join(directory.path, entry)),
-          token, maxBytes, progress, kind: 'mp4', resume: resume, onResume: onResume);
+          token, limit, progress, kind: 'mp4', resume: resume, onResume: onResume);
       }
       final subtitles = <String, String>{};
       var received = 0;
@@ -519,7 +548,7 @@ class EpisodeDownloadTransport {
       String? audio;
       if (media.audio != null) {
         audio = 'audio.m4a';
-        final remaining = maxBytes - received;
+        final remaining = limit - received;
         if (remaining <= 0) throw const DownloadFailure('sizeLimit');
         try {
           received += await _file(client, media, media.audio!,
@@ -537,7 +566,7 @@ class EpisodeDownloadTransport {
       // Failure of a required advertised track fails the candidate.
       for (final subtitle in media.subtitles.take(16)) {
         final name = 'sub-' + subtitles.length.toString() + '.vtt';
-        final remaining = maxBytes - received;
+        final remaining = limit - received;
         if (remaining <= 0) throw const DownloadFailure('sizeLimit');
         received += await _file(client, media, subtitle.uri,
           File(p.join(directory.path, name)), token,
@@ -556,7 +585,7 @@ class EpisodeDownloadTransport {
         files[p.basename(f.path)] = (size: size, digest: digest);
       }
       final result = DownloadResult(entry, files, subtitles, audio: audio);
-      if (result.bytes > maxBytes) throw const DownloadFailure('sizeLimit');
+      if (result.bytes > limit) throw const DownloadFailure('sizeLimit');
       _check(media, token);
       return result;
     } finally {

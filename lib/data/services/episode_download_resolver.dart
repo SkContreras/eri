@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:async';
+import 'dart:convert';
 
 import 'package:path/path.dart' as p;
 import 'package:jiruhub/models/extension.dart';
@@ -19,7 +21,40 @@ final episodeDownloads = EpisodeDownloadManager(
       p.join(JiruHubDirectory.getDirectory, 'episode-downloads'));
   },
   resolver: resolveEpisodeDownloads,
+  spaceProbe: downloadFreeBytes,
 );
+
+
+/// Best-effort native volume query. No shell interpolation of the chosen
+/// folder; unsupported environments retain the application quota.
+Future<int?> downloadFreeBytes(Directory folder) async {
+  Process? process;
+  try {
+    if (Platform.isLinux || Platform.isAndroid) {
+      process = await Process.start(Platform.isAndroid ? '/system/bin/df' : 'df',
+        ['-Pk',folder.path], runInShell:false);
+    } else if (Platform.isWindows) {
+      process = await Process.start('powershell.exe', [
+        '-NoProfile','-NonInteractive','-Command',
+        r'[System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($env:ERI_DOWNLOAD_ROOT)).AvailableFreeSpace'
+      ], environment:{'ERI_DOWNLOAD_ROOT':folder.path},runInShell:false);
+    } else { return null; }
+    final stdout = process.stdout.transform(utf8.decoder).join();
+    final stderr = process.stderr.drain<void>();
+    final code = await process.exitCode.timeout(const Duration(seconds:3));
+    final value = await stdout;
+    await stderr;
+    if (code != 0) return null;
+    if (Platform.isWindows) return int.tryParse(value.trim());
+    final rows=value.trimRight().split('\n');
+    final match=RegExp(r'\s+\d+\s+\d+\s+(\d+)\s+\d+%\s+').firstMatch(rows.last);
+    final available=int.tryParse(match?.group(1)??'');
+    return available==null ? null : available*1024;
+  } catch (_) {
+    process?.kill();
+    return null;
+  }
+}
 
 /// One resolver for all extensions. Only explicit download-capability results
 /// are eligible. Playback-only alternatives, embeds and torrents are not
