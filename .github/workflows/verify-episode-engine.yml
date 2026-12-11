@@ -1,7 +1,7 @@
 name: Motor de episodios
 on:
   push:
-    branches: ['feat/anime-detail-*', 'feat/episode-downloads', main]
+    branches: ['feat/anime-detail-*', 'feat/episode-downloads', main, 'fix/bugs-and-stability']
     paths:
       - 'lib/data/services/**'
       - 'lib/controllers/detail_controller.dart'

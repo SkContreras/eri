@@ -2,7 +2,7 @@ name: Verificar recomendaciones
 
 on:
   push:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/data/providers/anime_discovery.dart'
       - 'lib/data/services/**'

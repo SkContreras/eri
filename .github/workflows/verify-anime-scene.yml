@@ -1,7 +1,7 @@
 name: Verificar identificación de anime
 on:
   push:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/data/services/anime_scene*.dart'
       - 'lib/views/pages/identify_anime_page.dart'
@@ -17,7 +17,7 @@ on:
       - '.github/workflows/verify-anime-scene.yml'
       - 'pubspec*'
   pull_request:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/data/services/anime_scene*.dart'
       - 'lib/views/pages/identify_anime_page.dart'

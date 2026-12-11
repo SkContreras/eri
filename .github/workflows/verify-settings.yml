@@ -1,7 +1,7 @@
 name: Verificar ajustes
 on:
   push:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/views/pages/settings/**'
       - 'lib/views/widgets/settings/**'

@@ -1,7 +1,7 @@
 name: Verificar fuentes por URL
 on:
   push:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/utils/url_source.dart'
       - 'lib/utils/extension.dart'

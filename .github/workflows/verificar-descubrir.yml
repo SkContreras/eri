@@ -1,7 +1,7 @@
 name: Comprobar Descubrir
 on:
   push:
-    branches: [main, codex/verificar-searsh, 'fix/discover-*', 'feat/discover-*', 'feat/anime-detail-*', 'fix/home-trailer-*']
+    branches: [main, codex/verificar-searsh, 'fix/discover-*', 'feat/discover-*', 'feat/anime-detail-*', 'fix/home-trailer-*', 'fix/bugs-and-stability']
 permissions:
   contents: read
 jobs:

@@ -1,7 +1,7 @@
 name: Verificar descargas offline
 on:
   push:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/**'
       - 'test/**'
@@ -10,7 +10,7 @@ on:
       - 'extensions/eriopenanimation.js'
       - 'tools/open_animation/**'
   pull_request:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/data/services/episode_download*'
       - 'lib/data/services/hls_source_manifest.dart'

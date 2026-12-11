@@ -2,7 +2,7 @@ name: Verificar detalle y música
 
 on:
   push:
-    branches: [main, 'feat/episode-downloads']
+    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/controllers/detail_controller.dart'
       - 'lib/controllers/music_controller.dart'
@@ -11,9 +11,18 @@ on:
       - 'lib/models/**'
       - 'lib/services/media/**'
       - 'lib/utils/jiruhub_storage.dart'
+      - 'lib/utils/public_cover_request.dart'
+      - 'lib/utils/image_request_identity.dart'
       - 'lib/views/pages/detail_page.dart'
+      - 'lib/views/pages/search/**'
       - 'lib/views/widgets/detail/**'
-      - 'lib/views/widgets/home/streaming_home.dart'
+      - 'lib/views/widgets/home/**'
+      - 'lib/views/widgets/discover_thumbnail.dart'
+      - 'lib/views/widgets/cache_network_image.dart'
+      - 'lib/views/widgets/cover.dart'
+      - 'lib/views/widgets/media_poster.dart'
+      - 'lib/views/widgets/extension_item_card.dart'
+      - 'lib/views/widgets/search/**'
       - 'assets/i18n/**'
       - 'test/*detail*'
       - 'test/*music*'
@@ -22,6 +31,12 @@ on:
       - 'test/season_resolver_test.dart'
       - 'test/official_anime_structure_test.dart'
       - 'test/search_catalog_hint_test.dart'
+      - 'test/kitsu_episode_artwork_test.dart'
+      - 'test/episode_artwork_widgets_test.dart'
+      - 'test/catalog_navigation_identity_test.dart'
+      - 'test/public_artwork_request_test.dart'
+      - 'test/stored_artwork_headers_test.dart'
+      - 'test/data_storage_performance_test.dart'
       - 'pubspec*'
       - '.fvmrc'
       - '.github/workflows/verify-anime-detail.yml'
@@ -52,7 +67,7 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - name: Probar temporadas, miniaturas, música y permisos
-        run: flutter test --no-pub --reporter expanded test/anime_detail_test.dart test/detail_scroll_lifecycle_test.dart test/detail_release_presentation_test.dart test/detail_metadata_identity_test.dart test/detail_season_integration_test.dart test/anime_themes_provider_test.dart test/music_controller_test.dart test/detail_music_section_test.dart test/detail_music_tab_test.dart test/playback_isolation_test.dart test/season_resolver_test.dart test/official_anime_structure_test.dart test/search_catalog_hint_test.dart test/tmdb_format_test.dart
+        run: flutter test --no-pub --reporter expanded test/anime_detail_test.dart test/detail_scroll_lifecycle_test.dart test/detail_release_presentation_test.dart test/detail_metadata_identity_test.dart test/detail_season_integration_test.dart test/anime_themes_provider_test.dart test/music_controller_test.dart test/detail_music_section_test.dart test/detail_music_tab_test.dart test/playback_isolation_test.dart test/season_resolver_test.dart test/official_anime_structure_test.dart test/search_catalog_hint_test.dart test/tmdb_format_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart test/catalog_navigation_identity_test.dart test/public_artwork_request_test.dart test/stored_artwork_headers_test.dart test/data_storage_performance_test.dart
       - name: Analizar integración del detalle
         if: success() || failure()
         run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/controllers/detail_controller.dart lib/controllers/music_controller.dart lib/data/providers/anime_themes_provider.dart lib/data/providers/tmdb_provider.dart lib/data/services/detail_release_presentation.dart lib/data/services/detail_metadata_identity.dart lib/data/services/official_anime_structure.dart lib/data/services/search_catalog_hint.dart lib/data/services/season_resolver.dart lib/models/anime_theme.dart lib/models/tmdb.dart lib/views/pages/detail_page.dart lib/views/widgets/detail lib/views/widgets/home/streaming_home.dart
