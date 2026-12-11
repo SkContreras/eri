@@ -1,0 +1,50 @@
+name: Diagnóstico de pestañas de ERI
+on:
+  push:
+    branches: [codex/diagnostico-pestanas-linux]
+    paths: ['.github/workflows/profile-tabs.yml', 'tools/profile_tabs/**']
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      DART_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Preparar Flutter y X11 virtual
+        run: |
+          set -euo pipefail
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev \
+            libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev libgl1-mesa-dri libegl-mesa0 \
+            xdg-user-dirs xvfb xauth dbus-x11 at-spi2-core python3-pil python3-websocket
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Preparar una copia instrumentada para la medición
+        run: |
+          git diff --exit-code 50a09f1b4ca4d87d74ad17148e9adb552498a951 -- lib linux pubspec.lock
+          flutter pub get --enforce-lockfile
+          python3 tools/profile_tabs/instrument.py
+          git diff --check -- lib
+      - name: Medir cambios de ruta, caché de imágenes y eventos de ventana
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 -u tools/profile_tabs/measure.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eri-profile-tabs
+          path: measurements/
+          if-no-files-found: warn
+          retention-days: 14
