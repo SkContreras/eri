@@ -244,15 +244,19 @@ class ExtensionBangumiWatch {
     this.subtitles,
     this.headers,
     this.audioTrack,
-    this.downloadAllowed = false,
+    this.downloadAllowed,
   });
   final ExtensionWatchBangumiType type;
   final String url;
   final List<ExtensionBangumiWatchSubtitle>? subtitles;
   late Map<String, String>? headers;
   late String? audioTrack;
-  /// Explicit permission from the provider for offline copies; playback is not permission.
-  final bool downloadAllowed;
+  /// Optional download capability. Older extensions omit it; an explicit
+  /// false disables downloads for this media even when it can be played.
+  @JsonKey(fromJson: readDownloadAllowed, includeIfNull: false)
+  final bool? downloadAllowed;
+  static bool? readDownloadAllowed(Object? value) =>
+      value == null ? null : value == true;
   @JsonKey(includeFromJson: false, includeToJson: false)
   List<ExtensionBangumiWatch> downloadAlternatives = const [];
   @JsonKey(includeFromJson: false, includeToJson: false)
@@ -266,7 +270,7 @@ class ExtensionBangumiWatch {
     if (alternatives is List) {
       final rows = <ExtensionBangumiWatch>[];
       for (final row in alternatives.take(8)) {
-        if (row is! Map || row['downloadAllowed'] != true) continue;
+        if (row is! Map) continue;
         try { rows.add(_$ExtensionBangumiWatchFromJson(Map<String, dynamic>.from(row))); }
         catch (_) { /* Ignore malformed optional alternatives. */ }
       }

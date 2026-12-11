@@ -10,11 +10,18 @@ on:
       - 'extensions/eriopenanimation.js'
       - 'tools/open_animation/**'
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/episode-downloads']
     paths:
       - 'lib/data/services/episode_download*'
+      - 'lib/data/services/hls_source_manifest.dart'
+      - 'lib/data/services/extension_service.dart'
+      - 'lib/models/extension*'
       - 'lib/views/pages/downloads_page.dart'
-      - 'test/episode_downloads_test.dart'
+      - 'test/episode_download*'
+      - 'test/source_quality_test.dart'
+      - 'test/support/download_tls_fixture.dart'
+      - '.github/workflows/verify-episode-downloads.yml'
+      - 'pubspec*'
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,7 +46,7 @@ jobs:
       - name: Contrato de la fuente de animación libre
         run: node --test tools/open_animation/provider.test.cjs
       - name: Pruebas de descargas
-        run: flutter test --no-pub --reporter expanded test/episode_downloads_test.dart
+        run: flutter test --no-pub --reporter expanded test/episode_downloads_test.dart test/episode_download_https_test.dart test/episode_download_runtime_test.dart test/episode_download_source_test.dart test/episode_download_headers_test.dart test/source_quality_test.dart
       - name: Analizar integración completa
         if: success() || failure()
-        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/episode_download_transport.dart lib/data/services/episode_download_manager.dart lib/data/services/episode_download_resolver.dart lib/data/services/extension_service.dart lib/models/extension.dart lib/controllers/detail_controller.dart lib/views/widgets/detail lib/views/pages/detail_page.dart lib/views/pages/downloads_page.dart lib/views/pages/main_page.dart lib/router/router.dart test/episode_downloads_test.dart test/episode_download_native_test.dart
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/episode_download_transport.dart lib/data/services/episode_download_manager.dart lib/data/services/episode_download_resolver.dart lib/data/services/episode_download_source.dart lib/data/services/hls_source_manifest.dart lib/data/services/extension_service.dart lib/models/extension.dart lib/controllers/detail_controller.dart lib/views/widgets/detail lib/views/pages/detail_page.dart lib/views/pages/downloads_page.dart lib/views/pages/main_page.dart lib/router/router.dart test/episode_downloads_test.dart test/episode_download_https_test.dart test/episode_download_runtime_test.dart test/episode_download_source_test.dart test/episode_download_headers_test.dart test/episode_download_native_test.dart test/support/download_tls_fixture.dart

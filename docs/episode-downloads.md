@@ -1,177 +1,111 @@
 # Descarga de episodios y biblioteca sin conexión
 
-Estado: implementación revisada tras auditoría; consultar CI del último commit antes de fusionar. Rama `feat/episode-downloads`.
-Base revisada: `8651be6bb57c26df4397b1ac443f57ae6e5e675e` de main.
+Rama: `feat/episode-downloads`. El contrato actual de extensiones está en
+[episode-download-provider-contract.md](episode-download-provider-contract.md).
 
-## Implementación incorporada
+## Comportamiento
 
-Motor HTTP MP4 y HLS VOD de una sola variante independiente sin cifrado; WebVTT externos; cola de dos tareas; índice JSON versionado por episodio, archivos temporales, verificación SHA-256, selección compatible y reproductor local. UI de descarga en la ficha y biblioteca con filtros, pausa, cancelación, reintento, eliminación, tamaño, progreso local y carpeta configurable cuando la biblioteca está vacía. Se usa JSON por entrada en vez de Hive para evitar una migración de base de datos y mantener índice y archivos dentro del mismo volumen.
+El botón **Descargar episodio** en la ficha encola el episodio y muestra su
+progreso. No requiere abrir el reproductor ni elegir manualmente un servidor.
+La sección **Descargas** permite pausar, reintentar, cancelar, eliminar y abrir
+los archivos locales. El catálogo de animación libre es un ejemplo opcional;
+las demás extensiones también pueden proporcionar descargas.
 
-**Contrato de proveedor:** `watch()` debe devolver `downloadAllowed: true` únicamente para medios autorizados. `downloadAlternatives` puede contener hasta ocho objetos de la misma forma, cada uno con su propia autorización explícita y audio equivalente. No se activó el permiso en extensiones existentes sin confirmar la autorización de los proveedores. El contrato está documentado en [episode-download-provider-contract.md](episode-download-provider-contract.md) y una prueba integra la selección y transferencia de alternativas autorizadas. No se usan resultados de extracción del navegador ni cabeceras internas `X-Servers` como permiso de descarga. Ejemplo de prueba (URL ficticia):
+La selección sigue este orden:
 
-```json
-{"type":"mp4","url":"https://example.org/authorized-video.mp4","downloadAllowed":true,"downloadAlternatives":[{"type":"hls","url":"https://example.org/authorized-vod.m3u8","downloadAllowed":true}]}
-```
+1. Medio de la extensión seleccionada para el episodio.
+2. Alternativas del mismo episodio y servidores que anuncia esa extensión.
+3. Otras extensiones con equivalencias verificadas en el catálogo unificado,
+   si las preferencias actuales permiten cambiar de fuente.
 
-**Límites actuales:** MP4 puede conservar una parte durante la misma sesión y reanudarla únicamente si coinciden el destino exacto, ETag fuerte, Content-Range, longitud y SHA-256 local. Si falta una condición, reinicia sin mezclar bytes. HLS reinicia al reintentar. El cierre normal pausa la cola y conserva los parciales MP4 verificados mediante hashes. Las extensiones autorizadas pueden marcar un episodio con `downloadLocatorStable: true` cuando su identificador sea público, estable y sin credenciales ni query/fragmento: solo esos identificadores se conservan para reintentar desde la biblioteca tras el reinicio. Sin ese contrato se debe volver a abrir la ficha; nunca se almacenan las URLs firmadas de medios ni cabeceras. Una terminación abrupta puede descartar bytes no verificados. Se conserva una pista externa de audio ISO-BMFF (M4A/MP4) explícita, además de WebVTT. HLS con rendiciones externas dentro del master, byte ranges, cifrado, contenido en vivo, cortes canónicos y P2P siguen sin implementarse. La cuota de la biblioteca es 64 GiB, con reservas por tarea y comprobación de espacio libre en Linux/Windows cuando el sistema responde. No hay migración de una biblioteca no vacía. Las pruebas de protocolo usan fixtures locales. La comprobación nativa de escritorio genera con FFmpeg un clip sintético y su versión HLS, los descarga por un servidor de prueba local, cierra el servidor, abre de nuevo la biblioteca y verifica que libmpv avance en la reproducción con protocolos de red deshabilitados. Consultar el resultado de CI; no verifica fuentes comerciales ni la interfaz gráfica completa. No fusionar hasta completar las validaciones.
+Los destinos deben corresponder al mismo capítulo y mantener audio y edición
+compatibles. No se eligen episodios de otras series por semejanza de título.
+Las fuentes desactivadas, retiradas o sustituidas durante la resolución dejan
+de ser elegibles. Los destinos que representan cortes de un archivo más largo
+requieren soporte de recorte y no se descargan como episodios completos.
 
-## Objetivo y alcance
+## Extensiones y servidores
 
-Un clic sobre Descargar en un episodio de anime debe encolar la tarea sin abrir el
-reproductor ni exigir que el usuario elija extensión o servidor. La app utilizará
-únicamente medios cuya descarga esté autorizada. La interfaz será común a todos
-los orígenes; la disponibilidad real depende del protocolo, permisos y capacidades
-de cada proveedor. No se eluden DRM, autenticación, restricciones de descarga ni
-otros controles de acceso. Un flujo que solo puede reproducirse en navegador no
-se considera descargable por defecto.
+`ExtensionService.watchForDownload` prefiere `downloadEpisode(id)` cuando existe;
+en extensiones anteriores usa `watch(id)`. Los resultados MP4/HLS sin un campo
+`downloadAllowed` siguen siendo compatibles. Una negativa explícita (`false`)
+se respeta; `downloadEpisode` que devuelve `null` o `false` no provoca una llamada
+alternativa a `watch`.
 
-Prioridad: Linux y Windows x64 (ediciones documentadas en README); mantener la
-compilación Android y no introducir código nativo o dependencias adicionales
-hasta verificar su compatibilidad. Manga y novelas quedan fuera de esta primera
-iteración de video.
+`episode_download_source.dart` realiza la recuperación de manera progresiva:
+solo consulta el siguiente servidor si el gestor sigue necesitando otro medio.
+Admite `downloadAlternatives`, `publicStreams` y los servidores publicados en
+`X-Servers`. Si recibe una página `browser`, reutiliza `PublicVideoResolver`
+para buscar enlaces de vídeo mediante HTTP, sin crear un Player o un WebView.
+Cada extensión tiene un presupuesto de resolución y un límite de servidores;
+las llamadas se cancelan al detener la tarea o desaparecer la fuente.
 
-## Hallazgos del código existente
+El descargador usa la mejor variante HLS independiente anunciada por el master;
+en modo ahorro de datos usa la de menor consumo. Esto no constituye una
+comparación visual exhaustiva entre todas las extensiones. En un MP4 directo,
+la calidad es la del archivo que devuelve la fuente.
 
-- `lib/models/extension.dart`: ExtensionBangumiWatch distingue hls, mp4,
-  torrent y browser; incluye headers, audioTrack, subtitles y publicStreams.
-  No existe un contrato explícito de permiso/capacidad de descarga. Incorporar
-  un contrato opt-in de medios autorizados, sin inferir permiso de que sean
-  reproducibles. Mantener compatibilidad de extensiones existentes.
-- `lib/data/services/extension_service.dart`: watch() ejecuta la extensión y
-  normaliza sus resultados. No duplicar el runtime QuickJS.
-- `lib/data/services/unified_playback_selection.dart`: PreparedEpisode,
-  candidatesFor(), choose() y prepare() ya respetan SourcePreference y edición.
-  La inspección HLS actual lee solo el manifiesto master y tiene límites;
-  no convierte una emisión en un archivo local.
-- `lib/controllers/watch/video_controller.dart`: _resolveServer(),
-  _openEpisodeServers(), _mediaHeaders() y publicStreams forman parte de la
-  recuperación de reproducción. Extraer únicamente la lógica de selección
-  reutilizable a un servicio independiente, manteniendo intactos los
-  criterios de acceso. No crear un Player ni abrir páginas al descargar.
-- `lib/controllers/detail_controller.dart`: playUnified(), goWatch() y
-  _playTimeline() coordinan episodios canónicos, recuperación y cortes.
-  Los destinos segmentados pueden representar episodios distintos a un único
-  video físico; no descargar el video completo como si fuera el episodio
-  canónico. Aplazar esos destinos hasta implementar y probar sus límites.
-- `lib/views/widgets/detail/anime_detail_view.dart`: _EpisodeCard y
-  _UnifiedEpisodeSliver son los puntos para los botones de anime. Añadir
-  también el estado de descarga al listado original
-  (`detail_episodes.dart`). El botón de descarga no debe activar onTap.
-- `lib/views/pages/main_page.dart` y `lib/router/router.dart`: añadir
-  Descargas a la barra lateral y una ruta /downloads. Actualizar conjuntamente
-  índices, selección y rutas de escritorio; mantener Android consistente.
-- `lib/views/pages/watch/watch_page.dart` exige un runtime de extensión.
-  La reproducción local necesita una entrada propia que no dependa de la red,
-  de una extensión instalada ni de la resolución del episodio. Reusar
-  media_kit y los controles de reproducción cuando sea seguro.
-- `lib/utils/jiruhub_storage.dart` ya inicializa Hive en el perfil de ERI.
-  Guardar un índice de descargas separado y versionado; no mezclar videos con
-  caché de descubrimiento ni con la base offline de identidad de anime
-  (`offline_anime_index.dart`, que contiene metadatos, no episodios).
-- `pubspec.yaml` ya incluye Dio, Hive, path, path_provider, crypto y media_kit.
-  La primera fase de MP4 autorizado puede utilizar esas dependencias.
+## Transporte y almacenamiento
 
-## Experiencia de usuario
+- HTTP y HTTPS con validación de certificados, nombre del servidor y dirección
+  de destino. El socket personalizado establece TLS antes de enviar HTTP.
+- MP4 completo y HLS VOD sin cifrado, con segmentos MPEG-TS o fMP4 y manifiesto
+  local. Las variantes en un CDN diferente conservan los controles de URL,
+  dirección y cabeceras de cada recurso.
+- `User-Agent`, `Referer` y `Origin` necesarios para el proveedor. En cambios
+  de origen se reduce `Referer` al origen y no se trasladan cookies ni
+  `Authorization` del servidor anterior.
+- Pista externa M4A/MP4 y subtítulos WebVTT declarados por la fuente. Si una
+  pista necesaria falla, se intenta el siguiente candidato.
+- Dos tareas simultáneas, archivos temporales, validación de formato y tamaño,
+  hashes SHA-256 y publicación de una descarga solo después de verificarla.
+- Índice JSON por episodio y archivos en el mismo volumen. Cuota de 64 GiB,
+  reservas por tarea y consulta del espacio libre en Linux/Windows cuando el
+  sistema responde.
+- Reproductor local con protocolos de red deshabilitados. Abrir una descarga
+  vuelve a comprobar sus archivos y conserva el progreso de reproducción.
 
-Ficha de anime: acción con icono download y etiqueta accesible Descargar por
-episodio. Un toque crea la tarea. Estados visibles: en cola, resolviendo,
-descargando (porcentaje si se conoce el total; bytes si no), pausado, verificando,
-completado, error, no disponible. Pulsar nuevamente no duplica el trabajo.
-El menú contextual permite cancelar, reintentar, eliminar y abrir Descargas.
-Preferencia global de calidad automática; no presentar un selector obligatorio.
+## Pausa y recuperación
 
-Descargas: biblioteca agrupada por anime, temporada y edición/idioma, con
-portada local opcional, episodios, tamaño y estado. Filtros: Todos, En curso,
-Completados, Errores. Acciones reproducir, pausar/cancelar, reintentar y eliminar
-con confirmación. Mostrar espacio ocupado y carpeta elegida. La vista debe
-funcionar sin red y sin la extensión original. Nunca mostrar un archivo
-parcial como listo. No exponer URLs firmadas ni cabeceras al usuario o logs.
+MP4 puede reanudar un parcial únicamente cuando coinciden el destino exacto,
+ETag fuerte, rango, longitud y hash local. Si faltan esas condiciones, se
+reinicia sin mezclar archivos diferentes. HLS reinicia al reintentar.
 
-## Diseño propuesto (nombres nuevos, aún no existen)
+El cierre normal pausa la cola. Una extensión puede marcar
+`downloadLocatorStable: true` si su identificador de episodio es público y
+estable, sin credenciales, query ni fragmento. Solo esos identificadores se
+conservan para resolver otra vez después de reiniciar. Con las otras fuentes,
+se vuelve a abrir la ficha para reintentar. No se escriben enlaces firmados ni
+cabeceras en el registro persistente.
 
-1. EpisodeDownloadRequest: identidad canónica verificada (cuando exista),
-   idioma/edición, título, temporada/ordinal y destinos compatibles. Para
-   episodios sin identidad verificada, usar identidad opaca de origen, grupo y
-   episodio. Dedupe no debe basarse solo en título o número.
-2. DownloadResolver: recibe la solicitud y las capacidades explícitas de
-   descarga de proveedores autorizados. Respeta fuentes habilitadas, modo
-   manual, preferencias de audio/edición y el scheduler existente; fallback
-   automático solo entre destinos compatibles. URLs/cabeceras en memoria,
-   vigencia limitada, cancelar/resolver de nuevo ante expiración autorizada.
-   No intentar un servidor que requiera mecanismos de acceso no soportados.
-3. DownloadTransport: interfaz de transferencia con progreso/cancelación,
-   errores tipados y resultado local. Implementaciones independientes por
-   protocolo; inicialmente HTTP MP4 y después HLS VOD autorizado.
-4. DownloadStore: Hive para índice local versionado (id, título, temporada,
-   episodio, idioma, estado, bytes, ruta relativa, progreso, fechas). Sin
-   tokens, cookies, URLs firmadas ni cabeceras persistentes. Directorio privado
-   del perfil o carpeta seleccionada explícitamente; rutas seguras, no derivadas
-   directamente de títulos o entradas del servidor. Conservar metadatos para
-   navegar sin conexión. Validar existencia e integridad al restaurar.
-5. DownloadManager: servicio de larga vida separado de las pantallas y de
-   reproducción. Cola de concurrencia acotada (inicialmente dos), deduplicación,
-   cancelación y recuperación. Descargar en archivo temporal en el mismo
-   volumen; validar y publicar mediante renombrado, después registrar el estado
-   completado. Recuperar interrupciones sin declarar éxito falso; si no se
-   puede reanudar con seguridad, reiniciar el archivo parcial.
-6. OfflinePlayer: abrir únicamente archivos registrados y verificados dentro
-   del almacenamiento permitido; sin llamadas a la extensión, HLS remoto,
-   metadatos, tracking remoto ni resolución de servidores. Guardar progreso
-   local. Integrar con el historial canónico después de validar equivalencia.
-   Los subtítulos/audio autorizados deben estar también disponibles localmente.
+La carpeta puede cambiarse cuando la biblioteca está vacía. No hay migración
+implementada de una biblioteca no vacía.
 
-## Compatibilidad por protocolo
+## Límites
 
-| Protocolo | Implementación prevista |
-| --- | --- |
-| MP4 HTTP(S) autorizado | Transferencia por streaming a disco; validar tipo/estructura, longitud y, si existe, checksum. Para reanudar, verificar soporte de rangos, ETag fuerte y Content-Range; de lo contrario reiniciar. |
-| HLS VOD sin DRM autorizado | Descargar las pistas/segmentos permitidos y generar un paquete local reproducible o remux mediante un componente mantenido compatible con Linux/Windows. Validar fin de lista, dependencias de audio/subtítulos y que no queden referencias remotas. Aplazar HLS en vivo, cifrado y casos no soportados. |
-| Torrent | Fase posterior, únicamente recursos autorizados y consentimiento explícito sobre tráfico P2P. No reutilizar una sesión temporal de reproducción como descarga persistente. |
-| Browser / DRM / acceso no permitido | No intentar descargar automáticamente; mostrar motivo claro. Si existe otro origen compatible con autorización expresa, se puede probar ese origen. |
+Se intenta resolver cualquier extensión de anime que ofrezca un episodio, pero
+la disponibilidad final depende del servidor. HTML sin enlace de vídeo público,
+formatos no soportados, archivos caducados y fallos de red pueden terminar en
+error o no disponible después de probar las alternativas.
 
-## Seguridad, recursos y fiabilidad
+No están implementados DRM, HLS cifrado, HLS con byte ranges, emisiones en vivo,
+masters que necesitan rendiciones externas, torrents ni recortes de episodios.
+Manga y novelas quedan fuera del gestor de vídeos.
 
-- Red limitada a URLs HTTP(S) autorizadas; validar destino y redirecciones,
-  impedir accesos a servicios locales/privados no previstos, nunca reenviar
-  credenciales a otros orígenes ni desactivar la validación TLS.
-- No registrar URL con query sensible, cookies o tokens; eliminar temporales
-  al cancelar o borrar. Evitar symlinks, traversal y rutas fuera de la carpeta.
-- Límites de tamaño, tiempo, reintentos y concurrencia. Respetar preferencias
-  de red, espacio libre y límites del proveedor. Detectar disco lleno.
-- Pausa/reanudación y persistencia sobreviven al cierre cuando el protocolo lo
-  permite; no prometer transferencias con la aplicación cerrada.
-- El fallback conserva la edición y la identidad del episodio; nunca concatenar
-  bytes procedentes de servidores diferentes sin verificar equivalencia.
-- No alterar rankings de reproducción por fallos propios de descargas.
+## Validación
 
-## Plan de implementación y criterios de aceptación
+El workflow `verify-episode-downloads.yml` ejecuta las pruebas de protocolo,
+HTTPS, cabeceras, runtime y recuperación de servidores en Linux y Windows,
+además del análisis de la integración. Las pruebas usan servidores y medios
+locales reproducibles; no dependen de la disponibilidad de sitios externos.
+Las pruebas HTTPS requieren OpenSSL y generan certificados y claves temporales
+que eliminan al terminar. No se conservan claves de prueba en el repositorio.
 
-Fase 1: modelo/índice, transferencia MP4 autorizada, cola y pruebas con servidor
-HTTP local de fixtures. Sin cambios en selección de reproducción.
-Fase 2: botón de descarga integrado al detalle unificado y original, ruta
-Descargas, almacenamiento persistente y reproducción local con red desconectada.
-Fase 3: resolver de descargas común, fallback compatible, calidad automática,
-HLS VOD autorizado (incluido audio y subtítulos) y pruebas de protocolos.
-Fase 4: pausa/reanudación fiable, gestión de espacio, evaluación P2P autorizado,
-pruebas de escritorio y regresión. No publicar hasta superar validaciones.
+El workflow de compilación de escritorio también genera un clip con FFmpeg,
+lo descarga como MP4/HLS, apaga el servidor y comprueba la reproducción nativa
+con la red deshabilitada. Una prueba de protocolo no reemplaza esa comprobación
+de decodificación ni una prueba manual de la interfaz.
 
-Pruebas mínimas:
-- Una pulsación encola una sola tarea; doble pulsación no duplica.
-- Fuente caída: fallback autorizado compatible; modo manual no cambia origen.
-- No mezclar temporada, ordinal, edición ni audio. Destino segmentado no
-  soportado: error claro, sin descargar el episodio incorrecto.
-- MP4 completo/reanudado; interrupción, respuesta HTML, longitud truncada,
-  403/404, expiración, cambio de ETag, disco lleno, cancelación y reinicio.
-- HLS VOD con pistas múltiples, segmentos ausentes, referencias remotas,
-  playlist no finalizada o cifrada: no marcar completado indebidamente.
-- Reinicio de la app, pérdida del archivo, eliminación, y reproducción offline
-  con extensión desinstalada. Reproducir no inicia peticiones de red.
-- No filtrar credenciales en persistencia/logs; rechazar destinos no autorizados,
-  traversal, redirecciones peligrosas y rutas ajenas al almacenamiento.
-- Ejecutar flutter analyze, flutter test y flujos existentes de episodios,
-  descubrimiento y compilación Windows/Linux; pruebas manuales de video local
-  con media_kit en ambas plataformas.
-
-Esta propuesta no afirma que todos los servidores sean descargables. La meta es
-que la experiencia sea de un clic cuando haya un destino autorizado y
-compatible, y un fallo comprensible cuando no lo haya.
+`verify-open-animation-live.yml` comprueba por separado las URLs del catálogo
+público de ejemplo. Su resultado informa sobre ese proveedor, no sobre la
+compatibilidad general del gestor con otras extensiones.

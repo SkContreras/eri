@@ -21,7 +21,7 @@ String downloadsText(BuildContext context, String es, String en) =>
 
 String downloadStateLabel(BuildContext c, DownloadState state) => switch (state) {
   DownloadState.queued => downloadsText(c, 'En cola', 'Queued'),
-  DownloadState.resolving => downloadsText(c, 'Buscando fuente autorizada', 'Finding authorized source'),
+  DownloadState.resolving => downloadsText(c, 'Buscando descarga', 'Finding download'),
   DownloadState.downloading => downloadsText(c, 'Descargando', 'Downloading'),
   DownloadState.verifying => downloadsText(c, 'Verificando', 'Verifying'),
   DownloadState.paused => downloadsText(c, 'En pausa', 'Paused'),
@@ -32,7 +32,7 @@ String downloadStateLabel(BuildContext c, DownloadState state) => switch (state)
 };
 
 String downloadErrorLabel(BuildContext c, String? code) => switch (code) {
-  'noAuthorizedSource' => downloadsText(c, 'Ninguna fuente ofrece una descarga autorizada compatible.', 'No source offers a compatible authorized download.'),
+  'noDownloadSource' || 'noAuthorizedSource' => downloadsText(c, 'La fuente no ofrece un enlace MP4 o HLS compatible con descargas.', 'The source does not offer a downloadable MP4 or HLS link.'),
   'unsupportedHls' || 'unsupportedMedia' || 'unsupportedAudio' => downloadsText(c, 'Formato o pistas no compatibles con descargas.', 'Unsupported download format or tracks.'),
   'missingFile' => downloadsText(c, 'Archivo local ausente o dañado.', 'Local file missing or damaged.'),
   'insufficientSpace' => downloadsText(c,'Espacio insuficiente o cuota de descargas agotada.','Insufficient free space or download quota reached.'),
@@ -40,6 +40,8 @@ String downloadErrorLabel(BuildContext c, String? code) => switch (code) {
   'reopenEpisode' => downloadsText(c, 'Esta fuente no ofrece un identificador persistente. Abre la ficha para reintentar.', 'This source has no stable locator. Reopen the episode to retry.'),
   'resolutionError' => downloadsText(c, 'No se pudo consultar la fuente; puedes reintentar.', 'Could not resolve the source; you can retry.'),
   'sourceUnavailable' => downloadsText(c, 'La fuente ya no está disponible.', 'Source no longer available.'),
+  'httpError' => downloadsText(c, 'El servidor rechazó la descarga o el enlace caducó. Puedes reintentar.', 'The server rejected the download or the link expired. You can retry.'),
+  'invalidMedia' => downloadsText(c, 'El servidor no devolvió un vídeo completo y válido.', 'The server did not return a complete, valid video.'),
   'unsafeAddress' => downloadsText(c, 'Dirección no permitida.', 'Address not permitted.'),
   _ => downloadsText(c, 'No se pudo completar la transferencia.', 'Transfer could not be completed.'),
 };
@@ -243,7 +245,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                 icon: const Icon(Icons.folder_open), label: Text(downloadsText(context,'Cambiar carpeta','Change folder'))),
               TextButton.icon(onPressed:_openingOpenCatalog?null:_openDownloadableCatalog,
                 icon:const Icon(Icons.video_library_outlined),
-                label:Text(downloadsText(context,'Episodios con descarga disponible','Downloadable episodes'))),
+                label:Text(downloadsText(context,'Catálogo de animación libre','Open animation catalog'))),
             ]),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 4, children: [

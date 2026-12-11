@@ -897,9 +897,10 @@ async function stringify(callback) {
 
   Future<Object?> watch(String url) => _watch(url);
 
-  /// Prefer the provider's explicit download endpoint, when supplied. Legacy
-  /// extensions may return authorized media through watch(). Neither path
-  /// invokes the browser-only playback extractor for downloads.
+  /// Prefer a provider's download endpoint when supplied. Its null/false result
+  /// means unavailable and never falls back to watch(). Older extensions can
+  /// return direct media through watch(), retaining any explicit opt-out.
+  /// Neither path invokes the browser-only playback extractor for downloads.
   Future<Object?> watchForDownload(String url) => _watch(url, forDownload: true);
 
   Future<Object?> _watch(String url, {bool forDownload = false}) async {
@@ -916,7 +917,7 @@ async function stringify(callback) {
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       final decoded = jsonDecode(jsResult.stringResult);
-      if (forDownload && decoded == null) return null;
+      if (forDownload && (decoded == null || decoded == false)) return null;
       final data = decoded as Map<String, dynamic>;
 
       switch (extension.type) {

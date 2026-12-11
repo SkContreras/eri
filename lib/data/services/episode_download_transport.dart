@@ -39,12 +39,12 @@ class DownloadSubtitle {
   final String title;
 }
 
-/// Created exclusively from a provider's explicit, authorized download result.
+/// A resolved HTTP download source and its required companion tracks.
 class DownloadMedia {
   const DownloadMedia(this.uri, {required this.hls, this.headers = const {},
     this.subtitles = const [], this.audio, this.lowData = false, this.allowed});
   final Uri uri;
-  /// Explicit external audio for the same authorized presentation.
+  /// Explicit external audio for the same presentation.
   final Uri? audio;
   final bool hls, lowData;
   final Map<String, String> headers;
@@ -98,9 +98,12 @@ class Mp4Resume {
 
 class EpisodeDownloadTransport {
   EpisodeDownloadTransport({this.allowLoopbackForTests = false,
-    this.maxBytes = 8 * 1024 * 1024 * 1024});
+    this.maxBytes = 8 * 1024 * 1024 * 1024, this.securityContextForTests});
   final bool allowLoopbackForTests;
   final int maxBytes;
+  /// Local HTTPS fixtures can trust their own CA without disabling validation.
+  /// Production connections use the platform's default trusted certificates.
+  final SecurityContext? securityContextForTests;
   static const _timeout = Duration(seconds: 25);
   static const _manifestLimit = 1024 * 1024;
   static const _segmentLimit = 128 * 1024 * 1024;
@@ -131,12 +134,13 @@ class EpisodeDownloadTransport {
     !uri.host.toLowerCase().endsWith('.local');
 
   HttpClient _client() {
-    final client = HttpClient()
+    final client = HttpClient(context: securityContextForTests)
       ..connectionTimeout = _timeout
       ..autoUncompress = false
       ..findProxy = ((_) => 'DIRECT');
-    // Connect to the validated address itself, not to a hostname resolved a
-    // second time. HttpClient still performs normal HTTPS certificate checks.
+    // Connect to the validated address itself, without resolving it again.
+    // A custom connection factory must perform TLS itself: HttpClient does
+    // not upgrade the socket returned by this callback for an HTTPS URL.
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
       final ips = await InternetAddress.lookup(uri.host).timeout(_timeout);
       final allowed = ips.where((ip) => publicAddress(ip) ||
@@ -144,7 +148,32 @@ class EpisodeDownloadTransport {
       if (allowed.isEmpty || allowed.length != ips.length) {
         throw const DownloadFailure('unsafeAddress');
       }
-      return Socket.startConnect(allowed.first, uri.port);
+      final task = await Socket.startConnect(allowed.first, uri.port);
+      if (uri.scheme != 'https') return task;
+      Socket? connected;
+      var cancelled = false;
+      final secure = task.socket.then<Socket>((socket) async {
+        connected = socket;
+        if (cancelled) {
+          socket.destroy();
+          throw const DownloadFailure('cancelled');
+        }
+        // Keep the original hostname for SNI and certificate verification.
+        // SecureSocket.secure does not perform another DNS lookup.
+        final tls = await SecureSocket.secure(socket,
+          host: uri.host, context: securityContextForTests);
+        connected = tls;
+        if (cancelled) {
+          tls.destroy();
+          throw const DownloadFailure('cancelled');
+        }
+        return tls;
+      });
+      return ConnectionTask.fromSocket(secure, () {
+        cancelled = true;
+        task.cancel();
+        connected?.destroy();
+      });
     };
     return client;
   }
@@ -174,6 +203,19 @@ class EpisodeDownloadTransport {
     await subscription.cancel();
   }
 
+  static String? _contextHeader(String name, String value, Uri target,
+      {required bool sameOrigin}) {
+    final raw = value.trim();
+    if (name == 'origin' && raw == 'null') return raw;
+    final source = Uri.tryParse(raw);
+    if (source == null || !HlsSourceManifest.httpUri(source)) return null;
+    if (name == 'origin') return source.origin;
+    // Provider-supplied playback context also applies to its media CDN, but
+    // paths, queries and fragments must not follow a cross-origin request.
+    if (source.scheme == 'https' && target.scheme != 'https') return null;
+    return sameOrigin ? source.removeFragment().toString() : '${source.origin}/';
+  }
+
   Future<({HttpClientResponse response, Uri uri})> _get(HttpClient client,
       DownloadMedia media, Uri uri, DownloadToken token, {int? rangeStart}) async {
     for (var i = 0; i < 6; i++) {
@@ -188,8 +230,10 @@ class EpisodeDownloadTransport {
       for (final header in media.headers.entries) {
         final name = header.key.toLowerCase();
         if (header.value.contains('\r') || header.value.contains('\n')) continue;
-        if (name == 'user-agent' || name == 'accept' ||
-            (same && const {'referer', 'origin'}.contains(name)) ||
+        if (name == 'referer' || name == 'origin') {
+          final value = _contextHeader(name, header.value, uri, sameOrigin: same);
+          if (value != null) request.headers.set(name, value);
+        } else if (name == 'user-agent' || name == 'accept' ||
             (same && uri.scheme == 'https' && const {'cookie', 'authorization'}.contains(name))) {
           request.headers.set(name, header.value);
         }
@@ -430,7 +474,8 @@ class EpisodeDownloadTransport {
       DownloadToken token, DownloadProgress progress, int byteLimit) async {
     var manifest = await _manifest(client, media, media.uri, token);
     if (manifest.body.contains('#EXT-X-STREAM-INF:')) {
-      final master = HlsSourceManifest.parse(manifest.body, manifest.uri);
+      final master = HlsSourceManifest.parse(manifest.body, manifest.uri,
+        allowCrossOriginVariants: true);
       final variant = master?.best(media.lowData ? SourceMode.data : SourceMode.quality,
         independentOnly: true);
       if (variant == null) {

@@ -582,7 +582,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       _resume.remove(e.id);
       _removeChild(job, 'staging');
       _state(e, supported ? DownloadState.failed : DownloadState.unavailable,
-        error: failure ?? 'noAuthorizedSource');
+        error: failure ?? 'noDownloadSource');
     } catch (err) {
       e.entry = null; e.audio = null; e.files = {}; e.subtitles = {};
       try {

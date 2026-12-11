@@ -70,7 +70,7 @@ void main() {
             'url':base.resolve(hls?'clip.m3u8':'clip.mp4').toString(),
             'downloadAllowed':true,
           });
-          for(final media in authorizedDownloadMedia(value,allowed:()=>!token.cancelled)) {
+          for(final media in episodeDownloadMedia(value,allowed:()=>!token.cancelled)) {
             yield media;
           }
         });

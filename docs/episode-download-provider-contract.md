@@ -1,40 +1,60 @@
 # Contrato de extensiones para descargas
 
-La función de descarga no convierte automáticamente una URL reproducible en
-un permiso para hacer una copia offline. Las extensiones existentes siguen
-funcionando para reproducción y solo podrán ofrecer descargas cuando exista
-autorización del titular/proveedor.
+El botón de descarga usa la extensión del episodio y admite las extensiones
+existentes que ya devuelven MP4 o HLS. No hace falta añadir un método o un campo
+nuevo a todas las fuentes. La transferencia valida que la respuesta sea un
+vídeo completo y que el formato permita reproducción local.
 
-## Oferta de descarga autorizada
+## Resultado de la extensión
 
-Para un episodio cuyo archivo completo (incluidas las pistas anunciadas) esté
-autorizado para descarga, el resultado de watch puede incluir:
+Un resultado de `watch(id)` como este ya puede descargarse:
 
 ~~~json
 {
   "type": "mp4",
-  "url": "https://media.example.org/my-authorized-video.mp4",
-  "downloadAllowed": true,
+  "url": "https://media.example.org/episode.mp4",
   "downloadAlternatives": [
     {
       "type": "hls",
-      "url": "https://media.example.org/my-authorized-vod.m3u8",
-      "downloadAllowed": true
+      "url": "https://media.example.org/episode.m3u8"
     }
   ]
 }
 ~~~
 
-Los proveedores pueden implementar `async downloadEpisode(id)` para devolver una oferta de descarga separada de `watch(id)`. Cuando existe ese método, el runtime lo prefiere y un resultado `null` indica que no hay descarga; nunca vuelve a `watch` para saltarse esa decisión. Las extensiones sin ese método conservan el contrato de `watch()` con permiso explícito.
+`downloadAllowed` es opcional: ausente o `null` conserva compatibilidad con
+extensiones anteriores; `true` anuncia la capacidad; `false` desactiva la
+descarga de ese medio. Los valores de otro tipo se tratan como `false`. El
+serializador conserva la diferencia entre ausencia y negativa explícita.
 
-El ejemplo usa un dominio ficticio. No activa el permiso en ninguna fuente
-existente. Las alternativas deben corresponder exactamente al mismo capítulo,
-edición e idioma. La app no interpreta X-Servers, embeds ni resultados de
-extracción web como permisos de descarga. DRM, claves de cifrado y formatos
-no soportados se rechazan de forma explícita.
+Los proveedores pueden implementar `async downloadEpisode(id)` para devolver
+un resultado separado. Cuando existe, tiene prioridad sobre `watch(id)`. Tanto
+`null` como `false` indican que no hay descarga y no provocan una segunda llamada
+a `watch`. Las alternativas deben corresponder al mismo capítulo, edición e
+idioma; se admiten hasta ocho en `downloadAlternatives`.
 
-Opcionalmente, audioTrack puede ser una URL autorizada de audio independiente
-M4A/MP4 y subtitles una lista de pistas WebVTT autorizadas. Si una pista
+## Selección y recuperación
+
+Se intenta primero el medio de la fuente seleccionada. Si falla, se prueban sus
+alternativas y servidores publicados en `X-Servers`, con límites de cantidad y
+tiempo. Para resultados `browser` se reutiliza `PublicVideoResolver`, que lee
+los enlaces MP4/HLS publicados en la página sin crear un Player ni un WebView.
+Una página HTML no se guarda como si fuera un vídeo. Los resultados negativos
+explícitos no disparan extracción ni recuperación de ese servidor.
+
+Si la ficha tiene un catálogo unificado con equivalencias verificadas, también
+pueden intentarse otras fuentes del mismo episodio y audio/edición compatibles,
+respetando las preferencias de fuente. No se buscan títulos parecidos para
+sustituir arbitrariamente un episodio. En HLS se elige la mejor variante
+independiente anunciada por el manifiesto, o la de menor consumo en modo ahorro.
+No se promete comparar la calidad visual de todas las extensiones de Internet.
+
+Los formatos no implementados (DRM, HLS cifrado, emisiones en vivo, torrents y
+masters que requieren pistas externas) siguen produciendo un estado no
+compatible. La recuperación puede continuar con otro medio del mismo episodio.
+
+Opcionalmente, `audioTrack` puede ser una URL de audio independiente M4A/MP4 y
+`subtitles` una lista de pistas WebVTT. Si una pista
 requerida no puede guardarse, el candidato falla en lugar de reproducir una
 versión incompleta. Las cabeceras con credenciales solo se envían explícitamente
 al origen HTTPS del medio; las cookies por defecto de la extensión no se
@@ -49,16 +69,18 @@ mismo capítulo y permiso. Se rechazan query, fragmentos, credenciales y URLs
 directas de archivos de medios. Las referencias no marcadas no se escriben en
 el registro de reintentos.
 
-Al reintentar, la extensión debe volver a confirmar downloadAllowed; los
-servidores o URLs expirados no se guardan. Una versión diferente de la extensión
+Al reintentar, la extensión vuelve a resolver el medio y su capacidad de
+descarga; los servidores o URLs expirados no se guardan. Una versión diferente de la extensión
 no recibe automáticamente localizadores persistidos para la versión anterior.
 
-La prueba de regresión usa exclusivamente medios de ejemplo locales y no
-presupone autorización de proveedores comerciales.
+Las pruebas de regresión usan medios locales HTTP y HTTPS, incluyendo
+certificados de prueba, rechazo explícito de una fuente, recuperación entre
+servidores y reproducción sin red. La disponibilidad de servidores externos
+debe verificarse por separado; una prueba local no demuestra que estén activos.
 
 ## Fuente de referencia incorporada
 
-`extensions/eriopenanimation.js` ofrece Caminandes (tres episodios con licencias abiertas). Se instala a petición desde Descargas → Episodios con descarga disponible. Resuelve únicamente derivados MP4 de tres archivos revisados de Wikimedia Commons y, para el episodio 3, la copia publicada en Internet Archive. No usa extracción de reproductores ni convierte permisos de otras extensiones.
+`extensions/eriopenanimation.js` ofrece Caminandes (tres episodios con licencias abiertas). Se instala a petición desde Descargas → Catálogo de animación libre. Es un catálogo de ejemplo independiente de las descargas de las demás extensiones. Intenta derivados MP4 de Wikimedia Commons y, para el episodio 3, una copia de Internet Archive; las URLs pueden dejar de estar disponibles.
 
 Fuentes y atribución:
 
@@ -72,4 +94,9 @@ Los tests Node utilizan respuestas de prueba; la disponibilidad de las URLs púb
 
 ### Disponibilidad pública
 
-Las tres páginas de Commons registran una conversión 360p QuickTime/MPEG-4 completada. Si la API de metadatos falla, la fuente ofrece únicamente el correspondiente archivo público fijo con ese nombre, y el espejo confirmado de Llamigos. Se excluyen las variantes de vídeo sin audio. El workflow separado `verify-open-animation-live.yml` consulta los metadatos y verifica una pequeña parte de cada MP4 público; un fallo de conexión o del proveedor se informa por separado de los tests locales. Esta comprobación no verifica la reproducción de toda la película.
+El workflow separado `verify-open-animation-live.yml` consulta los metadatos y
+verifica una pequeña parte de cada MP4 público. Que un derivado aparezca en los
+metadatos no garantiza que su URL siga respondiendo; una respuesta 404 o un fallo
+del proveedor se informa por separado de los tests locales. Se excluyen las
+variantes de vídeo sin audio. Esta comprobación no verifica la reproducción de
+toda la película.

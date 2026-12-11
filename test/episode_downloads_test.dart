@@ -134,17 +134,63 @@ void main() {
 
   Directory destination(String name) => Directory(p.join(temp.path, name))..createSync();
 
-  test('explicit opt in; browser and alternatives are not implicitly permitted', () {
+  test('legacy download capability stays distinct from an explicit refusal', () {
     final data = ExtensionBangumiWatch.fromJson({
       'url': 'https://example.org/video.mp4', 'type': 'mp4',
       'downloadAlternatives': [
-        {'url':'https://example.org/no.mp4','type':'mp4'},
+        {'url':'https://example.org/legacy.mp4','type':'mp4'},
         {'url':'https://example.org/yes.mp4','type':'mp4','downloadAllowed':true},
+        {'url':'https://example.org/no.mp4','type':'mp4','downloadAllowed':false},
+        {'url':'https://example.org/invalid.mp4','type':'mp4','downloadAllowed':'true'},
       ],
     });
-    expect(data.downloadAllowed, isFalse);
-    expect(data.downloadAlternatives.single.downloadAllowed, isTrue);
-    expect(data.toJson()['downloadAllowed'], false);
+    expect(data.downloadAllowed, isNull);
+    expect(data.toJson(), isNot(contains('downloadAllowed')));
+    expect(data.downloadAlternatives.map((row) => row.downloadAllowed),
+      [null, true, false, false]);
+    expect(data.downloadAlternatives[2].toJson()['downloadAllowed'], false);
+    expect(episodeDownloadMedia(data).map((media) => media.uri.path),
+      ['/video.mp4', '/legacy.mp4', '/yes.mp4']);
+  });
+
+  for (final type in ['mp4', 'hls']) {
+    test('legacy $type episode completes and opens without a capability flag', () async {
+      final value = ExtensionBangumiWatch.fromJson({
+        'type': type,
+        'url': base.resolve(type == 'mp4' ? 'mp4' : 'master').toString(),
+        'headers': {'Referer': base.resolve('episode/1').toString()},
+      });
+      final manager = EpisodeDownloadManager(
+        directory: () => destination('legacy-$type'), transport: transport,
+        resolver: (_, __) async* {
+          yield* Stream.fromIterable(episodeDownloadMedia(value));
+        });
+      final r = request('legacy-$type');
+      await manager.enqueue(r);
+      await until(() => manager.entryFor(r.id)?.state == DownloadState.completed);
+      final local = await manager.open(r.id);
+      expect(local, isNotNull);
+      manager.close(r.id);
+      await manager.pauseForExit();
+    });
+  }
+
+  test('an explicit refusal never reaches the network', () async {
+    final value = ExtensionBangumiWatch.fromJson({
+      'type': 'mp4', 'url': base.resolve('mp4').toString(),
+      'downloadAllowed': false,
+    });
+    final manager = EpisodeDownloadManager(
+      directory: () => destination('refused'), transport: transport,
+      resolver: (_, __) async* {
+        yield* Stream.fromIterable(episodeDownloadMedia(value));
+      });
+    final r = request('refused');
+    await manager.enqueue(r);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.unavailable);
+    expect(hits, isEmpty);
+    expect(manager.entryFor(r.id)?.error, 'noDownloadSource');
+    await manager.pauseForExit();
   });
 
   test('private addresses and unsafe URLs are rejected', () {
@@ -385,17 +431,17 @@ void main() {
     expect(EpisodeDownloadTransport.validLocalPlaylist(valid.replaceFirst('seg-00000','seg-00001'),{'seg-00001.ts'}),false);
   });
 
-  test('provider contract falls back only to explicitly authorized media', () async {
+  test('provider alternatives skip refusals and embeds then retry valid direct media', () async {
     final value=ExtensionBangumiWatch.fromJson({
       'type':'browser','url':base.resolve('embed').toString(),
       'downloadAlternatives':[
-        {'type':'mp4','url':base.resolve('mp4').toString()},
+        {'type':'mp4','url':base.resolve('refused').toString(),'downloadAllowed':false},
         {'type':'browser','url':base.resolve('embed').toString(),'downloadAllowed':true},
         {'type':'mp4','url':base.resolve('html').toString(),'downloadAllowed':true},
-        {'type':'mp4','url':base.resolve('mp4').toString(),'downloadAllowed':true},
+        {'type':'mp4','url':base.resolve('mp4').toString()},
       ],
     });
-    final candidates=authorizedDownloadMedia(value).toList();
+    final candidates=episodeDownloadMedia(value).toList();
     expect(candidates.map((m)=>m.uri.path),['/html','/mp4']);
     final manager=EpisodeDownloadManager(directory:()=>destination('provider-contract'),
       transport:transport,resolver:(_,__) async* {yield* Stream.fromIterable(candidates);});
@@ -403,17 +449,18 @@ void main() {
     await manager.enqueue(r);
     await until(()=>manager.entryFor(r.id)?.state==DownloadState.completed);
     expect(hits['/embed'],isNull);
+    expect(hits['/refused'],isNull);
     expect(hits['/mp4'],1);
   });
 
-  test('no authorized source is a clear unavailable state', () async {
+  test('no compatible source is a clear unavailable state', () async {
     final root = destination('unavailable');
     final manager = EpisodeDownloadManager(directory: () => root,
       transport: transport,resolver: (_,__) async* {});
     final r = request();
     await manager.enqueue(r);
     await until(() => manager.entryFor(r.id)?.state == DownloadState.unavailable);
-    expect(manager.entryFor(r.id)?.error, 'noAuthorizedSource');
+    expect(manager.entryFor(r.id)?.error, 'noDownloadSource');
     expect(await manager.open(r.id), isNull);
   });
 

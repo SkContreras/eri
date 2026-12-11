@@ -9,7 +9,9 @@ import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/data/services/public_video_resolver.dart';
 import 'episode_download_manager.dart';
+import 'episode_download_source.dart';
 import 'episode_download_transport.dart';
 
 const episodeDownloadFolderKey = 'episode_download_folder_v1';
@@ -56,9 +58,9 @@ Future<int?> downloadFreeBytes(Directory folder) async {
   }
 }
 
-/// One resolver for all extensions. Only explicit download-capability results
-/// are eligible. Playback-only alternatives, embeds and torrents are not
-/// silently converted into downloadable streams.
+/// Resolve the selected source first, then compatible episode destinations.
+/// Each source can supply direct media, advertised servers or a player page
+/// with public media links, without constructing a playback controller.
 Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
     DownloadToken token) async* {
   final seen = <String>{};
@@ -73,30 +75,47 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
       runtime.extension.type == ExtensionType.bangumi &&
       SearchSourceAccess.canOpen(candidate.package);
     if (!allowed()) continue;
-    final cancellation = DiscoverCancellation(isCurrent: allowed);
-    final detach = token.onCancel(cancellation.cancel);
+    Future<Object?> resolve(String episodeUrl) async {
+      token.check();
+      if (!allowed()) throw const DownloadFailure('sourceUnavailable');
+      final cancellation = DiscoverCancellation(isCurrent: allowed);
+      final detach = token.onCancel(cancellation.cancel);
+      try {
+        // The scheduler bounds queue wait and execution separately. Starting
+        // another timer here would expire a download before its source runs.
+        final result = await DiscoverRequestScheduler.shared.schedule(runtime,
+          cancellation, () => runtime.watchForDownload(episodeUrl), background: true);
+        token.check();
+        if (!allowed()) throw const DownloadFailure('sourceUnavailable');
+        return result;
+      } finally {
+        detach();
+        cancellation.cancel();
+      }
+    }
     try {
-      final value = await DiscoverRequestScheduler.shared.schedule(runtime, cancellation,
-        () => runtime.watchForDownload(candidate.episodeUrl), background: true);
+      final value = await resolve(candidate.episodeUrl);
       token.check();
       if (!allowed() || value is! ExtensionBangumiWatch) continue;
-      for (final media in authorizedDownloadMedia(value,
-          lowData: request.lowData, allowed: allowed)) {
-        final headers = media.headers.entries.toList()..sort((a,b)=>a.key.compareTo(b.key));
-        final key = jsonEncode([candidate.package,media.hls,media.uri.toString(),
-          media.audio?.toString(),for(final h in headers)[h.key,h.value],
-          for(final sub in media.subtitles)[sub.uri.toString(),sub.title]]);
-        if (!seen.add(key)) continue;
-        yielded = true;
-        yield media;
+      await for (final source in episodeDownloadSources(value,
+          resolveEpisode: resolve,
+          resolvePublic: (address) => PublicVideoResolver.resolve(address,
+            isActive: allowed), token: token, allowed: allowed)) {
+        for (final media in episodeDownloadMedia(source,
+            lowData: request.lowData, allowed: allowed)) {
+          final headers = media.headers.entries.toList()..sort((a,b)=>a.key.compareTo(b.key));
+          final key = jsonEncode([candidate.package,media.hls,media.uri.toString(),
+            media.audio?.toString(),for(final h in headers)[h.key,h.value],
+            for(final sub in media.subtitles)[sub.uri.toString(),sub.title]]);
+          if (!seen.add(key)) continue;
+          yielded = true;
+          yield media;
+        }
       }
     } catch (_) {
       token.check();
       resolutionFailed = true;
       // Try the next verified, compatible source without exposing credentials.
-    } finally {
-      detach();
-      cancellation.cancel();
     }
   }
   if (!yielded && resolutionFailed) throw const DownloadFailure('resolutionError');
@@ -104,11 +123,12 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
 
 
 /// Pure provider contract, shared by resolution and offline regression tests.
-/// Playback-only server lists are never interpreted as download authorization.
-Iterable<DownloadMedia> authorizedDownloadMedia(ExtensionBangumiWatch value,
+/// A missing capability flag preserves compatibility with existing extensions.
+/// Only direct media and declared download alternatives are considered here.
+Iterable<DownloadMedia> episodeDownloadMedia(ExtensionBangumiWatch value,
     {bool lowData=false, bool Function()? allowed}) sync* {
   for (final watch in [value,...value.downloadAlternatives]) {
-    if (!watch.downloadAllowed ||
+    if (watch.downloadAllowed == false ||
         (watch.type!=ExtensionWatchBangumiType.mp4 && watch.type!=ExtensionWatchBangumiType.hls)) continue;
     if (watch!=value && watch.audioTrack!=value.audioTrack) continue;
     final uri=Uri.tryParse(watch.url);
