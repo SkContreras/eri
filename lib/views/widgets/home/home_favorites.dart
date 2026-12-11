@@ -49,15 +49,8 @@ class _HomeFavoritesState extends State<HomeFavorites> {
             final item=widget.data[index];
             return HomeMediaPoster(key:ValueKey((item.package,item.url)),
               sourcePackage:item.package,sourceUrl:item.url,
-              title:item.title,cover:item.cover,storedArtwork:true,onTap:(){
-                if(Platform.isAndroid){
-                  Get.to(DetailPage(url:item.url,package:item.package));
-                } else {
-                  router.push(Uri(path:'/detail',queryParameters:{
-                    'url':item.url,'package':item.package,
-                  }).toString());
-                }
-              });
+              title:item.title,cover:item.cover,storedArtwork:true,
+              onTap: () => DetailPage.open(context, package: item.package, url: item.url));
           }),
       ),
     );

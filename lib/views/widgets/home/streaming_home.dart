@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/pages/detail_page.dart';
 import 'dart:async';
 
 import 'package:jiruhub/data/services/discover_navigation.dart';
@@ -310,9 +311,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                   releaseId: id,
                 )
               : null);
-    router.push(Uri(path: '/detail', queryParameters: {
-      'package': source.package, 'url': source.url,
-    }).toString(),extra:hint);
+    unawaited(DetailPage.open(context, package: source.package, url: source.url, hint: hint));
     return true;
   }
 

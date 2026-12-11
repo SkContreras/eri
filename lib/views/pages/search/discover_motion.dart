@@ -80,9 +80,10 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
     final foreground = selected ? const Color(0xFF191828) : Colors.white;
     final scope = DiscoverEffectsScope.maybeOf(context);
     final shadows = (scope?.active ?? true) && (scope?.effects.shadows ?? true);
-    final decoration = DiscoverGlassTheme.pillHalo(selected, shadows: shadows).copyWith(
+    final halo = DiscoverGlassTheme.pillHalo(selected, shadows: shadows);
+    final decoration = halo.copyWith(
       boxShadow: [
-        ...?DiscoverGlassTheme.pillHalo(selected, shadows: shadows).boxShadow,
+        ...?halo.boxShadow,
         if (shadows && active && !_pressed) const BoxShadow(
           color: Color(0x4878E5FF), blurRadius: 9, spreadRadius: -1),
       ],
@@ -94,12 +95,12 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
       curve: DiscoverMotion.curve,
       decoration: decoration,
       child: Material(
-        color: Colors.transparent, shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
+        type: MaterialType.transparency,
         child: Ink(
           decoration: DiscoverGlassTheme.pill(selected),
           child: InkWell(
             onTap: widget.onTap,
+            customBorder: const StadiumBorder(),
             splashFactory: DiscoverMotion.enabled(context) ? null : NoSplash.splashFactory,
             onHover: (v) => _change(hover: v),
             onFocusChange: (v) => _change(focus: v),

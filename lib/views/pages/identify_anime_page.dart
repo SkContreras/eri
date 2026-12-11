@@ -5,13 +5,10 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
 import 'package:jiruhub/data/services/anime_scene_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
-import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/models/extension.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
@@ -278,19 +275,9 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
       final navigate = widget.openPlayback;
       if (navigate != null) {
         await navigate(context, destination);
-      } else if (Platform.isAndroid) {
-        await Get.to<void>(
-          () => DetailPage(
-            url: destination.url,
-            package: destination.package,
-            tag: DiscoverNavigation.detailTag(destination.package, destination.url),
-            scenePlayback: destination.intent,
-          ),
-        );
       } else {
-        final location = DiscoverNavigation.detailLocation(destination.package, destination.url);
-        if (location == null) throw StateError('sourceUnavailable');
-        await router.push<void>(location, extra: destination.intent);
+        await DetailPage.open(context, package: destination.package,
+            url: destination.url, scene: destination.intent);
       }
     } catch (_) {
       if (_current(token)) setState(() => _error = 'sourceUnavailable');

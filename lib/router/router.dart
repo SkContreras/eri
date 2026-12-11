@@ -154,6 +154,7 @@ final router = GoRouter(
               return Center(child: Text('search.invalid-destination'.i18n));
             }
             return _animation(DetailPage(url: url!, package: package!,
+              key: ValueKey((state.pageKey, package, url, state.extra)),
               tag: DiscoverNavigation.detailTag(package, url),
               scenePlayback: state.extra is ScenePlaybackIntent ? state.extra as ScenePlaybackIntent : null,
               historyPlayback: state.extra is HistoryPlaybackIntent ? state.extra as HistoryPlaybackIntent : null,

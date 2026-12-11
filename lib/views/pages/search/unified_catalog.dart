@@ -1,9 +1,7 @@
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
@@ -14,7 +12,6 @@ import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -267,15 +264,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         await widget.onOpenVerifiedDetail!(selected, hint);
       } else if (open != null) {
         await open(selected);
-      } else if (Platform.isAndroid) {
-        await Get.to<void>(DetailPage(
-          package: selected.source.package,
-          url: selected.item.url,
-          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url),
-          searchCatalogHint: hint,
-        ));
       } else {
-        await router.push<void>(location, extra: hint);
+        await DetailPage.open(context, package: selected.source.package,
+            url: selected.item.url, hint: hint);
       }
     } finally {
       _opening = false;
@@ -580,7 +571,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     _paletteCache.configure(capacity: _paletteEnabled ? _effects.paletteCapacity : 0,
       maxPending: _paletteEnabled ? _effects.maxPendingPalettes : 0);
     final session = (widget.query, widget.type, tag, year, widget.accessChanges?.value,
-      widget.performanceProfile, _catalogActive);
+      widget.performanceProfile);
     if (_lightingSession != session) {
       _lightingSession = session;
       _paletteCache.cancelPending();

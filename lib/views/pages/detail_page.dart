@@ -1,3 +1,6 @@
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/views/widgets/detail/episode_download_button.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -60,6 +63,43 @@ import 'package:jiruhub/views/widgets/messenger.dart' show showPlatformSnackbar;
 import 'package:jiruhub/services/external_browser_service.dart';
 
 class DetailPage extends StatefulWidget {
+  // Each originating route may have one outstanding push. A second
+  // detail can still be opened from the first, even on Android.
+  static final _opening = Expando<bool>();
+
+  static Future<void> open(
+    BuildContext context, {
+    required String package,
+    required String url,
+    SearchCatalogHint? hint,
+    ScenePlaybackIntent? scene,
+    HistoryPlaybackIntent? history,
+  }) async {
+    final location = DiscoverNavigation.detailLocation(package, url);
+    if (!context.mounted || location == null) return;
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == false || !TickerMode.valuesOf(context).enabled) return;
+    final origin = route ?? context;
+    if (_opening[origin] == true) return;
+    _opening[origin] = true;
+    try {
+      if (Platform.isAndroid) {
+        await Get.to<void>(
+          () => DetailPage(
+            package: package, url: url, tag: location,
+            scenePlayback: scene, historyPlayback: history,
+            searchCatalogHint: hint,
+          ),
+          preventDuplicates: false,
+        );
+      } else {
+        await router.push<void>(location, extra: scene ?? history ?? hint);
+      }
+    } finally {
+      _opening[origin] = null;
+    }
+  }
+
   const DetailPage({
     super.key,
     required this.url,
@@ -83,6 +123,24 @@ class DetailPage extends StatefulWidget {
 class _DetailPageState extends State<DetailPage> {
   static int _nextControllerId = 0;
   late DetailPageController c;
+  MainController? _shell;
+  bool _active = false;
+
+  // Recover only a listing issued by this exact runtime and destination.
+  // Autoplay and explicit catalog choices keep their original validation.
+  SearchCatalogHint? _listing() {
+    if (widget.searchCatalogHint != null ||
+        widget.scenePlayback != null || widget.historyPlayback != null) {
+      return widget.searchCatalogHint;
+    }
+    final runtime = ExtensionUtils.runtimes[widget.package];
+    if (runtime == null || runtime.extension.nsfw ||
+        runtime.extension.type != ExtensionType.bangumi) return null;
+    final row = CatalogPageCache.shared.findByUrl(runtime, widget.url);
+    return row == null ? null : SearchCatalogHint.fromSource(
+      source: runtime.extension, item: row,
+    );
+  }
   late final String? _controllerTag;
   CancelToken? _trailer;
   bool _openingEpisode = false, _savingFavorite = false;
@@ -414,7 +472,10 @@ class _DetailPageState extends State<DetailPage> {
     _trailer?.cancel('Episode selected');
     try {
       await _music.stop();
-      if (mounted) await c.goWatch(context, groups[group].urls, index, group);
+      if (mounted && _active && c.sourceAvailable &&
+          identical(groups, c.detail?.episodes)) {
+        await c.goWatch(context, groups[group].urls, index, group);
+      }
     } finally {
       _openingEpisode = false;
     }
@@ -628,6 +689,9 @@ class _DetailPageState extends State<DetailPage> {
   @override
   void initState() {
     super.initState();
+    if (!Platform.isAndroid && Get.isRegistered<MainController>()) {
+      _shell = Get.find<MainController>();
+    }
     _musicAllowed = AnimeThemesProvider.enabled;
     _musicPermissionEpoch = AnimeThemesProvider.permissionEpoch;
     _musicAllowNsfw = _musicNsfwSetting;
@@ -648,7 +712,7 @@ class _DetailPageState extends State<DetailPage> {
         package: widget.package,
         url: widget.url,
         heroTag: widget.tag,
-        searchCatalogHint: widget.searchCatalogHint,
+        searchCatalogHint: _listing(),
       ),
       tag: _controllerTag,
     );
@@ -691,8 +755,17 @@ class _DetailPageState extends State<DetailPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!(ModalRoute.of(context)?.isCurrent ?? true) ||
-        !TickerMode.of(context)) {
+    final active = (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    if (_active != active) {
+      _active = active;
+      if (active) {
+        _shell?.showDetailActions(this, c.desktopActions());
+      } else {
+        _shell?.clearDetailActions(this);
+      }
+    }
+    if (!active) {
       _musicRequest?.cancel('Detail hidden');
       _musicRequest = null;
       _musicLoading = false;
@@ -722,6 +795,7 @@ class _DetailPageState extends State<DetailPage> {
       worker.dispose();
     }
     _trailer?.cancel('Detail closed');
+    _shell?.clearDetailActions(this);
     Get.delete<DetailPageController>(tag: _controllerTag);
     super.dispose();
   }
@@ -1035,27 +1109,19 @@ class _DetailPageState extends State<DetailPage> {
                 : null,
             loadReleaseArtwork: AnimeDiscovery.metadataEnabled
                 ? KitsuEpisodeArtwork.shared.request : null,
+            originUrl: widget.url,
             onRelated: (item) {
-              if (!c.sourceAvailable) return;
-              final location = DiscoverNavigation.detailLocation(
-                widget.package,
-                item.url,
-              );
-              if (location == null || item.url == widget.url) return;
-              if (Platform.isAndroid) {
-                Get.to(
-                  () => DetailPage(
-                    url: item.url,
-                    package: widget.package,
-                    tag: DiscoverNavigation.detailTag(widget.package, item.url),
-                  ),
-                );
-              } else {
-                router.push(location);
-              }
+              final source = c.extension;
+              if (!c.sourceAvailable || source == null || item.url == widget.url) return;
+              unawaited(DetailPage.open(context,
+                package: widget.package, url: item.url,
+                hint: source.nsfw ? null :
+                    SearchCatalogHint.fromSource(source: source, item: item),
+              ));
             },
             onPerson: _openPerson,
-            onWork: (work) => openDetailWork(context, work),
+            onWork: (work) => openDetailWork(context, work,
+              origin: (package: widget.package, url: widget.url)),
             extrasKey: (
               tmdb?.id,
               tmdb?.mediaType,

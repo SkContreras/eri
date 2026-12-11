@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/messenger.dart' show showPlatformSnackbar;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -26,13 +27,28 @@ class DetailTrackingButton extends StatefulWidget {
 
 class _DetailTrackingButtonState extends State<DetailTrackingButton> {
   late final c = Get.find<DetailPageController>(tag: widget.tag);
+  late final TrackingPageController _tracking = Get.isRegistered<TrackingPageController>()
+      ? Get.find<TrackingPageController>()
+      : Get.put(TrackingPageController());
+  bool _opening = false;
   final anlistExtensionMap = <ExtensionType, AnilistType>{
     ExtensionType.bangumi: AnilistType.anime,
     ExtensionType.manga: AnilistType.manga,
   };
 
-  _showTrackingDialog() async {
-    final anilistType = anlistExtensionMap[c.extension?.type]!;
+  Future<void> _showTrackingDialog() async {
+    if (_opening || !c.sourceAvailable || c.detail == null) return;
+    final type = anlistExtensionMap[c.extension?.type];
+    if (type == null) return;
+    _opening = true;
+    try {
+      await _track(type);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _track(AnilistType anilistType) async {
     if (c.aniListID.value.isEmpty) {
       dynamic data;
       if (Platform.isAndroid) {
@@ -51,22 +67,27 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
           ),
         );
       }
-      if (data == null) {
+      if (!mounted || !c.sourceAvailable || data is! Map) return;
+      final id = int.tryParse(data['id'].toString());
+      if (id == null || id <= 0) return;
+      c.aniListID.value = id.toString();
+      try {
+        await c.saveAniListIds();
+      } catch (_) {
+        if (mounted && c.aniListID.value == id.toString()) {
+          c.aniListID.value = '';
+          showPlatformSnackbar(context: context, content: 'settings.save-failed'.i18n);
+        }
         return;
       }
-      final mediaID = data["id"].toString();
-      c.aniListID.value = mediaID;
-      c.saveAniListIds();
     }
 
-    debugPrint("Anilist ID: ${c.aniListID.value}");
-
-    if (!mounted) {
+    if (!mounted || !c.sourceAvailable) {
       return;
     }
 
     if (Platform.isAndroid) {
-      showModalBottomSheet(
+      await showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
         constraints: const BoxConstraints(maxWidth: 640),
@@ -78,7 +99,7 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
       return;
     }
 
-    fluent.showDialog(
+    await fluent.showDialog<void>(
       context: context,
       builder: (context) => AnilistTrackingDialog(
         anilistType: anilistType,
@@ -121,12 +142,11 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
   }
 
   Widget _buildShow(Widget widget) {
-    final trackingPageController = Get.put(TrackingPageController());
-    if (anlistExtensionMap.containsKey(c.extension?.type) &&
-        trackingPageController.anilistIsLogin.value) {
-      return widget;
+    if (!anlistExtensionMap.containsKey(c.extension?.type)) {
+      return const SizedBox.shrink();
     }
-    return const SizedBox.shrink();
+    final tracking = _tracking;
+    return Obx(() => tracking.anilistIsLogin.value ? widget : const SizedBox.shrink());
   }
 
   @override

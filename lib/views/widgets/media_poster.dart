@@ -72,8 +72,17 @@ class _MediaPosterState extends State<MediaPoster> {
         oldWidget.paletteCache != widget.paletteCache ||
         oldWidget.ambient != widget.ambient ||
         oldWidget.lightingSession != widget.lightingSession) {
+      // A retained tab drops its palette jobs when offstage. Its mounted
+      // posters can keep their two colors without keeping any image alive.
+      final sameSession = widget.lightingSession != null &&
+          oldWidget.lightingSession == widget.lightingSession;
+      final saved = sameSession && _artKey == _artworkKey ? _light : null;
       oldWidget.ambient?.remove(this);
       _refreshArtwork();
+      if (saved != null && _light == null) {
+        _light = saved;
+        widget.ambient?.seed(saved);
+      }
       _publishHighlight();
     }
   }

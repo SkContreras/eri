@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -88,15 +87,7 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
     return HomeMediaPoster(title:h.title,subtitle:watched,cover:h.cover,
       sourcePackage:h.package,sourceUrl:h.url,
       storedArtwork:true,progressLabel:_update.isEmpty ? null : _update,
-      onTap:(){
-        if(Platform.isAndroid){
-          Get.to(DetailPage(url:h.url,package:h.package));
-        } else {
-          router.push(Uri(path:'/detail',queryParameters:{
-            'url':h.url,'package':h.package,
-          }).toString());
-        }
-      });
+      onTap: () => DetailPage.open(context, package: h.package, url: h.url));
   }
 
   Widget _buildAndroid(BuildContext context) {
