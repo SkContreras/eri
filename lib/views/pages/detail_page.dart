@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:dio/dio.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -55,12 +56,13 @@ class DetailPage extends StatefulWidget {
     required this.url,
     required this.package,
     this.tag,
-    this.scenePlayback,
+    this.scenePlayback,this.searchCatalogHint,
   });
   final String url;
   final String package;
   final String? tag;
   final ScenePlaybackIntent? scenePlayback;
+  final SearchCatalogHint? searchCatalogHint;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -234,7 +236,7 @@ class _DetailPageState extends State<DetailPage> {
       DetailPageController(
         package: widget.package,
         url: widget.url,
-        heroTag: widget.tag,
+        heroTag: widget.tag,searchCatalogHint:widget.searchCatalogHint,
       ),
       tag: _controllerTag,
     );

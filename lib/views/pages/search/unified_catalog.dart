@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
@@ -34,7 +35,7 @@ class UnifiedCatalog extends StatefulWidget {
     this.localEvidence = const {}, this.metadataEnabled = false,
     this.metadataLoading = false, this.metadataFailed = false,
     this.onMetadataChanged, this.onMetadataRetry,
-    this.filterSelection, this.onFiltersChanged, this.onOpenDetail,
+    this.filterSelection, this.onFiltersChanged, this.onOpenDetail,this.onOpenVerifiedDetail,
     this.performanceProfile = HomePerformanceProfile.balanced,
     this.animationsEnabled = true, this.onPerformanceProfileChanged});
   final HomePerformanceProfile performanceProfile;
@@ -48,6 +49,7 @@ class UnifiedCatalog extends StatefulWidget {
   final DiscoverFilterSelection? filterSelection;
   final ValueChanged<DiscoverFilterSelection>? onFiltersChanged;
   final Future<void> Function(CatalogMatch)? onOpenDetail;
+  final Future<void> Function(CatalogMatch,SearchCatalogHint)? onOpenVerifiedDetail;
   final VoidCallback? onMetadataRetry;
   final String query;
   final ExtensionType? type;
@@ -193,9 +195,15 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           ],
         );
       }
-      // A verified series opens directly; its detail screen handles all sources.
-      // Unverified visual groups keep the explicit source chooser.
-      final selected = available.length == 1 || group.canonicalRoot!=null ? available.first : await showDialog<CatalogMatch>(
+      // The detail engine handles episode selection, not the first provider.
+      // An independently verified single release needs no source chooser.
+      CatalogMatch anchor(){
+        final root=group.canonicalRoot??group.releaseFor(available.first);
+        final preferred=UnifiedCatalogStore.preference(root).package;
+        return available.firstWhere((m)=>m.source.package==preferred,orElse:()=>available.first);
+      }
+      final selected = available.length == 1 ? available.first :
+        !bySource&&group.verified ? anchor() : await showDialog<CatalogMatch>(
         context: context, builder: (context) {
           final changes = widget.accessChanges;
           return changes == null ? dialog(context) : ValueListenableBuilder<int>(
@@ -205,14 +213,19 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       if (selected == null || !mounted || !_available(selected)) return;
       final location = DiscoverNavigation.detailLocation(selected.source.package, selected.item.url);
       if (location == null) return;
+      final release=group.releaseFor(selected);
+      final hint=release==null?null:SearchCatalogHint(source:selected.source,item:selected.item,
+        releaseId:release,rootId:group.canonicalRoot);
       final open = widget.onOpenDetail;
-      if (open != null) {
+      if(hint!=null&&widget.onOpenVerifiedDetail!=null){
+        await widget.onOpenVerifiedDetail!(selected,hint);
+      } else if (open != null) {
         await open(selected);
       } else if (Platform.isAndroid) {
         await Get.to<void>(DetailPage(package: selected.source.package, url: selected.item.url,
-          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url)));
+          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url),searchCatalogHint:hint));
       } else {
-        await router.push<void>(location);
+        await router.push<void>(location,extra:hint);
       }
     } finally {
       _opening = false;
@@ -487,10 +500,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final changes = widget.accessChanges;
-    if (changes == null) return _buildCatalog(context);
     return ValueListenableBuilder<int>(
-      valueListenable: changes,
-      builder: (context, _, child) => _buildCatalog(context),
+      valueListenable:UnifiedCatalogStore.changes,
+      builder:(context,_,child)=>changes==null?_buildCatalog(context):
+        ValueListenableBuilder<int>(valueListenable:changes,
+          builder:(context,_,child)=>_buildCatalog(context)),
     );
   }
 

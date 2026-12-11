@@ -20,6 +20,31 @@ CatalogProjection project(CatalogResults catalog) =>
     CatalogProjection(catalog.titles, allTitles: catalog.titles);
 
 void main() {
+  test('verified single release retains its own ID without a cached series root', () {
+    final c=CatalogResults([source('A',[row('Hoshi',date:'2024-04-03',count:12,url:'/a')]),
+      source('B',[row('Estrella',date:'2024-04-03',count:12,url:'/b')])],'Hoshi',cachedMedia:[anime(42)]);
+    final group=project(c).groups.single;
+    expect(group.verified,isTrue);
+    expect(group.canonicalRoot,isNull);
+    expect(group.matches.map(group.releaseFor),[42,42]);
+  });
+  testWidgets('verified anime opens direct with its release evidence', (tester) async {
+    tester.view.physicalSize=const Size(1648,1080);tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final input=TextEditingController();addTearDown(input.dispose);
+    final opened=<int>[];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:UnifiedCatalog(
+      sources:[source('A',[row('Hoshi',date:'2024-04-03',count:12,url:'/a')]),
+        source('B',[row('Estrella',date:'2024-04-03',count:12,url:'/b')])],
+      cachedMedia:[anime(42)],query:'Hoshi',type:ExtensionType.bangumi,controller:input,
+      onSearch:(_) {},onType:(_) {},onMore:(){},onSource:(_){},
+      onOpenVerifiedDetail:(match,hint)async{opened.add(hint.releaseId);},
+    ))));
+    tester.widget<DiscoverPoster>(find.byType(DiscoverPoster)).onTap();
+    await tester.pumpAndSettle();
+    expect(opened,[42]);expect(find.byType(SimpleDialog),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
   test('artwork keys recognize AniList size variants and MAL artwork, not arbitrary URLs', () {
     expect(DiscoverIdentityIndex.artworkKey(cover(120377)), 'anilist:120377');
     expect(DiscoverIdentityIndex.artworkKey(cover(120377,size:'large')), 'anilist:120377');

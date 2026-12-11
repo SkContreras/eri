@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -44,12 +45,13 @@ class DetailPageController extends GetxController {
   DetailPageController({
     required this.package,
     required this.url,
-    this.heroTag,
+    this.heroTag,this.searchCatalogHint,
   });
 
   final String package;
   final String url;
   final String? heroTag;
+  final SearchCatalogHint? searchCatalogHint;
 
   ScrollController scrollController = ScrollController();
 
@@ -355,6 +357,9 @@ class DetailPageController extends GetxController {
       final artworkId=DiscoverIdentityIndex.artworkAniListId(selected.cover);
       final existing=linked!=null&&linked>0?linked:verified;
       final permitted=AnimeDiscovery.metadataEnabled;
+      final hint=searchCatalogHint;
+      final hinted=permitted&&hint!=null&&hint.applies(extension,url,selected,knownIds:[linked,verified])
+        ?hint.releaseId:null;
       final localFuture=OfflineAnimeDatabase.resolve(selected.title,
         count:counts.length==1?counts.single:null,verifiedId:existing);
       // Existing IDs do not depend on the optional local index lookup.
@@ -363,14 +368,24 @@ class DetailPageController extends GetxController {
       final local=await localFuture;
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       final known=existing??(local?.strong==true?local!.identity.anilist:null);
+      final target=known??hinted;
       Map<Object?,Object?>? raw;
       if(permitted){
-        raw=remoteFuture!=null?await remoteFuture:known!=null&&known>0
-          ?await AnimeDiscovery.seriesInstallmentById(known)
+        raw=remoteFuture!=null?await remoteFuture:target!=null&&target>0
+          ?await AnimeDiscovery.seriesInstallmentById(target)
           :await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
       }
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
-      final seed=OfficialInstallment.decode(raw);
+      var resolved=OfficialInstallment.decode(raw);
+      // Revalidate the hint using the official metadata and fresh detail.
+      // If it is stale, revert to normal title resolution without binding IDs.
+      if(permitted&&known==null&&hinted!=null&&
+          (resolved==null||!hint!.confirms(resolved,selected))){
+        raw=await AnimeDiscovery.seriesInstallmentByTitle(selected.title,detailCounts:counts,artworkId:artworkId);
+        if(!current()||!AnimeDiscovery.metadataEnabled)return;
+        resolved=OfficialInstallment.decode(raw);
+      }
+      final seed=resolved;
       if(seed==null){
         // Offline-only identity is deliberately a single release. Manami has
         // no typed sequel graph/adult flags. Never search other extensions or
@@ -397,7 +412,9 @@ class DetailPageController extends GetxController {
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
       if(!current()||!AnimeDiscovery.metadataEnabled||!seed.exactTitle(selected.title)||
         artworkId!=null&&artworkId!=seed.id)return;
-      var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id;
+      final searchConfirmed=hint!=null&&hinted==seed.id&&(known==null||known==seed.id)&&hint.confirms(seed,selected)&&
+        (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id);
+      var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id||searchConfirmed;
       if(!corroborated){
         var meta=tmdbDetail;
         if(meta==null){

@@ -1,5 +1,6 @@
 import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -141,7 +142,8 @@ final router = GoRouter(
             }
             return _animation(DetailPage(url: url!, package: package!,
               tag: DiscoverNavigation.detailTag(package, url),
-              scenePlayback: state.extra is ScenePlaybackIntent ? state.extra as ScenePlaybackIntent : null));
+              scenePlayback: state.extra is ScenePlaybackIntent ? state.extra as ScenePlaybackIntent : null,
+              searchCatalogHint:state.extra is SearchCatalogHint?state.extra as SearchCatalogHint:null));
           },
         ),
       ],
