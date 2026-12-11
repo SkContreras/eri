@@ -1,0 +1,11 @@
+pasada,captura_activa,segundos,mpv_update,flutter_mark,flutter_populate,mpv_render,framebuffer_read,texture_upload,gtk_composite
+eri-impeller-par,True,7,130,130,130,130,134,135,135
+eri-opciones,False,7,220,220,220,220,220,220,220
+eri-skia-1,True,7,143,143,143,143,148,147,147
+eri-skia-2,True,7,141,141,141,141,141,141,141
+eri-traza-1,True,7,138,138,139,139,142,143,142
+eri-traza-2,True,7,133,133,133,133,138,138,138
+minimo-opciones,False,7,234,234,234,234,234,234,234
+minimo-traza-1,True,7,147,147,147,147,147,147,147
+minimo-traza-2,True,7,138,138,138,138,138,138,138
+nativo-skia-opciones,False,7,226,226,226,226,225,225,225
