@@ -95,6 +95,16 @@ abstract final class UnifiedPlaybackSelection {
     final detach=generation.onCancel(operation.cancel);
     final timer=Timer(const Duration(seconds:9),()=>operation.cancel('Playback selection budget'));
     final epoch=UnifiedCatalogStore.qualityEpoch;
+    // Only share identical HLS requests within this selection. Never retain
+    // stream URLs or authentication headers beyond the operation.
+    final manifests=<String,Future<HlsSourceManifest?>>{};
+    Future<HlsSourceManifest?> manifestFor(ExtensionBangumiWatch watch){
+      if(watch.type!=ExtensionWatchBangumiType.hls)return Future.value(null);
+      final headers=(watch.headers??const <String,String>{}).entries.toList()
+        ..sort((a,b)=>a.key.compareTo(b.key));
+      final key=jsonEncode([watch.url,for(final h in headers)[h.key,h.value]]);
+      return manifests.putIfAbsent(key,()=>inspect(watch,operation));
+    }
     bool allowed(EpisodeDestination d)=>active()&&!generation.cancelled&&SearchSourceAccess.canOpen(d.source.package)&&
       ExtensionUtils.runtimes[d.source.package]?.extension.version==d.source.version;
     Future<void> resolve(int i)async{
@@ -112,7 +122,7 @@ abstract final class UnifiedPlaybackSelection {
         final elapsed=clock.elapsedMilliseconds;
         found.add((prepared:(destination:d,watch:value,manifest:null,extractionMs:elapsed),order:i,runtime:runtime));
         if(!probes||preference.mode==SourceMode.manual||preference.mode==SourceMode.favorite||preference.mode==SourceMode.stability)return;
-        final manifest=await inspect(value,operation);
+        final manifest=await manifestFor(value);
         if(current()&&!operation.cancelled&&manifest!=null){
           final index=found.indexWhere((r)=>r.order==i);
           if(index>=0)found[index]=(prepared:(destination:d,watch:value,manifest:manifest,extractionMs:elapsed),order:i,runtime:runtime);

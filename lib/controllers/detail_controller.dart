@@ -64,6 +64,7 @@ class DetailPageController extends GetxController {
   final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
   final RxBool catalogLoading=false.obs;
   final _catalogSources=<CatalogSourceKey,CatalogSourceDetail>{};
+  final _catalogProjections=CatalogProjectionCache();
   Map<int,AnimeListsMapping> _crosswalks=const {};
   String? _crosswalkVersion;
   void _crosswalkChanged(){
@@ -413,6 +414,7 @@ class DetailPageController extends GetxController {
     _selectionCancellation?.cancel('Catalog superseded');
     _catalogPublishTimer?.cancel();_catalogPublishTimer=null;
     ++_catalogMigrationGeneration;
+    _catalogProjections.clear();
     _catalogSources.clear();_catalogHistory.clear();_localCatalogOnly=false;_crosswalks=const {};
     unifiedCatalog.value=null;
     catalogLoading.value=false;
@@ -463,7 +465,7 @@ class DetailPageController extends GetxController {
     if(structure==null||!_sourceAvailable||(!localOnly&&!AnimeDiscovery.metadataEnabled))return;
     final catalog=UnifiedEpisodeCatalog.build(structure,localOnly?null:tmdbDetail,_catalogSources.values,
       equivalences:localOnly?const []:catalogEquivalences,crosswalks:localOnly?const {}:_crosswalks,
-      timelines:localOnly?const []:catalogTimelines);
+      timelines:localOnly?const []:catalogTimelines,projectionCache:_catalogProjections);
     unifiedCatalog.value=catalog;
     if(catalog.playable&&!localOnly)unawaited(_migrateCatalogProgress(catalog));
   }

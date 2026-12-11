@@ -29,12 +29,13 @@ class EpisodeProgress {
 class EpisodeProgressStore {
   static String titleKey(String package,String url)=>jsonEncode([package,url]);
   static String episodeKey(int group,String name,String url)=>jsonEncode([group,name,url]);
-  static Map<Object?,Object?> _read() {
+  static Map<Object?,Object?> _snapshot() {
     try{
       final raw=JiruHubStorage.getSetting(SettingKey.episodeProgress);
-      return raw is Map<Object?,Object?>?Map<Object?,Object?>.of(raw):{};
-    }catch(_){return {};}
+      return raw is Map<Object?,Object?>?raw:const {};
+    }catch(_){return const {};}
   }
+  static Map<Object?,Object?> _read()=>Map<Object?,Object?>.of(_snapshot());
   static Map<String,EpisodeProgress> decodeTitle(Object? raw,String package,String url) {
     if(raw is! Map)return {};
     final entry=raw[titleKey(package,url)];
@@ -47,19 +48,26 @@ class EpisodeProgressStore {
     return result;
   }
   static Map<String,EpisodeProgress> read(String package,String url)=>
-      decodeTitle(_read(),package,url);
+      decodeTitle(_snapshot(),package,url);
 
   static String _canonicalTitle(int id)=>jsonEncode(['canonical-release',id]);
   static EpisodeProgress? canonical(CanonicalEpisodeKey key,[Object? snapshot]){
-    final raw=snapshot??_read();
+    final raw=snapshot??_snapshot();
     if(raw is! Map<Object?,Object?>)return null;
     final row=raw[_canonicalTitle(key.releaseId)];
     return row is Map<Object?,Object?>?EpisodeProgress.decode(row[key.number.toString()]):null;
   }
   static Map<CanonicalEpisodeKey,EpisodeProgress> canonicalSnapshot(UnifiedEpisodeCatalog catalog,Object? snapshot){
     if(snapshot is! Map<Object?,Object?>)return {};
-    return {for(final ep in catalog.episodes)
-      if(canonical(ep.key,snapshot) case final p?)ep.key:p};
+    final releases=<int,Object?>{};
+    final result=<CanonicalEpisodeKey,EpisodeProgress>{};
+    for(final ep in catalog.episodes){
+      final rows=releases.putIfAbsent(ep.key.releaseId,()=>snapshot[_canonicalTitle(ep.key.releaseId)]);
+      if(rows is! Map)continue;
+      final p=EpisodeProgress.decode(rows[ep.key.number.toString()]);
+      if(p!=null)result[ep.key]=p;
+    }
+    return result;
   }
   static int? compatibleResume(EpisodeProgress? progress,int actualDuration,{EpisodeEdition? edition,String? scope,bool exactDuration=false}){
     if(progress==null||progress.completed||actualDuration<=0||progress.position<=0)return null;
@@ -100,7 +108,7 @@ class EpisodeProgressStore {
   static Future<void> migrate(UnifiedEpisodeCatalog catalog,{Iterable<History> histories=const [],
       bool Function()? current})=>_serial(()async{
     if(current?.call()==false)return;
-    final all=_read();
+    final snapshot=_snapshot();
     final pending=<int,Map<Object?,Object?>>{};
     final cached=<CatalogSourceKey,Map<String,EpisodeProgress>>{};
     final legacy=<CatalogSourceKey,History>{};
@@ -112,7 +120,7 @@ class EpisodeProgressStore {
     for(final episode in catalog.episodes){
       for(final d in episode.destinations){
         if(d.timeline!=null)continue;
-        final source=cached.putIfAbsent(d.source.key,()=>decodeTitle(all,d.source.package,d.source.url));
+        final source=cached.putIfAbsent(d.source.key,()=>decodeTitle(snapshot,d.source.package,d.source.url));
         var p=source[episodeKey(d.group,d.episode.name,d.episode.url)];
         final h=legacy[d.source.key];
         if(h!=null&&h.episodeGroupId==d.group&&h.episodeId==d.index&&h.episodeTitle==d.episode.name){
@@ -124,11 +132,11 @@ class EpisodeProgressStore {
         }
         if(p==null)continue;
         final release=episode.key.releaseId,number=episode.key.number.toString();
-        final oldRows=pending[release]??all[_canonicalTitle(release)];
+        final oldRows=pending[release]??snapshot[_canonicalTitle(release)];
         final old=oldRows is Map?EpisodeProgress.decode(oldRows[number]):null;
         if(old==null||p.savedAt>old.savedAt){
           final rows=pending.putIfAbsent(release,(){
-            final stored=all[_canonicalTitle(release)];
+            final stored=snapshot[_canonicalTitle(release)];
             return stored is Map<Object?,Object?>?Map<Object?,Object?>.of(stored):<Object?,Object?>{};
           });
           rows[number]=p.toMap();
@@ -136,6 +144,7 @@ class EpisodeProgressStore {
       }
     }
     if(pending.isEmpty||current?.call()==false)return;
+    final all=Map<Object?,Object?>.of(snapshot);
     for(final entry in pending.entries){
       final rows=entry.value,title=_canonicalTitle(entry.key);
       while(rows.length>2000){rows.remove(rows.keys.first);}

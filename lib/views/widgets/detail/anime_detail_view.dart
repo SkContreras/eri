@@ -1067,19 +1067,12 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
   Widget build(BuildContext context){
     final catalog=widget.catalog;
     final rows=catalog.forSection(_sectionId);
-    final destinations=catalog.episodes.expand((e)=>e.destinations);
-    final packages=<String,String>{};
-    final observations=<String,SourceObservation>{};
+    final summary=catalog.sourceSummary;
+    final packages={for(final e in summary.sources.entries)e.key:e.value.name};
+    final observations={for(final e in summary.sources.entries)
+      e.key:UnifiedCatalogStore.observation(e.key,e.value.version)};
     final coverage=SourceSelection.coverageFor(catalog,_preference);
-    for(final ep in catalog.episodes){
-      for(final d in ep.destinations){
-        final p=d.source.package;
-        packages[p]=d.source.name;
-        observations.putIfAbsent(p,()=>UnifiedCatalogStore.observation(p,d.source.version));
-
-      }
-    }
-    final audios=destinations.map((d)=>d.audio).toSet();
+    final audios=summary.audios;
     List<EpisodeDestination> rank(CanonicalEpisode ep)=>SourceSelection.rank(ep.destinations,_preference,
       (d)=>observations[d.source.package]??const SourceObservation(),coverage:coverage,origin:widget.origin);
     final ordered=_descending?rows.reversed.toList():rows;
@@ -1087,7 +1080,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
     // every episode (visible cards still rank their own destinations).
     final count=rows.where((e)=>e.destinations.any((d)=>SourceSelection.matches(d,_preference))).length;
     final audioName=_preference.audio?.name??'any';
-    final editions=destinations.map((d)=>d.edition).toSet();
+    final editions=summary.editions;
     final es=Localizations.localeOf(context).languageCode=='es';
     String editionLabel(EpisodeEdition e)=>switch(e){
       EpisodeEdition.unknown=>es?'Sin identificar':'Unknown',EpisodeEdition.television=>'TV',

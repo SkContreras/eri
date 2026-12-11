@@ -76,6 +76,55 @@ void main(){
     expect(catalog.episodeFor((releaseId:999,number:1)),isNull);
     expect(()=>rows.clear(),throwsUnsupportedError);
   });
+  test('incremental projection reuses unchanged source destinations and matches full build',(){
+    final cache=CatalogProjectionCache();
+    final a=source('A','Anime Season 2',[group('Subtitulado',1,3)]);
+    final b=source('B','Anime',[group('Episodes',1,5)]);
+    final first=UnifiedEpisodeCatalog.build(structure,metadata,[a],projectionCache:cache);
+    final second=UnifiedEpisodeCatalog.build(structure,metadata,[a,b],projectionCache:cache);
+    final full=UnifiedEpisodeCatalog.build(structure,metadata,[a,b]);
+    final key=(releaseId:2,number:1);
+    expect(cache.hits,1);
+    expect(cache.misses,2);
+    expect(second.episodeFor(key)!.destinations.first,same(first.episodeFor(key)!.destinations.first));
+    List<Object> snapshot(UnifiedEpisodeCatalog c)=>[
+      for(final e in c.episodes)
+        (e.key,e.section,e.number,[for(final d in e.destinations)(d.source.key,d.group,d.index,d.audio,d.edition)]),
+    ];
+    // Compare nested collections structurally through their stable textual form.
+    expect(snapshot(second).toString(),snapshot(full).toString());
+    expect(identical(SourceSelection.coverageFor(second,const SourcePreference()),
+      SourceSelection.coverageFor(second,const SourcePreference(mode:SourceMode.quality))),isTrue);
+    expect(SourceSelection.coverageFor(second,const SourcePreference(),available:(_)=>false),isEmpty);
+    final removed=UnifiedEpisodeCatalog.build(structure,metadata,[b],projectionCache:cache);
+    expect(removed.episodeFor(key)!.destinations.map((d)=>d.source.package),['B']);
+    final newMetadata=TMDBDetail(id:8,mediaType:'tv',title:'Anime',originalTitle:'Anime',cover:'',
+      genres:[],languages:[],images:[],status:'Ended',casts:[],releaseDate:'2020-01-01',runtime:24);
+    UnifiedEpisodeCatalog.build(structure,newMetadata,[b],projectionCache:cache);
+    expect(cache.hits,0);
+    expect(cache.misses,1);
+  });
+
+  test('dynamic special episodes use the full projection path',(){
+    final cache=CatalogProjectionCache();
+    final special=source('special','Anime Season 2',[
+      group('Subtitulado',1,3),
+      ExtensionEpisodeGroup(title:'Specials',urls:[
+        ExtensionEpisode(name:'Special 1',url:'/special'),
+      ]),
+    ]);
+    final other=source('other','Anime Season 2',[group('Latino',1,3)]);
+    // Verified scope is required for the separate special group.
+    final verified=CatalogSourceDetail(package:special.package,version:'1',name:special.name,
+      url:special.url,detail:special.detail,releaseHint:2,verifiedRelease:true);
+    final first=UnifiedEpisodeCatalog.build(structure,metadata,[verified,other],projectionCache:cache);
+    final second=UnifiedEpisodeCatalog.build(structure,metadata,[verified,other],projectionCache:cache);
+    expect(first.episodes.any((e)=>e.irregular),isTrue);
+    expect(second.episodes.map((e)=>e.key),first.episodes.map((e)=>e.key));
+    expect(cache.hits,0);
+    expect(cache.misses,4);
+  });
+
   test('strict manual mode cannot recover automatically',(){
     expect(const SourcePreference(mode:SourceMode.manual,recover:true).canRecover,isFalse);
     expect(const SourcePreference(recover:true).canRecover,isTrue);
