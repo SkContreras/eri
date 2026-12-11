@@ -1,31 +1,9 @@
-name: Compilar escritorio para pruebas
+name: Verificar paquetes de la experiencia de streaming
 
 on:
-  workflow_dispatch:
   push:
-    branches: [codex/performance-cleanup, 'feat/episode-downloads']
-    paths:
-      - '.github/workflows/build-desktop-test.yml'
-      - 'scripts/**'
-      - 'lib/**'
-      - 'test/home_playback_history_test.dart'
-      - 'test/history_playback_test.dart'
-      - 'test/continue_watching_test.dart'
-      - 'test/home_shared_poster_test.dart'
-      - 'test/featured_hero_layout_test.dart'
-      - 'test/featured_carousel_controller_test.dart'
-      - 'test/featured_media_state_test.dart'
-      - 'windows/**'
-      - 'linux/**'
-      - 'assets/**'
-      - 'extensions/**'
-      - 'pubspec.*'
-      - '.fvmrc'
-      - 'inno_setup.iss'
-      - 'install.sh'
-      - 'launch-sameeri.sh'
-      - 'update-sameeri.sh'
-      - 'uninstall.sh'
+    branches: [codex/diagnostico-pestanas-linux]
+    paths: ['.github/workflows/build-desktop-test.yml']
 
 permissions:
   contents: read
@@ -35,6 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  APP_SHA: 'c6466ca674c92f7e614f614e0f5987936d7d0ca9'
+  APP_BRANCH: 'codex/experiencia-streaming'
   CI: 'true'
   FLUTTER_SUPPRESS_ANALYTICS: 'true'
 
@@ -46,10 +26,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: c6466ca674c92f7e614f614e0f5987936d7d0ca9
       - name: Preparar dependencias nativas
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
             build-essential clang cmake ninja-build pkg-config \
             libgtk-3-dev libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev \
             xdg-user-dirs xvfb xauth dbus-x11 x11-utils \
@@ -70,8 +52,8 @@ jobs:
           info = {
               "application": "Sameeri",
               "version": re.search(r"^version:\s*(\S+)", pathlib.Path("pubspec.yaml").read_text(), re.M).group(1),
-              "source_commit": os.environ["GITHUB_SHA"],
-              "source_branch": os.environ["GITHUB_REF_NAME"],
+              "source_commit": os.environ["APP_SHA"],
+              "source_branch": os.environ["APP_BRANCH"],
               "flutter": json.loads(pathlib.Path(".fvmrc").read_text())["flutter"],
               "platform": "linux-x64",
               "build_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -115,7 +97,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib
           info = json.loads((pathlib.Path(os.environ["XDG_DATA_HOME"]) / "sameeri/build-info.json").read_text())
-          assert info["source_commit"] == os.environ["GITHUB_SHA"]
+          assert info["source_commit"] == os.environ["APP_SHA"]
           PY
           cat > "$RUNNER_TEMP/sameeri-startup-smoke.sh" <<'SH'
           #!/usr/bin/env bash
@@ -177,6 +159,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: c6466ca674c92f7e614f614e0f5987936d7d0ca9
       - name: Preparar Flutter fijado por el proyecto
         run: |
           $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
@@ -214,8 +197,8 @@ jobs:
           $info = [ordered]@{
             application = 'Sameeri'
             version = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version:\s*(\S+)').Groups[1].Value
-            source_commit = $env:GITHUB_SHA
-            source_branch = $env:GITHUB_REF_NAME
+            source_commit = $env:APP_SHA
+            source_branch = $env:APP_BRANCH
             flutter = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
             platform = 'windows-x64'
             build_utc = [DateTime]::UtcNow.ToString('o')
@@ -261,7 +244,7 @@ jobs:
           if (!$setup.WaitForExit(180000) -or $setup.ExitCode -ne 0) { throw 'La instalación no terminó correctamente.' }
           $installed = Join-Path $env:LOCALAPPDATA 'Programs/Sameeri'
           $info = Get-Content "$installed/build-info.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -ne $env:GITHUB_SHA) { throw 'La instalación no contiene el commit compilado.' }
+          if ($info.source_commit -ne $env:APP_SHA) { throw 'La instalación no contiene el commit compilado.' }
           if ((Get-Content "$dataDirectory/update-marker.txt" -Raw).Trim() -ne 'profile-preserved') { throw 'El perfil no se conservó.' }
           Assert-AppStarts $installed
       - uses: actions/upload-artifact@v4
@@ -275,3 +258,4 @@ jobs:
             build/windows/x64/runner/Release/build-info.json
           if-no-files-found: error
           compression-level: 0
+
