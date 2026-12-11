@@ -1,14 +1,68 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/home_catalog_controller.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+
+class _CatalogSettings extends Fake implements Box<dynamic> {
+  _CatalogSettings(this.catalog);
+  final Map<String, Object?> catalog;
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) => switch (key) {
+    SettingKey.homeOnlineDiscovery => true,
+    'sameeri.discovery.v3.rec.home.catalog.v1' => {
+      'at': DateTime.now().millisecondsSinceEpoch,
+      'data': catalog,
+    },
+    _ => defaultValue,
+  };
+}
 
 void main() {
-  final data = (recent: <Map<dynamic, dynamic>>[{'id': 1}], trending: <Map<dynamic, dynamic>>[{'id': 2}], stale: false);
+  final settings = _CatalogSettings({});
+  setUpAll(() => JiruHubStorage.settings = settings);
+  setUp(settings.catalog.clear);
+  final data = (recent: <Map<dynamic, dynamic>>[{'id': 1}], trending: <Map<dynamic, dynamic>>[{'id': 2}],
+    announced: <Map<dynamic, dynamic>>[{'id': 3}], stale: false);
+
+  test('catalog separates published episodes from announcements, music and theatrical films', () {
+    final now = DateTime.now();
+    Map<String, Object?> row(int id, String status, {String format = 'TV',
+        int? count, int? next, int days = -2, bool dated = true}) {
+      final date = now.add(Duration(days: days));
+      return {
+        'id': id, 'title': {'romaji': 'Anime $id'}, 'isAdult': false,
+        'status': status, 'format': format, 'episodes': count,
+        if (next != null) 'nextAiringEpisode': {'episode': next},
+        if (dated) 'startDate': {'year': date.year, 'month': date.month, 'day': date.day},
+      };
+    }
+    settings.catalog.addAll({
+      'recent': [
+        row(1, 'FINISHED', count: 1),
+        row(2, 'RELEASING', next: 2),
+        row(3, 'RELEASING', count: 12, next: 1),
+        row(4, 'NOT_YET_RELEASED', count: 12),
+        row(5, 'FINISHED', count: 1, format: 'MUSIC'),
+        row(6, 'FINISHED', count: 1, format: 'MOVIE'),
+        row(7, 'FINISHED'),
+        row(8, 'FINISHED', count: 1, days: 3),
+      ],
+      'announced': [row(4, 'NOT_YET_RELEASED', dated: false),
+        row(9, 'NOT_YET_RELEASED', format: 'MOVIE', days: 15),
+        row(10, 'CANCELLED'), row(1, 'FINISHED', count: 1)],
+      'trending': [row(2, 'RELEASING', next: 2), row(11, 'RELEASING', next: 5)],
+    });
+    final result = AnimeDiscovery.cachedHomeCatalog()!;
+    expect(result.recent.map((row) => row['id']), [1, 2]);
+    expect(result.announced.map((row) => row['id']), [4, 9]);
+    expect(result.trending.map((row) => row['id']), [11]);
+  });
 
   testWidgets('cached catalog is visible before a slow refresh completes',(tester)async{
     final pending=Completer<HomeCatalogData?>();
-    final cached=(recent:data.recent,trending:data.trending,stale:true);
+    final cached=(recent:data.recent,trending:data.trending,announced:data.announced,stale:true);
     final controller=HomeCatalogController(readCached:()=>cached,
       load:({bool refresh=false})=>pending.future);
     controller.setEnabled(true);
@@ -54,6 +108,7 @@ void main() {
     await controller.refresh();
     expect(controller.data?.recent, data.recent);
     expect(controller.data?.trending, data.trending);
+    expect(controller.data?.announced, data.announced);
     await tester.pump(const Duration(seconds: 30));
     expect(count, 3);
     controller.dispose();
@@ -64,7 +119,7 @@ void main() {
     var calls = 0;
     final controller = HomeCatalogController(load: ({bool refresh = false}) async {
       if (++calls > 1) return pending.future;
-      return (recent: data.recent, trending: data.trending, stale: true);
+      return (recent: data.recent, trending: data.trending, announced: data.announced, stale: true);
     });
     controller.setEnabled(true);
     await tester.pump();

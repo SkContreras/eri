@@ -37,6 +37,7 @@ import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/views/pages/watch/watch_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
@@ -221,7 +222,7 @@ class DetailPageController extends GetxController {
       unawaited(refreshFavorite().catchError((Object _) {}));
     });
     unawaited(AniListLibrarySync.shared.refreshIfStale().catchError((Object _) {}));
-    onRefresh();
+    onRefresh(preferVerifiedCache: true);
     if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([
       fluent.IconButton(
         icon: const Icon(fluent.FluentIcons.pop_expand),
@@ -287,7 +288,7 @@ class DetailPageController extends GetxController {
     super.onInit();
   }
 
-  Future<void> onRefresh() async {
+  Future<void> onRefresh({bool preferVerifiedCache = false}) async {
     if (_closed || _refreshing) return;
     _refreshing = true;
     ++_tmdbEpoch;
@@ -306,7 +307,7 @@ class DetailPageController extends GetxController {
       if (!_sourceAvailable) return;
       _tmdbID = _miruDetail?.tmdbID ?? -1;
       aniListID.value = _miruDetail?.aniListID ?? '';
-      await getDetail();
+      await getDetail(preferVerifiedCache: preferVerifiedCache);
       if (!_sourceAvailable) return;
       // Optional metadata/history failures must not block playable details.
       // TMDB enrichment is not a prerequisite for opening the detail.
@@ -360,7 +361,7 @@ class DetailPageController extends GetxController {
     }
   }
 
-  Future<void> getDetail() async {
+  Future<void> getDetail({bool preferVerifiedCache = false}) async {
     ExtensionDetail? cached;
     try {
       final stored = _miruDetail;
@@ -373,7 +374,7 @@ class DetailPageController extends GetxController {
     }
     if (!_sourceAvailable) return;
     try {
-      await getRemoteDeatil();
+      await getRemoteDeatil(preferVerifiedCache: preferVerifiedCache);
     } catch (_) {
       if (!_sourceAvailable) return;
       if (cached == null) rethrow;
@@ -381,9 +382,11 @@ class DetailPageController extends GetxController {
     }
   }
 
-  Future<void> getRemoteDeatil() async {
+  Future<void> getRemoteDeatil({bool preferVerifiedCache = false}) async {
     if (!_sourceAvailable) return;
-    final result = await runtime.value!.detail(url);
+    final source = runtime.value!;
+    final result = (preferVerifiedCache ? CatalogDetailCache.shared.read(source, url) : null)
+        ?? await source.detail(url);
     if (!_sourceAvailable) return;
     detail = result;
     // Local storage failure must not discard a usable remote detail.

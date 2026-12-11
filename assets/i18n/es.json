@@ -40,7 +40,19 @@
     "favorite": "Favorito",
     "no-record": "Sin favoritos ni registros de visualización",
     "watched": "Visto {ep}",
-    "favorite-all": "Todos los {type}s favoritos"
+    "favorite-all": "Todos los {type}s favoritos",
+    "recent-releases": "Estrenos recientes",
+    "recent-releases-hint": "Con episodios publicados en los últimos 90 días",
+    "one-episode-published": "1 episodio publicado",
+    "episodes-published": "episodios publicados",
+    "announced-anime": "Animes anunciados",
+    "announced-anime-hint": "Próximos estrenos",
+    "date-pending": "Fecha por anunciar",
+    "format-short": "Serie corta",
+    "format-special": "Especial",
+    "checking-sources": "Buscando episodios en tus fuentes…",
+    "release-unavailable": "Por ahora, ninguna fuente habilitada ha confirmado episodios para este estreno.",
+    "release-link-failed": "No se pudo abrir el enlace."
   },
   "search": {
     "result-limit": "Se alcanzó el límite de resultados en memoria. Afina la búsqueda o abre una fuente individual.",

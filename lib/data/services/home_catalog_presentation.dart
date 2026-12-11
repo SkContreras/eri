@@ -2,6 +2,24 @@ import 'package:html/parser.dart' as html;
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 
 class HomeCatalogPresentation {
+  static Map<String, Uri> streamingLinks(Map media) {
+    final streaming = <String, Uri>{};
+    final links = media['externalLinks'];
+    if (links is List) {
+      for (final link in links.whereType<Map>()) {
+        if (link['type'] != 'STREAMING') continue;
+        final name = link['site'];
+        final address = link['url'];
+        if (name is! String || name.trim().isEmpty || address is! String) continue;
+        final url = Uri.tryParse(address);
+        if (url == null || url.scheme != 'https' || url.host.isEmpty ||
+            url.userInfo.isNotEmpty) continue;
+        streaming.putIfAbsent(name, () => url);
+      }
+    }
+    return Map.unmodifiable(streaming);
+  }
+
   /// AniList labels English, not Spanish, aliases. Prefer explicitly localized
   /// names when present, then English; do not guess the language of synonyms.
   static String title(Map media, Object? locale) {

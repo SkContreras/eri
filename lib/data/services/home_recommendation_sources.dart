@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
@@ -49,7 +51,7 @@ class HomeRecommendationSources {
       clock.stop();
     }
   }
-  static final _verified = <String, ({DateTime at, HomeAnimeSource source})>{};
+  static final _verified = <String, ({DateTime at, HomeAnimeSource source, WeakReference<ExtensionService> runtime})>{};
 
   static Map<String, ExtensionService> enabledAnimeSources({required bool adultAllowed}) => {
     for (final entry in ExtensionUtils.runtimes.entries)
@@ -195,14 +197,14 @@ class HomeRecommendationSources {
 
   static Future<String?> _search(ExtensionService runtime, Map<String, String> aliases,
       bool Function() active, {Future<bool> Function(String)? accept,
-      bool Function(String)? matchesTitle}) async {
+      bool Function(ExtensionListItem)? matchesItem}) async {
     final seen = <String>{};
     for (final query in aliases.values) {
       if (!active()) return null;
       try {
         final results = await _request(() => runtime.search(query, 1), active);
         if (!active()) return null;
-        final matches = results.where((r) => matchesTitle?.call(r.title) ??
+        final matches = results.where((r) => matchesItem?.call(r) ??
             aliases.containsKey(AnimeDiscovery.normalize(r.title)))
             .map((r) => r.url).where((url) => url.trim().isNotEmpty).toSet();
         // Never guess between different exact destinations.
@@ -256,12 +258,26 @@ class HomeRecommendationSources {
     final year = HomeAnimeIdentity.mediaYear(media);
     bool titleMatches(String title) =>
         HomeAnimeIdentity.matchesTitle(title, aliases.values, year: year);
+    bool matchesItem(ExtensionListItem item) {
+      final listedYear = int.tryParse((item.releaseDate ?? '').split('-').first);
+      final coverId = DiscoverIdentityIndex.artworkAniListId(item.cover);
+      return titleMatches(item.title) &&
+          (year == null || listedYear == null || listedYear == year) &&
+          (id == null || item.anilistId == null || item.anilistId == id) &&
+          (id == null || coverId == null || coverId == id);
+    }
     final corroborated = <HomeAnimeSource>{};
+    final details = <HomeAnimeSource, ExtensionDetail>{};
+    final detailCache = CatalogDetailCache.shared;
+    final detailRevision = detailCache.revision;
     final pref=UnifiedCatalogStore.preference(null);
     final key = jsonEncode([media['id'], aliases.keys.toList(), year, media['episodes'], rememberIdentity,pref.mode.name,pref.package,UnifiedCatalogStore.changes.value,
       for (final entry in sources.entries) [entry.key, entry.value.extension.version]]);
     final cached = _verified[key];
-    if (cached != null && DateTime.now().difference(cached.at) < const Duration(minutes: 15)) {
+    final cachedRuntime = cached?.runtime.target;
+    if (cached != null && cachedRuntime != null && identical(cachedRuntime, sources[cached.source.package]) &&
+        DateTime.now().difference(cached.at) < const Duration(minutes: 15) &&
+        detailCache.read(cachedRuntime, cached.source.url) != null) {
       return cached.source;
     }
 
@@ -273,12 +289,16 @@ class HomeRecommendationSources {
         Future<bool> accept(String url) async {
           if (!active() || url.trim().isEmpty || !checked.add(url)) return false;
           try {
-            final detail = await _request(() => runtime.detail(url), active);
+            final detail = detailCache.read(runtime, url) ??
+                await _request<ExtensionDetail>(() => runtime.detail(url), active);
             if (!active() || !titleMatches(detail.title) || !_hasEpisodes(detail)) return false;
+            final coverId = DiscoverIdentityIndex.artworkAniListId(detail.cover);
+            if (id != null && coverId != null && coverId != id) return false;
             final source = (package: package, url: url);
             if (rememberIdentity && id != null &&
                 !await HomeAnimeIdentityStore.compatible(source, id)) return false;
             if (!active()) return false;
+            details[source] = detail;
             if (HomeAnimeIdentity.corroborates(media, [detail.title],
                 HomeAnimeIdentity.episodeCounts(detail))) {
               corroborated.add(source);
@@ -293,8 +313,7 @@ class HomeRecommendationSources {
           return active() ? local.url : null;
         }
         if (!active()) return null;
-        return _search(runtime, aliases, active, accept: accept,
-            matchesTitle: titleMatches);
+        return _search(runtime, aliases, active, accept: accept, matchesItem: matchesItem);
       },
     );
     if (source != null && current()) {
@@ -302,7 +321,12 @@ class HomeRecommendationSources {
         await HomeAnimeIdentityStore.remember(source, media, current: current);
       }
       if (!current()) return null;
-      _verified[key] = (at: DateTime.now(), source: source);
+      final runtime = sources[source.package]!;
+      final detail = details[source];
+      if (detail != null && detailRevision == detailCache.revision) {
+        detailCache.put(runtime, source.url, detail, finished: media['status'] == 'FINISHED');
+      }
+      _verified[key] = (at: DateTime.now(), source: source, runtime: WeakReference(runtime));
       while (_verified.length > 80) { _verified.remove(_verified.keys.first); }
     }
     return current() ? source : null;

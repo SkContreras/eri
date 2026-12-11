@@ -6,6 +6,7 @@ class Featured {
     this.anilistId, this.malId, this.genres = const [], this.artworkYear, this.artworkFormat,
     this.artworkAliases = const [], this.trailerAniListId, this.trailerHasPrequel,
     this.trailerSeasonNumber, this.recommendationId, this.episodeCount,
+    this.streamingLinks = const {},
   });
   final String title, overview, reason, backdrop;
   String get identity => anilistId == null ? 'title:$title' : 'anilist:$anilistId';
@@ -16,5 +17,6 @@ class Featured {
   final bool? trailerHasPrequel;
   final String? artworkFormat;
   final String? youtubeId, cover, secondaryBackdrop, titleLogo;
+  final Map<String, Uri> streamingLinks;
 }
 

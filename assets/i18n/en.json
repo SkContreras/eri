@@ -59,7 +59,19 @@
     "favorite": "Favorite",
     "no-record": "No favorites or viewing records",
     "watched": "Watched {ep}",
-    "favorite-all": "All {type} favorites"
+    "favorite-all": "All {type} favorites",
+    "recent-releases": "Recent releases",
+    "recent-releases-hint": "With episodes released in the last 90 days",
+    "one-episode-published": "1 episode released",
+    "episodes-published": "episodes released",
+    "announced-anime": "Announced anime",
+    "announced-anime-hint": "Upcoming releases",
+    "date-pending": "Release date to be announced",
+    "format-short": "Short series",
+    "format-special": "Special",
+    "checking-sources": "Looking for episodes in your sources…",
+    "release-unavailable": "None of your enabled sources have confirmed episodes for this release yet.",
+    "release-link-failed": "Could not open the link."
   },
   "search": {
     "result-limit": "The in-memory result limit was reached. Refine the search or open an individual source.",

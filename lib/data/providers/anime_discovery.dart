@@ -26,7 +26,8 @@ import 'package:jiruhub/data/services/official_anime_structure.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
-typedef HomeCatalogData = ({List<Map<dynamic, dynamic>> recent, List<Map<dynamic, dynamic>> trending, bool stale});
+typedef HomeCatalogData = ({List<Map<dynamic, dynamic>> recent, List<Map<dynamic, dynamic>> trending,
+  List<Map<dynamic, dynamic>> announced, bool stale});
 
 class AnimeDiscovery {
   static final _dio = Dio(BaseOptions(
@@ -700,6 +701,9 @@ class AnimeDiscovery {
 
   static const homeCatalogTtl = Duration(hours: 1);
   static const homeReleaseWindow = Duration(days: 90);
+  static const _episodeFormats = {'TV', 'TV_SHORT', 'ONA', 'OVA', 'SPECIAL'};
+  static const _announcementFields = 'startDate{year month day} id isAdult episodes seasonYear format status '
+      'description(asHtml:false) title{romaji english native userPreferred} coverImage{large}';
 
   /// Public catalog queries send dates only and use the existing online permission.
   static Future<HomeCatalogData?> homeCatalog({bool refresh = false}) async {
@@ -710,24 +714,38 @@ class AnimeDiscovery {
     int dateKey(DateTime day) => day.year * 10000 + day.month * 100 + day.day;
     final lower = dateKey(after);
     final upper = dateKey(today.add(const Duration(days: 1)));
+    final previous = JiruHubStorage.settings.get(_homeCacheKey);
+    final saved = previous is Map ? previous['data'] : null;
+    final needsAnnounced = saved is Map && saved['announced'] is! List;
 
     final data = await _cached('home.catalog.v1', (token) async {
       final result = await _query(
-        r'query($after:FuzzyDateInt!,$before:FuzzyDateInt!){'
-        r'recent:Page(page:1,perPage:20){media(type:ANIME,isAdult:false,'
+        r'query($after:FuzzyDateInt!,$before:FuzzyDateInt!,$yesterday:FuzzyDateInt!){'
+        r'recent:Page(page:1,perPage:30){media(type:ANIME,isAdult:false,'
+        'format_in:[${_episodeFormats.join(',')}],status_in:[RELEASING,FINISHED,HIATUS],'
         r'startDate_greater:$after,startDate_lesser:$before,sort:START_DATE_DESC){'
-        'startDate{year month day} ' + _fields + '}}'
+        'startDate{year month day} nextAiringEpisode{episode} externalLinks{site url type} ' + _fields + '}}'
         'trending:Page(page:1,perPage:30){media(type:ANIME,isAdult:false,status:RELEASING,sort:TRENDING_DESC){'
-        + _fields + '}}}',
-        {'after': lower, 'before': upper}, token);
+        + _fields + '}}'
+        'scheduled:Page(page:1,perPage:8){media(type:ANIME,isAdult:false,status:NOT_YET_RELEASED,'
+        r'startDate_greater:$yesterday,'
+        'format_in:[${_episodeFormats.join(',')},MOVIE],sort:[START_DATE,POPULARITY_DESC]){$_announcementFields}}'
+        'announced:Page(page:1,perPage:12){media(type:ANIME,isAdult:false,status:NOT_YET_RELEASED,'
+        'format_in:[${_episodeFormats.join(',')},MOVIE],sort:POPULARITY_DESC){$_announcementFields}}}',
+        {'after': lower, 'before': upper, 'yesterday': dateKey(today.subtract(const Duration(days: 1)))}, token);
       final recent = result?['recent'];
       final trending = result?['trending'];
+      final announced = result?['announced'];
+      final scheduled = result?['scheduled'];
       if (recent is! Map || recent['media'] is! List ||
-          trending is! Map || trending['media'] is! List) {
+          trending is! Map || trending['media'] is! List ||
+          announced is! Map || announced['media'] is! List ||
+          scheduled is! Map || scheduled['media'] is! List) {
         throw StateError('Invalid AniList catalog');
       }
-      return {'recent': recent['media'], 'trending': trending['media']};
-    }, recommendation: true, ttl: homeCatalogTtl, refresh: refresh, onStale: () => stale = true);
+      return {'recent': recent['media'], 'trending': trending['media'],
+        'announced': [...scheduled['media'] as List, ...announced['media'] as List]};
+    }, recommendation: true, ttl: homeCatalogTtl, refresh: refresh || needsAnnounced, onStale: () => stale = true);
 
     return _selectHomeCatalog(data,lower:lower,upper:upper,stale:stale);
   }
@@ -737,7 +755,7 @@ class AnimeDiscovery {
   static HomeCatalogData? cachedHomeCatalog(){
     try{
       if(!enabled)return null;
-      final saved=JiruHubStorage.settings.get('sameeri.discovery.v3.rec.home.catalog.v1');
+      final saved=JiruHubStorage.settings.get(_homeCacheKey);
       if(saved is! Map||saved['at'] is! int)return null;
       final now=DateTime.now(),at=saved['at'] as int;
       final age=now.millisecondsSinceEpoch-at;
@@ -752,31 +770,45 @@ class AnimeDiscovery {
   static HomeCatalogData? _selectHomeCatalog(Object? data,{required int lower,required int upper,required bool stale}){
     if (!enabled || data is! Map || data['recent'] is! List || data['trending'] is! List) return null;
     final seen = <int>{};
-    List<Map> select(Object? source, {required bool dated}) {
+    List<Map> select(Object? source, bool Function(Map) include) {
       if (source is! List) return [];
       final items = <Map>[];
       for (final item in source.whereType<Map>()) {
         final id = item['id'];
         if (id is! int || id <= 0 || item['isAdult'] != false || titles(item).isEmpty) continue;
-        if (dated) {
-          final key = _releaseDateKey(item['startDate']);
-          if (key == null || key <= lower || key >= upper) continue;
-        }
+        if (!include(item)) continue;
         if (seen.add(id)) items.add(item);
         if (items.length == 12) break;
       }
       return items;
     }
 
-    final recent = select(data['recent'], dated: true);
-    return (recent: recent, trending: select(data['trending'], dated: false), stale: stale);
+    final recent = select(data['recent'], (item) {
+      final date = _releaseDateKey(item['startDate']);
+      return date != null && date > lower && date < upper &&
+          _episodeFormats.contains(item['format']) && publishedEpisodes(item) > 0;
+    });
+    final announced = select(data['announced'], (item) => item['status'] == 'NOT_YET_RELEASED' &&
+        (_episodeFormats.contains(item['format']) || item['format'] == 'MOVIE'));
+    final trending = select(data['trending'], (item) => item['status'] == 'RELEASING');
+    return (recent: recent, trending: trending, announced: announced, stale: stale);
+  }
+
+  static int publishedEpisodes(Map item) {
+    final status = item['status'];
+    final count = HomeAnimeIdentity.positiveId(item['episodes']);
+    if (status == 'FINISHED') return count ?? 0;
+    final next = item['nextAiringEpisode'];
+    if ((status != 'RELEASING' && status != 'HIATUS') || next is! Map) return 0;
+    final aired = (HomeAnimeIdentity.positiveId(next['episode']) ?? 1) - 1;
+    return count == null ? aired : aired.clamp(0, count);
   }
 
   /// Reuse metadata fetched with the Home discovery permission. New title
   /// requests use the separate, explicit Discover metadata permission.
   static Iterable<Map<dynamic, dynamic>> get cachedCatalogMedia sync* {
     if (!enabled) return;
-    final saved = JiruHubStorage.settings.get('sameeri.discovery.v3.rec.home.catalog.v1');
+    final saved = JiruHubStorage.settings.get(_homeCacheKey);
     final catalog = saved is Map&&DiscoveryCachePolicy.usable(saved,'home.catalog.v1',DateTime.now(),stale:true)
       ? saved['data'] : null;
     if (catalog is Map) {

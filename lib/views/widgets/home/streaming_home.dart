@@ -4,6 +4,7 @@ import 'package:jiruhub/data/services/home_recommendation_service.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/data/services/home_catalog_presentation.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
@@ -36,8 +37,9 @@ import 'package:jiruhub/views/widgets/home/featured_hero.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
+import 'package:jiruhub/views/widgets/home/home_catalog_details.dart';
 
-typedef _HomeCatalog = ({List<Featured> recent, List<Featured> trending});
+typedef _HomeCatalog = ({List<Featured> recent, List<Featured> trending, List<Featured> announced});
 
 class StreamingHome extends StatefulWidget {
   const StreamingHome({super.key});
@@ -65,12 +67,15 @@ class _StreamingHomeState extends State<StreamingHome> {
     if (_featuredCatalog == null ||
         !identical(_featuredCatalogData?.recent, data.recent) ||
         !identical(_featuredCatalogData?.trending, data.trending) ||
+        !identical(_featuredCatalogData?.announced, data.announced) ||
         _featuredCatalogLanguage != language) {
       _featuredCatalogData = data;
       _featuredCatalogLanguage = language;
       _featuredCatalog = (
-        recent: data.recent.map((item) => _catalogFeature(item, 'Estreno reciente')).toList(),
+        recent: data.recent.map((item) => _catalogFeature(item, 'Estreno reciente',
+          publishedEpisodes: AnimeDiscovery.publishedEpisodes(item))).toList(),
         trending: data.trending.map((item) => _catalogFeature(item, 'En tendencia')).toList(),
+        announced: data.announced.map((item) => _catalogFeature(item, 'Anunciado')).toList(),
       );
     }
     return _featuredCatalog!;
@@ -164,7 +169,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     });
   }
 
-  Featured _catalogFeature(Map item, String reason, {int? match}) {
+  Featured _catalogFeature(Map item, String reason, {int? match, int? publishedEpisodes}) {
     final aliases = AnimeDiscovery.titles(item);
     final start = item['startDate'];
     final year = item['seasonYear'] as int? ?? (start is Map ? start['year'] as int? : null);
@@ -176,7 +181,11 @@ class _StreamingHomeState extends State<StreamingHome> {
         if (start is Map && start['year'] != null && start['month'] != null && start['day'] != null)
           '${start['day']}/${start['month']}/${start['year']}'
         else if (year != null) '$year',
-        if (item['episodes'] is int) '${item['episodes']} episodios',
+        if (publishedEpisodes == 1)
+          'home.one-episode-published'.i18n
+        else if (publishedEpisodes != null)
+          '$publishedEpisodes ${'home.episodes-published'.i18n}'
+        else if (item['episodes'] is int) '${item['episodes']} ${'video.episodes'.i18n.toLowerCase()}',
       ],
       backdrop: item['bannerImage'] as String? ?? '',
       cover: (item['coverImage'] as Map?)?['large'] as String?,
@@ -193,7 +202,46 @@ class _StreamingHomeState extends State<StreamingHome> {
       trailerAniListId: id > 0 ? id : null,
       trailerHasPrequel: AnimeDiscovery.hasAnimePrequel(item),
       youtubeId: AnimeDiscovery.trailer(item),
+      streamingLinks: HomeCatalogPresentation.streamingLinks(item),
     );
+  }
+
+  Future<HomeAnimeSource?> _findFeaturedSource(Featured item, bool Function() current) async {
+    final sources = HomeRecommendationSources.enabledAnimeSources(
+      adultAllowed: JiruHubStorage.getSetting(SettingKey.enableNSFW) == true,
+    );
+    final known = _heroSources[item.identity];
+    if (known != null && sources.containsKey(known.package)) return known;
+    if (item.anilistId == null) {
+      return HomeRecommendationSources.resolveTitle([item.title, ...item.artworkAliases],
+        sources: sources, current: current);
+    }
+    return HomeRecommendationSources.verify({
+      'id': item.anilistId,
+      'title': {'romaji': item.artworkAliases.firstOrNull ?? item.title},
+      'synonyms': [item.title, ...item.artworkAliases],
+      'seasonYear': item.artworkYear,
+      'episodes': item.episodeCount,
+    }, sources: sources, current: current, budget: const Duration(seconds: 8),
+      rememberIdentity: AnimeDiscovery.enabled);
+  }
+
+  Future<void> _openCatalogTitle(Featured item, {bool announced = false}) async {
+    if (!announced) _recordInteraction(item, 'open');
+    final attempt = ++_openGeneration;
+    final permission = AnimeDiscovery.recommendationPermissionEpoch;
+    bool current() => mounted && attempt == _openGeneration && AnimeDiscovery.enabled &&
+        permission == AnimeDiscovery.recommendationPermissionEpoch &&
+        Get.find<MainController>().selectedTab.value == 0;
+    final source = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
+      HomeCatalogDetails(item: item, findSource: announced ? null :
+        (active) => _findFeaturedSource(item, () => active() && current())));
+    if (source != null && current() && (ModalRoute.of(context)?.isCurrent ?? true)) {
+      final sources = HomeRecommendationSources.enabledAnimeSources(
+        adultAllowed: JiruHubStorage.getSetting(SettingKey.enableNSFW) == true,
+      );
+      if (sources.containsKey(source.package)) _openSource(source, item: item);
+    }
   }
 
   Future<void> _openRecommended(Featured item) async {
@@ -203,25 +251,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     bool current() => mounted && attempt == _openGeneration && generation == _generation &&
         Get.find<MainController>().selectedTab.value == 0 &&
         (ModalRoute.of(context)?.isCurrent ?? true);
-    final sources = HomeRecommendationSources.enabledAnimeSources(
-      adultAllowed: JiruHubStorage.getSetting(SettingKey.enableNSFW) == true,
-    );
-    final known = _heroSources[item.identity];
-    if (known != null && sources.containsKey(known.package)) {
-      _openSource(known, item:item);
-      return;
-    }
-    final match = item.anilistId != null
-        ? await HomeRecommendationSources.verify({
-            'id': item.anilistId,
-            'title': {'romaji': item.title},
-            'synonyms': item.artworkAliases,
-            'seasonYear': item.artworkYear,
-            'episodes': item.episodeCount,
-          }, sources: sources, current: current, budget: const Duration(seconds: 8),
-            rememberIdentity: AnimeDiscovery.enabled)
-        : await HomeRecommendationSources.resolveTitle([item.title, ...item.artworkAliases],
-            sources: sources, current: current);
+    final match = await _findFeaturedSource(item, current);
     if (!current()) return;
     if (match != null) {
       _openSource(match, item:item);
@@ -767,7 +797,7 @@ class _StreamingHomeState extends State<StreamingHome> {
           listenable: _catalog,
           builder: (context, _) {
             final data = _catalog.data;
-            if (data == null || data.recent.isEmpty && data.trending.isEmpty) {
+            if (data == null || data.recent.isEmpty && data.trending.isEmpty && data.announced.isEmpty) {
               _featuredCatalogData = null;
               _featuredCatalog = null;
               return Padding(
@@ -785,10 +815,16 @@ class _StreamingHomeState extends State<StreamingHome> {
               children: [
                 if (familiar.length < 3 || picks.isNotEmpty) _tastePicker(catalog),
                 AnimeCatalogRail(
-                  title: 'Estrenos recientes',
-                  subtitle: 'Estrenados en los últimos 90 días',
+                  title: 'home.recent-releases'.i18n,
+                  subtitle: 'home.recent-releases-hint'.i18n,
                   items: catalog.recent.where(_showInCatalog).toList(),
-                  onOpen: _openRecommended,
+                  onOpen: _openCatalogTitle,
+                ),
+                AnimeCatalogRail(
+                  title: 'home.announced-anime'.i18n,
+                  subtitle: 'home.announced-anime-hint'.i18n,
+                  items: catalog.announced.where(_showInCatalog).toList(),
+                  onOpen: (item) => _openCatalogTitle(item, announced: true),
                 ),
                 AnimeCatalogRail(
                   title: 'En tendencia',

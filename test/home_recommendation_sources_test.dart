@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
+import 'package:jiruhub/views/widgets/home/home_catalog_details.dart';
 
 class _Source extends ExtensionService {
   _Source(String package, this.lookup, {this.groups = const [], this.detailsFor}) {
@@ -62,6 +64,68 @@ void main() {
         title: 'En tendencia', subtitle: '', items: const [item], onOpen: (it) => selected = it))));
     await tester.tap(find.text('Visible'));
     expect(selected, same(item));
+  });
+
+  testWidgets('announced anime shows information without playback or source actions', (tester) async {
+    const item = Featured(title: 'Announced anime', overview: 'A forthcoming story.',
+      meta: ['2027'], backdrop: '', reason: '', match: null, artworkFormat: 'TV',
+      streamingLinks: {});
+    await tester.pumpWidget(const MaterialApp(home: HomeCatalogDetails(item: item)));
+    expect(find.text('Announced anime'), findsOneWidget);
+    expect(find.text('A forthcoming story.'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(TextButton), findsOneWidget);
+  });
+
+  testWidgets('a slow premiere source leaves the exact work visible and opens once confirmed', (tester) async {
+    const item = Featured(title: 'Published anime', overview: 'Description of the actual premiere.',
+      meta: ['2026'], backdrop: '', reason: '', match: null);
+    final pending = Completer<HomeAnimeSource?>();
+    final retry = Completer<HomeAnimeSource?>();
+    var searches = 0;
+    HomeAnimeSource? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () async {
+        result = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
+          HomeCatalogDetails(item: item, findSource: (_) => ++searches == 1 ? pending.future : retry.future));
+      }, child: const Text('Select')),
+    ))));
+    await tester.tap(find.text('Select'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Published anime'), findsOneWidget);
+    expect(find.text('Description of the actual premiere.'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(result, isNull);
+    pending.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Published anime'), findsOneWidget);
+    expect(find.text('home.release-unavailable'), findsOneWidget);
+    await tester.tap(find.text('search.retry'));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    retry.complete((package: 'verified', url: '/published'));
+    await tester.pumpAndSettle();
+    expect(result, (package: 'verified', url: '/published'));
+    expect(find.text('Published anime'), findsNothing);
+  });
+
+  test('an exact premiere checks release evidence and caches the selected playlist', () async {
+    CatalogDetailCache.shared.clear();
+    addTearDown(CatalogDetailCache.shared.clear);
+    final source = _Source('published', (_) async => [
+      ExtensionListItem(title: 'Alias', url: '/wrong-year', releaseDate: '2025'),
+      ExtensionListItem(title: 'Alias', url: '/wrong-id', anilistId: 2025),
+      ExtensionListItem(title: 'Alias', url: '/premiere', releaseDate: '2026'),
+    ], groups: [['episode']])..isinit = true;
+    Future<HomeAnimeSource?> verify() => HomeRecommendationSources.verify({
+      'id': 2026, 'title': {'romaji': 'Alias'}, 'seasonYear': 2026,
+    }, sources: {'published': source}, current: () => true, budget: const Duration(seconds: 7));
+    expect(await verify(), (package: 'published', url: '/premiere'));
+    expect(CatalogDetailCache.shared.read(source, '/premiere')?.episodes?.single.urls.length, 1);
+    expect(await verify(), (package: 'published', url: '/premiere'));
+    expect(source.queries, ['Alias']);
+    expect(source.details, ['/premiere']);
   });
 
   testWidgets('an exact alias opens while another extension is still searching', (tester) async {
