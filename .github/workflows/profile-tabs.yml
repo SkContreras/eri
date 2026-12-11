@@ -4,7 +4,7 @@ on:
     branches: [codex/diagnostico-pestanas-linux]
     paths: ['.github/workflows/profile-tabs.yml', 'tools/profile_tabs/**']
 env:
-  APP_REF: abda610b8156e67bd91a766574a9e64164605a40
+  APP_REF: a1b3b0b652742dac05f18673576ef37db78e1757
 permissions:
   contents: read
 jobs:
