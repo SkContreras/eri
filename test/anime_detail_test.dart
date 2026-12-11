@@ -11,6 +11,7 @@ import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
 
@@ -27,11 +28,11 @@ History latest({int index=3,int group=0,String title='Episodio 4'})=>History()
   ..title='Anime de prueba'..episodeTitle=title..episodeGroupId=group..episodeId=index
   ..progress='756'..totalProgress='1422';
 
-TMDBDetail tmdb()=>TMDBDetail(id:42,mediaType:'tv',title:'Anime de prueba',
+TMDBDetail tmdb({Map<int,int> seasonCounts=const {}})=>TMDBDetail(id:42,mediaType:'tv',title:'Anime de prueba',
   cover:'',genres:['Romance'],languages:['Japanese'],images:[],status:'Ended',
   casts:[TMDBCast(id:1,name:'Actor de prueba',character:'Personaje')],
   releaseDate:'2023-04-01',runtime:24,originalTitle:'Anime de prueba',
-  seasonNumbers:[1,2]);
+  seasonNumbers:[1,2],seasonEpisodeCounts:seasonCounts);
 
 Widget fixture(ScrollController scroll,ExtensionDetail detail,{
   History? history,Map<String,EpisodeProgress> progress=const {},
@@ -225,6 +226,46 @@ void main(){
     await tester.tap(options);
     await tester.pumpAndSettle();
     expect(find.text('detail.catalog-mode'),findsNothing);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('episode artwork falls back to another source and then series artwork',(tester)async{
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(1400,950);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll=ScrollController();
+    addTearDown(scroll.dispose);
+    const poster='https://example.org/series.jpg';
+    const still='https://example.org/episode.jpg';
+    const providerStill='https://image.tmdb.org/t/p/w300/episode.jpg';
+    final release=OfficialInstallment(id:1,title:'Anime de prueba',aliases:['Anime de prueba'],
+      format:'TV',count:1,date:'2023-04-01',finished:true,
+      prequels:const {},sequels:const {},related:const {});
+    final primary=ExtensionDetail(title:release.title,cover:poster,episodes:[group('Episodes',1)]);
+    final alternate=ExtensionDetail(title:release.title,headers:const {'Referer':'https://example.org/'},
+      episodes:[ExtensionEpisodeGroup(title:'Episodes',urls:[
+        ExtensionEpisode(name:'Episodio 1',url:'/other/1',thumbnail:still),
+      ])]);
+    final structure=OfficialAnimeStructure.build(release,[release]);
+    final metadata=tmdb(seasonCounts:{1:1});
+    final catalog=UnifiedEpisodeCatalog.build(structure,metadata,[
+      CatalogSourceDetail(package:'a',version:'1',name:'First',url:'/a',detail:primary),
+      CatalogSourceDetail(package:'b',version:'1',name:'Second',url:'/b',detail:alternate),
+    ]);
+    await tester.pumpWidget(fixture(scroll,primary,catalog:catalog,metadata:metadata,
+      loader:(_,__)async=>{1:const TmdbEpisodeArtwork(still:providerStill)}));
+    await tester.pump();
+    await tester.pump();
+    final image=tester.widget<DiscoverThumbnail>(find.byWidgetPredicate(
+      (widget)=>widget is DiscoverThumbnail&&widget.url==providerStill));
+    final alternateImage=image.errorFallback as DiscoverThumbnail;
+    expect(alternateImage.url,still);
+    expect(alternateImage.headers,{'Referer':'https://example.org'});
+    final seriesImage=alternateImage.errorFallback as DiscoverThumbnail;
+    expect(seriesImage.url,poster);
+    expect(seriesImage.loadedOverlay,isNotNull);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });

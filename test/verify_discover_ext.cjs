@@ -8,6 +8,36 @@ function extension(file) {
   return new Type();
 }
 (async () => {
+  const jk = extension('jkanime.net');
+  const jkUrl = 'https://jkanime.net/series/';
+  const jkCover = 'https://cdn.jkdesa.com/assets/images/animes/image/series.jpg';
+  const jkHtml = `
+    <meta property="og:image" content="${jkCover}">
+    <meta name="csrf-token" content="fixture">
+    <a href="${jkUrl}3/" id="uep">Último episodio</a>
+    https://jkanime.net/ajax/episodes/5008/`;
+  jk.html = async () => jkHtml;
+  jk.request = async (_, options) => {
+    assert.equal(options.method, 'POST');
+    assert.equal(options.data, '_token=fixture');
+    const page = Number(options.headers['Miru-Url'].at(-1));
+    return {current_page: page, last_page: 2, data: page === 1
+      ? [{number: 3, image: 'three.jpg'}, {number: 2, image: '../wrong.jpg'}]
+      : [{number: 1, image: 'one.webp'}]};
+  };
+  const jkEpisodes = (await jk.detail(jkUrl)).episodes[0].urls;
+  assert.equal(jkEpisodes.map(row => row.url).join(','), [1, 2, 3].map(n => jkUrl + n + '/').join(','));
+  assert.equal(jkEpisodes[0].thumbnail, 'https://cdn.jkdesa.com/assets/images/animes/video/image_thumb/one.webp');
+  assert.equal(jkEpisodes[1].thumbnail, undefined);
+  assert.equal(jkEpisodes[2].thumbnail, 'https://cdn.jkdesa.com/assets/images/animes/video/image_thumb/three.jpg');
+  jk.html = async () => jkHtml.replace(`<a href="${jkUrl}3/" id="uep">Último episodio</a>`, '');
+  const jkUnnumbered = (await jk.detail(jkUrl)).episodes[0].urls;
+  assert.equal(jkUnnumbered.length, 3);
+  assert.equal(jkUnnumbered[0].thumbnail, jkEpisodes[2].thumbnail);
+  jk.html = async () => jkHtml;
+  jk.request = async () => { throw Error('offline'); };
+  assert.equal((await jk.detail(jkUrl)).episodes[0].urls.length, 3);
+
   const manga = extension('mangadex.org');
   manga.getSetting = async () => 'es';
   const row = {id:'one', attributes:{title:{es:'Mar'}, year:2021,

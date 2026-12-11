@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         JKAnime
 // @package      jkanime.net
-// @version      v0.2.2
+// @version      v0.2.3
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -48,6 +48,8 @@ export default class extends Extension {
   async detail(url) {
     const html = await this.html(url);
     const meta = key => clean((html.match(new RegExp('(?:property|name)="' + key + '" content="([^"]*)"')) || [0, ""])[1]);
+    const cover = meta("og:image");
+    const imageRoot = cover.match(/^(https:\/\/[^/]+\/assets\/images\/animes)\/image\//)?.[1];
     const last = html.match(/href="[^"]*\/(\d+)\/"\s+id="uep"/);
     const finished = /class="[^"]*\bfinished\b[^"]*"[^>]*>\s*Concluido/i.test(html);
     const count = finished && html.match(/<span>\s*Episodios:\s*<\/span>\s*(\d+)\s*<\/li>/i);
@@ -56,10 +58,10 @@ export default class extends Extension {
     for (let n = 1; numbered && n <= Number(numbered[1]); n++) {
       urls.push({ name: "Episodio " + n, url: url + n + "/" });
     }
-    if (!numbered) {
-      const endpoint = html.match(/https:\/\/jkanime\.net\/ajax\/episodes\/\d+\//);
-      const token = html.match(/name="csrf-token"\s+content="([^"]+)"/);
-      if (endpoint && token) {
+    const endpoint = html.match(/https:\/\/jkanime\.net\/ajax\/episodes\/\d+\//);
+    const token = html.match(/name="csrf-token"\s+content="([^"]+)"/);
+    if (endpoint && token && (!numbered || imageRoot)) {
+      try {
         let page = 1;
         let lastPage;
         do {
@@ -71,21 +73,36 @@ export default class extends Extension {
               "X-Requested-With": "XMLHttpRequest",
               Referer: url
             },
-            body: "_token=" + encodeURIComponent(token[1])
+            data: "_token=" + encodeURIComponent(token[1]),
+            timeoutMs: 5000
           });
           const result = typeof raw === "string" ? JSON.parse(raw) : raw;
           if (!Array.isArray(result.data) || Number(result.current_page) !== page) {
             throw new Error("Respuesta inesperada al cargar los episodios de JKAnime.");
           }
-          for (const item of result.data) {
-            urls.push({ name: "Episodio " + item.number, url: url + item.number + "/" });
-          }
           lastPage = Number(result.last_page);
+          if (!Number.isSafeInteger(lastPage) || lastPage < page) {
+            throw new Error("Paginación de episodios inesperada en JKAnime.");
+          }
+          for (const item of result.data) {
+            const number = Number(item.number);
+            const episode = numbered ? urls[number - 1] : {
+              name: "Episodio " + item.number, url: url + item.number + "/"
+            };
+            if (!episode) continue;
+            if (imageRoot && typeof item.image === "string" && /^[\w-]+\.(?:jpe?g|png|webp)$/i.test(item.image)) {
+              episode.thumbnail = imageRoot + "/video/image_thumb/" + item.image;
+            }
+            if (!numbered) urls.push(episode);
+          }
           page++;
-        } while (page <= lastPage);
+        } while (page <= lastPage && (!numbered || page <= urls.length));
+      } catch (error) {
+        // A series with known numbering remains playable if artwork is unavailable.
+        if (!numbered) throw error;
       }
     }
-    return { title: meta("og:title").split(" - anime ")[0], cover: meta("og:image"), desc: meta("description"),
+    return { title: meta("og:title").split(" - anime ")[0], cover, desc: meta("description"),
       episodes: [{ title: "Subtitulado", urls }] };
   }
 

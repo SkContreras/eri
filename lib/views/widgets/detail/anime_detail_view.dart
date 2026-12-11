@@ -33,6 +33,16 @@ enum DetailSection { episodes, details, cast, related }
 
 typedef DetailPlay = void Function(int group,int index);
 typedef DetailSeasonLoader = Future<Map<int,TmdbEpisodeArtwork>> Function(int id,int season);
+typedef _EpisodeImage = ({String? url, Map<String, String>? headers});
+
+List<_EpisodeImage> _seriesArtwork(ExtensionDetail detail, TMDBDetail? tmdb) => [
+  (url:detail.backdrop,headers:detail.headers),
+  if(tmdb?.backdrop case final backdrop? when backdrop.isNotEmpty)
+    (url:TmdbApi.getImageUrl(backdrop),headers:null),
+  (url:detail.cover,headers:detail.headers),
+  if(tmdb != null && tmdb.cover.isNotEmpty)
+    (url:TmdbApi.getImageUrl(tmdb.cover),headers:null),
+];
 
 /// A source may expose named seasons or audio variants. Preserve the actual
 /// group and episode indices; sorting is presentation-only.
@@ -588,9 +598,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       ?storedArtworkFile(h.cover):null;
     return _EpisodeCard(key:ValueKey((_group,ep.url,index)),name:slice?.artworkOffset!=null&&slice!.artworkOffset!=0&&slice.episodeNumber(ep)!=null
       ?'${'detail.canonical-episode'.i18n} ${slice.episodeNumber(ep)}':ep.name,
-      title:title,thumbnail:sourceThumbnail??artwork?.still,
-      fallbackThumbnail:sourceThumbnail!=null&&sourceThumbnail!=artwork?.still?artwork?.still:null,
-      headers:sourceThumbnail!=null?widget.detail.headers:null,
+      title:title,images:[
+        (url:sourceThumbnail,headers:widget.detail.headers),
+        (url:artwork?.still,headers:null),
+      ],seriesImages:_seriesArtwork(widget.detail,widget.tmdb),
       duration:progress?.duration??ep.durationSeconds??artwork?.durationSeconds,
       progress:progress,current:current,listMode:widget.listMode,localArtwork:local,
       onTap:()=>widget.onPlay(group,index));
@@ -602,6 +613,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         key:ValueKey(widget.catalog!.structure.root.id),catalog:widget.catalog!,
         tmdb:widget.tmdb,loadSeason:widget.loadSeason,progress:widget.canonicalProgress,
         width:width,listMode:widget.listMode,onListMode:widget.onListMode,
+        seriesDetail:widget.detail,
         loading:widget.catalogLoading,busy:widget.unifiedBusy,origin:widget.originPackage,
         onPlay:widget.onUnifiedPlay!,onLegacy:()=>setState(()=>_showOriginal=true));
       final count=_indices.length;
@@ -838,11 +850,11 @@ class _DetailBackdrop extends StatelessWidget {
 }
 
 class _EpisodeCard extends StatefulWidget {
-  const _EpisodeCard({super.key,required this.name,this.title,this.thumbnail,this.fallbackThumbnail,this.headers,
+  const _EpisodeCard({super.key,required this.name,this.title,required this.images,required this.seriesImages,
     this.duration,this.progress,this.localArtwork,required this.current,required this.listMode,required this.onTap});
   final String name;
-  final String? title,thumbnail,fallbackThumbnail;
-  final Map<String,String>? headers;
+  final String? title;
+  final List<_EpisodeImage> images,seriesImages;
   final int? duration;
   final File? localArtwork;
   final EpisodeProgress? progress;
@@ -861,15 +873,36 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     final progress=w.progress;
     final effects=DiscoverEffectsScope.maybeOf(context)?.effects??DiscoverEffects.balanced;
     const placeholder=Center(child:Icon(Icons.movie_outlined,size:32,color:Color(0xFF8295A4)));
-    final local=w.localArtwork==null?placeholder:
-      DiscoverThumbnail(url:'',localFile:w.localArtwork,errorFallback:placeholder);
-    final fallback=w.fallbackThumbnail==null?local:
-      DiscoverThumbnail(url:w.fallbackThumbnail!,errorFallback:local);
+    final seen=<String>{};
+    List<_EpisodeImage> valid(List<_EpisodeImage> candidates)=>[
+      for(final image in candidates)
+        if(PublicCoverRequest.url(image.url) case final url?)
+          if(seen.add(url)) (url:url,headers:PublicCoverRequest.headers(url,image.headers)),
+    ];
+    final episodeImages=valid(w.images);
+    final seriesImages=valid(w.seriesImages);
+    Widget thumbnail=placeholder;
+    final seriesLabel=Align(alignment:Alignment.bottomLeft,child:ColoredBox(
+      color:const Color(0xCC10151F),child:Padding(
+        padding:const EdgeInsets.symmetric(horizontal:6,vertical:3),
+        child:Text('detail.series-artwork'.i18n,maxLines:1,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(color:Colors.white,fontSize:10)),
+      ),
+    ));
+    for(final image in seriesImages.reversed){
+      thumbnail=DiscoverThumbnail(url:image.url!,headers:image.headers,
+        errorFallback:thumbnail,loadedOverlay:seriesLabel);
+    }
+    if(w.localArtwork!=null){
+      thumbnail=DiscoverThumbnail(url:'',localFile:w.localArtwork,errorFallback:thumbnail);
+    }
+    for(final image in episodeImages.reversed){
+      thumbnail=DiscoverThumbnail(url:image.url!,headers:image.headers,errorFallback:thumbnail);
+    }
     final artwork=Stack(fit:StackFit.expand,children:[
       const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
         colors:[Color(0xFF293C48),Color(0xFF17212E)],begin:Alignment.topLeft,end:Alignment.bottomRight))),
-      if(w.thumbnail!=null)DiscoverThumbnail(url:w.thumbnail!,headers:PublicCoverRequest.headers(w.thumbnail,w.headers),errorFallback:fallback)
-      else local,
+      thumbnail,
       if(active)const Align(alignment:Alignment.bottomRight,child:Padding(
         padding:EdgeInsets.all(9),child:Icon(Icons.play_arrow_rounded,color:Colors.white,size:22))),
     ]);
@@ -922,10 +955,11 @@ class _EpisodeCardState extends State<_EpisodeCard> {
 /// episode is not playable; the original source list remains accessible.
 class _UnifiedEpisodeSliver extends StatefulWidget {
   const _UnifiedEpisodeSliver({super.key,required this.catalog,required this.tmdb,
-    required this.loadSeason,required this.progress,required this.width,
+    required this.loadSeason,required this.progress,required this.width,required this.seriesDetail,
     required this.listMode,required this.onListMode,required this.loading,
     required this.busy,required this.origin,required this.onPlay,required this.onLegacy});
   final UnifiedEpisodeCatalog catalog;
+  final ExtensionDetail seriesDetail;
   final TMDBDetail? tmdb;
   final DetailSeasonLoader? loadSeason;
   final Map<CanonicalEpisodeKey,EpisodeProgress> progress;
@@ -1111,14 +1145,16 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver>{
       final episode=ordered[index], ranked=rank(episode),best=ranked.firstOrNull;
       final art=episode.artworkNumber==null?null:_artwork[episode.artworkNumber],progress=widget.progress[episode.key];
       final quality=best==null?null:observations[best.source.package]?.height;
-      final thumbnail=best==null?null:PublicCoverRequest.url(best.episode.thumbnail);
+      final series=best?.source.detail??widget.seriesDetail;
       final caption=best==null?'detail.catalog-unavailable'.i18n:
         '${best.source.name} · ${quality==null?"detail.catalog-quality-unknown".i18n:"${quality}p (${es?"histórico":"history"})"}';
       return _EpisodeCard(key:ValueKey(episode.key),name:"${'detail.canonical-episode'.i18n} ${episode.displayNumber}",
         title:[if(art?.title!=null)art!.title!,caption,if(best!=null&&best.edition!=EpisodeEdition.unknown)editionLabel(best.edition),
           if(best?.timeline!=null)(es?'Intervalos verificados':'Reviewed intervals')].join(' · '),
-        thumbnail:art?.still??thumbnail,fallbackThumbnail:art?.still==null?null:thumbnail,
-        headers:art?.still==null?best?.source.detail.headers:null,
+        images:[
+          (url:art?.still,headers:null),
+          for(final destination in ranked) (url:destination.episode.thumbnail,headers:destination.source.detail.headers),
+        ],seriesImages:_seriesArtwork(series,widget.tmdb),
         duration:best?.timeline?.canonicalDuration??progress?.duration??best?.episode.durationSeconds??art?.durationSeconds,
         progress:progress,current:false,listMode:widget.listMode,
         onTap:best==null||widget.busy?null:()=>unawaited(widget.onPlay(episode,_preference)));
