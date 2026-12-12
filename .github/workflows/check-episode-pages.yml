@@ -1,0 +1,76 @@
+name: Diagnóstico de páginas de episodios
+on:
+  push:
+    branches: ['fix/extensiones-iconos']
+    paths: ['.github/workflows/check-episode-pages.yml']
+permissions:
+  contents: read
+jobs:
+  episodes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Comprobar qué tipo de reproducción entrega cada fuente pública
+        run: |
+          node <<'JS'
+          const vm = require('node:vm'), fs=require('node:fs');
+          async function check(host){
+            const home='https://'+host+'/';
+            const custom=['animeyt.cc','animex.one'].includes(host);
+            const code=fs.readFileSync(custom?'extensions/'+host+'.js':'assets/js/url_source_adapter.js','utf8')
+                .replace('__ERI_SOURCE_URL__',JSON.stringify(home)).replace('__ERI_SOURCE_NAME__','""')
+                .replace('export default class extends Extension','(class extends Extension')+')';
+            const source=new (vm.runInNewContext(code,{Extension:class{}}))();
+            const cache=new Map();
+            let stage='catalogue', requests=0;
+            async function read(link){
+              const url=new URL(link);
+              if(url.protocol!=='https:' || url.port || url.username || url.password ||
+                ![host,...(host==='animex.one'?['graphql.animex.one','pp.animex.one']:[])].includes(url.hostname)) throw Error('unrelated address');
+              if(cache.has(url.href))return cache.get(url.href);
+              if(++requests>15)throw Error('request budget');
+              const result=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(8000)});
+              if(!result.ok)throw Error('HTTP '+result.status);
+              const type=result.headers.get('content-type')||'';
+              if(!/html|json|text\/plain/i.test(type))throw Error('non-page');
+              let size=0,chunks=[];
+              for await (const chunk of result.body){
+                if((size+=chunk.length)>3000000)throw Error('page limit');
+                chunks.push(chunk);
+              }
+              const text=Buffer.concat(chunks).toString();
+              cache.set(url.href,text); return text;
+            }
+            source.request=async(path,opt)=>{
+              const val=await read((opt.headers['Miru-Url']||home)+path);
+              try{return JSON.parse(val)}catch{return val}
+            };
+            try{
+              const rows=await source.latest(1);
+              console.log(host,'catalogue',rows.length);
+              const targets=host==='cuevana3n.pro'?[rows.find(x=>x.url.includes('/serie/')),rows.find(x=>x.url.includes('/pelicula/'))]:rows.slice(0,1);
+              for (const target of targets.filter(Boolean)) {
+                stage='detail';
+                const info=await source.detail(target.url);
+                const ep=info.episodes?.[0]?.urls?.[0];
+                console.log(host,'episodes',info.episodes.map(g=>g.urls.length).join(','));
+                if(!ep)continue;
+                stage='watch';
+                const delivery=await source.watch(ep.url);
+                console.log(host,'watch',delivery.type,'sameEpisode',delivery.url===ep.url);
+                if(delivery.type!=='browser')continue;
+                stage='page';
+                const page=await read(delivery.url);
+                console.log(host,'public page',Buffer.byteLength(page),'bytes',
+                  'static media', (page.match(/<(?:source|video)\b[^>]+\bsrc=["'][^"']+\.(?:mp4|m3u8)\b/gi)||[]).length,
+                  'frames',(page.match(/<iframe\b[^>]*\b(?:src|data-src)=["'](?:https?:)?\/[^"']+/gi)||[]).length,
+                  'playerLinks',(page.match(/\bdata-player-url\s*=/gi)||[]).length,
+                  'interactive',/video-play|video_box|episode-player|<video\b|player-container|javascript.{0,20}(required|habilitar)/i.test(page));
+              }
+            }catch(e){console.log(host,stage,/^HTTP \d+$/.test(e.message)?e.message:e.name)}
+          }
+          Promise.all(['animeflv.at','cuevana3n.pro','animex.one','animeyt.cc'].map(check));
+          JS
