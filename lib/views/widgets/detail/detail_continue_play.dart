@@ -44,26 +44,25 @@ class _DetailContinuePlayState extends State<DetailContinuePlay> {
       }
 
       final String label;
+      final VoidCallback? play;
       if (target == null) {
         label = (anime ? 'video.no-episodes' : 'reader.no-chapters').i18n;
-      } else if (resume) {
-        label = FlutterI18n.translate(
-          context,
-          'detail.continue-watching',
-          translationParams: {'episode': groups[target.group].urls[target.index].name},
-        );
+        play = null;
       } else {
-        label = (anime ? 'video.watch-now' : 'reader.read-now').i18n;
+        final group = target.group;
+        final index = target.index;
+        final urls = groups[group].urls;
+        label = resume
+            ? FlutterI18n.translate(
+                context,
+                'detail.continue-watching',
+                translationParams: {'episode': urls[index].name},
+              )
+            : (anime ? 'video.watch-now' : 'reader.read-now').i18n;
+        play = () => c.goWatch(context, urls, index, group);
       }
       return FilledButton.icon(
-        onPressed: target == null
-            ? null
-            : () => c.goWatch(
-                context,
-                groups[target.group].urls,
-                target.index,
-                target.group,
-              ),
+        onPressed: play,
         icon: const Icon(Icons.play_arrow),
         label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),

@@ -32,7 +32,8 @@ void main() {
       if (dir == null || dir.isEmpty) {
         fail('ERI_DISCOVER_PREVIEW=1 requires RUNNER_TEMP and preview_covers.py fixtures.');
       }
-      final rows = jsonDecode(File('$dir/covers.json').readAsStringSync()) as List;
+      final rows = (jsonDecode(File('$dir/covers.json').readAsStringSync())
+          as List<dynamic>).cast<Map<String, dynamic>>();
       final entries = <ExtensionListItem>[];
       await tester.runAsync(() async {
         final fonts = FontLoader('PreviewSans');
@@ -40,6 +41,10 @@ void main() {
           fonts.addFont(Future.value(ByteData.sublistView(File('/usr/share/fonts/truetype/dejavu/$file').readAsBytesSync())));
         }
         await fonts.load();
+        // flutter_tester does not load the application's icon font by default.
+        final icons = FontLoader('MaterialIcons')
+          ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+        await icons.load();
         for (final row in rows) {
           final file = File('$dir/cover-${row['index']}');
           final url = row['cover'] as String;
@@ -59,7 +64,7 @@ void main() {
       expect(entries.length, greaterThanOrEqualTo(3));
       final ctl = TextEditingController();
       addTearDown(ctl.dispose);
-      final boundary = GlobalKey();
+      final boundary = GlobalKey<State<StatefulWidget>>();
       final results = [SearchResult(runitme: Source('Catálogo de muestra'), result: entries, completed: true)];
       await tester.pumpWidget(MaterialApp(navigatorKey: rootNavigatorKey,
         locale: const Locale('es'), supportedLocales: const [Locale('es')],
