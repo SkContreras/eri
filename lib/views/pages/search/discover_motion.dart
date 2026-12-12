@@ -18,7 +18,7 @@ abstract final class DiscoverMotion {
     final scope = DiscoverEffectsScope.maybeOf(context);
     return (scope?.active ?? true) && (scope?.animations ?? true) &&
       scope?.effects != DiscoverEffects.economy &&
-      !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context);
+      !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
   }
 
   static Duration duration(BuildContext context, Duration normal) =>

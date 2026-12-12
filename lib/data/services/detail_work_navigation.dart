@@ -29,7 +29,10 @@ Future<void> openDetailWork(BuildContext context, DetailWork work,
     current: current,
     budget: HomeRecommendationSources.titleVerificationBudget,
   );
-  if (!current()) return;
+  if (!context.mounted || route?.isCurrent == false ||
+      !TickerMode.valuesOf(context).enabled) {
+    return;
+  }
   final location = match != null && match != origin &&
           identical(sources[match.package], ExtensionUtils.runtimes[match.package]) &&
           SearchSourceAccess.canOpen(match.package, requireAvailable: true)

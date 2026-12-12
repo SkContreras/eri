@@ -3,13 +3,14 @@ name: Compilar escritorio para pruebas
 on:
   workflow_dispatch:
   push:
-    branches: [codex/performance-cleanup, 'feat/episode-downloads']
+    branches: [codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'
       - 'lib/**'
       - 'test/home_playback_history_test.dart'
       - 'test/history_playback_test.dart'
+      - 'test/detail_navigation_regression_test.dart'
       - 'test/continue_watching_test.dart'
       - 'test/home_shared_poster_test.dart'
       - 'test/featured_hero_layout_test.dart'
@@ -48,8 +49,9 @@ jobs:
           persist-credentials: false
       - name: Preparar dependencias nativas
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
             build-essential clang cmake ninja-build pkg-config \
             libgtk-3-dev libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev \
             xdg-user-dirs xvfb xauth dbus-x11 x11-utils \
@@ -193,9 +195,9 @@ jobs:
         run: |
           flutter test --no-pub --reporter expanded test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verificar Inicio e historial en Windows
+      - name: Verificar Inicio, historial y navegación de fichas en Windows
         run: |
-          flutter test --no-pub --reporter expanded test/home_playback_history_test.dart test/history_playback_test.dart test/continue_watching_test.dart test/home_shared_poster_test.dart test/featured_hero_layout_test.dart test/featured_carousel_controller_test.dart test/featured_media_state_test.dart
+          flutter test --no-pub --reporter expanded test/detail_navigation_regression_test.dart test/home_playback_history_test.dart test/history_playback_test.dart test/continue_watching_test.dart test/home_shared_poster_test.dart test/featured_hero_layout_test.dart test/featured_carousel_controller_test.dart test/featured_media_state_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Reproducir MP4 y HLS sintéticos sin conexión
         run: |

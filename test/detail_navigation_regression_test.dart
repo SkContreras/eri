@@ -1,12 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/history_playback.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/models/extension.dart';
-import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
+import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 
 import 'anime_detail_test.dart' show fixture, ep;
+import 'discover_catalog_test.dart' show Source;
 
 void main() {
   testWidgets('popping a nested detail restores the previous toolbar', (tester) async {
@@ -15,6 +24,7 @@ void main() {
     shell.showDetailActions(first, const [Text('first')]);
     shell.showDetailActions(second, const [Text('second')]);
     shell.clearDetailActions(first);
+    expect(tester.binding.hasScheduledFrame, isTrue);
     await tester.pump();
     expect((shell.actions.single as Text).data, 'second');
     shell.clearDetailActions(second);
@@ -25,6 +35,91 @@ void main() {
     shell.clearDetailActions(first);
     await tester.pump();
     expect(shell.actions, isEmpty);
+  });
+
+  testWidgets('closing a detail after a frame clears its actions while idle', (tester) async {
+    final shell = MainController();
+    final owner = Object();
+    shell.showDetailActions(owner, const [Text('action')]);
+    tester.binding.addPostFrameCallback((_) => shell.clearDetailActions(owner));
+    await tester.pump();
+    expect(shell.actions, hasLength(1));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pump();
+    expect(shell.actions, isEmpty);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('only the visible tab opens a detail and nested taps push once', (tester) async {
+    final router = _testRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    final home = tester.element(find.text('/'));
+    router.go('/search');
+    await tester.pumpAndSettle();
+    expect(home.mounted, isTrue);
+    unawaited(DetailPage.open(home, package: 'home', url: '/late'));
+    await tester.pumpAndSettle();
+    expect(router.canPop(), isFalse);
+
+    final search = tester.element(find.text('/search'));
+    const url = '/season?a=1&b=2#part';
+    final hint = SearchCatalogHint.fromSource(
+      source: Source('anime').extension,
+      item: ExtensionListItem(title: 'Series', url: url, anilistId: 42),
+    );
+    for (var i = 0; i < 2; i++) {
+      unawaited(DetailPage.open(search, package: 'anime', url: url, hint: hint));
+    }
+    await tester.pumpAndSettle();
+    final first = tester.element(find.text('anime'));
+    final state = GoRouterState.of(first);
+    expect(state.uri.queryParameters['url'], url);
+    expect(state.extra, same(hint));
+    for (var i = 0; i < 2; i++) {
+      unawaited(DetailPage.open(first, package: 'related', url: url));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('related'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('anime'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('/search'), findsOneWidget);
+    expect(router.canPop(), isFalse);
+  });
+
+  testWidgets('reopening the same URL keeps playback requests separate', (tester) async {
+    final router = _testRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    const url = '/anime/73';
+    const history = HistoryPlaybackIntent(
+      package: 'source', url: url, title: 'Series',
+      group: 0, index: 2, episodeName: '3',
+    );
+    final scene = ScenePlaybackIntent(
+      package: 'source', url: url, anilistId: 73, aliases: ['Series'],
+      episode: '5', episodeUrl: '/episode/5', episodeIsAmbiguous: false,
+      runtime: Source('source'), preference: const SourcePreference(),
+    );
+    final home = tester.element(find.text('/'));
+    for (final intent in <Object?>[history, scene, null]) {
+      unawaited(DetailPage.open(
+        home, package: 'source', url: url,
+        history: intent is HistoryPlaybackIntent ? intent : null,
+        scene: intent is ScenePlaybackIntent ? intent : null,
+      ));
+      await tester.pumpAndSettle();
+      final detail = tester.element(find.text('source'));
+      expect(GoRouterState.of(detail).extra, same(intent));
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(router.canPop(), isFalse);
+    }
   });
 
   testWidgets('watch now starts episode one even when the source is reversed', (tester) async {
@@ -96,3 +191,17 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 }
+
+// Use the real tab-retention and navigation code without starting a database
+// or fetching the destination's episodes.
+GoRouter _testRouter() => GoRouter(routes: [
+  for (final path in ['/', '/search'])
+    GoRoute(
+      path: path,
+      pageBuilder: (_, state) => desktopTabPage(state, Text(path)),
+    ),
+  GoRoute(
+    path: '/detail',
+    builder: (_, state) => Text(state.uri.queryParameters['package']!),
+  ),
+]);

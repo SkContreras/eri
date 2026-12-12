@@ -36,6 +36,7 @@ import 'package:jiruhub/views/widgets/detail/episode_timeline_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart' show GoRouter;
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/kitsu_episode_artwork.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -93,7 +94,10 @@ class DetailPage extends StatefulWidget {
           preventDuplicates: false,
         );
       } else {
-        await router.push<void>(location, extra: scene ?? history ?? hint);
+        await GoRouter.of(context).push<void>(
+          location,
+          extra: scene ?? history ?? hint,
+        );
       }
     } finally {
       _opening[origin] = null;
@@ -388,12 +392,14 @@ class _DetailPageState extends State<DetailPage> {
         );
       }
     });
+    // A history timeout can fire while the page is idle.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _openPerson(TMDBCast actor) {
     if (!c.sourceAvailable || actor.id <= 0) return;
     if (Platform.isAndroid) {
-      Get.to(() => DetailPersonPage(id: actor.id, cast: actor));
+      Get.to<void>(() => DetailPersonPage(id: actor.id, cast: actor));
     } else {
       router.push('/person/${actor.id}', extra: actor);
     }
@@ -491,13 +497,14 @@ class _DetailPageState extends State<DetailPage> {
     setState(() => _openingEpisode = true);
     try {
       await _music.stop();
-      if (mounted)
+      if (mounted && _active && c.sourceAvailable) {
         await c.playUnified(
           context,
           episode,
           preference,
           resumeDestination: resumeDestination,
         );
+      }
     } finally {
       if (mounted) setState(() => _openingEpisode = false);
     }
@@ -866,30 +873,30 @@ class _DetailPageState extends State<DetailPage> {
                         // webview
                         IconButton(
                           onPressed: () {
-                            Get.to(
-                              WebViewPage(
-                                extensionRuntime: c.runtime.value!,
+                            final runtime = c.runtime.value;
+                            if (runtime == null || !c.sourceAvailable) return;
+                            Get.to<void>(
+                              () => WebViewPage(
+                                extensionRuntime: runtime,
                                 url: c.url,
                               ),
                             );
                           },
                           icon: const Icon(Icons.public),
                         ),
-                        PopupMenuButton(
+                        PopupMenuButton<String>(
                           icon: const Icon(Icons.more_vert),
+                          onSelected: (_) {
+                            if (mounted && c.sourceAvailable) {
+                              unawaited(c.modifyTMDBBinding());
+                            }
+                          },
                           itemBuilder: (context) {
                             return [
                               if (c.detail != null)
-                                PopupMenuItem(
-                                  child: ListTile(
-                                    title: Text(
-                                      'detail.modify-tmdb-binding'.i18n,
-                                    ),
-                                    onTap: () {
-                                      Get.back();
-                                      c.modifyTMDBBinding();
-                                    },
-                                  ),
+                                PopupMenuItem<String>(
+                                  value: 'tmdb',
+                                  child: Text('detail.modify-tmdb-binding'.i18n),
                                 ),
                             ];
                           },

@@ -260,7 +260,7 @@ class DiscoverGlassPanel extends StatelessWidget {
     final effects = scope?.effects ?? DiscoverEffects.cinematic;
     final active = scope?.active ?? true;
     final animate = active && (scope?.animations ?? true) &&
-        !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context);
+        !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
     DiscoverLight visibleLight(DiscoverLight light) =>
         effects.dynamicLighting ? light : DiscoverArtworkColors.fallback;
     final decoration = effects.shadows && active

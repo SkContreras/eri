@@ -28,9 +28,12 @@ class MainController extends GetxController {
 
   void _publish(List<Widget> items) {
     final revision = ++_revision;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    final scheduler = SchedulerBinding.instance;
+    scheduler.addPostFrameCallback((_) {
       if (!isClosed && revision == _revision) actions.assignAll(items);
     });
+    // A post-frame callback alone does not request a frame on an idle tab.
+    scheduler.ensureVisualUpdate();
   }
 
   @override

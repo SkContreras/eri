@@ -276,7 +276,7 @@ class DetailPageController extends GetxController {
         child: fluent.IconButton(
           icon: const Icon(fluent.FluentIcons.more),
           onPressed: () {
-            _flyoutController.showFlyout(builder: (context) {
+            _flyoutController.showFlyout<void>(builder: (context) {
               return SizedBox(
                 width: 300,
                 child: Card(
@@ -345,7 +345,9 @@ class DetailPageController extends GetxController {
   }
 
   // 修改 tmdb 绑定
-  modifyTMDBBinding() async {
+  Future<void> modifyTMDBBinding() async {
+    final selected = detail;
+    if (selected == null || !_sourceAvailable) return;
     // 判断是否有 key
     if (JiruHubStorage.getSetting(SettingKey.tmdbKey) == "") {
       showPlatformSnackbar(
@@ -356,17 +358,16 @@ class DetailPageController extends GetxController {
       return;
     }
 
-    dynamic data;
+    final Object? data;
     if (Platform.isAndroid) {
-      data = await Get.to(TMDBBinding(
-        title: detail!.title,
-      ));
+      data = await Get.to<Object?>(() => TMDBBinding(title: selected.title));
     } else {
-      data = await fluent.showDialog(
+      data = await fluent.showDialog<Object?>(
         context: currentContext,
-        builder: (context) => TMDBBinding(title: detail!.title),
+        builder: (context) => TMDBBinding(title: selected.title),
       );
     }
+    if (!_sourceAvailable || !identical(selected, detail)) return;
     if (data is Map && data['id'] is int && data['media_type'] is String) {
       await getRemoteTMDBDetail(
         id: data['id'] as int,
@@ -530,7 +531,7 @@ class DetailPageController extends GetxController {
         final origin=_origin(selected,seed.id);
         if(origin!=null&&meta!=null&&UnifiedEpisodeCatalog.build(structure,meta,[origin]).playable){
           corroborated=true;
-          if(tmdbDetail==null)tmdbDetail=meta;
+          tmdbDetail ??= meta;
         }
       }
       if(!corroborated||!current())return;
@@ -849,7 +850,9 @@ class DetailPageController extends GetxController {
     final token=DiscoverCancellation();
     _selectionCancellation?.cancel('New playback selection');
     _selectionCancellation=token;
-    bool active()=>!_closed&&context.mounted&&_sourceAvailable&&AnimeDiscovery.metadataEnabled&&
+    final route = ModalRoute.of(context);
+    bool active()=>!_closed&&context.mounted&&route?.isCurrent!=false&&
+      _sourceAvailable&&AnimeDiscovery.metadataEnabled&&
       identical(_selectionCancellation,token)&&!token.cancelled;
     var selected=currentEpisode;
     var options=ranked;
@@ -880,7 +883,7 @@ class DetailPageController extends GetxController {
           canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),
           prepared:choice.watch,preparedManifest:choice.manifest,extractionMs:choice.extractionMs,
           sourceMode:preference.mode,releaseId:selected.release.id,recoverableKeys:recoverable);
-      if(outcome is! CatalogPlaybackRecovery||!active()||!recoverable.contains(outcome.key))return;
+      if(outcome == null ||!active()||!recoverable.contains(outcome.key))return;
       // Pop completion is NOT native disposal completion.
       try{await outcome.released.timeout(const Duration(seconds:15));}catch(_){break;}
       if(!active())return;
@@ -917,7 +920,7 @@ class DetailPageController extends GetxController {
         canonicalKeys:{segment.index:binding.key},canonicalEditions:{segment.index:binding.edition},
         releaseId:binding.key.releaseId,recoverableKeys:recoverableKeys.contains(binding.key)?{binding.key}:{},
         playbackWindow:window);
-      if(result is! CatalogPlaybackRecovery||!active()||result.key!=binding.key)return null;
+      if(result == null ||!active()||result.key!=binding.key)return null;
       if(!result.segmentCompleted)return result;
       // The next fragment cannot start until native player teardown finishes.
       try{await result.released.timeout(const Duration(seconds:15));}catch(_){return null;}
@@ -1098,7 +1101,7 @@ class DetailPageController extends GetxController {
     }
   }
 
-  goWatch(
+  Future<CatalogPlaybackRecovery?> goWatch(
     BuildContext context,
     List<ExtensionEpisode> urls,
     int index,
@@ -1113,7 +1116,13 @@ class DetailPageController extends GetxController {
     int? releaseId,
     Set<CanonicalEpisodeKey> recoverableKeys=const {},
   }) async {
-    if (index < 0 || index >= urls.length || detail == null || _closed) return;
+    if (!context.mounted || index < 0 || index >= urls.length ||
+        detail == null || _closed) {
+      return null;
+    }
+    final route = ModalRoute.of(context);
+    bool current() => context.mounted && route?.isCurrent != false && !_closed;
+    if (!current()) return null;
     if (!_sourceAvailable) {
       showPlatformSnackbar(
         context: currentContext,
@@ -1126,7 +1135,7 @@ class DetailPageController extends GetxController {
         ),
         severity: fluent.InfoBarSeverity.error,
       );
-      return;
+      return null;
     }
 
     final targetPackage=destination?.source.package??package;
@@ -1136,7 +1145,7 @@ class DetailPageController extends GetxController {
     bool targetAvailable()=>_sourceAvailable&&targetRuntime!=null&&
       identical(ExtensionUtils.runtimes[targetPackage],targetRuntime)&&
       SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
-    if(!targetAvailable())return;
+    if (!targetAvailable()) return null;
     if (type == ExtensionType.bangumi) {
       final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
@@ -1155,34 +1164,36 @@ class DetailPageController extends GetxController {
         try {
           watchData = prepared??(await targetRuntime!.watch(urls[index].url) as ExtensionBangumiWatch);
         } catch (e) {
+          if (!current() || !targetAvailable()) return null;
           showPlatformSnackbar(
             context: currentContext,
             content: e.toString().split('\n')[0],
             severity: fluent.InfoBarSeverity.error,
           );
-          return;
+          return null;
         }
         try {
-          if (!targetAvailable() || !context.mounted) return;
+          if (!targetAvailable() || !current()) return null;
           if (watchData.type == ExtensionWatchBangumiType.browser) {
             if (!await ExternalBrowserService.openWeb(watchData.url) &&
-                context.mounted) {
+                current()) {
               showPlatformSnackbar(
                 context: currentContext,
                 content: 'No se pudo abrir el episodio en el navegador.',
                 severity: fluent.InfoBarSeverity.error,
               );
             }
-            return;
+            return null;
           }
           if (GetPlatform.isMobile) {
             await launchMobileExternalPlayer(watchData.url, player);
-            return;
+            return null;
           }
           await launchDesktopExternalPlayer(watchData.url, player,
               watchData.headers ?? {}, watchData.subtitles ?? []);
-          return;
+          return null;
         } catch (e) {
+          if (!current() || !targetAvailable()) return null;
           showPlatformSnackbar(
             context: currentContext,
             content: e.toString().split('\n')[0],
@@ -1192,7 +1203,7 @@ class DetailPageController extends GetxController {
       }
     }
 
-    if (!targetAvailable() || !context.mounted) return;
+    if (!targetAvailable() || !current()) return null;
     if(playbackWindow!=null&&JiruHubStorage.getSetting(SettingKey.videoPlayer).toString()!='built-in'){
       showPlatformSnackbar(context:context,content:Localizations.localeOf(context).languageCode=='es'
         ?'Los intervalos verificados requieren el reproductor integrado.':'Reviewed intervals require the built-in player.');

@@ -2159,7 +2159,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           style: const TextStyle(color: Colors.white),
           child: DiscoverEffectsScope(
             effects: effects,
-            active: TickerMode.of(context),
+            active: TickerMode.valuesOf(context).enabled,
             animations: widget.animations,
             child: LayoutBuilder(
               builder: (context, constraints) {

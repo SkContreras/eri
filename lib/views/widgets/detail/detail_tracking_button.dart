@@ -50,19 +50,20 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
 
   Future<void> _track(AnilistType anilistType) async {
     if (c.aniListID.value.isEmpty) {
-      dynamic data;
+      final title = c.detail!.title;
+      final Object? data;
       if (Platform.isAndroid) {
-        data = await Get.to(
-          AnilistBindingDialog(
-            title: c.detail!.title,
+        data = await Get.to<Object?>(
+          () => AnilistBindingDialog(
+            title: title,
             type: anilistType,
           ),
         );
       } else {
-        data = await fluent.showDialog(
+        data = await fluent.showDialog<Object?>(
           context: currentContext,
           builder: (context) => AnilistBindingDialog(
-            title: c.detail!.title,
+            title: title,
             type: anilistType,
           ),
         );
