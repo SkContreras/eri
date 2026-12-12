@@ -4,6 +4,8 @@ from PIL import Image
 
 work = pathlib.Path(os.environ['RUNNER_TEMP'])
 rows = json.load(open('extensions/anime_db.json'))['animes']
+rows += [dict(title=t,id=str(i+900000),cover="https://cdn.myanimelist.net/images/anime/"+c+".jpg",genres="") for i,(t,c) in enumerate([
+("Frieren","1015/138006"),("Death Note","9/9453"),("Cowboy Bebop","4/19644"),("Fullmetal Alchemist: Brotherhood","1208/94745"),("Steins;Gate","1935/127974"),("Hunter x Hunter","1337/99013"),("One Punch Man","12/76049"),("Violet Evergarden","1795/95088"),("Toradora!","13/22128"),("Your Name","5/87048"),("Attack on Titan","10/47347"),("Demon Slayer","1286/99889"),("Naruto","13/17405"),("Jujutsu Kaisen","1171/109222"),("Spy x Family","1441/122795")])]
 def read(url, limit, timeout=8):
     request = urllib.request.Request(url, headers={'User-Agent': 'Sameeri-UI-preview/1.0'})
     with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -30,5 +32,5 @@ def fetch(pair):
         return None
 with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
     downloaded = [row for row in pool.map(fetch, enumerate(rows)) if row]
-(work / 'covers.json').write_text(json.dumps(downloaded))
+(work / 'covers.json').write_text(json.dumps(list({r["title"]:r for r in downloaded}.values())[:9]))
 print(f'{len(downloaded)} portadas disponibles para la vista previa.')

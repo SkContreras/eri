@@ -24,7 +24,7 @@ void main() {
   for (final width in [1480, 1648]) {
     testWidgets('render Discover at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width.toDouble(), 640);
+      tester.view.physicalSize = Size(width.toDouble(), width==1480 ? 425 : 572);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final layout = DiscoverGridLayout.resolve(width - DiscoverGridLayout.panelPadding.horizontal);
@@ -66,7 +66,7 @@ void main() {
       addTearDown(ctl.dispose);
       final boundary = GlobalKey<State<StatefulWidget>>();
       final results = [SearchResult(runitme: Source('Catálogo de muestra'), result: entries, completed: true)];
-      await tester.pumpWidget(RepaintBoundary(child:MaterialApp(navigatorKey: rootNavigatorKey,
+      await tester.pumpWidget(RepaintBoundary(child:MaterialApp(debugShowCheckedModeBanner:false,navigatorKey: rootNavigatorKey,
         locale: const Locale('es'), supportedLocales: const [Locale('es')],
         localizationsDelegates: [FlutterI18nDelegate(translationLoader: FileTranslationLoader(
           basePath: 'assets/i18n', fallbackFile: 'en', forcedLocale: const Locale('es'))),
