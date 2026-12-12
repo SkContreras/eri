@@ -1,13 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:ui' as ui;
 import 'package:get/get.dart';
-import 'package:palette_generator/palette_generator.dart';
+import 'package:jiruhub/theme/artwork_colors.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
 class PaletteController extends GetxController {
   final palette = SameeriPalette.fallback.obs;
-
-  // A detail route owns its shell tint only while visible. The featured
-  // carousel's palette stays intact underneath stacked routes.
   final _overlay = Rxn<SameeriPalette>();
   Object? _owner;
   SameeriPalette get chrome => _overlay.value ?? palette.value;
@@ -18,47 +15,39 @@ class PaletteController extends GetxController {
     _overlay.value = colors;
   }
 
-  final _cache = <String, SameeriPalette>{};
-  int _request = 0;
-  String? _pendingKey;
-  Future<void> _queue = Future.value();
+  final _cache = DiscoverPaletteCache(capacity: 64, maxPending: 2);
+  String? _title, _image;
+  int _generation = 0;
+  bool _sampled = false;
 
-  void reset() {
-    _request++;
-    _pendingKey = null;
-    palette.value = SameeriPalette.fallback;
+  void selectFeatured(String title, String? image) {
+    if (title == _title && image == _image) return;
+    _generation++;
+    _cache.cancelPending();
+    _title = title;
+    _image = image;
+    final light = image == null ? null : _cache.lookup(image);
+    _sampled = light != null;
+    palette.value = light == null
+        ? SameeriPalette.forTitle(title)
+        : SameeriPalette.fromArtwork(light.accent, light.alternate);
   }
 
-  Future<void> updateFrom(ImageProvider<Object> image, {required String key}) async {
-    if (_pendingKey == key) return;
-    final request = ++_request;
-    _pendingKey = key;
-    final hit = _cache.remove(key);
-    if (hit != null) {
-      _cache[key] = hit;
-      _pendingKey = null;
-      palette.value = hit;
-      return;
-    }
-    _queue = _queue.then((_) async {
-      if (request != _request) return;
-      try {
-        // A stalled backdrop must not block every subsequent selection.
-        final generator = await PaletteGenerator.fromImageProvider(
-          image,
-          size: const Size(240, 135),
-          maximumColorCount: 20,
-          timeout: const Duration(seconds: 5),
-        );
-        final result = _cache[key] = SameeriPalette.fromGenerator(generator);
-        if (_cache.length > 64) _cache.remove(_cache.keys.first);
-        if (request == _request) palette.value = result;
-      } catch (_) {
-        if (request == _request) palette.value = SameeriPalette.fallback;
-      } finally {
-        if (request == _request) _pendingKey = null;
-      }
-    });
-    await _queue;
+  /// HeroArtwork lends its already decoded frame. A slow image can never
+  /// replace the palette of a newer carousel selection.
+  Future<void> sampleFeatured(String title, String image, ui.Image frame) async {
+    if (_sampled || title != _title || image != _image) return;
+    final generation = _generation;
+    final light = await _cache.request(image, frame);
+    if (generation != _generation || light == null || _sampled) return;
+    _sampled = true;
+    palette.value = SameeriPalette.fromArtwork(light.accent, light.alternate);
+  }
+
+  @override
+  void onClose() {
+    _generation++;
+    _cache.dispose();
+    super.onClose();
   }
 }

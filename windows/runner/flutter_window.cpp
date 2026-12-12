@@ -70,6 +70,30 @@ uint32_t ReadPngUint32(const uint8_t* data) {
          (static_cast<uint32_t>(data[2]) << 8) | data[3];
 }
 
+// Publish only the normalized PNG selected by the user. Ownership passes
+// to Windows on success. Do not clear the clipboard if allocation fails.
+bool CopySceneFrame(HWND window, const std::vector<uint8_t>& bytes) {
+  const UINT format = RegisterClipboardFormatW(L"PNG");
+  if (!window || !format || bytes.empty() || bytes.size() > 4u * 1024u * 1024u) {
+    return false;
+  }
+  HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes.size());
+  if (!memory) return false;
+  void* destination = GlobalLock(memory);
+  if (!destination) {
+    GlobalFree(memory);
+    return false;
+  }
+  std::memcpy(destination, bytes.data(), bytes.size());
+  GlobalUnlock(memory);
+  if (OpenClipboard(window)) {
+    ClipboardGuard guard;
+    if (EmptyClipboard() && SetClipboardData(format, memory)) return true;
+  }
+  GlobalFree(memory);
+  return false;
+}
+
 SceneClipboardImage ReadSceneClipboardImage() {
   if (!OpenClipboard(nullptr)) return {{}, "clipboard_unavailable"};
   ClipboardGuard guard;
@@ -202,7 +226,16 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "sameeri/anime_scene_clipboard",
       &flutter::StandardMethodCodec::GetInstance());
   clipboard_channel_->SetMethodCallHandler(
-      [](const auto& call, auto result) {
+      [this](const auto& call, auto result) {
+        if (call.method_name() == "copyFrame") {
+          const auto* frame = std::get_if<std::vector<uint8_t>>(call.arguments());
+          if (frame && CopySceneFrame(GetHandle(), *frame)) {
+            result->Success();
+          } else {
+            result->Error("clipboard_unavailable");
+          }
+          return;
+        }
         if (call.method_name() != "readImage") {
           result->NotImplemented();
           return;

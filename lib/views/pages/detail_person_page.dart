@@ -56,6 +56,7 @@ class _DetailPersonPageState extends State<DetailPersonPage>
           profile == HomePerformanceProfile.economy
               ? null
               : DiscoverArtworkColors.key(portrait, null),
+          identity: 'person:${widget.id}',
           scope: context,
         );
         final accent = colors.accent;

@@ -1347,6 +1347,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                         opacity: panoramic == null ? 0.30 : 1.0,
                         child: _DetailBackdrop(
                           url: backdrop,
+                          onDecoded: posterUrl == null ? sampleArtwork : null,
+                          request: paletteRevision,
                           headers: panoramic == null
                               ? presentation.coverHeaders
                               : presentation.backdropHeaders,
@@ -2399,9 +2401,14 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     _reportRelease();
     final effects = DiscoverEffects.fromProfile(widget.profile);
     final presentation = _presentation;
-    useArtwork(effects.dynamicLighting
-        ? DiscoverArtworkColors.key(presentation.cover, presentation.coverHeaders)
-        : null);
+    final id = presentation.aniListId;
+    useArtwork(
+      effects.dynamicLighting
+          ? DiscoverArtworkColors.key(presentation.cover, presentation.coverHeaders) ??
+              DiscoverArtworkColors.key(presentation.backdrop, presentation.backdropHeaders)
+          : null,
+      identity: id == null ? 'title:${presentation.title}' : 'anilist:$id',
+    );
     return Theme(
       data: colors.materialTheme(Theme.of(context)),
       child: Material(
@@ -2529,12 +2536,16 @@ class _SynopsisState extends State<_Synopsis> {
 class _DetailBackdrop extends StatelessWidget {
   const _DetailBackdrop({
     required this.url,
+    this.onDecoded,
+    this.request = 0,
     this.headers,
     this.fallback,
     this.fallbackHeaders,
     required this.profile,
   });
   final String url;
+  final ValueChanged<ui.Image>? onDecoded;
+  final int request;
   final String? fallback;
   final Map<String, String>? headers, fallbackHeaders;
   final HomePerformanceProfile profile;
@@ -2547,8 +2558,7 @@ class _DetailBackdrop extends StatelessWidget {
       HomePerformanceProfile.balanced => 1280,
       HomePerformanceProfile.cinematic => 1600,
     };
-    return Image(
-      image: ResizeImage(
+    final provider = ResizeImage(
         NetworkImage(
           address,
           headers: PublicCoverRequest.headers(address, headers),
@@ -2557,7 +2567,15 @@ class _DetailBackdrop extends StatelessWidget {
         height: (width * 9 / 16).round(),
         policy: ResizeImagePolicy.fit,
         allowUpscaling: false,
-      ),
+      );
+    return Image(
+      image: provider,
+      frameBuilder: (_, child, index, synchronous) {
+        final sample = onDecoded;
+        if (sample == null || index == null) return child;
+        return DecodedCoverProbe(provider: provider, request: request,
+            onDecoded: sample, child: child);
+      },
       alignment: const Alignment(1, -0.85),
       fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
@@ -2842,7 +2860,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
               if (progress?.completed == true)
                 Icon(Icons.check_circle, size: 16, color: accent)
               else if (w.current)
-                const Icon(Icons.play_circle_fill, size: 17, color: accent),
+                Icon(Icons.play_circle_fill, size: 17, color: accent),
             ],
           ),
           if (w.subtitle?.isNotEmpty == true) ...[

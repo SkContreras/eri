@@ -86,6 +86,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
       widget.dynamicLighting
           ? DiscoverArtworkColors.key(item.cover, item.coverHeaders)
           : null,
+      identity: item.identity,
       tintShell: false,
     );
     final format = switch (item.artworkFormat) {

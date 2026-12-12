@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/anime_theme.dart';
@@ -60,6 +61,21 @@ class MusicController extends ChangeNotifier {
   bool get muted => _muted;
   bool get autoAdvance => _autoAdvance;
   bool get repeat => _repeat;
+
+  Future<Uint8List?> sampleFrame() async {
+    final generation = _generation;
+    final player = _player;
+    if (!playing || !_current(generation) || _source != MusicSource.video ||
+        player is! MusicFrameSampler) return null;
+    try {
+      final pixels = await (player as MusicFrameSampler).sampleFrame();
+      return playing && _current(generation) && identical(player, _player)
+          ? pixels : null;
+    } catch (_) {
+      // A decoder without an available frame must never interrupt playback.
+      return null;
+    }
+  }
 
   void setYouTubeSurfaceFits(bool fits) => _youtubeSurfaceFits = fits;
 

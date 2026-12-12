@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
-import 'package:jiruhub/views/pages/search/discover_lighting.dart';
+import 'package:jiruhub/theme/artwork_colors.dart';
 
 /// A visible destination may tint the desktop chrome without changing Home.
 /// Clear only our own tint when another destination covers or replaces us.
@@ -40,14 +40,24 @@ mixin ArtworkPalette<T extends StatefulWidget> on State<T> {
   final _cache = DiscoverPaletteCache(capacity: 8, maxPending: 3);
   String? _artKey;
   DiscoverLight? _lastLight;
-  SameeriPalette? _local;
+  SameeriPalette? _local, _fallback;
+  String? _identity;
   final _tint = ArtworkTint();
   bool _artVisible = false;
   int _revision = 0;
   int get paletteRevision => _revision;
   late SameeriPalette colors;
 
-  void useArtwork(String? key, {bool tintShell = true, BuildContext? scope}) {
+  void useArtwork(String? key, {
+    String? identity,
+    SameeriPalette? live,
+    bool tintShell = true,
+    BuildContext? scope,
+  }) {
+    if (identity != _identity) {
+      _identity = identity;
+      _fallback = identity == null ? null : SameeriPalette.forTitle(identity);
+    }
     final host = scope ?? context;
     final visible = TickerMode.valuesOf(host).enabled &&
         (ModalRoute.isCurrentOf(host) ?? true);
@@ -63,8 +73,9 @@ mixin ArtworkPalette<T extends StatefulWidget> on State<T> {
       _local = light == null ? null :
           SameeriPalette.fromArtwork(light.accent, light.alternate);
     }
-    colors = _local ?? SameeriPalette.inherited(host);
-    _tint.show(visible && tintShell ? _local : null);
+    final active = live ?? _local ?? _fallback;
+    colors = active ?? SameeriPalette.inherited(host);
+    _tint.show(visible && tintShell ? active : null);
   }
 
   ValueChanged<ui.Image>? get sampleArtwork {

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/data/services/anime_scene_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
+import 'package:jiruhub/data/services/anime_scene_sources.dart';
+import 'package:jiruhub/views/dialogs/anime_scene_sources_dialog.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -214,6 +216,47 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     if (bytes == null || bytes.isEmpty) throw const SceneLookupFailure('clipboardEmpty');
     return [await normalizeSceneImage(bytes)];
   });
+
+  Future<void> _source(SceneSource source) async {
+    if (_busy || _frames.isEmpty) return;
+    final choice = await showDialog<SceneImport>(
+      context: context,
+      builder: (_) => AnimeSceneSourcesDialog(
+        source: source, frames: _frames, spanish: _t('es', 'en') == 'es',
+      ),
+    );
+    if (!mounted || _busy || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    if (choice == SceneImport.clipboard) await _paste();
+    if (choice == SceneImport.file) await _pick();
+  }
+
+  Widget _sources(BuildContext context) {
+    final lowConfidence = _result != null &&
+        (_result!.matches.isEmpty || _result!.matches.first.similarity < .90);
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(lowConfidence
+            ? _t('¿La escena no coincide? Prueba otra fuente.', 'No close match? Try another source.')
+            : _t('Buscar la imagen original', 'Find the original image'),
+          style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final engine in SceneSource.values)
+            OutlinedButton.icon(
+              key: ValueKey('scene-source-${engine.name}'),
+              onPressed: _busy ? null : () => _source(engine),
+              icon: Icon(switch (engine) {
+                SceneSource.yandex => Icons.image_search_rounded,
+                SceneSource.sauce => Icons.draw_outlined,
+                SceneSource.iqdb => Icons.collections_outlined,
+              }, size: 18),
+              label: Text(engine.label),
+            ),
+        ]),
+      ]),
+    );
+  }
 
   Future<void> _identify() async {
     if (_busy || _frames.isEmpty) return;
@@ -820,6 +863,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                           : const EdgeInsets.all(16),
                       children: [
                         _composer(context, wide: wide),
+                        if (_frames.isNotEmpty) _sources(context),
                         if (_error != null)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 12),

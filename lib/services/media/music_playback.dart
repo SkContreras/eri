@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/preview_event.dart';
@@ -24,6 +25,12 @@ abstract interface class MusicPlaybackBackend {
   Future<void> dispose();
 }
 
+/// Only native video can lend pixels. Embedded players and audio don't need
+/// access to a window, screen capture permission or a second media stream.
+abstract interface class MusicFrameSampler {
+  Future<Uint8List?> sampleFrame();
+}
+
 abstract interface class MusicVideoSurface {
   Widget? get surface;
   Future<void> setMuted(bool muted);
@@ -41,7 +48,7 @@ FutureOr<MusicPlaybackBackend> createMusicPlayer(MusicSource source) async {
   return MediaKitMusicBackend(video: source == MusicSource.video);
 }
 
-class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface {
+class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, MusicFrameSampler {
   MediaKitMusicBackend({bool video = false})
     : _player = Player(
         configuration: const PlayerConfiguration(title: 'Sameeri — Music'),
@@ -62,6 +69,12 @@ class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface {
 
   @override
   Widget? get surface => _surface;
+  @override
+  Future<Uint8List?> sampleFrame() async {
+    final platform = _player.platform;
+    if (_surface == null || platform is! NativePlayer) return null;
+    return platform.screenshot(format: null, sampleColors: true);
+  }
   @override
   Stream<bool> get playing => _player.stream.playing;
   @override

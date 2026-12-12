@@ -199,6 +199,27 @@ void main() {
     binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
   });
 
+  testWidgets('reverse engines are opt-in and leave trace results intact', (tester) async {
+    var sent = 0;
+    await _show(tester, lookup: AnimeSceneLookup(transport: (bytes, token) async {
+      sent++;
+      return _response();
+    }));
+    expect(find.text('IQDB'), findsNothing);
+    await _recognize(tester);
+    for (final label in ['Yandex Visual Search', 'SauceNAO', 'IQDB']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+    expect(sent, 1);
+    expect(find.text('Recognized anime'), findsOneWidget);
+  });
+
   testWidgets('Ctrl+V previews locally, Identify returns a clickable anime and episode', (tester) async {
     var requests = 0;
     SceneMatch? resolved;

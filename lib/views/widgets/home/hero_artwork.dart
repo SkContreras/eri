@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 /// Returns the largest proportional image area without excessive upscaling.
@@ -15,10 +16,11 @@ Size heroArtworkSize(Size pixels, Size viewport, double dpr, {bool cover = true}
 
 class HeroArtwork extends StatefulWidget {
   const HeroArtwork({super.key, required this.provider,
-    required this.onFailure, this.cover = true, this.gapless = false,
+    required this.onFailure, this.onDecoded, this.cover = true, this.gapless = false,
     this.alignment = Alignment.centerRight});
   final ImageProvider<Object> provider;
   final VoidCallback onFailure;
+  final ValueChanged<ui.Image>? onDecoded;
   final bool cover, gapless;
   final Alignment alignment;
 
@@ -40,6 +42,16 @@ class _HeroArtworkState extends State<HeroArtwork> {
     }
   }
 
+  void _publish(ImageInfo info) {
+    if (widget.onDecoded == null) return;
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _generation && identical(info, _info)) {
+        widget.onDecoded?.call(info.image);
+      }
+    });
+  }
+
   void _resolve() {
     final stream = widget.provider.resolve(createLocalImageConfiguration(context));
     if (_stream?.key == stream.key) return;
@@ -52,6 +64,7 @@ class _HeroArtworkState extends State<HeroArtwork> {
       if (!mounted || generation != _generation) { info.dispose(); return; }
       _releaseImage();
       _info = info;
+      _publish(info);
       if (!synchronous) setState(() {});
     }, onError: (error, stack) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -67,7 +80,11 @@ class _HeroArtworkState extends State<HeroArtwork> {
   @override
   void didUpdateWidget(covariant HeroArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.provider != widget.provider) _resolve();
+    if (oldWidget.provider != widget.provider) {
+      _resolve();
+    } else if (oldWidget.onDecoded == null && _info != null) {
+      _publish(_info!);
+    }
   }
 
   @override

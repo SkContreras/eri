@@ -14,6 +14,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/views/widgets/artwork_palette.dart';
+import 'package:jiruhub/theme/video_palette.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
 import 'package:jiruhub/views/widgets/detail/music_waveform.dart';
@@ -29,15 +30,58 @@ class MusicLibraryPage extends StatefulWidget {
 class _MusicLibraryPageState extends State<MusicLibraryPage>
     with WidgetsBindingObserver, WindowListener, ArtworkPalette<MusicLibraryPage> {
   Color get _accent => colors.accent;
+  Duration get _colorDuration => _profile == HomePerformanceProfile.economy ||
+      MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero : const Duration(milliseconds: 420);
   AnimeTheme? _selection;
 
   AnimeTheme? get _activeTrack =>
       _player.enabled ? _player.current ?? _player.queue.firstOrNull : null;
 
+  final _clock = Stopwatch()..start();
+  Duration _nextSample = Duration.zero;
+  bool _sampling = false;
+  bool _visible = false;
+  VideoPalette? _video;
+  HomePerformanceProfile _profile = HomePerformanceProfile.balanced;
+
   void _trackChanged() {
-    // Position updates should only rebuild the transport, not its theme.
-    if (mounted && !identical(_selection, _activeTrack)) {
-      setState(() => _selection = _activeTrack);
+    if (!mounted) return;
+    final track = _activeTrack;
+    final native = _player.source == MusicSource.video &&
+        _player.state != MusicPlaybackState.idle;
+    final changed = _selection?.key != track?.key ||
+        _selection?.videoUrl != track?.videoUrl;
+    if (!identical(_selection, track) || (!native && _video != null) ||
+        (_player.loading && _video != null)) {
+      setState(() {
+        _selection = track;
+        if (changed || !native || _player.loading) {
+          _video = null;
+          _nextSample = Duration.zero;
+        }
+      });
+    }
+    // Drive sampling from playback ticks. No timer or second player.
+    if (!native || !_visible || !_player.playing || _sampling ||
+        _profile == HomePerformanceProfile.economy ||
+        _player.position < const Duration(milliseconds: 250) ||
+        _clock.elapsed < _nextSample) return;
+    _nextSample = _clock.elapsed + (_profile == HomePerformanceProfile.cinematic
+        ? const Duration(milliseconds: 1400)
+        : const Duration(milliseconds: 2600));
+    unawaited(_sampleVideo(_video ??= VideoPalette()));
+  }
+
+  Future<void> _sampleVideo(VideoPalette video) async {
+    _sampling = true;
+    try {
+      final bytes = await _player.sampleFrame();
+      if (!mounted || !_visible || !identical(video, _video) ||
+          bytes == null || _profile == HomePerformanceProfile.economy) return;
+      if (video.accept(bytes)) setState(() {});
+    } finally {
+      _sampling = false;
     }
   }
 
@@ -105,6 +149,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       });
     }
     _routeCurrent = current;
+    _visible = current && (ModalRoute.isCurrentOf(context) ?? true);
   }
 
   @override
@@ -310,7 +355,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       final youtube = _player.source == MusicSource.youtube;
       final surface = youtube && !fits ? null : _player.surface;
 
-      return DecoratedBox(
+      return AnimatedContainer(
+        duration: _colorDuration,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [Color.lerp(colors.surface, _accent, .10)!, colors.background],
@@ -750,7 +796,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     final maximum = duration > 0 ? duration : 1.0;
     final position = (_seeking ?? _player.position.inMilliseconds.toDouble())
         .clamp(0.0, maximum);
-    return DecoratedBox(
+    return AnimatedContainer(
+      duration: _colorDuration,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [Color.lerp(colors.surface, _accent, .12)!, colors.background],
@@ -953,13 +1000,17 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   @override
   Widget build(BuildContext context) {
     final track = _selection;
-    final profile = HomePerformanceProfile.parse(
+    _profile = HomePerformanceProfile.parse(
       JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
     );
-    useArtwork(track == null || profile == HomePerformanceProfile.economy
-        ? null
-        : '${track.key}|${track.artworkUrl}|${track.videoUrl}');
-    return Theme(
+    final economy = _profile == HomePerformanceProfile.economy;
+    useArtwork(
+      track == null || economy ? null : '${track.key}|${track.artworkUrl}|${track.videoUrl}',
+      identity: track?.key,
+      live: economy ? null : _video?.current,
+    );
+    return AnimatedTheme(
+      duration: _colorDuration,
       data: colors.materialTheme(Theme.of(context)),
       child: SafeArea(
         child: LayoutBuilder(

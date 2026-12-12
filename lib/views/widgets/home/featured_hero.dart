@@ -310,14 +310,16 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     return FileImage(File(source));
   }
 
+  String _imageKey(String source) => PublicCoverRequest.cacheKey(source,
+      source == widget.item.cover ? widget.item.coverHeaders : null) ?? source;
+
   void _updatePalette() {
     if (!_visible) return;
     final images = _images;
-    if (_imageIndex >= images.length) { _pc.reset(); return; }
-    final source = images[_imageIndex].source;
-    _pc.updateFrom(_provider(source), key: PublicCoverRequest.cacheKey(source,
-      source == widget.item.cover ? widget.item.coverHeaders : null) ?? source);
+    _pc.selectFeatured(widget.item.identity,
+        _imageIndex < images.length ? _imageKey(images[_imageIndex].source) : null);
   }
+
   late final _mediaController = widget.mediaController ?? FeaturedMediaController();
   bool get _youtubeSurface => _mediaController.surfaceSource == TrailerSource.youtube;
   String? _previewKey;
@@ -686,6 +688,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final image = current == null ? const SizedBox.expand() : HeroArtwork(
       key: ValueKey(identity), gapless: true,
       provider: _provider(current.source),
+      onDecoded: !_visible ? null : (frame) {
+        if (!mounted || !_visible || identity != widget.item.identity ||
+            imageIndex != _imageIndex || imageIndex >= _images.length ||
+            _images[imageIndex].source != current.source) return;
+        _updatePalette();
+        unawaited(_pc.sampleFeatured(identity, _imageKey(current.source), frame));
+      },
       alignment: current.poster ? Alignment.center : Alignment.centerRight,
       onFailure: () {
         if (!mounted || identity != widget.item.identity || imageIndex != _imageIndex ||

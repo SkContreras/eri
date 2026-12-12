@@ -1168,6 +1168,7 @@ class NativePlayer extends PlatformPlayer {
   Future<Uint8List?> screenshot(
       {String? format = 'image/jpeg',
       bool synchronized = true,
+      bool sampleColors = false,
       bool includeLibassSubtitles = false}) async {
     Future<Uint8List?> function() async {
       if (![
@@ -1195,6 +1196,7 @@ class NativePlayer extends PlatformPlayer {
           NativeLibrary.path,
           format,
           includeLibassSubtitles,
+          sampleColors,
         ),
       );
     }
@@ -2724,12 +2726,14 @@ class _ScreenshotData {
   final String lib;
   final String? format;
   final bool includeLibassSubtitles;
+  final bool sampleColors;
 
   const _ScreenshotData(
     this.ctx,
     this.lib,
     this.format,
     this.includeLibassSubtitles,
+    this.sampleColors,
   );
 }
 
@@ -2753,7 +2757,8 @@ Uint8List? _screenshot(_ScreenshotData data) {
   final pointers = args.map<Pointer<Utf8>>((e) {
     return e.toNativeUtf8();
   }).toList();
-  final Pointer<Pointer<Utf8>> arr = calloc.allocate(args.join().length);
+  // mpv_command_ret needs a null-terminated array of pointers.
+  final arr = calloc<Pointer<Utf8>>(pointers.length + 1);
   for (int i = 0; i < args.length; i++) {
     arr[i] = pointers[i];
   }
@@ -2838,7 +2843,26 @@ Uint8List? _screenshot(_ScreenshotData data) {
           }
         case null:
           {
-            image = bytes.sublist(0);
+            if (!data.sampleColors) {
+              image = bytes.sublist(0);
+            } else if (w > 0 && h > 0 && stride >= w * 4 &&
+                bytes.length >= (h - 1) * stride + w * 4) {
+              // Sample BGR0 at the centers of 32 x 18 cells in this worker.
+              // Only 2304 RGBA bytes cross back to the UI, never a full frame.
+              const columns = 32, rows = 18;
+              image = Uint8List(columns * rows * 4);
+              var out = 0;
+              for (var y = 0; y < rows; y++) {
+                final row = ((2 * y + 1) * h ~/ (2 * rows)) * stride;
+                for (var x = 0; x < columns; x++) {
+                  final offset = row + ((2 * x + 1) * w ~/ (2 * columns)) * 4;
+                  image[out++] = bytes[offset + 2];
+                  image[out++] = bytes[offset + 1];
+                  image[out++] = bytes[offset];
+                  image[out++] = 255;
+                }
+              }
+            }
             break;
           }
       }
