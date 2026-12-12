@@ -215,5 +215,5 @@ class EpisodeProgressStore {
     }
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
   });
-  static Future<void> clear()=>_serial(()=>JiruHubStorage.settings.delete(SettingKey.episodeProgress));
+  static Future<void> clear()=>_serial(()=>JiruHubStorage.progress.clear());
 }

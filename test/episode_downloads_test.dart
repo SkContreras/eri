@@ -652,6 +652,38 @@ void main() {
     });
   }
 
+  test('a validated temporary record repairs torn metadata without another transfer',()async {
+    final root=destination('torn'),r=request();
+    final first=EpisodeDownloadManager(directory:()=>root,transport:transport,
+      resolver:(_,__) async*{yield DownloadMedia(base.resolve('mp4'),hls:false);});
+    await first.enqueue(r);
+    await until(()=>first.entryFor(r.id)?.state==DownloadState.completed);
+    final target=File(p.join(root.path,r.id,'record.json'));
+    final temp=File(p.join(root.path,r.id,'record.tmp'));
+    final record=jsonDecode(await target.readAsString()) as Map;
+    record['padding']='x'*(130*1024);
+    await temp.writeAsString(jsonEncode(record),flush:true);
+    await target.writeAsString('{');
+    final restored=EpisodeDownloadManager(directory:()=>root,resolver:(_,__) async*{});
+    await restored.initialize();
+    expect(restored.entryFor(r.id)?.state,DownloadState.completed);
+    expect(await restored.open(r.id),isNotNull);
+    restored.close(r.id);
+    expect(await temp.exists(),isFalse);
+    expect(hits['/mp4'],1);
+    await temp.writeAsString(jsonEncode({...record,'title':'stale'}));
+    final valid=EpisodeDownloadManager(directory:()=>root,resolver:(_,__) async*{});
+    await valid.initialize();
+    expect(valid.entryFor(r.id)?.title,r.title);
+    await target.writeAsString('{');
+    await temp.writeAsString(jsonEncode({...record,'id':'different'}));
+    final invalid=EpisodeDownloadManager(directory:()=>root,resolver:(_,__) async*{});
+    await invalid.initialize();
+    expect(invalid.entryFor(r.id),isNull);
+    expect(await target.readAsString(),'{');
+    expect(await File(p.join(root.path,r.id,'media','episode.mp4')).exists(),isTrue);
+  });
+
   test('reopens unchanged media and detects changed bytes on later opens', () async {
     final root = destination('reopen'), r = request();
     final manager = EpisodeDownloadManager(directory: () => root, transport: transport,

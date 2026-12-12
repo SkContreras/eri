@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/adapters.dart';
 import 'package:isar/isar.dart';
+import 'package:jiruhub/models/storage_revision.dart';
+import 'package:jiruhub/data/services/image_disk_cache.dart';
+import 'package:jiruhub/data/services/progress_snapshot.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/discovery_response_cache.dart';
@@ -13,6 +18,10 @@ import 'package:path/path.dart' as p;
 class JiruHubStorage {
   static late final Isar database;
   static late final Box<dynamic> settings;
+  static final progress = ProgressSnapshot(
+    settings,
+    SettingKey.episodeProgress,
+  );
   static HomeActivityStore? homeActivity;
   static DiscoveryResponseCache? discoveryResponses;
   static const int _lastDatabaseVersion = 2;
@@ -24,72 +33,121 @@ class JiruHubStorage {
     // The path is already resolved by JiruHubDirectory, including probe overrides.
     Hive.init(_path);
     settings = await Hive.openBox<dynamic>("settings");
-    final activity = HomeActivityStore(await Hive.openLazyBox<dynamic>("home_activity"));
+    final activity = HomeActivityStore(
+      await Hive.openLazyBox<dynamic>("home_activity"),
+    );
     await activity.migrate(settings);
     homeActivity = activity;
     // Remote responses are disposable; a damaged optional cache must not prevent startup.
     try {
-      discoveryResponses=DiscoveryResponseCache(await Hive.openLazyBox<dynamic>('discovery_responses'));
-    }catch(_){discoveryResponses=null;}
-    await _initSettings();
-
-    // 初始化数据库
-    database = await Isar.open(
-      [
-        FavoriteSchema,
-        HistorySchema,
-        ExtensionSettingSchema,
-        MangaSettingSchema,
-        JiruHubDetailSchema,
-        TMDBSchema,
-      ],
-      directory: _path,
-    );
-
-    // 数据库升级
-    await performMigrationIfNeeded();
-  }
-
-  static Future<void> performMigrationIfNeeded() async {
-    final currentVersion = await getDatabaseVersion();
-    debugPrint(currentVersion.toString());
-    switch (currentVersion) {
-      case 1:
-        await migrateV1ToV2();
-        break;
-      case 2:
-        return;
-      default:
-        throw Exception('Unknown version: $currentVersion');
+      discoveryResponses = DiscoveryResponseCache(
+        await Hive.openLazyBox<dynamic>('discovery_responses'),
+      );
+    } catch (_) {
+      discoveryResponses = null;
+    }
+    await initializeDefaults();
+    try {
+      await progress.sweep();
+    } on FormatException {
+      // Keep a damaged index untouched. Other library features remain usable.
+      debugPrint('Unable to validate episode progress');
     }
 
-    // 更新到最新版本
-    await settings.put(SettingKey.databaseVersion, _lastDatabaseVersion);
+    // Detect a new profile before Isar creates default.isar.
+    final currentVersion = await getDatabaseVersion();
+    if (currentVersion == 1) {
+      await migrateV1ToV2(_path);
+      await settings.put(SettingKey.databaseVersion, _lastDatabaseVersion);
+    } else if (currentVersion != _lastDatabaseVersion) {
+      throw FormatException('Unknown database version', currentVersion);
+    }
+    database = await Isar.open(schemas, directory: _path);
+    ImageDiskCache.start();
   }
 
-  static Future<void> migrateV1ToV2() async {
-    // Both collections are updated in one awaited transaction. A decoding or
-    // write failure rolls back all database changes before the version advances.
-    await database.writeTxn(() async {
-      final tmdbList = await database.tMDBs.where().findAll();
-      final localIds = <int, int>{};
-      for (final tmdb in tmdbList) {
-        final metadata = TMDBDetail.fromJson(jsonDecode(tmdb.data) as Map<String, dynamic>);
-        tmdb.mediaType = metadata.mediaType;
-        localIds[tmdb.tmdbID] = tmdb.id;
+  static const schemas = [
+    FavoriteSchema,
+    HistorySchema,
+    ExtensionSettingSchema,
+    MangaSettingSchema,
+    JiruHubDetailSchema,
+    TMDBSchema,
+    StorageRevisionSchema,
+  ];
+
+  // Only the v1 upgrade starts a worker. Open the same schema in the worker
+  // and keep both collections and the recovery marker in one transaction.
+  static Future<void> migrateV1ToV2(
+    String directory, {
+    String name = Isar.defaultName,
+    String? testLibrary,
+  }) => Isolate.run(() async {
+    if (testLibrary != null) {
+      await Isar.initializeIsarCore(libraries: {Abi.current(): testLibrary});
+    }
+    final db = Isar.openSync(
+      schemas,
+      directory: directory,
+      name: name,
+      inspector: false,
+      relaxedDurability: false,
+    );
+    try {
+      db.writeTxnSync(() => _remap(db));
+    } finally {
+      await db.close();
+    }
+  });
+
+  static void _remap(Isar db) {
+    final revision = db.storageRevisions.getSync(1);
+    if (revision?.version == _lastDatabaseVersion) return;
+    if (revision != null) throw StateError('Unexpected storage revision');
+    const batchSize = 64;
+    final localIds = <int, int>{};
+    Id? after;
+    while (true) {
+      final rows = db.tMDBs
+          .where()
+          .idGreaterThan(after ?? Isar.minId, include: after == null)
+          .limit(batchSize)
+          .findAllSync();
+      if (rows.isEmpty) break;
+      for (final row in rows) {
+        final metadata = TMDBDetail.fromJson(
+          jsonDecode(row.data) as Map<String, dynamic>,
+        );
+        row.mediaType = metadata.mediaType;
+        localIds[row.tmdbID] = row.id;
       }
-      final details = await database.jiruHubDetails.where().findAll();
+      db.tMDBs.putAllSync(rows);
+      after = rows.last.id;
+      if (rows.length < batchSize) break;
+    }
+    after = null;
+    while (localIds.isNotEmpty) {
+      final rows = db.jiruHubDetails
+          .where()
+          .idGreaterThan(after ?? Isar.minId, include: after == null)
+          .limit(batchSize)
+          .findAllSync();
+      if (rows.isEmpty) break;
       final changed = <JiruHubDetail>[];
-      for (final detail in details) {
-        final localId = localIds[detail.tmdbID];
-        if (localId != null && localId != detail.tmdbID) {
-          detail.tmdbID = localId;
-          changed.add(detail);
+      for (final row in rows) {
+        final id = localIds[row.tmdbID];
+        if (id != null && id != row.tmdbID) {
+          row.tmdbID = id;
+          changed.add(row);
         }
       }
-      if (tmdbList.isNotEmpty) await database.tMDBs.putAll(tmdbList);
-      if (changed.isNotEmpty) await database.jiruHubDetails.putAll(changed);
-    });
+      if (changed.isNotEmpty) db.jiruHubDetails.putAllSync(changed);
+      after = rows.last.id;
+      if (rows.length < batchSize) break;
+    }
+    db.storageRevisions.putSync(
+      StorageRevision()..version = _lastDatabaseVersion,
+    );
   }
 
   // 获取数据库版本
@@ -100,7 +158,7 @@ class JiruHubStorage {
     if (version == null) {
       final path = JiruHubDirectory.getDirectory;
       final dbPath = p.join(path, 'default.isar');
-      if (File(dbPath).existsSync()) {
+      if (await File(dbPath).exists()) {
         return 1;
       }
       // 设置数据库版本并返回最新版本
@@ -112,12 +170,18 @@ class JiruHubStorage {
     throw FormatException('Invalid database version', version);
   }
 
-  static Future<void> _initSettings() async {
-    // Fix wrong repo URL if saved from a previous run
+  static Future<void> initializeDefaults() async {
+    // Collect missing keys first so there is a single Hive append on first
+    // launch and no disk writes for a fully configured profile.
+    final pending = <String, dynamic>{};
+    Future<void> _initSetting(String key, dynamic value) async {
+      if (!settings.containsKey(key)) pending[key] = value;
+    }
+
     const correctRepoUrl = "https://raw.githubusercontent.com/jephersonRD/JiruHub/main";
     final savedUrl = settings.get(SettingKey.jiruhubRepoUrl);
     if (savedUrl != null && savedUrl.toString().contains("jephersonrd.github.io")) {
-      await settings.put(SettingKey.jiruhubRepoUrl, correctRepoUrl);
+      pending[SettingKey.jiruhubRepoUrl] = correctRepoUrl;
     }
     await _initSetting(SettingKey.homeTrailerAudio, {'volume': 100, 'muted': false});
     await _initSetting(SettingKey.jiruhubRepoUrl, correctRepoUrl);
@@ -167,11 +231,8 @@ class JiruHubStorage {
     await _initSetting(SettingKey.subtitleBackgroundColor, Colors.black.value);
     await _initSetting(SettingKey.subtitleBackgroundOpacity, 0.5);
     await _initSetting(SettingKey.subtitleTextAlign, TextAlign.center.index);
-  }
-
-  static Future<void> _initSetting(String key, dynamic value) async {
-    if (!settings.containsKey(key)) {
-      await settings.put(key, value);
+    if (pending.isNotEmpty) {
+      await settings.putAll(pending);
     }
   }
 
@@ -189,21 +250,37 @@ class JiruHubStorage {
   };
 
   static Future<void> setSetting(String key, dynamic value) async {
+    if (key == SettingKey.episodeProgress && value is Map<Object?, Object?>) {
+      return progress.write(value);
+    }
     await settings.put(key, value);
   }
 
   static dynamic getSetting(String key) {
+    if (key == SettingKey.episodeProgress) {
+      try {
+        return progress.read();
+      } on FormatException {
+        return null;
+      }
+    }
     return settings.get(key);
   }
 
   static String? getUASetting() {
-    final key = Platform.isAndroid ? SettingKey.androidWebviewUA : SettingKey.windowsWebviewUA;
+    final key = Platform.isAndroid
+        ? SettingKey.androidWebviewUA
+        : SettingKey.windowsWebviewUA;
     final Object? value = settings.get(key);
     return value is String ? value : null;
   }
 
   static Future<void> setUASetting(String value) => setSetting(
-    Platform.isAndroid?SettingKey.androidWebviewUA:SettingKey.windowsWebviewUA,value);
+    Platform.isAndroid
+        ? SettingKey.androidWebviewUA
+        : SettingKey.windowsWebviewUA,
+    value,
+  );
 }
 
 class SettingKey {

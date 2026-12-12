@@ -51,6 +51,7 @@ import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/recommendation_diagnostics.dart';
 import 'package:jiruhub/data/services/recommendation_interaction_store.dart';
 import 'package:jiruhub/data/services/recommendation_presentation_cache.dart';
+import 'package:jiruhub/data/services/progress_snapshot.dart';
 import 'package:jiruhub/views/widgets/settings/recommendation_evaluation_view.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/utils/application.dart';
@@ -70,7 +71,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late final _changes = JiruHubStorage.settings.watch().where((event) =>
       event.key != SettingKey.windowSize &&
       event.key != SettingKey.windowPosition &&
-      event.key != SettingKey.episodeProgress);
+      event.key != SettingKey.episodeProgress &&
+      !event.key.toString().startsWith(ProgressSnapshot.prefix));
   bool _checkingTmdb = false;
   String? _tmdbStatus;
 

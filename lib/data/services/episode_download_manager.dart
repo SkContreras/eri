@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -376,6 +377,44 @@ class EpisodeDownloadManager extends ChangeNotifier {
     } on FileSystemException { /* The manifest retains the legacy position. */ }
   }
 
+  static (DownloadEntry,Map<String,dynamic>) _decodeJournal(String raw,String id) {
+    final data = jsonDecode(raw) as Map<String,dynamic>;
+    final entry = DownloadEntry.fromJson(data,id);
+    // The potentially large file table is already represented by entry.
+    data.remove('files');
+    return (entry,data);
+  }
+
+  static Future<(DownloadEntry,Map<String,dynamic>)?> _readJournal(
+      Directory child,String id) async {
+    final target = File(p.join(child.path,'record.json'));
+    final temp = File(p.join(child.path,'record.tmp'));
+    for(final file in [target,temp]){
+      final type = await FileSystemEntity.type(file.path,followLinks:false);
+      if(type==FileSystemEntityType.notFound)continue;
+      if(type!=FileSystemEntityType.file)return null;
+      if(await file.length()>4*1024*1024)continue;
+      late final (DownloadEntry,Map<String,dynamic>) row;
+      try {
+        final raw=await file.readAsString();
+        row=raw.length>=128*1024
+            ? await Isolate.run(()=>_decodeJournal(raw,id))
+            : _decodeJournal(raw,id);
+      }on FormatException{continue;}
+      on TypeError{continue;}
+      on ArgumentError{continue;}
+      if(file==temp){
+        // Only a validated sidecar for this exact job can repair a torn
+        // record. Rename directly so the sole valid copy is never truncated.
+        final type=await FileSystemEntity.type(target.path,followLinks:false);
+        if(type!=FileSystemEntityType.file && type!=FileSystemEntityType.notFound)return null;
+        await temp.rename(target.path);
+      }
+      return row;
+    }
+    return null;
+  }
+
   Future<void> _load() async {
     try {
       _root = _directory();
@@ -388,17 +427,9 @@ class EpisodeDownloadManager extends ChangeNotifier {
         final id = p.basename(child.path);
         if (child is! Directory || !_safeId(id)) continue;
         try {
-          var file = File(p.join(child.path, 'record.json'));
-          // A crash during the first metadata rename may leave only the
-          // fully written temporary record. Never overwrite a valid record.
-          if (_type(file.path) == FileSystemEntityType.notFound) {
-            file = File(p.join(child.path, 'record.tmp'));
-          }
-          if (_type(file.path) != FileSystemEntityType.file || file.lengthSync() > 4 * 1024 * 1024) {
-            continue;
-          }
-          final data = jsonDecode(await file.readAsString()) as Map<String,dynamic>;
-          final value = DownloadEntry.fromJson(data, id);
+          final journal = await _readJournal(child,id);
+          if (journal == null) continue;
+          final (value,data) = journal;
           final rows = data['retry'];
           if (value.state != DownloadState.completed && rows is List) {
             final candidates = rows.take(12).map(DownloadCandidate.fromRetryJson)
@@ -432,8 +463,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
             final staging = _child(child, 'staging');
             final partial = File(p.join(staging.path, 'episode.mp4'));
             if (checkpoint != null && _type(partial.path) == FileSystemEntityType.file &&
-                partial.lengthSync() == checkpoint.bytes &&
-                staging.listSync(followLinks: false).length == 1) {
+                await partial.length() == checkpoint.bytes &&
+                await staging.list(followLinks: false).take(2).length == 1) {
               _resume[id] = checkpoint;
             } else {
               _removeChild(child, 'staging');
@@ -451,8 +482,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
           }
           _entries[id] = value;
           _indexEntry(value);
-          if (initialState != value.state || initialError != value.error ||
-              p.basename(file.path) == 'record.tmp') _persist(value);
+          if (initialState != value.state || initialError != value.error) _persist(value);
         } catch (_) { /* A corrupt record must not block the library. */ }
       }
       ready = true;
@@ -596,7 +626,10 @@ class EpisodeDownloadManager extends ChangeNotifier {
 
   void _state(DownloadEntry e, DownloadState state, {String? error}) {
     e.state = state; e.error = error;
-    _persist(e);
+    // On restart every transient state becomes paused. The queued record
+    // already holds the retry locator. Flush the verified journal before
+    // publishing media and retain the durable terminal / pause checkpoints.
+    if (!e.running || e.hasManifest) _persist(e);
     notifyListeners();
   }
 

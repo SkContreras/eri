@@ -1247,7 +1247,7 @@ class _DetailPageState extends State<DetailPage> {
                 ? const {}
                 : EpisodeProgressStore.canonicalSnapshot(
                     catalog,
-                    box.get(SettingKey.episodeProgress),
+                    JiruHubStorage.getSetting(SettingKey.episodeProgress),
                   ),
             originPackage: widget.package,
             onUnifiedPlay: _playUnified,
@@ -1264,7 +1264,7 @@ class _DetailPageState extends State<DetailPage> {
                 ? _editEquivalences
                 : null,
             progress: EpisodeProgressStore.decodeTitle(
-              box.get(SettingKey.episodeProgress),
+              JiruHubStorage.getSetting(SettingKey.episodeProgress),
               widget.package,
               widget.url,
             ),
