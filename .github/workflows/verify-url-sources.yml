@@ -80,8 +80,11 @@ jobs:
         run: |
           tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-source-test"
           echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-source-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
+      - name: Verificar el ciclo de vida de un episodio exclusivamente web
+        timeout-minutes: 3
+        run: flutter test --no-pub --reporter expanded test/episode_web_controller_test.dart
       - name: Probar detección, instalación, cancelación y transporte
-        run: flutter test --no-pub --reporter expanded test/source_quality_test.dart test/episode_media_info_test.dart test/episode_web_test.dart test/episode_web_controller_test.dart test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart test/extension_lifecycle_test.dart test/extension_javascript_runtime_native_test.dart
+        run: flutter test --no-pub --reporter expanded test/source_quality_test.dart test/episode_media_info_test.dart test/episode_web_test.dart test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart test/extension_lifecycle_test.dart test/extension_javascript_runtime_native_test.dart
       - name: Probar los lectores de catálogos y episodios
         run: node --test test/generic_url_source_adapter.test.cjs test/url_source_adapters.test.cjs
       - name: Analizar la integración

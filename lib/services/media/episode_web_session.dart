@@ -21,7 +21,9 @@ class WebVideoSample {
       if (v[0] < 1 || v[0] > 16384 || v[1] < 1 || v[1] > 16384 ||
           v[2] < 0 || v[3] < 0 || v[2] > 86400000 || v[3] > 86400000 ||
           (v[3] > 0 && v[2] > v[3] + 500) ||
-          !const [0,1].contains(v[4]) || !const [0,1].contains(v[5])) return null;
+          !const [0,1].contains(v[4]) || !const [0,1].contains(v[5])) {
+        return null;
+      }
       return WebVideoSample(v[0], v[1], v[2], v[3], v[4] == 1, v[5] == 1);
     } on FormatException { return null; }
   }
@@ -71,6 +73,7 @@ class EpisodeWebSession extends ChangeNotifier {
     final previous = _owner;
     if (previous != null && previous != this) unawaited(previous.stop());
     _owner = this;
+    _poll?.cancel();
     final id = _id = (++_serial).toString();
     final page = _page!;
     _misses = 0;
@@ -81,7 +84,9 @@ class EpisodeWebSession extends ChangeNotifier {
     channel.setMethodCallHandler((call) async {
       final event = call.arguments;
       if (!_active || call.method != 'event' || event is! Map ||
-          event['id'] != _id || id != _id || !mounted) return;
+          event['id'] != _id || id != _id || !mounted) {
+        return;
+      }
       if (allowed?.call() == false) {
         _fail(blocked: true);
         return;

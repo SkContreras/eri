@@ -75,7 +75,7 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final es = Localizations.localeOf(context).languageCode == 'es';
     final width = MediaQuery.sizeOf(context).width;
-    MediaQuery.devicePixelRatioOf(context);
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     return Theme(
       data: ThemeData.dark(useMaterial3: true),
       child: Material(color: const Color(0xff101117), child: ListenableBuilder(
@@ -103,7 +103,8 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
                     style: const TextStyle(fontSize: 12, color: Colors.white70)),
               ])),
               if (width >= 640 && active)
-                TextButton(onPressed: web.refresh, child: Text(size ?? (es ? 'Ver calidad' : 'Video info'))),
+                TextButton(onPressed: web.refresh, child: Text(size ??
+                    (loading ? (es ? 'Iniciando…' : 'Starting…') : (es ? 'Calidad no disponible' : 'Unknown quality')))),
               if (servers.isNotEmpty)
                 IconButton(tooltip: es ? 'Servidor' : 'Server', icon: const Icon(Icons.dns_outlined),
                     onPressed: () => setState(() => _servers = !_servers)),
@@ -135,7 +136,7 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
               ])),
             if (loading) const LinearProgressIndicator(minHeight: 2),
             Expanded(child: LayoutBuilder(builder: (context, constraints) {
-              _schedule();
+              if (pixelRatio > 0 && constraints.hasBoundedWidth) _schedule();
               return SizedBox.expand(key: _surface, child: active
                   ? const ColoredBox(color: Colors.black)
                   : Center(child: SingleChildScrollView(padding: const EdgeInsets.all(16),

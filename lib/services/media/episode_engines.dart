@@ -18,7 +18,9 @@ Uri? episodePage(String? url) {
   if (uri.scheme != 'https' || uri.port != 443 || host.endsWith('.') ||
       !RegExp(r'^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$').hasMatch(host) ||
       const ['.localhost', '.local', '.internal', '.home', '.lan'].any(host.endsWith) ||
-      RegExp(r'\.(mp4|m3u8|ts|mkv|webm)$', caseSensitive: false).hasMatch(uri.path)) return null;
+      RegExp(r'\.(mp4|m3u8|ts|mkv|webm)$', caseSensitive: false).hasMatch(uri.path)) {
+    return null;
+  }
   return uri.path.isEmpty ? uri.replace(path: '/') : uri;
 }
 

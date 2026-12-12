@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/services/media/episode_media_info.dart';
+import 'package:jiruhub/services/media/episode_buffer_policy.dart';
 import 'package:jiruhub/services/media/episode_stream_startup.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
@@ -85,6 +86,19 @@ wide.m3u8
         await native.setProperty('vid', 'auto');
         await native.setProperty('ao', 'null');
         await native.setProperty('network-timeout', '3');
+        for (final mode in [SourceMode.data, SourceMode.stability, SourceMode.quality]) {
+          final policy = episodeBufferPolicy(mode);
+          for (final entry in policy.entries) {
+            await native.setProperty(entry.key, entry.value);
+          }
+          expect(await native.getProperty('cache-on-disk'), 'no');
+          expect(int.parse(await native.getProperty('demuxer-max-bytes')),
+              int.parse(policy['demuxer-max-bytes']!));
+          expect(double.parse(await native.getProperty('cache-secs')),
+              double.parse(policy['cache-secs']!));
+        }
+        // ignore: avoid_print
+        print('MPV packet cache verified in memory for data, stability and quality');
         Future<bool> open(String path, {bool active = true}) => startEpisodeStream(
           player, base.resolve(path).toString(), const {'Referer': referer},
           active: () => active,
