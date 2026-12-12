@@ -8,6 +8,7 @@ on:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'
       - 'lib/**'
+      - 'test/episode_stream_native_test.dart'
       - 'test/home_playback_history_test.dart'
       - 'test/history_playback_test.dart'
       - 'test/detail_navigation_regression_test.dart'

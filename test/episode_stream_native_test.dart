@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +20,8 @@ void main() {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final base = Uri.parse('http://127.0.0.1:${server.port}/');
     final calls = <String>[];
+    final responses = <String>[];
+    final failures = <String>[];
     const referer = 'https://catalogue.example/episode/1';
     try {
       await _generate(temp, [
@@ -50,14 +51,19 @@ void main() {
             response.contentLength = await file.length();
             await response.addStream(file.openRead());
           }
+          responses.add('$name ${response.statusCode}');
           await response.close();
         } on IOException {
           // libmpv closes outstanding reads on stop and on episode changes.
         }
       });
       final player = Player(configuration: const PlayerConfiguration(vo: 'null'));
+      final errors = player.stream.error.listen(failures.add);
       try {
         final native = player.platform as NativePlayer;
+        // With no Flutter VideoController attached, media_kit defaults to
+        // vid=no. Enable decoding just as the production video widget does.
+        await native.setProperty('vid', 'auto');
         await native.setProperty('ao', 'null');
         await native.setProperty('network-timeout', '3');
         Future<bool> open(String path, {bool active = true}) => startEpisodeStream(
@@ -69,7 +75,9 @@ void main() {
         expect(await open('broken'), isFalse);
         expect(calls, contains('broken'));
         for (final path in ['clip.mp4', 'clip.m3u8']) {
-          expect(await open(path), isTrue, reason: '$path requests: $calls');
+          failures.clear();
+          final started = await open(path);
+          expect(started, isTrue, reason: '$path requests: $calls, HTTP: $responses, errors: $failures');
           final start = player.state.position;
           final clock = Stopwatch()..start();
           while (player.state.position - start < const Duration(milliseconds: 300) &&
@@ -80,15 +88,17 @@ void main() {
           expect(player.state.width, 160);
           expect(player.state.height, 90);
           expect(await native.getProperty('audio-params/samplerate'), '48000');
-          expect(await native.getProperty('audio-codec-name'), 'aac');
-          expect(await native.getProperty('video-format'), 'h264');
+          expect(player.state.tracks.audio.map((t) => t.codec), contains('aac'));
+          expect(player.state.tracks.video.map((t) => t.codec), contains('h264'));
           expect(calls, contains(path));
           if (path.endsWith('.m3u8')) expect(calls.any((name) => name.endsWith('.ts')), isTrue);
           // ignore: avoid_print
           print('$path H.264 160x90, AAC 48000 Hz, position ${player.state.position.inMilliseconds} ms');
         }
       } finally {
+        await errors.cancel();
         await player.dispose();
+        await MediaKit.waitForPendingDisposals();
       }
     } finally {
       await server.close(force: true);

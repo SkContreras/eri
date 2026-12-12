@@ -19,7 +19,9 @@ Future<bool> startEpisodeStream(
     var rejected = false;
     errors = player.stream.error.listen((message) {
       if (RegExp(r'\b(403|404|410)\b|failed to open|unrecognized file format|connection refused',
-          caseSensitive: false).hasMatch(message)) rejected = true;
+          caseSensitive: false).hasMatch(message)) {
+        rejected = true;
+      }
     });
     await player.open(Media(url, httpHeaders: headers));
     final clock = Stopwatch()..start();

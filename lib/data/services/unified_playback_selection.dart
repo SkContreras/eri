@@ -147,8 +147,10 @@ abstract final class UnifiedPlaybackSelection {
         }
       }catch(_){
         // Cancellation or an abandoned comparison is not a source failure.
-        if(current()&&!operation.cancelled)unawaited(UnifiedCatalogStore.recordQuality(
-          d.source.package,d.source.version,const PlaybackQualityResult(success:false,failed:true),epoch:epoch));
+        if(current()&&!operation.cancelled) {
+          unawaited(UnifiedCatalogStore.recordQuality(
+            d.source.package,d.source.version,const PlaybackQualityResult(success:false,failed:true),epoch:epoch));
+        }
       }
     }
     try{

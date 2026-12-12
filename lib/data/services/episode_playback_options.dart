@@ -79,7 +79,9 @@ abstract final class EpisodePlaybackOptions {
       case ExtensionWatchBangumiType.hls:
         if (web(watch.url)) return EpisodeDelivery.direct;
         if (serverMap(watch.headers?['X-Servers']).isNotEmpty ||
-            streams(watch).isNotEmpty) return EpisodeDelivery.alternatives;
+            streams(watch).isNotEmpty) {
+          return EpisodeDelivery.alternatives;
+        }
         return EpisodeDelivery.unavailable;
     }
   }
