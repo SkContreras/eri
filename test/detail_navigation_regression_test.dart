@@ -18,6 +18,32 @@ import 'anime_detail_test.dart' show fixture, ep;
 import 'discover_catalog_test.dart' show Source;
 
 void main() {
+  testWidgets('sidebar navigation away from a detail releases every retained tab', (tester) async {
+    final router = _testRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    final home = tester.element(find.text('/'));
+    final first = DetailPage.open(home, package: 'home', url: '/first');
+    await tester.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget);
+    router.go('/search');
+    await tester.pumpAndSettle();
+    final search = tester.element(find.text('/search'));
+    expect(ModalRoute.of(home), same(ModalRoute.of(search)));
+    unawaited(DetailPage.open(search, package: 'search', url: '/second'));
+    await tester.pumpAndSettle();
+    expect(find.text('search'), findsOneWidget);
+    router.go('/');
+    await tester.pumpAndSettle();
+    unawaited(DetailPage.open(home, package: 'home-again', url: '/first'));
+    await tester.pumpAndSettle();
+    expect(find.text('home-again'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    await first;
+  });
+
   testWidgets('popping a nested detail restores the previous toolbar', (tester) async {
     final shell = MainController();
     final first = Object(), second = Object();
