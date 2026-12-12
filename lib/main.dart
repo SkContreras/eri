@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/diagnostics/episode_web_probe.dart';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse, AppExitType;
 import 'package:desktop_multi_window/desktop_multi_window.dart';
@@ -33,6 +34,11 @@ import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 
 void main(List<String> args) async {
+  if (args.contains('--episode-web-probe') && Platform.environment['SAMEERI_WEB_TEST'] == '1') {
+    WidgetsFlutterBinding.ensureInitialized();
+    await runEpisodeWebProbe();
+    return;
+  }
   if (args.contains('-version') || args.contains('--version')) {
     WidgetsFlutterBinding.ensureInitialized();
     final info = await PackageInfo.fromPlatform();

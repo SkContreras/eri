@@ -13,6 +13,12 @@ on:
       - 'lib/data/services/unified_playback_selection.dart'
       - 'test/source_quality_test.dart'
       - 'test/episode_media_info_test.dart'
+      - 'test/episode_web_test.dart'
+      - 'lib/services/media/episode_web_session.dart'
+      - 'lib/services/media/episode_engines.dart'
+      - 'lib/services/media/episode_buffer_policy.dart'
+      - 'lib/views/pages/watch/video/episode_web_panel.dart'
+      - 'lib/diagnostics/episode_web_probe.dart'
       - 'lib/services/media/episode_media_info.dart'
       - 'lib/services/media/episode_stream_startup.dart'
       - 'test/episode_stream_native_test.dart'
@@ -74,9 +80,9 @@ jobs:
           tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-source-test"
           echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-source-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
       - name: Probar detección, instalación, cancelación y transporte
-        run: flutter test --no-pub --reporter expanded test/source_quality_test.dart test/episode_media_info_test.dart test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart test/extension_lifecycle_test.dart test/extension_javascript_runtime_native_test.dart
+        run: flutter test --no-pub --reporter expanded test/source_quality_test.dart test/episode_media_info_test.dart test/episode_web_test.dart test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart test/extension_lifecycle_test.dart test/extension_javascript_runtime_native_test.dart
       - name: Probar los lectores de catálogos y episodios
         run: node --test test/generic_url_source_adapter.test.cjs test/url_source_adapters.test.cjs
       - name: Analizar la integración
         if: success() || failure()
-        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/episode_playback_options.dart lib/data/services/unified_playback_selection.dart lib/services/media/episode_stream_startup.dart lib/services/media/episode_media_info.dart lib/views/pages/watch/video/episode_media_details.dart lib/data/services/hls_source_manifest.dart lib/data/services/source_quality.dart test/episode_stream_native_test.dart lib/utils/url_source.dart lib/utils/extension.dart lib/utils/extension_updates.dart lib/views/widgets/extension/ lib/views/pages/extension/extension_settings_page.dart lib/views/pages/code_edit_page.dart lib/data/services/extension_service.dart lib/data/services/public_source_page.dart lib/views/dialogs/add_url_source_dialog.dart lib/views/pages/extension/extension_page.dart test/source_quality_test.dart test/episode_media_info_test.dart test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/episode_playback_options.dart lib/data/services/unified_playback_selection.dart lib/services/media/episode_web_session.dart lib/services/media/episode_engines.dart lib/services/media/episode_buffer_policy.dart lib/views/pages/watch/video/episode_web_panel.dart lib/diagnostics/episode_web_probe.dart lib/services/media/episode_stream_startup.dart lib/services/media/episode_media_info.dart lib/views/pages/watch/video/episode_media_details.dart lib/data/services/hls_source_manifest.dart lib/data/services/source_quality.dart test/episode_stream_native_test.dart lib/utils/url_source.dart lib/utils/extension.dart lib/utils/extension_updates.dart lib/views/widgets/extension/ lib/views/pages/extension/extension_settings_page.dart lib/views/pages/code_edit_page.dart lib/data/services/extension_service.dart lib/data/services/public_source_page.dart lib/views/dialogs/add_url_source_dialog.dart lib/views/pages/extension/extension_page.dart test/source_quality_test.dart test/episode_media_info_test.dart test/episode_web_test.dart test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart

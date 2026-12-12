@@ -219,7 +219,10 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
                 if (self && self->id_ == id && SUCCEEDED(hr) && json && wcslen(json) <= 128) {
                   std::wstring text(json);
                   if (text.find_first_not_of(L"[]0123456789,- ") == std::wstring::npos) {
-                    self->Notify("sample", std::string(text.begin(), text.end()));
+                    std::string ascii;
+                    ascii.reserve(text.size());
+                    for (const wchar_t ch : text) ascii.push_back(static_cast<char>(ch));
+                    self->Notify("sample", ascii);
                   }
                 }
                 return S_OK;

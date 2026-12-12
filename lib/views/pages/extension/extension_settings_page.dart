@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiruhub/services/media/episode_engines.dart';
+import 'package:jiruhub/models/extension.dart' show ExtensionType;
 
 import 'package:flutter/material.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -377,6 +379,11 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                     () => Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (extension.type == ExtensionType.bangumi && EpisodeEngines.supported) ...[
+                          _EpisodeSettings(key: ValueKey(extension.package), package: extension.package,
+                              site: extension.webSite),
+                          const SizedBox(height: 16),
+                        ],
                         if (extension.description != null) ...[
                           CardTile(
                             title: 'extension-info.description'.i18n,
@@ -463,5 +470,77 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
       androidBuilder: _buildAndroid,
       desktopBuilder: _buildDesktop,
     );
+  }
+}
+
+class _EpisodeSettings extends StatefulWidget {
+  const _EpisodeSettings({super.key, required this.package, required this.site});
+  final String package, site;
+  @override
+  State<_EpisodeSettings> createState() => _EpisodeSettingsState();
+}
+
+class _EpisodeSettingsState extends State<_EpisodeSettings> {
+  late final prefs = EpisodeEngines.load(widget.package, widget.site);
+  bool clearing = false;
+  Future<void> _save() async {
+    await prefs.save();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SettingsRadiosTile<EpisodeEngine>(
+        isCard: true,
+        title: es ? 'Reproductor de episodios' : 'Episode player',
+        itemNameValue: {
+          es ? 'Automático' : 'Automatic': EpisodeEngine.auto,
+          'MPV': EpisodeEngine.native,
+          es ? 'Web integrado' : 'Embedded web': EpisodeEngine.web,
+          es ? 'Navegador externo' : 'External browser': EpisodeEngine.browser,
+        },
+        buildGroupValue: () => prefs.preferred,
+        buildSubtitle: () => es ? 'Se aplica a los episodios compatibles al usar el reproductor de Sameeri.'
+            : 'Applies to compatible episodes when using the Sameeri player.',
+        applyValue: (value) async { prefs.preferred = value; await _save(); },
+      ),
+      SettingsRadiosTile<EpisodeSessionMode>(
+        isCard: true,
+        title: es ? 'Cookies y sesión web' : 'Web cookies and session',
+        itemNameValue: {
+          es ? 'Temporal' : 'Temporary': EpisodeSessionMode.temporary,
+          es ? 'Conservar sesión' : 'Keep session': EpisodeSessionMode.persistent,
+          es ? 'Desactivar web integrada' : 'Disable embedded web': EpisodeSessionMode.disabled,
+        },
+        buildGroupValue: () => prefs.sessions,
+        buildSubtitle: () => es ? 'Perfil exclusivo de esta extensión. La sesión temporal se cierra al salir del episodio.'
+            : 'Separate extension profile. The temporary session ends when you leave the episode.',
+        applyValue: (value) async { prefs.sessions = value; await _save(); },
+      ),
+      SettingsSwitchTile(isCard: true, title: es ? 'Recordar el motor por servidor' : 'Remember player per server',
+        buildSubtitle: () => es ? 'En automático, recuerda durante siete días qué motor reprodujo el video.'
+            : 'In automatic mode, remember confirmed playback for seven days.',
+        buildValue: () => prefs.remember,
+        onChanged: (bool value) async { prefs.remember = value; await _save(); }),
+      SettingsTile(isCard: true, title: es ? 'Datos del reproductor web' : 'Web player data',
+        buildSubtitle: () => es ? 'Borra las sesiones y los motores recordados de esta extensión.'
+            : 'Clear saved sessions and player history for this extension.',
+        trailing: fluent.Button(
+          onPressed: clearing ? null : () async {
+            setState(() => clearing = true);
+            bool ok = false;
+            try { await prefs.clear(); ok = true; } catch (_) {}
+            if (!context.mounted) return;
+            setState(() => clearing = false);
+            showPlatformSnackbar(context: context, content: ok
+                ? (es ? 'Datos del reproductor borrados.' : 'Player data cleared.')
+                : (es ? 'Cierra el episodio antes de borrar los datos.' : 'Close the episode before clearing data.'));
+          },
+          child: Text(es ? 'Borrar' : 'Clear'),
+        ),
+      ),
+    ]);
   }
 }

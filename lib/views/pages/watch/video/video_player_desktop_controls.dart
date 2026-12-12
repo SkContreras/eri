@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/services/media/episode_engines.dart';
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
@@ -564,6 +565,11 @@ class _Footer extends StatelessWidget {
                             );
                           }),
 
+                          if (controller.canSwitchToWeb)
+                            IconButton(
+                              icon: const Icon(FluentIcons.globe),
+                              onPressed: () => controller.retryEpisode(EpisodeEngine.web),
+                            ),
                           // 剧集
                           _Episode(controller: controller),
 

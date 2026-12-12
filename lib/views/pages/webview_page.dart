@@ -29,7 +29,6 @@ class _WebViewPageState extends State<WebViewPage> {
     final cookies = await cookieManager.getCookies(loadUrl.toString());
     final cookieString =
         cookies.map((e) => '${e.name}=${e.value}').toList().join(';');
-    debugPrint('$url $cookieString');
     widget.extensionRuntime.setCookie(
       cookieString,
     );
