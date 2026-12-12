@@ -13,6 +13,7 @@ Future<TrailerAsset?> resolveDetailTrailer({
   required bool Function() current,
   required CancelToken cancelToken,
   OfficialAnimeStructure? structure,
+  int? selectedRelease,
   TMDBDetail? tmdb,
   int? aniListId,
   List<TrailerProvider>? providers,
@@ -23,8 +24,10 @@ Future<TrailerAsset?> resolveDetailTrailer({
     return null;
   }
   final clock = Stopwatch()..start();
-  final seed = structure?.seed;
-  final linkedId = seed?.id ?? aniListId;
+  final seed = selectedRelease == null ? structure?.seed
+      : structure?.releases.where((r) => r.id == selectedRelease).firstOrNull;
+  if (selectedRelease != null && structure != null && seed == null) return null;
+  final linkedId = seed?.id ?? selectedRelease ?? aniListId;
   final metadataBudget = const Duration(seconds: 2) < budget ~/ 2
       ? const Duration(seconds: 2)
       : budget ~/ 2;
@@ -41,7 +44,8 @@ Future<TrailerAsset?> resolveDetailTrailer({
     title,
     ...?seed?.aliases,
     if (media != null) ...AnimeDiscovery.titles(media),
-    if (tmdb != null) ...[tmdb.title, tmdb.originalTitle],
+    if (tmdb != null && (seed == null || seed.id == structure?.seedId))
+      ...[tmdb.title, tmdb.originalTitle],
   }.where((name) => name.trim().isNotEmpty).toList();
   final date = media?['startDate'];
   final startYear = date is Map<Object?, Object?> ? date['year'] : null;

@@ -193,7 +193,7 @@ class FeaturedMediaController extends ChangeNotifier {
 
   void select(TrailerAsset? asset, {required bool enabled,
       HomePerformanceProfile profile = HomePerformanceProfile.balanced,
-      Duration? limit, bool fullPreview = false}) {
+      Duration? limit, bool fullPreview = false, bool immediate = false}) {
     if (_disposed || _isolation.shutdown.isShuttingDown) return;
     final previousProfile = _profile;
     _recommendationLookup = null;
@@ -220,7 +220,7 @@ class FeaturedMediaController extends ChangeNotifier {
     _log(PreviewDiagnosticEvent.stateChanged);
     if (!_current(generation)) return;
     _prepareSelection(generation, previousProfile == profile && asset.source == TrailerSource.youtube,
-        () => _scheduleStart(asset, generation));
+        () => immediate ? _queueStart(asset, generation) : _scheduleStart(asset, generation));
   }
 
   /// The event stream observes the player; it does not own its native resources.

@@ -20,6 +20,8 @@ import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/detail_work_navigation.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
+import 'package:jiruhub/views/widgets/detail/detail_trailer_preview.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
@@ -484,8 +486,11 @@ class _DetailPageState extends State<DetailPage> {
     try {
       await _music.stop();
       if (!current()) return;
+      final selected = c.officialStructure.value?.releases
+          .where((item) => item.id == _musicRelease).firstOrNull;
       final asset = await resolveDetailTrailer(
-        title: detail.title,
+        selectedRelease: selected?.id,
+        title: selected?.title ?? detail.title,
         budget: HomePerformanceProfile.parse(
           JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
         ).previewResolveTimeout,
@@ -1141,8 +1146,40 @@ class _DetailPageState extends State<DetailPage> {
               UnifiedCatalogStore.timelinesKey,
             ],
           ),
-          builder: (context, box, _) => AnimeDetailView(
+          builder: (context, box, _) {
+            final profile = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
+            final autoplay = box.get(SettingKey.detailAutoplay) == true;
+            final previewsAllowed = embeddedYouTubeAvailable && profile.autoplay &&
+                AnimeDiscovery.metadataEnabled && box.get(SettingKey.homeYouTubePreview) == true &&
+                box.get(SettingKey.homeAnimations) != false && !MediaQuery.disableAnimationsOf(context) &&
+                widget.historyPlayback == null && widget.scenePlayback == null;
+            return AnimeDetailView(
             detail: detail,
+            trailerControl: !previewsAllowed ? null : IconButton(
+              tooltip: 'detail.autoplay'.i18n,
+              isSelected: autoplay,
+              selectedIcon: const Icon(Icons.motion_photos_on, color: detailAccent),
+              icon: const Icon(Icons.motion_photos_off_outlined),
+              onPressed: () => JiruHubStorage.setSetting(SettingKey.detailAutoplay, !autoplay),
+            ),
+            preview: !previewsAllowed || !autoplay || _trailer != null || _openingEpisode
+                ? null : (presentation) {
+              final release = presentation.aniListId;
+              if (release == null || release <= 0) return null;
+              return DetailTrailerPreview(
+                key: ValueKey((release, profile, tmdb?.id, tmdb?.mediaType, structure?.seedId)),
+                profile: profile, scroll: c.scrollController,
+                allowed: () => mounted && c.sourceAvailable && !_openingEpisode &&
+                    _trailer == null && !_music.playing && !_music.loading &&
+                    AnimeDiscovery.metadataEnabled && box.get(SettingKey.detailAutoplay) == true &&
+                    box.get(SettingKey.homeYouTubePreview) == true,
+                resolve: (token, current) => resolveDetailTrailer(
+                  title: presentation.title, budget: profile.previewResolveTimeout,
+                  current: current, cancelToken: token, structure: structure,
+                  selectedRelease: release, tmdb: tmdb, aniListId: release,
+                ),
+              );
+            },
             restoreVisit: widget.historyPlayback == null && widget.scenePlayback == null,
             hideSpoilers: box.get(SettingKey.detailSpoilers) == true,
             onHideSpoilers: (value) => JiruHubStorage.setSetting(SettingKey.detailSpoilers, value),
@@ -1260,16 +1297,15 @@ class _DetailPageState extends State<DetailPage> {
                 related: [...relations, ...media.related],
               );
             },
-            profile: HomePerformanceProfile.parse(
-              box.get(SettingKey.homePerformanceProfile),
-            ),
+            profile: profile,
             animations: box.get(SettingKey.homeAnimations) != false,
             listMode: box.get(SettingKey.listMode) == 'list',
             onListMode: (value) => JiruHubStorage.setSetting(
               SettingKey.listMode,
               value ? 'list' : 'grid',
             ),
-          ),
+          );
+          },
         );
       }
       return Stack(

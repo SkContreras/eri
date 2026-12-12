@@ -12,24 +12,24 @@ import 'package:path/path.dart' as p;
 
 class JiruHubStorage {
   static late final Isar database;
-  static late final Box settings;
+  static late final Box<dynamic> settings;
   static HomeActivityStore? homeActivity;
   static DiscoveryResponseCache? discoveryResponses;
   static const int _lastDatabaseVersion = 2;
   static late String _path;
 
-  static ensureInitialized() async {
+  static Future<void> ensureInitialized() async {
     _path = JiruHubDirectory.getDirectory;
     // 初始化设置
     // The path is already resolved by JiruHubDirectory, including probe overrides.
     Hive.init(_path);
-    settings = await Hive.openBox("settings");
-    final activity = HomeActivityStore(await Hive.openLazyBox("home_activity"));
+    settings = await Hive.openBox<dynamic>("settings");
+    final activity = HomeActivityStore(await Hive.openLazyBox<dynamic>("home_activity"));
     await activity.migrate(settings);
     homeActivity = activity;
     // Remote responses are disposable; a damaged optional cache must not prevent startup.
     try {
-      discoveryResponses=DiscoveryResponseCache(await Hive.openLazyBox('discovery_responses'));
+      discoveryResponses=DiscoveryResponseCache(await Hive.openLazyBox<dynamic>('discovery_responses'));
     }catch(_){discoveryResponses=null;}
     await _initSettings();
 
@@ -50,7 +50,7 @@ class JiruHubStorage {
     await performMigrationIfNeeded();
   }
 
-  static performMigrationIfNeeded() async {
+  static Future<void> performMigrationIfNeeded() async {
     final currentVersion = await getDatabaseVersion();
     debugPrint(currentVersion.toString());
     switch (currentVersion) {
@@ -112,7 +112,7 @@ class JiruHubStorage {
     throw FormatException('Invalid database version', version);
   }
 
-  static _initSettings() async {
+  static Future<void> _initSettings() async {
     // Fix wrong repo URL if saved from a previous run
     const correctRepoUrl = "https://raw.githubusercontent.com/jephersonRD/JiruHub/main";
     final savedUrl = settings.get(SettingKey.jiruhubRepoUrl);
@@ -169,7 +169,7 @@ class JiruHubStorage {
     await _initSetting(SettingKey.subtitleTextAlign, TextAlign.center.index);
   }
 
-  static _initSetting(String key, dynamic value) async {
+  static Future<void> _initSetting(String key, dynamic value) async {
     if (!settings.containsKey(key)) {
       await settings.put(key, value);
     }
@@ -192,7 +192,7 @@ class JiruHubStorage {
     await settings.put(key, value);
   }
 
-  static getSetting(String key) {
+  static dynamic getSetting(String key) {
     return settings.get(key);
   }
 

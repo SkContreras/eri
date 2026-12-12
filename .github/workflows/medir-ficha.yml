@@ -6,6 +6,27 @@ on:
 permissions:
   contents: read
 jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Preparar Flutter
+        run: |
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Analizar los cambios de la ficha
+        run: |
+          mapfile -t changed < <(git diff --name-only --diff-filter=ACMR 2f49e2b251316284fd52a03d0aa325a364cbfb17 HEAD -- 'lib/*.dart' 'test/*.dart')
+          flutter analyze --no-pub --no-fatal-infos "${changed[@]}"
+      - name: Comprobar temporadas, episodios, navegación y avances
+        if: success() || failure()
+        run: flutter test --no-pub --reporter expanded test/detail_experience_test.dart test/anime_detail_test.dart test/detail_navigation_regression_test.dart test/detail_release_presentation_test.dart test/detail_season_integration_test.dart test/detail_music_section_test.dart
   profile:
     strategy:
       fail-fast: false
