@@ -137,10 +137,12 @@ void main() {
     final native = _Properties();
     final visible = <bool>[];
     final renderer = EpisodeSubtitleRenderer(native, visible.add);
+    await renderer.prepare();
     final track = SubtitleTrack.uri('https://a.example/song.SSA?x=123');
     expect(isEpisodeSubtitle('test.SSA'), isTrue);
     expect(usesLibass(track, 'subrip'), isFalse);
     expect(usesLibass(track, null), isTrue);
+    expect(native.writes, ['sub-ass']);
     await renderer.sync(track);
     expect(visible.last, isTrue);
     await renderer.sync(const SubtitleTrack('2', null, 'es', codec: 'webvtt'));
@@ -151,6 +153,10 @@ void main() {
     expect(visible.last, isTrue);
     await renderer.sync(SubtitleTrack.no());
     expect(visible.last, isFalse);
+    // Visibility can change on every track. Reinitializing libass would
+    // discard the cues on a paused frame.
+    expect(native.properties['sub-ass'], 'yes');
+    expect(native.writes.where((key) => key == 'sub-ass'), hasLength(1));
     await renderer.close();
   });
 
@@ -158,10 +164,13 @@ void main() {
     final native = _Properties()..unsupported = true;
     final visible = <bool>[];
     final renderer = EpisodeSubtitleRenderer(native, visible.add);
+    await renderer.prepare();
     const track = SubtitleTrack('1', null, 'es', codec: 'ass');
     await renderer.sync(track);
     expect(visible, [false]);
     native.unsupported = false;
+    await renderer.prepare();
+    expect(native.properties['sub-ass'], 'yes');
     await Future.wait([renderer.sync(track), renderer.sync(SubtitleTrack.no())]);
     expect(visible, isNot(contains(true)));
     expect(native.properties['sub-visibility'], 'no');
