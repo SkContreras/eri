@@ -413,9 +413,10 @@ abstract final class DetailEpisodeLayout {
     Map<String, EpisodeProgress> progress,
     History? h,
   ) {
-    final stored =
-        progress[EpisodeProgressStore.episodeKey(group, ep.name, ep.url)];
-    if (stored != null) return stored;
+    if (progress.isNotEmpty) {
+      final stored = progress[EpisodeProgressStore.episodeKey(group, ep.name, ep.url)];
+      if (stored != null) return stored;
+    }
     if (h == null ||
         h.episodeGroupId != group ||
         h.episodeId != index ||
@@ -1597,7 +1598,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     ),
   );
 
+  Widget _sourceOption(int i) {
+    final slice = _slices[i];
+    return _SeasonOption(
+      poster: DetailWork.image(widget.tmdb?.seasonCovers[slice.season], size: 'w92'),
+      label: widget.tmdb == null
+          ? '${_groups[slice.group].title} (${slice.indices.length})'
+          : _sliceLabel(slice),
+    );
+  }
+
   Widget _episodesHeader(double width, VoidCallback? retryReleaseArtwork) {
+    final selectedIndex = _sliceIndex;
     final group = _selected;
     final seasons = widget.tmdb?.seasonNumbers ?? const <int>[];
     final seasonAvailable =
@@ -1626,17 +1638,16 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                 isDense: true,
                 underline: const SizedBox(),
                 dropdownColor: _surface,
-                value: _sliceIndex,
+                value: selectedIndex,
+                selectedItemBuilder: (_) => [
+                  for (var i = 0; i < _slices.length; i++)
+                    if (i == selectedIndex) _sourceOption(i) else const SizedBox.shrink(),
+                ],
                 items: [
                   for (var i = 0; i < _slices.length; i++)
                     DropdownMenuItem(
                       value: i,
-                      child: _SeasonOption(
-                        poster: DetailWork.image(widget.tmdb?.seasonCovers[_slices[i].season], size: 'w92'),
-                        label: widget.tmdb == null
-                            ? '${_groups[_slices[i].group].title} (${_slices[i].indices.length})'
-                            : _sliceLabel(_slices[i]),
-                      ),
+                      child: _sourceOption(i),
                     ),
                 ],
                 onChanged: (value) {
@@ -1829,7 +1840,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           ? '${'detail.canonical-episode'.i18n} ${slice.episodeNumber(ep)}'
           : ep.name,
       title: title,
-      safeName: "${'detail.canonical-episode'.i18n} ${n ?? ''}".trim(),
+      safeName: widget.hideSpoilers
+          ? "${'detail.canonical-episode'.i18n} ${n ?? ''}".trim() : null,
       overview: artwork?.overview,
       hideSpoilers: widget.hideSpoilers,
       subtitle: widget.sourceName,
@@ -3103,6 +3115,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
     List<DropdownMenuItem<T>> items,
     ValueChanged<T?> change, {
     Key? key,
+    bool posters = false,
   }) => SizedBox(
     width: math.max(0.0, math.min(240.0, widget.width - 20)),
     child: InputDecorator(
@@ -3117,6 +3130,11 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
           isDense: true,
           isExpanded: true,
           value: selected,
+          // The default IndexedStack would decode posters for hidden releases.
+          selectedItemBuilder: !posters ? null : (_) => [
+            for (final item in items)
+              if (item.value == selected) item.child else const SizedBox.shrink(),
+          ],
           items: items,
           onChanged: widget.busy ? null : change,
         ),
@@ -3266,6 +3284,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
           widget.onSelectionChanged(choice.section.id, choice.release.id);
         }
       },
+      posters: true,
       key: const ValueKey('detail-unified-season'),
     );
     final controls = Wrap(

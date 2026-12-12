@@ -11,6 +11,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 
 class _Series {
@@ -196,6 +197,24 @@ Future<void> _selectSeason(
 }
 
 void main() {
+  testWidgets('Closed selector mounts only the current season artwork', (tester) async {
+    _desktop(tester);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final series = _Series();
+    await tester.pumpWidget(_view(series, scroll));
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('detail-unified-season'));
+    final posters = find.descendant(of: menu, matching: find.byType(DiscoverThumbnail,
+        skipOffstage: false), skipOffstage: false);
+    expect(tester.widgetList<DiscoverThumbnail>(posters).map((image) => image.url),
+        [series.first.cover]);
+    await _selectSeason(tester, 2);
+    expect(tester.widgetList<DiscoverThumbnail>(posters).map((image) => image.url),
+        [series.second.cover]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Next is scoped to the chosen release and respects explicit history', (tester) async {
     _desktop(tester);
     final scroll = ScrollController();

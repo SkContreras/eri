@@ -126,6 +126,42 @@ class DetailPage extends StatefulWidget {
   State<DetailPage> createState() => _DetailPageState();
 }
 
+/// Show the local title immediately, but avoid starting a second image decode
+/// when a fast source replaces the temporary header in the first few frames.
+class _PendingPoster extends StatefulWidget {
+  const _PendingPoster({required this.title, required this.cover, required this.headers});
+  final String title;
+  final String? cover;
+  final Map<String, String>? headers;
+
+  @override
+  State<_PendingPoster> createState() => _PendingPosterState();
+}
+
+class _PendingPosterState extends State<_PendingPoster> {
+  Timer? _delay;
+
+  @override
+  void initState() {
+    super.initState();
+    _delay = Timer(const Duration(milliseconds: 90), () {
+      if (mounted) setState(() => _delay = null);
+    });
+  }
+
+  @override
+  void dispose() {
+    _delay?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _delay != null
+      ? const ColoredBox(color: Color(0xFF191E2F))
+      : Cover(alt: widget.title, url: widget.cover, headers: widget.headers,
+          noText: true, thumbnail: true);
+}
+
 class _DetailPageState extends State<DetailPage> {
   static int _nextControllerId = 0;
   late DetailPageController c;
@@ -1087,9 +1123,8 @@ class _DetailPageState extends State<DetailPage> {
                 child: Row(
                   children: [
                     SizedBox(width: 124, height: 182,
-                      child: Cover(alt: title, url: local?.cover ?? row?.cover,
-                          headers: local?.cover == null ? row?.headers : local?.headers,
-                          noText: true, thumbnail: true)),
+                      child: _PendingPoster(title: title, cover: local?.cover ?? row?.cover,
+                          headers: local?.cover == null ? row?.headers : local?.headers)),
                     const SizedBox(width: 22),
                     Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

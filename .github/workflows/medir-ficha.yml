@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [base, actual]
+        width: [256, 800]
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ matrix.version == 'base' && '2f49e2b251316284fd52a03d0aa325a364cbfb17' || github.sha }}
+          fetch-depth: 0
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -102,17 +102,43 @@ jobs:
           path.write_text(probe)
           PY
           flutter pub get --enforce-lockfile
-          python3 tools/profile_tabs/instrument.py
-          git diff --check -- lib
-      - name: Medir cambios de ruta, caché de imágenes y eventos de ventana
+      - name: Medir ambas versiones en la misma máquina
+        env:
+          WIDTH: ${{ matrix.width }}
+          BASE: 2f49e2b251316284fd52a03d0aa325a364cbfb17
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 -u tools/profile_tabs/measure.py
+          # Alternate order across the two scenarios. Only restore sources
+          # inside this disposable checkout. Both revisions use the same SDK.
+          git diff --exit-code "$BASE" HEAD -- pubspec.lock pubspec.yaml linux
+          versions=(base actual)
+          if [[ "$WIDTH" == 800 ]]; then versions=(actual base); fi
+          mkdir -p comparison
+          for version in "${versions[@]}"; do
+            ref="$BASE"
+            if [[ "$version" == actual ]]; then ref="$GITHUB_SHA"; fi
+            git restore --source="$ref" --staged --worktree -- lib assets/i18n
+            git diff --exit-code "$ref" -- lib assets/i18n
+            echo "Measuring $ref"
+            python3 tools/profile_tabs/instrument.py
+            git diff --check -- lib
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 -u \
+              -c 'import os, sys; sys.path.insert(0, "tools/profile_tabs"); import measure; measure.run(int(os.environ["WIDTH"]))'
+            mv measurements "comparison/$version"
+          done
+          python3 - <<'PY'
+          import json, os, statistics
+          from pathlib import Path
+          for version in ("base", "actual"):
+              row = json.loads((Path("comparison")/version/os.environ["WIDTH"]/"check.json").read_text())
+              assert len(row["reopenUs"]) == 7
+              print(version, "First (ms)", row["firstDetailUs"]/1000, "Median (ms)", statistics.median(row["reopenUs"])/1000)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ficha-${{ matrix.version }}
-          path: measurements/
+          name: ficha-${{ matrix.width }}
+          path: comparison/
           if-no-files-found: warn
           retention-days: 14
