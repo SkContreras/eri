@@ -36,6 +36,7 @@ import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/services/media/episode_stream_startup.dart';
+import 'package:jiruhub/services/media/episode_subtitles.dart';
 import 'package:jiruhub/services/media/episode_buffer_policy.dart';
 import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/services/media/episode_web_session.dart';
@@ -121,13 +122,27 @@ class VideoPlayerController extends GetxController {
     });
   }
   final SourceMode sourceMode;
+  EpisodeBufferSession? _buffer;
+  int? _startupMs;
+
+  void _sampleBuffer() {
+    bool active() => _hasLocalVideo && playbackLease.isActive &&
+        player.state.playing && watchData?.type != ExtensionWatchBangumiType.torrent &&
+        (!segmented || _windowReady && !_segmentFinishing);
+    if (_buffer == null || !active()) return;
+    unawaited(_buffer!.sample(player.state, active));
+  }
+
   HlsSourceManifest? preparedManifest;
   final int extractionMs;
   PlaybackQualitySession? _qualitySession;
   Stopwatch? _qualityClock;
   StreamSubscription<bool>? _playingSubscription;
   late final _samplingTimers = PlaybackSamplingTimers(
-    onQuality: _sampleQuality,
+    onQuality: () {
+      _sampleQuality();
+      _sampleBuffer();
+    },
     onTaste: _sampleTaste,
   );
   DiscoverCancellation? _manifestCancellation;
@@ -342,6 +357,10 @@ class VideoPlayerController extends GetxController {
 
   // 字幕
   final subtitles = <SubtitleTrack>[].obs;
+  final nativeStyledSubtitles = false.obs;
+  EpisodeSubtitleRenderer? _subtitleRenderer;
+  bool _awaitingSubtitle = false;
+  StreamSubscription<SubtitleTrack>? _subtitleChanges;
 
   // 画质
   final currentQuality = "".obs;
@@ -363,7 +382,7 @@ class VideoPlayerController extends GetxController {
     if (!_hasLocalVideo) return null;
     final generation = _progressLoadGeneration;
     final attempt = _qualityClock;
-    final result = await EpisodeMediaInfo.read(player);
+    final result = await EpisodeMediaInfo.read(player, startupMs: _startupMs);
     if (!_hasLocalVideo || generation != _progressLoadGeneration ||
         !identical(attempt, _qualityClock) || result?.resolution != currentQuality.value) {
       return null;
@@ -590,6 +609,15 @@ class VideoPlayerController extends GetxController {
       await np.setProperty(
           'demuxer-lavf-o', 'reconnect=0,reconnect_delay_max=0');
       if (EpisodeEngines.supported) {
+        _buffer = EpisodeBufferSession(np, sourceMode);
+        _subtitleRenderer = EpisodeSubtitleRenderer(np, (visible) {
+          if (!_closing) nativeStyledSubtitles.value = visible;
+        });
+        _subtitleChanges = player.stream.track
+            .map((track) => track.subtitle).distinct()
+            .listen((track) {
+          if (!_closing) unawaited(_subtitleRenderer?.sync(track));
+        });
         for (final entry in episodeBufferPolicy(sourceMode).entries) {
           if (_closing) return;
           try { await np.setProperty(entry.key, entry.value); }
@@ -739,35 +767,9 @@ class VideoPlayerController extends GetxController {
       }
     });
 
-    // 监听 track
+    // Some servers announce embedded subtitles after the first video frame.
     player.stream.tracks.listen((event) {
-      if (event.subtitle.isEmpty) {
-        return;
-      }
-
-      final latestLanguageSelected = JiruHubStorage.getSetting(
-        SettingKey.subtitleLastLanguageSelected,
-      );
-      final latestTitleSelected = JiruHubStorage.getSetting(
-        SettingKey.subtitleLastTitleSelected,
-      );
-      if (latestLanguageSelected == null && latestTitleSelected == null) {
-        return;
-      }
-
-      final subtitle = [...event.subtitle, ...subtitles].firstWhereOrNull(
-        (element) {
-          if (element.id == "no" || element.id == "auto") {
-            return false;
-          }
-          return element.language == latestLanguageSelected ||
-              element.title == latestTitleSelected;
-        },
-      );
-
-      if (subtitle != null) {
-        player.setSubtitleTrack(subtitle);
-      }
+      if (_awaitingSubtitle && !_closing) _restoreSubtitle(event.subtitle);
     });
 
     // 总时长监听
@@ -834,6 +836,9 @@ class VideoPlayerController extends GetxController {
   Future<void> retryEpisode(EpisodeEngine? requested, {String? server}) async {
     if (_closing || _recovering || !playbackLease.isActive) return;
     final progressGeneration = ++_progressLoadGeneration;
+    _buffer?.cancel();
+    _awaitingSubtitle = false;
+    _startupMs = null;
     final requestedIndex = index.value;
     bool current() => !_closing && progressGeneration == _progressLoadGeneration &&
         requestedIndex == index.value && playbackLease.isActive;
@@ -976,17 +981,9 @@ class VideoPlayerController extends GetxController {
       }
       isGettingWatchData.value = false;
       _refreshResolution();
-      // 添加来自扩展的字幕
-      subtitles.addAll(
-        (watchData!.subtitles ?? []).map(
-          (e) => SubtitleTrack.uri(
-            e.url,
-            language: e.language,
-            title: e.title,
-          ),
-        ),
-      );
-      player.setSubtitleTrack(SubtitleTrack.no());
+      if (current() && dlnaDevice.value == null) {
+        _loadEpisodeSubtitles();
+      }
     } on StartServerException catch (_) {
       // 如果是 启动 bt server 失败
       if (Platform.isAndroid) {
@@ -1338,7 +1335,7 @@ class VideoPlayerController extends GetxController {
       acquired = null;
       torrentMediaFileList.clear();
       for (final file in files) {
-        if (_isSubtitle(file) == true) {
+        if (isEpisodeSubtitle(file)) {
           subtitles.add(SubtitleTrack.uri(
             '${BTServerApi.baseApi}/torrent/$_torrenHash/$file',
             title: path.basename(file),
@@ -1413,10 +1410,18 @@ class VideoPlayerController extends GetxController {
 
   // 切换画质
   Future<bool> _openAtPosition(String url, Map<String, String>? headers,
-      Duration position, Duration originalDuration, int generation, {required bool resume}) {
-    return reopenEpisodeStream(player, url, headers, position: position,
+      Duration position, Duration originalDuration, int generation, {required bool resume}) async {
+    if (_closing || generation != _progressLoadGeneration || !playbackLease.isActive) return false;
+    _startupMs = null;
+    _awaitingSubtitle = false;
+    await _buffer?.prepare(url);
+    final opened = await reopenEpisodeStream(player, url, headers, position: position,
         originalDuration: originalDuration, resume: resume, onSeek: _noteQualitySeek,
         active: () => !_closing && generation == _progressLoadGeneration && playbackLease.isActive);
+    if (opened && !_closing && generation == _progressLoadGeneration) {
+      _loadEpisodeSubtitles();
+    }
+    return opened;
   }
 
   Future<void> switchQuality(String qualityUrl)async{
@@ -1473,9 +1478,37 @@ class VideoPlayerController extends GetxController {
     }
   }
 
-  // 设置字幕
-  setSubtitleTrack(SubtitleTrack subtitle) {
-    player.setSubtitleTrack(subtitle);
+  void _loadEpisodeSubtitles() {
+    if (watchData?.type != ExtensionWatchBangumiType.torrent) {
+      subtitles.removeWhere((t) => t.uri && Uri.tryParse(t.id)?.scheme != 'file');
+    }
+    subtitles.addAll((watchData?.subtitles ?? []).map((e) =>
+        SubtitleTrack.uri(e.url, language: e.language, title: e.title)));
+    _restoreSubtitle(player.state.tracks.subtitle, initial: true);
+  }
+
+  void _restoreSubtitle(List<SubtitleTrack> embedded, {bool initial = false}) {
+    final title = JiruHubStorage.getSetting(SettingKey.subtitleLastTitleSelected);
+    final language = JiruHubStorage.getSetting(SettingKey.subtitleLastLanguageSelected);
+    final selected = preferredEpisodeSubtitle([...embedded, ...subtitles],
+        title: title, language: language);
+    _awaitingSubtitle = selected == null && (title != null || language != null);
+    if (!initial && selected == null) return;
+    final track = selected ?? SubtitleTrack.no();
+    if (player.state.track.subtitle != track) unawaited(_selectSubtitle(track));
+  }
+
+  Future<void> _selectSubtitle(SubtitleTrack subtitle) async {
+    try {
+      await player.setSubtitleTrack(subtitle);
+    } catch (_) {
+      if (!_closing) sendMessage(Message(Text('video.subtitle-load-failed'.i18n)));
+    }
+  }
+
+  void setSubtitleTrack(SubtitleTrack subtitle) {
+    _awaitingSubtitle = false;
+    unawaited(_selectSubtitle(subtitle));
     JiruHubStorage.setSetting(
       SettingKey.subtitleLastLanguageSelected,
       subtitle.language,
@@ -1544,12 +1577,6 @@ class VideoPlayerController extends GetxController {
   }
 
   // 判断文件是否是字幕
-  _isSubtitle(String file) {
-    return file.endsWith('.srt') ||
-        file.endsWith('.vtt') ||
-        file.endsWith(".ass");
-  }
-
   // 发送消息
   void sendMessage(Message message) {
     if (!_closing) _messages.add(message);
@@ -1566,22 +1593,22 @@ class VideoPlayerController extends GetxController {
   }
 
   // 添加本地字幕文件
-  addSubtitleFile() async {
-    final file = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['srt', 'vtt'],
-      allowMultiple: false,
-    );
-    if (file == null) {
-      return;
+  Future<void> addSubtitleFile() async {
+    final generation = _progressLoadGeneration;
+    bool current() => !_closing && generation == _progressLoadGeneration;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: episodeSubtitleExtensions,
+        allowMultiple: false,
+      );
+      final file = result?.files.singleOrNull;
+      if (file == null || file.path == null || !current()) return;
+      final track = await importEpisodeSubtitle(file.path!, file.name);
+      if (current() && !subtitles.contains(track)) subtitles.add(track);
+    } catch (_) {
+      if (current()) sendMessage(Message(Text('video.subtitle-load-failed'.i18n)));
     }
-    final data = File(file.files.first.path!).readAsStringSync();
-    subtitles.add(
-      SubtitleTrack.data(
-        data,
-        title: file.files.first.name,
-      ),
-    );
   }
 
   Future<void> _queueDLNA(Future<void> Function() action) {
@@ -1699,9 +1726,14 @@ class VideoPlayerController extends GetxController {
     String url, Map<String, String> headers, bool Function() active,
   ) async {
     if (!await _isHostReachable(url) || !active()) return false;
+    await _buffer?.prepare(url);
+    if (!active()) return false;
     final window = playbackWindow;
     if (window == null) {
-      return startEpisodeStream(player, url, headers, active: active);
+      final clock = Stopwatch()..start();
+      final opened = await startEpisodeStream(player, url, headers, active: active);
+      if (opened && active()) _startupMs = clock.elapsedMilliseconds;
+      return opened;
     }
     // Validate the real duration while paused before revealing a segment.
     // No guessed timestamps, and alternate servers must match the same cut.
@@ -1795,8 +1827,11 @@ class VideoPlayerController extends GetxController {
     final saveQuality=_finishQuality();
     _closing = true;
     final stopWeb = web.stop();
+    _buffer?.cancel();
     _samplingTimers.dispose();
     final cancelPlaying = _playingSubscription?.cancel();
+    final cancelSubtitles = _subtitleChanges?.cancel();
+    final stopRenderer = _subtitleRenderer?.close();
     _cancelTorrentLoad('Player closed');
     _messages.dispose();
     cuurentMessageWidget.value = null;
@@ -1809,6 +1844,8 @@ class VideoPlayerController extends GetxController {
     try {
     await Future.wait<void>([
       if (cancelPlaying != null) cancelPlaying,
+      if (cancelSubtitles != null) cancelSubtitles,
+      if (stopRenderer != null) stopRenderer,
       saveProgress,
       saveQuality,
       stopWeb,

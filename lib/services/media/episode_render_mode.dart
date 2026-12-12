@@ -10,14 +10,12 @@ enum EpisodeRenderMode {
         orElse: () => EpisodeRenderMode.auto,
       );
 
-  /// Linux tries EGL with a copy-back decoder so frames remain usable if
-  /// the native plugin falls back to a software texture. Windows keeps its
-  /// software default and lets MediaKit choose the decoder in Hardware mode.
+  /// Copy-back keeps decoded frames usable if a GPU texture is unavailable.
+  /// Explicit Hardware on Windows still uses media_kit's native default.
   ({bool hardware, String? hwdec}) desktopConfiguration({required bool isLinux}) {
-    final accelerated = this == EpisodeRenderMode.hardware ||
-        (isLinux && this == EpisodeRenderMode.auto);
-    if (!accelerated) return (hardware: false, hwdec: 'no');
-    return (hardware: true, hwdec: isLinux ? 'auto-copy' : null);
+    if (this == EpisodeRenderMode.software) return (hardware: false, hwdec: 'no');
+    final copyBack = isLinux || this == EpisodeRenderMode.auto;
+    return (hardware: true, hwdec: copyBack ? 'auto-copy' : null);
   }
 }
 

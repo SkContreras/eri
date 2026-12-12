@@ -6,6 +6,7 @@ import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/media/episode_buffer_policy.dart';
 import 'package:jiruhub/services/media/episode_stream_startup.dart';
+import 'package:jiruhub/services/media/episode_subtitles.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
@@ -14,6 +15,14 @@ Future<void> _generate(Directory dir, List<String> args) async {
     '-hide_banner', '-loglevel', 'error', '-y', ...args,
   ], workingDirectory: dir.path).timeout(const Duration(seconds: 30));
   expect(result.exitCode, 0, reason: result.stderr.toString());
+}
+
+bool _samePixels(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 void main() {
@@ -109,7 +118,11 @@ wide.m3u8
         expect(calls, contains('broken'));
         for (final path in ['clip.mp4', 'clip.m3u8']) {
           failures.clear();
+          final openClock = Stopwatch()..start();
           final started = await open(path);
+          openClock.stop();
+          // ignore: avoid_print
+          print('$path startup (video + position): ${openClock.elapsedMilliseconds} ms');
           expect(started, isTrue, reason: '$path requests: $calls, HTTP: $responses, errors: $failures');
           final start = player.state.position;
           final clock = Stopwatch()..start();
@@ -127,6 +140,10 @@ wide.m3u8
           if (path.endsWith('.m3u8')) expect(calls.any((name) => name.endsWith('.ts')), isTrue);
           final info = (await EpisodeMediaInfo.read(player))!;
           expect(info.resolution, '160×90');
+          expect(info.decoder, 'CPU');
+          expect(info.bufferSeconds, greaterThanOrEqualTo(0));
+          expect(info.decoderDrops, greaterThanOrEqualTo(0));
+          expect(info.outputDrops, greaterThanOrEqualTo(0));
           expect(info.videoCodec, 'H.264');
           expect(info.fps, closeTo(24, 0.002));
           expect(info.audioCodec, 'AAC');
@@ -142,6 +159,17 @@ wide.m3u8
         }
 
         await player.pause();
+        // Exercise the same property writes on a live mpv instance as after
+        // an underrun, then verify that another origin starts at defaults.
+        final session = EpisodeBufferSession(native, SourceMode.quality);
+        await session.prepare(base.resolve('clip.m3u8').toString());
+        await session.sample(player.state.copyWith(playing: true, buffering: true), () => true);
+        expect(await native.getProperty('cache-pause-initial'), 'yes');
+        expect(double.parse(await native.getProperty('cache-pause-wait')), 1.5);
+        expect(double.parse(await native.getProperty('cache-secs')), 36);
+        await session.prepare('https://different.example/clip.m3u8');
+        expect(await native.getProperty('cache-pause-initial'), 'no');
+        expect(double.parse(await native.getProperty('cache-secs')), 24);
         final previousPosition = player.state.position;
         final originalDuration = player.state.duration;
         var seeks = 0;
@@ -197,4 +225,92 @@ wide.m3u8
     }
   }, skip: Platform.environment['ERI_NATIVE_OFFLINE_TEST'] != '1',
       timeout: const Timeout(Duration(minutes: 2)));
+
+  test('native ASS composition, plain text fallback and hardware negotiation', () async {
+    MediaKit.ensureInitialized(libmpv: Platform.environment['ERI_TEST_LIBMPV']);
+    final temp = await Directory.systemTemp.createTemp('eri-ass-');
+    final player = Player(configuration: const PlayerConfiguration(vo: 'null'));
+    final native = player.platform as NativePlayer;
+    var nativeVisible = false;
+    final renderer = EpisodeSubtitleRenderer(native, (value) => nativeVisible = value);
+    try {
+      final file = File(p.join(temp.path, 'Signs & songs.ass'));
+      await file.writeAsString(r'''[Script Info]
+Title: Carteles
+ScriptType: v4.00+
+PlayResX: 320
+PlayResY: 180
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,DejaVu Sans,28,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:04.00,Default,,0,0,0,,{\an5\pos(160,90)}Prueba
+''');
+      await _generate(temp, [
+        '-f','lavfi','-i','color=black:size=320x180:rate=24',
+        '-i',p.basename(file.path),'-t','5','-c:v','libx264','-preset','ultrafast',
+        '-c:s','ass','-disposition:s:0','default','signs.mkv',
+      ]);
+      await native.setProperty('vid', 'auto');
+      await native.setProperty('ao', 'null');
+      await native.setProperty('hwdec', 'auto-copy');
+      expect(await startEpisodeStream(player, p.join(temp.path,'signs.mkv'),const {},
+          active: () => true), isTrue);
+      await player.pause();
+      expect(await native.getProperty('hwdec'), 'auto-copy');
+      expect((await EpisodeMediaInfo.read(player))?.decoder, isNotEmpty);
+      final embedded = player.state.tracks.subtitle.firstWhere((t) => t.codec == 'ass');
+      final external = await importEpisodeSubtitle(file.path,p.basename(file.path));
+      expect(external.title, 'Carteles · Signs & songs.ass');
+      final ssa = File(p.join(temp.path, 'classic.ssa'));
+      await ssa.writeAsString('''[Script Info]
+ScriptType: v4.00
+PlayResX: 320
+PlayResY: 180
+
+[V4 Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding
+Style: Default,DejaVu Sans,28,16777215,255,0,0,0,0,1,1,0,2,10,10,10,0,1
+
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: Marked=0,0:00:00.00,0:00:04.00,Default,,0,0,0,,Prueba SSA
+''');
+      final classic = await importEpisodeSubtitle(ssa.path, 'classic.ssa');
+      for (final track in [embedded, external, classic]) {
+        await player.setSubtitleTrack(track);
+        await renderer.sync(player.state.track.subtitle);
+        expect(nativeVisible, isTrue);
+        expect(await native.getProperty('sub-visibility'), 'yes');
+        expect(await native.getProperty('sub-ass'), 'yes');
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        final clean = await native.screenshot(format: null);
+        final styled = await native.screenshot(format: null, includeLibassSubtitles: true);
+        expect(clean, isNotNull);
+        expect(styled, isNotNull);
+        expect(styled!.length, clean!.length);
+        expect(_samePixels(styled, clean), isFalse, reason: 'Missing ${track.title}');
+        await player.setSubtitleTrack(SubtitleTrack.no());
+        await renderer.sync(player.state.track.subtitle);
+        expect(nativeVisible, isFalse);
+        expect(await native.getProperty('sub-visibility'), 'no');
+        final hidden = await native.screenshot(format: null, includeLibassSubtitles: true);
+        expect(_samePixels(hidden!, clean), isTrue);
+      }
+      final plain = SubtitleTrack.data('1\n00:00:00,000 --> 00:00:04,000\nTexto\n', title: 'simple.srt');
+      await player.setSubtitleTrack(plain);
+      await renderer.sync(plain);
+      expect(nativeVisible, isFalse);
+      expect(await native.getProperty('sub-visibility'), 'no');
+    } finally {
+      await renderer.close();
+      await player.dispose();
+      await MediaKit.waitForPendingDisposals();
+      await temp.delete(recursive:true);
+    }
+  }, skip: Platform.environment['ERI_NATIVE_OFFLINE_TEST'] != '1',
+      timeout: const Timeout(Duration(minutes: 1)));
 }
