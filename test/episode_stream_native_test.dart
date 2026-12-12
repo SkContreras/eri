@@ -257,6 +257,7 @@ Dialogue: 0,0:00:00.00,0:00:04.00,Default,,0,0,0,,{\an5\pos(160,90)}Prueba
       await native.setProperty('vid', 'auto');
       await native.setProperty('ao', 'null');
       await native.setProperty('hwdec', 'auto-copy');
+      await renderer.prepare();
       expect(await startEpisodeStream(player, p.join(temp.path,'signs.mkv'),const {},
           active: () => true), isTrue);
       await player.pause();
@@ -280,6 +281,7 @@ Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: Marked=0,0:00:00.00,0:00:04.00,Default,,0,0,0,,Prueba SSA
 ''');
       final classic = await importEpisodeSubtitle(ssa.path, 'classic.ssa');
+      final plain = SubtitleTrack.data('1\n00:00:00,000 --> 00:00:04,000\nTexto\n', title: 'simple.srt');
       for (final track in [embedded, external, classic]) {
         await player.setSubtitleTrack(track);
         await renderer.sync(player.state.track.subtitle);
@@ -308,18 +310,16 @@ Dialogue: Marked=0,0:00:00.00,0:00:04.00,Default,,0,0,0,,Prueba SSA
           await Future<void>.delayed(const Duration(milliseconds: 50));
         }
         expect(player.state.playing, isFalse);
-        await player.setSubtitleTrack(SubtitleTrack.no());
+        // Exercise both switching directly to plain text and disabling
+        // subtitles entirely, then select another external track in pause.
+        final next = track == external ? plain : SubtitleTrack.no();
+        await player.setSubtitleTrack(next);
         await renderer.sync(player.state.track.subtitle);
         expect(nativeVisible, isFalse);
         expect(await native.getProperty('sub-visibility'), 'no');
         final hidden = await native.screenshot(format: null, includeLibassSubtitles: true);
         expect(_samePixels(hidden!, clean), isTrue);
       }
-      final plain = SubtitleTrack.data('1\n00:00:00,000 --> 00:00:04,000\nTexto\n', title: 'simple.srt');
-      await player.setSubtitleTrack(plain);
-      await renderer.sync(plain);
-      expect(nativeVisible, isFalse);
-      expect(await native.getProperty('sub-visibility'), 'no');
     } finally {
       await renderer.close();
       await player.dispose();

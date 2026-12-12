@@ -615,6 +615,8 @@ class VideoPlayerController extends GetxController {
         _subtitleRenderer = EpisodeSubtitleRenderer(np, (visible) {
           if (!_closing) nativeStyledSubtitles.value = visible;
         });
+        await _subtitleRenderer!.prepare();
+        if (_closing || !playbackLease.isActive) return;
         _subtitleChanges = player.stream.track
             .map((track) => track.subtitle).distinct()
             .listen((track) {

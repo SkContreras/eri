@@ -114,7 +114,9 @@ Future<void> run() async {
   binding.addTimingsCallback(record);
   final before = _sample();
   final cycles = <Map<String, int>>[];
-  for (var i = 0; i < 4; i++) {
+  final stress = Platform.environment['ERI_STRESS'] == '1';
+  final count = stress ? 12 : 4;
+  for (var i = 0; i < count; i++) {
     final times = <String, int>{};
     for (final index in [7, 1, 0]) {
       final watch = Stopwatch()..start();
@@ -151,9 +153,16 @@ Future<void> run() async {
   await binding.endOfFrame;
   await Future<void>.delayed(const Duration(milliseconds: 650));
   final resumed = _sample();
+  final recovery = <String, Map<String, int>>{};
+  if (stress) {
+    binding.handleMemoryPressure();
+    recovery['pressure'] = _sample();
+    await Future<void>.delayed(const Duration(seconds: 46));
+    recovery['recovered'] = _sample();
+  }
   stderr.writeln('ERI_LOAD ${jsonEncode({
     'before': before, 'cycles': cycles, 'hidden': hidden, 'idle': idle,
-    'resumed': resumed, 'timings': timings.length,
+    'resumed': resumed, 'timings': timings.length, ...recovery,
     'uiP95Us': p95(builds), 'rasterP95Us': p95(raster),
   })}');
   await binding.exitApplication(ui.AppExitType.required);

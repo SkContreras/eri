@@ -1,6 +1,11 @@
 name: Medir arranque, navegación y reposo en Linux
 on:
   workflow_dispatch:
+    inputs:
+      profile_8g:
+        description: Simular 8 GiB de RAM y probar la recuperación tras una alerta de memoria
+        type: boolean
+        default: true
   push:
     branches: [perf/global-integration]
     paths:
@@ -9,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: measure-eri-${{ github.ref }}
+  group: measure-eri-${{ github.ref }}-${{ github.event_name == 'push' || inputs.profile_8g }}
   cancel-in-progress: true
 jobs:
   linux-release:
@@ -17,6 +22,7 @@ jobs:
     timeout-minutes: 25
     env:
       CI: 'true'
+      ERI_BUDGET_8G: ${{ (github.event_name == 'push' || inputs.profile_8g) && '1' || '0' }}
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
       DART_SUPPRESS_ANALYTICS: 'true'
     steps:
@@ -36,8 +42,12 @@ jobs:
         run: |
           set -euo pipefail
           printf 'Base %s\nIntegration %s\n' 50475d89fd611384e7856a6385f5904f93fccc07 "$GITHUB_SHA" > global-benchmark.txt
+          echo "ERI_BUDGET_8G=$ERI_BUDGET_8G" >> global-benchmark.txt
           xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- python3 tools/global_benchmark/linux.py 50475d89fd611384e7856a6385f5904f93fccc07 | tee "$RUNNER_TEMP/eri-measure.log"
-          grep -E '^ERI_(SAMPLE|MEDIAN|LOADED|ACTIVE) ' "$RUNNER_TEMP/eri-measure.log" >> global-benchmark.txt
+          grep -E '^ERI_(SAMPLE|MEDIAN|LOADED|ACTIVE|RECOVERY) ' "$RUNNER_TEMP/eri-measure.log" >> global-benchmark.txt
+          if [ "$ERI_BUDGET_8G" = 1 ]; then
+            test "$(grep -c '^ERI_RECOVERY ' global-benchmark.txt)" -eq 1
+          fi
           test "$(grep -c '^ERI_LOADED ' global-benchmark.txt)" -eq 6
           test "$(grep -c '^ERI_SAMPLE ' global-benchmark.txt)" -eq 12
       - uses: actions/upload-artifact@v4

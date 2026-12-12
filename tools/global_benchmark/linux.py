@@ -28,6 +28,11 @@ def build(root, rev):
         documentsDirectory: Directory(Platform.environment['ERI_FIXTURE']!),
         cacheDirectory: Directory(Platform.environment['ERI_FIXTURE']! + '/cache'),
       );""")
+    # Supply only the RAM hint in the instrumented candidate. All real
+    # resource policies and events are still handled by the application.
+    if rev == "HEAD" and os.environ.get("ERI_BUDGET_8G") == "1":
+        replace(lib / "main.dart", "ResourceBudget.linuxMemory().then<void>",
+                "Future<int?>.value(8192).then<void>")
     probe = Path(__file__).with_name('workload.dart')
     (lib / 'global_workload.dart').write_text(probe.read_text())
     for file in ['main.dart', 'views/pages/home_page.dart', 'views/pages/main_page.dart',
@@ -79,18 +84,19 @@ def build(root, rev):
     return root / "build/linux/x64/release/bundle/sameeri"
 
 
-def sample(binary, profile, load=False):
+def sample(binary, profile, load=False, stress=False):
     import time
     profile.mkdir(exist_ok=True)
     if load:
         (profile/'fixture').touch()
     env = dict(os.environ, ERI_FIXTURE=str(profile), HOME=str(profile),
+               ERI_STRESS=str(int(stress)),
                ERI_WORKLOAD=str(int(load)), ERI_IMAGE=str(Path('assets/images/scene-example.webp').resolve()),
                XDG_CACHE_HOME=str(profile / '.cache'), XDG_CONFIG_HOME=str(profile / '.config'),
                XDG_DATA_HOME=str(profile / '.local/share'), LIBGL_ALWAYS_SOFTWARE='1')
     before = time.time_ns() // 1000
     run = subprocess.run([str(binary)], cwd=binary.parent, env=env, capture_output=True,
-                         text=True, timeout=65 if load else 40)
+                         text=True, timeout=135 if stress else 65 if load else 40)
     lines = run.stderr.splitlines()
     try:
         if run.returncode or 'Flutter error:' in run.stderr or 'startup failed' in run.stderr.lower():
@@ -133,6 +139,14 @@ def summary(rows):
     return result
 
 
+def validate_recovery(row):
+    limits = [row[key]['limit'] for key in ('before', 'idle', 'resumed', 'pressure', 'recovered')]
+    if limits != [mib << 20 for mib in (48, 16, 48, 16, 48)]:
+        raise ValueError(f'Unexpected limits in the 8 GiB profile: {limits}')
+    if len(row['cycles']) != 12 or row['idle']['sources'] != 3 or not row['idle']['httpImages']:
+        raise ValueError('Incomplete navigation stress run')
+
+
 def main(base):
     with tempfile.TemporaryDirectory(prefix='eri-benchmark-') as temp:
         work = Path(temp)
@@ -157,6 +171,10 @@ def main(base):
                     loads[i].append(row)
             for root, rows in zip(roots, loads):
                 print('ERI_ACTIVE', root.name, json.dumps(summary(rows)), flush=True)
+            if os.environ.get('ERI_BUDGET_8G') == '1':
+                row = sample(binaries[1], work / 'recovery', load=True, stress=True)
+                print('ERI_RECOVERY integrated', json.dumps(row), flush=True)
+                validate_recovery(row)
         finally:
             for root in roots:
                 if (root / '.git').exists():

@@ -54,6 +54,8 @@ jobs:
             lib/views/widgets/shell/retained_tabs.dart \
             lib/views/widgets/discover_thumbnail.dart \
             test/discover_rendering_test.dart \
+            lib/services/media/episode_subtitles.dart \
+            test/episode_stream_native_test.dart \
             test/episode_player_initialization_test.dart \
             lib/services/app_resources.dart \
             lib/services/extension_diagnostics.dart \

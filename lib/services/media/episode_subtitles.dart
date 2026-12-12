@@ -90,6 +90,19 @@ class EpisodeSubtitleRenderer {
   bool _nativeVisible = false;
   Future<void> _pending = Future.value();
 
+  // Set up the decoder before opening the media. On mpv 0.37 changing
+  // sub-ass invalidates preloaded ASS packets until playback advances.
+  // Keep Flutter in charge of plain text by toggling only visibility.
+  Future<void> prepare() {
+    return _pending = _pending.then((_) async {
+      try {
+        await native.setProperty('sub-ass', 'yes');
+      } catch (_) {
+        // sync() checks availability before handing composition to mpv.
+      }
+    });
+  }
+
   Future<void> sync(SubtitleTrack track) {
     final revision = ++_revision;
     return _pending = _pending.then((_) async {
@@ -114,7 +127,6 @@ class EpisodeSubtitleRenderer {
       var visible = false;
       try {
         if (styled) {
-          await native.setProperty('sub-ass', 'yes', waitForInitialization: false);
           final enabled = await native.getProperty('sub-ass', waitForInitialization: false);
           if (enabled == 'yes') {
             await native.setProperty('sub-visibility', 'yes', waitForInitialization: false);
@@ -128,11 +140,6 @@ class EpisodeSubtitleRenderer {
       if (!visible) {
         try {
           await native.setProperty('sub-visibility', 'no', waitForInitialization: false);
-          // A disabled track has no text to render. Do not reconfigure the
-          // ASS decoder between two styled tracks on a paused video.
-          if (track.id != 'no') {
-            await native.setProperty('sub-ass', 'no', waitForInitialization: false);
-          }
         } catch (_) {}
       }
       _nativeVisible = visible;

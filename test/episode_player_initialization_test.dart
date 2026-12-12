@@ -111,7 +111,8 @@ void main() {
 
         expect(native.properties['hwdec'], hwdec,
             reason: 'onInit must preserve VideoController decoder selection');
-        expect(native.writes, ['network-timeout', 'demuxer-lavf-o',
+        expect(native.properties['sub-ass'], 'yes');
+        expect(native.writes, ['network-timeout', 'demuxer-lavf-o', 'sub-ass',
           ...episodeBufferPolicy(SourceMode.auto).keys]);
         expect(native.properties['cache-on-disk'], 'no');
         expect(native.properties['demuxer-max-bytes'], '33554432');
