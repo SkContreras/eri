@@ -28,6 +28,16 @@ def build(root, rev):
         documentsDirectory: Directory(Platform.environment['ERI_FIXTURE']!),
         cacheDirectory: Directory(Platform.environment['ERI_FIXTURE']! + '/cache'),
       );""")
+    probe = Path(__file__).with_name('workload.dart')
+    (lib / 'global_workload.dart').write_text(probe.read_text())
+    for file in ['main.dart', 'views/pages/home_page.dart', 'views/pages/main_page.dart',
+                 'views/pages/search/unified_catalog.dart']:
+        target = lib / file
+        target.write_text("import 'package:jiruhub/global_workload.dart' as workload;\n" + target.read_text())
+    replace(lib / 'views/pages/main_page.dart', 'windowManager.addListener(this);',
+            'windowManager.addListener(this); workload.attach(_go);')
+    replace(lib / 'views/pages/search/unified_catalog.dart', 'final group = groups[index];',
+            'if (index == 0) workload.grid(groups.length); final group = groups[index];')
     storage = lib / "utils/jiruhub_storage.dart"
     replace(storage, "_initSetting(SettingKey.autoCheckUpdate, true)",
             "_initSetting(SettingKey.autoCheckUpdate, false)")
@@ -35,7 +45,7 @@ def build(root, rev):
             "_initSetting(SettingKey.homeConsentAnswered, true)")
     replace(lib / "main.dart", "await JiruHubStorage.ensureInitialized();",
             """await JiruHubStorage.ensureInitialized();
-    stderr.writeln('ERI_STORAGE ' + DateTime.now().microsecondsSinceEpoch.toString());""")
+    stderr.writeln('ERI_STORAGE ' + DateTime.now().microsecondsSinceEpoch.toString());\n    await workload.seed();""")
     home = lib / "views/pages/home_page.dart"
     home.write_text("import 'dart:io' as bench;\nimport 'dart:ui' as ui;\n" + home.read_text())
     replace(home, "c = Get.put(HomePageController());", r"""
@@ -43,6 +53,10 @@ def build(root, rev):
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final ready = DateTime.now().microsecondsSinceEpoch;
       if (!mounted) throw StateError('Home unmounted');
+      if (workload.enabled) {
+        await workload.run();
+        return;
+      }
       int frames = 0;
       WidgetsBinding.instance.addPersistentFrameCallback((_) => frames++);
       int ticks() {
@@ -65,20 +79,27 @@ def build(root, rev):
     return root / "build/linux/x64/release/bundle/sameeri"
 
 
-def sample(binary, profile):
+def sample(binary, profile, load=False):
     import time
     profile.mkdir(exist_ok=True)
+    if load:
+        (profile/'fixture').touch()
     env = dict(os.environ, ERI_FIXTURE=str(profile), HOME=str(profile),
+               ERI_WORKLOAD=str(int(load)), ERI_IMAGE=str(Path('assets/images/scene-example.webp').resolve()),
                XDG_CACHE_HOME=str(profile / '.cache'), XDG_CONFIG_HOME=str(profile / '.config'),
                XDG_DATA_HOME=str(profile / '.local/share'), LIBGL_ALWAYS_SOFTWARE='1')
     before = time.time_ns() // 1000
     run = subprocess.run([str(binary)], cwd=binary.parent, env=env, capture_output=True,
-                         text=True, timeout=40)
+                         text=True, timeout=65 if load else 40)
     lines = run.stderr.splitlines()
     try:
-        if run.returncode or 'Flutter error:' in run.stderr or 'Startup failed' in run.stderr:
+        if run.returncode or 'Flutter error:' in run.stderr or 'startup failed' in run.stderr.lower():
             raise ValueError('application failed')
         storage = int(next(x for x in lines if x.startswith('ERI_STORAGE ')).split()[1])
+        if load:
+            result = json.loads(next(s for s in lines if s.startswith('ERI_LOAD '))[9:])
+            result['hz'] = os.sysconf('SC_CLK_TCK')
+            return result
         ready, rss, ticks, frames = map(int, next(
             x for x in lines if x.startswith('ERI_READY ')).split()[1:])
     except (StopIteration, ValueError):
@@ -87,6 +108,25 @@ def sample(binary, profile):
     return dict(storage_ms=(storage-before)/1000, home_ms=(ready-before)/1000,
                 rss_mib=round(rss/1048576,2), idle_cpu_ms=ticks*1000/os.sysconf('SC_CLK_TCK'),
                 idle_frames=frames)
+
+
+def summary(rows):
+    def median(fn):
+        return round(statistics.median(fn(row) for row in rows), 2)
+
+    mib = 1 << 20
+    return {
+        'first_grid_ms': median(lambda r: r['cycles'][0]['grid'] / 1000),
+        'active_cpu_ms': median(lambda r: (r['cycles'][-1]['ticks'] - r['before']['ticks']) * 1000 / r['hz']),
+        'rss_mib': median(lambda r: r['cycles'][-1]['rss'] / mib),
+        'rss_delta_cycles_2_to_4_mib': median(lambda r: (r['cycles'][-1]['rss'] - r['cycles'][1]['rss']) / mib),
+        'cache_mib': median(lambda r: r['cycles'][-1]['cache'] / mib),
+        'hidden_cache_mib': median(lambda r: r['idle']['cache'] / mib),
+        'hidden_rss_mib': median(lambda r: r['idle']['rss'] / mib),
+        'hidden_cpu_ms': median(lambda r: (r['idle']['ticks'] - r['hidden']['ticks']) * 1000 / r['hz']),
+        'hidden_frames': median(lambda r: r['idle']['frames'] - r['hidden']['frames']),
+        'image_requests': median(lambda r: r['idle']['httpImages']),
+    }
 
 
 def main(base):
@@ -105,6 +145,14 @@ def main(base):
             for root, rows in zip(roots, samples):
                 print('ERI_MEDIAN', root.name, json.dumps({
                     k: statistics.median(x[k] for x in rows) for k in rows[0]}), flush=True)
+            loads = [[], []]
+            for n in range(3):
+                for i in ([1, 0] if n % 2 == 0 else [0, 1]):
+                    row = sample(binaries[i], work / f'loaded-{i}-{n}', load=True)
+                    print('ERI_LOADED', roots[i].name, n, json.dumps(row), flush=True)
+                    loads[i].append(row)
+            for root, rows in zip(roots, loads):
+                print('ERI_ACTIVE', root.name, json.dumps(summary(rows)), flush=True)
         finally:
             for root in roots:
                 if (root / '.git').exists():

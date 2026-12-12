@@ -4,7 +4,7 @@ on:
   push:
     branches: [perf/global-integration]
     paths:
-      - 'tools/global_benchmark/linux.py'
+      - 'tools/global_benchmark/**'
       - '.github/workflows/measure-global.yml'
 permissions:
   contents: read
@@ -32,6 +32,6 @@ jobs:
           sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
           git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      - name: Comparar main e integración con perfiles locales
+      - name: Comparar arranque, navegación, extensiones y reposo con perfiles locales
         run: |
           xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- python3 tools/global_benchmark/linux.py 50475d89fd611384e7856a6385f5904f93fccc07
