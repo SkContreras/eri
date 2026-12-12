@@ -111,15 +111,18 @@ jobs:
           chmod 700 "$XDG_RUNTIME_DIR"
           # Alternate order across the two scenarios. Only restore sources
           # inside this disposable checkout. Both revisions use the same SDK.
-          git diff --exit-code "$BASE" HEAD -- pubspec.lock pubspec.yaml linux
+          # Compare each app with its own runner and native player, keeping
+          # package versions and toolchain identical for both measurements.
+          git diff --exit-code "$BASE" HEAD -- pubspec.lock pubspec.yaml
+          sources=(lib assets/i18n linux third_party/media_kit)
           versions=(base actual)
           if [[ "$WIDTH" == 800 ]]; then versions=(actual base); fi
           mkdir -p comparison
           for version in "${versions[@]}"; do
             ref="$BASE"
             if [[ "$version" == actual ]]; then ref="$GITHUB_SHA"; fi
-            git restore --source="$ref" --staged --worktree -- lib assets/i18n
-            git diff --exit-code "$ref" -- lib assets/i18n
+            git restore --source="$ref" --staged --worktree -- "${sources[@]}"
+            git diff --exit-code "$ref" -- "${sources[@]}"
             echo "Measuring $ref"
             python3 tools/profile_tabs/instrument.py
             git diff --check -- lib

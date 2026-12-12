@@ -66,7 +66,9 @@ class MusicController extends ChangeNotifier {
     final generation = _generation;
     final player = _player;
     if (!playing || !_current(generation) || _source != MusicSource.video ||
-        player is! MusicFrameSampler) return null;
+        player is! MusicFrameSampler) {
+      return null;
+    }
     try {
       final pixels = await (player as MusicFrameSampler).sampleFrame();
       return playing && _current(generation) && identical(player, _player)

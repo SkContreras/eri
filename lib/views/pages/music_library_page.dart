@@ -38,7 +38,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   AnimeTheme? get _activeTrack =>
       _player.enabled ? _player.current ?? _player.queue.firstOrNull : null;
 
-  final _clock = Stopwatch()..start();
+  final _sampleClock = Stopwatch()..start();
   Duration _nextSample = Duration.zero;
   bool _sampling = false;
   bool _visible = false;
@@ -66,8 +66,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     if (!native || !_visible || !_player.playing || _sampling ||
         _profile == HomePerformanceProfile.economy ||
         _player.position < const Duration(milliseconds: 250) ||
-        _clock.elapsed < _nextSample) return;
-    _nextSample = _clock.elapsed + (_profile == HomePerformanceProfile.cinematic
+        _sampleClock.elapsed < _nextSample) return;
+    _nextSample = _sampleClock.elapsed + (_profile == HomePerformanceProfile.cinematic
         ? const Duration(milliseconds: 1400)
         : const Duration(milliseconds: 2600));
     unawaited(_sampleVideo(_video ??= VideoPalette()));

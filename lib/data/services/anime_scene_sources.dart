@@ -45,12 +45,16 @@ class AnimeSceneSources {
 
   static Uri? _link(Object? value) {
     if (value is! String || value.length > 2048 ||
-        value.contains(RegExp(r'[\x00-\x20\\]'))) return null;
+        value.contains(RegExp(r'[\x00-\x20\\]'))) {
+      return null;
+    }
     final uri = Uri.tryParse(value.startsWith('//') ? 'https:$value' : value);
     if (uri == null || !{'http', 'https'}.contains(uri.scheme) ||
         uri.userInfo.isNotEmpty || uri.hasPort ||
         !RegExp(r'^[a-z0-9.-]+\.[a-z]{2,}$').hasMatch(uri.host) ||
-        uri.host.endsWith('.local') || uri.host.endsWith('.localhost')) return null;
+        uri.host.endsWith('.local') || uri.host.endsWith('.localhost')) {
+      return null;
+    }
     return uri;
   }
 
