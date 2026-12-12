@@ -92,7 +92,12 @@ class _PaletteJob {
 /// bounded queue of borrowed-image clones, and shared requests for each key.
 /// Clones share the existing thumbnail allocation and are always disposed.
 class DiscoverPaletteCache {
-  DiscoverPaletteCache({DiscoverLightExtractor? extractor,
+  // A small cross-route cache for public cover request hashes. It never
+  // contains image handles, raw media URLs, user selections or video frames.
+  static final _recent = <String, DiscoverLight>{};
+  final bool shareArtwork;
+
+  DiscoverPaletteCache({DiscoverLightExtractor? extractor, this.shareArtwork = false,
     int capacity = 96, int maxPending = 32})
     : assert(capacity >= 0), assert(maxPending >= 0),
       _capacity = capacity, _maxPending = maxPending,
@@ -127,7 +132,13 @@ class DiscoverPaletteCache {
   }
 
   DiscoverLight? lookup(String key) {
-    if (!_colors.containsKey(key)) return null;
+    if (_closed || capacity == 0) return null;
+    if (!_colors.containsKey(key)) {
+      if (!shareArtwork) return null;
+      final saved = _recent.remove(key);
+      if (saved != null) _recent[key] = saved;
+      return saved;
+    }
     final hit = _colors.remove(key);
     _colors[key] = hit;
     return hit;
@@ -135,7 +146,8 @@ class DiscoverPaletteCache {
 
   Future<DiscoverLight?> request(String key, ui.Image image) {
     if (_closed || capacity == 0 || maxPending == 0) return Future.value(null);
-    if (_colors.containsKey(key)) return Future.value(lookup(key));
+    final hit = lookup(key);
+    if (hit != null || _colors.containsKey(key)) return Future.value(hit);
     final pending = _pending[key];
     if (pending != null) return pending.result.future;
     if (pendingCount >= maxPending) return Future.value(null);
@@ -166,6 +178,11 @@ class DiscoverPaletteCache {
         }
         if (!_closed && epoch == _epoch) {
           _colors[job.key] = light;
+          if (shareArtwork && light != null && job.key.startsWith('image-request-v2-')) {
+            _recent.remove(job.key);
+            _recent[job.key] = light;
+            if (_recent.length > 48) _recent.remove(_recent.keys.first);
+          }
           while (_colors.length > capacity) { _colors.remove(_colors.keys.first); }
         } else {
           light = null;

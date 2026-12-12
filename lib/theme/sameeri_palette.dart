@@ -27,7 +27,8 @@ class SameeriPalette {
   /// Keep colored text and the dark labels on filled buttons legible, even
   /// when the artwork is predominantly blue, red or violet.
   static Color readable(Color color) {
-    for (var step = 0; step < 10; step++) {
+    if (color.computeLuminance() >= .36) return color;
+    for (var step = 1; step < 10; step++) {
       final candidate = Color.lerp(color, Colors.white, step / 10)!;
       if (candidate.computeLuminance() >= .36) return candidate;
     }

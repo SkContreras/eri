@@ -85,18 +85,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   bool _opening = false;
   final scroll = ScrollController();
   final _catalogCache = CatalogResultsCache();
-  final _paletteCache = DiscoverPaletteCache();
+  final _paletteCache = DiscoverPaletteCache(shareArtwork: true);
   final _ambient = DiscoverAmbientController();
   final _tint = ArtworkTint();
-  bool _routeCurrent = false;
-
-  void _updateTint() {
-    final light = _ambient.value;
-    _tint.show(_routeCurrent && _paletteEnabled && light != DiscoverArtworkColors.fallback
-        ? SameeriPalette.fromArtwork(light.accent, light.alternate)
-        : null);
-  }
-
   Object? _lightingSession;
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
@@ -114,7 +105,6 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _ambient.addListener(_updateTint);
     final state = WidgetsBinding.instance.lifecycleState;
     _foreground = state == null || state == AppLifecycleState.resumed;
     tag = widget.filterSelection?.tag;
@@ -124,13 +114,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.valuesOf(context).enabled;
-    final current = ModalRoute.isCurrentOf(context) ?? true;
-    if (_tickerActive != active || _routeCurrent != current) {
-      _tickerActive = active;
-      _routeCurrent = current;
-      _updateTint();
-    }
+    _tickerActive = TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -367,10 +351,13 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     valueListenable: _ambient,
     child: controls,
     builder: (context, light, child) {
+      final host = Theme.of(context);
       final palette = _paletteEnabled && light != DiscoverArtworkColors.fallback
           ? SameeriPalette.fromArtwork(light.accent, light.alternate)
-          : SameeriPalette.inherited(context);
-      return Theme(data: palette.materialTheme(Theme.of(context)), child: child!);
+          : host.brightness == Brightness.dark
+              ? SameeriPalette.inherited(context)
+              : SameeriPalette.fromArtwork(DiscoverGlassTheme.cyan, DiscoverGlassTheme.pink);
+      return Theme(data: palette.materialTheme(host), child: child!);
     },
   );
 
@@ -594,11 +581,23 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final changes = widget.accessChanges;
-    return ValueListenableBuilder<int>(
-      valueListenable:UnifiedCatalogStore.changes,
-      builder:(context,_,child)=>changes==null?_buildCatalog(context):
-        ValueListenableBuilder<int>(valueListenable:changes,
-          builder:(context,_,child)=>_buildCatalog(context)),
+    // Route transitions and highlight changes update only the shell. The
+    // potentially large catalog stays mounted as the listenable's child.
+    return ValueListenableBuilder<DiscoverLight>(
+      valueListenable: _ambient,
+      builder: (context, light, child) {
+        final current = ModalRoute.isCurrentOf(context) ?? true;
+        _tint.show(current && _paletteEnabled && light != DiscoverArtworkColors.fallback
+            ? SameeriPalette.fromArtwork(light.accent, light.alternate)
+            : null);
+        return child!;
+      },
+      child: ValueListenableBuilder<int>(
+        valueListenable: UnifiedCatalogStore.changes,
+        builder: (context, _, child) => changes == null ? _buildCatalog(context) :
+          ValueListenableBuilder<int>(valueListenable: changes,
+            builder: (context, _, child) => _buildCatalog(context)),
+      ),
     );
   }
 

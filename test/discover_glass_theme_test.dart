@@ -97,6 +97,18 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.decoration!.focusedBorder!.borderSide.color, DiscoverGlassTheme.cyan);
+    final ambient = tester.widget<DiscoverPoster>(find.byType(DiscoverPoster).first).ambient!;
+    final owner = Object();
+    const green = Color(0xFF89FFBC);
+    ambient.highlight(owner, (accent: green, alternate: DiscoverGlassTheme.pink),
+        hover: false, focus: true);
+    await tester.pumpAndSettle();
+    Color focused() => tester.widget<TextField>(find.byType(TextField))
+        .decoration!.focusedBorder!.borderSide.color;
+    expect(focused(), green);
+    ambient.remove(owner);
+    await tester.pumpAndSettle();
+    expect(focused(), DiscoverGlassTheme.cyan);
     await tester.enterText(find.byType(TextField), 'Hoshi');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();

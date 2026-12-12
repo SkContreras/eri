@@ -6,51 +6,43 @@ class NeonBackground extends StatelessWidget {
   const NeonBackground({super.key, required this.child});
 
   final Widget child;
-  static const _d = Duration(milliseconds: 800);
-
-  Widget _glow(Color c, Alignment at, double r) => AnimatedContainer(
-        duration: _d,
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: at,
-            radius: r,
-            colors: [c, c.withOpacity(0)],
-          ),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
     final pc = Get.find<PaletteController>();
     final base = Theme.of(context);
-    return Obx(() {
-      final p = pc.chrome;
-      final home = pc.palette.value;
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          IgnorePointer(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                AnimatedContainer(duration: _d, color: p.background),
-                _glow(p.accent.withOpacity(.30), const Alignment(-.9, -1.1), .9),
-                _glow(p.accentAlt.withOpacity(.20), const Alignment(.95, .1), .8),
-                _glow(p.accent.withOpacity(.22), const Alignment(1.0, 1.2), .7),
-                TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: p.accent),
-                  duration: _d,
-                  builder: (context, color, _) => CustomPaint(
-                    painter: _Streaks(color ?? p.accent),
-                  ),
+    final duration = MediaQuery.maybeDisableAnimationsOf(context) == true
+        ? Duration.zero : const Duration(milliseconds: 320);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(child: RepaintBoundary(
+          child: Obx(() {
+            final p = pc.chrome;
+            Widget glow(Color color, Alignment at, double radius) => AnimatedContainer(
+              duration: duration,
+              decoration: BoxDecoration(gradient: RadialGradient(
+                center: at, radius: radius,
+                colors: [color, color.withValues(alpha: 0)],
+              )),
+            );
+            return Stack(fit: StackFit.expand, children: [
+              AnimatedContainer(duration: duration, color: p.background),
+              glow(p.accent.withValues(alpha: .30), const Alignment(-.9, -1.1), .9),
+              glow(p.accentAlt.withValues(alpha: .20), const Alignment(.95, .1), .8),
+              glow(p.accent.withValues(alpha: .22), const Alignment(1.0, 1.2), .7),
+              TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: p.accent),
+                duration: duration,
+                builder: (context, color, _) => CustomPaint(
+                  painter: _Streaks(color ?? p.accent),
                 ),
-              ],
-            ),
-          ),
-          Theme(data: home.materialTheme(base), child: child),
-        ],
-      );
-    });
+              ),
+            ]);
+          }),
+        )),
+        Obx(() => Theme(data: pc.palette.value.materialTheme(base), child: child)),
+      ],
+    );
   }
 }
 

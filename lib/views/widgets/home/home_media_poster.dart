@@ -28,7 +28,7 @@ class HomePosterScope extends StatefulWidget {
 }
 
 class _HomePosterScopeState extends State<HomePosterScope> with WidgetsBindingObserver {
-  final _cache = DiscoverPaletteCache(capacity:0,maxPending:0);
+  final _cache = DiscoverPaletteCache(capacity:0,maxPending:0,shareArtwork:true);
   bool _foreground = true;
   @override
   void initState() {

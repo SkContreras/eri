@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ui' as ui;
+import 'package:jiruhub/theme/artwork_colors.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -12,6 +14,29 @@ import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 
 void main() {
+  test('opening a detail reuses only the matching public poster colors', () async {
+    final key = DiscoverArtworkColors.key('https://example.org/show-poster.png', null)!;
+    const light = (accent: Colors.pink, alternate: Colors.cyan);
+    final catalog = DiscoverPaletteCache(
+      shareArtwork: true, extractor: (_) async => light,
+    );
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(Colors.pink, ui.BlendMode.src);
+    final picture = recorder.endRecording();
+    final frame = await picture.toImage(4, 4);
+    picture.dispose();
+    await catalog.request(key, frame);
+    frame.dispose();
+    catalog.dispose();
+    final detail = DiscoverPaletteCache(shareArtwork: true);
+    addTearDown(detail.dispose);
+    expect(detail.lookup(key), light);
+    expect(detail.lookup(DiscoverArtworkColors.key(
+        'https://example.org/show-poster.png', {'Accept-Language': 'es'})!), isNull);
+    detail.configure(capacity: 0, maxPending: 0);
+    expect(detail.lookup(key), isNull);
+  });
+
   test('Provider details survive cache round trips and reject invalid logos', () {
     final data = <String, dynamic>{
       'id': 17,

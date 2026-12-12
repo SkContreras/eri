@@ -37,7 +37,7 @@ class ArtworkTint {
 /// Sample the image already displayed by the view. The small, per-route cache
 /// also covers returning to an earlier season without retaining image handles.
 mixin ArtworkPalette<T extends StatefulWidget> on State<T> {
-  final _cache = DiscoverPaletteCache(capacity: 8, maxPending: 3);
+  final _cache = DiscoverPaletteCache(capacity: 8, maxPending: 3, shareArtwork: true);
   String? _artKey;
   DiscoverLight? _lastLight;
   SameeriPalette? _local, _fallback;
