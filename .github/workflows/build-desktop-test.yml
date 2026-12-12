@@ -3,7 +3,7 @@ name: Compilar y verificar Sameeri para escritorio
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
+    branches: [codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'
@@ -277,39 +277,3 @@ jobs:
             build/windows/x64/runner/Release/build-info.json
           if-no-files-found: error
           compression-level: 0
-
-  publish:
-    needs: [linux-x64, windows-x64]
-    if: >-
-      github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: Sameeri v0.1.9')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: sameeri-linux-x86_64-test
-          path: linux
-      - uses: actions/download-artifact@v4
-        with:
-          name: sameeri-windows-x86_64-test
-          path: windows
-      - name: Verificar los paquetes y publicar Sameeri 0.1.9
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for platform in linux windows; do
-            jq -e --arg sha "$GITHUB_SHA" '.source_commit == $sha and .version == "0.1.9+7"' "$platform/build-info.json"
-          done
-          files=(linux/sameeri-linux-x86_64.tar.gz linux/sameeri-linux-update-kit.tar.gz windows/sameeri-windows-x86_64.zip windows/*-windows-x64-autosetup.exe)
-          test "${#files[@]}" -eq 4
-          assets=()
-          for file in "${files[@]}"; do
-            test -s "$file"
-            (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
-            assets+=("$file" "$file.sha256")
-          done
-          gh release create v0.1.9 "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Sameeri 0.1.9" --notes "Nueva ficha de anime con protección de spoilers, reanudación de episodios, paletas dinámicas y mejoras de fluidez en Linux. Incluye instalador y ZIP para Windows, paquete y kit de actualización para Linux x86_64 y sumas SHA-256."
-          gh release view v0.1.9 --repo "$GITHUB_REPOSITORY" --json assets,isDraft,url

@@ -12,83 +12,43 @@ permissions:
 
 jobs:
   publish:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    if: >-
+      startsWith(github.event.head_commit.message, 'release: publicar los paquetes verificados de v0.1.9')
     env:
-      GH_TOKEN: ${{ github.token }}
-      SOURCE_RUN: '48743552893'
-      SOURCE_SHA: '63a2107e7a9c226ad6bdc6658b8fb9fff5378140'
-      RELEASE_TAG: 'v0.1.6-merged.1'
+      SOURCE_SHA: 0b5b78d1f6f639dc5ed5225fcf5a73b196e30b48
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
     steps:
-      - name: Descargar los paquetes ya verificados de Linux y Windows
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48923441133
+          name: sameeri-linux-x86_64-test
+          path: linux
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48923441133
+          name: sameeri-windows-x86_64-test
+          path: windows
+      - name: Verificar los paquetes y publicar Sameeri 0.1.9
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p dist/linux dist/windows
-          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name sameeri-linux-x86_64-test --dir dist/linux
-          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name sameeri-windows-x86_64-test --dir dist/windows
-
-      - name: Comprobar integridad, procedencia y archivos
-        run: |
-          set -euo pipefail
-          cd dist/linux
-          sha256sum -c sameeri-linux-x86_64.tar.gz.sha256
-          sha256sum -c sameeri-linux-update-kit.tar.gz.sha256
-          cd ../windows
-          sha256sum -c sameeri-windows-x86_64.zip.sha256
-          for checksum in *-windows-x64-autosetup.exe.sha256; do
-            test -f "$checksum"
-            sha256sum -c "$checksum"
+          for platform in linux/bundle windows/x64/runner/Release; do
+            jq -e --arg sha "$SOURCE_SHA" '.source_commit == $sha and .version == "0.1.9+7"' "$platform/build-info.json"
           done
-          cd ../..
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          expected = "63a2107e7a9c226ad6bdc6658b8fb9fff5378140"
-          for platform in ("linux", "windows"):
-              candidates = list((Path("dist") / platform).rglob("build-info.json"))
-              assert len(candidates) == 1, (platform, [str(x) for x in candidates])
-              info = json.loads(candidates[0].read_text(encoding="utf-8-sig"))
-              assert info["source_commit"] == expected, (platform, info["source_commit"])
-              assert info["version"].split("+")[0] == "0.1.6", info
-              print(platform, info["version"], info["source_commit"])
-          PY
-          find dist -type f -maxdepth 2 -printf '%p\n'
-
-      - name: Crear Release y adjuntar todos los binarios
-        run: |
-          set -euo pipefail
-          cat > release-notes.md <<'NOTES'
-          ## Sameeri 0.1.6 — funcionalidades fusionadas (compilación de prueba)
-
-          Compilaciones verificadas procedentes de `feat/episode-downloads`, ya integrada en `main` mediante [PR #31](https://github.com/SkContreras/eri/pull/31).
-
-          **Código exacto de los binarios:** [63a2107](https://github.com/SkContreras/eri/commit/63a2107e7a9c226ad6bdc6658b8fb9fff5378140). La versión interna de la aplicación sigue siendo 0.1.6, por eso esta Release se publica como *prerelease* y no sustituye a v0.1.6.
-
-          Incluye mejoras de búsqueda y motor unificado, descargas, recomendaciones, historial, temporadas, miniaturas y música de AnimeThemes.
-
-          **Linux x86_64:** descarga el archivo `sameeri-linux-x86_64.tar.gz` o el kit `sameeri-linux-update-kit.tar.gz`, con sus comprobantes SHA-256.
-
-          **Windows x86_64:** descarga el instalador `*-windows-x64-autosetup.exe` o el paquete portable `sameeri-windows-x86_64.zip`, con sus comprobantes SHA-256.
-
-          Los paquetes superaron la compilación, pruebas de reproducción MP4/HLS sin conexión y comprobaciones de instalación y arranque en Linux y Windows. La disponibilidad real de audio de AnimeThemes depende del servicio externo.
-          NOTES
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "La Release ya existe; se subirán únicamente los paquetes de esta compilación."
-            gh release upload "$RELEASE_TAG" dist/linux/sameeri-linux-x86_64.tar.gz dist/linux/sameeri-linux-x86_64.tar.gz.sha256 dist/linux/sameeri-linux-update-kit.tar.gz dist/linux/sameeri-linux-update-kit.tar.gz.sha256 dist/windows/sameeri-windows-x86_64.zip dist/windows/sameeri-windows-x86_64.zip.sha256 dist/windows/*-windows-x64-autosetup.exe dist/windows/*-windows-x64-autosetup.exe.sha256 --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$RELEASE_TAG" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$SOURCE_SHA" \
-              --prerelease \
-              --title 'Sameeri 0.1.6 — funciones fusionadas (prueba)' \
-              --notes-file release-notes.md \
-              dist/linux/sameeri-linux-x86_64.tar.gz \
-              dist/linux/sameeri-linux-x86_64.tar.gz.sha256 \
-              dist/linux/sameeri-linux-update-kit.tar.gz \
-              dist/linux/sameeri-linux-update-kit.tar.gz.sha256 \
-              dist/windows/sameeri-windows-x86_64.zip \
-              dist/windows/sameeri-windows-x86_64.zip.sha256 \
-              dist/windows/*-windows-x64-autosetup.exe \
-              dist/windows/*-windows-x64-autosetup.exe.sha256
-          fi
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
+          files=(linux/sameeri-linux-x86_64.tar.gz linux/sameeri-linux-update-kit.tar.gz windows/sameeri-windows-x86_64.zip windows/*-windows-x64-autosetup.exe)
+          test "${#files[@]}" -eq 4
+          assets=()
+          for file in "${files[@]}"; do
+            test -s "$file"
+            (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
+            assets+=("$file" "$file.sha256")
+          done
+          gh release create v0.1.9 "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --latest \
+            --title "Sameeri 0.1.9" --notes "Nueva ficha de anime con protección de spoilers, reanudación de episodios, paletas dinámicas y mejoras de fluidez en Linux. Incluye instalador y ZIP para Windows, paquete y kit de actualización para Linux x86_64 y sumas SHA-256."
+          gh release view v0.1.9 --repo "$GITHUB_REPOSITORY" --json assets,isDraft,url
