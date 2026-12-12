@@ -1074,7 +1074,9 @@ class _DetailPageState extends State<DetailPage> {
 
       if (c.isLoading.value) {
         if (c.type == ExtensionType.bangumi && c.sourceAvailable) {
-          final row = c.searchCatalogHint?.item;
+          final hint = c.searchCatalogHint;
+          final row = hint != null && hint.matchesSource(c.extension, widget.url)
+              ? hint.item : null;
           final local = c.localPreview.value;
           final title = local?.title ?? row?.title ?? '';
           if (title.isNotEmpty) {

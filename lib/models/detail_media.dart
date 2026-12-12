@@ -31,7 +31,7 @@ class DetailWork {
   }) {
     if (raw is! List) return const [];
     final titles = <(String, int), DetailWork>{};
-    for (final row in raw.whereType<Map>()) {
+    for (final row in raw.whereType<Map<Object?, Object?>>()) {
       final id = row['id'];
       final type = row['media_type'] ?? mediaType;
       final name = text(row['title'] ?? row['name']);

@@ -16,6 +16,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/views/widgets/detail/detail_media_gallery.dart';
 import 'package:jiruhub/views/widgets/detail/detail_episode_toolbar.dart';
+import 'package:jiruhub/views/widgets/detail/episode_download_button.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -550,7 +551,7 @@ class AnimeDetailView extends StatefulWidget {
 // or episode lists survive the route.
 class _DetailVisit {
   ({int group, String title, int? season, int? part})? slice;
-  ({int release, String section})? unified;
+  ({int release, String section, int seed})? unified;
   double offset = 0;
   int? latestSeason;
 }
@@ -586,7 +587,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       visit.latestSeason = latest;
     }
     final saved = visit.unified;
-    if (saved != null && widget.catalog != null && _selectedUnifiedRelease == null &&
+    if (saved != null && widget.catalog != null && saved.seed != widget.catalog!.structure.seedId) {
+      visit.unified = null;
+      visit.offset = 0;
+      _restoreScroll = false;
+    }
+    if (saved != null && widget.catalog != null && saved.seed == widget.catalog!.structure.seedId &&
+        _selectedUnifiedRelease == null &&
         _releaseChoices(widget.catalog!).any((choice) =>
           choice.release.id == saved.release && choice.section.id == saved.section)) {
       _selectedUnifiedSection = saved.section;
@@ -769,7 +776,18 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     return (episode: latest ?? first, advanced: false);
   }
 
+  Object? _nextKey;
+  ({int group, int index})? _next;
   ({int group, int index})? _nextPending(({int group, int index})? resume) {
+    final key = (widget, _slice, resume);
+    if (key != _nextKey) {
+      _next = _findNext(resume);
+      _nextKey = key;
+    }
+    return _next;
+  }
+
+  ({int group, int index})? _findNext(({int group, int index})? resume) {
     if (resume == null || widget.resumeEpisode != null) return null;
     final urls = _groups[resume.group].urls;
     EpisodeProgress? at(int i) => DetailEpisodeLayout.progress(
@@ -920,6 +938,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   void _showSourceEpisodes(bool show) {
     setState(() {
       _showOriginal = show;
+      _visit?.offset = 0;
+      _visit?.slice = null;
+      _visit?.unified = null;
       _clearSeason();
     });
     if (show) _scheduleAutomaticSeason();
@@ -1203,7 +1224,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                           if (unified != null)
                             "${'detail.canonical-episode'.i18n} ${unified.displayNumber} · ${unified.release.title}"
                           else if (resume != null)
-                            _groups[resume.group].urls[resume.index].name,
+                            if (widget.hideSpoilers && progress?.completed != true)
+                              "${'detail.canonical-episode'.i18n} ${DetailEpisodeLayout.number(_groups[resume.group].urls[resume.index]) ?? ''}".trim()
+                            else
+                              _groups[resume.group].urls[resume.index].name,
                           if (progress != null)
                             '${DetailEpisodeLayout.time(progress.position)} / ${DetailEpisodeLayout.time(progress.duration)}',
                         ].join(' · '),
@@ -1344,18 +1368,23 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                       ),
                     ),
                   ),
-                const DecoratedBox(
+                DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.centerLeft,
                       end: Alignment.centerRight,
-                      colors: [
+                      colors: compact ? const [
+                        Color(0xFA0D0F1E),
+                        Color(0xD80D0F1E),
+                        Color(0xB50D0F1E),
+                        Color(0xA00D0F1E),
+                      ] : const [
                         Color(0xFA0D0F1E),
                         Color(0xE80D0F1E),
                         Color(0xAB0D0F1E),
                         Color(0x120D0F1E),
                       ],
-                      stops: [0, .28, .60, 1],
+                      stops: const [0, .28, .60, 1],
                     ),
                   ),
                 ),
@@ -1690,8 +1719,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                               ),
                         ],
                         onChanged: (value) {
-                          if (value != null && value != _group)
+                          if (value == null || value == _group) return;
+                          final target = _slices.indexWhere((s) => s.group == value &&
+                              s.season == _slice?.season && s.part == _slice?.part);
+                          if (target >= 0) {
+                            _chooseSlice(target);
+                          } else {
+                            _visit?.slice = null;
                             widget.onGroup(value);
+                          }
                         },
                       ),
                     ),
@@ -1793,6 +1829,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           ? '${'detail.canonical-episode'.i18n} ${slice.episodeNumber(ep)}'
           : ep.name,
       title: title,
+      safeName: "${'detail.canonical-episode'.i18n} ${n ?? ''}".trim(),
       overview: artwork?.overview,
       hideSpoilers: widget.hideSpoilers,
       subtitle: widget.sourceName,
@@ -1888,7 +1925,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             _selectedUnifiedRelease = release;
             _visit?.slice = null;
             _visit?.offset = 0;
-            _visit?.unified = (release: release, section: section);
+            _visit?.unified = (release: release, section: section, seed: widget.catalog!.structure.seedId);
           });
           final findSources = widget.onFindSeasonSources;
           if (findSources != null) unawaited(findSources(release));
@@ -1902,7 +1939,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
         onLegacy: () => _showSourceEpisodes(true),
       );
     final count = _ordered.length;
-    final resume = _resume;
+    final previous = _resume;
+    final resume = previous != null && previous.group == _group && _indices.contains(previous.index)
+        ? _nextPending(previous) ?? previous : null;
     final numberCounts = <int, int>{};
     if (_seasonArtwork.isNotEmpty && _selected != null) {
       for (final i in _indices) {
@@ -2485,7 +2524,16 @@ class _SynopsisState extends State<_Synopsis> {
             key: const ValueKey('detail-expand'),
             style: TextButton.styleFrom(padding: EdgeInsets.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-            onPressed: () => setState(() => expanded = !expanded),
+            onPressed: () {
+              setState(() => expanded = !expanded);
+              if (expanded) return;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted && !expanded) {
+                  unawaited(Scrollable.ensureVisible(context,
+                      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart));
+                }
+              });
+            },
             child: Text((expanded ? 'home.synopsis-less' : 'home.synopsis-more').i18n),
           ),
       ],
@@ -2550,6 +2598,7 @@ class _EpisodeCard extends StatefulWidget {
     this.title,
     this.subtitle,
     this.overview,
+    this.safeName,
     required this.hideSpoilers,
     required this.images,
     required this.seriesImages,
@@ -2563,7 +2612,7 @@ class _EpisodeCard extends StatefulWidget {
     required this.onTap,
   });
   final String name;
-  final String? title, subtitle, overview;
+  final String? title, subtitle, overview, safeName;
   final bool hideSpoilers;
   final List<_EpisodeImage> images, seriesImages;
   final int? duration, estimatedDuration;
@@ -2594,6 +2643,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     const accent = detailAccent;
     final hidden = w.hideSpoilers && progress?.completed != true;
     final title = hidden ? null : w.title;
+    final name = hidden ? w.safeName ?? w.name : w.name;
     final summary = hidden ? null : w.overview;
     final motion = DiscoverMotion.duration(context, DiscoverMotion.control);
     final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
@@ -2704,7 +2754,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                   border: Border.all(color: Colors.white.withValues(alpha: .2)),
                 ),
                 child: Text(
-                  w.name,
+                  name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -2769,14 +2819,9 @@ class _EpisodeCardState extends State<_EpisodeCard> {
             Positioned(
               top: 3,
               right: 3,
-              child: AnimatedOpacity(
-                duration: motion,
-                opacity: active || Platform.isAndroid || Platform.isIOS ? 1 : .65,
-                child: Material(
-                  color: const Color(0xCC19212D),
-                  shape: const CircleBorder(),
-                  child: w.download,
-                ),
+              child: EpisodeDownloadVisibility(
+                visible: active || Platform.isAndroid || Platform.isIOS,
+                child: w.download!,
               ),
             ),
         ],
@@ -2797,7 +2842,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
             children: [
               Expanded(
                 child: Text(
-                  title?.trim().isNotEmpty == true ? title! : w.name,
+                  title?.trim().isNotEmpty == true ? title! : name,
                   key: const ValueKey('detail-episode-title'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -2831,7 +2876,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       button: w.onTap != null,
       selected: w.current,
       label: [
-        w.name,
+        name,
         if (title != null) title,
         if (w.subtitle != null) w.subtitle!,
         if (progress?.completed == true) 'detail.watched'.i18n,

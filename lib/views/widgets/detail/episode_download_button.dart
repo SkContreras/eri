@@ -5,6 +5,15 @@ import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
 
+/// Only idle desktop actions fade. Existing downloads, keyboard focus and
+/// touch controls remain visible even when the pointer leaves the episode.
+class EpisodeDownloadVisibility extends InheritedWidget {
+  const EpisodeDownloadVisibility({super.key, required this.visible, required super.child});
+  final bool visible;
+  @override
+  bool updateShouldNotify(EpisodeDownloadVisibility oldWidget) => visible != oldWidget.visible;
+}
+
 class EpisodeDownloadButton extends StatefulWidget {
   const EpisodeDownloadButton({super.key, required this.request});
   final EpisodeDownloadRequest? request;
@@ -15,6 +24,7 @@ class EpisodeDownloadButton extends StatefulWidget {
 class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
   final manager = episodeDownloads;
   Object? _last;
+  bool _focused = false;
 
   Object? _snapshot() {
     final request = widget.request;
@@ -67,7 +77,9 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
       : entry == null
         ? downloadsText(context, 'Descargar episodio', 'Download episode')
         : downloadStateLabel(context, entry.state);
-    return IconButton(
+    final visible = context.dependOnInheritedWidgetOfExactType<EpisodeDownloadVisibility>()?.visible ?? true;
+    final show = visible || _focused || entry != null || MediaQuery.accessibleNavigationOf(context);
+    final button = IconButton(
       key: ValueKey('episode-download-' + request.id),
       constraints: const BoxConstraints.tightFor(width: 34, height: 34),
       padding: EdgeInsets.zero,
@@ -93,6 +105,21 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
             }
           }
         },
+    );
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (value) {
+        if (mounted && value != _focused) setState(() => _focused = value);
+      },
+      child: AnimatedOpacity(
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 130),
+      opacity: show ? 1 : 0,
+      alwaysIncludeSemantics: true,
+      child: IgnorePointer(
+        ignoring: !show,
+        child: Material(color: const Color(0xCC19212D), shape: const CircleBorder(), child: button),
+      ),
+      ),
     );
   }
 }
