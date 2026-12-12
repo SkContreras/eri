@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:jiruhub/services/media/music_playback.dart' show MusicFrameSampler;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
@@ -88,7 +91,41 @@ AnimeTheme song(
 
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
+class _SamplingBackend extends ControlledMusicPlayer implements MusicFrameSampler {
+  final sample = Completer<Uint8List?>();
+  @override
+  Future<Uint8List?> sampleFrame() => sample.future;
+}
+
 void main() {
+  test('late video pixels cannot tint a new track or a paused player', () async {
+    final first = _SamplingBackend(), next = _SamplingBackend();
+    final backends = [first, next].iterator;
+    final player = MusicController(
+      enabled: true, preferVideo: true, isolation: PlaybackIsolation(),
+      createSource: (source) {
+        expect(source, MusicSource.video);
+        backends.moveNext();
+        return backends.current;
+      },
+    );
+    addTearDown(player.close);
+    player.setQueue([
+      for (final id in ['1', '2'])
+        AnimeTheme(id: id, aniListId: 1, slug: 'OP$id', title: 'Song $id',
+            videoUrl: 'https://v.animethemes.moe/Example-OP$id.webm'),
+    ]);
+    await player.play(0);
+    final pending = player.sampleFrame();
+    await player.play(1);
+    first.sample.complete(Uint8List(16));
+    expect(await pending, isNull);
+    next.sample.complete(Uint8List(32));
+    expect(await player.sampleFrame(), hasLength(32));
+    await player.pause();
+    expect(await player.sampleFrame(), isNull);
+  });
+
   test(
     'metadata and disabled permission never allocate native audio',
     () async {

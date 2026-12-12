@@ -123,9 +123,10 @@ abstract final class UnifiedCatalogStore {
     }
     final rows=media.map(OfficialInstallment.decode).whereType<OfficialInstallment>().toList();
     final visited=<int>{};
+    final byId = {for (final row in rows) row.id: row};
     for(final row in rows.take(400)){
       if(!row.regular||!visited.add(row.id))continue;
-      final graph=OfficialAnimeStructure.build(row,rows);
+      final graph=OfficialAnimeStructure.buildIndexed(row, byId);
       if(!graph.complete||graph.releases.length<2)continue;
       for(final release in graph.releases){
         visited.add(release.id);add(release.id,graph.root.id,graph.root.title);

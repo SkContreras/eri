@@ -1,19 +1,20 @@
-import 'dart:io';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
+import 'package:jiruhub/utils/extension.dart';
 
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/models/extension.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 
-Future<void> openDetailWork(BuildContext context, DetailWork work) async {
+Future<void> openDetailWork(BuildContext context, DetailWork work,
+    {({String package, String url})? origin}) async {
   final route = ModalRoute.of(context);
   bool current() => context.mounted && (route?.isCurrent ?? true);
+  if (!current() || work.title.trim().isEmpty) return;
   final sources = HomeRecommendationSources.enabledAnimeSources(
     adultAllowed: SearchSourceAccess.adultAllowed(),
   );
@@ -28,8 +29,13 @@ Future<void> openDetailWork(BuildContext context, DetailWork work) async {
     current: current,
     budget: HomeRecommendationSources.titleVerificationBudget,
   );
-  if (!current()) return;
-  final location = match != null && SearchSourceAccess.canOpen(match.package)
+  if (!context.mounted || route?.isCurrent == false ||
+      !TickerMode.valuesOf(context).enabled) {
+    return;
+  }
+  final location = match != null && match != origin &&
+          identical(sources[match.package], ExtensionUtils.runtimes[match.package]) &&
+          SearchSourceAccess.canOpen(match.package, requireAvailable: true)
       ? DiscoverNavigation.detailLocation(match.package, match.url)
       : null;
   if (location == null || match == null) {
@@ -40,15 +46,12 @@ Future<void> openDetailWork(BuildContext context, DetailWork work) async {
     );
     return;
   }
-  if (Platform.isAndroid) {
-    await Get.to<void>(
-      () => DetailPage(
-        package: match.package,
-        url: match.url,
-        tag: DiscoverNavigation.detailTag(match.package, match.url),
-      ),
-    );
-    return;
-  }
-  await router.push<void>(location);
+  final runtime = sources[match.package]!;
+  final id = work.anilistId;
+  final hint = runtime.extension.nsfw ? null :
+      HomeRecommendationSources.navigationHint(runtime, match.url, releaseId: id) ??
+      (id != null && id > 0 ? SearchCatalogHint.lookup(
+        source: runtime.extension, url: match.url, title: work.title, releaseId: id,
+      ) : null);
+  await DetailPage.open(context, package: match.package, url: match.url, hint: hint);
 }

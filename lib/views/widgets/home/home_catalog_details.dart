@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:jiruhub/views/pages/search/discover_lighting.dart';
+import 'package:jiruhub/views/widgets/artwork_palette.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/models/featured.dart';
@@ -11,7 +13,11 @@ import 'package:jiruhub/views/widgets/cover.dart';
 /// Shows catalog information immediately. Announced titles have no resolver
 /// and never initiate provider requests from their information card.
 class HomeCatalogDetails extends StatefulWidget {
-  const HomeCatalogDetails({super.key, required this.item, this.findSource});
+  const HomeCatalogDetails({
+    super.key, required this.item, this.findSource, this.dynamicLighting = true,
+  });
+
+  final bool dynamicLighting;
 
   final Featured item;
   final Future<HomeAnimeSource?> Function(bool Function())? findSource;
@@ -20,10 +26,11 @@ class HomeCatalogDetails extends StatefulWidget {
   State<HomeCatalogDetails> createState() => _HomeCatalogDetailsState();
 }
 
-class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
-  static const _accent = Color(0xFFF2877B);
-  static const _foreground = Color(0xFFF9F1F2);
-  static const _muted = Color(0xFFD3C3C5);
+class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
+    with ArtworkPalette<HomeCatalogDetails> {
+  Color get _accent => colors.accent;
+  static const _foreground = Color(0xFFF8F8FA);
+  static const _muted = Color(0xFFCDD0DA);
 
   DiscoverCancellation? _search;
   bool _linkFailed = false;
@@ -75,6 +82,13 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final published = widget.findSource != null;
+    useArtwork(
+      widget.dynamicLighting
+          ? DiscoverArtworkColors.key(item.cover, item.coverHeaders)
+          : null,
+      identity: item.identity,
+      tintShell: false,
+    );
     final format = switch (item.artworkFormat) {
       'MOVIE' => 'detail.movie'.i18n,
       'TV_SHORT' => 'home.format-short'.i18n,
@@ -87,7 +101,10 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
       if (!published && item.artworkYear == null) 'home.date-pending'.i18n,
       ...item.meta,
     ];
-    return published ? _premiere(meta) : _announcement(meta);
+    return Theme(
+      data: colors.materialTheme(Theme.of(context)),
+      child: published ? _premiere(meta) : _announcement(meta),
+    );
   }
 
   Widget _announcement(List<String> meta) {
@@ -110,6 +127,9 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
                       alt: item.title,
                       url: item.cover,
                       headers: item.coverHeaders,
+                      thumbnail: true,
+                      onThumbnailDecoded: sampleArtwork,
+                      paletteRequest: paletteRevision,
                     ),
                   ),
                 ),
@@ -151,16 +171,19 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
       alt: item.title,
       url: item.cover,
       headers: item.coverHeaders,
+      thumbnail: true,
+      onThumbnailDecoded: sampleArtwork,
+      paletteRequest: paletteRevision,
       noText: true,
     );
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-      backgroundColor: const Color(0xFF211D1F),
+      backgroundColor: colors.background,
       surfaceTintColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: Color(0xFF554144)),
+        side: BorderSide(color: _accent.withValues(alpha: .28)),
       ),
       child: SizedBox(
         width: hasCover ? 1040 : 700,
@@ -211,12 +234,16 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
       height: 1.5,
     );
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF38262A), Color(0xFF262022), Color(0xFF1D1A1C)],
-          stops: [0, 0.46, 1],
+          colors: [
+            Color.lerp(colors.surface, _accent, .13)!,
+            colors.surface,
+            colors.background,
+          ],
+          stops: const [0, 0.46, 1],
         ),
       ),
       child: Stack(
@@ -349,8 +376,8 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
       liveRegion: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFF30282B),
-          border: Border.all(color: const Color(0xFF4D3D41)),
+          color: Color.lerp(colors.surface, _accent, .055),
+          border: Border.all(color: _accent.withValues(alpha: .20)),
           borderRadius: BorderRadius.circular(13),
         ),
         child: Padding(
@@ -358,7 +385,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
           child: Row(
             children: [
               if (checking)
-                const SizedBox.square(
+                SizedBox.square(
                   dimension: 24,
                   child: CircularProgressIndicator(
                     color: _accent,
@@ -366,7 +393,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
                   ),
                 )
               else
-                const Icon(
+                Icon(
                   Icons.info_outline_rounded,
                   color: _accent,
                   size: 24,
@@ -409,7 +436,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails> {
                   icon: const Icon(Icons.open_in_new, size: 18),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _foreground,
-                    side: const BorderSide(color: Color(0xFFC9817B)),
+                    side: BorderSide(color: _accent.withValues(alpha: .75)),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),

@@ -1,3 +1,6 @@
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/data/services/catalog_page_cache.dart';
+import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/views/widgets/detail/episode_download_button.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -17,6 +20,8 @@ import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/detail_work_navigation.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
+import 'package:jiruhub/views/widgets/detail/detail_trailer_preview.dart';
+import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
@@ -33,6 +38,7 @@ import 'package:jiruhub/views/widgets/detail/episode_timeline_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart' show GoRouter;
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/kitsu_episode_artwork.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -60,6 +66,46 @@ import 'package:jiruhub/views/widgets/messenger.dart' show showPlatformSnackbar;
 import 'package:jiruhub/services/external_browser_service.dart';
 
 class DetailPage extends StatefulWidget {
+  // Each originating route may have one outstanding push. A second
+  // detail can still be opened from the first, even on Android.
+  static final _opening = Expando<bool>();
+
+  static Future<void> open(
+    BuildContext context, {
+    required String package,
+    required String url,
+    SearchCatalogHint? hint,
+    ScenePlaybackIntent? scene,
+    HistoryPlaybackIntent? history,
+  }) async {
+    final location = DiscoverNavigation.detailLocation(package, url);
+    if (!context.mounted || location == null) return;
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == false || !TickerMode.valuesOf(context).enabled) return;
+    final origin = route ?? context;
+    if (_opening[origin] == true) return;
+    _opening[origin] = true;
+    try {
+      if (Platform.isAndroid) {
+        await Get.to<void>(
+          () => DetailPage(
+            package: package, url: url, tag: location,
+            scenePlayback: scene, historyPlayback: history,
+            searchCatalogHint: hint,
+          ),
+          preventDuplicates: false,
+        );
+      } else {
+        await GoRouter.of(context).push<void>(
+          location,
+          extra: scene ?? history ?? hint,
+        );
+      }
+    } finally {
+      _opening[origin] = null;
+    }
+  }
+
   const DetailPage({
     super.key,
     required this.url,
@@ -80,11 +126,65 @@ class DetailPage extends StatefulWidget {
   State<DetailPage> createState() => _DetailPageState();
 }
 
+/// Show the local title immediately, but avoid starting a second image decode
+/// when a fast source replaces the temporary header in the first few frames.
+class _PendingPoster extends StatefulWidget {
+  const _PendingPoster({required this.title, required this.cover, required this.headers});
+  final String title;
+  final String? cover;
+  final Map<String, String>? headers;
+
+  @override
+  State<_PendingPoster> createState() => _PendingPosterState();
+}
+
+class _PendingPosterState extends State<_PendingPoster> {
+  Timer? _delay;
+
+  @override
+  void initState() {
+    super.initState();
+    _delay = Timer(const Duration(milliseconds: 90), () {
+      if (mounted) setState(() => _delay = null);
+    });
+  }
+
+  @override
+  void dispose() {
+    _delay?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _delay != null
+      ? ColoredBox(color: Theme.of(context).colorScheme.surface)
+      : Cover(alt: widget.title, url: widget.cover, headers: widget.headers,
+          noText: true, thumbnail: true);
+}
+
 class _DetailPageState extends State<DetailPage> {
   static int _nextControllerId = 0;
   late DetailPageController c;
+  MainController? _shell;
+  bool _active = false;
+
+  // Recover only a listing issued by this exact runtime and destination.
+  // Autoplay and explicit catalog choices keep their original validation.
+  SearchCatalogHint? _listing() {
+    if (widget.searchCatalogHint != null ||
+        widget.scenePlayback != null || widget.historyPlayback != null) {
+      return widget.searchCatalogHint;
+    }
+    final runtime = ExtensionUtils.runtimes[widget.package];
+    if (runtime == null || runtime.extension.nsfw ||
+        runtime.extension.type != ExtensionType.bangumi) return null;
+    final row = CatalogPageCache.shared.findByUrl(runtime, widget.url);
+    return row == null ? null : SearchCatalogHint.fromSource(
+      source: runtime.extension, item: row,
+    );
+  }
   late final String? _controllerTag;
-  CancelToken? _trailer;
+  CancelToken? _trailer, _seasonRequest, _extraRequest, _companyRequest;
   bool _openingEpisode = false, _savingFavorite = false;
   Worker? _scenePlaybackReady;
   final _historyPlaybackReady = <Worker>[];
@@ -113,6 +213,7 @@ class _DetailPageState extends State<DetailPage> {
   void _selectMusicRelease(int? id) {
     final next = id != null && id > 0 ? id : null;
     if (next == _musicRelease) return;
+    _trailer?.cancel('Selected release changed');
     _musicRequest?.cancel('Selected release changed');
     _musicRequest = null;
     _music.setQueue(const []);
@@ -243,18 +344,21 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
-  Widget _musicPanel({VoidCallback? onDefer}) => DetailMusicSection(
-    controller: _music,
-    themes: _musicThemes,
-    library: MusicLibrary.shared,
-    onFavoritesChanged: AnimeThemesSync.shared.sync,
-    enabled: _musicAllowed,
-    identityAvailable: _musicRelease != null,
-    loading: _musicLoading,
-    error: _musicError,
-    onEnable: _enableMusic,
-    onDefer: onDefer ?? _deferMusic,
-    onRetry: () => _loadMusic(refresh: true),
+  Widget _musicPanel({VoidCallback? onDefer}) => Builder(
+    builder: (context) => DetailMusicSection(
+      accent: Theme.of(context).colorScheme.primary,
+      controller: _music,
+      themes: _musicThemes,
+      library: MusicLibrary.shared,
+      onFavoritesChanged: AnimeThemesSync.shared.sync,
+      enabled: _musicAllowed,
+      identityAvailable: _musicRelease != null,
+      loading: _musicLoading,
+      error: _musicError,
+      onEnable: _enableMusic,
+      onDefer: onDefer ?? _deferMusic,
+      onRetry: () => _loadMusic(refresh: true),
+    ),
   );
 
   void _queueScenePlayback() {
@@ -330,14 +434,72 @@ class _DetailPageState extends State<DetailPage> {
         );
       }
     });
+    // A history timeout can fire while the page is idle.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _openPerson(TMDBCast actor) {
     if (!c.sourceAvailable || actor.id <= 0) return;
     if (Platform.isAndroid) {
-      Get.to(() => DetailPersonPage(id: actor.id, cast: actor));
+      Get.to<void>(() => DetailPersonPage(id: actor.id, cast: actor));
     } else {
       router.push('/person/${actor.id}', extra: actor);
+    }
+  }
+
+  Future<void> _company(int id, String name) async {
+    if (!c.sourceAvailable || _companyRequest != null) return;
+    final token = CancelToken();
+    _companyRequest = token;
+    final current = c.tmdbDetail;
+    final works = TmdbApi.companyWorks(id, token);
+    try {
+      final selected = await showDialog<DetailWork>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(name),
+          content: SizedBox(
+            width: 460, height: 390,
+            child: FutureBuilder<List<DetailWork>>(
+              future: works,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: ProgressRing());
+                }
+                final rows = (snapshot.data ?? const <DetailWork>[]).where(
+                  (w) => w.id != current?.id || w.type != current?.mediaType,
+                ).toList();
+                if (rows.isEmpty) return Center(child: Text(
+                  (snapshot.hasError ? 'search.detail-load-failed' : 'detail.no-related').i18n,
+                ));
+                return ListView.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (context, index) {
+                    final row = rows[index];
+                    return ListTile(
+                      leading: SizedBox(width: 38, height: 54,
+                          child: Cover(alt: row.title, url: row.poster, headers: null, thumbnail: true)),
+                      title: Text(row.title),
+                      subtitle: Text([if (row.year != null) '${row.year}',
+                        row.type == 'movie' ? 'detail.movie'.i18n : 'TV'].join(' · ')),
+                      onTap: () => Navigator.pop(context, row),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text('detail.close'.i18n)),
+          ],
+        ),
+      );
+      if (selected != null && mounted && c.sourceAvailable && identical(c.tmdbDetail, current)) {
+        await openDetailWork(context, selected, origin: (package: widget.package, url: widget.url));
+      }
+    } finally {
+      token.cancel('Company closed');
+      _companyRequest = null;
     }
   }
 
@@ -363,8 +525,11 @@ class _DetailPageState extends State<DetailPage> {
     try {
       await _music.stop();
       if (!current()) return;
+      final selected = c.officialStructure.value?.releases
+          .where((item) => item.id == _musicRelease).firstOrNull;
       final asset = await resolveDetailTrailer(
-        title: detail.title,
+        selectedRelease: selected?.id,
+        title: selected?.title ?? detail.title,
         budget: HomePerformanceProfile.parse(
           JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
         ).previewResolveTimeout,
@@ -414,7 +579,10 @@ class _DetailPageState extends State<DetailPage> {
     _trailer?.cancel('Episode selected');
     try {
       await _music.stop();
-      if (mounted) await c.goWatch(context, groups[group].urls, index, group);
+      if (mounted && _active && c.sourceAvailable &&
+          identical(groups, c.detail?.episodes)) {
+        await c.goWatch(context, groups[group].urls, index, group);
+      }
     } finally {
       _openingEpisode = false;
     }
@@ -430,13 +598,14 @@ class _DetailPageState extends State<DetailPage> {
     setState(() => _openingEpisode = true);
     try {
       await _music.stop();
-      if (mounted)
+      if (mounted && _active && c.sourceAvailable) {
         await c.playUnified(
           context,
           episode,
           preference,
           resumeDestination: resumeDestination,
         );
+      }
     } finally {
       if (mounted) setState(() => _openingEpisode = false);
     }
@@ -628,6 +797,9 @@ class _DetailPageState extends State<DetailPage> {
   @override
   void initState() {
     super.initState();
+    if (!Platform.isAndroid && Get.isRegistered<MainController>()) {
+      _shell = Get.find<MainController>();
+    }
     _musicAllowed = AnimeThemesProvider.enabled;
     _musicPermissionEpoch = AnimeThemesProvider.permissionEpoch;
     _musicAllowNsfw = _musicNsfwSetting;
@@ -648,7 +820,7 @@ class _DetailPageState extends State<DetailPage> {
         package: widget.package,
         url: widget.url,
         heroTag: widget.tag,
-        searchCatalogHint: widget.searchCatalogHint,
+        searchCatalogHint: _listing(),
       ),
       tag: _controllerTag,
     );
@@ -691,8 +863,17 @@ class _DetailPageState extends State<DetailPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!(ModalRoute.of(context)?.isCurrent ?? true) ||
-        !TickerMode.of(context)) {
+    final active = (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    if (_active != active) {
+      _active = active;
+      if (active) {
+        _shell?.showDetailActions(this, c.desktopActions());
+      } else {
+        _shell?.clearDetailActions(this);
+      }
+    }
+    if (!active) {
       _musicRequest?.cancel('Detail hidden');
       _musicRequest = null;
       _musicLoading = false;
@@ -722,6 +903,10 @@ class _DetailPageState extends State<DetailPage> {
       worker.dispose();
     }
     _trailer?.cancel('Detail closed');
+    _seasonRequest?.cancel('Detail closed');
+    _extraRequest?.cancel('Detail closed');
+    _companyRequest?.cancel('Detail closed');
+    _shell?.clearDetailActions(this);
     Get.delete<DetailPageController>(tag: _controllerTag);
     super.dispose();
   }
@@ -792,30 +977,30 @@ class _DetailPageState extends State<DetailPage> {
                         // webview
                         IconButton(
                           onPressed: () {
-                            Get.to(
-                              WebViewPage(
-                                extensionRuntime: c.runtime.value!,
+                            final runtime = c.runtime.value;
+                            if (runtime == null || !c.sourceAvailable) return;
+                            Get.to<void>(
+                              () => WebViewPage(
+                                extensionRuntime: runtime,
                                 url: c.url,
                               ),
                             );
                           },
                           icon: const Icon(Icons.public),
                         ),
-                        PopupMenuButton(
+                        PopupMenuButton<String>(
                           icon: const Icon(Icons.more_vert),
+                          onSelected: (_) {
+                            if (mounted && c.sourceAvailable) {
+                              unawaited(c.modifyTMDBBinding());
+                            }
+                          },
                           itemBuilder: (context) {
                             return [
                               if (c.detail != null)
-                                PopupMenuItem(
-                                  child: ListTile(
-                                    title: Text(
-                                      'detail.modify-tmdb-binding'.i18n,
-                                    ),
-                                    onTap: () {
-                                      Get.back();
-                                      c.modifyTMDBBinding();
-                                    },
-                                  ),
+                                PopupMenuItem<String>(
+                                  value: 'tmdb',
+                                  child: Text('detail.modify-tmdb-binding'.i18n),
                                 ),
                             ];
                           },
@@ -927,6 +1112,38 @@ class _DetailPageState extends State<DetailPage> {
       }
 
       if (c.isLoading.value) {
+        if (c.type == ExtensionType.bangumi && c.sourceAvailable) {
+          final hint = c.searchCatalogHint;
+          final row = hint != null && hint.matchesSource(c.extension, widget.url)
+              ? hint.item : null;
+          final local = c.localPreview.value;
+          final title = local?.title ?? row?.title ?? '';
+          if (title.isNotEmpty) {
+            return ColoredBox(
+              color: Theme.of(context).colorScheme.surface,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(32),
+                child: Row(
+                  children: [
+                    SizedBox(width: 124, height: 182,
+                      child: _PendingPoster(title: title, cover: local?.cover ?? row?.cover,
+                          headers: local?.cover == null ? row?.headers : local?.headers)),
+                    const SizedBox(width: 22),
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 26, color: Colors.white, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 16),
+                        const LinearProgressIndicator(minHeight: 2),
+                      ],
+                    )),
+                  ],
+                ),
+              ),
+            );
+          }
+        }
         return const Center(child: ProgressRing());
       }
       final detail = c.detail;
@@ -953,6 +1170,9 @@ class _DetailPageState extends State<DetailPage> {
               SettingKey.homePerformanceProfile,
               SettingKey.homeAnimations,
               SettingKey.listMode,
+              SettingKey.detailSpoilers,
+              SettingKey.detailAutoplay,
+              SettingKey.homeYouTubePreview,
               SettingKey.homeMetadata,
               SettingKey.tmdbKey,
               SettingKey.language,
@@ -966,8 +1186,45 @@ class _DetailPageState extends State<DetailPage> {
               UnifiedCatalogStore.timelinesKey,
             ],
           ),
-          builder: (context, box, _) => AnimeDetailView(
+          builder: (context, box, _) {
+            final profile = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
+            final autoplay = box.get(SettingKey.detailAutoplay) == true;
+            final previewsAllowed = embeddedYouTubeAvailable && profile.autoplay &&
+                AnimeDiscovery.metadataEnabled && box.get(SettingKey.homeYouTubePreview) == true &&
+                box.get(SettingKey.homeAnimations) != false && !MediaQuery.disableAnimationsOf(context) &&
+                widget.historyPlayback == null && widget.scenePlayback == null;
+            return AnimeDetailView(
             detail: detail,
+            trailerControl: !previewsAllowed ? null : IconButton(
+              tooltip: 'detail.autoplay'.i18n,
+              isSelected: autoplay,
+              selectedIcon: Builder(builder: (context) =>
+                  Icon(Icons.motion_photos_on, color: Theme.of(context).colorScheme.primary)),
+              icon: const Icon(Icons.motion_photos_off_outlined),
+              onPressed: () => JiruHubStorage.setSetting(SettingKey.detailAutoplay, !autoplay),
+            ),
+            preview: !previewsAllowed || !autoplay || _trailer != null || _openingEpisode
+                ? null : (presentation) {
+              final release = presentation.aniListId;
+              if (release == null || release <= 0) return null;
+              return DetailTrailerPreview(
+                key: ValueKey((release, profile, tmdb?.id, tmdb?.mediaType, structure?.seedId)),
+                profile: profile, scroll: c.scrollController,
+                allowed: () => mounted && c.sourceAvailable && !_openingEpisode &&
+                    _trailer == null && !_music.playing && !_music.loading &&
+                    AnimeDiscovery.metadataEnabled && box.get(SettingKey.detailAutoplay) == true &&
+                    box.get(SettingKey.homeYouTubePreview) == true,
+                resolve: (token, current) => resolveDetailTrailer(
+                  title: presentation.title, budget: profile.previewResolveTimeout,
+                  current: current, cancelToken: token, structure: structure,
+                  selectedRelease: release, tmdb: tmdb, aniListId: release,
+                ),
+              );
+            },
+            restoreVisit: widget.historyPlayback == null && widget.scenePlayback == null,
+            hideSpoilers: box.get(SettingKey.detailSpoilers) == true,
+            onHideSpoilers: (value) => JiruHubStorage.setSetting(SettingKey.detailSpoilers, value),
+            onCompany: (box.get(SettingKey.tmdbKey) as String? ?? '').isEmpty ? null : _company,
             tmdb: tmdb,
             history: history,
             group: group,
@@ -1030,32 +1287,26 @@ class _DetailPageState extends State<DetailPage> {
                 ? (id, season) {
                     if (!c.sourceAvailable || c.tmdbDetail?.id != id)
                       return Future.value(<int, TmdbEpisodeArtwork>{});
-                    return TmdbApi.getSeasonEpisodes(id, season);
+                    _seasonRequest?.cancel('Season changed');
+                    final token = _seasonRequest = CancelToken();
+                    return TmdbApi.getSeasonEpisodes(id, season, cancelToken: token);
                   }
                 : null,
             loadReleaseArtwork: AnimeDiscovery.metadataEnabled
                 ? KitsuEpisodeArtwork.shared.request : null,
+            originUrl: widget.url,
             onRelated: (item) {
-              if (!c.sourceAvailable) return;
-              final location = DiscoverNavigation.detailLocation(
-                widget.package,
-                item.url,
-              );
-              if (location == null || item.url == widget.url) return;
-              if (Platform.isAndroid) {
-                Get.to(
-                  () => DetailPage(
-                    url: item.url,
-                    package: widget.package,
-                    tag: DiscoverNavigation.detailTag(widget.package, item.url),
-                  ),
-                );
-              } else {
-                router.push(location);
-              }
+              final source = c.extension;
+              if (!c.sourceAvailable || source == null || item.url == widget.url) return;
+              unawaited(DetailPage.open(context,
+                package: widget.package, url: item.url,
+                hint: source.nsfw ? null :
+                    SearchCatalogHint.fromSource(source: source, item: item),
+              ));
             },
             onPerson: _openPerson,
-            onWork: (work) => openDetailWork(context, work),
+            onWork: (work) => openDetailWork(context, work,
+              origin: (package: widget.package, url: widget.url)),
             extrasKey: (
               tmdb?.id,
               tmdb?.mediaType,
@@ -1068,8 +1319,10 @@ class _DetailPageState extends State<DetailPage> {
               final loadTmdb =
                   tmdb != null &&
                   (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
+              _extraRequest?.cancel('Details changed');
+              final token = _extraRequest = CancelToken();
               final tmdbData = loadTmdb
-                  ? TmdbApi.getDetailExtras(tmdb.id, tmdb.mediaType)
+                  ? TmdbApi.getDetailExtras(tmdb.id, tmdb.mediaType, cancelToken: token)
                   : Future.value(const DetailMediaExtras());
               final relationData =
                   aniListId != null && AnimeDiscovery.metadataEnabled
@@ -1085,16 +1338,15 @@ class _DetailPageState extends State<DetailPage> {
                 related: [...relations, ...media.related],
               );
             },
-            profile: HomePerformanceProfile.parse(
-              box.get(SettingKey.homePerformanceProfile),
-            ),
+            profile: profile,
             animations: box.get(SettingKey.homeAnimations) != false,
             listMode: box.get(SettingKey.listMode) == 'list',
             onListMode: (value) => JiruHubStorage.setSetting(
               SettingKey.listMode,
               value ? 'list' : 'grid',
             ),
-          ),
+          );
+          },
         );
       }
       return Stack(

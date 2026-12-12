@@ -28,7 +28,7 @@ class HomePosterScope extends StatefulWidget {
 }
 
 class _HomePosterScopeState extends State<HomePosterScope> with WidgetsBindingObserver {
-  final _cache = DiscoverPaletteCache(capacity:0,maxPending:0);
+  final _cache = DiscoverPaletteCache(capacity:0,maxPending:0,shareArtwork:true);
   bool _foreground = true;
   @override
   void initState() {
@@ -154,6 +154,8 @@ class _HomeMediaPosterState extends State<HomeMediaPoster> {
   Widget build(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_HomePaletteScope>();
     return MediaPoster(title:widget.title,subtitle:widget.subtitle,
+      detailTarget: widget.sourcePackage != null && widget.sourceUrl != null
+          ? (widget.sourcePackage!, widget.sourceUrl!) : null,
       cover:_headersReady ? widget.cover : null,
       headers:widget.headers ?? _storedHeaders,
       localArtwork:widget.storedArtwork ? storedArtworkFile(widget.cover) : null,

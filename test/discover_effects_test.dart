@@ -160,7 +160,10 @@ void main() {
     expect(tester.widget<DiscoverPoster>(poster).paletteCache,isNull);
     expect(tester.widget<DiscoverPoster>(poster).ambient,isNull);
     expect(cache.capacity,0);
-    expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView)).cacheExtent,100);
+    expect(
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).scrollCacheExtent,
+      const ScrollCacheExtent.pixels(100),
+    );
     expect(tester.widget<TweenAnimationBuilder<DiscoverPosterVisual>>(
       find.byType(TweenAnimationBuilder<DiscoverPosterVisual>).first).duration,Duration.zero);
     expect(tester.takeException(),isNull);

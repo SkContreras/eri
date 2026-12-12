@@ -23,10 +23,10 @@ bool get embeddedYouTubeAvailable =>
     _applicationId == 'com.skcontreras.sameeri';
 
 FutureOr<PreviewSession?> createDesktopPreviewSession(
-    TrailerSource source, HomePerformanceProfile profile) {
+    TrailerSource source, HomePerformanceProfile profile, {bool startMuted = false}) {
   if (source == TrailerSource.youtube && profile.autoplay && embeddedYouTubeAvailable) {
     return WebViewCoreYouTubeHost.prepare(
-      origin: 'https://$_applicationId', profile: profile,
+      origin: 'https://$_applicationId', profile: profile, startMuted: startMuted,
     ).then((host) => PreviewSession(YouTubePreviewPlayer(host), surface: host.surface));
   }
   return null;

@@ -124,6 +124,31 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('hidden tabs defer a retry and resume it only once', (tester) async {
+    final requests = <bool>[];
+    final controller = HomeCatalogController(load: ({bool refresh = false}) async {
+      requests.add(refresh);
+      return requests.length == 1 ? null : data;
+    });
+    addTearDown(controller.dispose);
+    controller.setEnabled(true);
+    await tester.pump();
+    controller.setVisible(false);
+    await tester.pump(const Duration(minutes: 3));
+    expect(requests, [false]);
+    controller.setVisible(true);
+    controller.setVisible(true);
+    await tester.pump();
+    expect(requests, [false, true]);
+    expect(controller.data, data);
+    controller.setVisible(false);
+    controller.setEnabled(false);
+    controller.setVisible(true);
+    await tester.pump(const Duration(minutes: 3));
+    expect(requests, [false, true]);
+    expect(controller.data, isNull);
+  });
+
   testWidgets('an empty failure retries without a rebuild and manual refresh bypasses the cache', (tester) async {
     final requests = <bool>[];
     final controller = HomeCatalogController(load: ({bool refresh = false}) async {

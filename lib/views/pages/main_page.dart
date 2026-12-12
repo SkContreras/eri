@@ -1,6 +1,9 @@
+import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
-import 'dart:ui' show ImageFilter;
+import 'dart:async';
+import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
+import 'package:jiruhub/views/widgets/shell/window_geometry.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
@@ -52,28 +55,31 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   @override
   void dispose() {
     windowManager.removeListener(this);
+    _geometry.dispose();
     super.dispose();
   }
 
-  static const _routes = [
-    '/', '/search', '/extension', '/extension_repo', '/settings', '/downloads', '/identify', '/favorites', '/music',
-  ];
-
   void _go(int i) {
+    if (widget.state.uri.toString() == desktopTabs[i] && !router.canPop()) return;
     c.changeTab(i);
-    router.go(_routes[i]);
+    router.go(desktopTabs[i]);
   }
 
   @override
   Widget build(BuildContext context) {
     // The shell inherits the single NeonBackground from the app builder.
+    final palette = Get.find<PaletteController>();
+    final base = Theme.of(context);
     return Material(
       type: MaterialType.transparency,
       child: DefaultTextStyle.merge(
         style: const TextStyle(color: Colors.white),
         child: Column(
           children: [
-            _titleBar(context),
+            Obx(() => Theme(
+              data: palette.chrome.materialTheme(base),
+              child: _titleBar(context),
+            )),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -81,7 +87,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
                   Obx(() {
                     // Always subscribe before selecting the route-derived value.
                     final fallback = c.selectedTab.value;
-                    final routeIndex = _routes.indexOf(widget.state.uri.path);
+                    final routeIndex = desktopTabs.indexOf(widget.state.uri.path);
                     return _SideRail(
                       selected: routeIndex >= 0 ? routeIndex : fallback,
                       onSelect: _go,
@@ -101,28 +107,21 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
         height: 56,
         child: Row(
           children: [
-            const SizedBox(width: 12),
-            IconButton(
-              tooltip: Localizations.of<MaterialLocalizations>(context, MaterialLocalizations)?.backButtonTooltip ?? 'Atrás',
-              color: Colors.white,
-              icon: const Icon(Icons.arrow_back_rounded, size: 22),
-              onPressed: () {
-                if (router.canPop()) context.pop();
-              },
-            ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 18),
+            if (router.routerDelegate.currentConfiguration.matches
+                .any((match) => match is ImperativeRouteMatch)) ...[
+              IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back_rounded, size: 22),
+                onPressed: () { if (router.canPop()) context.pop(); },
+              ),
+              const SizedBox(width: 8),
+            ],
             const Expanded(
               child: DragToMoveArea(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    'サメeri',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -.5,
-                    ),
-                  ),
+                  child: EriWordmark(),
                 ),
               ),
             ),
@@ -139,24 +138,33 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
         ),
       );
 
+  final _geometry = WindowGeometry(
+    read: () => windowManager.getBounds(),
+    write: (size, position) async {
+      final box = JiruHubStorage.settings;
+      final changes = <String, String>{
+        if (size != null && box.get(SettingKey.windowSize) != size)
+          SettingKey.windowSize: size,
+        if (position != null && box.get(SettingKey.windowPosition) != position)
+          SettingKey.windowPosition: position,
+      };
+      if (changes.isNotEmpty) await box.putAll(changes);
+    },
+  );
+
   @override
   void onWindowResize() {
-    WindowManager.instance.getSize().then((value) {
-      JiruHubStorage.setSetting(
-        SettingKey.windowSize,
-        "${value.width},${value.height}",
-      );
-    });
+    _geometry.schedule(size: true);
   }
 
   @override
   void onWindowMove() {
-    WindowManager.instance.getPosition().then((value) {
-      JiruHubStorage.setSetting(
-        SettingKey.windowPosition,
-        "${value.dx},${value.dy}",
-      );
-    });
+    _geometry.schedule(position: true);
+  }
+
+  @override
+  void onWindowClose() {
+    unawaited(_geometry.flush());
   }
 }
 
@@ -174,10 +182,9 @@ class _SideRail extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(10, 4, 0, 12),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(22),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: RepaintBoundary(
           child: Obx(() {
-            final p = pc.palette.value;
+            final p = pc.chrome;
             Widget item(IconData icon, int i, String label) => _RailButton(
                   icon: icon,
                   label: label,
@@ -187,29 +194,25 @@ class _SideRail extends StatelessWidget {
                 );
             return DecoratedBox(
               decoration: BoxDecoration(
-                color: p.surface.withOpacity(.55),
+                color: p.surface.withValues(alpha: .82),
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.white.withOpacity(.08)),
+                border: Border.all(color: Colors.white.withValues(alpha: .08)),
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final compact = constraints.maxHeight < 340;
+                  final compact = constraints.maxHeight < 485;
                   return Column(
                     children: [
-                      if (!compact) ...[
-                        const SizedBox(height: 14),
-                        const Icon(Icons.menu_rounded,
-                            size: 22, color: Colors.white70),
-                        const SizedBox(height: 18),
-                      ],
+                      SizedBox(height: compact ? 4 : 10),
                       Expanded(
                         child: SingleChildScrollView(
+                          primary: false,
                           child: Column(
                             children: [
                               item(Icons.home_outlined, 0, 'common.home'.i18n),
                               item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
                               item(Icons.library_music_outlined, 8, 'music.library'.i18n),
-                              item(Icons.search_rounded, 1, 'common.search'.i18n),
+                              item(Icons.search_rounded, 1, 'search.discover'.i18n),
                               item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
                               item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
                               item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
@@ -220,7 +223,7 @@ class _SideRail extends StatelessWidget {
                       Container(
                         height: 1,
                         width: 28,
-                        color: Colors.white.withOpacity(.12),
+                        color: Colors.white.withValues(alpha: .12),
                       ),
                       const SizedBox(height: 8),
                       item(Icons.inventory_2_outlined, 3, 'common.extension-repo'.i18n),
@@ -270,7 +273,7 @@ class _RailButton extends StatelessWidget {
                     color: accent,
                     borderRadius: BorderRadius.circular(3),
                     boxShadow: [
-                      BoxShadow(color: accent.withOpacity(.8), blurRadius: 10),
+                      BoxShadow(color: accent.withValues(alpha: .8), blurRadius: 10),
                     ],
                   ),
                 ),
@@ -280,14 +283,14 @@ class _RailButton extends StatelessWidget {
               child: Tooltip(
                 message: label,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: active ? accent.withOpacity(.16) : Colors.transparent,
+                    color: active ? accent.withValues(alpha: .16) : Colors.transparent,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: active ? accent.withOpacity(.55) : Colors.transparent,
+                      color: active ? accent.withValues(alpha: .55) : Colors.transparent,
                     ),
                   ),
                   child: Material(
@@ -296,7 +299,7 @@ class _RailButton extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                       onTap: onTap,
                       child: Icon(icon, size: 22,
-                          color: active ? Colors.white : Colors.white70),
+                          color: active ? Colors.white : const Color(0xFFC2C6D7)),
                     ),
                   ),
                 ),
@@ -336,6 +339,11 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     super.initState();
   }
 
+  Widget _body() {
+    final index = c.selectedTab.value;
+    return RetainedTabs(index: index, retain: const {0, 1, 6}, child: pages[index]);
+  }
+
   @override
   Widget build(BuildContext context) {
     List<_Destination> destinations = <_Destination>[
@@ -367,10 +375,10 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
                     selectedIndex: c.selectedTab.value,
                     onDestinationSelected: c.changeTab,
                   ),
-                  Expanded(child: pages[c.selectedTab.value])
+                  Expanded(child: _body())
                 ],
               )
-            : pages[c.selectedTab.value],
+            : _body(),
         bottomNavigationBar: LayoutUtils.isTablet
             ? null
             : NavigationBar(

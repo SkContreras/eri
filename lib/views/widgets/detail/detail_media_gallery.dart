@@ -25,7 +25,7 @@ class DetailMediaGallery extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (context) => Dialog.fullscreen(
-        backgroundColor: const Color(0xFF10151F),
+        backgroundColor: Theme.of(context).colorScheme.surface,
         child: SafeArea(
           child: Stack(
             fit: StackFit.expand,
@@ -120,10 +120,11 @@ class DetailMediaGallery extends StatelessWidget {
     if (backdrops.isEmpty && posters.isEmpty && onTrailer == null) {
       return const SizedBox.shrink();
     }
+    final scheme = Theme.of(context).colorScheme;
     final trailer = onTrailer == null
         ? null
         : Material(
-            color: const Color(0xFF263342),
+            color: scheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(16),
             clipBehavior: Clip.antiAlias,
             child: SizedBox(
@@ -140,12 +141,15 @@ class DetailMediaGallery extends StatelessWidget {
                       noText: true,
                       fit: BoxFit.cover,
                     ),
-                  const DecoratedBox(
+                  DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [Color(0x1510151F), Color(0xF210151F)],
+                        colors: [
+                          scheme.surface.withValues(alpha: .08),
+                          scheme.surface.withValues(alpha: .95),
+                        ],
                       ),
                     ),
                   ),
@@ -166,9 +170,9 @@ class DetailMediaGallery extends StatelessWidget {
                                 ),
                               )
                             else
-                              const Icon(
+                              Icon(
                                 Icons.play_circle_fill,
-                                color: Color(0xFF46E6BC),
+                                color: Theme.of(context).colorScheme.primary,
                                 size: 34,
                               ),
                             const SizedBox(width: 10),

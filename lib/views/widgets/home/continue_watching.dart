@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -13,7 +12,6 @@ import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/home_playback_history.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/home/home_section_header.dart';
 import 'home_media_poster.dart';
@@ -136,14 +134,8 @@ class _ContinueCard extends StatelessWidget {
     final intent = HistoryPlaybackIntent.fromHistory(history, replacement: releaseId == null
         ? null
         : (source: target, releaseId: releaseId, originalDetail: originalDetail));
-    if (Platform.isAndroid) {
-      Get.to<void>(() => DetailPage(package: target.package, url: target.url,
-          historyPlayback: intent));
-    } else {
-      router.push(Uri(path: '/detail', queryParameters: {
-        'url': target.url, 'package': target.package,
-      }).toString(), extra: intent);
-    }
+    await DetailPage.open(context, package: target.package, url: target.url,
+        history: intent);
   }
 
   @override

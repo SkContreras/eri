@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/pages/detail_page.dart';
 import 'dart:async';
 
 import 'package:jiruhub/data/services/discover_navigation.dart';
@@ -17,6 +18,8 @@ import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
+import 'package:jiruhub/views/widgets/home/catalog_welcome.dart';
+import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/featured_feedback_controls.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -89,14 +92,16 @@ class _StreamingHomeState extends State<StreamingHome> {
   bool _loadingRecommendations = false;
   bool? _planOnline, _planAdultAllowed;
   Timer? _profileTimer;
+  bool _visible = true, _profileDirty = true;
+  DateTime? _profileDate;
   late final Listenable _recommendationSettings;
   final _workers = <Worker>[];
-  Map _settingMap(String key) {
+  Map<dynamic, dynamic> _settingMap(String key) {
     final data = JiruHubStorage.getSetting(key);
     return data is Map ? Map.of(data) : {};
   }
 
-  Map _feedback = {};
+  Map<dynamic, dynamic> _feedback = {};
   int _profileReadGeneration = 0;
   int get _count {
     final value = JiruHubStorage.getSetting(SettingKey.homeRecommendationCount);
@@ -131,7 +136,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   Future<HomeRecommendationPlan> _recommend(List<History> histories, {
     required bool adultAllowed, required DateTime now,
-    required int generation, required Map playbackRows,
+    required int generation, required Map<dynamic, dynamic> playbackRows,
     bool refresh = false, Set<int> previousHero = const {},
   }) {
     final online = AnimeDiscovery.enabled;
@@ -171,7 +176,7 @@ class _StreamingHomeState extends State<StreamingHome> {
     });
   }
 
-  Featured _catalogFeature(Map item, String reason, {int? match, int? publishedEpisodes}) {
+  Featured _catalogFeature(Map<dynamic, dynamic> item, String reason, {int? match, int? publishedEpisodes}) {
     final aliases = AnimeDiscovery.titles(item);
     final start = item['startDate'];
     final year = item['seasonYear'] as int? ?? (start is Map ? start['year'] as int? : null);
@@ -251,7 +256,11 @@ class _StreamingHomeState extends State<StreamingHome> {
         permission == AnimeDiscovery.recommendationPermissionEpoch &&
         Get.find<MainController>().selectedTab.value == 0;
     final source = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
-      HomeCatalogDetails(item: item, findSource: announced ? null :
+      HomeCatalogDetails(item: item,
+        dynamicLighting: HomePerformanceProfile.parse(
+          JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+        ) != HomePerformanceProfile.economy,
+        findSource: announced ? null :
         (active) => _findFeaturedSource(item, () => active() && current())));
     if (mounted && source != null && current() && (ModalRoute.of(context)?.isCurrent ?? true)) {
       if (!_openSource(source, item: item)) {
@@ -306,9 +315,7 @@ class _StreamingHomeState extends State<StreamingHome> {
                   releaseId: id,
                 )
               : null);
-    router.push(Uri(path: '/detail', queryParameters: {
-      'package': source.package, 'url': source.url,
-    }).toString(),extra:hint);
+    unawaited(DetailPage.open(context, package: source.package, url: source.url, hint: hint));
     return true;
   }
 
@@ -482,10 +489,22 @@ class _StreamingHomeState extends State<StreamingHome> {
     ExtensionUtils.runtimeChanges.addListener(_scheduleProfile);
     _workers.add(ever(_home.resents, (_) => _scheduleProfile()));
     _workers.add(ever(_home.favorites, (_) => _scheduleProfile()));
-    _workers.add(ever(Get.find<MainController>().selectedTab, (tab) {
-      if (tab == 0) _scheduleProfile();
-    }));
     _scheduleProfile();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    if (_visible == visible) return;
+    _visible = visible;
+    _catalog.setVisible(visible);
+    if (!visible) {
+      ++_openGeneration;
+      _profileTimer?.cancel();
+    } else if (_profileDirty || !DateUtils.isSameDay(_profileDate, DateTime.now())) {
+      _scheduleProfile();
+    }
   }
 
   // Coalesce bursts (Hive writes, history reloads and extension installs).
@@ -493,6 +512,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   void _scheduleProfile() {
     ++_profileReadGeneration;
     _profileTimer?.cancel();
+    _profileDirty = true;
+    if (!_visible) return;
     _profileTimer = Timer(const Duration(milliseconds: 120), () {
       if (mounted) unawaited(_syncProfile());
     });
@@ -505,8 +526,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     final permissionEpoch = AnimeDiscovery.recommendationPermissionEpoch;
     // Disable immediately; enable only once hidden-title feedback is loaded.
     if (!online) _catalog.setEnabled(false);
-    Map feedback;
-    Map playbackRows;
+    Map<dynamic, dynamic> feedback;
+    Map<dynamic, dynamic> playbackRows;
     try {
       feedback = await JiruHubStorage.homeActivity?.readMap(HomeActivityStore.feedbackKey) ?? {};
       if (!mounted || readGeneration != _profileReadGeneration ||
@@ -530,6 +551,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     _catalog.setEnabled(online);
     final histories = _home.resents.toList();
     final now = DateTime.now();
+    _profileDate = now;
+    _profileDirty = false;
     final adultAllowed = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
     final animeHistory = histories.where((item) => item.type == ExtensionType.bangumi);
     final animeFavorites = _home.favorites[ExtensionType.bangumi] ?? <Favorite>[];
@@ -542,8 +565,8 @@ class _StreamingHomeState extends State<StreamingHome> {
     final watchDays = animeHistory.map((item) =>
       '${AnimeDiscovery.normalize(item.title)}:${item.date.toIso8601String().substring(0, 10)}')
         .toSet().toList()..sort();
-    final activityGroups = <String, List<Map>>{};
-    for (final row in playbackRows.values.whereType<Map>()) {
+    final activityGroups = <String, List<Map<dynamic, dynamic>>>{};
+    for (final row in playbackRows.values.whereType<Map<dynamic, dynamic>>()) {
       final title = row['title'];
       if (title is! String) continue;
       final key = AnimeDiscovery.normalize(title);
@@ -696,6 +719,15 @@ class _StreamingHomeState extends State<StreamingHome> {
     final continueWatching = histories.any((h) => h.type == ExtensionType.bangumi)
         ? ContinueWatching(key: const ValueKey('home-continue-watching'), histories: histories, onRate: _rateHistory)
         : null;
+    final hasSources = ExtensionUtils.runtimes.values.any(
+      (source) => adultAllowed || !source.extension.nsfw,
+    );
+    final saved = visibleHero.isEmpty && !online
+        ? favorites.values.expand((items) => items).where((item) {
+            final source = ExtensionUtils.runtimes[item.package];
+            return source != null && (adultAllowed || !source.extension.nsfw);
+          }).toList(growable: false)
+        : const <Favorite>[];
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (visibleHero.isEmpty && continueWatching != null) ...[
         continueWatching,
@@ -727,13 +759,16 @@ class _StreamingHomeState extends State<StreamingHome> {
           },
         )
       else
-        FeaturedHero(
-          profile: performance, animations: animations,
-          showPreviewActions: false,
-          item: const Featured(
-            title: 'サメeri', overview: 'Explora el catálogo de anime.',
-            meta: [], backdrop: '', reason: 'Inicio', match: null),
-          onView: () => _searchTitle(''),
+        CatalogWelcome(
+          hasSources: hasSources,
+          onExplore: () {
+            if (hasSources) {
+              _searchTitle('');
+            } else {
+              Get.find<MainController>().changeTab(2);
+              router.go('/extension');
+            }
+          },
         ),
       if (visibleHero.isNotEmpty && continueWatching != null) ...[
         const SizedBox(height: 24),
@@ -748,13 +783,17 @@ class _StreamingHomeState extends State<StreamingHome> {
           )),
       if (!online && !showHomeConsent)
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
-          const Expanded(child: Text('Catálogo y recomendaciones en línea desactivados.', style: TextStyle(color: Colors.white60))),
+          Expanded(child: Text('home.offline-note'.i18n, style: const TextStyle(color: Colors.white70))),
           TextButton(onPressed: () {
             Get.find<MainController>().changeTab(4);
             router.go('/settings');
-          }, child: const Text('Privacidad')),
+          }, child: Text('home.privacy-link'.i18n)),
         ])),
       const SizedBox(height: 23),
+      if (saved.isNotEmpty) ...[
+        MyLibrary(favorites: saved),
+        const SizedBox(height: 24),
+      ],
       if (kDebugMode)
         ValueListenableBuilder(
           valueListenable: RecommendationDiagnostics.current,
@@ -780,7 +819,7 @@ class _StreamingHomeState extends State<StreamingHome> {
             }
             final ready = plan!;
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (ready.notice != null)
+              if (ready.notice != null && (online || ready.items.isNotEmpty))
                 Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
                   Expanded(child: Text(ready.notice!)),
                   TextButton(onPressed: _loadingRecommendations ? null : _renewRecommendations,

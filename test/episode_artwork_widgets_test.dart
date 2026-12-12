@@ -133,12 +133,13 @@ Future<void> _selectRelease(WidgetTester tester, int releaseId) async {
   final option = dropdown.items!.singleWhere(
     (item) => item.value!.endsWith('/release:$releaseId'),
   );
-  final label = (option.child as Text).data!;
   await tester.ensureVisible(finder);
   await tester.tap(finder);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
-  await tester.tap(find.text(label).last);
+  final row = find.byWidget(option.child).last;
+  expect(find.descendant(of: row, matching: find.byType(Text)), findsOneWidget);
+  await tester.tap(row);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
 }

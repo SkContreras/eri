@@ -55,16 +55,19 @@ class CatalogTitle {
 class CatalogResults {
   CatalogResults(List<SearchResult> sources, String query, {
     Iterable<CatalogMedia> cachedMedia = const [],
+    DiscoverIdentityIndex? identityIndex,
     Map<CatalogDestination, CatalogEvidence> localEvidence = const {},
     int? preferredAnimeId,
     int? preferredMangaId,
   }) {
-    final index = DiscoverIdentityIndex(cachedMedia);
+    final index = identityIndex ?? DiscoverIdentityIndex(cachedMedia);
+    final text = _titleKey(query);
+    final titleRanks = <CatalogTitle, int>{};
     final buckets = <(ExtensionType, bool, String), List<({
       CatalogMatch match, int? year, int? count, CatalogIdentity identity
     })>>{};
     final entries = <({
-      CatalogMatch match, int? year, int? count, CatalogIdentity identity,
+      CatalogMatch match, int? year, int? count, CatalogIdentity identity, int rank,
       (ExtensionType, bool, String)? key, DiscoverFilterSelection nativeSelection
     })>[];
     final seen = <CatalogDestination>{};
@@ -96,6 +99,7 @@ class CatalogResults {
             !identity.conflict && year != null ? 'title:$name:$year' : null;
         final bucket = key == null ? null : (ext.type, ext.nsfw, key);
         entries.add((match: match, year: year, count: count, identity: identity,
+          rank: name == text ? 1 : name.startsWith(text) ? 2 : 3,
           key: bucket, nativeSelection: source.nativeSelection));
         if (bucket != null) {
           (buckets[bucket] ??= []).add((match: match, year: year, count: count, identity: identity));
@@ -142,6 +146,9 @@ class CatalogResults {
           ? groups.putIfAbsent(key, create) : create();
       final item = entry.match.item;
       group.matches.add(entry.match);
+      if (text.isNotEmpty && entry.rank < (titleRanks[group] ?? 4)) {
+        titleRanks[group] = entry.rank;
+      }
       if (DiscoverFilters.active(entry.nativeSelection)) {
         group._nativeSelections.add(entry.nativeSelection);
       }
@@ -158,26 +165,21 @@ class CatalogResults {
     }
 
     _normalizePopularity();
-    final text = _titleKey(query);
     if (text.isNotEmpty || preferredAnimeId != null || preferredMangaId != null) {
-      int rank(CatalogTitle group) {
-        if(preferredAnimeId!=null&&group.anilistId==preferredAnimeId&&!group.identityConflict)return -1;
-        if (preferredMangaId != null && group.matches.any((match) =>
-            match.source.type == ExtensionType.manga && match.item.anilistId == preferredMangaId)) {
-          // The ID only orders manga results. It does not verify an identity.
-          return -1;
-        }
-        final keys = group.matches.map((m) => _titleKey(m.item.title));
-        if (keys.contains(text)) return 0;
-        if (keys.any((key) => key.startsWith(text))) return 1;
-        return 2;
+      // Stable partition preserves the source rotation within each rank.
+      final ranked = List.generate(4, (_) => <CatalogTitle>[]);
+      for (final group in titles) {
+        final preferred = preferredAnimeId != null &&
+            group.anilistId == preferredAnimeId && !group.identityConflict ||
+            preferredMangaId != null && group.matches.any((match) =>
+              match.source.type == ExtensionType.manga &&
+              match.item.anilistId == preferredMangaId);
+        ranked[preferred ? 0 : (titleRanks[group] ?? 3)].add(group);
       }
-      final positions = {for (var i = 0; i < titles.length; i++) titles[i]: i};
-      final ranks = {for (final title in titles) title: rank(title)};
-      titles.sort((a, b) {
-        final order = ranks[a]!.compareTo(ranks[b]!);
-        return order == 0 ? positions[a]!.compareTo(positions[b]!) : order;
-      });
+      titles.clear();
+      for (final bucket in ranked) {
+        titles.addAll(bucket);
+      }
     }
   }
 
@@ -248,6 +250,7 @@ class CatalogResults {
 class CatalogResultsCache {
   List<({Extension source, List<ExtensionListItem>? rows, DiscoverFilterSelection nativeSelection})>? _sources;
   List<CatalogMedia>? _media;
+  DiscoverIdentityIndex? _index;
   Map<CatalogDestination, CatalogEvidence>? _evidence;
   String? _query;
   int? _preferredAnimeId;
@@ -266,16 +269,18 @@ class CatalogResultsCache {
           nativeSelection: source.nativeSelection),
     ];
     final rows = media.toList(growable: false);
+    final sameMedia = listEquals(_media, rows);
     if (_catalog != null && _query == query && _preferredAnimeId==preferredAnimeId &&
         _preferredMangaId == preferredMangaId && listEquals(_sources, snapshot) &&
-        listEquals(_media, rows) && mapEquals(_evidence, evidence)) return _catalog!;
+        sameMedia && mapEquals(_evidence, evidence)) return _catalog!;
+    if (!sameMedia) _index = DiscoverIdentityIndex(rows);
     _sources = snapshot;
     _media = rows;
     _evidence = Map.of(evidence);
     _query = query;
     _preferredAnimeId=preferredAnimeId;
     _preferredMangaId = preferredMangaId;
-    return _catalog = CatalogResults(sources, query, cachedMedia: rows, localEvidence: evidence,
+    return _catalog = CatalogResults(sources, query, identityIndex: _index, localEvidence: evidence,
       preferredAnimeId:preferredAnimeId, preferredMangaId: preferredMangaId);
   }
 }
@@ -447,8 +452,9 @@ class CatalogProjection {
       for (final match in row.matches) {
         (byPackage[match.source.package] ??= []).add(match);
       }
+      final verified = _verified(row);
       for (final entry in byPackage.entries) {
-        (result[entry.key] ??= []).add(CatalogDisplayGroup(entry.value,verifiedReleases:_verified(row)));
+        (result[entry.key] ??= []).add(CatalogDisplayGroup(entry.value,verifiedReleases:verified));
       }
     }
     return result;

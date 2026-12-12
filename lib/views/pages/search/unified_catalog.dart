@@ -1,8 +1,7 @@
-import 'dart:io';
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
@@ -13,7 +12,8 @@ import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
-import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
+import 'package:jiruhub/views/widgets/artwork_palette.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -85,12 +85,17 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   bool _opening = false;
   final scroll = ScrollController();
   final _catalogCache = CatalogResultsCache();
-  final _paletteCache = DiscoverPaletteCache();
+  final _paletteCache = DiscoverPaletteCache(shareArtwork: true);
   final _ambient = DiscoverAmbientController();
+  final _tint = ArtworkTint();
   Object? _lightingSession;
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
   int _bindingGeneration=-1;
+  int? _accessGeneration;
+  List<CatalogMedia>? _seriesMedia;
+  Map<int, ({int root, String title})> _series = const {};
+  Map<CatalogDestination, ({int root, int release, String title})> _bindings = const {};
   bool get _hasMetadataPreferences => widget.onMetadataChanged != null &&
       (widget.type == null || widget.type == ExtensionType.bangumi);
   bool get _hasPreferences => _hasMetadataPreferences || widget.onPerformanceProfileChanged != null;
@@ -109,7 +114,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _tickerActive = TickerMode.of(context);
+    _tickerActive = TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -149,6 +154,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     scroll.dispose();
     _paletteCache.dispose();
     _ambient.dispose();
+    _tint.dispose();
     super.dispose();
   }
 
@@ -169,7 +175,17 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         ? projection.sections.values.any((groups) => groups.contains(group))
         : projection.groups.contains(group);
     if (!current) return;
-    final available = group.matches.where(_available).toList();
+    // Membership in the current projection already proves this row was
+    // present when built. Check each live source once, including revocations.
+    final byPackage = {
+      for (final source in widget.sources) source.runitme.extension.package: source,
+    };
+    final available = group.matches.where((match) {
+      final source = byPackage[match.source.package];
+      return source != null && identical(source.runitme.extension, match.source) &&
+          _allowed(match.source) && DiscoverNavigation.valid(match.item.url) &&
+          (source.result?.any((item) => identical(item, match.item)) ?? false);
+    }).toList();
     if (available.isEmpty) return;
     _opening = true;
     try {
@@ -227,6 +243,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       );
       if (location == null) return;
       final release = group.releaseFor(selected);
+      final verifiedGroup = group.verified;
       final hint = SearchCatalogHint(
               source: selected.source,
               item: selected.item,
@@ -234,10 +251,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
               sourceIdentityConfirmed: release != null,
               rootId: group.canonicalRoot,
               alternatives: [
-                if (!bySource && group.verified)
+                if (!bySource && verifiedGroup)
                   for (final match in available)
                     if (match != selected &&
-                        _available(match) &&
                         group.releaseFor(match) != null)
                       SearchCatalogHint(
                         source: match.source,
@@ -252,15 +268,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         await widget.onOpenVerifiedDetail!(selected, hint);
       } else if (open != null) {
         await open(selected);
-      } else if (Platform.isAndroid) {
-        await Get.to<void>(DetailPage(
-          package: selected.source.package,
-          url: selected.item.url,
-          tag: DiscoverNavigation.detailTag(selected.source.package, selected.item.url),
-          searchCatalogHint: hint,
-        ));
       } else {
-        await router.push<void>(location, extra: hint);
+        await DetailPage.open(context, package: selected.source.package,
+            url: selected.item.url, hint: hint);
       }
     } finally {
       _opening = false;
@@ -281,10 +291,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) =>
       DiscoverMotionPill(label: label, selected: selected, onTap: action, icon: icon);
 
-  Widget _search() => DecoratedBox(
+  Widget _search(ColorScheme scheme) => DecoratedBox(
     decoration: DiscoverGlassTheme.searchSurface,
     child: TextField(
     controller: widget.controller, textInputAction: TextInputAction.search,
+    cursorColor: scheme.primary,
     onSubmitted: (value) => widget.onSearch(value.trim()),
     onChanged: (value) { if (value.isEmpty && widget.query.isNotEmpty) widget.onSearch(''); },
     style: const TextStyle(color: Colors.white),
@@ -303,22 +314,22 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       enabledBorder: DiscoverGlassTheme.searchBorder(),
-      focusedBorder: DiscoverGlassTheme.searchBorder(focused: true),
+      focusedBorder: DiscoverGlassTheme.searchBorder(focused: true, focusColor: scheme.primary),
     ),
   ));
 
-  Widget _preferencesButton() => Semantics(
+  Widget _preferencesButton(ColorScheme scheme) => Semantics(
     selected: preferencesOpen,
     child: AnimatedContainer(
       duration: _catalogActive && widget.animationsEnabled && _effects != DiscoverEffects.economy
         ? DiscoverMotion.duration(context, DiscoverMotion.control) : Duration.zero,
       curve: DiscoverMotion.curve,
-      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen,
+      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen, scheme: scheme,
         shadows: _catalogActive && _effects.shadows),
       child: Material(
         color: Colors.transparent, shape: const CircleBorder(),
         child: Ink(
-          decoration: DiscoverGlassTheme.pill(preferencesOpen),
+          decoration: DiscoverGlassTheme.pill(preferencesOpen, scheme: scheme),
           child: IconButton(
             tooltip: 'search.preferences'.i18n,
             onPressed: () => setState(() {
@@ -327,14 +338,30 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
             }),
             icon: Icon(Icons.settings_outlined,
               color: preferencesOpen ? const Color(0xFF191828) :
-                widget.metadataEnabled ? DiscoverGlassTheme.cyan : _muted, size: 20),
+                widget.metadataEnabled ? scheme.primary : _muted, size: 20),
           ),
         ),
       ),
     ),
   );
 
-  Widget _header(double width) {
+  // Recolor only the controls when the highlighted poster changes. Keep the
+  // result grid and the current search field mounted.
+  Widget _themedControls(Widget controls) => ValueListenableBuilder<DiscoverLight>(
+    valueListenable: _ambient,
+    child: controls,
+    builder: (context, light, child) {
+      final host = Theme.of(context);
+      final palette = _paletteEnabled && light != DiscoverArtworkColors.fallback
+          ? SameeriPalette.fromArtwork(light.accent, light.alternate)
+          : host.brightness == Brightness.dark
+              ? SameeriPalette.inherited(context)
+              : SameeriPalette.fromArtwork(DiscoverGlassTheme.cyan, DiscoverGlassTheme.pink);
+      return Theme(data: palette.materialTheme(host), child: child!);
+    },
+  );
+
+  Widget _header(double width, ColorScheme scheme) {
     final types = Wrap(spacing: 8, runSpacing: 6, children: [
       for (final choice in const <ExtensionType?, String>{
         null: 'search.all', ExtensionType.bangumi: 'extension-type.video',
@@ -355,23 +382,21 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     ]);
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final desktop = width >= 920 * scale;
-    final heading = Text('search.discover'.i18n, style: TextStyle(
-      color: Colors.white, fontSize: desktop ? 34 : 28, height: 1.12,
-      fontWeight: FontWeight.w800, letterSpacing: -.8));
+    final heading = SectionHeading('search.discover'.i18n, compact: !desktop);
     return Column(key: const ValueKey('discover-toolbar'),
       crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (desktop)
         Row(children: [
           Expanded(child: heading),
           const SizedBox(width: 16),
-          SizedBox(width: (width * .36).clamp(280, 520).toDouble(), child: _search()),
-          if (_hasPreferences) ...[const SizedBox(width: 10), _preferencesButton()],
+          SizedBox(width: (width * .36).clamp(280, 520).toDouble(), child: _search(scheme)),
+          if (_hasPreferences) ...[const SizedBox(width: 10), _preferencesButton(scheme)],
         ])
       else ...[
         Row(children: [Expanded(child: heading),
-          if (_hasPreferences) ...[const SizedBox(width: 8), _preferencesButton()]]),
+          if (_hasPreferences) ...[const SizedBox(width: 8), _preferencesButton(scheme)]]),
         const SizedBox(height: 10),
-        _search(),
+        _search(scheme),
       ],
       const SizedBox(height: 10),
       if (desktop)
@@ -543,6 +568,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       final art = group.matches.firstWhere((m) => PublicCoverRequest.url(m.item.cover) != null, orElse: () => first);
       final count = group.sourceCount;
       return MediaPoster(key: ValueKey((first.source.package, first.item.url)),
+        detailTarget: (first.source.package, first.item.url),
         title: group.canonicalTitle??first.item.title, cover: art.item.cover, headers: art.item.headers,
         paletteCache: _paletteEnabled ? _paletteCache : null,
         ambient: _paletteEnabled ? _ambient : null, lightingSession: _lightingSession,
@@ -555,11 +581,23 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final changes = widget.accessChanges;
-    return ValueListenableBuilder<int>(
-      valueListenable:UnifiedCatalogStore.changes,
-      builder:(context,_,child)=>changes==null?_buildCatalog(context):
-        ValueListenableBuilder<int>(valueListenable:changes,
-          builder:(context,_,child)=>_buildCatalog(context)),
+    // Route transitions and highlight changes update only the shell. The
+    // potentially large catalog stays mounted as the listenable's child.
+    return ValueListenableBuilder<DiscoverLight>(
+      valueListenable: _ambient,
+      builder: (context, light, child) {
+        final current = ModalRoute.isCurrentOf(context) ?? true;
+        _tint.show(current && _paletteEnabled && light != DiscoverArtworkColors.fallback
+            ? SameeriPalette.fromArtwork(light.accent, light.alternate)
+            : null);
+        return child!;
+      },
+      child: ValueListenableBuilder<int>(
+        valueListenable: UnifiedCatalogStore.changes,
+        builder: (context, _, child) => changes == null ? _buildCatalog(context) :
+          ValueListenableBuilder<int>(valueListenable: changes,
+            builder: (context, _, child) => _buildCatalog(context)),
+      ),
     );
   }
 
@@ -567,7 +605,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     _paletteCache.configure(capacity: _paletteEnabled ? _effects.paletteCapacity : 0,
       maxPending: _paletteEnabled ? _effects.maxPendingPalettes : 0);
     final session = (widget.query, widget.type, tag, year, widget.accessChanges?.value,
-      widget.performanceProfile, _catalogActive);
+      widget.performanceProfile);
     if (_lightingSession != session) {
       _lightingSession = session;
       _paletteCache.cancelPending();
@@ -579,10 +617,20 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       preferredMangaId: widget.preferredMangaId);
     final rows = catalog.select(tag: tag, year: year, order: order);
     final bindingGeneration=UnifiedCatalogStore.changes.value;
-    if (!identical(_projectedRows, rows)||_bindingGeneration!=bindingGeneration) {
-      _projectedRows = rows;_bindingGeneration=bindingGeneration;
+    final access = widget.accessChanges?.value;
+    final changed = _bindingGeneration != bindingGeneration || _accessGeneration != access;
+    if (!identical(_projectedRows, rows) || changed) {
+      final media = widget.cachedMedia.toList(growable: false);
+      if (changed || !listEquals(_seriesMedia, media)) {
+        _seriesMedia = media;
+        _series = UnifiedCatalogStore.seriesIndex(media);
+      }
+      if (changed) _bindings = UnifiedCatalogStore.destinationIndex();
+      _projectedRows = rows;
+      _bindingGeneration = bindingGeneration;
+      _accessGeneration = access;
       _projection = CatalogProjection(rows, allTitles: catalog.titles,
-        series:UnifiedCatalogStore.seriesIndex(widget.cachedMedia),bindings:UnifiedCatalogStore.destinationIndex());
+          series: _series, bindings: _bindings);
     }
     final projection = _projection!;
     final activeFilters = tag != null || year != null;
@@ -609,10 +657,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           final inset = layout.inset;
           final width = layout.contentWidth;
           final delegate = layout.delegate;
-          return CustomScrollView(controller: scroll, cacheExtent: _effects.cacheExtent, slivers: [
+          return CustomScrollView(controller: scroll, scrollCacheExtent: ScrollCacheExtent.pixels(_effects.cacheExtent), slivers: [
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 14, inset, 12), sliver: SliverToBoxAdapter(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _header(width),
+              child: _themedControls(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Builder(builder: (context) => _header(width, Theme.of(context).colorScheme)),
                 if (_hasPreferences && preferencesOpen) _preferencePanel(),
                 if (widget.onEpisodeEngineChanged!=null&&!widget.episodeEngineEnabled&&
                     (widget.type==null||widget.type==ExtensionType.bangumi))
@@ -651,7 +699,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                 if (rows.isNotEmpty && (order == CatalogOrder.popular && rows.every((r) => r.relativePopularity == null) ||
                     (order == CatalogOrder.newest || order == CatalogOrder.oldest) && rows.every((r) => r.releaseDate == null)))
                   Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
-              ]),
+              ])),
             )),
             if (sources.isEmpty)
               SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))

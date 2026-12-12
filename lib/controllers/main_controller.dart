@@ -11,13 +11,29 @@ class MainController extends GetxController {
     selectedTab.value = i;
   }
 
-  List<Widget> actions = <Widget>[].obs;
+  final actions = <Widget>[].obs;
+  Object? _owner;
+  int _revision = 0;
 
-  setAcitons(List<Widget> list) async {
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      actions.clear();
-      actions.addAll(list);
+  void showDetailActions(Object owner, List<Widget> items) {
+    _owner = owner;
+    _publish(items);
+  }
+
+  void clearDetailActions(Object owner) {
+    if (!identical(owner, _owner)) return;
+    _owner = null;
+    _publish(const []);
+  }
+
+  void _publish(List<Widget> items) {
+    final revision = ++_revision;
+    final scheduler = SchedulerBinding.instance;
+    scheduler.addPostFrameCallback((_) {
+      if (!isClosed && revision == _revision) actions.assignAll(items);
     });
+    // A post-frame callback alone does not request a frame on an idle tab.
+    scheduler.ensureVisualUpdate();
   }
 
   @override

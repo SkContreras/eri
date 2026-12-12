@@ -18,7 +18,7 @@ abstract final class DiscoverMotion {
     final scope = DiscoverEffectsScope.maybeOf(context);
     return (scope?.active ?? true) && (scope?.animations ?? true) &&
       scope?.effects != DiscoverEffects.economy &&
-      !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context);
+      !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
   }
 
   static Duration duration(BuildContext context, Duration normal) =>
@@ -80,11 +80,13 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
     final foreground = selected ? const Color(0xFF191828) : Colors.white;
     final scope = DiscoverEffectsScope.maybeOf(context);
     final shadows = (scope?.active ?? true) && (scope?.effects.shadows ?? true);
-    final decoration = DiscoverGlassTheme.pillHalo(selected, shadows: shadows).copyWith(
+    final scheme = Theme.of(context).colorScheme;
+    final halo = DiscoverGlassTheme.pillHalo(selected, shadows: shadows, scheme: scheme);
+    final decoration = halo.copyWith(
       boxShadow: [
-        ...?DiscoverGlassTheme.pillHalo(selected, shadows: shadows).boxShadow,
-        if (shadows && active && !_pressed) const BoxShadow(
-          color: Color(0x4878E5FF), blurRadius: 9, spreadRadius: -1),
+        ...?halo.boxShadow,
+        if (shadows && active && !_pressed) BoxShadow(
+          color: scheme.primary.withValues(alpha: .28), blurRadius: 9, spreadRadius: -1),
       ],
     );
     return Semantics(selected: selected, child: AnimatedContainer(
@@ -94,19 +96,19 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
       curve: DiscoverMotion.curve,
       decoration: decoration,
       child: Material(
-        color: Colors.transparent, shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
+        type: MaterialType.transparency,
         child: Ink(
-          decoration: DiscoverGlassTheme.pill(selected),
+          decoration: DiscoverGlassTheme.pill(selected, scheme: scheme),
           child: InkWell(
             onTap: widget.onTap,
+            customBorder: const StadiumBorder(),
             splashFactory: DiscoverMotion.enabled(context) ? null : NoSplash.splashFactory,
             onHover: (v) => _change(hover: v),
             onFocusChange: (v) => _change(focus: v),
             onHighlightChanged: (v) => _change(pressed: v),
-            hoverColor: selected ? const Color(0x1475689C) : const Color(0x1F78E5FF),
-            focusColor: selected ? const Color(0x2461678C) : const Color(0x3378E5FF),
-            highlightColor: selected ? const Color(0x30505F87) : const Color(0x4078E5FF),
+            hoverColor: selected ? const Color(0x1475689C) : scheme.primary.withValues(alpha: .12),
+            focusColor: selected ? const Color(0x2461678C) : scheme.primary.withValues(alpha: .20),
+            highlightColor: selected ? const Color(0x30505F87) : scheme.primary.withValues(alpha: .25),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(mainAxisSize: MainAxisSize.min, children: [

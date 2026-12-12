@@ -1,15 +1,13 @@
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:get/get.dart' show Get, GetNavigation;
 import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/utils/extension.dart';
-import 'package:jiruhub/router/router.dart';
-import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as paths;
@@ -155,12 +153,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         return;
       }
       const episode = 'caminandes';
-      if (Platform.isAndroid) {
-        await Get.to<void>(() => DetailPage(package: _openPackage, url: episode,
-          tag: DiscoverNavigation.detailTag(_openPackage, episode)));
-      } else {
-        await router.push<void>(DiscoverNavigation.detailLocation(_openPackage, episode)!);
-      }
+      await DetailPage.open(context, package: _openPackage, url: episode);
     } catch (_) {
       if (mounted) {
         await showDialog<void>(context:context,builder:(c)=>AlertDialog(
@@ -234,12 +227,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             ),
             const SizedBox(width: 14),
             Flexible(
-              child: Text(
-                downloadsText(context, 'Descargas', 'Downloads'),
-                style: theme.textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              child: SectionHeading(downloadsText(context, 'Descargas', 'Downloads')),
             ),
           ],
         ),
@@ -756,7 +744,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
                           inset,
-                          wide ? 36 : 20,
+                          20,
                           inset,
                           22,
                         ),

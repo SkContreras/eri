@@ -5,13 +5,12 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
 import 'package:jiruhub/data/services/anime_scene_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
-import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/anime_scene_sources.dart';
+import 'package:jiruhub/views/dialogs/anime_scene_sources_dialog.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/models/extension.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
@@ -218,6 +217,47 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     return [await normalizeSceneImage(bytes)];
   });
 
+  Future<void> _source(SceneSource source) async {
+    if (_busy || _frames.isEmpty) return;
+    final choice = await showDialog<SceneImport>(
+      context: context,
+      builder: (_) => AnimeSceneSourcesDialog(
+        source: source, frames: _frames, spanish: _t('es', 'en') == 'es',
+      ),
+    );
+    if (!mounted || _busy || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    if (choice == SceneImport.clipboard) await _paste();
+    if (choice == SceneImport.file) await _pick();
+  }
+
+  Widget _sources(BuildContext context) {
+    final lowConfidence = _result != null &&
+        (_result!.matches.isEmpty || _result!.matches.first.similarity < .90);
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(lowConfidence
+            ? _t('¿La escena no coincide? Prueba otra fuente.', 'No close match? Try another source.')
+            : _t('Buscar la imagen original', 'Find the original image'),
+          style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final engine in SceneSource.values)
+            OutlinedButton.icon(
+              key: ValueKey('scene-source-${engine.name}'),
+              onPressed: _busy ? null : () => _source(engine),
+              icon: Icon(switch (engine) {
+                SceneSource.yandex => Icons.image_search_rounded,
+                SceneSource.sauce => Icons.draw_outlined,
+                SceneSource.iqdb => Icons.collections_outlined,
+              }, size: 18),
+              label: Text(engine.label),
+            ),
+        ]),
+      ]),
+    );
+  }
+
   Future<void> _identify() async {
     if (_busy || _frames.isEmpty) return;
     final token = CancelToken();
@@ -278,19 +318,9 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
       final navigate = widget.openPlayback;
       if (navigate != null) {
         await navigate(context, destination);
-      } else if (Platform.isAndroid) {
-        await Get.to<void>(
-          () => DetailPage(
-            url: destination.url,
-            package: destination.package,
-            tag: DiscoverNavigation.detailTag(destination.package, destination.url),
-            scenePlayback: destination.intent,
-          ),
-        );
       } else {
-        final location = DiscoverNavigation.detailLocation(destination.package, destination.url);
-        if (location == null) throw StateError('sourceUnavailable');
-        await router.push<void>(location, extra: destination.intent);
+        await DetailPage.open(context, package: destination.package,
+            url: destination.url, scene: destination.intent);
       }
     } catch (_) {
       if (_current(token)) setState(() => _error = 'sourceUnavailable');
@@ -833,6 +863,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                           : const EdgeInsets.all(16),
                       children: [
                         _composer(context, wide: wide),
+                        if (_frames.isNotEmpty) _sources(context),
                         if (_error != null)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 12),

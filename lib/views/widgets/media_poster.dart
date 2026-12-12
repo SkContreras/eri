@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/data/services/detail_preview_cache.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -14,9 +15,10 @@ import 'package:jiruhub/views/pages/search/discover_effects.dart';
 class MediaPoster extends StatefulWidget {
   const MediaPoster({super.key, required this.title, required this.subtitle,
       required this.cover, required this.headers, required this.onTap,
-      this.paletteCache, this.ambient, this.lightingSession,
+      this.detailTarget, this.paletteCache, this.ambient, this.lightingSession,
       this.localArtwork, this.progressLabel, this.progress, this.onRate});
   final String title, subtitle;
+  final (String, String)? detailTarget;
   final String? cover;
   final Map<String, String>? headers;
   final VoidCallback onTap;
@@ -35,6 +37,7 @@ class MediaPoster extends StatefulWidget {
 class _MediaPosterState extends State<MediaPoster> {
   bool hover = false, focus = false, _pressed = false;
   String? _artKey;
+  Timer? _intent;
   DiscoverLight? _light;
   int _generation = 0, _paletteRequest = 0;
   bool _pending = false;
@@ -68,12 +71,22 @@ class _MediaPosterState extends State<MediaPoster> {
   @override
   void didUpdateWidget(covariant MediaPoster oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.detailTarget != widget.detailTarget) _intent?.cancel();
     if (_artKey != _artworkKey ||
         oldWidget.paletteCache != widget.paletteCache ||
         oldWidget.ambient != widget.ambient ||
         oldWidget.lightingSession != widget.lightingSession) {
+      // A retained tab drops its palette jobs when offstage. Its mounted
+      // posters can keep their two colors without keeping any image alive.
+      final sameSession = widget.lightingSession != null &&
+          oldWidget.lightingSession == widget.lightingSession;
+      final saved = sameSession && _artKey == _artworkKey ? _light : null;
       oldWidget.ambient?.remove(this);
       _refreshArtwork();
+      if (saved != null && _light == null) {
+        _light = saved;
+        widget.ambient?.seed(saved);
+      }
       _publishHighlight();
     }
   }
@@ -84,6 +97,16 @@ class _MediaPosterState extends State<MediaPoster> {
   void _changeHighlight({bool? hovered, bool? focused}) {
     if (!mounted || ((hovered ?? hover) == hover && (focused ?? focus) == focus)) return;
     final wasActive = hover || focus;
+    final target = widget.detailTarget;
+    if (!(hovered ?? hover) && !(focused ?? focus)) {
+      _intent?.cancel();
+    } else if (!wasActive && target != null) {
+      _intent = Timer(const Duration(milliseconds: 320), () {
+        if (mounted && TickerMode.valuesOf(context).enabled && (hover || focus)) {
+          unawaited(DetailPreviewCache.warm(target.$1, target.$2));
+        }
+      });
+    }
     setState(() {
       hover = hovered ?? hover;
       focus = focused ?? focus;
@@ -115,6 +138,7 @@ class _MediaPosterState extends State<MediaPoster> {
 
   @override
   void dispose() {
+    _intent?.cancel();
     ++_generation;
     widget.ambient?.remove(this);
     super.dispose();

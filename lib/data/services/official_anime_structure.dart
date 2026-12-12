@@ -210,15 +210,23 @@ class OfficialAnimeStructure {
   /// Only a reciprocal, unambiguous same-series chain becomes a continuation.
   /// Movies, spin-offs, unrelated titles and ambiguous branches stay separate.
   static OfficialAnimeStructure build(OfficialInstallment seed,Iterable<OfficialInstallment> candidates){
-    final byId={for(final item in candidates)item.id:item,seed.id:seed};
+    return buildIndexed(seed, {for (final item in candidates) item.id: item});
+  }
+
+  /// A full catalog can share a single lookup table across all its seeds.
+  /// Keep the explicit seed authoritative even with duplicate candidate IDs.
+  static OfficialAnimeStructure buildIndexed(
+    OfficialInstallment seed, Map<int, OfficialInstallment> byId,
+  ) {
+    OfficialInstallment? lookup(int id) => id == seed.id ? seed : byId[id];
     final chain=<OfficialInstallment>[seed],used=<int>{seed.id};
     var complete=seed.relationsKnown;
     for(final backwards in [true,false]){
       while(chain.length<12){
         final current=backwards?chain.first:chain.last;
         final links=backwards?current.prequels:current.sequels;
-        if(!current.relationsKnown||links.any((id)=>!byId.containsKey(id)))complete=false;
-        final plausible=links.map((id)=>byId[id]).whereType<OfficialInstallment>()
+        if(!current.relationsKnown||links.any((id)=>lookup(id)==null))complete=false;
+        final plausible=links.map(lookup).whereType<OfficialInstallment>()
           .where((row)=>compatible(seed,row)).toList();
         if(plausible.isEmpty)break;
         if(plausible.length!=1){complete=false;break;}

@@ -1,3 +1,6 @@
+import 'package:jiruhub/views/widgets/shell/empty_section.dart';
+import 'package:jiruhub/views/widgets/shell/section_heading.dart';
+import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -42,7 +45,31 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   bool get _showAniList =>
       widget.type == null || widget.type == ExtensionType.bangumi;
 
-  Future<void> _refreshAniList() async {
+  bool _visible = true;
+  bool _pendingLoad = false, _pendingSync = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    if (active == _visible) return;
+    _visible = active;
+    if (!active) return;
+    if (_pendingLoad) {
+      _pendingLoad = false;
+      _loadFavorites();
+    }
+    if (_pendingSync) {
+      _pendingSync = false;
+      unawaited(_refreshAniList());
+    }
+  }
+
+  Future<void> _refreshAniList({bool force = false}) async {
+    if (!_visible) {
+      _pendingSync = true;
+      return;
+    }
     final request = ++_syncRequest;
     if (!_showAniList || !AniListLibrarySync.connected) {
       if (mounted && (_syncing || _syncError))
@@ -66,6 +93,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
             .where((item) => item.type == ExtensionType.bangumi)
             .map(_aniListId)
             .whereType<int>(),
+        force: force,
       );
     } catch (_) {
       failed = true;
@@ -136,13 +164,18 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     WidgetsBinding.instance.addObserver(this);
     _loadFavorites();
     _refreshTimer = Timer.periodic(const Duration(minutes: 2), (_) {
-      if (mounted && TickerMode.of(context) && !_syncing) {
+      if (mounted && !_syncing) {
         unawaited(_refreshAniList());
       }
     });
     ExtensionUtils.runtimeChanges.addListener(_runtimeChanged);
     _favoritesChanges = DatabaseService.db.favorites.watchLazy().listen((_) {
-      if (mounted) setState(_loadFavorites);
+      if (!mounted) return;
+      if (!_visible) {
+        _pendingLoad = _pendingSync = true;
+        return;
+      }
+      setState(_loadFavorites);
     });
     _catalogChanges = JiruHubStorage.settings.watch().listen((event) {
       if (!mounted) return;
@@ -176,7 +209,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   void _collectionChanged() {
-    if (mounted) unawaited(_refreshAniList());
+    if (mounted) unawaited(_refreshAniList(force: true));
   }
 
   void _loadFavorites() {
@@ -189,17 +222,30 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     late final Future<List<Favorite>> enriched;
     enriched = query.then((items) async {
       final linkedIds = <int, int>{};
-      for (final item in items.where(
-        (item) => item.type == ExtensionType.bangumi,
-      )) {
-        if (UnifiedCatalogStore.releaseFor(item.package, item.url) != null)
+      final missing = <({String package, String url}), List<int>>{};
+      for (final item in items) {
+        if (item.type != ExtensionType.bangumi ||
+            UnifiedCatalogStore.releaseFor(item.package, item.url) != null) {
           continue;
-        final stored = await DatabaseService.getJiruHubDetail(
-          item.package,
-          item.url,
+        }
+        final key = (package: item.package, url: item.url);
+        (missing[key] ??= []).add(item.id);
+      }
+      // Keep the indexed queries bounded, including large imported libraries.
+      final keys = missing.keys.toList(growable: false);
+      for (var i = 0; i < keys.length; i += 64) {
+        if (!mounted || !identical(_favorites, enriched)) return items;
+        final details = await DatabaseService.getCatalogDetailsForSources(
+          keys.sublist(i, (i + 64).clamp(0, keys.length)),
         );
-        final id = int.tryParse(stored?.aniListID ?? '');
-        if (id != null && id > 0) linkedIds[item.id] = id;
+        for (final detail in details) {
+          final id = int.tryParse(detail.aniListID ?? '');
+          if (id == null || id <= 0) continue;
+          final key = (package: detail.package, url: detail.url);
+          for (final localId in missing[key] ?? const <int>[]) {
+            linkedIds.putIfAbsent(localId, () => id);
+          }
+        }
       }
       if (mounted && identical(_favorites, enriched)) _linkedIds = linkedIds;
       return items;
@@ -228,7 +274,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   String _title(BuildContext context) => widget.type == null
-      ? 'Mi biblioteca'
+      ? 'common.library'.i18n
       : FlutterI18n.translate(
           context,
           'home.favorite-all',
@@ -255,7 +301,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
             style: Theme.of(context).textTheme.bodySmall,
           ),
         TextButton.icon(
-          onPressed: _syncing ? null : _refreshAniList,
+          onPressed: _syncing ? null : () => _refreshAniList(force: true),
           icon: _syncing
               ? const SizedBox.square(
                   dimension: 16,
@@ -300,50 +346,61 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       }
       final imported = remote.values.toList(growable: false);
       if (local.isEmpty && imported.isEmpty) {
-        return Center(
-          child: _syncing
-              ? const ProgressRing()
-              : Text('common.no-result'.i18n),
+        if (_syncing) return const Center(child: ProgressRing());
+        return EmptySection(
+          icon: Icons.favorite_border_rounded,
+          title: 'home.empty-library'.i18n,
+          description: 'home.empty-library-hint'.i18n,
         );
       }
       return LayoutBuilder(
-        builder: (context, constraints) => GridView.builder(
-          padding: desktop
-              ? const EdgeInsets.only(right: 8, bottom: 8, top: 8)
-              : const EdgeInsets.symmetric(horizontal: 16),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: (constraints.maxWidth ~/ (desktop ? 160 : 120))
-                .clamp(1, 100),
-            childAspectRatio: desktop ? .6 : .7,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-          ),
-          itemCount: local.length + imported.length,
-          itemBuilder: (context, index) {
-            if (index >= local.length) {
-              final item = imported[index - local.length];
-              return GridItemTile(
-                title: item.title,
-                cover: item.cover,
-                subtitle: _aniListStatus(item),
-                onTap: () => _openAniListEntry(item),
+        builder: (context, constraints) {
+          final layout = DiscoverGridLayout.resolve(
+            constraints.maxWidth,
+            textScaler: MediaQuery.textScalerOf(context),
+          );
+          final inset = desktop ? layout.inset : 16.0;
+          final captions = localLinks.isNotEmpty || imported.isNotEmpty;
+          final textHeight = MediaQuery.textScalerOf(context).scale(15) * 1.35;
+          return GridView.builder(
+            key: PageStorageKey(('library', widget.type)),
+            padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: layout.columns,
+              mainAxisExtent: layout.cardWidth * 1.5 +
+                  (desktop ? 10 + textHeight * (captions ? 2 : 1) : 0),
+              crossAxisSpacing: layout.horizontalGap,
+              mainAxisSpacing: layout.verticalGap,
+            ),
+            itemCount: local.length + imported.length,
+            itemBuilder: (context, index) {
+              if (index >= local.length) {
+                final item = imported[index - local.length];
+                return GridItemTile(
+                  key: ValueKey(('remote', item.id)),
+                  title: item.title,
+                  cover: item.cover,
+                  subtitle: _aniListStatus(item),
+                  onTap: () => _openAniListEntry(item),
+                );
+              }
+              final item = local[index];
+              final target = UnifiedCatalogStore.playableDestination(
+                item.package,
+                item.url,
               );
-            }
-            final item = local[index];
-            final target = UnifiedCatalogStore.playableDestination(
-              item.package,
-              item.url,
-            );
-            final linked = localLinks[item.id];
-            return ExtensionItemCard(
-              title: item.title,
-              url: target.url,
-              package: target.package,
-              cover: item.cover,
-              update: linked == null ? null : _aniListStatus(linked),
-            );
-          },
-        ),
+              final linked = localLinks[item.id];
+              return ExtensionItemCard(
+                key: ValueKey(('local', item.id)),
+                title: item.title,
+                url: target.url,
+                package: target.package,
+                cover: item.cover,
+                update: linked == null ? null : _aniListStatus(linked),
+              );
+            },
+          );
+        },
       );
     },
   );
@@ -359,27 +416,29 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   );
 
   Widget _buildDesktop(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 16, right: 16, top: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 16,
-          runSpacing: 8,
-          children: [
-            Text(
-              _title(context),
-              style: fluent.FluentTheme.of(context).typography.subtitle,
+    padding: DiscoverGridLayout.panelPadding,
+    child: LayoutBuilder(builder: (context, box) {
+      final inset = DiscoverGridLayout.resolve(box.maxWidth).inset;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 14, inset, 14),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 16,
+              runSpacing: 8,
+              children: [
+                SectionHeading(_title(context)),
+                if (_showAniList) _syncControls(context),
+              ],
             ),
-            if (_showAniList) _syncControls(context),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Expanded(child: _grid(desktop: true)),
-      ],
-    ),
+          ),
+          Expanded(child: _grid(desktop: true)),
+        ],
+      );
+    }),
   );
 
   @override

@@ -15,6 +15,15 @@ class DetailWork {
   final int? id, anilistId, year;
   final String? type, poster;
 
+  /// Preserve provider ranking for ties and leave undated entries at the end.
+  static Iterable<DetailWork> chronological(List<DetailWork> works) {
+    final entries = works.indexed.toList()..sort((a, b) {
+      final year = (a.$2.year ?? 9999).compareTo(b.$2.year ?? 9999);
+      return year != 0 ? year : a.$1.compareTo(b.$1);
+    });
+    return entries.map((entry) => entry.$2);
+  }
+
   static List<DetailWork> fromTmdb(
     Object? raw, {
     String? mediaType,
@@ -22,7 +31,7 @@ class DetailWork {
   }) {
     if (raw is! List) return const [];
     final titles = <(String, int), DetailWork>{};
-    for (final row in raw.whereType<Map>()) {
+    for (final row in raw.whereType<Map<Object?, Object?>>()) {
       final id = row['id'];
       final type = row['media_type'] ?? mediaType;
       final name = text(row['title'] ?? row['name']);

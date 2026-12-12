@@ -159,14 +159,30 @@ class TmdbApi {
       }),
       alternativeTitles:rows(field(data['alternative_titles'],type=='movie'?'titles':'results'))
         .map((row)=>text(row['title'])).where((title)=>title.trim().isNotEmpty).toSet().toList(),
-    );
+    )..credits = tmdb_model.DetailCredits.read(data);
   }
 
-  static Future<DetailMediaExtras> getDetailExtras(int id, String type) async {
+  static Future<List<DetailWork>> companyWorks(int id, CancelToken token) async {
+    if (id <= 0) return const [];
+    Future<List<DetailWork>> discover(String kind) async {
+      final data = await _get('discover/$kind', {
+        'with_companies': id,
+        'with_genres': 16,
+        'include_adult': false,
+      }, cancelToken: token);
+      return DetailWork.fromTmdb(data['results'], mediaType: kind);
+    }
+
+    final results = await Future.wait([discover('tv'), discover('movie')]);
+    return results.expand((list) => list).toList();
+  }
+
+  static Future<DetailMediaExtras> getDetailExtras(int id, String type,
+      {CancelToken? cancelToken}) async {
     if (id <= 0 || !const {'tv', 'movie'}.contains(type)) return const DetailMediaExtras();
     Future<Map<String, dynamic>> optional(String path, Map<String, dynamic> query) async {
       try {
-        return await _get(path, query);
+        return await _get(path, query, cancelToken: cancelToken);
       } catch (_) {
         return const {};
       }
@@ -184,7 +200,7 @@ class TmdbApi {
           .whereType<String>().toSet().take(16).toList(growable: false);
     }
     var related = DetailWork.fromTmdb(responses.last['results'], mediaType: type, limit: 20);
-    if (related.isEmpty) {
+    if (related.isEmpty && cancelToken?.isCancelled != true) {
       final similar = await optional('$type/$id/similar', {});
       related = DetailWork.fromTmdb(similar['results'], mediaType: type, limit: 20);
     }
@@ -222,9 +238,9 @@ class TmdbApi {
 
   /// Requested only after the user chooses the matching season. Do not
   /// send the extension's episode URLs, headers or playback history to TMDB.
-  static Future<Map<int, TmdbEpisodeArtwork>> getSeasonEpisodes(int id, int season) async {
+  static Future<Map<int, TmdbEpisodeArtwork>> getSeasonEpisodes(int id, int season, {CancelToken? cancelToken}) async {
     if(id<=0||season<0) return {};
-    final data=await _get('tv/$id/season/$season',{});
+    final data=await _get('tv/$id/season/$season',{}, cancelToken: cancelToken);
     if(data['season_number']!=season||data['episodes'] is! List)return {};
     return TmdbEpisodeArtwork.decodeRows(data['episodes']);
   }
@@ -244,8 +260,8 @@ class TmdbApi {
 
 
 class TmdbEpisodeArtwork {
-  const TmdbEpisodeArtwork({this.title,this.still,this.durationSeconds});
-  final String? title,still;
+  const TmdbEpisodeArtwork({this.title,this.still,this.durationSeconds,this.overview});
+  final String? title,still,overview;
   final int? durationSeconds;
 
   static Map<int,TmdbEpisodeArtwork> decodeRows(Object? raw) {
@@ -258,7 +274,9 @@ class TmdbEpisodeArtwork {
       if(n is! int||n<=0)continue;
       if(result.containsKey(n)){duplicates.add(n);continue;}
       final name=row['name'],path=row['still_path'],runtime=row['runtime'];
+      final overview = DetailWork.text(row['overview']);
       result[n]=TmdbEpisodeArtwork(
+        overview: overview.isEmpty ? null : overview.substring(0, overview.length.clamp(0, 600)),
         title:name is String&&name.trim().isNotEmpty?name.trim():null,
         still:path is String&&RegExp(r'^/[A-Za-z0-9_.-]+$').hasMatch(path)
           ?TmdbApi.getImageUrl(path,size:'w300'):null,

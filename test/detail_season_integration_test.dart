@@ -11,6 +11,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 
 class _Series {
@@ -180,12 +181,13 @@ Future<void> _selectSeason(
       )
       .toList();
   expect(options.length, 1);
-  final label = (options.single.child as Text).data!;
   await tester.ensureVisible(dropdown);
   await tester.tap(dropdown);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
-  await tester.tap(find.text(label).last);
+  final row = find.byWidget(options.single.child).last;
+  expect(find.descendant(of: row, matching: find.byType(Text)), findsOneWidget);
+  await tester.tap(row);
   await tester.pump();
   if (settle) {
     await tester.pumpAndSettle();
@@ -195,6 +197,44 @@ Future<void> _selectSeason(
 }
 
 void main() {
+  testWidgets('Closed selector mounts only the current season artwork', (tester) async {
+    _desktop(tester);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final series = _Series();
+    await tester.pumpWidget(_view(series, scroll));
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('detail-unified-season'));
+    final posters = find.descendant(of: menu, matching: find.byType(DiscoverThumbnail,
+        skipOffstage: false), skipOffstage: false);
+    expect(tester.widgetList<DiscoverThumbnail>(posters).map((image) => image.url),
+        [series.first.cover]);
+    await _selectSeason(tester, 2);
+    expect(tester.widgetList<DiscoverThumbnail>(posters).map((image) => image.url),
+        [series.second.cover]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Next is scoped to the chosen release and respects explicit history', (tester) async {
+    _desktop(tester);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final series = _Series();
+    final played = <CanonicalEpisodeKey>[];
+    Future<void> open(CanonicalEpisodeKey? explicit) async {
+      await tester.pumpWidget(_view(series, scroll, resumeEpisode: explicit, progress: const {
+        (releaseId: 41, number: 1): EpisodeProgress(60, 60, completed: true, savedAt: 2),
+        (releaseId: 42, number: 1): EpisodeProgress(24, 60, savedAt: 10),
+      }, play: (episode, _) async => played.add(episode.key)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('detail-resume')));
+    }
+    await open(null);
+    await open((releaseId: 41, number: 1));
+    expect(played, [(releaseId: 41, number: 2), (releaseId: 41, number: 1)]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final splitCour in [false, true]) {
     testWidgets(
       splitCour

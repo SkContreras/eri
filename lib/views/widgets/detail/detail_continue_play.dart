@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart' show DetailEpisodeLayout;
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 
 class DetailContinuePlay extends StatefulWidget {
@@ -23,99 +24,65 @@ class _DetailContinuePlayState extends State<DetailContinuePlay> {
 
   Widget _buildAndroid(BuildContext context) {
     return Obx(() {
-      late String noEpisodesString;
-      late String watchNowString;
-      if (c.type == ExtensionType.bangumi) {
-        noEpisodesString = 'video.no-episodes'.i18n;
-        watchNowString = 'video.watch-now'.i18n;
-      } else {
-        noEpisodesString = 'reader.no-chapters'.i18n;
-        watchNowString = 'reader.read-now'.i18n;
-      }
-
-      final noEpisodes = FilledButton.icon(
-        onPressed: () {},
-        icon: const Icon(Icons.play_arrow),
-        label: Text(noEpisodesString),
-        style: ButtonStyle(
-          backgroundColor: MaterialStateProperty.all(Colors.grey),
-          foregroundColor: MaterialStateProperty.all(Colors.white),
-          minimumSize: MaterialStateProperty.all(
-            const Size(double.infinity, 50),
-          ),
-        ),
-      );
-
-      final history = c.history.value;
-      final data = c.detail;
+      final anime = c.type == ExtensionType.bangumi;
+      final groups = c.detail?.episodes ?? const <ExtensionEpisodeGroup>[];
+      final selected = c.selectEpGroup.value;
+      final saved = DetailEpisodeLayout.resume(groups, c.history.value);
+      final resume = saved != null && (!anime || saved.group == selected) &&
+          groups[saved.group].urls[saved.index].name.isNotEmpty;
+      final ({int group, int index})? target;
       if (c.isLoading.value) {
-        return noEpisodes;
+        target = null;
+      } else if (resume) {
+        target = saved;
+      } else if (anime) {
+        target = DetailEpisodeLayout.first(groups, selected);
+      } else {
+        target = groups.isNotEmpty && groups.first.urls.isNotEmpty
+            ? (group: 0, index: 0)
+            : null;
       }
-      // 之前弄错了，所以需要判断标题是否为空
-      if (c.history.value != null && c.history.value!.episodeTitle.isNotEmpty) {
-        return FilledButton.icon(
-          onPressed: () {
-            c.goWatch(
-              context,
-              data!.episodes![history.episodeGroupId].urls,
-              history.episodeId,
-              history.episodeGroupId,
-            );
-          },
-          icon: const Icon(Icons.play_arrow),
-          label: Text(
-            FlutterI18n.translate(
-              context,
-              'detail.continue-watching',
-              translationParams: {
-                'episode': history!.episodeTitle,
-              },
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          style: ButtonStyle(
-            minimumSize: MaterialStateProperty.all(
-              const Size(double.infinity, 50),
-            ),
-          ),
-        );
+
+      final String label;
+      final VoidCallback? play;
+      if (target == null) {
+        label = (anime ? 'video.no-episodes' : 'reader.no-chapters').i18n;
+        play = null;
+      } else {
+        final group = target.group;
+        final index = target.index;
+        final urls = groups[group].urls;
+        label = resume
+            ? FlutterI18n.translate(
+                context,
+                'detail.continue-watching',
+                translationParams: {'episode': urls[index].name},
+              )
+            : (anime ? 'video.watch-now' : 'reader.read-now').i18n;
+        play = () => c.goWatch(context, urls, index, group);
       }
-      if (data!.episodes != null && data.episodes!.isNotEmpty) {
-        return FilledButton.icon(
-          onPressed: () {
-            c.goWatch(
-              context,
-              data.episodes![0].urls,
-              0,
-              0,
-            );
-          },
-          icon: const Icon(Icons.play_arrow),
-          label: Text(watchNowString),
-          style: ButtonStyle(
-            minimumSize: MaterialStateProperty.all(
-              const Size(double.infinity, 50),
-            ),
-          ),
-        );
-      }
-      return noEpisodes;
+      return FilledButton.icon(
+        onPressed: play,
+        icon: const Icon(Icons.play_arrow),
+        label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+      );
     });
   }
 
   Widget _buildDesktop(BuildContext context) {
     return Obx(() {
       final history = c.history.value;
-      final data = c.detail!;
-      if (history != null && c.history.value!.episodeTitle.isNotEmpty) {
+      final groups = c.detail?.episodes ?? const <ExtensionEpisodeGroup>[];
+      final saved = DetailEpisodeLayout.resume(groups, history);
+      if (history != null && history.episodeTitle.isNotEmpty && saved != null) {
         return fluent.FilledButton(
           onPressed: () {
             c.goWatch(
               context,
-              data.episodes![history.episodeGroupId].urls,
-              history.episodeId,
-              history.episodeGroupId,
+              groups[saved.group].urls,
+              saved.index,
+              saved.group,
             );
           },
           child: Row(

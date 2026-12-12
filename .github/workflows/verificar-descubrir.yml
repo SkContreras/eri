@@ -1,7 +1,7 @@
 name: Comprobar Descubrir
 on:
   push:
-    branches: [main, codex/verificar-searsh, 'fix/discover-*', 'feat/discover-*', 'feat/anime-detail-*', 'fix/home-trailer-*', 'fix/bugs-and-stability']
+    branches: [main, codex/experiencia-streaming, codex/verificar-searsh, 'fix/discover-*', 'feat/discover-*', 'feat/anime-detail-*', 'fix/home-trailer-*', 'fix/bugs-and-stability']
 permissions:
   contents: read
 jobs:
@@ -12,13 +12,32 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Preparar Flutter 3.50.1
         run: |
           git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
+      - name: Analizar los cambios de la experiencia de streaming
+        if: github.ref == 'refs/heads/codex/experiencia-streaming'
+        run: |
+          mapfile -t changed < <(git diff --name-only --diff-filter=ACMR origin/main...HEAD -- 'lib/*.dart' 'test/*.dart')
+          if (( ${#changed[@]} )); then
+            flutter analyze --no-pub --no-fatal-infos "${changed[@]}"
+          fi
       - name: Probar los filtros, fuentes y paginación
-        run: flutter test --no-pub --reporter expanded test/discover_catalog_test.dart test/discover_security_test.dart test/discover_concurrency_test.dart test/discover_identity_test.dart test/discover_filters_test.dart test/discover_pagination_test.dart test/discover_performance_test.dart test/discover_grid_layout_test.dart test/discover_glass_theme_test.dart test/discover_lighting_test.dart test/discover_caption_test.dart test/discover_grouping_test.dart test/discover_toolbar_test.dart test/discover_motion_test.dart test/discover_effects_test.dart
+        if: success() || failure()
+        run: flutter test --no-pub --reporter expanded test/discover_*_test.dart
+      - name: Preparar QuickJS, MPV y FFmpeg para las pruebas nativas
+        if: ${{ !cancelled() && github.ref == 'refs/heads/codex/experiencia-streaming' }}
+        run: |
+          tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-native-test"
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends libmpv-dev ffmpeg
+          echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-native-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
+          echo "ERI_NATIVE_OFFLINE_TEST=1" >> "$GITHUB_ENV"
+          echo "ERI_NATIVE_SHUTDOWN_TEST=1" >> "$GITHUB_ENV"
       - name: Probar Inicio, reproductores y funciones existentes
         if: success() || failure()
         run: |

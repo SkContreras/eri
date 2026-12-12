@@ -67,6 +67,10 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late SettingsController c;
+  late final _changes = JiruHubStorage.settings.watch().where((event) =>
+      event.key != SettingKey.windowSize &&
+      event.key != SettingKey.windowPosition &&
+      event.key != SettingKey.episodeProgress);
   bool _checkingTmdb = false;
   String? _tmdbStatus;
 
@@ -456,7 +460,7 @@ class _SettingsPageState extends State<SettingsPage> {
               trailing: PlatformWidget(
                 androidWidget: TextButton(
                   onPressed: () {
-                    showDialog(
+                    showDialog<void>(
                       context: context,barrierDismissible:false,
                       builder: (context) => const BTDialog(),
                     );
@@ -607,7 +611,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (!Platform.isAndroid) {
                   router.push('/settings/anilist');
                 } else {
-                  Get.to(() => const AniListTrackingPage());
+                  Get.to<void>(() => const AniListTrackingPage());
                 }
               },
             ),
@@ -938,7 +942,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     final report = snapshot.evaluate();
-    Map interactions;
+    Map<dynamic, dynamic> interactions;
     try { interactions = await RecommendationInteractionStore.read(); }
     catch (_) { interactions = {}; }
     if (!mounted) return;
@@ -1016,8 +1020,8 @@ class _SettingsPageState extends State<SettingsPage> {
   ];
   @override
   Widget build(BuildContext context){
-    final content=ValueListenableBuilder(
-      valueListenable:JiruHubStorage.settings.listenable(),builder:(context,_,__)=>SettingsCategoryLayout(
+    final content=StreamBuilder<BoxEvent>(
+      stream: _changes, builder:(context,_)=>SettingsCategoryLayout(
         title:'common.settings'.i18n,description:'settings.page-description'.i18n,categories:_categories()));
     return Platform.isAndroid?Scaffold(body:SafeArea(child:content)):content;
   }

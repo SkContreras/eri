@@ -171,6 +171,31 @@ static void scene_clipboard_call(FlMethodChannel* channel,
                     g_strcmp0(method, "pickClip") == 0);
     return;
   }
+  if (g_strcmp0(method, "copyFrame") == 0) {
+    FlValue* frame = fl_method_call_get_args(call);
+    GtkClipboard* target = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+    if (target == nullptr || frame == nullptr ||
+        fl_value_get_type(frame) != FL_VALUE_TYPE_UINT8_LIST ||
+        fl_value_get_length(frame) == 0 ||
+        fl_value_get_length(frame) > 4u * 1024u * 1024u) {
+      fl_method_call_respond_error(call, "clipboard_unavailable", nullptr,
+                                   nullptr, nullptr);
+      return;
+    }
+    // The Dart side passes a single normalized PNG without original metadata.
+    g_autoptr(GInputStream) input = g_memory_input_stream_new_from_data(
+        fl_value_get_uint8_list(frame), fl_value_get_length(frame), nullptr);
+    g_autoptr(GdkPixbuf) image = gdk_pixbuf_new_from_stream_at_scale(
+        input, 960, 960, TRUE, nullptr, nullptr);
+    if (image == nullptr) {
+      fl_method_call_respond_error(call, "clipboard_unavailable", nullptr,
+                                   nullptr, nullptr);
+      return;
+    }
+    gtk_clipboard_set_image(target, image);
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    return;
+  }
   if (g_strcmp0(method, "readImage") != 0) {
     fl_method_call_respond_not_implemented(call, nullptr);
     return;

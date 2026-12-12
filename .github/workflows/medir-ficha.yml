@@ -1,0 +1,147 @@
+name: Medir ficha de anime
+on:
+  push:
+    branches: [codex/experiencia-streaming]
+    paths: ['.github/workflows/medir-ficha.yml', 'lib/views/widgets/detail/**', 'lib/views/pages/detail_page.dart', 'test/detail_experience_test.dart']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Preparar Flutter
+        run: |
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Analizar los cambios de la ficha
+        run: |
+          mapfile -t changed < <(git diff --name-only --diff-filter=ACMR 2f49e2b251316284fd52a03d0aa325a364cbfb17 HEAD -- 'lib/*.dart' 'test/*.dart')
+          flutter analyze --no-pub --no-fatal-infos "${changed[@]}"
+      - name: Comprobar temporadas, episodios, navegación y avances
+        if: success() || failure()
+        run: flutter test --no-pub --reporter expanded test/detail_experience_test.dart test/anime_detail_test.dart test/detail_navigation_regression_test.dart test/detail_release_presentation_test.dart test/detail_season_integration_test.dart test/detail_music_section_test.dart test/episode_artwork_widgets_test.dart
+  profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [256, 800]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      DART_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 4ba4944121d50f0a67aee3f95a09f8bb69e4befe
+          path: diagnostic
+          sparse-checkout: tools/profile_tabs
+      - name: Preparar Flutter y X11 virtual
+        run: |
+          set -euo pipefail
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev \
+            libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev libgl1-mesa-dri libegl-mesa0 \
+            xdg-user-dirs xvfb xauth dbus-x11 at-spi2-core python3-pil python3-websocket scrot
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Preparar una copia instrumentada para la medición
+        run: |
+          git rev-parse HEAD
+          cp -r diagnostic/tools/profile_tabs tools/
+          # Sample the end of the first frame with the requested detail mounted.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("tools/profile_tabs/probe.dart")
+          probe = path.read_text().replace("      card.onTap();", """      final timer = Stopwatch()..start();
+                card.onTap();
+                while (timer.elapsed.inSeconds < 10) {
+                  await WidgetsBinding.instance.endOfFrame;
+                  if (visible<AnimeDetailView>().isNotEmpty) break;
+                }
+                if (visible<AnimeDetailView>().isEmpty) throw StateError('No detail');
+                checks['firstDetailUs'] = timer.elapsedMicroseconds;""")
+          finish = "      await File('$root/check.json')"
+          probe = probe.replace(finish, """      go(1);
+                await _delay(900);
+                final samples = <int>[];
+                for (var i = 0; i < 7; i++) {
+                  final target = visible<MediaPoster>().firstWhere((w)=>w.title.startsWith('Serie '));
+                  final elapsed = Stopwatch()..start();
+                  target.onTap();
+                  while (elapsed.elapsed.inSeconds < 5) {
+                    await WidgetsBinding.instance.endOfFrame;
+                    if (visible<AnimeDetailView>().isNotEmpty) break;
+                  }
+                  samples.add(elapsed.elapsedMicroseconds);
+                  if (visible<AnimeDetailView>().isEmpty || visible<DetailPage>().last.url != '/s/1/0') {
+                    throw StateError('Wrong release when reopening');
+                  }
+                  await _delay(500);
+                  await back();
+                }
+                checks['reopenUs'] = samples;
+          """ + finish)
+          assert 'firstDetailUs' in probe and 'reopenUs' in probe
+          path.write_text(probe)
+          PY
+          flutter pub get --enforce-lockfile
+      - name: Medir ambas versiones en la misma máquina
+        env:
+          WIDTH: ${{ matrix.width }}
+          BASE: 2f49e2b251316284fd52a03d0aa325a364cbfb17
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          # Alternate order across the two scenarios. Only restore sources
+          # inside this disposable checkout. Both revisions use the same SDK.
+          # Compare each app with its own runner and native player, keeping
+          # package versions and toolchain identical for both measurements.
+          git diff --exit-code "$BASE" HEAD -- pubspec.lock pubspec.yaml
+          sources=(lib assets/i18n linux third_party/media_kit)
+          versions=(base actual)
+          if [[ "$WIDTH" == 800 ]]; then versions=(actual base); fi
+          mkdir -p comparison
+          for version in "${versions[@]}"; do
+            ref="$BASE"
+            if [[ "$version" == actual ]]; then ref="$GITHUB_SHA"; fi
+            git restore --source="$ref" --staged --worktree -- "${sources[@]}"
+            git diff --exit-code "$ref" -- "${sources[@]}"
+            echo "Measuring $ref"
+            python3 tools/profile_tabs/instrument.py
+            git diff --check -- lib
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 -u \
+              -c 'import os, sys; sys.path.insert(0, "tools/profile_tabs"); import measure; measure.run(int(os.environ["WIDTH"]))'
+            mv measurements "comparison/$version"
+          done
+          python3 - <<'PY'
+          import json, os, statistics
+          from pathlib import Path
+          for version in ("base", "actual"):
+              row = json.loads((Path("comparison")/version/os.environ["WIDTH"]/"check.json").read_text())
+              assert len(row["reopenUs"]) == 7
+              print(version, "First (ms)", row["firstDetailUs"]/1000, "Median (ms)", statistics.median(row["reopenUs"])/1000)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ficha-${{ matrix.width }}
+          path: comparison/
+          if-no-files-found: warn
+          retention-days: 14

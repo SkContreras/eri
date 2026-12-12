@@ -31,6 +31,38 @@ SearchResult result(String package, List<ExtensionListItem> rows, {ExtensionType
     SearchResult(runitme: Source(package, type: type), result: rows, completed: true);
 
 void main() {
+  test('ranking keeps round-robin ties and prioritizes the requested manga ID', () {
+    ExtensionListItem item(String title, int id) =>
+        ExtensionListItem(title: title, url: '/$id', anilistId: id);
+    final catalog = CatalogResults([
+      result('a', [item('Kumo 3', 1), item('KUMO', 2), item('Cloud', 3)],
+          type: ExtensionType.manga),
+      result('b', [item('Kumo 2', 4), item(' Kumo ', 5), item('Cloud II', 6)],
+          type: ExtensionType.manga),
+    ], 'kumo', preferredMangaId: 6);
+    expect(catalog.titles.map((row) => row.matches.single.item.anilistId),
+        [6, 2, 5, 1, 4, 3]);
+  });
+
+  test('a typed deep link does not query sources from the previous category', () async {
+    final anime = Source('anime');
+    final book = Source('book', type: ExtensionType.manga);
+    final c = SearchPageController(runtimes: () => [anime, book],
+        permissionChanges: const Stream<void>.empty(), adultPermission: () => false);
+    c.onStart();
+    addTearDown(c.onDelete);
+    c.getRuntime(type: ExtensionType.manga);
+    await Future<void>.delayed(Duration.zero);
+    book.pages[1]?.complete([]);
+    c.getRuntime(type: ExtensionType.bangumi, query: 'A', resetFilters: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(book.queries, isEmpty);
+    expect(anime.queries.keys, ['A']);
+    anime.queries['A']!.complete([ExtensionListItem(title: 'A', url: '/a')]);
+    await Future<void>.delayed(Duration.zero);
+    expect(c.searchResultList.single.result?.single.url, '/a');
+  });
+
   final first = ExtensionListItem(title: 'Vela', url: '/v', tags: ['Drama'], popularity: 4, releaseDate: '2024-03');
   final second = ExtensionListItem(title: 'Faro', url: '/f', tags: ['Aventura'], popularity: 30, releaseDate: '2021');
   final unknown = ExtensionListItem.fromJson({'title': 'Costa', 'url': '/c'});

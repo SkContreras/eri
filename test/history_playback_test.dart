@@ -106,6 +106,32 @@ void main() {
   setUpAll(() => JiruHubStorage.settings = settings);
   setUp(settings.data.clear);
 
+  test('loading a detail selects a playable group without overriding valid history', () async {
+    final source = Runtime();
+    final previous = ExtensionUtils.runtimes;
+    ExtensionUtils.runtimes = {'source': source};
+    addTearDown(() => ExtensionUtils.runtimes = previous);
+    final controller = DetailPageController(package: 'source', url: '/anime')
+      ..runtime.value = source
+      ..detail = ExtensionDetail(title: 'Anime', episodes: [
+        ExtensionEpisodeGroup(title: 'Empty', urls: []),
+        detail([3, 2, 1]).episodes!.single,
+        detail([1, 2]).episodes!.single,
+      ]);
+    addTearDown(controller.scrollController.dispose);
+    await controller.getHistory(pending: Future<History?>.value(null));
+    expect(controller.selectEpGroup.value, 1);
+    final saved = history()..episodeGroupId = 2;
+    await controller.getHistory(pending: Future<History?>.value(saved));
+    expect(controller.selectEpGroup.value, 2);
+    expect(controller.history.value, same(saved));
+
+    controller.detail = detail([]);
+    await controller.getHistory(pending: Future<History?>.value(saved));
+    expect(controller.history.value, isNull);
+    expect(controller.selectEpGroup.value, 0);
+  });
+
   test('history alternatives stay on the same verified season', () {
     final runtime = Runtime('backup');
     final old = ExtensionUtils.runtimes;

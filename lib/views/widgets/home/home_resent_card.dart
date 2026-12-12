@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -7,10 +5,8 @@ import 'package:get/get.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
-import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'home_media_poster.dart';
@@ -27,7 +23,7 @@ class HomeRecentCard extends StatefulWidget {
 }
 
 class _HomeRecentCardState extends State<HomeRecentCard> {
-  late ExtensionService? _runtime;
+  int _updateRevision = 0;
   String _update = "";
   final contextController = fluent.FlyoutController();
   final contextAttachKey = GlobalKey();
@@ -53,32 +49,37 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
     super.dispose();
   }
 
-  _getUpdate() async {
-    _runtime = ExtensionUtils.runtimes[widget.history.package];
-    if (_runtime == null) {
-      return;
-    }
+  Future<void> _getUpdate() async {
+    final revision = ++_updateRevision;
     final history = widget.history;
+    final runtime = ExtensionUtils.runtimes[history.package];
+    if (runtime == null) return;
     try {
-      final update = await _runtime!.checkUpdate(history.url);
-      if (mounted && widget.history.package == history.package &&
-          widget.history.url == history.url) setState(() => _update = update);
+      final update = await runtime.checkUpdate(history.url);
+      if (mounted && revision == _updateRevision &&
+          identical(runtime, ExtensionUtils.runtimes[history.package])) {
+        setState(() => _update = update);
+      }
     } catch (_) {
       // Update lookup is optional; history remains accessible.
     }
   }
 
-  _delete() async {
+  Future<void> _delete(History history) async {
     await DatabaseService.deleteHistoryByPackageAndUrl(
-      widget.history.package,
-      widget.history.url,
+      history.package,
+      history.url,
     );
-    Get.find<HomePageController>().refreshHistory();
+    if (Get.isRegistered<HomePageController>()) {
+      await Get.find<HomePageController>().refreshHistory();
+    }
   }
 
-  _delectAll() async {
+  Future<void> _deleteAll() async {
     await DatabaseService.deleteAllHistory();
-    Get.find<HomePageController>().refreshHistory();
+    if (Get.isRegistered<HomePageController>()) {
+      await Get.find<HomePageController>().refreshHistory();
+    }
   }
 
   Widget _buildWidget() {
@@ -88,21 +89,14 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
     return HomeMediaPoster(title:h.title,subtitle:watched,cover:h.cover,
       sourcePackage:h.package,sourceUrl:h.url,
       storedArtwork:true,progressLabel:_update.isEmpty ? null : _update,
-      onTap:(){
-        if(Platform.isAndroid){
-          Get.to(DetailPage(url:h.url,package:h.package));
-        } else {
-          router.push(Uri(path:'/detail',queryParameters:{
-            'url':h.url,'package':h.package,
-          }).toString());
-        }
-      });
+      onTap: () => DetailPage.open(context, package: h.package, url: h.url));
   }
 
   Widget _buildAndroid(BuildContext context) {
     return GestureDetector(
       onLongPress: () {
-        showModalBottomSheet(
+        final history = widget.history;
+        showModalBottomSheet<void>(
           context: context,
           builder: (context) {
             return Column(
@@ -111,15 +105,15 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
                 ListTile(
                   title: Text('common.delete'.i18n),
                   onTap: () {
-                    _delete();
-                    Get.back();
+                    _delete(history);
+                    Navigator.of(context).pop();
                   },
                 ),
                 ListTile(
                   title: Text('common.delete-all'.i18n),
                   onTap: () {
-                    _delectAll();
-                    Get.back();
+                    _deleteAll();
+                    Navigator.of(context).pop();
                   },
                 ),
               ],
@@ -141,8 +135,9 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
           d.localPosition,
           ancestor: Navigator.of(context).context.findRenderObject(),
         );
-        contextController.showFlyout(
-          barrierColor: Colors.black.withOpacity(0.1),
+        final history = widget.history;
+        contextController.showFlyout<void>(
+          barrierColor: Colors.black.withValues(alpha: 0.1),
           position: position,
           builder: (context) {
             return fluent.FlyoutContent(
@@ -153,15 +148,15 @@ class _HomeRecentCardState extends State<HomeRecentCard> {
                     fluent.CommandBarButton(
                       label: Text('common.delete'.i18n),
                       onPressed: () {
-                        _delete();
-                        router.pop();
+                        _delete(history);
+                        Navigator.of(context).pop();
                       },
                     ),
                     fluent.CommandBarButton(
                       label: Text('common.delete-all'.i18n),
                       onPressed: () {
-                        _delectAll();
-                        router.pop();
+                        _deleteAll();
+                        Navigator.of(context).pop();
                       },
                     ),
                   ],

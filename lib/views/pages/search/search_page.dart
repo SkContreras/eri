@@ -52,7 +52,18 @@ class _SearchPageState extends State<SearchPage> {
     _animationsEnabled = JiruHubStorage.settings.get(SettingKey.homeAnimations) != false;
   }
 
-  void _syncMetadata() => _updateMetadata();
+  bool _pendingMetadata = false;
+
+  void _syncMetadata() {
+    // Query, category and results often change synchronously. Inspect the
+    // final snapshot once. Permission changes still cancel immediately.
+    if (_pendingMetadata) return;
+    _pendingMetadata = true;
+    scheduleMicrotask(() {
+      _pendingMetadata = false;
+      _updateMetadata();
+    });
+  }
 
   void _updateMetadata({bool permissionsChanged = false}) {
     if (!mounted) return;
@@ -93,6 +104,22 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    if (active == c.isPageOpen) return;
+    c.isPageOpen = active;
+    _metadata.setVisible(active);
+    if (active && c.needRefresh) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && c.isPageOpen && c.needRefresh) {
+          c.getRuntime(type: c.cuurentExtensionType.value);
+        }
+      });
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant SearchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialMediaId != oldWidget.initialMediaId ||
@@ -100,13 +127,13 @@ class _SearchPageState extends State<SearchPage> {
         widget.initialType != oldWidget.initialType) {
       _preferredMediaId = widget.initialMediaId;
     }
-    if (widget.initialQuery != oldWidget.initialQuery && widget.initialQuery != null) {
-      _query.text = widget.initialQuery!;
-      c.search.value = _query.text;
-    }
-    if (widget.initialType != null && (widget.initialType != oldWidget.initialType ||
-        widget.initialQuery != oldWidget.initialQuery)) {
-      c.getRuntime(type:widget.initialType,resetFilters:true);
+    final query = widget.initialQuery;
+    if (query != null && (query != oldWidget.initialQuery ||
+        widget.initialType != oldWidget.initialType)) {
+      _query.text = query;
+      c.getRuntime(type: widget.initialType, resetFilters: true, query: query);
+    } else if (widget.initialType != null && widget.initialType != oldWidget.initialType) {
+      c.getRuntime(type: widget.initialType, resetFilters: true);
     }
   }
 

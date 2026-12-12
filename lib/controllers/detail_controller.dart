@@ -33,11 +33,11 @@ import 'package:jiruhub/data/services/unified_playback_selection.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/views/dialogs/tmdb_binding.dart';
 import 'package:jiruhub/controllers/home_controller.dart';
-import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/views/pages/watch/watch_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
+import 'package:jiruhub/data/services/detail_preview_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
@@ -66,6 +66,7 @@ class DetailPageController extends GetxController {
   final Rx<History?> history = Rx(null);
   final RxString error = ''.obs;
   final RxBool isLoading = true.obs;
+  final localPreview = Rx<ExtensionDetail?>(null);
   final RxInt selectEpGroup = 0.obs;
   final RxString aniListID = ''.obs;
   final Rx<TMDBDetail?> tmdb = Rx(null);
@@ -227,24 +228,37 @@ class DetailPageController extends GetxController {
     });
     unawaited(AniListLibrarySync.shared.refreshIfStale().catchError((Object _) {}));
     onRefresh(preferVerifiedCache: true);
-    if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([
+    super.onInit();
+  }
+
+  List<Widget> desktopActions() => [
       fluent.IconButton(
         icon: const Icon(fluent.FluentIcons.pop_expand),
         onPressed: () async {
           if (!_sourceAvailable) return;
+          final base = Uri.tryParse(extension!.webSite);
+          final relative = Uri.tryParse(url);
+          if (base == null || relative == null || !base.hasAuthority ||
+              (base.scheme != 'http' && base.scheme != 'https')) return;
+          final destination = base.resolveUri(relative);
+          if (destination.host != base.host || destination.userInfo.isNotEmpty ||
+              (destination.scheme != 'http' && destination.scheme != 'https')) return;
+          if (!Platform.isWindows) {
+            await ExternalBrowserService.openWeb(destination.toString());
+            return;
+          }
           final webview = FlutterWindowsWebview();
           await webview.setUA(JiruHubStorage.getUASetting().toString());
+          if (!_sourceAvailable) return;
           webview.launchWebview(
-            extension!.webSite + url,
+            destination.toString(),
             WebviewOptions(
               onNavigation: (url) {
-                if (Uri.parse(url).host != Uri.parse(extension!.webSite).host) {
+                if (!_sourceAvailable || Uri.tryParse(url)?.host != base.host) {
                   return false;
                 }
                 webview.getCookies(url).then((value) async {
-                  if (value.containsKey("cf_clearance")) {
-                    debugPrint("验证通过");
-                  }
+                  if (!_sourceAvailable) return;
                   runtime.value!.setCookie(
                     value.entries
                         .map((e) => '${e.key}=${e.value}')
@@ -264,7 +278,7 @@ class DetailPageController extends GetxController {
         child: fluent.IconButton(
           icon: const Icon(fluent.FluentIcons.more),
           onPressed: () {
-            _flyoutController.showFlyout(builder: (context) {
+            _flyoutController.showFlyout<void>(builder: (context) {
               return SizedBox(
                 width: 300,
                 child: Card(
@@ -277,8 +291,8 @@ class DetailPageController extends GetxController {
                           'detail.modify-tmdb-binding'.i18n,
                         ),
                         onPressed: () {
-                          router.pop();
-                          modifyTMDBBinding();
+                          Navigator.of(context).pop();
+                          if (_sourceAvailable) modifyTMDBBinding();
                         },
                       )
                   ],
@@ -288,9 +302,7 @@ class DetailPageController extends GetxController {
           },
         ),
       )
-    ]);
-    super.onInit();
-  }
+    ];
 
   Future<void> onRefresh({bool preferVerifiedCache = false}) async {
     if (_closed || _refreshing) return;
@@ -307,6 +319,7 @@ class DetailPageController extends GetxController {
       final favorite=refreshFavorite().catchError((Object _){});
       final historyRequest=DatabaseService.getHistoryByPackageAndUrl(package,url)
         .catchError((Object _)=>null);
+      localPreview.value = DetailPreviewCache.peek(runtime.value, url);
       _miruDetail = await DatabaseService.getJiruHubDetail(package, url);
       if (!_sourceAvailable) return;
       _tmdbID = _miruDetail?.tmdbID ?? -1;
@@ -330,12 +343,15 @@ class DetailPageController extends GetxController {
       if (!_closed) {
         if (!_sourceAvailable) error.value = 'search.source-blocked'.i18n;
         isLoading.value = false;
+        localPreview.value = null;
       }
     }
   }
 
   // 修改 tmdb 绑定
-  modifyTMDBBinding() async {
+  Future<void> modifyTMDBBinding() async {
+    final selected = detail;
+    if (selected == null || !_sourceAvailable) return;
     // 判断是否有 key
     if (JiruHubStorage.getSetting(SettingKey.tmdbKey) == "") {
       showPlatformSnackbar(
@@ -346,17 +362,16 @@ class DetailPageController extends GetxController {
       return;
     }
 
-    dynamic data;
+    final Object? data;
     if (Platform.isAndroid) {
-      data = await Get.to(TMDBBinding(
-        title: detail!.title,
-      ));
+      data = await Get.to<Object?>(() => TMDBBinding(title: selected.title));
     } else {
-      data = await fluent.showDialog(
+      data = await fluent.showDialog<Object?>(
         context: currentContext,
-        builder: (context) => TMDBBinding(title: detail!.title),
+        builder: (context) => TMDBBinding(title: selected.title),
       );
     }
+    if (!_sourceAvailable || !identical(selected, detail)) return;
     if (data is Map && data['id'] is int && data['media_type'] is String) {
       await getRemoteTMDBDetail(
         id: data['id'] as int,
@@ -370,8 +385,12 @@ class DetailPageController extends GetxController {
     try {
       final stored = _miruDetail;
       if (stored != null) {
-        final decoded = jsonDecode(stored.data);
-        if (decoded is Map) cached = ExtensionDetail.fromJson(Map<String, dynamic>.from(decoded));
+        cached = DetailPreviewCache.peek(runtime.value, url, raw: stored.data);
+        if (cached == null) {
+          final decoded = jsonDecode(stored.data);
+          if (decoded is Map) cached = ExtensionDetail.fromJson(Map<String, dynamic>.from(decoded));
+        }
+        if (_sourceAvailable) localPreview.value = cached;
       }
     } catch (_) {
       // Malformed persisted data can be replaced by a fresh response.
@@ -520,7 +539,7 @@ class DetailPageController extends GetxController {
         final origin=_origin(selected,seed.id);
         if(origin!=null&&meta!=null&&UnifiedEpisodeCatalog.build(structure,meta,[origin]).playable){
           corroborated=true;
-          if(tmdbDetail==null)tmdbDetail=meta;
+          tmdbDetail ??= meta;
         }
       }
       if(!corroborated||!current())return;
@@ -839,7 +858,9 @@ class DetailPageController extends GetxController {
     final token=DiscoverCancellation();
     _selectionCancellation?.cancel('New playback selection');
     _selectionCancellation=token;
-    bool active()=>!_closed&&context.mounted&&_sourceAvailable&&AnimeDiscovery.metadataEnabled&&
+    final route = ModalRoute.of(context);
+    bool active()=>!_closed&&context.mounted&&route?.isCurrent!=false&&
+      _sourceAvailable&&AnimeDiscovery.metadataEnabled&&
       identical(_selectionCancellation,token)&&!token.cancelled;
     var selected=currentEpisode;
     var options=ranked;
@@ -870,7 +891,7 @@ class DetailPageController extends GetxController {
           canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),
           prepared:choice.watch,preparedManifest:choice.manifest,extractionMs:choice.extractionMs,
           sourceMode:preference.mode,releaseId:selected.release.id,recoverableKeys:recoverable);
-      if(outcome is! CatalogPlaybackRecovery||!active()||!recoverable.contains(outcome.key))return;
+      if(outcome == null ||!active()||!recoverable.contains(outcome.key))return;
       // Pop completion is NOT native disposal completion.
       try{await outcome.released.timeout(const Duration(seconds:15));}catch(_){break;}
       if(!active())return;
@@ -907,7 +928,7 @@ class DetailPageController extends GetxController {
         canonicalKeys:{segment.index:binding.key},canonicalEditions:{segment.index:binding.edition},
         releaseId:binding.key.releaseId,recoverableKeys:recoverableKeys.contains(binding.key)?{binding.key}:{},
         playbackWindow:window);
-      if(result is! CatalogPlaybackRecovery||!active()||result.key!=binding.key)return null;
+      if(result == null ||!active()||result.key!=binding.key)return null;
       if(!result.segmentCompleted)return result;
       // The next fragment cannot start until native player teardown finishes.
       try{await result.released.timeout(const Duration(seconds:15));}catch(_){return null;}
@@ -952,7 +973,8 @@ class DetailPageController extends GetxController {
       tmdbID: _tmdbID, anilistID: aniListID.value);
   }
 
-  saveAniListIds() async {
+  Future<void> saveAniListIds() async {
+    final requested = aniListID.value;
     await DatabaseService.putJiruHubDetail(
       package,
       url,
@@ -960,6 +982,7 @@ class DetailPageController extends GetxController {
       tmdbID:_tmdbID,
       anilistID: aniListID.value,
     );
+    if (!_sourceAvailable || requested != aniListID.value) return;
     officialStructure.value=null;
     _resetCatalog();
     unawaited(_loadOfficialStructure());
@@ -988,7 +1011,18 @@ class DetailPageController extends GetxController {
         return;
       }
     }
-    if (!_closed) history.value = null;
+    if (!_closed) {
+      history.value = null;
+      final groups = detail?.episodes;
+      final selected = selectEpGroup.value;
+      if (groups == null || groups.isEmpty) {
+        selectEpGroup.value = 0;
+      } else if (selected < 0 || selected >= groups.length ||
+          (type == ExtensionType.bangumi && groups[selected].urls.isEmpty)) {
+        final first = groups.indexWhere((group) => group.urls.isNotEmpty);
+        selectEpGroup.value = first < 0 ? 0 : first;
+      }
+    }
   }
 
   Future<List<Favorite>> _seriesFavorites()async{
@@ -1010,9 +1044,11 @@ class DetailPageController extends GetxController {
       await DatabaseService.isFavorite(package: package, url: url) ||
       (await _seriesFavorites()).isNotEmpty;
 
+  int _favoriteRevision = 0;
   Future<void> refreshFavorite() async {
+    final revision = ++_favoriteRevision;
     final local = await _isLocalFavorite();
-    if (!_closed) {
+    if (!_closed && revision == _favoriteRevision) {
       isFavorite.value = AniListLibrarySync.shared.isSaved(
         _libraryAniListId, locally: local,
       );
@@ -1021,7 +1057,7 @@ class DetailPageController extends GetxController {
 
   Future<void> toggleFavorite() async {
     final selected = detail;
-    if (selected == null) return;
+    if (selected == null || !_sourceAvailable) return;
     final id = _libraryAniListId;
     final token = AniListProvider.anilistToken;
     final sync = AniListLibrarySync.shared;
@@ -1046,6 +1082,7 @@ class DetailPageController extends GetxController {
       rethrow;
     }
     if (id != null && token.isNotEmpty && token == AniListProvider.anilistToken) {
+      ++_favoriteRevision;
       if (!_closed) isFavorite.value = added;
       unawaited(_syncAniListFavorite(id, saved: added));
     } else {
@@ -1055,7 +1092,9 @@ class DetailPageController extends GetxController {
         showPlatformSnackbar(context: currentContext, content: 'anilist.link-favorite'.i18n);
       }
     }
-    Get.find<HomePageController>().onRefresh();
+    if (Get.isRegistered<HomePageController>()) {
+      Get.find<HomePageController>().onRefresh();
+    }
   }
 
   Future<void> _syncAniListFavorite(int id, {bool? saved}) async {
@@ -1076,7 +1115,7 @@ class DetailPageController extends GetxController {
     }
   }
 
-  goWatch(
+  Future<CatalogPlaybackRecovery?> goWatch(
     BuildContext context,
     List<ExtensionEpisode> urls,
     int index,
@@ -1091,7 +1130,13 @@ class DetailPageController extends GetxController {
     int? releaseId,
     Set<CanonicalEpisodeKey> recoverableKeys=const {},
   }) async {
-    if (index < 0 || index >= urls.length || detail == null || _closed) return;
+    if (!context.mounted || index < 0 || index >= urls.length ||
+        detail == null || _closed) {
+      return null;
+    }
+    final route = ModalRoute.of(context);
+    bool current() => context.mounted && route?.isCurrent != false && !_closed;
+    if (!current()) return null;
     if (!_sourceAvailable) {
       showPlatformSnackbar(
         context: currentContext,
@@ -1104,7 +1149,7 @@ class DetailPageController extends GetxController {
         ),
         severity: fluent.InfoBarSeverity.error,
       );
-      return;
+      return null;
     }
 
     final targetPackage=destination?.source.package??package;
@@ -1114,7 +1159,7 @@ class DetailPageController extends GetxController {
     bool targetAvailable()=>_sourceAvailable&&targetRuntime!=null&&
       identical(ExtensionUtils.runtimes[targetPackage],targetRuntime)&&
       SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
-    if(!targetAvailable())return;
+    if (!targetAvailable()) return null;
     if (type == ExtensionType.bangumi) {
       final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
@@ -1133,34 +1178,36 @@ class DetailPageController extends GetxController {
         try {
           watchData = prepared??(await targetRuntime!.watch(urls[index].url) as ExtensionBangumiWatch);
         } catch (e) {
+          if (!current() || !targetAvailable()) return null;
           showPlatformSnackbar(
             context: currentContext,
             content: e.toString().split('\n')[0],
             severity: fluent.InfoBarSeverity.error,
           );
-          return;
+          return null;
         }
         try {
-          if (!targetAvailable() || !context.mounted) return;
+          if (!targetAvailable() || !current()) return null;
           if (watchData.type == ExtensionWatchBangumiType.browser) {
             if (!await ExternalBrowserService.openWeb(watchData.url) &&
-                context.mounted) {
+                current()) {
               showPlatformSnackbar(
                 context: currentContext,
                 content: 'No se pudo abrir el episodio en el navegador.',
                 severity: fluent.InfoBarSeverity.error,
               );
             }
-            return;
+            return null;
           }
           if (GetPlatform.isMobile) {
             await launchMobileExternalPlayer(watchData.url, player);
-            return;
+            return null;
           }
           await launchDesktopExternalPlayer(watchData.url, player,
               watchData.headers ?? {}, watchData.subtitles ?? []);
-          return;
+          return null;
         } catch (e) {
+          if (!current() || !targetAvailable()) return null;
           showPlatformSnackbar(
             context: currentContext,
             content: e.toString().split('\n')[0],
@@ -1170,7 +1217,7 @@ class DetailPageController extends GetxController {
       }
     }
 
-    if (!targetAvailable() || !context.mounted) return;
+    if (!targetAvailable() || !current()) return null;
     if(playbackWindow!=null&&JiruHubStorage.getSetting(SettingKey.videoPlayer).toString()!='built-in'){
       showPlatformSnackbar(context:context,content:Localizations.localeOf(context).languageCode=='es'
         ?'Los intervalos verificados requieren el reproductor integrado.':'Reviewed intervals require the built-in player.');
@@ -1222,7 +1269,7 @@ class DetailPageController extends GetxController {
     unawaited(_aniListLibraryChanges?.cancel());
     _aniListIdentityChanges?.dispose();
     scrollController.dispose();
-    if (Get.isRegistered<MainController>()) Get.find<MainController>().setAcitons([]);
+    _flyoutController.dispose();
     super.onClose();
   }
 }
