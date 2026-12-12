@@ -10,6 +10,29 @@ bool Allowed(const Text& prefix, const Text& url) {
          url.compare(0, prefix.size(), prefix) == 0;
 }
 
+// Act only on accessible media that was actually playing. Keep the marker
+// on that element, check for position changes, and never read a URL.
+// Native hide/mute still works when a provider keeps media in a private frame.
+constexpr char kHide[] = R"JS((() => {
+  const pending = Symbol.for('sameeri.episode.paused');
+  for (const v of document.querySelectorAll('video,audio')) {
+    if (v.paused || v.ended || v.readyState < 2) continue;
+    v.pause();
+    v[pending] = v.currentTime;
+  }
+})())JS";
+
+constexpr char kShow[] = R"JS((() => {
+  const pending = Symbol.for('sameeri.episode.paused');
+  for (const v of document.querySelectorAll('video,audio')) {
+    const at = v[pending];
+    if (typeof at !== 'number') continue;
+    delete v[pending];
+    if (v.paused && !v.ended && v.readyState >= 2 && Math.abs(v.currentTime - at) < 0.25)
+      v.play().catch(() => {});
+  }
+})())JS";
+
 // Read numeric media properties only. A missing/opaque frame is unknown.
 // No page scripts, storage, URLs, cookies or network responses are returned.
 constexpr char kSample[] = R"JS((() => {

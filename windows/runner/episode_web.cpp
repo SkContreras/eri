@@ -208,7 +208,9 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
       if (controller_) controller_->put_Bounds(bounds_);
     } else if (method == "hide" || method == "show") {
       visible_ = method == "show";
+      if (web_ && !visible_) web_->ExecuteScript(Wide(episode_web::kHide).c_str(), nullptr);
       SetVisible();
+      if (web_ && visible_) web_->ExecuteScript(Wide(episode_web::kShow).c_str(), nullptr);
     } else if (method == "sample" && web_) {
       const auto id = id_;
       const auto weak = weak_from_this();

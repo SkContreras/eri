@@ -184,8 +184,13 @@ void Call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
       webkit_web_view_evaluate_javascript(h->web, episode_web::kSample, -1,
           nullptr, nullptr, nullptr, Sampled, nullptr);
     } else if (method == "hide" || method == "show") {
-      webkit_web_view_set_is_muted(h->web, method == "hide");
-      gtk_widget_set_visible(GTK_WIDGET(h->web), method == "show");
+      const bool hidden = method == "hide";
+      webkit_web_view_set_is_muted(h->web, hidden);
+      if (!hidden) gtk_widget_show(GTK_WIDGET(h->web));
+      webkit_web_view_evaluate_javascript(h->web,
+          hidden ? episode_web::kHide : episode_web::kShow, -1,
+          nullptr, nullptr, nullptr, nullptr, nullptr);
+      if (hidden) gtk_widget_hide(GTK_WIDGET(h->web));
     } else {
       ok = false;
     }

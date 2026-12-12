@@ -30,6 +30,7 @@ Future<void> runEpisodeWebProbe() async {
     final cookies = <String, bool>{};
     final pages = <String>{'one', 'two', 'three'};
     var downloads = 0;
+    final resumed = Completer<void>();
     local.listen((request) async {
       final response = request.response;
       final name = request.uri.pathSegments.singleOrNull;
@@ -40,7 +41,18 @@ Future<void> runEpisodeWebProbe() async {
           cookies[name!] = request.cookies.any((c) => c.name == 'fixture' && c.value == 'one');
           if (name == 'one') response.cookies.add(Cookie('fixture', 'one')..path = '/'..maxAge = 600);
           response.headers.contentType = ContentType.html;
-          response.write('<video src="/clip" muted autoplay playsinline controls loop></video>');
+          response.write('''
+            <video src="/clip" muted autoplay playsinline controls loop></video>
+            <script>
+              const video = document.querySelector("video");
+              let paused = false;
+              video.onpause = () => { paused = true; };
+              video.onplaying = () => { if (paused) fetch("/resumed"); };
+            </script>
+          ''');
+        } else if (name == 'resumed') {
+          if (!resumed.isCompleted) resumed.complete();
+          response.statusCode = 204;
         } else if (name == 'clip') {
           downloads++;
           response.headers.set('Content-Type', 'video/webm');
@@ -91,6 +103,13 @@ Future<void> runEpisodeWebProbe() async {
       stats['cookies'] = cookies;
       if (sample == null || sample.resolution != '160×90' || !sample.playing || sample.positionMs <= 100) {
         throw StateError('Video did not advance');
+      }
+      if (page == 'one') {
+        session.visible(false);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        session.visible(true);
+        await resumed.future.timeout(const Duration(seconds: 5));
+        stats['resumedAfterHide'] = true;
       }
       session.visible(false);
       await session.stop();

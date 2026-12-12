@@ -45,7 +45,7 @@ void main() {
     );
     ExtensionUtils.runtimes['site.example'] = service;
     final isolation = PlaybackIsolation();
-    final lease = isolation.reserveEpisode();
+    late EpisodePlaybackLease lease;
     final calls = <MethodCall>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(EpisodeWebSession.channel, (call) async {
@@ -57,6 +57,7 @@ void main() {
       // The channel and subscriptions live on the real event loop. Use
       // Flutter's fake clock only for the widget frames.
       await tester.runAsync(() async {
+        lease = isolation.reserveEpisode();
         controller = VideoPlayerController(
           title: title, detailUrl: '/anime', episodeGroupId: 0, playIndex: 0, anilistID: '',
           playbackLease: lease, runtime: service,

@@ -95,6 +95,8 @@ class EpisodeWebSession extends ChangeNotifier {
         case 'ready':
           _timeout?.cancel();
           state = EpisodeWebState.ready;
+          // The first hide may have preceded the native document creation.
+          if (!_visible) unawaited(_send('hide', id));
           notifyListeners();
           inspect();
         case 'failed':

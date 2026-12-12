@@ -262,6 +262,9 @@ class VideoPlayerController extends GetxController {
     await _finishQuality();
     if (_closing || generation != _progressLoadGeneration || !playbackLease.isActive) return;
     _canRetryNative = canRetry;
+    // Reclaim the whole surface when leaving the native server selector.
+    showSidebar.value = false;
+    isOpenSidebar.value = false;
     _progressEpisode = null;
     currentQuality.value = '';
     qualityMap.clear();

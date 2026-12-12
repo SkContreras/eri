@@ -21,6 +21,7 @@ on:
       - 'linux/**'
       - 'desktop/**'
       - 'test/episode_web_test.dart'
+      - 'test/episode_web_controller_test.dart'
       - 'assets/**'
       - 'extensions/**'
       - 'pubspec.*'
