@@ -452,3 +452,12 @@ test('AnimeFLV retains the selected episode when its show page is unavailable', 
   assert.equal(detail.episodes[0].urls[0].url, page);
   assert.equal((await adapter.watch(page)).type, 'browser');
 });
+
+test('an episode can fall back from a broken HTML5 source to its other advertised format', async () => {
+  const {adapter} = fixture({[HOME]: '<h1>River</h1><video controls>' +
+    '<source src="/broken.mp4"><source src="/backup.m3u8"><source src="/backup.m3u8">' +
+    '<source src="file:///tmp/video.mp4"></video>'});
+  const watch = await adapter.watch(HOME);
+  assert.equal(watch.url, 'https://catalogue.example/broken.mp4');
+  assert.deepEqual(plain(watch.playbackAlternatives), [{type: 'hls', url: 'https://catalogue.example/backup.m3u8'}]);
+});

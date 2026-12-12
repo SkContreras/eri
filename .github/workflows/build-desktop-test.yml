@@ -99,10 +99,10 @@ jobs:
           if grep -q 'not found' "$RUNNER_TEMP/linux-libraries.txt"; then exit 1; fi
           LIBQUICKJSC_TEST_PATH="$PWD/$bundle/lib/libquickjs_c_bridge_plugin.so" \
             flutter test --no-pub --reporter expanded test/extension_javascript_runtime_native_test.dart
-      - name: Reproducir MP4 y HLS sintéticos sin conexión
+      - name: Probar reproducción MP4 y HLS por HTTP local y sin conexión
         env:
           ERI_NATIVE_OFFLINE_TEST: '1'
-        run: flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart
+        run: flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart
       - name: Comprobar instalación y arranque en un perfil temporal
         run: |
           export XDG_DATA_HOME="$RUNNER_TEMP/sameeri-install-test"
@@ -201,7 +201,7 @@ jobs:
         run: |
           flutter test --no-pub --reporter expanded test/detail_navigation_regression_test.dart test/home_playback_history_test.dart test/history_playback_test.dart test/continue_watching_test.dart test/home_shared_poster_test.dart test/featured_hero_layout_test.dart test/featured_carousel_controller_test.dart test/featured_media_state_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Reproducir MP4 y HLS sintéticos sin conexión
+      - name: Probar reproducción MP4 y HLS por HTTP local y sin conexión
         run: |
           if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
             choco install ffmpeg --yes --no-progress
@@ -210,7 +210,7 @@ jobs:
           }
           $env:ERI_NATIVE_OFFLINE_TEST = '1'
           $env:ERI_TEST_LIBMPV = (Resolve-Path 'build/windows/x64/runner/Release/libmpv-2.dll').Path
-          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Identificar el paquete y crear su instalador
         run: |

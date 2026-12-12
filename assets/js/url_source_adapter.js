@@ -743,7 +743,12 @@ export default class extends Extension {
       if (page) return {type, url, headers: {Referer: page}};
     }
     const doc = await this._page(rawUrl), playback = this._remember(doc);
-    if (playback.media.length) return {type: playback.media[0].type, url: playback.media[0].url, headers: {Referer: doc.url}};
+    if (playback.media.length) {
+      const [first, ...others] = playback.media;
+      const result = {type: first.type, url: first.url, headers: {Referer: doc.url}};
+      if (others.length) result.playbackAlternatives = others.slice(0, 7);
+      return result;
+    }
     if (playback.verified || this._episodePages.has(doc.url)) return {type: 'browser', url: doc.url, headers: {}};
     throw Error('No public video or verified episode player was found on this page.');
   }

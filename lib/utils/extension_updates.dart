@@ -47,6 +47,7 @@ const _previous = <String, Set<String>>{
 String _digest(String source) => sha256.convert(utf8.encode(source)).toString();
 
 const _oldTemplates = {
+  'd6df1a78023ee4631a453b75a1b582b169c8dffd32f91424db1d6c98db0ddb7e',
   'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f',
   '30fb7700e4857395c56dca0271abc6a83e66adb7f08038029d112b9e09ce84df',
 };
@@ -155,7 +156,19 @@ Future<String> cuevanaDetailFallback(Extension ext) async {
     original.watch = async function (raw) {
       const url = navigationUrl(raw, sourceUrl);
       if (url && reader._episodePages.has(url)) return reader.watch(url);
-      return watch(raw);
+      // A restored episode can outlive the reader's in-memory page list.
+      if (!url || !/^\/(?:pelicula\/[^/]+|serie\/[^/]+\/episodio-\d+x\d+)\/?$/.test(absoluteUrl(url).path)) {
+        return watch(raw);
+      }
+      let result, failure;
+      try {
+        result = await watch(raw);
+        if (result?.url && !result.url.startsWith('error://')) return result;
+      } catch (error) { failure = error; }
+      try { return await reader.watch(url); } catch (error) {
+        if (result) return result;
+        throw failure || error;
+      }
     };
   '''.replaceFirst(r'$adapter', adapter);
 }

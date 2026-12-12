@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
+import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_playback_selection.dart';
@@ -53,6 +54,60 @@ high.m3u8
     expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.favorite,package:'A'),history)?.destination,a);
     expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.manual,package:'A'),history)?.destination,a);
     expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.manual,package:'missing'),history),isNull);
+  });
+
+  test('automatic selection prefers native playback within the same audio and edition', () {
+    final site = destination('Web'), media = destination('Media');
+    final browser = (destination: site, watch: ExtensionBangumiWatch(
+      type: ExtensionWatchBangumiType.browser, url: 'https://catalogue.example/episode'),
+      manifest: null, extractionMs: 1);
+    SourceObservation history(EpisodeDestination d) => const SourceObservation();
+    final choices = <PreparedEpisode>[browser, prepared(media, null)];
+    for (final mode in [SourceMode.auto, SourceMode.quality, SourceMode.stability, SourceMode.data]) {
+      expect(UnifiedPlaybackSelection.choose(choices, SourcePreference(mode: mode),
+          history)?.destination, media);
+    }
+    for (final mode in [SourceMode.manual, SourceMode.favorite]) {
+      expect(UnifiedPlaybackSelection.choose(choices, SourcePreference(mode: mode, package: 'Web'),
+          history)?.destination, site);
+    }
+    final dubbed = destination('Dubbed', audio: 'Latino');
+    expect(UnifiedPlaybackSelection.choose([browser, prepared(dubbed, null)],
+        const SourcePreference(), history)?.destination, site);
+    expect(UnifiedPlaybackSelection.choose([browser], const SourcePreference(), history)?.destination, site);
+  });
+
+  test('a failed first server does not discard real alternatives or send an error URI externally', () {
+    final choice = (destination: destination('A'), watch: ExtensionBangumiWatch(
+        type: ExtensionWatchBangumiType.hls, url: 'error://no-playable-server',
+        headers: {'X-Servers': '{"broken":"file:///etc/test","B":"https://player.example/episode"}'}),
+        manifest: null, extractionMs: 10);
+    SourceObservation history(EpisodeDestination d) => const SourceObservation();
+    expect(EpisodePlaybackOptions.serverMap(choice.watch.headers!['X-Servers']),
+        {'B': 'https://player.example/episode'});
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history), choice);
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history, builtIn: false), isNull);
+    choice.watch.headers = {'X-Servers': '{broken'};
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history), isNull);
+    choice.watch.headers = {'X-Netu-Alts': '["https://cdn.example/episode.mp4"]'};
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history), choice);
+  });
+
+  test('alternative streams keep separate media types and never inherit private headers', () {
+    final primary = ExtensionBangumiWatch(type: ExtensionWatchBangumiType.mp4,
+      url: 'https://cdn.example/episode.mp4', headers: {
+        'Cookie': 'private', 'Referer': 'https://catalogue.example/series', 'Authorization': 'private',
+      });
+    EpisodePlaybackOptions.attachAlternatives(primary, [
+      {'type': 'mp4', 'url': primary.url}, null,
+      {'type': 'hls', 'url': 'https://cdn.example/episode.m3u8'},
+      {'type': 'hls', 'url': 'file:///etc/test'},
+      {'type': 'browser', 'url': 'https://other.example/'},
+      {'type': 'mp4', 'url': 'https://user:pass@cdn.example/episode.mp4'},
+    ]);
+    expect(primary.publicStreams.single.type, ExtensionWatchBangumiType.hls);
+    expect(primary.publicStreams.single.headers, {'Referer': 'https://catalogue.example/series'});
+    expect(primary.downloadAlternatives, isEmpty);
   });
 
   test('HLS pairs variant URI with quoted codecs, average bitrate, FPS and HDR',(){

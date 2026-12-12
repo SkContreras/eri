@@ -175,6 +175,8 @@ void main() {
       ''');
       expect(loaded.isError, isFalse, reason: loaded.stringResult);
       expect(await _jsonCall(runtime, 'instance.latest()'), ['original']);
+      final restored = await _jsonCall(runtime, 'instance.watch("/serie/river/episodio-1x2")') as Map;
+      expect(restored['url'], 'https://cuevana3n.pro/serie/river/episodio-1x2');
       final detail = await _jsonCall(runtime, 'instance.detail("/pelicula/river")') as Map;
       expect(detail['title'], 'River');
       expect(detail['episodes'], hasLength(1));

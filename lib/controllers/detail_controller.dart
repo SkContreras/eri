@@ -42,6 +42,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/utils/external_player.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -867,7 +868,8 @@ class DetailPageController extends GetxController {
     EpisodeDestination? previous;
     final excluded=<String>{};
     for(var attempt=0;attempt<3&&active()&&options.isNotEmpty;attempt++){
-      final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active,coverage:coverage);
+      final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active,
+          coverage:coverage,builtIn:JiruHubStorage.getSetting(SettingKey.videoPlayer).toString()=='built-in');
       if(!active())return;
       if(choice==null||!_destinationAvailable(choice.destination))break;
       final target=choice.destination;
@@ -1188,7 +1190,11 @@ class DetailPageController extends GetxController {
         }
         try {
           if (!targetAvailable() || !current()) return null;
-          if (watchData.type == ExtensionWatchBangumiType.browser) {
+          final delivery = EpisodePlaybackOptions.delivery(watchData);
+          if (delivery == EpisodeDelivery.unavailable || delivery == EpisodeDelivery.alternatives) {
+            throw StateError('La fuente no entregó un enlace para el reproductor externo.');
+          }
+          if (delivery == EpisodeDelivery.browser) {
             if (!await ExternalBrowserService.openWeb(watchData.url) &&
                 current()) {
               showPlatformSnackbar(

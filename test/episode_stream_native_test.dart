@@ -1,0 +1,99 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/services/media/episode_stream_startup.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
+
+Future<void> _generate(Directory dir, List<String> args) async {
+  final result = await Process.run('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y', ...args,
+  ], workingDirectory: dir.path).timeout(const Duration(seconds: 30));
+  expect(result.exitCode, 0, reason: result.stderr.toString());
+}
+
+void main() {
+  test('episode player rejects a broken server, then decodes MP4 and HLS over HTTP',
+      () async {
+    MediaKit.ensureInitialized(libmpv: Platform.environment['ERI_TEST_LIBMPV']);
+    final temp = await Directory.systemTemp.createTemp('sameeri-episode-stream-');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final base = Uri.parse('http://127.0.0.1:${server.port}/');
+    final calls = <String>[];
+    const referer = 'https://catalogue.example/episode/1';
+    try {
+      await _generate(temp, [
+        '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=24',
+        '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000',
+        '-t', '5', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-g', '24', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart', 'clip.mp4',
+      ]);
+      await _generate(temp, [
+        '-i', 'clip.mp4', '-c', 'copy', '-f', 'hls', '-hls_time', '1',
+        '-hls_playlist_type', 'vod', '-hls_segment_filename', 'chunk-%d.ts', 'clip.m3u8',
+      ]);
+      server.listen((request) async {
+        final name = request.uri.pathSegments.singleOrNull ?? '';
+        calls.add(name);
+        final response = request.response;
+        try {
+          if (!RegExp(r'^(clip\.(mp4|m3u8)|chunk-\d+\.ts)$').hasMatch(name)) {
+            response.statusCode = 404;
+          } else if (!name.endsWith('.ts') &&
+              request.headers.value('referer') != referer) {
+            response.statusCode = 403;
+          } else {
+            final file = File(p.join(temp.path, name));
+            response.headers.set('Content-Type', name.endsWith('.ts') ? 'video/mp2t'
+                : name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4');
+            response.contentLength = await file.length();
+            await response.addStream(file.openRead());
+          }
+          await response.close();
+        } on IOException {
+          // libmpv closes outstanding reads on stop and on episode changes.
+        }
+      });
+      final player = Player(configuration: const PlayerConfiguration(vo: 'null'));
+      try {
+        final native = player.platform as NativePlayer;
+        await native.setProperty('ao', 'null');
+        await native.setProperty('network-timeout', '3');
+        Future<bool> open(String path, {bool active = true}) => startEpisodeStream(
+          player, base.resolve(path).toString(), const {'Referer': referer},
+          active: () => active,
+        );
+        expect(await open('cancelled', active: false), isFalse);
+        expect(calls, isEmpty);
+        expect(await open('broken'), isFalse);
+        expect(calls, contains('broken'));
+        for (final path in ['clip.mp4', 'clip.m3u8']) {
+          expect(await open(path), isTrue, reason: '$path requests: $calls');
+          final start = player.state.position;
+          final clock = Stopwatch()..start();
+          while (player.state.position - start < const Duration(milliseconds: 300) &&
+              clock.elapsed < const Duration(seconds: 5)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+          expect(player.state.position - start, greaterThanOrEqualTo(const Duration(milliseconds: 300)));
+          expect(player.state.width, 160);
+          expect(player.state.height, 90);
+          expect(await native.getProperty('audio-params/samplerate'), '48000');
+          expect(await native.getProperty('audio-codec-name'), 'aac');
+          expect(await native.getProperty('video-format'), 'h264');
+          expect(calls, contains(path));
+          if (path.endsWith('.m3u8')) expect(calls.any((name) => name.endsWith('.ts')), isTrue);
+          // ignore: avoid_print
+          print('$path H.264 160x90, AAC 48000 Hz, position ${player.state.position.inMilliseconds} ms');
+        }
+      } finally {
+        await player.dispose();
+      }
+    } finally {
+      await server.close(force: true);
+      await temp.delete(recursive: true);
+    }
+  }, skip: Platform.environment['ERI_NATIVE_OFFLINE_TEST'] != '1',
+      timeout: const Timeout(Duration(minutes: 2)));
+}

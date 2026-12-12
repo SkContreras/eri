@@ -14,6 +14,7 @@ import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
+import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
@@ -966,6 +967,7 @@ async function stringify(callback) {
               alternative.headers ??= Map.of(defaults);
             }
           } else {
+            EpisodePlaybackOptions.attachAlternatives(result, data['playbackAlternatives']);
             result.headers ??= await _defaultHeaders;
           }
           return result;
