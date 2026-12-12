@@ -54,7 +54,7 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
       final box = _surface.currentContext?.findRenderObject() as RenderBox?;
       final shown = !_background && (ModalRoute.of(context)?.isCurrent ?? true) &&
           (_routeAnimation?.isCompleted ?? true) && box != null && box.hasSize && !box.size.isEmpty;
-      if (!shown || box == null) { web.visible(false); return; }
+      if (!shown) { web.visible(false); return; }
       final origin = box.localToGlobal(Offset.zero);
       final dpr = View.of(context).devicePixelRatio;
       web.layout((origin.dx*dpr).round(), (origin.dy*dpr).round(),
@@ -153,7 +153,7 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
                           OutlinedButton(onPressed: c.openBrowserPlayback,
                               child: Text(es ? 'Abrir en el navegador' : 'Open in browser')),
                         ]),
-                      ])))));
+                      ]))));
             })),
           ]);
         }),
