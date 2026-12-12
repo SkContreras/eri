@@ -34,6 +34,13 @@ import 'package:jiruhub/data/services/public_video_resolver.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/data/services/episode_playback_options.dart';
+import 'package:jiruhub/services/media/episode_stream_startup.dart';
+import 'package:jiruhub/services/media/episode_subtitles.dart';
+import 'package:jiruhub/services/media/episode_buffer_policy.dart';
+import 'package:jiruhub/services/media/episode_engines.dart';
+import 'package:jiruhub/services/media/episode_web_session.dart';
+import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
@@ -115,13 +122,27 @@ class VideoPlayerController extends GetxController {
     });
   }
   final SourceMode sourceMode;
+  EpisodeBufferSession? _buffer;
+  int? _startupMs;
+
+  void _sampleBuffer() {
+    bool active() => _hasLocalVideo && playbackLease.isActive &&
+        player.state.playing && watchData?.type != ExtensionWatchBangumiType.torrent &&
+        (!segmented || _windowReady && !_segmentFinishing);
+    if (_buffer == null || !active()) return;
+    unawaited(_buffer!.sample(player.state, active));
+  }
+
   HlsSourceManifest? preparedManifest;
   final int extractionMs;
   PlaybackQualitySession? _qualitySession;
   Stopwatch? _qualityClock;
   StreamSubscription<bool>? _playingSubscription;
   late final _samplingTimers = PlaybackSamplingTimers(
-    onQuality: _sampleQuality,
+    onQuality: () {
+      _sampleQuality();
+      _sampleBuffer();
+    },
     onTaste: _sampleTaste,
   );
   DiscoverCancellation? _manifestCancellation;
@@ -145,12 +166,13 @@ class VideoPlayerController extends GetxController {
   void _sampleQuality({bool? playing}){
     final session=_qualitySession,clock=_qualityClock;
     if(session==null||clock==null||_closing)return;
+    final size = EpisodeMediaInfo.frame(player.state.videoParams);
     session.tick(now:clock.elapsedMilliseconds,positionMs:player.state.position.inMilliseconds,
       playing:playing??player.state.playing,buffering:player.state.buffering,
       eligible:!_qualityChanging&&!isGettingWatchData.value&&dlnaDevice.value==null&&
         _progressEpisode==index.value&&watchData?.type!=ExtensionWatchBangumiType.torrent&&
         (!segmented||_windowReady&&!_segmentFinishing),
-      height:player.state.height,width:player.state.width,speed:currentSpeed.value);
+      height:size?.height,width:size?.width,speed:currentSpeed.value);
   }
   void _noteQualitySeek()=>_qualitySession?.seek(_qualityClock?.elapsedMilliseconds??0);
   Future<void> _finishQuality({bool failed=false})async{
@@ -158,7 +180,7 @@ class VideoPlayerController extends GetxController {
     if(session==null)return;
     if(failed)session.fail();
     _qualitySession=null;
-    final stream=_qualityManifest?.qualityFor(_qualityVariant,player.state.height,player.state.width);
+    final stream=_qualityManifest?.qualityFor(_qualityVariant,session.sampledHeight,session.sampledWidth);
     final sample=session.finish(stream:stream);
     if(sample==null)return;
     await UnifiedCatalogStore.recordQuality(runtime.extension.package,runtime.extension.version,
@@ -193,7 +215,10 @@ class VideoPlayerController extends GetxController {
     this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,
     this.recoverableKeys=const {},this.onCatalogRecovery,this.onSegmentComplete,
     Player? player,
-  }) : player = _createPlayer(playbackLease, player) {
+  }) : _nativePlayer = player {
+    if (!playbackLease.isActive || playbackLease.shutdown.isShuttingDown) {
+      throw StateError('Playback admission closed');
+    }
     _shutdownRegistration = playbackLease.shutdown.register(
       name: 'Online episode',
       close: _close,
@@ -210,7 +235,63 @@ class VideoPlayerController extends GetxController {
   late final PlaybackShutdownRegistration _shutdownRegistration;
 
   // 播放器
-  final Player player;
+  Player? _nativePlayer;
+  Player get player => _nativePlayer!;
+  final nativeReady = false.obs;
+  Future<void>? _nativeStart;
+  Future<void> _ensureNative() => _nativeStart ??= _configureNative();
+  late final engines = EpisodeEngines.load(runtime.extension.package, runtime.extension.webSite);
+  late final web = EpisodeWebSession(
+    allowed: () => !_closing && playbackLease.isActive &&
+        identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) &&
+        SearchSourceAccess.canOpen(runtime.extension.package),
+    onPlayback: () => unawaited(engines.learned(episodePage(browserPlaybackUrl.value),
+        currentServerName.value, EpisodeEngine.web)),
+    onFailure: () {
+      if (_closing) return;
+      unawaited(engines.learned(episodePage(browserPlaybackUrl.value),
+          currentServerName.value, EpisodeEngine.auto));
+      if (_canRetryNative && engines.preferred == EpisodeEngine.auto) {
+        unawaited(retryEpisode(EpisodeEngine.native));
+      }
+    },
+  );
+  bool _canRetryNative = false;
+  Uri? get webPage => episodePage(browserPlaybackUrl.value);
+  bool get canTryNative => watchData != null && _nativeStream(watchData!);
+  bool get canTryWeb => !segmented && engines.sessions != EpisodeSessionMode.disabled &&
+      webPage != null && EpisodeEngines.supported;
+  String? get pageFallback => watchData?.type == ExtensionWatchBangumiType.browser
+      ? watchData?.url : _episodeBrowserFallback;
+  bool get canSwitchToWeb => !segmented && EpisodeEngines.supported &&
+      engines.sessions != EpisodeSessionMode.disabled && episodePage(pageFallback) != null;
+
+  Future<void> startWeb() async {
+    final page = webPage;
+    if (_closing || page == null || !canTryWeb || !playbackLease.isActive) return;
+    await web.open(page, engines.profile, engines.sessions);
+  }
+
+  Future<void> _showPage(String url, EpisodeEngine mode, int generation,
+      {bool canRetry = false}) async {
+    await _finishQuality();
+    if (_closing || generation != _progressLoadGeneration || !playbackLease.isActive) return;
+    _canRetryNative = canRetry;
+    // Reclaim the whole surface when leaving the native server selector.
+    showSidebar.value = false;
+    isOpenSidebar.value = false;
+    _progressEpisode = null;
+    currentQuality.value = '';
+    qualityMap.clear();
+    browserPlaybackUrl.value = url;
+    serverFailedMessage.value = '';
+    isGettingWatchData.value = false;
+    if (mode == EpisodeEngine.web && canTryWeb) {
+      await startWeb();
+    } else if (mode == EpisodeEngine.browser) {
+      await openBrowserPlayback();
+    }
+  }
   late final videoController = createEpisodeVideoController(player);
 
   final showSidebar = false.obs;
@@ -276,10 +357,38 @@ class VideoPlayerController extends GetxController {
 
   // 字幕
   final subtitles = <SubtitleTrack>[].obs;
+  final nativeStyledSubtitles = false.obs;
+  EpisodeSubtitleRenderer? _subtitleRenderer;
+  bool _awaitingSubtitle = false;
+  StreamSubscription<SubtitleTrack>? _subtitleChanges;
 
   // 画质
   final currentQuality = "".obs;
-  final qualityMap = <String, String>{};
+  final qualityMap = <String, String>{}.obs;
+  String? get selectedQuality => (_qualityVariant ?? _qualityManifest?.master)?.toString();
+
+  bool get _hasLocalVideo => !_closing && !_qualityChanging &&
+      !isGettingWatchData.value && _progressEpisode == index.value &&
+      dlnaDevice.value == null && browserPlaybackUrl.value == null;
+
+  void _refreshResolution() {
+    if (_closing) return;
+    currentQuality.value = _hasLocalVideo
+        ? EpisodeMediaInfo.resolutionOf(player.state.videoParams)
+        : '';
+  }
+
+  Future<EpisodeMediaInfo?> readMediaInfo() async {
+    if (!_hasLocalVideo) return null;
+    final generation = _progressLoadGeneration;
+    final attempt = _qualityClock;
+    final result = await EpisodeMediaInfo.read(player, startupMs: _startupMs);
+    if (!_hasLocalVideo || generation != _progressLoadGeneration ||
+        !identical(attempt, _qualityClock) || result?.resolution != currentQuality.value) {
+      return null;
+    }
+    return result;
+  }
 
   // 是否已经自动跳转到上次播放进度
   bool _isAutoSeekPosition = false;
@@ -473,7 +582,22 @@ class VideoPlayerController extends GetxController {
       _resetTaste();
       _tasteResetGeneration = PlaybackTasteStore.resetGeneration;
     });
+    if (_nativePlayer != null) await _ensureNative();
+    if (!_closing) play();
+    super.onInit();
+  }
+
+  Future<void> _configureNative() async {
+    if (_closing || !playbackLease.isActive) return;
+    final injected = _nativePlayer != null;
+    _nativePlayer ??= _createPlayer(playbackLease, null);
+    _listenToPlayer();
     _syncSamplingTimers(player.state.playing);
+    if (!injected) {
+      // Attach the decoder before asking mpv to configure a network stream.
+      // No texture or decoder is created for web-only playback.
+      videoController;
+    }
     // Disable HLS reconnects to avoid native cleanup crashes after a network error.
     if (player.platform is NativePlayer) {
       final np = player.platform as NativePlayer;
@@ -484,10 +608,24 @@ class VideoPlayerController extends GetxController {
       if (_closing) return;
       await np.setProperty(
           'demuxer-lavf-o', 'reconnect=0,reconnect_delay_max=0');
+      if (EpisodeEngines.supported) {
+        _buffer = EpisodeBufferSession(np, sourceMode);
+        _subtitleRenderer = EpisodeSubtitleRenderer(np, (visible) {
+          if (!_closing) nativeStyledSubtitles.value = visible;
+        });
+        _subtitleChanges = player.stream.track
+            .map((track) => track.subtitle).distinct()
+            .listen((track) {
+          if (!_closing) unawaited(_subtitleRenderer?.sync(track));
+        });
+        for (final entry in episodeBufferPolicy(sourceMode).entries) {
+          if (_closing) return;
+          try { await np.setProperty(entry.key, entry.value); }
+          catch (_) { /* Optional on older mpv builds. */ }
+        }
+      }
     }
-    if (!_closing) play();
-
-    super.onInit();
+    if (!_closing) nativeReady.value = true;
   }
 
   _initSettings() {
@@ -548,7 +686,7 @@ class VideoPlayerController extends GetxController {
 
     // 切换倍速
     ever(currentSpeed, (callback) {
-      player.setRate(callback);
+      _nativePlayer?.setRate(callback);
     });
 
     // 显示剧集列表
@@ -558,9 +696,12 @@ class VideoPlayerController extends GetxController {
       }
     });
 
+  }
+
+  void _listenToPlayer() {
     // 自动切换下一集
     player.stream.completed.listen((event) {
-      if (_closing || isGettingWatchData.value) return;
+      if (_closing || _qualityChanging || isGettingWatchData.value) return;
       if(segmented){
         if(event&&_windowReady){
           if(_lastPhysical>=playbackWindow!.segment.end-1)unawaited(_finishWindow());
@@ -591,14 +732,8 @@ class VideoPlayerController extends GetxController {
       }
     });
 
-    // 讀取現在的畫質
-    player.stream.height.listen((event) async {
-      if (player.state.width != null) {
-        final width = player.state.width;
-        currentQuality.value = "${width}x$event";
-
-      }
-    });
+    // A stream can change width, pixel aspect or rotation at constant height.
+    player.stream.videoParams.listen((_) => _refreshResolution());
 
     // 自动恢复上次播放进度
     player.stream.duration.listen((event) async {
@@ -632,35 +767,9 @@ class VideoPlayerController extends GetxController {
       }
     });
 
-    // 监听 track
+    // Some servers announce embedded subtitles after the first video frame.
     player.stream.tracks.listen((event) {
-      if (event.subtitle.isEmpty) {
-        return;
-      }
-
-      final latestLanguageSelected = JiruHubStorage.getSetting(
-        SettingKey.subtitleLastLanguageSelected,
-      );
-      final latestTitleSelected = JiruHubStorage.getSetting(
-        SettingKey.subtitleLastTitleSelected,
-      );
-      if (latestLanguageSelected == null && latestTitleSelected == null) {
-        return;
-      }
-
-      final subtitle = [...event.subtitle, ...subtitles].firstWhereOrNull(
-        (element) {
-          if (element.id == "no" || element.id == "auto") {
-            return false;
-          }
-          return element.language == latestLanguageSelected ||
-              element.title == latestTitleSelected;
-        },
-      );
-
-      if (subtitle != null) {
-        player.setSubtitleTrack(subtitle);
-      }
+      if (_awaitingSubtitle && !_closing) _restoreSubtitle(event.subtitle);
     });
 
     // 总时长监听
@@ -697,7 +806,9 @@ class VideoPlayerController extends GetxController {
     player.stream.error.listen((event) {
       if(_closing||_recovering)return;
       logger.severe('media_kit error: $event');
-      if (isGettingWatchData.value) return;
+      // A rendition may fail during a manual switch. The switch owns the
+      // rollback, so do not also recover the catalog or show a stale error.
+      if (_qualityChanging || isGettingWatchData.value) return;
       sendMessage(Message(Text(event)));
       // Si el error indica que el stream no es accesible, notificar
       if (event.toLowerCase().contains('not found') ||
@@ -720,10 +831,23 @@ class VideoPlayerController extends GetxController {
   }
 
   // 播放
-  play() async {
+  Future<void> play() => retryEpisode(null);
+
+  Future<void> retryEpisode(EpisodeEngine? requested, {String? server}) async {
     if (_closing || _recovering || !playbackLease.isActive) return;
     final progressGeneration = ++_progressLoadGeneration;
+    _buffer?.cancel();
+    _awaitingSubtitle = false;
+    _startupMs = null;
     final requestedIndex = index.value;
+    bool current() => !_closing && progressGeneration == _progressLoadGeneration &&
+        requestedIndex == index.value && playbackLease.isActive;
+    final existing = requested != null || server != null ? watchData : null;
+    final stopWeb = web.stop();
+    _canRetryNative = false;
+    error.value = '';
+    browserPlaybackUrl.value = null;
+    serverFailedMessage.value = '';
     unawaited(_flushTaste());
     _resetTaste();
     _cancelTorrentLoad('Episode changed');
@@ -741,23 +865,38 @@ class VideoPlayerController extends GetxController {
     if (!Get.isRegistered<VideoPlayerController>(tag: title)) {
       return;
     }
-    await player.stop();
-    if (_closing || progressGeneration != _progressLoadGeneration) return;
+    await stopWeb;
+    if (!current()) return;
+    await _nativePlayer?.stop();
+    if (!current()) return;
     unawaited(_releaseTorrent());
-    browserPlaybackUrl.value = null;
     isGettingWatchData.value = true;
     _windowReady=false;_segmentCompleted=false;_segmentFinishing=false;
     try {
-      await getWatchData();
-      if (_closing || progressGeneration != _progressLoadGeneration) return;
+      if (server != null && availableServers.containsKey(server)) {
+        final resolved = await _resolveServer(server).timeout(const Duration(seconds: 10));
+        if (!current()) return;
+        if (serverReferers[server] case final referer?) {
+          final headers = resolved.headers = <String,String>{...?resolved.headers};
+          if (!headers.keys.any((key) => key.toLowerCase() == 'referer')) headers['Referer'] = referer;
+        }
+        watchData = resolved;
+        currentServerName.value = server;
+        _episodeBrowserFallback = resolved.browserFallbackUrl;
+      } else if (existing == null) {
+        await getWatchData();
+      }
+      if (!current()) return;
     } catch (e) {
+      if (!current()) return;
       await _finishQuality(failed:true);
+      if (!current()) return;
       logger.severe(e);
       error.value = e.toString();
       isGettingWatchData.value=false;
       if(recoverableKeys.contains(canonicalKeys[index.value])){
-        await _safePlayerInit();
-        await _requestCatalogRecovery();
+        await _safePlayerInit(current);
+        if (current()) await _requestCatalogRecovery();
       }
       return;
     }
@@ -768,20 +907,29 @@ class VideoPlayerController extends GetxController {
               watchData!.type == ExtensionWatchBangumiType.browser)) {
         throw StateError('Reviewed intervals require a directly seekable stream');
       }
-      if (watchData!.type == ExtensionWatchBangumiType.browser) {
-        await _finishQuality();
-        if (_closing || progressGeneration != _progressLoadGeneration) return;
-        browserPlaybackUrl.value = watchData!.url;
-        isGettingWatchData.value = false;
-        await openBrowserPlayback();
+      final webOnly = watchData!.type == ExtensionWatchBangumiType.browser;
+      final page = pageFallback;
+      final validPage = episodePage(page);
+      final delivery = EpisodePlaybackOptions.delivery(watchData!);
+      final direct = delivery == EpisodeDelivery.direct || delivery == EpisodeDelivery.alternatives;
+      final engine = engines.choose(direct: direct, webPage: validPage != null,
+          segmented: segmented, last: engines.recent(validPage, currentServerName.value),
+          override: requested);
+      if (!segmented && page != null && EpisodePlaybackOptions.web(page) &&
+          (webOnly || (direct && engine != EpisodeEngine.native))) {
+        await _showPage(page, engine, progressGeneration, canRetry: direct);
         return;
-      } else if (watchData!.type == ExtensionWatchBangumiType.torrent) {
+      }
+      await _ensureNative();
+      if (!current()) return;
+      if (watchData!.type == ExtensionWatchBangumiType.torrent) {
         try {
           if (!await getTorrentMediaFile()) return;
         } catch (e) {
           if (_closing || progressGeneration != _progressLoadGeneration) return;
           logger.severe(e);
           error.value = e.toString();
+          isGettingWatchData.value = false;
           return;
         }
 
@@ -800,14 +948,20 @@ class VideoPlayerController extends GetxController {
           if (_closing || progressGeneration != _progressLoadGeneration) return;
           if (!opened) {
             await _finishQuality(failed: true);
-            await _safePlayerInit();
-            if (_closing || progressGeneration != _progressLoadGeneration) return;
-            isGettingWatchData.value = false;
-            if (!segmented && _episodeBrowserFallback != null) {
-              browserPlaybackUrl.value = _episodeBrowserFallback;
-            } else {
-              serverFailedMessage.value = 'Ningún servidor pudo iniciar el video.';
+            if (!current()) return;
+            if (!segmented && _episodeBrowserFallback != null &&
+                EpisodePlaybackOptions.web(_episodeBrowserFallback!)) {
+              final fallback = requested == EpisodeEngine.native
+                  ? EpisodeEngine.native
+                  : engines.choose(direct: false, webPage: episodePage(_episodeBrowserFallback) != null,
+                      segmented: false);
+              await _showPage(_episodeBrowserFallback!, fallback, progressGeneration);
+              return;
             }
+            await _safePlayerInit(current);
+            if (!current()) return;
+            isGettingWatchData.value = false;
+            serverFailedMessage.value = 'Ningún servidor pudo iniciar el video.';
             await _requestCatalogRecovery();
             return;
           }
@@ -826,17 +980,10 @@ class VideoPlayerController extends GetxController {
         if(segmented&&_windowReady&&player.state.position.inSeconds>=playbackWindow!.segment.end)unawaited(_finishWindow());
       }
       isGettingWatchData.value = false;
-      // 添加来自扩展的字幕
-      subtitles.addAll(
-        (watchData!.subtitles ?? []).map(
-          (e) => SubtitleTrack.uri(
-            e.url,
-            language: e.language,
-            title: e.title,
-          ),
-        ),
-      );
-      player.setSubtitleTrack(SubtitleTrack.no());
+      _refreshResolution();
+      if (current() && dlnaDevice.value == null) {
+        _loadEpisodeSubtitles();
+      }
     } on StartServerException catch (_) {
       // 如果是 启动 bt server 失败
       if (Platform.isAndroid) {
@@ -853,47 +1000,35 @@ class VideoPlayerController extends GetxController {
 
       // 延时 3 秒再重试
       await Future.delayed(const Duration(seconds: 3));
-      play();
+      if (current()) play();
       return;
     } catch (e) {
+      if (!current()) return;
       await _finishQuality(failed:true);
+      if (!current()) return;
       isGettingWatchData.value=false;
       sendMessage(Message(Text(e.toString()),time:const Duration(seconds:5)));
       if(recoverableKeys.contains(canonicalKeys[index.value])){
-        await _safePlayerInit();
-        await _requestCatalogRecovery();
+        await _safePlayerInit(current);
+        if (current()) await _requestCatalogRecovery();
       }
     }
   }
 
   Future<void> openBrowserPlayback() async {
     final url = browserPlaybackUrl.value;
-    if (_closing || url == null) return;
+    if (_closing || url == null || !playbackLease.isActive ||
+        !EpisodePlaybackOptions.web(url) ||
+        !identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) ||
+        !SearchSourceAccess.canOpen(runtime.extension.package)) return;
+    final generation = _progressLoadGeneration;
+    error.value = '';
+    await web.stop();
+    if (_closing || generation != _progressLoadGeneration || browserPlaybackUrl.value != url) return;
     final opened = await ExternalBrowserService.openWeb(url);
-    if (!_closing && browserPlaybackUrl.value == url && !opened) {
+    if (!_closing && generation == _progressLoadGeneration && browserPlaybackUrl.value == url && !opened) {
       error.value = 'No se pudo abrir el episodio en el navegador.';
     }
-  }
-
-  static Map<String, String> _serverMap(String? encoded) {
-    try {
-      final data = jsonDecode(encoded ?? '');
-      if (data is Map<String, dynamic>) {
-        return { for (final entry in data.entries)
-          if (entry.value is String && (entry.value as String).isNotEmpty)
-            entry.key: entry.value as String,
-        };
-      }
-    } on FormatException { /* Legacy providers may send malformed data. */ }
-    return {};
-  }
-
-  static List<String> _streamAlternatives(ExtensionBangumiWatch watch) {
-    try {
-      final data = jsonDecode(watch.headers?['X-Netu-Alts'] ?? '');
-      if (data is List) return data.whereType<String>().take(4).toList();
-    } on FormatException { /* No usable alternatives were advertised. */ }
-    return [];
   }
 
   static Map<String, String> _mediaHeaders(ExtensionBangumiWatch watch) =>
@@ -941,7 +1076,8 @@ class VideoPlayerController extends GetxController {
     final budget = Stopwatch()..start();
     final attempted = <String>{};
     bool active() => !_closing && generation == _progressLoadGeneration &&
-        playbackLease.isActive && SearchSourceAccess.canOpen(runtime.extension.package);
+        playbackLease.isActive && identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) &&
+        SearchSourceAccess.canOpen(runtime.extension.package);
 
     Future<bool> tryServer(ExtensionBangumiWatch candidate, String name, {Uri? variant}) async {
       if (!_nativeStream(candidate)) return false;
@@ -951,15 +1087,15 @@ class VideoPlayerController extends GetxController {
           headers['Referer'] = referer;
         }
       }
-      for (final url in [if (variant != null) variant.toString(), candidate.url, ..._streamAlternatives(candidate)]) {
+      for (final url in [if (variant != null) variant.toString(), candidate.url, ...EpisodePlaybackOptions.streams(candidate)]) {
         if (!active() || budget.elapsed >= const Duration(seconds: 35)) return false;
-        final uri = Uri.tryParse(url);
-        if (uri == null || !HlsSourceManifest.httpUri(uri) || !attempted.add(url)) continue;
+        if (!EpisodePlaybackOptions.web(url) || !attempted.add(url)) continue;
         if (!await _tryOpenPlayer(url, headers, active)) continue;
         if (!active()) return false;
         final selectedVariant = variant != null && url == variant.toString();
         if (!selectedVariant && (url != watchData?.url || candidate != watchData)) {
           _qualityManifest = null;
+          qualityMap.clear();
         }
         _qualityVariant = selectedVariant ? variant : null;
         _qualityServer = _serverIdentity(url, name);
@@ -973,12 +1109,14 @@ class VideoPlayerController extends GetxController {
         );
         serverFailedMessage.value = '';
         if (_qualityManifest == null) unawaited(getQuality());
+        unawaited(engines.learned(episodePage(_episodeBrowserFallback), name, EpisodeEngine.native));
         return true;
       }
       return false;
     }
 
     final primary = watchData!;
+    String? serverPage;
     final firstName = currentServerName.value;
     _qualityServer = _serverIdentity(primary.url, firstName);
     HlsSourceManifest? manifest;
@@ -1004,6 +1142,11 @@ class VideoPlayerController extends GetxController {
       serverFailedMessage.value = 'Probando servidor "$name"…';
       try {
         final candidate = await _resolveServer(name).timeout(const Duration(seconds: 10));
+        if (!active()) return false;
+        if (EpisodePlaybackOptions.delivery(candidate) == EpisodeDelivery.browser) {
+          serverPage ??= candidate.url;
+          continue;
+        }
         for (final stream in [candidate, ...candidate.publicStreams]) {
           if (await tryServer(stream, name)) return true;
         }
@@ -1012,10 +1155,13 @@ class VideoPlayerController extends GetxController {
     }
 
     if (active() && _episodeBrowserFallback == null && !segmented) {
+      _episodeBrowserFallback = serverPage;
+      if (serverPage != null) return false;
       final opened = await PublicVideoResolver.resolve(episodeUrl, isActive: active);
-      if (!active() || opened == null) return false;
-      _episodeBrowserFallback = opened.browserFallbackUrl ??
-          (opened.type == ExtensionWatchBangumiType.browser ? opened.url : null);
+      if (!active()) return false;
+      _episodeBrowserFallback = opened?.browserFallbackUrl ??
+          (opened != null && opened.type == ExtensionWatchBangumiType.browser ? opened.url : serverPage);
+      if (opened == null) return false;
       if (_nativeStream(opened)) {
         _addPublicServers([opened, ...opened.publicStreams]);
         for (final entry in _publicServers.entries) {
@@ -1051,27 +1197,33 @@ class VideoPlayerController extends GetxController {
           : await runtime.watch(playUrl) as ExtensionBangumiWatch;
     } catch (_) {
       if (_closing || generation != _progressLoadGeneration ||
+          !identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) ||
           !SearchSourceAccess.canOpen(runtime.extension.package)) rethrow;
       final fallback = await PublicVideoResolver.resolve(
         playUrl,
         isActive: () => !_closing && generation == _progressLoadGeneration &&
+            identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) &&
             SearchSourceAccess.canOpen(runtime.extension.package),
       );
       if (fallback == null) rethrow;
       data = fallback;
     }
     if (_closing || generation != _progressLoadGeneration) return;
-    if (!SearchSourceAccess.canOpen(runtime.extension.package)) {
+    if (!identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) ||
+        !SearchSourceAccess.canOpen(runtime.extension.package)) {
       throw StateError('Source unavailable');
+    }
+    if (data.type == ExtensionWatchBangumiType.browser && !EpisodePlaybackOptions.web(data.url)) {
+      throw StateError('La fuente devolvió una dirección web no válida.');
     }
     watchData = data;
     _episodeBrowserFallback = data.browserFallbackUrl;
     final headers = data.headers;
-    availableServers.assignAll(_serverMap(headers?['X-Servers']));
-    serverReferers.addAll(_serverMap(headers?['X-Server-Referers']));
+    availableServers.assignAll(EpisodePlaybackOptions.serverMap(headers?['X-Servers']));
+    serverReferers.addAll(EpisodePlaybackOptions.serverMap(headers?['X-Server-Referers']));
     currentServerName.value = headers?['X-Primary-Server'] ??
         (availableServers.isNotEmpty ? availableServers.keys.first : '');
-    if (_nativeStream(data) && data.browserFallbackUrl != null) {
+    if (_nativeStream(data) && (data.browserFallbackUrl != null || data.publicStreams.isNotEmpty)) {
       _addPublicServers([data, ...data.publicStreams]);
       if (currentServerName.value.isEmpty) {
         currentServerName.value = availableServers.entries
@@ -1084,11 +1236,15 @@ class VideoPlayerController extends GetxController {
   Future<void> switchServer(String name)async{
     if(_closing||segmented||_qualityChanging||isGettingWatchData.value||
       !availableServers.containsKey(name)||!SearchSourceAccess.canOpen(runtime.extension.package))return;
+    _recoveryTimer?.cancel();
     _qualityChanging=true;
     final generation=_progressLoadGeneration;
     serverFailedMessage.value='';
     isGettingWatchData.value=true;
     final old=watchData,oldName=currentServerName.value,oldPosition=player.state.position,oldDuration=player.state.duration;
+    final oldManifest = _qualityManifest, oldVariant = _qualityVariant;
+    final resume = player.state.playing || _progressEpisode == null;
+    var replaced = false;
     try{
       final raw = await _resolveServer(name).timeout(const Duration(seconds: 10));
       if(_closing||generation!=_progressLoadGeneration)return;
@@ -1097,24 +1253,41 @@ class VideoPlayerController extends GetxController {
       if(!headers.keys.any((k)=>k.toLowerCase()=='referer')&&serverReferers[name]!=null)headers['Referer']=serverReferers[name]!;
       if(!await _isHostReachable(raw.url)||_closing||generation!=_progressLoadGeneration)throw StateError('Server unavailable');
       await _finishQuality();
+      if (_closing || generation != _progressLoadGeneration) return;
+      replaced = true;
       _beginQuality();_qualityServer=name;
       currentServerName.value=name;
       watchData=ExtensionBangumiWatch(type:raw.type,url:raw.url,headers:headers,
         subtitles:raw.subtitles,audioTrack:raw.audioTrack);
       _isAutoSeekPosition=true;
-      final switched=await _openAtPosition(raw.url,headers,oldPosition,oldDuration,generation);
+      final switched=await _openAtPosition(raw.url,headers,oldPosition,oldDuration,generation,resume:resume);
       if(!switched)throw StateError('Server unavailable');
+      if (_closing || generation != _progressLoadGeneration) return;
+      browserPlaybackUrl.value = null;
+      error.value = '';
+      _progressEpisode = index.value;
       if(raw.audioTrack!=null)await player.setAudioTrack(AudioTrack.uri(raw.audioTrack!));
       if(!_closing&&generation==_progressLoadGeneration)unawaited(getQuality());
     }catch(_){
       if(!_closing&&generation==_progressLoadGeneration){
-        if(_qualityServer==name){
+        if(replaced){
           await _finishQuality(failed:true);
+          if (_closing || generation != _progressLoadGeneration) return;
           watchData=old;currentServerName.value=oldName;
-          if(old!=null){
+          if(old!=null && EpisodePlaybackOptions.delivery(old) == EpisodeDelivery.direct){
             _beginQuality();_qualityServer=_serverIdentity(old.url,oldName);
-            await _openAtPosition(old.url,old.headers,oldPosition,oldDuration,generation);
-            unawaited(getQuality());
+            final restored = await _openAtPosition(oldVariant?.toString() ?? old.url,
+                old.headers,oldPosition,oldDuration,generation,resume:resume);
+            if (_closing || generation != _progressLoadGeneration) return;
+            if (restored) {
+              _qualityVariant = oldVariant;
+              preparedManifest = oldManifest;
+              unawaited(getQuality());
+              if (old.audioTrack != null) await player.setAudioTrack(AudioTrack.uri(old.audioTrack!));
+            } else {
+              _progressEpisode = null;
+              await _finishQuality(failed: true);
+            }
           }
         }else{await _failedServer(name);}
         serverFailedMessage.value='Servidor "$name" no disponible. Intenta otro.';
@@ -1122,6 +1295,7 @@ class VideoPlayerController extends GetxController {
     }finally{
       _qualityChanging=false;
       if(!_closing&&generation==_progressLoadGeneration)isGettingWatchData.value=false;
+      _refreshResolution();
     }
   }
 
@@ -1161,7 +1335,7 @@ class VideoPlayerController extends GetxController {
       acquired = null;
       torrentMediaFileList.clear();
       for (final file in files) {
-        if (_isSubtitle(file) == true) {
+        if (isEpisodeSubtitle(file)) {
           subtitles.add(SubtitleTrack.uri(
             '${BTServerApi.baseApi}/torrent/$_torrenHash/$file',
             title: path.basename(file),
@@ -1190,7 +1364,13 @@ class VideoPlayerController extends GetxController {
   Future<HlsSourceManifest?> getQuality()async{
     final watch=watchData,generation=_progressLoadGeneration;
     _manifestCancellation?.cancel('New manifest');
-    if(watch==null||watch.type!=ExtensionWatchBangumiType.hls||_closing)return null;
+    if (_closing) return null;
+    if (watch == null || watch.type != ExtensionWatchBangumiType.hls) {
+      _qualityManifest = null;
+      _qualityVariant = null;
+      qualityMap.clear();
+      return null;
+    }
     final uri=Uri.tryParse(watch.url);
     final cached=preparedManifest;
     preparedManifest=null;
@@ -1202,7 +1382,7 @@ class VideoPlayerController extends GetxController {
     _qualityManifest=manifest;qualityMap.clear();
     if(manifest==null)return null;
     final independent=manifest.variants.where((v)=>v.independent).toList();
-    if(independent.isNotEmpty){
+    if(!segmented && independent.isNotEmpty){
       qualityMap['Auto (HLS)']=manifest.master.toString();
       for(final v in independent){
         final label=v.quality.label.isEmpty?'HLS':v.quality.label;
@@ -1229,56 +1409,106 @@ class VideoPlayerController extends GetxController {
   }
 
   // 切换画质
-  Future<bool> _openAtPosition(String url,Map<String,String>? headers,Duration position,
-      Duration originalDuration,int generation)async{
-    try{
-      await player.open(Media(url,httpHeaders:headers),play:false);
-      final clock=Stopwatch()..start();
-      while(!_closing&&generation==_progressLoadGeneration&&player.state.duration<=Duration.zero&&
-        clock.elapsed<const Duration(seconds:8)){
-        await Future<void>.delayed(const Duration(milliseconds:100));
-      }
-      if(_closing||generation!=_progressLoadGeneration||player.state.duration<=Duration.zero)return false;
-      if(originalDuration>Duration.zero&&(originalDuration-player.state.duration).inSeconds.abs()<=2&&
-          position>Duration.zero&&position<player.state.duration){
-        _noteQualitySeek();await player.seek(position);
-      }
-      await player.play();
-      return true;
-    }catch(_){return false;}
+  Future<bool> _openAtPosition(String url, Map<String, String>? headers,
+      Duration position, Duration originalDuration, int generation, {required bool resume}) async {
+    if (_closing || generation != _progressLoadGeneration || !playbackLease.isActive) return false;
+    _startupMs = null;
+    _awaitingSubtitle = false;
+    await _buffer?.prepare(url);
+    final opened = await reopenEpisodeStream(player, url, headers, position: position,
+        originalDuration: originalDuration, resume: resume, onSeek: _noteQualitySeek,
+        active: () => !_closing && generation == _progressLoadGeneration && playbackLease.isActive);
+    if (opened && !_closing && generation == _progressLoadGeneration) {
+      _loadEpisodeSubtitles();
+    }
+    return opened;
   }
+
   Future<void> switchQuality(String qualityUrl)async{
     final watch=watchData,manifest=_qualityManifest;
     if(_closing||segmented||_qualityChanging||isGettingWatchData.value||watch==null||manifest==null||
         !qualityMap.containsValue(qualityUrl)||!SearchSourceAccess.canOpen(runtime.extension.package))return;
     final uri=Uri.tryParse(qualityUrl);
     if(uri==null||uri!=manifest.master&&!manifest.variants.any((v)=>v.uri==uri&&v.independent))return;
-    _qualityChanging=true;
-    final generation=_progressLoadGeneration,position=player.state.position,total=player.state.duration;
-    final server=_qualityServer;
-    try{
+    final previous = _qualityVariant;
+    if (uri == (previous ?? manifest.master)) return;
+    _recoveryTimer?.cancel();
+    _qualityChanging = true;
+    final generation = _progressLoadGeneration, position = player.state.position;
+    final total = player.state.duration, resume = player.state.playing;
+    final server = _qualityServer;
+    bool current() => !_closing && generation == _progressLoadGeneration &&
+        identical(watchData, watch) && playbackLease.isActive;
+    Future<bool> open(Uri? variant) async {
+      _beginQuality();
+      _qualityServer = server;
+      _qualityManifest = manifest;
+      _qualityVariant = variant;
+      _isAutoSeekPosition = true;
+      return _openAtPosition(variant?.toString() ?? watch.url, watch.headers,
+          position, total, generation, resume: resume);
+    }
+
+    try {
       await _finishQuality();
-      if(_closing||generation!=_progressLoadGeneration)return;
-      _beginQuality();_qualityServer=server;_qualityManifest=manifest;
-      _qualityVariant=uri==manifest.master?null:uri;
-      _isAutoSeekPosition=true;
-      if(!await _openAtPosition(qualityUrl,watch.headers,position,total,generation)){
-        await _finishQuality(failed:true);
-        if(_closing||generation!=_progressLoadGeneration)return;
-        _beginQuality();_qualityServer=server;_qualityManifest=manifest;
-        await _openAtPosition(watch.url,watch.headers,position,total,generation);
+      if (!current()) return;
+      if (!await open(uri == manifest.master ? null : uri)) {
+        if (!current()) return;
+        await _finishQuality(failed: true);
+        if (!current()) return;
+        final restored = await open(previous);
+        if (!current()) return;
+        if (!restored) {
+          _progressEpisode = null;
+          serverFailedMessage.value = 'video.quality-failed'.i18n;
+          await _finishQuality(failed: true);
+          return;
+        }
+        sendMessage(Message(Text('video.quality-restored'.i18n)));
       }
-      if(watch.audioTrack!=null&&!_closing)await player.setAudioTrack(AudioTrack.uri(watch.audioTrack!));
-      if(!_closing&&generation==_progressLoadGeneration){
-        preparedManifest=manifest;
-        await getQuality();
+      if (!current()) return;
+      preparedManifest = manifest;
+      await getQuality();
+      if (current() && watch.audioTrack != null) {
+        await player.setAudioTrack(AudioTrack.uri(watch.audioTrack!));
       }
-    }finally{_qualityChanging=false;}
+    } finally {
+      _qualityChanging = false;
+      _refreshResolution();
+    }
   }
 
-  // 设置字幕
-  setSubtitleTrack(SubtitleTrack subtitle) {
-    player.setSubtitleTrack(subtitle);
+  void _loadEpisodeSubtitles() {
+    if (watchData?.type != ExtensionWatchBangumiType.torrent) {
+      subtitles.removeWhere((t) => t.uri && Uri.tryParse(t.id)?.scheme != 'file');
+    }
+    subtitles.addAll((watchData?.subtitles ?? []).map((e) =>
+        SubtitleTrack.uri(e.url, language: e.language, title: e.title)));
+    _restoreSubtitle(player.state.tracks.subtitle, initial: true);
+  }
+
+  void _restoreSubtitle(List<SubtitleTrack> embedded, {bool initial = false}) {
+    final title = JiruHubStorage.getSetting(SettingKey.subtitleLastTitleSelected);
+    final language = JiruHubStorage.getSetting(SettingKey.subtitleLastLanguageSelected);
+    final selected = preferredEpisodeSubtitle([...embedded, ...subtitles],
+        title: title, language: language);
+    _awaitingSubtitle = selected == null && (title != null || language != null);
+    if (!initial && selected == null) return;
+    final track = selected ?? SubtitleTrack.no();
+    if (player.state.track.subtitle != track) unawaited(_selectSubtitle(track));
+  }
+
+  Future<void> _selectSubtitle(SubtitleTrack subtitle) async {
+    try {
+      await player.setSubtitleTrack(subtitle);
+    } catch (_) {
+      if (!_closing) sendMessage(Message(Text('video.subtitle-load-failed'.i18n)));
+    }
+  }
+
+  void setSubtitleTrack(SubtitleTrack subtitle) {
+    _awaitingSubtitle = false;
+    unawaited(_selectSubtitle(subtitle));
     JiruHubStorage.setSetting(
       SettingKey.subtitleLastLanguageSelected,
       subtitle.language,
@@ -1347,12 +1577,6 @@ class VideoPlayerController extends GetxController {
   }
 
   // 判断文件是否是字幕
-  _isSubtitle(String file) {
-    return file.endsWith('.srt') ||
-        file.endsWith('.vtt') ||
-        file.endsWith(".ass");
-  }
-
   // 发送消息
   void sendMessage(Message message) {
     if (!_closing) _messages.add(message);
@@ -1369,22 +1593,22 @@ class VideoPlayerController extends GetxController {
   }
 
   // 添加本地字幕文件
-  addSubtitleFile() async {
-    final file = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['srt', 'vtt'],
-      allowMultiple: false,
-    );
-    if (file == null) {
-      return;
+  Future<void> addSubtitleFile() async {
+    final generation = _progressLoadGeneration;
+    bool current() => !_closing && generation == _progressLoadGeneration;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: episodeSubtitleExtensions,
+        allowMultiple: false,
+      );
+      final file = result?.files.singleOrNull;
+      if (file == null || file.path == null || !current()) return;
+      final track = await importEpisodeSubtitle(file.path!, file.name);
+      if (current() && !subtitles.contains(track)) subtitles.add(track);
+    } catch (_) {
+      if (current()) sendMessage(Message(Text('video.subtitle-load-failed'.i18n)));
     }
-    final data = File(file.files.first.path!).readAsStringSync();
-    subtitles.add(
-      SubtitleTrack.data(
-        data,
-        title: file.files.first.name,
-      ),
-    );
   }
 
   Future<void> _queueDLNA(Future<void> Function() action) {
@@ -1502,31 +1726,14 @@ class VideoPlayerController extends GetxController {
     String url, Map<String, String> headers, bool Function() active,
   ) async {
     if (!await _isHostReachable(url) || !active()) return false;
+    await _buffer?.prepare(url);
+    if (!active()) return false;
     final window = playbackWindow;
     if (window == null) {
-      StreamSubscription<String>? errors;
-      try {
-        await player.stop();
-        if (!active()) return false;
-        var rejected = false;
-        errors = player.stream.error.listen((message) {
-          if (RegExp(r'\b(403|404|410)\b|failed to open|unrecognized file format|connection refused',
-              caseSensitive: false).hasMatch(message)) rejected = true;
-        });
-        await player.open(Media(url, httpHeaders: headers));
-        final clock = Stopwatch()..start();
-        while (active() && !rejected && clock.elapsed < const Duration(seconds: 8)) {
-          if ((player.state.width ?? 0) > 0 && player.state.position > Duration.zero) {
-            return true;
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        }
-      } catch (_) { /* Try the next candidate after a failed open. */ }
-      finally { await errors?.cancel(); }
-      if (active()) {
-        try { await player.stop(); } catch (_) { /* The open may already have stopped. */ }
-      }
-      return false;
+      final clock = Stopwatch()..start();
+      final opened = await startEpisodeStream(player, url, headers, active: active);
+      if (opened && active()) _startupMs = clock.elapsedMilliseconds;
+      return opened;
     }
     // Validate the real duration while paused before revealing a segment.
     // No guessed timestamps, and alternate servers must match the same cut.
@@ -1558,8 +1765,8 @@ class VideoPlayerController extends GetxController {
   // REQUERIDO antes de que el usuario navegue atrás cuando player.open()
   // nunca fue llamado: sin esto, mpv_render_context_free (video_output_dispose)
   // crashea con SIGSEGV porque el pipeline de render nunca procesó frames.
-  Future<void> _safePlayerInit() async {
-    if (_closing) return;
+  Future<void> _safePlayerInit(bool Function() current) async {
+    if (_nativePlayer == null || !current()) return;
     try {
       // av://lavfi:color genera frames localmente sin red — siempre disponible
       // play:false evita que mpv empiece a reproducir (wakelock=1)
@@ -1569,6 +1776,7 @@ class VideoPlayerController extends GetxController {
       );
       // Esperar a que mpv procese el open antes de stop()
       await Future.delayed(const Duration(milliseconds: 300));
+      if (!current()) return;
       await player.stop();
       // Esperar a que el stop complete (estado 'idle') antes de retornar
       // Si retornamos muy rápido y el usuario navega atrás, video_output_dispose
@@ -1579,6 +1787,7 @@ class VideoPlayerController extends GetxController {
       logger.severe('_safePlayerInit error: $e');
       try {
         await Future.delayed(const Duration(milliseconds: 500));
+        if (!current()) return;
         await player.stop();
       } catch (_) {}
     }
@@ -1617,8 +1826,12 @@ class VideoPlayerController extends GetxController {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
+    final stopWeb = web.stop();
+    _buffer?.cancel();
     _samplingTimers.dispose();
     final cancelPlaying = _playingSubscription?.cancel();
+    final cancelSubtitles = _subtitleChanges?.cancel();
+    final stopRenderer = _subtitleRenderer?.close();
     _cancelTorrentLoad('Player closed');
     _messages.dispose();
     cuurentMessageWidget.value = null;
@@ -1631,18 +1844,21 @@ class VideoPlayerController extends GetxController {
     try {
     await Future.wait<void>([
       if (cancelPlaying != null) cancelPlaying,
+      if (cancelSubtitles != null) cancelSubtitles,
+      if (stopRenderer != null) stopRenderer,
       saveProgress,
       saveQuality,
+      stopWeb,
     ]);
     await _tastePermission?.cancel();
     await _flushTaste();
     _resetTaste();
     final tracking=canonicalKeys[index.value];
-    if (!_recovering&&(!segmented||_segmentCompleted&&playbackWindow!.last)&&JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
+    if (_progressEpisode == index.value && !_recovering&&(!segmented||_segmentCompleted&&playbackWindow!.last)&&JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
       (canonicalKeys.isEmpty||tracking?.releaseId.toString()==anilistID&&tracking!.number>0)) {
       AniListProvider.editList(
         status: AnilistMediaListStatus.current,
-        progress: tracking?.number??playIndex + 1,
+        progress: tracking?.number??index.value + 1,
         mediaId: anilistID,
       );
     }
@@ -1659,16 +1875,17 @@ class VideoPlayerController extends GetxController {
         ]);
       }
     }
-    try { await player.pause(); } catch (_) {}
+    try { await _nativePlayer?.pause(); } catch (_) {}
     try {
-      await player.stop();
+      await _nativePlayer?.stop();
       unawaited(_releaseTorrent());
     } catch (_) {}
     } finally {
       unawaited(_releaseTorrent());
       // A failed dispose keeps the lease and the failed shutdown registration.
       // Neither a timeout nor a completed stop proves native cleanup finished.
-      await player.dispose();
+      web.dispose();
+      await _nativePlayer?.dispose();
       playbackLease.release();
       logger.info('Playback cleanup completed: online episode');
     }

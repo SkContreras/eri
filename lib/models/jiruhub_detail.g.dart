@@ -71,6 +71,19 @@ const JiruHubDetailSchema = CollectionSchema(
           caseSensitive: true,
         )
       ],
+    ),
+    r'updateTime': IndexSchema(
+      id: 397922507239516479,
+      name: r'updateTime',
+      unique: false,
+      replace: false,
+      properties: [
+        IndexPropertySchema(
+          name: r'updateTime',
+          type: IndexType.value,
+          caseSensitive: false,
+        )
+      ],
     )
   },
   links: {},
@@ -172,6 +185,14 @@ extension JiruHubDetailQueryWhereSort
   QueryBuilder<JiruHubDetail, JiruHubDetail, QAfterWhere> anyId() {
     return QueryBuilder.apply(this, (query) {
       return query.addWhereClause(const IdWhereClause.any());
+    });
+  }
+
+  QueryBuilder<JiruHubDetail, JiruHubDetail, QAfterWhere> anyUpdateTime() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(
+        const IndexWhereClause.any(indexName: r'updateTime'),
+      );
     });
   }
 }
@@ -334,6 +355,99 @@ extension JiruHubDetailQueryWhere
               includeUpper: false,
             ));
       }
+    });
+  }
+
+  QueryBuilder<JiruHubDetail, JiruHubDetail, QAfterWhereClause>
+      updateTimeEqualTo(DateTime updateTime) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(IndexWhereClause.equalTo(
+        indexName: r'updateTime',
+        value: [updateTime],
+      ));
+    });
+  }
+
+  QueryBuilder<JiruHubDetail, JiruHubDetail, QAfterWhereClause>
+      updateTimeNotEqualTo(DateTime updateTime) {
+    return QueryBuilder.apply(this, (query) {
+      if (query.whereSort == Sort.asc) {
+        return query
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'updateTime',
+              lower: [],
+              upper: [updateTime],
+              includeUpper: false,
+            ))
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'updateTime',
+              lower: [updateTime],
+              includeLower: false,
+              upper: [],
+            ));
+      } else {
+        return query
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'updateTime',
+              lower: [updateTime],
+              includeLower: false,
+              upper: [],
+            ))
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'updateTime',
+              lower: [],
+              upper: [updateTime],
+              includeUpper: false,
+            ));
+      }
+    });
+  }
+
+  QueryBuilder<JiruHubDetail, JiruHubDetail, QAfterWhereClause>
+      updateTimeGreaterThan(
+    DateTime updateTime, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(IndexWhereClause.between(
+        indexName: r'updateTime',
+        lower: [updateTime],
+        includeLower: include,
+        upper: [],
+      ));
+    });
+  }
+
+  QueryBuilder<JiruHubDetail, JiruHubDetail, QAfterWhereClause>
+      updateTimeLessThan(
+    DateTime updateTime, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(IndexWhereClause.between(
+        indexName: r'updateTime',
+        lower: [],
+        upper: [updateTime],
+        includeUpper: include,
+      ));
+    });
+  }
+
+  QueryBuilder<JiruHubDetail, JiruHubDetail, QAfterWhereClause>
+      updateTimeBetween(
+    DateTime lowerUpdateTime,
+    DateTime upperUpdateTime, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(IndexWhereClause.between(
+        indexName: r'updateTime',
+        lower: [lowerUpdateTime],
+        includeLower: includeLower,
+        upper: [upperUpdateTime],
+        includeUpper: includeUpper,
+      ));
     });
   }
 }

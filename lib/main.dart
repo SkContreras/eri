@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/diagnostics/episode_web_probe.dart';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse, AppExitType;
 import 'package:desktop_multi_window/desktop_multi_window.dart';
@@ -33,6 +34,11 @@ import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 
 void main(List<String> args) async {
+  if (args.contains('--episode-web-probe') && Platform.environment['SAMEERI_WEB_TEST'] == '1') {
+    WidgetsFlutterBinding.ensureInitialized();
+    await runEpisodeWebProbe();
+    return;
+  }
   if (args.contains('-version') || args.contains('--version')) {
     WidgetsFlutterBinding.ensureInitialized();
     final info = await PackageInfo.fromPlatform();
@@ -220,6 +226,7 @@ class _MainAppState extends State<MainApp> {
       // The framework otherwise catches observer errors and still permits exit.
       return AppExitResponse.cancel;
     }
+    await MiruRequest.flushCookies();
     logger.info('Application exit: playback cleanup completed');
     try {
       await MiruLog.flush();
@@ -234,17 +241,22 @@ class _MainAppState extends State<MainApp> {
   void initState() {
     c = Get.put(ApplicationController());
     _logLifecycle = AppLifecycleListener(
-      onPause: () => unawaited(MiruLog.flush()),
-      onDetach: () => unawaited(MiruLog.flush()),
+      onPause: _flushPending,
+      onDetach: _flushPending,
       onExitRequested: _requestExit,
     );
     super.initState();
   }
 
+  void _flushPending() {
+    unawaited(MiruRequest.flushCookies());
+    unawaited(MiruLog.flush());
+  }
+
   @override
   void dispose() {
     _logLifecycle.dispose();
-    unawaited(MiruLog.flush());
+    _flushPending();
     super.dispose();
   }
 

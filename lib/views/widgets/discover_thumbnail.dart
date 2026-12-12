@@ -3,12 +3,13 @@ import 'dart:ui' as ui;
 
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/data/services/image_disk_cache.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/search/discover_effects.dart';
 
 /// Decode only what a catalog card needs; full-size detail/fullscreen artwork
-/// retains the original loader. Bucket sizes prevent new cache keys for every
-/// pixel of a window resize, and ResizeImagePolicy.fit preserves aspect ratio.
+/// retains the original loader. ResizeImagePolicy.fit preserves aspect ratio
+/// inside the physical bounds of the card and the selected profile.
 class DiscoverThumbnail extends StatelessWidget {
   const DiscoverThumbnail({super.key, required this.url, this.headers,
     this.onDecoded, this.paletteRequest = 0, this.localFile,this.errorFallback,
@@ -24,42 +25,42 @@ class DiscoverThumbnail extends StatelessWidget {
   static const maxWidth = 384;
   static const maxHeight = 576;
 
-  static int _bucket(double logical, double ratio, int maximum) {
-    final physical = logical.isFinite && logical > 0 && ratio.isFinite && ratio > 0
-        ? logical * ratio : maximum.toDouble();
-    return ((physical.clamp(64, maximum).toDouble() / 64).ceil() * 64)
-        .clamp(64, maximum).toInt();
+  static int _pixels(double logical, double ratio, int maximum) {
+    final physical = logical * ratio;
+    if (!physical.isFinite || logical <= 0 || ratio <= 0) return maximum;
+    return physical.clamp(1, maximum).ceil();
   }
 
   static ({int width, int height}) decodeSize(Size size, double ratio,
       {DiscoverEffects? effects}) => (
-    width: _bucket(size.width, ratio, effects?.thumbnailWidth ?? maxWidth),
-    height: _bucket(size.height, ratio, effects?.thumbnailHeight ?? maxHeight),
+    width: _pixels(size.width, ratio, effects?.thumbnailWidth ?? maxWidth),
+    height: _pixels(size.height, ratio, effects?.thumbnailHeight ?? maxHeight),
   );
 
   static ImageProvider<Object> provider(String url, Map<String, String>? headers,
       Size size, double ratio, {DiscoverEffects? effects}) {
     final safe = PublicCoverRequest.headers(url, headers);
     return resize(ExtendedNetworkImageProvider(url, headers: safe, cache: true,
-      cacheKey: PublicCoverRequest.cacheKey(url, safe)),
+      cacheKey: ImageDiskCache.requested(PublicCoverRequest.cacheKey(url, safe))),
       size, ratio, effects: effects);
   }
 
   static ImageProvider<Object> resize(ImageProvider<Object> image,
       Size size, double ratio, {DiscoverEffects? effects}) {
     final dimensions = decodeSize(size, ratio, effects: effects);
-    return ResizeImage(
+    return _ThumbnailResize(
       image,
       width: dimensions.width,
       height: dimensions.height,
-      policy: ResizeImagePolicy.fit,
-      allowUpscaling: false,
     );
   }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
     if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return const SizedBox.shrink();
+    // Offstage tabs keep their scroll state. Unmount Image too, otherwise it
+    // keeps the decoded frame alive even with its ticker disabled.
+    if (!TickerMode.valuesOf(context).enabled) return const SizedBox.expand();
     final scope = DiscoverEffectsScope.maybeOf(context);
     final effects = scope?.effects;
     final ratio = MediaQuery.devicePixelRatioOf(context);
@@ -76,21 +77,47 @@ class DiscoverThumbnail extends StatelessWidget {
       frameBuilder: (_, child, frame, synchronous) {
         if (!synchronous && frame == null) return const SizedBox.expand();
         final callback = scope?.active == false || effects?.dynamicLighting == false ? null : onDecoded;
+        final artwork = callback == null ? child : DecodedCoverProbe(
+          provider: imageProvider, request: paletteRequest, onDecoded: callback, child: child);
         final overlay = loadedOverlay;
-        final artwork = overlay == null ? child : Stack(
-          fit: StackFit.expand, children: [child, overlay]);
-        return callback == null ? artwork : DecodedCoverProbe(
-          provider: imageProvider, request: paletteRequest, onDecoded: callback, child: artwork);
+        return overlay == null ? artwork : Stack(
+          fit: StackFit.expand, children: [artwork, overlay]);
       },
     );
   });
 }
 
-/// Observe the already displayed thumbnail's exact ImageProvider and first
-/// frame. Resolve after layout, share its live stream, then detach immediately.
-/// No independent image download or full-resolution image provider is used.
+/// Share Flutter's stream until the last listener detaches.
+/// A pending load still has the cache's own listener, so
+/// a late first frame is released as soon as that listener goes away.
+class _ThumbnailResize extends ResizeImage {
+  const _ThumbnailResize(super.imageProvider, {required super.width, required super.height})
+      : super(policy: ResizeImagePolicy.fit);
+
+  // A stream can be resolved repeatedly during layout or by multiple cards.
+  // Register once without retaining the stream or its key in a global map.
+  static final _observed = Expando<bool>();
+
+  @override
+  void resolveStreamForKey(ImageConfiguration configuration, ImageStream stream,
+      ResizeImageKey key, ImageErrorListener handleError) {
+    super.resolveStreamForKey(configuration, stream, key, handleError);
+    final completer = stream.completer;
+    if (completer == null || _observed[completer] == true) return;
+    _observed[completer] = true;
+    completer.addOnLastListenerRemovedCallback(() {
+      _observed[completer] = null;
+      final cache = PaintingBinding.instance.imageCache;
+      final status = cache.statusForKey(key);
+      if (status.keepAlive && !status.live) cache.evict(key, includeLive: false);
+    });
+  }
+}
+
+/// Sample the displayed frame after layout. If the frame is wrapped (e.g.
+/// in Semantics), use the same provider and detach after the first sample.
 class DecodedCoverProbe extends StatefulWidget {
-  const DecodedCoverProbe({required this.provider, required this.request,
+  const DecodedCoverProbe({super.key, required this.provider, required this.request,
     required this.onDecoded, required this.child});
   final ImageProvider<Object> provider;
   final int request;
@@ -130,6 +157,14 @@ class _DecodedCoverProbeState extends State<DecodedCoverProbe> {
     final generation = ++_generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _generation) return;
+      // With reduced motion Image can stop listening after the first frame.
+      // Re-resolving here could start a second load. Borrow the displayed
+      // image for this synchronous callback, leaving ownership with Image.
+      final child = widget.child;
+      if (child is RawImage && child.image != null) {
+        widget.onDecoded(child.image!);
+        return;
+      }
       final stream = widget.provider.resolve(createLocalImageConfiguration(
         context, size: const Size(double.infinity, double.infinity)));
       final listener = ImageStreamListener((info, synchronous) {

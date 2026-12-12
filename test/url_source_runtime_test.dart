@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -5,6 +6,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:isar/isar.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_parse_pool.dart';
 import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -12,6 +15,7 @@ import 'package:jiruhub/models/extension_setting.dart';
 import 'package:jiruhub/models/jiruhub_detail.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/url_source.dart';
@@ -151,6 +155,40 @@ void main() {
       await directory!.delete(recursive: true);
     }
   });
+
+  test('older Cuevana keeps its catalogue and recovers failed details in QuickJS', () async {
+    final script = buildUrlSourceScript('https://cuevana3n.pro/', name: 'Cuevana 3')
+        .replaceFirst('@author ERI', '@author サメeri');
+    final hook = await cuevanaDetailFallback(ExtensionUtils.parseExtension(script));
+    expect(hook, isNotEmpty);
+    final runtime = ExtensionJavascriptRuntime();
+    try {
+      final loaded = runtime.evaluate('''
+        class Extension {
+          async request() {
+            return '<h1>River</h1><div class="tabs-video"><button class="video-play"></button></div>';
+          }
+        }
+        var instance = {
+          latest() { return ['original']; },
+          async detail() { throw Error('old parser'); },
+          async watch() { throw Error('old player'); }
+        };
+        ((original) => { $hook })(instance);
+      ''');
+      expect(loaded.isError, isFalse, reason: loaded.stringResult);
+      expect(await _jsonCall(runtime, 'instance.latest()'), ['original']);
+      final restored = await _jsonCall(runtime, 'instance.watch("/serie/river/episodio-1x2")') as Map;
+      expect(restored['url'], 'https://cuevana3n.pro/serie/river/episodio-1x2');
+      final detail = await _jsonCall(runtime, 'instance.detail("/pelicula/river")') as Map;
+      expect(detail['title'], 'River');
+      expect(detail['episodes'], hasLength(1));
+      final watch = await _jsonCall(runtime, 'instance.watch("/pelicula/river")') as Map;
+      expect(watch['url'], 'https://cuevana3n.pro/pelicula/river');
+    } finally {
+      await runtime.close();
+    }
+  }, skip: nativeSkip);
 
   test(
     'generated catalogue runs in native QuickJS without DOMParser or URL',
@@ -307,26 +345,51 @@ void main() {
     skip: serviceSkip,
   );
 
-  test('fresh runtime reopens a CDN episode from its own saved detail', () async {
-    final imported = await _generatedSource();
-    final metadata = ExtensionUtils.parseExtension(imported.script);
-    final first = ExtensionService.deferred(metadata, script: imported.script);
-    try {
-      await first.ensureReady();
-      _replaceRequestBridge(first.runtime, (_) async =>
-          '<h1>River</h1><a class="episode" href="$_media">Episode 1</a>');
-      final detail = await first.detail(_series);
-      expect(detail.episodes!.single.urls.single.url, _media);
-      await DatabaseService.putJiruHubDetail(imported.package, _series, detail);
-    } finally { await first.retire(); }
-    final fresh = ExtensionService.deferred(metadata, script: imported.script);
-    try {
-      final watch = await fresh.watchForDownload(_media) as ExtensionBangumiWatch;
-      expect(watch.url, _media);
-      expect(watch.headers!['Referer'], _series);
-      expect(await DatabaseService.savedEpisodePage('another.source', _media), isNull);
-    } finally { await fresh.retire(); }
-  }, skip: serviceSkip);
+  test(
+    'fresh runtime reopens a CDN episode from its own saved detail',
+    () async {
+      final imported = await _generatedSource();
+      final metadata = ExtensionUtils.parseExtension(imported.script);
+      final first = ExtensionService.deferred(
+        metadata,
+        script: imported.script,
+      );
+      try {
+        await first.ensureReady();
+        _replaceRequestBridge(
+          first.runtime,
+          (_) async =>
+              '<h1>River</h1><a class="episode" href="$_media">Episode 1</a>',
+        );
+        final detail = await first.detail(_series);
+        expect(detail.episodes!.single.urls.single.url, _media);
+        await DatabaseService.putJiruHubDetail(
+          imported.package,
+          _series,
+          detail,
+        );
+      } finally {
+        await first.retire();
+      }
+      final fresh = ExtensionService.deferred(
+        metadata,
+        script: imported.script,
+      );
+      try {
+        final watch =
+            await fresh.watchForDownload(_media) as ExtensionBangumiWatch;
+        expect(watch.url, _media);
+        expect(watch.headers!['Referer'], _series);
+        expect(
+          await DatabaseService.savedEpisodePage('another.source', _media),
+          isNull,
+        );
+      } finally {
+        await fresh.retire();
+      }
+    },
+    skip: serviceSkip,
+  );
 
   test(
     'real bootstrap treats quoted names as data and metadata-only HTML stays empty',
@@ -358,6 +421,126 @@ void main() {
         expect(await service.latest(1), isEmpty);
       } finally {
         await service.retire();
+      }
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'large public pages keep results only and preserve detail and media',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      addTearDown(ExtensionParsePool.shared.closeIdle);
+      addTearDown(service.retire);
+      await service.ensureReady();
+      final requests = <String>[];
+      _replaceRequestBridge(service.runtime, (dynamic args) async {
+        final url = args[0] as String;
+        requests.add(url);
+        return '${_pages[url]!}<!--${"z" * 120000}-->';
+      });
+      final rows = await service.latest(1);
+      expect((await service.latest(1)).single.title, rows.single.title);
+      final detail = await service.detail(rows.single.url);
+      final episode = detail.episodes!.single.urls.single;
+      expect(episode.url, _episode);
+      final watch = await service.watch(episode.url) as ExtensionBangumiWatch;
+      expect(watch.url, _media);
+      expect(requests, [_source, _series, _episode]);
+      expect(
+        service.runtime.evaluate('typeof remoteScriptExecuted').stringResult,
+        'undefined',
+      );
+      final cache = '${service.className}Instance._cache';
+      expect(
+        service.runtime
+            .evaluate('[...$cache.values()].every(v=>!v.doc.nodes)')
+            .stringResult,
+        'true',
+      );
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'cancelling a stuck operation closes its VM and the next call starts clean',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      addTearDown(service.retire);
+      await service.ensureReady();
+      final original = service.runtime;
+      final entered = Completer<void>();
+      final pending = Completer<String>();
+      _replaceRequestBridge(original, (dynamic args) {
+        entered.complete();
+        return pending.future;
+      });
+      final scope = DiscoverCancellation();
+      final handled = expectLater(
+        scope.run(() => service.latest(1)),
+        throwsA(isA<DiscoverCancelled>()),
+      );
+      await entered.future.timeout(const Duration(seconds: 3));
+      scope.cancel();
+      await handled.timeout(const Duration(seconds: 3));
+      expect(service.isinit, isFalse);
+      expect(service.isAvailable, isTrue);
+      expect(original.evaluate('1').isError, isTrue);
+      await service.ensureReady();
+      expect(identical(service.runtime, original), isFalse);
+      pending.completeError(StateError('late transport failure'));
+      _replaceRequestBridge(
+        service.runtime,
+        (dynamic args) async => _pages[_source]!,
+      );
+      expect((await service.latest(1)).single.url, _series);
+      await scope.run(service.retire);
+      expect(service.isAvailable, isFalse);
+      expect(service.runtime.evaluate('1').isError, isTrue);
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'large selector reads share documents without crossing requests or concurrent sources',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: '''
+export default class extends Extension {
+  async latest(page) {
+    const suffix='<!--'+'z'.repeat(17000)+'-->';
+    const a='<a href="/first">First'+page+'</a>'+suffix;
+    const b='<a href="/second">Second</a>'+suffix;
+    const values=await Promise.all([
+      this.querySelector(a,'a').text, this.getAttributeText(a,'a','href'),
+      this.querySelector(b,'a').text, this.queryXPath(a,'//a').text,
+      this.querySelector(a,'a').text]);
+    return [{title:values.join('|'),url:"/1"}];
+  }
+}
+''',
+      );
+      addTearDown(ExtensionParsePool.shared.closeIdle);
+      addTearDown(service.retire);
+      for (var i = 1; i <= 2; i++) {
+        expect(
+          (await service.latest(i)).single.title,
+          'First$i|/first|Second|First$i|First$i',
+        );
+        expect(
+          service.runtime.evaluate('Element.reads===null').stringResult,
+          'true',
+        );
       }
     },
     skip: serviceSkip,

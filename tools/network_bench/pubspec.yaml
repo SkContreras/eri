@@ -1,0 +1,9 @@
+name: eri_network_bench
+publish_to: none
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+dependencies:
+  cookie_jar: 4.0.9
+  dio: 5.9.2
+  dio_http2_adapter: 2.9.0
+  flutter_socks_proxy: 0.0.3

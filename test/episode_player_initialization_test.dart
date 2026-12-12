@@ -5,6 +5,8 @@ import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/episode_buffer_policy.dart';
+import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -109,7 +111,10 @@ void main() {
 
         expect(native.properties['hwdec'], hwdec,
             reason: 'onInit must preserve VideoController decoder selection');
-        expect(native.writes, ['network-timeout', 'demuxer-lavf-o']);
+        expect(native.writes, ['network-timeout', 'demuxer-lavf-o',
+          ...episodeBufferPolicy(SourceMode.auto).keys]);
+        expect(native.properties['cache-on-disk'], 'no');
+        expect(native.properties['demuxer-max-bytes'], '33554432');
         expect(native.properties['network-timeout'], '5');
         expect(native.properties['demuxer-lavf-o'],
             'reconnect=0,reconnect_delay_max=0');

@@ -3,8 +3,39 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_parse_pool.dart';
 
 void main() {
+  test(
+    'direct streams bypass the browser and large page parsing is cancellable',
+    () async {
+      addTearDown(ExtensionParsePool.shared.closeIdle);
+      final token = DiscoverCancellation();
+      const address = 'https://example.com/video.m3u8?quality=1';
+      expect(
+        (await PublicVideoResolver.resolve(address, cancellation: token))?.type,
+        ExtensionWatchBangumiType.hls,
+      );
+      final page = Uri.parse('https://example.com/watch');
+      final body =
+          '<video src="/clip.mp4"></video><script>${'x' * 16000}</script>';
+      expect(
+        await PublicVideoResolver.extractLinks(page, body, cancellation: token),
+        PublicVideoResolver.readPlayerLinks(page, body),
+      );
+      token.cancel();
+      expect(
+        await PublicVideoResolver.resolve(address, cancellation: token),
+        isNull,
+      );
+      await expectLater(
+        PublicVideoResolver.extractLinks(page, body, cancellation: token),
+        throwsA(isA<DiscoverCancelled>()),
+      );
+    },
+  );
+
   test('reads advertised player links and ignores downloads and scripts', () {
     final page = Uri.parse('https://example.com/episode');
     final result = PublicVideoResolver.readPlayerLinks(page, '''

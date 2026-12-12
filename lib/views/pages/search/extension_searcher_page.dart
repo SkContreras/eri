@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
+import 'package:jiruhub/services/media/episode_engines.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -428,6 +430,19 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
                 ),
               ),
               const Spacer(),
+              if (EpisodeEngines.supported && extensionDocument(_runtime.extension.webSite) != null)
+                fluent.Tooltip(
+                  message: Localizations.localeOf(context).languageCode == 'es'
+                      ? 'Abrir catálogo web' : 'Open web catalog',
+                  child: fluent.IconButton(
+                    icon: const Icon(Icons.public),
+                    onPressed: () {
+                      if (_currentAccess(_accessGeneration)) {
+                        openExtensionWeb(context, widget.package, query: _keyWord);
+                      }
+                    },
+                  ),
+                ),
               if (_filters != null)
                 fluent.IconButton(
                   icon: const Icon(fluent.FluentIcons.filter),

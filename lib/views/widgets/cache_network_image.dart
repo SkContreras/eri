@@ -8,6 +8,7 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_gallery_saver/image_gallery_saver.dart';
+import 'package:jiruhub/data/services/image_disk_cache.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/image_request_identity.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -49,7 +50,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
     final image = ExtendedImage.network(
       url,
       headers: headers,
-      cacheKey: imageRequestCacheKey(url, headers),
+      cacheKey: ImageDiskCache.requested(imageRequestCacheKey(url, headers)),
       fit: fit,
       width: width,
       height: height,
@@ -77,7 +78,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
               headers: headers,
             );
             if (Platform.isAndroid) {
-              Get.to(thumnailPage);
+              Get.to<void>(thumnailPage);
               return;
             }
             fluent.showDialog(
@@ -176,7 +177,7 @@ class _ThumnailPageState extends State<_ThumnailPage> {
         child: ExtendedImage.network(
           widget.url,
           headers: widget.headers,
-          cacheKey: imageRequestCacheKey(widget.url, widget.headers),
+          cacheKey: ImageDiskCache.requested(imageRequestCacheKey(widget.url, widget.headers)),
           cache: true,
           fit: BoxFit.contain,
           mode: ExtendedImageMode.gesture,
@@ -205,7 +206,7 @@ class _ThumnailPageState extends State<_ThumnailPage> {
       body: GestureDetector(
         child: _buildContent(context),
         onLongPress: () {
-          showModalBottomSheet(
+          showModalBottomSheet<void>(
             context: context,
             showDragHandle: true,
             useSafeArea: true,
@@ -240,7 +241,7 @@ class _ThumnailPageState extends State<_ThumnailPage> {
           d.localPosition,
           ancestor: Navigator.of(context).context.findRenderObject(),
         );
-        menuController.showFlyout(
+        menuController.showFlyout<void>(
           position: position,
           builder: (context) {
             return fluent.MenuFlyout(items: [

@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/utils/color.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/views/pages/watch/video/episode_media_details.dart';
 import 'package:jiruhub/views/widgets/list_title.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/watch/playlist.dart';
@@ -120,7 +121,7 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
       );
     }
 
-    if (_c.qualityMap.isNotEmpty) {
+    if (_c.currentQuality.value.isNotEmpty) {
       _tabs.addAll(
         {
           SidebarTab.qualitys: _QualitySelector(
@@ -812,20 +813,30 @@ class _QualitySelectorState extends State<_QualitySelector> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      children: [
-        for (final quality in _c.qualityMap.entries)
-          ListTile(
-            onTap: () {
-              _c.switchQuality(quality.value);
-              _c.showSidebar.value = false;
-            },
-            title: Text(
-              quality.key,
-            ),
+    return Obx(() {
+      final resolution = _c.currentQuality.value;
+      if (resolution.isEmpty) return const SizedBox.shrink();
+      final choices = _c.qualityMap.entries.toList();
+      return ListView(
+        children: [
+          EpisodeMediaDetails(
+            key: ValueKey(resolution),
+            read: _c.readMediaInfo,
+            resolution: resolution,
+            hasVariants: choices.isNotEmpty,
           ),
-      ],
-    );
+          for (final quality in choices)
+            ListTile(
+              selected: quality.value == _c.selectedQuality,
+              onTap: () {
+                _c.showSidebar.value = false;
+                _c.switchQuality(quality.value);
+              },
+              title: Text(quality.key),
+            ),
+        ],
+      );
+    });
   }
 }
 

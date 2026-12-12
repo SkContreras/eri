@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:extended_image/extended_image.dart';
+import 'package:jiruhub/data/services/image_disk_cache.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
@@ -303,7 +304,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       final headers = PublicCoverRequest.headers(source,
         source == widget.item.cover ? widget.item.coverHeaders : null);
       return ResizeImage(ExtendedNetworkImageProvider(source, headers: headers,
-        cache: true, cacheKey: PublicCoverRequest.cacheKey(source, headers)),
+        cache: true, cacheKey: ImageDiskCache.requested(PublicCoverRequest.cacheKey(source, headers))),
         width: widget.profile.imageWidth, allowUpscaling: false);
     }
     if (uri != null && uri.scheme == 'file') return FileImage(File.fromUri(uri));

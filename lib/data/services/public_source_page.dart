@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 
@@ -14,6 +15,7 @@ class SourcePageException implements Exception {
 /// A separate, bounded transport for automatically generated web importers.
 /// It never uses the app's authenticated cookies or executes a page's scripts.
 abstract final class PublicSourcePage {
+  static final _invalidAddress = RegExp(r'[\x00-\x20\x7f\\]');
   static const maxBytes = 2 * 1024 * 1024;
 
   static bool publicAddress(InternetAddress address) {
@@ -29,7 +31,7 @@ abstract final class PublicSourcePage {
   static bool validUri(Uri uri, {bool allowLoopbackForTests = false}) {
     if (!const {'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty ||
         uri.userInfo.isNotEmpty || uri.authority.contains('@') ||
-        RegExp(r'[\x00-\x20\x7f\\]').hasMatch(uri.toString())) {
+        _invalidAddress.hasMatch(uri.toString())) {
       return false;
     }
     final address = InternetAddress.tryParse(uri.host);
@@ -134,15 +136,15 @@ abstract final class PublicSourcePage {
             throw const SourcePageException('unsupported');
           }
           if (response.contentLength > maxBytes) throw const SourcePageException('unsupported');
-          final bytes = <int>[];
+          final bytes = BytesBuilder(copy: false);
           while (await reader.moveNext()) {
             cancellation?.throwIfCancelled();
             if (bytes.length + reader.current.length > maxBytes) {
               throw const SourcePageException('unsupported');
             }
-            bytes.addAll(reader.current);
+            bytes.add(reader.current);
           }
-          return utf8.decode(bytes, allowMalformed: true);
+          return utf8.decode(bytes.takeBytes(), allowMalformed: true);
         } finally { await reader.cancel(); }
       }
       throw const SourcePageException('unsupported');

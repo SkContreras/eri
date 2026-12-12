@@ -9,6 +9,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+void RegisterEpisodeWeb(FlView* view, GtkOverlay* overlay);
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
@@ -251,7 +253,11 @@ static void my_application_activate(GApplication* application) {
   FlView* view = fl_view_new(project);
   eri_flutter_shutdown_track_view(view);
   gtk_widget_show(GTK_WIDGET(view));
-  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  GtkWidget* overlay = gtk_overlay_new();
+  gtk_container_add(GTK_CONTAINER(overlay), GTK_WIDGET(view));
+  gtk_container_add(GTK_CONTAINER(window), overlay);
+  gtk_widget_show(overlay);
+  RegisterEpisodeWeb(view, GTK_OVERLAY(overlay));
 
   // Keep the normal GTK mapping lifecycle so the Flutter engine can render.
   // Do not wait for a Dart frame from an unmapped GTK window.

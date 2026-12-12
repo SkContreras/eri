@@ -612,16 +612,6 @@ class _Footer extends StatelessWidget {
                 }
                 return FilledButton.tonal(
                   onPressed: () {
-                    if (controller.qualityMap.isEmpty) {
-                      controller.sendMessage(
-                        Message(
-                          Text(
-                            'video.no-qualities'.i18n,
-                          ),
-                        ),
-                      );
-                      return;
-                    }
                     controller.toggleSideBar(SidebarTab.qualitys);
                   },
                   style: ButtonStyle(

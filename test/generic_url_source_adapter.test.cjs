@@ -386,3 +386,114 @@ test('local search stops at the requested page and preserves partial matches on 
     await assert.rejects(adapter.search('river', 2), /Unexpected request/);
   }
 });
+
+test('Cuevana 3 follows published seasons and keeps partial results in episode order', async () => {
+  const url = 'https://cuevana3n.pro/', series = url + 'serie/river';
+  const link = (suffix, text = 'Ver') => '<a href="' + series + '/' + suffix + '">' + text + '</a>';
+  const {adapter, calls} = fixture({
+    [url]: card('River Episodio 2x4', series + '/episodio-2x4') + card('River', series),
+    [series]: '<h1>River</h1>' + link('temporada-2') + link('temporada-1') + link('temporada-3')
+      + '<a href="/serie/another/temporada-1">Otra</a><a href="https://other.example/serie/river/temporada-8">Salir</a>',
+    [series + '/temporada-1']: link('episodio-1x2') + link('episodio-1x1') + link('episodio-1x1')
+      + link('episodio-3x1') + '<a href="/serie/another/episodio-1x3">Otro</a>',
+    [series + '/temporada-2']: link('episodio-2x4'),
+    [series + '/temporada-3']: Error('timeout'),
+  }, {url});
+  const rows = await adapter.latest(1);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].url, series);
+  const detail = await adapter.detail(series);
+  assert.deepEqual(plain(detail.episodes.map(g => [g.seasonNumber, ...g.urls.map(e => e.episodeNumber)])),
+    [[1, 1, 2], [2, 4]]);
+  assert.equal(detail.episodes[0].urls[0].url, series + '/episodio-1x1');
+  assert.equal(calls.length, 5);
+});
+
+test('Cuevana 3 movies and individual episodes use their own player, not the next title', async () => {
+  const url = 'https://cuevana3n.pro/';
+  for (const page of [url + 'pelicula/river', url + 'serie/river/episodio-1x1']) {
+    const {adapter} = fixture({[page]: '<h1>River</h1><div class="tabs-video"><button class="video-play"></button></div>'
+      + '<a href="/serie/other/episodio-2x2">Episodio 2</a>'}, {url});
+    const detail = await adapter.detail(page);
+    assert.equal(detail.episodes[0].urls[0].url, page);
+    assert.equal((await adapter.watch(page)).type, 'browser');
+  }
+  const page = url + 'pelicula/upcoming';
+  const {adapter} = fixture({[page]: '<h1>Upcoming</h1>'}, {url});
+  assert.equal((await adapter.detail(page)).episodes.length, 0);
+});
+
+test('AnimeFLV follows the matching show only and parses published JSON links, never JS', async () => {
+  const url = 'https://animeflv.at/', series = url + 'anime/river/', first = url + 'ver/river-1/';
+  const {adapter, calls} = fixture({
+    [url]: card('River', first),
+    [first]: '<h1>River 1</h1><a href="/anime/other/">Otra</a><a href="/anime/river/">River</a>',
+    [series]: String.raw`<h1>River</h1><script>var episodes = [
+      [3, 3, "https:\/\/animeflv.at\/ver\/river-3\/", "/c/3.jpg"],
+      [2, 2, "https://fake.example/ver/river-2/"], [1, 1, "/ver/river-1/"],
+      [4, 4, "/ver/river-4/?url=outside"], [1, 1, "/ver/river-1/"], null
+    ]; throw new Error("this script must not run")</script>`,
+  }, {url});
+  const detail = await adapter.detail((await adapter.latest(1))[0].url);
+  assert.equal(detail.title, 'River');
+  assert.deepEqual(plain(detail.episodes[0].urls.map(e => e.episodeNumber)), [1, 3]);
+  assert.equal(detail.episodes[0].urls[1].thumbnail, url + 'c/3.jpg');
+  assert.deepEqual(calls, [url, first, series]);
+});
+
+test('AnimeFLV retains the selected episode when its show page is unavailable', async () => {
+  const url = 'https://animeflv.at/', page = url + 'ver/river-3/';
+  const {adapter} = fixture({
+    [page]: '<h1>River 3</h1><div id="video_box"></div><a href="/anime/river/">River</a>' +
+      '<a href="/ver/river-2/">Episodio 2</a>',
+    [url + 'anime/river/']: Error('unavailable'),
+  }, {url});
+  const detail = await adapter.detail(page);
+  assert.equal(detail.episodes[0].urls[0].url, page);
+  assert.equal((await adapter.watch(page)).type, 'browser');
+});
+
+test('an episode can fall back from a broken HTML5 source to its other advertised format', async () => {
+  const {adapter} = fixture({[HOME]: '<h1>River</h1><video controls>' +
+    '<source src="/broken.mp4"><source src="/backup.m3u8"><source src="/backup.m3u8">' +
+    '<source src="file:///tmp/video.mp4"></video>'});
+  const watch = await adapter.watch(HOME);
+  assert.equal(watch.url, 'https://catalogue.example/broken.mp4');
+  assert.deepEqual(plain(watch.playbackAlternatives), [{type: 'hls', url: 'https://catalogue.example/backup.m3u8'}]);
+});
+
+test('compact page cache shares in-flight reads, evicts by recency and expires safely', async () => {
+  const urls = Array.from({length: 11}, (_, i) => HOME + 'page-' + i);
+  const pages = Object.fromEntries(urls.map((url, i) =>
+    [url, card('Series ' + i, '/series/' + i) + '<script>unusedMarker</script>']));
+  const {adapter, calls} = fixture(pages);
+  const [first, same] = await Promise.all([adapter._page(urls[0]), adapter._page(urls[0])]);
+  assert.equal(first, same);
+  assert.equal(calls.length, 1);
+  assert.equal(first.nodes, undefined);
+  assert.ok(!JSON.stringify(first).includes('unusedMarker'));
+  for (const url of urls.slice(1, 10)) await adapter._page(url);
+  await adapter._page(urls[0]);
+  await adapter._page(urls[10]);
+  assert.equal(adapter._cache.size, 10);
+  assert.ok(adapter._cache.has(urls[0]));
+  assert.ok(!adapter._cache.has(urls[1]));
+  for (const time of [0, Date.now() + 60000]) {
+    adapter._cache.get(urls[0]).at = time;
+    const before = calls.length;
+    await adapter._page(urls[0]);
+    assert.equal(calls.length, before + 1);
+  }
+});
+
+test('large page parser errors are retryable and oversized projections are not retained', async () => {
+  const {adapter, calls} = fixture({[HOME]: '<!--' + 'x'.repeat(8200) + '-->'});
+  adapter.parsePublicPage = async () => { throw Error('parse failed'); };
+  await assert.rejects(adapter.latest(1), /parse failed/);
+  assert.equal(adapter._pending.size, 0);
+  assert.equal(adapter._cache.size, 0);
+  adapter.parsePublicPage = async () => JSON.stringify({items: [], extra: 'x'.repeat(1048576)});
+  await adapter._page(HOME);
+  assert.equal(adapter._cache.size, 0);
+  assert.equal(calls.length, 2);
+});

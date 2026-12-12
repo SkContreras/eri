@@ -7,6 +7,15 @@ class HomeTrailerAudio {
   final int volume;
   final bool muted;
 
+  bool get soundEnabled => !muted && volume > 0;
+
+  // Preserve the player's chosen volume across mute/unmute. A slider at
+  // zero needs an audible value only when sound is explicitly re-enabled.
+  HomeTrailerAudio withSound(bool enabled) => HomeTrailerAudio(
+    volume: enabled && volume == 0 ? 100 : volume,
+    muted: !enabled,
+  );
+
   static HomeTrailerAudio parse(Object? raw) {
     if (raw is! Map) return const HomeTrailerAudio();
     final volume = raw['volume'], muted = raw['muted'];

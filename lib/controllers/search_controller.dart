@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/data/services/discover_preconnect.dart';
+import 'package:jiruhub/utils/extension_transport.dart';
+import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
@@ -43,7 +46,10 @@ class SearchPageController extends GetxController {
     unawaited(getResult(_nextGeneration()));
   }
 
+  final _preconnect = DiscoverPreconnect();
+
   int _nextGeneration() {
+    _preconnect.cancel();
     ++_generation;
     _request.cancel();
     _request = DiscoverCancellation();
@@ -84,7 +90,12 @@ class SearchPageController extends GetxController {
   final searchResultList = <SearchResult>[].obs;
   int _generation = 0;
   bool needRefresh = true;
-  bool isPageOpen = false;
+  bool _isPageOpen = false;
+  bool get isPageOpen => _isPageOpen;
+  set isPageOpen(bool value) {
+    _isPageOpen = value;
+    if (!value) _preconnect.cancel();
+  }
   String? _submittedQuery;
   // 是否打开了这个页面
 
@@ -104,6 +115,7 @@ class SearchPageController extends GetxController {
   @override
   void onClose() {
     _closed = true;
+    _preconnect.cancel();
     ++_generation;
     _request.cancel();
     _permissionSubscription?.cancel();
@@ -134,6 +146,14 @@ class SearchPageController extends GetxController {
         SearchResult(runitme: exts[i], resultLimit: DiscoverPagination.quota(i, exts.length)),
     ]);
     getResult(generation);
+    _preconnect.start(
+      sources: exts.where((runtime) => runtime.isAvailable).map((runtime) => runtime.extension),
+      scheduler: _scheduler,
+      enabled: () => !_closed && isPageOpen && MiruRequest.canPreconnect,
+      allowed: (source) => _runtimes().any((runtime) =>
+          identical(runtime.extension, source) && runtime.isAvailable && _allowed(runtime)),
+      head: (origin, token) => warmOrigin(dio.httpClientAdapter, origin, token),
+    );
     needRefresh = false;
   }
 

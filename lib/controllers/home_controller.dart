@@ -41,9 +41,11 @@ class HomePageController extends GetxController {
       DatabaseService.getHistorysByType().catchError(
         (Object _) => resents.toList(),
       ),
-      DatabaseService.getRecentCatalogDetails().catchError(
-        (Object _) => <JiruHubDetail>[],
-      ),
+      progress is! Map || progress.isEmpty
+          ? Future.value(<JiruHubDetail>[])
+          : DatabaseService.getRecentCatalogDetails().catchError(
+              (Object _) => <JiruHubDetail>[],
+            ),
     ).wait;
     if (favoritesReady != null) {
       // Reuse the initial library read for metadata, without a second query.

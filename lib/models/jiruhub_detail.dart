@@ -10,6 +10,7 @@ class JiruHubDetail {
   late String url;
   late String data;
   int? tmdbID;
+  @Index()
   DateTime updateTime = DateTime.now();
   String? aniListID;
 }

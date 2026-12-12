@@ -42,27 +42,38 @@ abstract final class HomePlaybackHistory {
         current[source] = history;
       }
     }
-    if (progressSnapshot is! Map) return _sorted([...current.values, ...other]);
+    if (progressSnapshot is! Map || progressSnapshot.isEmpty)
+      return _sorted([...current.values, ...other]);
     final original = Map<_Source, History>.of(current);
     final ambiguous = <_Source, int>{};
 
-    final cached = <_Source, ({ExtensionDetail detail, DateTime updated})>{};
+    // Index the recent pages once. Only deserialize a page when there is
+    // matching playback, retaining fallback to a valid older duplicate.
+    final pages = <_Source, List<JiruHubDetail>>{};
     for (final row in details) {
-      try {
-        final source = (package: row.package, url: row.url);
-        if (source.package.isEmpty || source.url.isEmpty) continue;
-        final previous = cached[source];
-        if (previous != null && !row.updateTime.isAfter(previous.updated)) {
-          continue;
-        }
-        final data = jsonDecode(row.data);
-        if (data is! Map<String, dynamic>) continue;
-        final detail = ExtensionDetail.fromJson(data);
-        cached[source] = (detail: detail, updated: row.updateTime);
-      } catch (_) {
-        // One damaged cache entry cannot discard other histories or progress.
-      }
+      if (row.package.isEmpty || row.url.isEmpty) continue;
+      (pages[(package: row.package, url: row.url)] ??= []).add(row);
     }
+    final decoded = <_Source, ExtensionDetail?>{};
+    ExtensionDetail? resolve(_Source source) => decoded.putIfAbsent(source, () {
+      final matches = pages[source];
+      if (matches == null) return null;
+      JiruHubDetail? winner;
+      ExtensionDetail? detail;
+      for (final row in matches) {
+        if (winner != null && !row.updateTime.isAfter(winner.updateTime))
+          continue;
+        try {
+          final data = jsonDecode(row.data);
+          if (data is! Map<String, dynamic>) continue;
+          detail = ExtensionDetail.fromJson(data);
+          winner = row;
+        } catch (_) {
+          // One damaged page cannot discard the rest of the history.
+        }
+      }
+      return detail;
+    });
     final library = <_Source, Favorite>{};
     for (final row in favorites) {
       if (row.type != ExtensionType.bangumi) continue;
@@ -162,7 +173,7 @@ abstract final class HomePlaybackHistory {
             continue;
           }
           final source = (package: binding.package, url: binding.detailUrl);
-          final detail = cached[source]?.detail;
+          final detail = resolve(source);
           if (detail == null || !binding.validatesDetail(detail)) continue;
           final segment =
               binding.segments[binding.segmentIndex(progress.position)];
@@ -180,7 +191,7 @@ abstract final class HomePlaybackHistory {
       }
       if (key[0] is! String || key[1] is! String) continue;
       final source = (package: key[0] as String, url: key[1] as String);
-      final detail = cached[source]?.detail;
+      final detail = resolve(source);
       final groups = detail?.episodes;
       if (detail == null || groups == null) continue;
       for (final row in entries.entries) {

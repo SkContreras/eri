@@ -30,6 +30,7 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+  std::shared_ptr<class EpisodeWeb> episode_web_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> clipboard_channel_;
 };
 

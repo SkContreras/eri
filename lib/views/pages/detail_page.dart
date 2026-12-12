@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
+import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
@@ -922,6 +924,16 @@ class _DetailPageState extends State<DetailPage> {
           onPressed: c.isLoading.value ? null : c.onRefresh,
           child: Text('search.retry'.i18n),
         ),
+        if (EpisodeEngines.supported && c.sourceAvailable &&
+            extensionDocument(c.runtime.value!.extension.webSite, detail: c.url) != null)
+          TextButton.icon(
+            icon: const Icon(Icons.public),
+            label: Text(Localizations.localeOf(context).languageCode == 'es'
+                ? 'Abrir ficha web' : 'Open web details'),
+            onPressed: () {
+              if (c.sourceAvailable) openExtensionWeb(context, c.package, detail: c.url);
+            },
+          ),
       ],
     ),
   );
@@ -1190,7 +1202,7 @@ class _DetailPageState extends State<DetailPage> {
           ),
           builder: (context, box, _) {
             final profile = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
-            final autoplay = box.get(SettingKey.detailAutoplay) == true;
+            final autoplay = JiruHubStorage.detailAutoplay;
             final previewsAllowed = embeddedYouTubeAvailable && profile.autoplay &&
                 AnimeDiscovery.metadataEnabled && box.get(SettingKey.homeYouTubePreview) == true &&
                 box.get(SettingKey.homeAnimations) != false && !MediaQuery.disableAnimationsOf(context) &&
@@ -1214,7 +1226,7 @@ class _DetailPageState extends State<DetailPage> {
                 profile: profile, scroll: c.scrollController,
                 allowed: () => mounted && c.sourceAvailable && !_openingEpisode &&
                     _trailer == null && !_music.playing && !_music.loading &&
-                    AnimeDiscovery.metadataEnabled && box.get(SettingKey.detailAutoplay) == true &&
+                    AnimeDiscovery.metadataEnabled && JiruHubStorage.detailAutoplay &&
                     box.get(SettingKey.homeYouTubePreview) == true,
                 resolve: (token, current) => resolveDetailTrailer(
                   title: presentation.title, budget: profile.previewResolveTimeout,
@@ -1247,7 +1259,7 @@ class _DetailPageState extends State<DetailPage> {
                 ? const {}
                 : EpisodeProgressStore.canonicalSnapshot(
                     catalog,
-                    box.get(SettingKey.episodeProgress),
+                    JiruHubStorage.getSetting(SettingKey.episodeProgress),
                   ),
             originPackage: widget.package,
             onUnifiedPlay: _playUnified,
@@ -1264,7 +1276,7 @@ class _DetailPageState extends State<DetailPage> {
                 ? _editEquivalences
                 : null,
             progress: EpisodeProgressStore.decodeTitle(
-              box.get(SettingKey.episodeProgress),
+              JiruHubStorage.getSetting(SettingKey.episodeProgress),
               widget.package,
               widget.url,
             ),

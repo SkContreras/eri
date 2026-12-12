@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jiruhub/data/services/source_quality.dart';
-import 'package:jiruhub/data/services/hls_source_manifest.dart';
+import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/unified_playback_selection.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -55,6 +54,60 @@ high.m3u8
     expect(UnifiedPlaybackSelection.choose(rows,const SourcePreference(mode:SourceMode.manual,package:'missing'),history),isNull);
   });
 
+  test('automatic selection prefers native playback within the same audio and edition', () {
+    final site = destination('Web'), media = destination('Media');
+    final browser = (destination: site, watch: ExtensionBangumiWatch(
+      type: ExtensionWatchBangumiType.browser, url: 'https://catalogue.example/episode'),
+      manifest: null, extractionMs: 1);
+    SourceObservation history(EpisodeDestination d) => const SourceObservation();
+    final choices = <PreparedEpisode>[browser, prepared(media, null)];
+    for (final mode in [SourceMode.auto, SourceMode.quality, SourceMode.stability, SourceMode.data]) {
+      expect(UnifiedPlaybackSelection.choose(choices, SourcePreference(mode: mode),
+          history)?.destination, media);
+    }
+    for (final mode in [SourceMode.manual, SourceMode.favorite]) {
+      expect(UnifiedPlaybackSelection.choose(choices, SourcePreference(mode: mode, package: 'Web'),
+          history)?.destination, site);
+    }
+    final dubbed = destination('Dubbed', audio: 'Latino');
+    expect(UnifiedPlaybackSelection.choose([browser, prepared(dubbed, null)],
+        const SourcePreference(), history)?.destination, site);
+    expect(UnifiedPlaybackSelection.choose([browser], const SourcePreference(), history)?.destination, site);
+  });
+
+  test('a failed first server does not discard real alternatives or send an error URI externally', () {
+    final choice = (destination: destination('A'), watch: ExtensionBangumiWatch(
+        type: ExtensionWatchBangumiType.hls, url: 'error://no-playable-server',
+        headers: {'X-Servers': '{"broken":"file:///etc/test","B":"https://player.example/episode"}'}),
+        manifest: null, extractionMs: 10);
+    SourceObservation history(EpisodeDestination d) => const SourceObservation();
+    expect(EpisodePlaybackOptions.serverMap(choice.watch.headers!['X-Servers']),
+        {'B': 'https://player.example/episode'});
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history), choice);
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history, builtIn: false), isNull);
+    choice.watch.headers = {'X-Servers': '{broken'};
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history), isNull);
+    choice.watch.headers = {'X-Netu-Alts': '["https://cdn.example/episode.mp4"]'};
+    expect(UnifiedPlaybackSelection.choose([choice], const SourcePreference(), history), choice);
+  });
+
+  test('alternative streams keep separate media types and never inherit private headers', () {
+    final primary = ExtensionBangumiWatch(type: ExtensionWatchBangumiType.mp4,
+      url: 'https://cdn.example/episode.mp4', headers: {
+        'Cookie': 'private', 'Referer': 'https://catalogue.example/series', 'Authorization': 'private',
+      });
+    EpisodePlaybackOptions.attachAlternatives(primary, [
+      {'type': 'mp4', 'url': primary.url}, null,
+      {'type': 'hls', 'url': 'https://cdn.example/episode.m3u8'},
+      {'type': 'hls', 'url': 'file:///etc/test'},
+      {'type': 'browser', 'url': 'https://other.example/'},
+      {'type': 'mp4', 'url': 'https://user:pass@cdn.example/episode.mp4'},
+    ]);
+    expect(primary.publicStreams.single.type, ExtensionWatchBangumiType.hls);
+    expect(primary.publicStreams.single.headers, {'Referer': 'https://catalogue.example/series'});
+    expect(primary.downloadAlternatives, isEmpty);
+  });
+
   test('HLS pairs variant URI with quoted codecs, average bitrate, FPS and HDR',(){
     final m=HlsSourceManifest.parse(master,uri)!;
     expect(m.variants.length,2);
@@ -83,6 +136,37 @@ high.m3u8
     final m=HlsSourceManifest.parse(master.replaceFirst('1280x720','1920x1080'),uri)!;
     expect(m.qualityFor(null,1080,1920),isNull);
     expect(m.qualityFor(m.variants.first.uri,1080,1920)?.codec,'HEVC');
+  });
+  test('a malformed or self-referencing row cannot mask a valid rendition', () {
+    final m = HlsSourceManifest.parse(master.replaceFirst('#EXTM3U',
+        '#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nhigh.m3u8\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=320x180\nmaster.m3u8'), uri)!;
+    expect(m.variants.length, 2);
+    expect(m.variants.first.quality.label, contains('23.976 fps'));
+    expect(m.qualityFor(null, 1080, null), isNull);
+    expect(m.qualityFor(null, 1080, 1440), isNull);
+  });
+  test('only the last advancing frame can identify the recorded variant', () {
+    final m = HlsSourceManifest.parse(master, uri)!;
+    final session = PlaybackQualitySession();
+    for (final ms in [0, 500, 1000, 1500]) {
+      session.tick(now: ms, positionMs: ms, playing: ms < 1500, buffering: false,
+          eligible: true, height: 1080, width: ms == 1000 ? 1440 : 1920);
+    }
+    expect(session.sampledWidth, 1440);
+    expect(m.qualityFor(null, session.sampledHeight, session.sampledWidth), isNull);
+    final sample = session.finish(stream: m.variants.first.quality)!;
+    final history = const SourceObservation().record(sample, 1500);
+    expect(history.height, 1080);
+    expect(history.width, 1440);
+    expect(history.stream, isNull);
+    expect(SourceObservation.decode({
+      ...history.toJson(), 'stream': m.variants.first.quality.toJson(),
+    }).stream, isNull);
+    final valid = SourceObservation.decode({
+      ...history.toJson(), 'width': 1920, 'stream': m.variants.first.quality.toJson(),
+    });
+    expect(valid.stream?.bitrate, 6000000);
   });
   test('automatic, quality, stability and data scores use different evidence',(){
     const stable=SourceObservation(height:720,attempts:30,successes:30,startMs:500,playedMs:600000);

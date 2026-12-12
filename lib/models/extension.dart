@@ -362,12 +362,23 @@ class ExtensionNetworkLog {
   String url;
   String method;
   int? statusCode;
+  // Queue time belongs to the operation, not to each individual HTTP call.
+  final int? queueUs;
+  int? durationUs;
+  int? httpUs;
+  int? decodeUs;
+  String? failure;
 
   ExtensionNetworkLog({
     required this.extension,
     required this.url,
     required this.method,
     this.statusCode,
+    this.queueUs,
+    this.durationUs,
+    this.httpUs,
+    this.decodeUs,
+    this.failure,
     this.responseBody,
     this.requestBody,
     this.requestHeaders,

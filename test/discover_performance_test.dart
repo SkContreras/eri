@@ -128,14 +128,17 @@ void main() {
       ['A1','B1','C1','A2','C2','A3']);
   });
 
-  test('thumbnail dimensions are bucketed, DPR-aware and bounded', () {
-    expect(DiscoverThumbnail.decodeSize(const Size(150,220),1),(width:192,height:256));
-    expect(DiscoverThumbnail.decodeSize(const Size(151,221),1),(width:192,height:256));
-    expect(DiscoverThumbnail.decodeSize(const Size(150,220),2),(width:320,height:448));
+  test('thumbnail dimensions follow physical pixels within profile bounds', () {
+    expect(DiscoverThumbnail.decodeSize(const Size(150,220),1),(width:150,height:220));
+    expect(DiscoverThumbnail.decodeSize(const Size(151,221),1.25),(width:189,height:277));
+    expect(DiscoverThumbnail.decodeSize(const Size(150,220),2),(width:300,height:440));
+    expect(DiscoverThumbnail.decodeSize(const Size(19,27),1),(width:19,height:27));
+    expect(DiscoverThumbnail.decodeSize(const Size(.1,.5),1),(width:1,height:1));
+    expect(DiscoverThumbnail.decodeSize(Size.infinite,1),(width:384,height:576));
     expect(DiscoverThumbnail.decodeSize(const Size(4000,4000),3),(width:384,height:576));
     final provider = DiscoverThumbnail.provider('https://example.invalid/a.png',null,const Size(150,220),2) as ResizeImage;
-    expect(provider.width,320);
-    expect(provider.height,448);
+    expect(provider.width,300);
+    expect(provider.height,440);
     expect(provider.policy,ResizeImagePolicy.fit);
     expect(provider.allowUpscaling,isFalse);
   });
@@ -162,8 +165,19 @@ void main() {
       sources:[row],query:'',type:null,controller:controller,
       onSearch:(_) {},onType:(_) {},onMore:() {},onSource:(_) {},
     ))));
-    expect(find.byType(DiscoverPoster).evaluate().length,lessThan(80));
-    expect(find.byType(DiscoverPoster),findsWidgets);
+    await tester.pumpAndSettle();
+    final posters = find.byType(DiscoverPoster);
+    final first = tester.element(posters.first);
+    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
+    expect(posters.evaluate().length, inExclusiveRange(0, 80));
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(first.mounted, isFalse);
+    expect(posters.evaluate().length, inExclusiveRange(0, 80));
+    expect(tester.widget<DiscoverPoster>(posters.last).title, 'Title 239');
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(tester.widget<DiscoverPoster>(posters.first).title, 'Title 0');
     expect(tester.takeException(),isNull);
   });
 

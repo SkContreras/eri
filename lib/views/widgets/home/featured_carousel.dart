@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/data/services/image_disk_cache.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
@@ -87,7 +88,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
       final profile = widget.profile;
       try {
         await precacheImage(ResizeImage(ExtendedNetworkImageProvider(source!,
-          headers: headers, cache: true, cacheKey: requestKey),
+          headers: headers, cache: true, cacheKey: ImageDiskCache.requested(requestKey)),
           width: widget.profile.imageWidth, allowUpscaling: false),
           context, onError: (_, __) { _lastPreload = null; });
       } finally {
