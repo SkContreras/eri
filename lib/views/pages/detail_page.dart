@@ -32,6 +32,7 @@ import 'package:jiruhub/views/widgets/detail/detail_music_section.dart';
 import 'package:jiruhub/views/widgets/detail/detail_music_tab.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/router/catalog_navigation.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 import 'package:jiruhub/views/widgets/detail/episode_timeline_dialog.dart';
@@ -96,7 +97,8 @@ class DetailPage extends StatefulWidget {
           preventDuplicates: false,
         );
       } else {
-        await GoRouter.of(context).push<void>(
+        await pushCatalogPage(
+          GoRouter.of(context),
           location,
           extra: scene ?? history ?? hint,
         );

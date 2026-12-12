@@ -12,25 +12,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Consultar muestra pública de Kitsu
+      - name: Comprobar miniaturas disponibles en metadatos públicos
         run: |
           python3 - <<'PY'
-          import json,urllib.request,urllib.parse
-          def read(path,args):
-              try:
-                  url='https://kitsu.app/api/edge/'+path+'?'+urllib.parse.urlencode(args)
-                  with urllib.request.urlopen(urllib.request.Request(url,headers={'Accept':'application/vnd.api+json'}),timeout=8) as res:
-                      d=json.load(res)
-                      print('KITSU',path,res.status,res.url,len(d['data']),str(d['data'][0] if d['data'] else None)[:1450])
-              except Exception as e: print('KITSU',path,str(e))
-          args={'filter[externalSite]':'myanimelist/anime','filter[externalId]':'1','page[limit]':10}
-          read('mappings',args)
-          read('mappings',dict(args,include='item'))
-          read('episodes',{'filter[mediaId]':1,'filter[mediaType]':'Anime','filter[number]':','.join(map(str,range(1,21))),'page[limit]':20,'page[offset]':0,'sort':'number'})
+          import json,urllib.request
+          for mid in (1,52991,48926):
+              for service in ('AniList','Jikan'):
+                  try:
+                      if service=='AniList':
+                          q='query($mal:Int!){Media(idMal:$mal,type:ANIME,isAdult:false){id idMal streamingEpisodes{title thumbnail}}}'
+                          req=urllib.request.Request('https://graphql.anilist.co',data=json.dumps({'query':q,'variables':{'mal':mid}}).encode(),headers={'Content-Type':'application/json'})
+                      else: req='https://api.jikan.moe/v4/anime/'+str(mid)+'/videos/episodes?page=1'
+                      with urllib.request.urlopen(req,timeout=7) as res:
+                          d=json.load(res)
+                          rows=d['data']['Media']['streamingEpisodes'] if service=='AniList' else d['data']
+                          print('ART',mid,service,len(rows),str(rows[:1])[:440],str(d.get("pagination"))[:140])
+                  except Exception as e: print('ART',mid,service,str(e))
           PY
       - name: Reproducir cambio de pestaña
         run: |
           git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
           flutter pub get
-          flutter test --no-pub -r expanded test/detail_navigation_regression_test.dart --plain-name 'sidebar'
+          flutter test --no-pub -r expanded test/detail_navigation_regression_test.dart test/episode_artwork_widgets_test.dart test/kitsu_episode_artwork_test.dart
