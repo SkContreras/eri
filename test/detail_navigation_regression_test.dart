@@ -137,6 +137,22 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('watch now skips empty groups and preserves the source index', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final actions = <(int, int)>[];
+    final detail = ExtensionDetail(title: 'Series', episodes: [
+      ExtensionEpisodeGroup(title: 'Empty', urls: []),
+      ExtensionEpisodeGroup(title: 'Sub', urls: [ep(3), ep(1), ep(2)]),
+    ]);
+    await tester.pumpWidget(fixture(scroll, detail,
+        onPlay: (group, index) => actions.add((group, index))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('detail-resume')));
+    expect(actions, [(1, 1)]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('same-title releases stay selectable and a repeated URL appears once', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1250, 1080);

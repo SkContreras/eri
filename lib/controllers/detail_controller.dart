@@ -1006,8 +1006,14 @@ class DetailPageController extends GetxController {
     if (!_closed) {
       history.value = null;
       final groups = detail?.episodes;
-      if (groups == null || selectEpGroup.value >= groups.length ||
-          selectEpGroup.value < 0) selectEpGroup.value = 0;
+      final selected = selectEpGroup.value;
+      if (groups == null || groups.isEmpty) {
+        selectEpGroup.value = 0;
+      } else if (selected < 0 || selected >= groups.length ||
+          (type == ExtensionType.bangumi && groups[selected].urls.isEmpty)) {
+        final first = groups.indexWhere((group) => group.urls.isNotEmpty);
+        selectEpGroup.value = first < 0 ? 0 : first;
+      }
     }
   }
 

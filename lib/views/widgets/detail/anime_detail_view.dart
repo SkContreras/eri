@@ -394,13 +394,13 @@ abstract final class DetailEpisodeLayout {
     List<ExtensionEpisodeGroup> groups,
     int selected,
   ) {
-    if (selected >= 0 &&
-        selected < groups.length &&
-        groups[selected].urls.isNotEmpty) {
-      return (group: selected, index: 0);
-    }
-    final index = groups.indexWhere((g) => g.urls.isNotEmpty);
-    return index < 0 ? null : (group: index, index: 0);
+    final group = selected >= 0 &&
+            selected < groups.length &&
+            groups[selected].urls.isNotEmpty
+        ? selected
+        : groups.indexWhere((g) => g.urls.isNotEmpty);
+    if (group < 0) return null;
+    return (group: group, index: ordered(groups[group].urls, false).first);
   }
 
   static EpisodeProgress? progress(
