@@ -17,13 +17,13 @@
 
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.9 | Cómo usarla |
+| Sistema | Descarga de la versión 0.1.10 | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.9/sameeri-0.1.9-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.9/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.9/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-0.1.10-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.9/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&

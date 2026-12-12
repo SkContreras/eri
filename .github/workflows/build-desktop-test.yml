@@ -65,6 +65,8 @@ jobs:
         run: |
           bash scripts/build-release.sh
           git diff --exit-code -- pubspec.lock
+      - name: Verificar actualización, navegación y miniaturas
+        run: flutter test --no-pub --reporter expanded test/application_update_test.dart test/detail_navigation_regression_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart
       - name: Identificar y empaquetar la actualización
         run: |
           python3 - <<'PY'
@@ -193,7 +195,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar preferencias y arranque del reproductor en Windows
         run: |
-          flutter test --no-pub --reporter expanded test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
+          flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar Inicio, historial y navegación de fichas en Windows
         run: |
@@ -281,7 +283,7 @@ jobs:
   publish:
     needs: [linux-x64, windows-x64]
     if: >-
-      github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: Sameeri v0.1.9')
+      github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: Sameeri v0.1.10 ')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -294,22 +296,51 @@ jobs:
         with:
           name: sameeri-windows-x86_64-test
           path: windows
-      - name: Verificar los paquetes y publicar Sameeri 0.1.9
+      - name: Verificar los paquetes y publicar Sameeri 0.1.10
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: '0.1.10'
         run: |
           set -euo pipefail
+          tag="v$VERSION"
+          tar -xOzf linux/sameeri-linux-x86_64.tar.gz bundle/build-info.json | cmp - linux/bundle/build-info.json
+          tar -xOzf linux/sameeri-linux-update-kit.tar.gz sameeri-update/bundle/build-info.json | cmp - linux/bundle/build-info.json
+          unzip -p windows/sameeri-windows-x86_64.zip build-info.json | cmp - windows/x64/runner/Release/build-info.json
           for platform in linux/bundle windows/x64/runner/Release; do
-            jq -e --arg sha "$GITHUB_SHA" '.source_commit == $sha and .version == "0.1.9+7"' "$platform/build-info.json"
+            jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION+9" \
+              '.source_commit == $sha and .source_branch == "main" and .version == $version' "$platform/build-info.json"
           done
-          files=(linux/sameeri-linux-x86_64.tar.gz linux/sameeri-linux-update-kit.tar.gz windows/sameeri-windows-x86_64.zip windows/*-windows-x64-autosetup.exe)
-          test "${#files[@]}" -eq 4
+          files=(linux/sameeri-linux-x86_64.tar.gz linux/sameeri-linux-update-kit.tar.gz windows/sameeri-windows-x86_64.zip "windows/sameeri-$VERSION-windows-x64-autosetup.exe")
           assets=()
           for file in "${files[@]}"; do
             test -s "$file"
             (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
             assets+=("$file" "$file.sha256")
           done
-          gh release create v0.1.9 "${assets[@]}" --repo "$GITHUB_REPOSITORY" --latest \
-            --title "Sameeri 0.1.9" --notes "Nueva ficha de anime con protección de spoilers, reanudación de episodios, paletas dinámicas y mejoras de fluidez en Linux. Incluye instalador y ZIP para Windows, paquete y kit de actualización para Linux x86_64 y sumas SHA-256."
-          gh release view v0.1.9 --repo "$GITHUB_REPOSITORY" --json assets,isDraft,url
+          cat > notes.md <<'NOTES'
+          ## Fichas de anime y miniaturas
+
+          - Vuelve a abrir fichas desde Inicio y Descubrir después de cambiar de catálogo con la barra lateral.
+          - Si Kitsu no devuelve miniaturas y tienes los metadatos activados, Sameeri consulta AniList para esa temporada.
+          - Puedes reintentar una temporada vacía de TMDB. Al cambiar de temporada, las respuestas anteriores ya no sustituyen las imágenes actuales.
+
+          ## Actualización desde 0.1.9
+
+          Las dos compilaciones de 0.1.9 pueden detectar esta versión desde la aplicación. Si prefieres actualizar manualmente, cierra Sameeri y elige el paquete de tu sistema.
+
+          - **Linux x86-64** · Usa `sameeri-linux-update-kit.tar.gz` para conservar el perfil y el lanzador.
+          - **Windows x64** · Usa el instalador EXE o descarga el ZIP para la edición portátil.
+
+          Cada paquete tiene un archivo `.sha256` para comprobar la descarga.
+          NOTES
+          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --latest \
+            --target "$GITHUB_SHA" --title "Sameeri $VERSION" --notes-file notes.md
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir verified
+          for asset in "${assets[@]}"; do
+            cmp "$asset" "verified/$(basename "$asset")"
+            sha256sum "$asset"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" | jq -e --arg sha "$GITHUB_SHA" '.object.sha == $sha'
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg tag "$tag" '
+            select(.tag_name == $tag and .draft == false and .prerelease == false and (.assets | length) == 8)
+            | {html_url, tag_name, assets: [.assets[].name]}'

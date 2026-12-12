@@ -15,18 +15,18 @@ void main() {
   });
 
   test('desktop updates require the matching package and checksum', () {
-    const installer = 'sameeri-0.1.7-windows-x64-autosetup.exe';
+    const installer = 'sameeri-0.1.10-windows-x64-autosetup.exe';
     final assets = [
       {'name': LinuxUpdater.archiveName},
       {'name': LinuxUpdater.manifestName},
       {'name': installer},
     ];
     expect(LinuxUpdater.hasAssets(assets), isTrue);
-    expect(WindowsUpdater.hasAssets(assets, 'v0.1.7'), isFalse);
+    expect(WindowsUpdater.hasAssets(assets, 'v0.1.10'), isFalse);
 
     assets.add({'name': '$installer.sha256'});
-    expect(WindowsUpdater.hasAssets(assets, 'v0.1.7'), isTrue);
-    expect(WindowsUpdater.hasAssets(assets, 'v0.1.8'), isFalse);
-    expect(WindowsUpdater.hasAssets(assets, 'v0.1.7-beta'), isFalse);
+    expect(WindowsUpdater.hasAssets(assets, 'v0.1.10'), isTrue);
+    expect(WindowsUpdater.hasAssets(assets, 'v0.1.9'), isFalse);
+    expect(WindowsUpdater.hasAssets(assets, 'v0.1.10-beta'), isFalse);
   });
 }
