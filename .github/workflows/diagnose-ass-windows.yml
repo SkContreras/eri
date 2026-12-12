@@ -1,0 +1,76 @@
+name: Aislar la composición y cierre de subtítulos en Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/global-integration]
+    paths: ['.github/workflows/diagnose-ass-windows.yml']
+permissions:
+  contents: read
+jobs:
+  subtitles:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      PUB_CACHE: ${{ github.workspace }}\probe-cache
+      ERI_NATIVE_OFFLINE_TEST: '1'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar herramientas
+        shell: pwsh
+        run: |
+          $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
+          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            "C:\ProgramData\chocolatey\bin" >> $env:GITHUB_PATH
+          }
+      - name: Registrar etapas solo en la copia de pruebas
+        shell: pwsh
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $target = 'test/episode_stream_native_test.dart'
+          $s = Get-Content -Raw $target
+          $s = $s.Replace('await renderer.prepare();', "print('ASS init'); await renderer.prepare();")
+          $s = $s.Replace('await player.setSubtitleTrack(track);', "print('ASS select'); await player.setSubtitleTrack(track);")
+          $s = $s.Replace('final clean = (await', "print('ASS capture'); final clean = (await")
+          $s = $s.Replace('await player.setSubtitleTrack(next);', "print('ASS switch'); await player.setSubtitleTrack(next);")
+          $s = $s.Replace('await renderer.close();', "print('ASS close'); await renderer.close();")
+          $s = $s.Replace('await player.dispose();', "print('ASS dispose'); await player.dispose();")
+          $s = $s.Replace('await MediaKit.waitForPendingDisposals();', "print('ASS drain'); await MediaKit.waitForPendingDisposals(); print('ASS drained');")
+          Set-Content -Path $target -Value $s -Encoding utf8
+      - name: Comparar las dos distribuciones de libmpv
+        shell: pwsh
+        run: |
+          $failed = 0
+          foreach ($v in @('1.0.11', '1.0.12')) {
+            if ($v -eq '1.0.12') {
+              dart pub cache add media_kit_libs_windows_video --version $v
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+            Get-Content "$env:PUB_CACHE/hosted-hashes/pub.dev/media_kit_libs_windows_video-$v.sha256"
+            $cmake = Get-Content "$env:PUB_CACHE/hosted/pub.dev/media_kit_libs_windows_video-$v/windows/CMakeLists.txt" -Raw
+            $archive = [regex]::Match($cmake, 'mpv-dev-x86_64-[\w.\-]+\.7z').Value
+            $url = [regex]::Match($cmake, 'https://github.com/media-kit/[a-zA-Z0-9_-]+/releases/download/[^/]+/').Value
+            if (!$archive -or !$url) { throw 'Falta la distribución fijada por CMake' }
+            Write-Host "$v $url$archive"
+            Invoke-WebRequest -Uri "$url$archive" -OutFile $archive
+            $digest = (Get-FileHash $archive -Algorithm MD5).Hash.ToLowerInvariant()
+            if (!$cmake.Contains($digest)) { throw "El archivo no corresponde al paquete $v" }
+            7z x -o"$v" -y $archive | Out-Null
+            $env:ERI_TEST_LIBMPV = (Get-ChildItem -Recurse $v -Filter libmpv-2.dll | Select-Object -First 1).FullName
+            if (!$env:ERI_TEST_LIBMPV) { throw 'No se encontró libmpv' }
+            Get-FileHash $env:ERI_TEST_LIBMPV
+            $start = Get-Date
+            flutter test --no-pub --reporter expanded test/episode_stream_native_test.dart
+            if ($LASTEXITCODE) {
+              $failed++
+              Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start; Level=2} -ErrorAction SilentlyContinue | Select-Object -First 3 -ExpandProperty Message
+            }
+          }
+          if ($failed -eq 2) { throw 'Fallaron ambas distribuciones' }
+          exit 0
