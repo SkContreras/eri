@@ -64,6 +64,7 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
+  "episode_web.cc"
   "flutter_terminal_shutdown.cc"
   "terminal_shutdown_registry.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -84,7 +85,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     "-Wl,--push-state,--no-as-needed" gcc_s "-Wl,--pop-state")
 endif()
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
-target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
+pkg_check_modules(EPISODE_WEB REQUIRED IMPORTED_TARGET webkit2gtk-4.1>=2.40)
+target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK PkgConfig::EPISODE_WEB)
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

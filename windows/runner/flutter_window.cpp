@@ -11,6 +11,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+std::shared_ptr<EpisodeWeb> RegisterEpisodeWeb(flutter::BinaryMessenger*, HWND);
+
 namespace {
 constexpr size_t kSceneClipboardLimit = 24u * 1024u * 1024u;
 constexpr int kSceneClipboardMaxSide = 960;
@@ -222,6 +224,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  episode_web_ = RegisterEpisodeWeb(flutter_controller_->engine()->messenger(),
+      flutter_controller_->view()->GetNativeWindow());
   clipboard_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "sameeri/anime_scene_clipboard",
       &flutter::StandardMethodCodec::GetInstance());
@@ -273,6 +277,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   if (flutter_controller_) {
+    episode_web_.reset();
     clipboard_channel_.reset();
     flutter_controller_ = nullptr;
   }

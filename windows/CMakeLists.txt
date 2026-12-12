@@ -57,6 +57,17 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Share the single, pinned and hash-verified WebView2 SDK of webview_core.
+get_target_property(EPISODE_WEB_INCLUDES webview_core_plugin INCLUDE_DIRECTORIES)
+get_target_property(EPISODE_WEB_LINKS webview_core_plugin LINK_LIBRARIES)
+list(FILTER EPISODE_WEB_INCLUDES INCLUDE REGEX "build/native/include$")
+list(FILTER EPISODE_WEB_LINKS INCLUDE REGEX "WebView2LoaderStatic[.]lib$")
+if(NOT EPISODE_WEB_INCLUDES OR NOT EPISODE_WEB_LINKS)
+  message(FATAL_ERROR "WebView2 SDK missing from webview_core")
+endif()
+target_include_directories(${BINARY_NAME} SYSTEM PRIVATE ${EPISODE_WEB_INCLUDES})
+target_link_libraries(${BINARY_NAME} PRIVATE ${EPISODE_WEB_LINKS} ole32 shlwapi version)
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
