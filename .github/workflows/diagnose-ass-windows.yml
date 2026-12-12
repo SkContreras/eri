@@ -68,7 +68,7 @@ jobs:
             if (!$env:ERI_TEST_LIBMPV) { throw 'No se encontró libmpv' }
             Get-FileHash $env:ERI_TEST_LIBMPV
             $start = Get-Date
-            flutter test --no-pub --reporter expanded --plain-name 'native ASS' test/episode_stream_native_test.dart
+            flutter test --no-pub --reporter expanded test/episode_stream_native_test.dart
             if ($LASTEXITCODE) {
               $failed++
               Start-Sleep -Seconds 2
