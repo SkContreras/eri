@@ -107,6 +107,21 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
     EventRegistrationToken token{};
     const auto weak = weak_from_this();
     const auto id = id_;
+    ComPtr<ICoreWebView2_8> audio;
+    if (SUCCEEDED(web_.As(&audio))) {
+      audio->add_IsDocumentPlayingAudioChanged(
+          Callback<ICoreWebView2IsDocumentPlayingAudioChangedEventHandler>(
+              [weak, id](ICoreWebView2*, IUnknown*) -> HRESULT {
+                auto self = weak.lock();
+                ComPtr<ICoreWebView2_8> current;
+                BOOL playing = FALSE;
+                if (self && self->id_ == id && SUCCEEDED(self->web_.As(&current)) &&
+                    SUCCEEDED(current->get_IsDocumentPlayingAudio(&playing)) && playing) {
+                  self->Notify("audio");
+                }
+                return S_OK;
+              }).Get(), &token);
+    }
     if (FAILED(web_->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
         [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
           return args->put_Handled(TRUE);

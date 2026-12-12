@@ -40,7 +40,8 @@ constexpr char kShow[] = R"JS((() => {
 constexpr char kSample[] = R"JS((() => {
   const frame = document[Symbol.for('sameeri.episode.frame')]?.('sample');
   if (frame) return frame;
-  const candidates = Array.from(document.querySelectorAll('video')).slice(0,16);
+  const candidates = Array.from(document.querySelectorAll('video')).slice(0,16)
+    .filter(e => e.clientWidth > 0 && e.clientHeight > 0);
   const v = candidates.filter(e => e.videoWidth && e.videoHeight && e.readyState >= 2)
     .sort((a,b) => Number(a.paused)-Number(b.paused) ||
       b.clientWidth*b.clientHeight - a.clientWidth*a.clientHeight)[0];
@@ -50,7 +51,8 @@ constexpr char kSample[] = R"JS((() => {
     v.paused ? 0 : 1, v.ended ? 1 : 0];
 })())JS";
 
-// Only the AnimeYT document and its direct MyTsumi frame participate.
+// AnimeYT receives reports only from its visible MyTsumi player. Providers
+// embedded one level deeper may only report to their direct parent.
 // No app bridge is exposed. Only bounded numeric playback observations cross
 // the origin boundary. Server buttons are chosen by the user, never crawled.
 constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
@@ -86,7 +88,39 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
     };
     return;
   }
-  if (window === top || parent !== top || location.origin !== player) return;
+  if (window === top) return;
+  const providers = [null, 'https://bysesukior.com', null, 'https://mega.nz',
+    'https://ok.ru', 'https://ytplay.rpmvid.com', 'https://player.abyssplayer.com'];
+  const mediaTopic = topic + '.media';
+  const watchChanges = send => {
+    for (const name of ['playing','pause','ended','error']) {
+      document.addEventListener(name, event => {
+        if (event.target?.tagName === 'VIDEO') send();
+      }, true);
+    }
+  };
+  const validMedia = v => Array.isArray(v) && (v.length === 0 ||
+    (v.length === 1 && v[0] === -1) || (v.length === 6 && v.every(Number.isSafeInteger)));
+  const hasError = () => /no se pudo cargar esta fuente|la fuente del v[ií]deo no est[aá] disponible|site unavailable/i
+    .test((document.body?.innerText || '').slice(0,1800));
+  if (parent !== top) {
+    if (parent.parent !== top || (!local && !providers.includes(location.origin))) return;
+    const send = () => {
+      const v = sample();
+      if (validMedia(v)) parent.postMessage({topic:mediaTopic, value:!v.length && hasError() ? [-1] : v}, player);
+    };
+    window.addEventListener('message', event => {
+      if (event.origin !== player || event.source !== parent ||
+          event.data?.topic !== mediaTopic) return;
+      const cmd = event.data.action;
+      if (cmd === 'sample') send();
+      if (cmd === 'hide') hide();
+      if (cmd === 'show') show();
+    });
+    watchChanges(send);
+    return;
+  }
+  if (location.origin !== player) return;
   const names = ['byse','omega','mega','ok','epsilon','abyss'];
   const available = () => {
     const entries = [];
@@ -99,38 +133,62 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
     }
     return entries;
   };
-  function report() {
+  function selection() {
     let mask = 0, current = 0;
     for (const [id,b] of available()) {
       mask |= 1 << (id-1);
       if (b.classList.contains('is-active')) current = id;
     }
-    const v = sample();
+    const origin = local && providers[current] ? location.origin : providers[current];
+    if (origin) {
+      for (const f of document.querySelectorAll('iframe')) {
+        if (!f.clientWidth || !f.clientHeight || !f.src || !f.contentWindow) continue;
+        try {
+          if (new URL(f.src).origin === origin) return {mask,current,origin,child:f.contentWindow};
+        } catch (_) {}
+      }
+    }
+    return {mask,current};
+  }
+  function report({mask,current}, v) {
     const intro = document.querySelector('a#mytsumi-intro-play');
-    const failed = v[0] === -1 || (!v.length && mask &&
-      /no se pudo cargar esta fuente/i.test((document.body?.innerText || '').slice(0,1800)));
+    const failed = v[0] === -1 || (!v.length && mask && hasError());
     const phase = failed ? 3 : v.length === 6 ? 4 : intro?.clientWidth ? 1 : 2;
     const value = [7,phase,current,mask];
     if (phase === 4) value.push(...v);
     parent.postMessage({topic, value}, site);
   }
   window.addEventListener('message', event => {
+    if (event.data?.topic === mediaTopic && event.source && event.source !== parent) {
+      // Re-evaluate on receipt. A previous provider may still be responding.
+      const state = selection();
+      if (event.origin !== state.origin || event.source !== state.child) return;
+      const v = event.data.value;
+      if (!validMedia(v)) return;
+      report(state, v);
+      return;
+    }
     if (event.source !== parent || event.origin !== site || event.data?.topic !== topic) return;
     const cmd = event.data.action;
-    if (cmd === 'hide') return hide();
-    if (cmd === 'show') return show();
+    if (cmd === 'sample' || cmd === 'hide' || cmd === 'show') {
+      const state = selection();
+      if (state.child) state.child.postMessage({topic:mediaTopic, action:cmd}, state.origin);
+      if (cmd === 'hide') return hide();
+      if (cmd === 'show') return show();
+      // An opaque or slow player still exposes its server selector.
+      report(state, state.child ? [] : sample());
+      return;
+    }
     if (Number.isInteger(cmd) && cmd >= 1 && cmd <= names.length) {
       const entry = available().find(([id]) => id === cmd);
       if (entry && !entry[1].classList.contains('is-active')) entry[1].click();
       return;
     }
-    if (cmd === 'sample') report();
   });
-  for (const name of ['playing','pause','ended','error']) {
-    document.addEventListener(name, event => {
-      if (event.target?.tagName === 'VIDEO') report();
-    }, true);
-  }
+  watchChanges(() => {
+    const state = selection();
+    if (!state.child) report(state, sample());
+  });
 }))JS";
 
 inline std::string FrameScript() {

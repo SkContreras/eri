@@ -69,6 +69,9 @@ void main() {
       await fire('sample', '[]');
       await tester.pump(const Duration(seconds: 20));
       expect(calls.where((c) => c.method == 'sample'), hasLength(1));
+      await fire('audio', '');
+      expect(calls.where((c) => c.method == 'sample'), hasLength(2));
+      expect(find.text('Playing'), findsNothing);
       await fire('navigation', '');
       await fire('ready', '403');
       expect(find.textContaining('HTTP 403'), findsOneWidget);

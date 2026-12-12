@@ -105,6 +105,9 @@ gboolean CancelChooser(WebKitWebView*, WebKitFileChooserRequest* request, Host*)
 gboolean CancelDialog(WebKitWebView*, WebKitScriptDialog*, Host*) { return TRUE; }
 WebKitWebView* Popup(WebKitWebView*, WebKitNavigationAction*, Host*) { return nullptr; }
 void Download(WebKitWebContext*, WebKitDownload* download, Host*) { webkit_download_cancel(download); }
+void AudioChanged(WebKitWebView* view, GParamSpec*, Host* h) {
+  if (view == h->web && webkit_web_view_is_playing_audio(view)) Notify(h, "audio");
+}
 void Terminated(WebKitWebView*, WebKitWebProcessTerminationReason, Host* h) { Notify(h, "failed"); }
 void Destroyed(GtkWidget* view, Host* h) {
   g_object_set_data(G_OBJECT(view), "episode-host", nullptr);
@@ -170,6 +173,7 @@ bool Open(Host* h, FlValue* args) {
   g_signal_connect(web, "run-file-chooser", G_CALLBACK(CancelChooser), h);
   g_signal_connect(web, "script-dialog", G_CALLBACK(CancelDialog), h);
   g_signal_connect(web, "create", G_CALLBACK(Popup), h);
+  g_signal_connect(web, "notify::is-playing-audio", G_CALLBACK(AudioChanged), h);
   g_signal_connect(web, "web-process-terminated", G_CALLBACK(Terminated), h);
   g_signal_connect(web, "destroy", G_CALLBACK(Destroyed), h);
   gtk_overlay_add_overlay(h->overlay, GTK_WIDGET(web));

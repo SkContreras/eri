@@ -29,7 +29,7 @@ Future<void> runEpisodeWebProbe() async {
     final base = Uri.parse('http://127.0.0.1:${local.port}/');
     final cookies = <String, bool>{};
     final pages = <String>{'one', 'two', 'three'};
-    var downloads = 0;
+    var downloads = 0, popups = 0;
     final resumed = Completer<void>();
     local.listen((request) async {
       final response = request.response;
@@ -37,6 +37,9 @@ Future<void> runEpisodeWebProbe() async {
       try {
         if (request.headers.host != '127.0.0.1') {
           response.statusCode = 403;
+        } else if (name == 'popup') {
+          popups++;
+          response.statusCode = 204;
         } else if (name == 'denied') {
           response.statusCode = 403;
           response.headers.contentType = ContentType.html;
@@ -57,6 +60,7 @@ Future<void> runEpisodeWebProbe() async {
           response.write('''
             <button class="mytsumi-tab is-active">1 Byse</button>
             <button class="mytsumi-tab" id="second">2 Omega</button>
+            <button class="mytsumi-tab" id="third">3 MEGA</button>
             <button class="mytsumi-tab mytsumi-download-tab">Descargas</button>
             <div id="stage">No se pudo cargar esta fuente.</div>
             <script>
@@ -66,8 +70,18 @@ Future<void> runEpisodeWebProbe() async {
                 document.getElementById("stage").innerHTML =
                   '<video src="/clip" muted autoplay playsinline controls loop></video>';
               };
+              document.getElementById("third").onclick = function () {
+                window.open("/popup", "_blank");
+                document.querySelector(".is-active").classList.remove("is-active");
+                this.classList.add("is-active");
+                document.getElementById("stage").innerHTML =
+                  '<iframe src="/nested" width="360" height="150"></iframe>';
+              };
             </script>
           ''');
+        } else if (name == 'nested') {
+          response.headers.contentType = ContentType.html;
+          response.write('<video src="/clip" muted autoplay playsinline controls loop></video>');
         } else if (name == 'resumed') {
           if (!resumed.isCompleted) resumed.complete();
           response.statusCode = 204;
@@ -110,13 +124,21 @@ Future<void> runEpisodeWebProbe() async {
         if (session.state == EpisodeWebState.failed || session.state == EpisodeWebState.blocked) break;
         if (other && session.playback == WebPlayback.mediaError &&
             session.server == WebServer.byse && !stats.containsKey('firstFailed')) {
-          if (session.confirmed || session.servers.length != 2) throw StateError('Bad frame state');
+          if (session.confirmed || session.servers.length != 3) throw StateError('Bad frame state');
           stats['firstFailed'] = true;
           await session.selectServer(WebServer.omega);
         }
         // Exercise the production polling cadence, without manual refresh.
         final s = session.sample;
-        if (s != null && s.width == 160 && s.height == 90 && s.playing && s.positionMs > 100 && session.confirmed) break;
+        if (s == null || s.width != 160 || s.height != 90 || !s.playing ||
+            s.positionMs <= 100 || !session.confirmed) continue;
+        if (other && session.server == WebServer.omega && !stats.containsKey('recovery')) {
+          stats['recovery'] = session.server!.label;
+          await session.selectServer(WebServer.mega);
+          if (session.confirmed || session.sample != null) throw StateError('Stale server observation');
+          continue;
+        }
+        break;
       }
       final sample = session.sample;
       stats['$page-ms'] = watch.elapsedMilliseconds;
@@ -127,8 +149,10 @@ Future<void> runEpisodeWebProbe() async {
       stats['$page-http'] = session.httpStatus;
       stats['$page-playback'] = session.playback.name;
       if (other) {
-        stats['recovery'] = session.server?.label ?? 'none';
-        if (stats['firstFailed'] != true || session.server != WebServer.omega ||
+        stats['nested'] = session.server?.label ?? 'none';
+        if (stats['firstFailed'] != true || stats['recovery'] != 'Omega' ||
+            session.server != WebServer.mega || session.playback != WebPlayback.playing ||
+            session.observations[WebServer.omega] != WebPlayback.playing ||
             session.observations[WebServer.byse] != WebPlayback.mediaError) {
           throw StateError('Server recovery failed');
         }
@@ -158,6 +182,8 @@ Future<void> runEpisodeWebProbe() async {
     if (!session.denied || session.httpStatus != 403 || session.confirmed || session.sample != null) {
       throw StateError('HTTP denial was not distinguished from playback');
     }
+    stats['popupRequests'] = popups;
+    if (popups != 0) throw StateError('Popup escaped the embedded player');
     stats['rssAfter'] = ProcessInfo.currentRss;
     stats['ok'] = cookies['one'] == false && cookies['two'] == false && cookies['three'] == true;
   } catch (error) {

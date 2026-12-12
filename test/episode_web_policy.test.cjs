@@ -11,7 +11,7 @@ const scripts = Object.fromEntries([...policy.matchAll(/char (k\w+)\[\] = R"JS\(
 function media(overrides = {}) {
   return {
     paused: false, ended: false, readyState: 3, currentTime: 1.5, duration: 30,
-    videoWidth: 1280, videoHeight: 720, starts: 0,
+    clientWidth: 800, clientHeight: 450, videoWidth: 1280, videoHeight: 720, starts: 0,
     pause() { this.paused = true; },
     async play() { this.starts++; this.paused = false; },
     ...overrides,
@@ -40,7 +40,7 @@ test('hide and show resume only previously playing media, once', () => {
 
 test('sample returns numeric media properties and ignores a paused preview', () => {
   const idle = media({paused: true, videoWidth: 1920, videoHeight: 1080});
-  const run = page(idle, media());
+  const run = page(idle, media({clientWidth: 0, videoWidth: 640}), media());
   assert.deepEqual([...run('kSample')], [1280, 720, 1500, 30000, 1, 0]);
   assert.deepEqual([...page()('kSample')], []);
 });
@@ -99,4 +99,57 @@ test('only a visible direct player can provide observations, which expire on a s
   assert.deepEqual(run('sample'), good);
   assert.deepEqual(run(1), [7,0,0,0]);
   assert.deepEqual(sent, ['sample','sample',1]);
+});
+
+test('nested video reports are tied to the selected provider, exact window and origin', () => {
+  const posts = [], relayed = [];
+  const top = {postMessage: (data, origin) => posts.push([Array.from(data.value), origin])};
+  const leaf = {postMessage: (data, origin) => relayed.push([data.action, origin])};
+  const provider = 'https://mega.nz';
+  const active = {textContent:'3MEGA', clientWidth:48, clientHeight:32,
+    classList:{contains: name => name === 'is-active'}};
+  const iframe = {src:provider + '/embed', clientWidth:640, clientHeight:360, contentWindow:leaf};
+  let receive;
+  const ctx = vm.createContext({URL, location:{hostname:'mytsumi.com', origin:'https://mytsumi.com'},
+    window:{addEventListener(_, cb) { receive = cb; }}, parent:top, top,
+    document:{querySelectorAll: s => s === 'iframe' ? [iframe] : [active],
+      querySelector:() => null, addEventListener() {}, body:{innerText:''}}});
+  scripts.kFrameSetup.runInContext(ctx)(() => [], () => {}, () => {});
+  const topic = 'sameeri.episode.v1';
+  for (const action of ['sample','hide','show'])
+    receive({source:top, origin:'https://animeyt.cc', data:{topic, action}});
+  assert.deepEqual(relayed, ['sample','hide','show'].map(a => [a,provider]));
+  const valid = [1920,1080,3400,100000,1,0];
+  const report = (source,origin,value) => receive({source,origin,data:{topic:topic+'.media',value}});
+  report(leaf, 'https://mega.nz.invalid', valid);
+  report({}, provider, valid);
+  report(leaf, provider, ['url',1,2,3,4,5]);
+  assert.equal(posts.length, 1);
+  report(leaf, provider, valid);
+  assert.deepEqual(posts[1], [[7,4,3,4,...valid],'https://animeyt.cc']);
+  active.textContent = '4Abyss';
+  report(leaf, provider, valid);
+  assert.equal(posts.length, 2);
+  iframe.src = 'https://player.abyssplayer.com/example';
+  report(leaf, 'https://player.abyssplayer.com', [-1]);
+  assert.deepEqual(posts[2][0], [7,3,6,32]);
+});
+
+test('the inner player accepts media commands only from MyTsumi, never a server change', () => {
+  let receive, paused = 0;
+  const top = {}, replies = [];
+  const parent = {parent:top, postMessage:(data,origin) => replies.push([data.value, origin])};
+  const ctx = vm.createContext({top,parent,location:{hostname:'ok.ru',origin:'https://ok.ru'},
+    window:{addEventListener(_,cb) {receive = cb;}}, document:{addEventListener(){}}});
+  scripts.kFrameSetup.runInContext(ctx)(() => [1280,720,100,5000,1,0], () => paused++, () => {});
+  const send = (source,origin,action) => receive({source,origin,data:{topic:'sameeri.episode.v1.media',action}});
+  send(top, 'https://mytsumi.com', 'sample');
+  send(parent, 'https://other.example', 'hide');
+  send(parent, 'https://mytsumi.com', 2);
+  assert.equal(replies.length, 0);
+  assert.equal(paused, 0);
+  send(parent, 'https://mytsumi.com', 'sample');
+  send(parent, 'https://mytsumi.com', 'hide');
+  assert.equal(paused, 1);
+  assert.deepEqual(replies, [[[1280,720,100,5000,1,0],'https://mytsumi.com']]);
 });

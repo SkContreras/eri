@@ -134,6 +134,13 @@ class EpisodeWebSession extends ChangeNotifier {
           _fail();
         case 'blocked':
           _fail(blocked: true);
+        case 'audio':
+          // A user may start the player after polling stopped. Audio wakes
+          // inspection only. It never counts as evidence of video progress.
+          if (_visible && state == EpisodeWebState.ready && httpStatus < 400 &&
+              (_poll?.isActive != true || _misses >= 5)) {
+            refresh();
+          }
         case 'sample':
           if (_visible && state == EpisodeWebState.ready && httpStatus < 400) {
             _acceptSample(event['data']);
