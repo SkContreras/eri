@@ -36,6 +36,7 @@ import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/services/media/episode_stream_startup.dart';
+import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
@@ -147,12 +148,13 @@ class VideoPlayerController extends GetxController {
   void _sampleQuality({bool? playing}){
     final session=_qualitySession,clock=_qualityClock;
     if(session==null||clock==null||_closing)return;
+    final size = EpisodeMediaInfo.frame(player.state.videoParams);
     session.tick(now:clock.elapsedMilliseconds,positionMs:player.state.position.inMilliseconds,
       playing:playing??player.state.playing,buffering:player.state.buffering,
       eligible:!_qualityChanging&&!isGettingWatchData.value&&dlnaDevice.value==null&&
         _progressEpisode==index.value&&watchData?.type!=ExtensionWatchBangumiType.torrent&&
         (!segmented||_windowReady&&!_segmentFinishing),
-      height:player.state.height,width:player.state.width,speed:currentSpeed.value);
+      height:size?.height,width:size?.width,speed:currentSpeed.value);
   }
   void _noteQualitySeek()=>_qualitySession?.seek(_qualityClock?.elapsedMilliseconds??0);
   Future<void> _finishQuality({bool failed=false})async{
@@ -160,7 +162,7 @@ class VideoPlayerController extends GetxController {
     if(session==null)return;
     if(failed)session.fail();
     _qualitySession=null;
-    final stream=_qualityManifest?.qualityFor(_qualityVariant,player.state.height,player.state.width);
+    final stream=_qualityManifest?.qualityFor(_qualityVariant,session.sampledHeight,session.sampledWidth);
     final sample=session.finish(stream:stream);
     if(sample==null)return;
     await UnifiedCatalogStore.recordQuality(runtime.extension.package,runtime.extension.version,
@@ -281,7 +283,31 @@ class VideoPlayerController extends GetxController {
 
   // 画质
   final currentQuality = "".obs;
-  final qualityMap = <String, String>{};
+  final qualityMap = <String, String>{}.obs;
+  String? get selectedQuality => (_qualityVariant ?? _qualityManifest?.master)?.toString();
+
+  bool get _hasLocalVideo => !_closing && !_qualityChanging &&
+      !isGettingWatchData.value && _progressEpisode == index.value &&
+      dlnaDevice.value == null && browserPlaybackUrl.value == null;
+
+  void _refreshResolution() {
+    if (_closing) return;
+    currentQuality.value = _hasLocalVideo
+        ? EpisodeMediaInfo.resolutionOf(player.state.videoParams)
+        : '';
+  }
+
+  Future<EpisodeMediaInfo?> readMediaInfo() async {
+    if (!_hasLocalVideo) return null;
+    final generation = _progressLoadGeneration;
+    final attempt = _qualityClock;
+    final result = await EpisodeMediaInfo.read(player);
+    if (!_hasLocalVideo || generation != _progressLoadGeneration ||
+        !identical(attempt, _qualityClock) || result?.resolution != currentQuality.value) {
+      return null;
+    }
+    return result;
+  }
 
   // 是否已经自动跳转到上次播放进度
   bool _isAutoSeekPosition = false;
@@ -593,13 +619,10 @@ class VideoPlayerController extends GetxController {
       }
     });
 
-    // 讀取現在的畫質
-    player.stream.height.listen((event) async {
-      if (player.state.width != null) {
-        final width = player.state.width;
-        currentQuality.value = "${width}x$event";
-
-      }
+    // A stream can change width, pixel aspect or rotation at constant height.
+    player.stream.videoParams.listen((_) => _refreshResolution());
+    player.stream.width.listen((width) {
+      if (width == null) _refreshResolution();
     });
 
     // 自动恢复上次播放进度
@@ -837,6 +860,7 @@ class VideoPlayerController extends GetxController {
         if(segmented&&_windowReady&&player.state.position.inSeconds>=playbackWindow!.segment.end)unawaited(_finishWindow());
       }
       isGettingWatchData.value = false;
+      _refreshResolution();
       // 添加来自扩展的字幕
       subtitles.addAll(
         (watchData!.subtitles ?? []).map(
@@ -957,6 +981,7 @@ class VideoPlayerController extends GetxController {
         final selectedVariant = variant != null && url == variant.toString();
         if (!selectedVariant && (url != watchData?.url || candidate != watchData)) {
           _qualityManifest = null;
+          qualityMap.clear();
         }
         _qualityVariant = selectedVariant ? variant : null;
         _qualityServer = _serverIdentity(url, name);
@@ -1099,6 +1124,9 @@ class VideoPlayerController extends GetxController {
     serverFailedMessage.value='';
     isGettingWatchData.value=true;
     final old=watchData,oldName=currentServerName.value,oldPosition=player.state.position,oldDuration=player.state.duration;
+    final oldManifest = _qualityManifest, oldVariant = _qualityVariant;
+    final resume = player.state.playing || _progressEpisode == null;
+    var replaced = false;
     try{
       final raw = await _resolveServer(name).timeout(const Duration(seconds: 10));
       if(_closing||generation!=_progressLoadGeneration)return;
@@ -1107,12 +1135,14 @@ class VideoPlayerController extends GetxController {
       if(!headers.keys.any((k)=>k.toLowerCase()=='referer')&&serverReferers[name]!=null)headers['Referer']=serverReferers[name]!;
       if(!await _isHostReachable(raw.url)||_closing||generation!=_progressLoadGeneration)throw StateError('Server unavailable');
       await _finishQuality();
+      if (_closing || generation != _progressLoadGeneration) return;
+      replaced = true;
       _beginQuality();_qualityServer=name;
       currentServerName.value=name;
       watchData=ExtensionBangumiWatch(type:raw.type,url:raw.url,headers:headers,
         subtitles:raw.subtitles,audioTrack:raw.audioTrack);
       _isAutoSeekPosition=true;
-      final switched=await _openAtPosition(raw.url,headers,oldPosition,oldDuration,generation);
+      final switched=await _openAtPosition(raw.url,headers,oldPosition,oldDuration,generation,resume:resume);
       if(!switched)throw StateError('Server unavailable');
       if (_closing || generation != _progressLoadGeneration) return;
       browserPlaybackUrl.value = null;
@@ -1122,13 +1152,24 @@ class VideoPlayerController extends GetxController {
       if(!_closing&&generation==_progressLoadGeneration)unawaited(getQuality());
     }catch(_){
       if(!_closing&&generation==_progressLoadGeneration){
-        if(_qualityServer==name){
+        if(replaced){
           await _finishQuality(failed:true);
+          if (_closing || generation != _progressLoadGeneration) return;
           watchData=old;currentServerName.value=oldName;
           if(old!=null && EpisodePlaybackOptions.delivery(old) == EpisodeDelivery.direct){
             _beginQuality();_qualityServer=_serverIdentity(old.url,oldName);
-            await _openAtPosition(old.url,old.headers,oldPosition,oldDuration,generation);
-            unawaited(getQuality());
+            final restored = await _openAtPosition(oldVariant?.toString() ?? old.url,
+                old.headers,oldPosition,oldDuration,generation,resume:resume);
+            if (_closing || generation != _progressLoadGeneration) return;
+            if (restored) {
+              _qualityVariant = oldVariant;
+              preparedManifest = oldManifest;
+              unawaited(getQuality());
+              if (old.audioTrack != null) await player.setAudioTrack(AudioTrack.uri(old.audioTrack!));
+            } else {
+              _progressEpisode = null;
+              await _finishQuality(failed: true);
+            }
           }
         }else{await _failedServer(name);}
         serverFailedMessage.value='Servidor "$name" no disponible. Intenta otro.';
@@ -1136,6 +1177,7 @@ class VideoPlayerController extends GetxController {
     }finally{
       _qualityChanging=false;
       if(!_closing&&generation==_progressLoadGeneration)isGettingWatchData.value=false;
+      _refreshResolution();
     }
   }
 
@@ -1204,7 +1246,13 @@ class VideoPlayerController extends GetxController {
   Future<HlsSourceManifest?> getQuality()async{
     final watch=watchData,generation=_progressLoadGeneration;
     _manifestCancellation?.cancel('New manifest');
-    if(watch==null||watch.type!=ExtensionWatchBangumiType.hls||_closing)return null;
+    if (_closing) return null;
+    if (watch == null || watch.type != ExtensionWatchBangumiType.hls) {
+      _qualityManifest = null;
+      _qualityVariant = null;
+      qualityMap.clear();
+      return null;
+    }
     final uri=Uri.tryParse(watch.url);
     final cached=preparedManifest;
     preparedManifest=null;
@@ -1216,7 +1264,7 @@ class VideoPlayerController extends GetxController {
     _qualityManifest=manifest;qualityMap.clear();
     if(manifest==null)return null;
     final independent=manifest.variants.where((v)=>v.independent).toList();
-    if(independent.isNotEmpty){
+    if(!segmented && independent.isNotEmpty){
       qualityMap['Auto (HLS)']=manifest.master.toString();
       for(final v in independent){
         final label=v.quality.label.isEmpty?'HLS':v.quality.label;
@@ -1243,51 +1291,64 @@ class VideoPlayerController extends GetxController {
   }
 
   // 切换画质
-  Future<bool> _openAtPosition(String url,Map<String,String>? headers,Duration position,
-      Duration originalDuration,int generation)async{
-    try{
-      await player.open(Media(url,httpHeaders:headers),play:false);
-      final clock=Stopwatch()..start();
-      while(!_closing&&generation==_progressLoadGeneration&&player.state.duration<=Duration.zero&&
-        clock.elapsed<const Duration(seconds:8)){
-        await Future<void>.delayed(const Duration(milliseconds:100));
-      }
-      if(_closing||generation!=_progressLoadGeneration||player.state.duration<=Duration.zero)return false;
-      if(originalDuration>Duration.zero&&(originalDuration-player.state.duration).inSeconds.abs()<=2&&
-          position>Duration.zero&&position<player.state.duration){
-        _noteQualitySeek();await player.seek(position);
-      }
-      await player.play();
-      return true;
-    }catch(_){return false;}
+  Future<bool> _openAtPosition(String url, Map<String, String>? headers,
+      Duration position, Duration originalDuration, int generation, {required bool resume}) {
+    return reopenEpisodeStream(player, url, headers, position: position,
+        originalDuration: originalDuration, resume: resume, onSeek: _noteQualitySeek,
+        active: () => !_closing && generation == _progressLoadGeneration && playbackLease.isActive);
   }
+
   Future<void> switchQuality(String qualityUrl)async{
     final watch=watchData,manifest=_qualityManifest;
     if(_closing||segmented||_qualityChanging||isGettingWatchData.value||watch==null||manifest==null||
         !qualityMap.containsValue(qualityUrl)||!SearchSourceAccess.canOpen(runtime.extension.package))return;
     final uri=Uri.tryParse(qualityUrl);
     if(uri==null||uri!=manifest.master&&!manifest.variants.any((v)=>v.uri==uri&&v.independent))return;
-    _qualityChanging=true;
-    final generation=_progressLoadGeneration,position=player.state.position,total=player.state.duration;
-    final server=_qualityServer;
-    try{
+    final previous = _qualityVariant;
+    if (uri == (previous ?? manifest.master)) return;
+    _qualityChanging = true;
+    final generation = _progressLoadGeneration, position = player.state.position;
+    final total = player.state.duration, resume = player.state.playing;
+    final server = _qualityServer;
+    bool current() => !_closing && generation == _progressLoadGeneration &&
+        identical(watchData, watch) && playbackLease.isActive;
+    Future<bool> open(Uri? variant) async {
+      _beginQuality();
+      _qualityServer = server;
+      _qualityManifest = manifest;
+      _qualityVariant = variant;
+      _isAutoSeekPosition = true;
+      return _openAtPosition(variant?.toString() ?? watch.url, watch.headers,
+          position, total, generation, resume: resume);
+    }
+
+    try {
       await _finishQuality();
-      if(_closing||generation!=_progressLoadGeneration)return;
-      _beginQuality();_qualityServer=server;_qualityManifest=manifest;
-      _qualityVariant=uri==manifest.master?null:uri;
-      _isAutoSeekPosition=true;
-      if(!await _openAtPosition(qualityUrl,watch.headers,position,total,generation)){
-        await _finishQuality(failed:true);
-        if(_closing||generation!=_progressLoadGeneration)return;
-        _beginQuality();_qualityServer=server;_qualityManifest=manifest;
-        await _openAtPosition(watch.url,watch.headers,position,total,generation);
+      if (!current()) return;
+      if (!await open(uri == manifest.master ? null : uri)) {
+        if (!current()) return;
+        await _finishQuality(failed: true);
+        if (!current()) return;
+        final restored = await open(previous);
+        if (!current()) return;
+        if (!restored) {
+          _progressEpisode = null;
+          serverFailedMessage.value = 'video.quality-failed'.i18n;
+          await _finishQuality(failed: true);
+          return;
+        }
+        sendMessage(Message(Text('video.quality-restored'.i18n)));
       }
-      if(watch.audioTrack!=null&&!_closing)await player.setAudioTrack(AudioTrack.uri(watch.audioTrack!));
-      if(!_closing&&generation==_progressLoadGeneration){
-        preparedManifest=manifest;
-        await getQuality();
+      if (!current()) return;
+      preparedManifest = manifest;
+      await getQuality();
+      if (current() && watch.audioTrack != null) {
+        await player.setAudioTrack(AudioTrack.uri(watch.audioTrack!));
       }
-    }finally{_qualityChanging=false;}
+    } finally {
+      _qualityChanging = false;
+      _refreshResolution();
+    }
   }
 
   // 设置字幕

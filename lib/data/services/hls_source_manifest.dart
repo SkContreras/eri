@@ -63,7 +63,7 @@ class HlsSourceManifest {
       if(a==null)continue;
       Uri uri;
       try{uri=master.resolve(line);}catch(_){continue;}
-      if(!httpUri(uri)||!seen.add(uri))continue;
+      if(!httpUri(uri)||uri==master)continue;
       final resolution=RegExp(r'^(\d{1,5})x(\d{1,5})$',caseSensitive:false).firstMatch(a['RESOLUTION']??'');
       final width=StreamQuality.boundedInt(int.tryParse(resolution?.group(1)??''),7680),
         height=StreamQuality.boundedInt(int.tryParse(resolution?.group(2)??''),4320);
@@ -77,7 +77,8 @@ class HlsSourceManifest {
         codec:StreamQuality.codecFamily(codecs),videoRange:const {'SDR','PQ','HLG'}.contains(range)?range:null,
         hasAudio:hasAudio?true:null,hasSubtitles:a.containsKey('SUBTITLES')?true:null);
       // Audio-only variants must never win the low-data video mode.
-      if(height==null&&width==null&&q.codec==null)continue;
+      if((height==null||width==null)&&q.codec==null)continue;
+      if(!seen.add(uri))continue;
       final safe=!external&&(allowCrossOriginVariants||sameOrigin(master,uri))&&!a.containsKey('AUDIO')&&!a.containsKey('VIDEO')&&
         !a.containsKey('SUBTITLES')&&(a['CLOSED-CAPTIONS']==null||a['CLOSED-CAPTIONS']=='NONE')&&
         !line.contains(r'{$');
@@ -107,9 +108,8 @@ class HlsSourceManifest {
     return chosen?.independent==true?chosen:null;
   }
   StreamQuality? qualityFor(Uri? selected,int? height,int? width){
-    if(height==null)return null;
-    final matches=variants.where((v)=>v.quality.height==height&&
-      (width==null||v.quality.width==width)&&(selected==null||v.uri==selected)).toList();
+    final matches=variants.where((v)=>v.quality.matches(width, height)&&
+      (selected==null||v.uri==selected)).toList();
     // Equal-resolution variants can have different codec/bitrate. Without
     // knowing which one was decoded, those values remain unknown.
     return matches.length==1?matches.single.quality:null;

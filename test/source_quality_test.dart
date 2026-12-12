@@ -137,6 +137,37 @@ high.m3u8
     expect(m.qualityFor(null,1080,1920),isNull);
     expect(m.qualityFor(m.variants.first.uri,1080,1920)?.codec,'HEVC');
   });
+  test('a malformed or self-referencing row cannot mask a valid rendition', () {
+    final m = HlsSourceManifest.parse(master.replaceFirst('#EXTM3U',
+        '#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nhigh.m3u8\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=320x180\nmaster.m3u8'), uri)!;
+    expect(m.variants.length, 2);
+    expect(m.variants.first.quality.label, contains('23.976 fps'));
+    expect(m.qualityFor(null, 1080, null), isNull);
+    expect(m.qualityFor(null, 1080, 1440), isNull);
+  });
+  test('only the last advancing frame can identify the recorded variant', () {
+    final m = HlsSourceManifest.parse(master, uri)!;
+    final session = PlaybackQualitySession();
+    for (final ms in [0, 500, 1000, 1500]) {
+      session.tick(now: ms, positionMs: ms, playing: ms < 1500, buffering: false,
+          eligible: true, height: 1080, width: ms == 1000 ? 1440 : 1920);
+    }
+    expect(session.sampledWidth, 1440);
+    expect(m.qualityFor(null, session.sampledHeight, session.sampledWidth), isNull);
+    final sample = session.finish(stream: m.variants.first.quality)!;
+    final history = const SourceObservation().record(sample, 1500);
+    expect(history.height, 1080);
+    expect(history.width, 1440);
+    expect(history.stream, isNull);
+    expect(SourceObservation.decode({
+      ...history.toJson(), 'stream': m.variants.first.quality.toJson(),
+    }).stream, isNull);
+    final valid = SourceObservation.decode({
+      ...history.toJson(), 'width': 1920, 'stream': m.variants.first.quality.toJson(),
+    });
+    expect(valid.stream?.bitrate, 6000000);
+  });
   test('automatic, quality, stability and data scores use different evidence',(){
     const stable=SourceObservation(height:720,attempts:30,successes:30,startMs:500,playedMs:600000);
     const unstable=SourceObservation(height:1080,attempts:30,successes:8,startMs:10000,playedMs:30000,bufferMs:30000,runtimeFailures:6);

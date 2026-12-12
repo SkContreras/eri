@@ -38,11 +38,24 @@ class StreamQuality {
   }
   Map<String,Object?> toJson()=>{'width':width,'height':height,'bandwidth':bandwidth,
     'average':averageBandwidth,'fps':fps,'codec':codec,'range':videoRange,'audio':hasAudio,'subs':hasSubtitles};
+  bool matches(int? w, int? h) =>
+      w != null && w > 0 && h != null && h > 0 && width == w && height == h;
+
+  static String formatFps(double fps) =>
+      '${fps.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '')} fps';
+
+  static String formatRate(int bits) {
+    if (bits < 1000) return '$bits b/s';
+    return bits < 1000000
+        ? '${(bits / 1000).toStringAsFixed(1)} kb/s'
+        : '${(bits / 1000000).toStringAsFixed(2)} Mb/s';
+  }
+
   String get label=>[
     if(height!=null)'${height}p',
-    if(bitrate!=null)'${(bitrate!/1000000).toStringAsFixed(1)} Mb/s',
+    if(bitrate!=null)formatRate(bitrate!),
     if(codec!=null)codec!,
-    if(fps!=null)'${fps!.toStringAsFixed(fps==fps!.roundToDouble()?0:1)} fps',
+    if(fps!=null)formatFps(fps!),
     if(videoRange!=null&&videoRange!='SDR')videoRange!,
   ].join(' · ');
 }
@@ -73,10 +86,12 @@ class SourceObservation {
     if(raw is! Map<Object?,Object?>)return const SourceObservation();
     int counter(String key,int cap){final v=raw[key];return v is int?v.clamp(0,cap).toInt():0;}
     final attempts=counter('attempts',1000),successes=counter('successes',attempts),at=counter('at',9999999999999);
-    return SourceObservation(height:StreamQuality.boundedInt(raw['height'],4320),
-      width:StreamQuality.boundedInt(raw['width'],7680),attempts:attempts,successes:successes,
+    final height = StreamQuality.boundedInt(raw['height'], 4320);
+    final width = StreamQuality.boundedInt(raw['width'], 7680);
+    final stream = StreamQuality.decode(raw['stream']);
+    return SourceObservation(height:height,width:width,attempts:attempts,successes:successes,
       startMs:StreamQuality.boundedInt(raw['startMs'],120000),updatedAt:at,qualityAt:counter('qualityAt',9999999999999),
-      stream:StreamQuality.decode(raw['stream']),playedMs:counter('playedMs',360000000),
+      stream:stream?.matches(width, height)==true?stream:null,playedMs:counter('playedMs',360000000),
       bufferMs:counter('bufferMs',360000000),interruptions:counter('interruptions',100000),
       runtimeFailures:counter('runtimeFailures',successes));
   }
@@ -93,7 +108,7 @@ class SourceObservation {
     return SourceObservation(height:h??height,width:h!=null?w:width,
       qualityAt:h!=null?now:measuredAt,
       // Only keep declared variant details when the actual dimensions match.
-      stream:h!=null?(sample.stream?.height==h?sample.stream:null):stream,
+      stream:h!=null?(sample.stream?.matches(w, h)==true?sample.stream:null):stream,
       attempts:retain+1,successes:decay(successes)+(sample.success?1:0),
       startMs:latency==null?startMs:startMs==null?latency:((startMs!*3+latency)/4).round(),
       updatedAt:now,playedMs:(decay(playedMs)+sample.playedMs).clamp(0,360000000).toInt(),
@@ -119,6 +134,9 @@ class PlaybackQualitySession {
   PlaybackQualitySession({this.extractionMs=0});
   final int extractionMs;
   int? _lastTick,_lastPosition,_startMs,_height,_width;
+  // Last advancing frame, even if mpv has already cleared its video state.
+  int? get sampledWidth => _width;
+  int? get sampledHeight => _height;
   int _played=0,_buffer=0,_interruptions=0,_ignoreUntil=0;
   bool _buffering=false,_failed=false;
   void seek(int now){_ignoreUntil=now+3000;_lastPosition=null;_buffering=false;}

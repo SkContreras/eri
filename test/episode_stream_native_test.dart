@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/services/hls_source_manifest.dart';
+import 'package:jiruhub/data/services/source_quality.dart';
+import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/media/episode_stream_startup.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
@@ -34,12 +37,28 @@ void main() {
         '-i', 'clip.mp4', '-c', 'copy', '-f', 'hls', '-hls_time', '1',
         '-hls_playlist_type', 'vod', '-hls_segment_filename', 'chunk-%d.ts', 'clip.m3u8',
       ]);
+      // Same display aspect and encoded height, different pixel width,
+      // frame rate, audio channel count and sample rate.
+      await _generate(temp, [
+        '-f', 'lavfi', '-i', 'testsrc2=size=240x90:rate=24000/1001',
+        '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=44100',
+        '-vf', 'setsar=2/3', '-t', '5', '-c:v', 'libx264', '-preset', 'ultrafast',
+        '-pix_fmt', 'yuv420p', '-g', '24', '-ac', '2', '-c:a', 'aac', '-b:a', '96k',
+        '-f', 'hls', '-hls_time', '1', '-hls_playlist_type', 'vod',
+        '-hls_segment_filename', 'wide-%d.ts', 'wide.m3u8',
+      ]);
+      final manifest = HlsSourceManifest.parse('''#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=160x90,FRAME-RATE=24
+clip.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=240x90,FRAME-RATE=23.976
+wide.m3u8
+''', base.resolve('master.m3u8'))!;
       server.listen((request) async {
         final name = request.uri.pathSegments.singleOrNull ?? '';
         calls.add(name);
         final response = request.response;
         try {
-          if (!RegExp(r'^(clip\.(mp4|m3u8)|chunk-\d+\.ts)$').hasMatch(name)) {
+          if (!RegExp(r'^(clip\.(mp4|m3u8)|wide\.m3u8|(chunk|wide)-\d+\.ts)$').hasMatch(name)) {
             response.statusCode = 404;
           } else if (!name.endsWith('.ts') &&
               request.headers.value('referer') != referer) {
@@ -80,11 +99,11 @@ void main() {
           expect(started, isTrue, reason: '$path requests: $calls, HTTP: $responses, errors: $failures');
           final start = player.state.position;
           final clock = Stopwatch()..start();
-          while (player.state.position - start < const Duration(milliseconds: 300) &&
+          while (player.state.position - start < const Duration(milliseconds: 1200) &&
               clock.elapsed < const Duration(seconds: 5)) {
             await Future<void>.delayed(const Duration(milliseconds: 50));
           }
-          expect(player.state.position - start, greaterThanOrEqualTo(const Duration(milliseconds: 300)));
+          expect(player.state.position - start, greaterThanOrEqualTo(const Duration(milliseconds: 1200)));
           expect(player.state.width, 160);
           expect(player.state.height, 90);
           expect(await native.getProperty('audio-params/samplerate'), '48000');
@@ -92,9 +111,51 @@ void main() {
           expect(player.state.tracks.video.map((t) => t.codec), contains('h264'));
           expect(calls, contains(path));
           if (path.endsWith('.m3u8')) expect(calls.any((name) => name.endsWith('.ts')), isTrue);
+          final info = (await EpisodeMediaInfo.read(player))!;
+          expect(info.resolution, '160×90');
+          expect(info.videoCodec, 'H.264');
+          expect(info.fps, closeTo(24, 0.002));
+          expect(info.audioCodec, 'AAC');
+          expect(info.sampleRate, 48000);
+          expect(info.channels, 1);
+          if (info.videoBitrate != null) expect(info.videoBitrate, inInclusiveRange(10000, 2000000));
+          if (info.audioBitrate != null) expect(info.audioBitrate, inInclusiveRange(10000, 200000));
           // ignore: avoid_print
-          print('$path H.264 160x90, AAC 48000 Hz, position ${player.state.position.inMilliseconds} ms');
+          print('$path ${info.videoCodec} ${info.resolution} ${info.fps} fps, ${info.audioCodec} '
+              '${info.sampleRate} Hz mono, video/audio bps ${info.videoBitrate}/${info.audioBitrate}');
         }
+
+        await player.pause();
+        final previousPosition = player.state.position;
+        var seeks = 0;
+        Future<bool> change(HlsSourceVariant variant, bool resume) => reopenEpisodeStream(
+          player, variant.uri.toString(), const {'Referer': referer},
+          position: previousPosition, originalDuration: player.state.duration,
+          resume: resume, onSeek: () { seeks++; }, active: () => true,
+        );
+        expect(await change(manifest.variants.last, false), isTrue);
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        expect(player.state.playing, isFalse);
+        expect((player.state.position - previousPosition).abs(), lessThan(const Duration(milliseconds: 400)));
+        final wide = (await EpisodeMediaInfo.read(player))!;
+        expect(wide.resolution, '240×90');
+        expect(wide.videoCodec, 'H.264');
+        expect(wide.fps, closeTo(24000 / 1001, 0.002));
+        expect(wide.audioCodec, 'AAC');
+        expect(wide.sampleRate, 44100);
+        expect(wide.channels, 2);
+        // ignore: avoid_print
+        print('wide.m3u8 ${wide.resolution} ${wide.fps} fps, ${wide.sampleRate} Hz stereo, paused');
+        expect(await change(manifest.preferredVariant(SourceMode.data)!, true), isTrue);
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        expect(player.state.playing, isTrue);
+        expect(player.state.position, greaterThan(previousPosition));
+        expect(seeks, 2);
+        final restored = (await EpisodeMediaInfo.read(player))!;
+        expect(restored.resolution, '160×90');
+        expect(restored.sampleRate, 48000);
+        expect(restored.channels, 1);
+        expect(restored.fps, closeTo(24, 0.002));
       } finally {
         await errors.cancel();
         await player.dispose();

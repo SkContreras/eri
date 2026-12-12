@@ -412,6 +412,12 @@
     "music-unsafe": "Este tema no tiene un enlace de audio válido."
   },
   "video": {
+    "now-playing": "En reproducción",
+    "audio": "Audio",
+    "audio-channels": "canales",
+    "hls-variants": "Calidades anunciadas por el servidor HLS",
+    "quality-restored": "Esa calidad no está disponible. Se restauró la anterior.",
+    "quality-failed": "No se pudo recuperar el video. Prueba otro servidor.",
     "episodes": "Episodios",
     "watch-now": "Ver ahora",
     "no-episodes": "Sin episodios",

@@ -432,6 +432,11 @@
     "music-unsafe": "This theme has no valid audio link."
   },
   "video": {
+    "now-playing": "Now playing",
+    "audio-channels": "channels",
+    "hls-variants": "Advertised HLS variants",
+    "quality-restored": "That quality is unavailable. Restored the previous setting.",
+    "quality-failed": "Could not restore playback. Try another server.",
     "episodes": "Episodes",
     "watch-now": "Watch Now",
     "no-episodes": "No episodes",

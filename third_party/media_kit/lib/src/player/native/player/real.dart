@@ -1271,16 +1271,17 @@ class NativePlayer extends PlatformPlayer {
     }
 
     final name = property.toNativeUtf8();
-    final value = mpv.mpv_get_property_string(ctx, name.cast());
-    if (value != nullptr) {
-      final result = value.cast<Utf8>().toDartString();
+    try {
+      final value = mpv.mpv_get_property_string(ctx, name.cast());
+      if (value == nullptr) return '';
+      try {
+        return value.cast<Utf8>().toDartString();
+      } finally {
+        mpv.mpv_free(value.cast());
+      }
+    } finally {
       calloc.free(name);
-      mpv.mpv_free(value.cast());
-
-      return result;
     }
-
-    return "";
   }
 
   /// Observes property for the internal libmpv instance of this [Player].
