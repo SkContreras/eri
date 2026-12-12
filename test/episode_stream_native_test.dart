@@ -118,8 +118,10 @@ wide.m3u8
           expect(info.audioCodec, 'AAC');
           expect(info.sampleRate, 48000);
           expect(info.channels, 1);
-          if (info.videoBitrate != null) expect(info.videoBitrate, inInclusiveRange(10000, 2000000));
-          if (info.audioBitrate != null) expect(info.audioBitrate, inInclusiveRange(10000, 200000));
+          // Allow VBR, packet timing and TS overhead. The two estimates
+          // must exist and be in bits/s, not swapped or taken from BANDWIDTH.
+          expect(info.videoBitrate, inInclusiveRange(150000, 600000));
+          expect(info.audioBitrate, inInclusiveRange(40000, 110000));
           // ignore: avoid_print
           print('$path ${info.videoCodec} ${info.resolution} ${info.fps} fps, ${info.audioCodec} '
               '${info.sampleRate} Hz mono, video/audio bps ${info.videoBitrate}/${info.audioBitrate}');
@@ -127,10 +129,11 @@ wide.m3u8
 
         await player.pause();
         final previousPosition = player.state.position;
+        final originalDuration = player.state.duration;
         var seeks = 0;
         Future<bool> change(HlsSourceVariant variant, bool resume) => reopenEpisodeStream(
           player, variant.uri.toString(), const {'Referer': referer},
-          position: previousPosition, originalDuration: player.state.duration,
+          position: previousPosition, originalDuration: originalDuration,
           resume: resume, onSeek: () { seeks++; }, active: () => true,
         );
         expect(await change(manifest.variants.last, false), isTrue);
@@ -146,11 +149,24 @@ wide.m3u8
         expect(wide.channels, 2);
         // ignore: avoid_print
         print('wide.m3u8 ${wide.resolution} ${wide.fps} fps, ${wide.sampleRate} Hz stereo, paused');
+        final unavailable = HlsSourceVariant(base.resolve('missing.m3u8'),
+            const StreamQuality(width: 1920, height: 1080), true);
+        expect(await change(unavailable, true), isFalse);
+        expect(calls, contains('missing.m3u8'));
+        expect(await EpisodeMediaInfo.read(player), isNull);
+        expect(seeks, 1);
+        expect(await change(manifest.variants.last, false), isTrue);
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        expect(player.state.playing, isFalse);
+        expect((player.state.position - previousPosition).abs(), lessThan(const Duration(milliseconds: 400)));
+        expect((await EpisodeMediaInfo.read(player))?.resolution, '240×90');
+        // ignore: avoid_print
+        print('HTTP 404 → restored 240×90 paused at ${player.state.position.inMilliseconds} ms');
         expect(await change(manifest.preferredVariant(SourceMode.data)!, true), isTrue);
         await Future<void>.delayed(const Duration(milliseconds: 450));
         expect(player.state.playing, isTrue);
         expect(player.state.position, greaterThan(previousPosition));
-        expect(seeks, 2);
+        expect(seeks, 3);
         final restored = (await EpisodeMediaInfo.read(player))!;
         expect(restored.resolution, '160×90');
         expect(restored.sampleRate, 48000);

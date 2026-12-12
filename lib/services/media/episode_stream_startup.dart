@@ -3,6 +3,11 @@ import 'dart:async';
 import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:media_kit/media_kit.dart';
 
+final _openFailure = RegExp(
+  r'\b(403|404|410)\b|failed to open|unrecognized file format|connection refused',
+  caseSensitive: false,
+);
+
 /// Opening a playlist in mpv can succeed even when the server returns HTML.
 /// Require video dimensions and forward playback before accepting the stream.
 Future<bool> startEpisodeStream(
@@ -19,8 +24,7 @@ Future<bool> startEpisodeStream(
     if (!active()) return false;
     var rejected = false;
     errors = player.stream.error.listen((message) {
-      if (RegExp(r'\b(403|404|410)\b|failed to open|unrecognized file format|connection refused',
-          caseSensitive: false).hasMatch(message)) {
+      if (_openFailure.hasMatch(message)) {
         rejected = true;
       }
     });
@@ -59,24 +63,35 @@ Future<bool> reopenEpisodeStream(
 }) async {
   bool ready() => player.state.duration > Duration.zero &&
       EpisodeMediaInfo.frame(player.state.videoParams) != null;
+  if (!active()) return false;
+  var rejected = false;
+  var opened = false;
+  final errors = player.stream.error.listen((message) {
+    if (_openFailure.hasMatch(message)) rejected = true;
+  });
   try {
-    if (!active()) return false;
     await player.open(Media(url, httpHeaders: headers), play: false);
     final clock = Stopwatch()..start();
-    while (active() && !ready() && clock.elapsed < timeout) {
+    while (active() && !rejected && !ready() && clock.elapsed < timeout) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    if (!active() || !ready()) return false;
+    if (!active() || rejected || !ready()) return false;
     if (originalDuration > Duration.zero &&
         (originalDuration - player.state.duration).abs() <= const Duration(seconds: 2) &&
         position > Duration.zero && position < player.state.duration) {
       onSeek();
       await player.seek(position);
     }
-    if (!active()) return false;
+    if (!active() || rejected) return false;
     if (resume) await player.play();
-    return active();
+    opened = active() && !rejected;
+    return opened;
   } catch (_) {
     return false;
+  } finally {
+    await errors.cancel();
+    if (!opened && active()) {
+      try { await player.stop(); } catch (_) {}
+    }
   }
 }

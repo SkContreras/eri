@@ -14,6 +14,8 @@ on:
       - 'test/source_quality_test.dart'
       - 'test/episode_media_info_test.dart'
       - 'lib/services/media/episode_media_info.dart'
+      - 'lib/services/media/episode_stream_startup.dart'
+      - 'test/episode_stream_native_test.dart'
       - 'lib/views/pages/watch/video/episode_media_details.dart'
       - 'lib/data/services/hls_source_manifest.dart'
       - 'lib/data/services/source_quality.dart'

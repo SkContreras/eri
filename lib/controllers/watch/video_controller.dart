@@ -588,7 +588,7 @@ class VideoPlayerController extends GetxController {
 
     // 自动切换下一集
     player.stream.completed.listen((event) {
-      if (_closing || isGettingWatchData.value) return;
+      if (_closing || _qualityChanging || isGettingWatchData.value) return;
       if(segmented){
         if(event&&_windowReady){
           if(_lastPhysical>=playbackWindow!.segment.end-1)unawaited(_finishWindow());
@@ -621,9 +621,6 @@ class VideoPlayerController extends GetxController {
 
     // A stream can change width, pixel aspect or rotation at constant height.
     player.stream.videoParams.listen((_) => _refreshResolution());
-    player.stream.width.listen((width) {
-      if (width == null) _refreshResolution();
-    });
 
     // 自动恢复上次播放进度
     player.stream.duration.listen((event) async {
@@ -722,7 +719,9 @@ class VideoPlayerController extends GetxController {
     player.stream.error.listen((event) {
       if(_closing||_recovering)return;
       logger.severe('media_kit error: $event');
-      if (isGettingWatchData.value) return;
+      // A rendition may fail during a manual switch. The switch owns the
+      // rollback, so do not also recover the catalog or show a stale error.
+      if (_qualityChanging || isGettingWatchData.value) return;
       sendMessage(Message(Text(event)));
       // Si el error indica que el stream no es accesible, notificar
       if (event.toLowerCase().contains('not found') ||
@@ -1119,6 +1118,7 @@ class VideoPlayerController extends GetxController {
   Future<void> switchServer(String name)async{
     if(_closing||segmented||_qualityChanging||isGettingWatchData.value||
       !availableServers.containsKey(name)||!SearchSourceAccess.canOpen(runtime.extension.package))return;
+    _recoveryTimer?.cancel();
     _qualityChanging=true;
     final generation=_progressLoadGeneration;
     serverFailedMessage.value='';
@@ -1306,6 +1306,7 @@ class VideoPlayerController extends GetxController {
     if(uri==null||uri!=manifest.master&&!manifest.variants.any((v)=>v.uri==uri&&v.independent))return;
     final previous = _qualityVariant;
     if (uri == (previous ?? manifest.master)) return;
+    _recoveryTimer?.cancel();
     _qualityChanging = true;
     final generation = _progressLoadGeneration, position = player.state.position;
     final total = player.state.duration, resume = player.state.playing;
