@@ -29,7 +29,9 @@ abstract final class StreamingEpisodeArtwork {
           url.port != 443 || url.hasFragment || url.path.isEmpty ||
           !(url.host.endsWith('.crunchyroll.com') ||
             url.host.endsWith('.anilist.co') ||
-            url.host == 'cdn.myanimelist.net')) continue;
+            url.host == 'cdn.myanimelist.net')) {
+        continue;
+      }
       if (images.containsKey(number) && images[number] != raw) {
         images.remove(number);
         ambiguous.add(number);
