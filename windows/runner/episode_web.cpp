@@ -130,6 +130,7 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
           bool allow = self && self->id_ == id && location &&
               episode_web::Allowed(self->prefix_, std::wstring(location));
           CoTaskMemFree(location);
+          if (allow) self->Notify("navigation");
           if (!allow) {
             args->put_Cancel(TRUE);
             if (self && self->id_ == id) self->Notify("blocked");
@@ -145,7 +146,12 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
             COREWEBVIEW2_WEB_ERROR_STATUS error{};
             args->get_WebErrorStatus(&error);
             if (ok || error != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) {
-              self->Notify(ok ? "ready" : "failed");
+              int status = 0;
+              ComPtr<ICoreWebView2NavigationCompletedEventArgs2> details;
+              if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&details)))) {
+                details->get_HttpStatusCode(&status);
+              }
+              self->Notify(ok || status >= 400 ? "ready" : "failed", std::to_string(status));
             }
           }
           return S_OK;
@@ -156,6 +162,18 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
           return S_OK;
         }).Get(), &token);
     SetVisible();
+    if (prefix_ == L"https://animeyt.cc/" || prefix_.rfind(L"http://127.0.0.1:", 0) == 0) {
+      const auto script = Wide(episode_web::FrameScript());
+      const auto installed = Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+          [weak, id](HRESULT, LPCWSTR) -> HRESULT {
+            auto owner = weak.lock();
+            if (owner && owner->id_ == id && FAILED(owner->web_->Navigate(owner->url_.c_str()))) {
+              owner->Notify("failed");
+            }
+            return S_OK;
+          });
+      if (SUCCEEDED(web_->AddScriptToExecuteOnDocumentCreated(script.c_str(), installed.Get()))) return true;
+    }
     return SUCCEEDED(web_->Navigate(url_.c_str()));
   }
 
@@ -211,6 +229,14 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
       if (web_ && !visible_) web_->ExecuteScript(Wide(episode_web::kHide).c_str(), nullptr);
       SetVisible();
       if (web_ && visible_) web_->ExecuteScript(Wide(episode_web::kShow).c_str(), nullptr);
+    } else if (method == "back" && web_) {
+      BOOL can = FALSE;
+      return SUCCEEDED(web_->get_CanGoBack(&can)) && can && SUCCEEDED(web_->GoBack());
+    } else if (method == "reload" && web_) {
+      return SUCCEEDED(web_->Reload());
+    } else if (method == "server" && web_) {
+      const auto script = Wide(episode_web::PickServer(Coord(args, "server")));
+      return SUCCEEDED(web_->ExecuteScript(script.c_str(), nullptr));
     } else if (method == "sample" && web_) {
       const auto id = id_;
       const auto weak = weak_from_this();

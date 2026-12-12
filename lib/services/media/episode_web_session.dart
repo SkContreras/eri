@@ -6,6 +6,17 @@ import 'episode_engines.dart';
 
 enum EpisodeWebState { idle, loading, ready, failed, blocked }
 
+enum WebPlayback { waiting, openPlayer, unverified, playing, paused, ended, stalled, mediaError }
+
+/// Numeric, untrusted frame report. A fixed list avoids accepting URLs,
+/// labels or executable actions from the page.
+enum WebServer {
+  byse('Byse'), omega('Omega'), mega('MEGA'), ok('OK'), epsilon('Epsilon'), abyss('Abyss');
+  const WebServer(this.label);
+  final String label;
+  int get id => index + 1;
+}
+
 class WebVideoSample {
   const WebVideoSample(this.width, this.height, this.positionMs, this.durationMs, this.playing, this.ended);
   final int width, height, positionMs, durationMs;
@@ -44,6 +55,18 @@ class EpisodeWebSession extends ChangeNotifier {
   int _attempt = 0, _misses = 0;
   EpisodeWebState state = EpisodeWebState.idle;
   WebVideoSample? sample;
+  int httpStatus = 0;
+  WebPlayback playback = WebPlayback.waiting;
+  int _serverMask = 0, _stationary = 0;
+  WebServer? server;
+  WebServer? _requested;
+  WebServer? get requested => _requested;
+  final Map<WebServer, WebPlayback> observations = {};
+  List<WebServer> get servers => [
+    for (final s in WebServer.values) if ((_serverMask & (1 << s.index)) != 0) s,
+  ];
+  bool get confirmed => _confirmed;
+  bool get denied => httpStatus == 401 || httpStatus == 403 || httpStatus == 429;
   String? _profile;
   EpisodeSessionMode? _mode;
   Uri? _page;
@@ -76,9 +99,7 @@ class EpisodeWebSession extends ChangeNotifier {
     _poll?.cancel();
     final id = _id = (++_serial).toString();
     final page = _page!;
-    _misses = 0;
-    _confirmed = false;
-    sample = null;
+    _resetDocument();
     state = EpisodeWebState.loading;
     notifyListeners();
     channel.setMethodCallHandler((call) async {
@@ -92,34 +113,31 @@ class EpisodeWebSession extends ChangeNotifier {
         return;
       }
       switch (event['kind']) {
+        case 'navigation':
+          _resetDocument();
+          state = EpisodeWebState.loading;
+          _armTimeout(id);
+          notifyListeners();
         case 'ready':
           _timeout?.cancel();
+          final status = int.tryParse(event['data']?.toString() ?? '') ?? 0;
+          httpStatus = status >= 100 && status < 600 ? status : 0;
           state = EpisodeWebState.ready;
           // The first hide may have preceded the native document creation.
           if (!_visible) unawaited(_send('hide', id));
           notifyListeners();
-          inspect();
+          if (httpStatus < 400) inspect();
         case 'failed':
           _fail();
         case 'blocked':
           _fail(blocked: true);
         case 'sample':
-          final next = WebVideoSample.parse(event['data']);
-          final prev = sample;
-          if (next != null && prev != null && !_confirmed && next.playing &&
-              next.positionMs > prev.positionMs && next.positionMs - prev.positionMs < 16000) {
-            _confirmed = true;
-            onPlayback?.call();
+          if (_visible && state == EpisodeWebState.ready && httpStatus < 400) {
+            _acceptSample(event['data']);
           }
-          sample = next;
-          if (next?.playing == true) _misses = 0;
-          if (next?.resolution != prev?.resolution || next?.playing != prev?.playing) notifyListeners();
       }
     });
-    _timeout?.cancel();
-    _timeout = Timer(const Duration(seconds: 15), () {
-      if (_active && id == _id && state == EpisodeWebState.loading) _fail();
-    });
+    _armTimeout(id);
     final ok = await _send('open', id, {
       'url': page.toString(), 'prefix': '${page.origin}/',
       'profile': _profile!, 'mode': _mode!.name,
@@ -130,20 +148,140 @@ class EpisodeWebSession extends ChangeNotifier {
     if (!_visible) unawaited(_send('hide', id));
   }
 
-  void inspect() {
-    _poll?.cancel();
-    if (!_active || !_visible || state != EpisodeWebState.ready) return;
-    if (allowed?.call() == false) { _fail(blocked: true); return; }
-    unawaited(_send('sample', _id));
-    // Stop polling opaque players and paused media after a short startup
-    // window. The info button can start another observation window.
-    if (sample == null || !sample!.playing) {
-      if (++_misses >= 6) return;
-    }
-    _poll = Timer(Duration(seconds: _confirmed ? 10 : 2), inspect);
+  void _armTimeout(String id) {
+    _timeout?.cancel();
+    _timeout = Timer(const Duration(seconds: 15), () {
+      if (_active && id == _id && state == EpisodeWebState.loading) _fail();
+    });
   }
 
-  void refresh() { _misses = 0; inspect(); }
+  void _resetDocument() {
+    _poll?.cancel();
+    _misses = _stationary = _serverMask = httpStatus = 0;
+    server = _requested = null;
+    observations.clear();
+    _confirmed = false;
+    sample = null;
+    playback = WebPlayback.waiting;
+  }
+
+  void _acceptSample(Object? raw) {
+    if (raw is! String || raw.length > 128) return;
+    final Object? data;
+    try { data = jsonDecode(raw); } on FormatException { return; }
+    if (data is! List || data.any((v) => v is! int)) return;
+    final values = data.cast<int>();
+    var phase = 0, mask = 0;
+    WebServer? selected;
+    WebVideoSample? next;
+    if (values.length == 1 && values.first == -1) {
+      phase = 3;
+    } else if (values.length == 4 || values.length == 10) {
+      if (values[0] != 7 || values[1] < 0 || values[1] > 4 ||
+          values[2] < 0 || values[2] > WebServer.values.length ||
+          values[3] < 0 || values[3] >= (1 << WebServer.values.length) ||
+          (values[1] == 4) != (values.length == 10)) return;
+      phase = values[1];
+      mask = values[3];
+      if (values[2] > 0) {
+        selected = WebServer.values[values[2]-1];
+        if ((mask & (1 << selected.index)) == 0) return;
+      }
+      if (phase == 4) {
+        next = WebVideoSample.parse(jsonEncode(values.sublist(4)));
+        if (next == null) return;
+      }
+    } else if (values.isNotEmpty) {
+      next = WebVideoSample.parse(raw);
+      if (next == null) return;
+    }
+    if (_requested != null && selected != _requested) return;
+    final old = (server, _serverMask, playback, sample?.resolution, _requested);
+    if (server != selected) {
+      _confirmed = false;
+      _stationary = _misses = 0;
+      sample = null;
+    }
+    _requested = null;
+    server = selected;
+    _serverMask = mask;
+    final prev = sample;
+    sample = next;
+    if (next == null) {
+      playback = phase == 3 ? WebPlayback.mediaError : phase == 1 ?
+          WebPlayback.openPlayer : _misses >= 6 ? WebPlayback.unverified : WebPlayback.waiting;
+    } else if (!next.playing || next.ended) {
+      _stationary = 0;
+      playback = next.ended ? WebPlayback.ended : WebPlayback.paused;
+    } else {
+      final delta = prev == null ? 0 : next.positionMs - prev.positionMs;
+      if (prev != null && prev.playing && !prev.ended && delta > 0 && delta < 16000) {
+        playback = WebPlayback.playing;
+        _stationary = _misses = 0;
+        if (!_confirmed) {
+          _confirmed = true;
+          onPlayback?.call();
+        }
+      } else {
+        playback = ++_stationary >= 4 ? WebPlayback.stalled : WebPlayback.waiting;
+      }
+    }
+    if (selected != null) observations[selected] = playback;
+    if (playback == WebPlayback.mediaError || playback == WebPlayback.stalled) {
+      _poll?.cancel();
+    }
+    if (old != (server, _serverMask, playback, sample?.resolution, _requested)) notifyListeners();
+  }
+
+  void inspect() {
+    _poll?.cancel();
+    if (!_active || !_visible || state != EpisodeWebState.ready || httpStatus >= 400) return;
+    if (allowed?.call() == false) { _fail(blocked: true); return; }
+    // Limit initial probing even when a provider never responds.
+    if (_misses >= 6) {
+      if (_requested != null || playback == WebPlayback.waiting) {
+        _requested = null;
+        playback = WebPlayback.unverified;
+        notifyListeners();
+      }
+      return;
+    }
+    _misses++;
+    unawaited(_send('sample', _id));
+    _poll = Timer(Duration(seconds: playback == WebPlayback.playing ? 8 : 2), inspect);
+  }
+
+  void refresh() {
+    _misses = _stationary = 0;
+    inspect();
+  }
+
+  Future<void> selectServer(WebServer target) async {
+    if (!_active || !_visible || state != EpisodeWebState.ready || _requested != null ||
+        !servers.contains(target) || target == server || allowed?.call() == false) return;
+    final id = _id;
+    _poll?.cancel();
+    _requested = target;
+    _confirmed = false;
+    sample = null;
+    playback = WebPlayback.waiting;
+    notifyListeners();
+    final ok = await _send('server', id, {'server': target.id});
+    if (!_active || _id != id || _requested != target) return;
+    if (!ok) {
+      _requested = null;
+      playback = WebPlayback.unverified;
+      notifyListeners();
+    } else {
+      refresh();
+    }
+  }
+
+  Future<bool> back() async => _active && mounted && allowed?.call() != false &&
+      await _send('back', _id);
+
+  Future<bool> reload() async => _active && mounted && allowed?.call() != false &&
+      await _send('reload', _id);
 
   void _fail({bool blocked = false}) {
     if (!_active || !mounted) return;
@@ -196,7 +334,7 @@ class EpisodeWebSession extends ChangeNotifier {
     }
     _page = null;
     _profile = null;
-    sample = null;
+    _resetDocument();
     state = EpisodeWebState.idle;
     if (id.isNotEmpty) {
       if (!_closed) notifyListeners();

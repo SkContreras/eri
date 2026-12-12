@@ -75,9 +75,15 @@ gboolean Policy(WebKitWebView*, WebKitPolicyDecision* decision,
 }
 
 void Load(WebKitWebView* view, WebKitLoadEvent state, Host* h) {
+  if (state == WEBKIT_LOAD_STARTED) Notify(h, "navigation");
   if (state != WEBKIT_LOAD_FINISHED) return;
   const char* uri = webkit_web_view_get_uri(view);
-  if (uri && episode_web::Allowed(h->prefix, std::string(uri))) Notify(h, "ready");
+  if (uri && episode_web::Allowed(h->prefix, std::string(uri))) {
+    auto* resource = webkit_web_view_get_main_resource(view);
+    auto* response = resource ? webkit_web_resource_get_response(resource) : nullptr;
+    const int status = response ? webkit_uri_response_get_status_code(response) : 0;
+    Notify(h, "ready", std::to_string(status).c_str());
+  }
 }
 
 gboolean Failed(WebKitWebView*, WebKitLoadEvent, const char*, GError* error, Host* h) {
@@ -145,6 +151,13 @@ bool Open(Host* h, FlValue* args) {
   h->web = WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(context));
   auto* web = h->web;
   g_object_set_data(G_OBJECT(web), "episode-host", h);
+  if (prefix == "https://animeyt.cc/" || prefix.rfind("http://127.0.0.1:", 0) == 0) {
+    auto* script = webkit_user_script_new(episode_web::FrameScript().c_str(),
+        WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+        nullptr, nullptr);
+    webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(web), script);
+    webkit_user_script_unref(script);
+  }
   auto* settings = webkit_web_view_get_settings(web);
   webkit_settings_set_javascript_can_open_windows_automatically(settings, FALSE);
   webkit_settings_set_enable_fullscreen(settings, TRUE);
@@ -180,6 +193,15 @@ void Call(FlMethodChannel*, FlMethodCall* call, gpointer data) {
       h->bounds = {Coord(args, "x") / scale, Coord(args, "y") / scale,
                    MAX(1, Coord(args, "w") / scale), MAX(1, Coord(args, "h") / scale)};
       gtk_widget_queue_resize(GTK_WIDGET(h->overlay));
+    } else if (method == "back") {
+      ok = webkit_web_view_can_go_back(h->web);
+      if (ok) webkit_web_view_go_back(h->web);
+    } else if (method == "reload") {
+      webkit_web_view_reload(h->web);
+    } else if (method == "server") {
+      const auto code = episode_web::PickServer(Coord(args, "server"));
+      webkit_web_view_evaluate_javascript(h->web, code.c_str(), -1,
+          nullptr, nullptr, nullptr, nullptr, nullptr);
     } else if (method == "sample") {
       webkit_web_view_evaluate_javascript(h->web, episode_web::kSample, -1,
           nullptr, nullptr, nullptr, Sampled, nullptr);

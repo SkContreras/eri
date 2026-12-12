@@ -41,13 +41,27 @@ Future<void> runEpisodeWebProbe() async {
           cookies[name!] = request.cookies.any((c) => c.name == 'fixture' && c.value == 'one');
           if (name == 'one') response.cookies.add(Cookie('fixture', 'one')..path = '/'..maxAge = 600);
           response.headers.contentType = ContentType.html;
+          if (name == 'two') {
+            response.write('<main><iframe src="/player" width="540" height="280"></iframe></main>');
+          } else {
+            response.write('<video src="/clip" muted autoplay playsinline controls loop></video>'
+                '<script>const v = document.querySelector("video");'
+                'v.onpause = () => v.onplaying = () => fetch("/resumed");</script>');
+          }
+        } else if (name == 'player') {
+          response.headers.contentType = ContentType.html;
           response.write('''
-            <video src="/clip" muted autoplay playsinline controls loop></video>
+            <button class="mytsumi-tab is-active">1 Byse</button>
+            <button class="mytsumi-tab" id="second">2 Omega</button>
+            <button class="mytsumi-tab mytsumi-download-tab">Descargas</button>
+            <div id="stage">No se pudo cargar esta fuente.</div>
             <script>
-              const video = document.querySelector("video");
-              let paused = false;
-              video.onpause = () => { paused = true; };
-              video.onplaying = () => { if (paused) fetch("/resumed"); };
+              document.getElementById("second").onclick = function () {
+                document.querySelector(".is-active").classList.remove("is-active");
+                this.classList.add("is-active");
+                document.getElementById("stage").innerHTML =
+                  '<video src="/clip" muted autoplay playsinline controls loop></video>';
+              };
             </script>
           ''');
         } else if (name == 'resumed') {
@@ -90,9 +104,15 @@ Future<void> runEpisodeWebProbe() async {
       while (watch.elapsed < const Duration(seconds: 22)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
         if (session.state == EpisodeWebState.failed || session.state == EpisodeWebState.blocked) break;
+        if (other && session.playback == WebPlayback.mediaError &&
+            session.server == WebServer.byse && !stats.containsKey('firstFailed')) {
+          if (session.confirmed || session.servers.length != 2) throw StateError('Bad frame state');
+          stats['firstFailed'] = true;
+          await session.selectServer(WebServer.omega);
+        }
         session.refresh();
         final s = session.sample;
-        if (s != null && s.width == 160 && s.height == 90 && s.playing && s.positionMs > 100) break;
+        if (s != null && s.width == 160 && s.height == 90 && s.playing && s.positionMs > 100 && session.confirmed) break;
       }
       final sample = session.sample;
       stats['$page-ms'] = watch.elapsedMilliseconds;
@@ -100,8 +120,17 @@ Future<void> runEpisodeWebProbe() async {
       stats['$page-size'] = sample?.resolution ?? 'unknown';
       stats['$page-position'] = sample?.positionMs ?? 0;
       stats['videoRequests'] = downloads;
+      stats['$page-http'] = session.httpStatus;
+      stats['$page-playback'] = session.playback.name;
+      if (other) {
+        stats['recovery'] = session.server?.label ?? 'none';
+        if (stats['firstFailed'] != true || session.server != WebServer.omega ||
+            session.observations[WebServer.byse] != WebPlayback.mediaError) {
+          throw StateError('Server recovery failed');
+        }
+      }
       stats['cookies'] = cookies;
-      if (sample == null || sample.resolution != '160×90' || !sample.playing || sample.positionMs <= 100) {
+      if (!session.confirmed || sample == null || sample.resolution != '160×90' || !sample.playing || sample.positionMs <= 100) {
         throw StateError('Video did not advance');
       }
       if (page == 'one') {
