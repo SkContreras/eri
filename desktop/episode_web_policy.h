@@ -158,6 +158,13 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
     if (phase === 4) value.push(...v);
     parent.postMessage({topic, value}, site);
   }
+  // A slow or opaque provider should leave its selector available, but an
+  // empty placeholder must never follow a fresher playback report.
+  let pending;
+  function cancelPending() {
+    if (pending != null) clearTimeout(pending);
+    pending = null;
+  }
   window.addEventListener('message', event => {
     if (event.data?.topic === mediaTopic && event.source && event.source !== parent) {
       // Re-evaluate on receipt. A previous provider may still be responding.
@@ -165,23 +172,36 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
       if (event.origin !== state.origin || event.source !== state.child) return;
       const v = event.data.value;
       if (!validMedia(v)) return;
+      cancelPending();
       report(state, v);
       return;
     }
     if (event.source !== parent || event.origin !== site || event.data?.topic !== topic) return;
     const cmd = event.data.action;
     if (cmd === 'sample' || cmd === 'hide' || cmd === 'show') {
+      cancelPending();
       const state = selection();
-      if (state.child) state.child.postMessage({topic:mediaTopic, action:cmd}, state.origin);
+      if (state.child) {
+        if (cmd === 'sample') {
+          pending = setTimeout(() => {
+            pending = null;
+            const now = selection();
+            if (now.child === state.child && now.current === state.current) report(now, []);
+          }, 350);
+        }
+        state.child.postMessage({topic:mediaTopic, action:cmd}, state.origin);
+      }
       if (cmd === 'hide') return hide();
       if (cmd === 'show') return show();
-      // An opaque or slow player still exposes its server selector.
-      report(state, state.child ? [] : sample());
+      if (!state.child) report(state, sample());
       return;
     }
     if (Number.isInteger(cmd) && cmd >= 1 && cmd <= names.length) {
       const entry = available().find(([id]) => id === cmd);
-      if (entry && !entry[1].classList.contains('is-active')) entry[1].click();
+      if (entry && !entry[1].classList.contains('is-active')) {
+        cancelPending();
+        entry[1].click();
+      }
       return;
     }
   });
@@ -192,8 +212,9 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
 }))JS";
 
 inline std::string FrameScript() {
-  return std::string(kFrameSetup) + "(()=>" + kSample + ",()=>" + kHide +
-      ",()=>" + kShow + ");";
+  return std::string("document.addEventListener('DOMContentLoaded',()=>{") +
+      kFrameSetup + "(()=>" + kSample + ",()=>" + kHide + ",()=>" + kShow +
+      ");},{once:true});";
 }
 
 inline std::string PickServer(int id) {

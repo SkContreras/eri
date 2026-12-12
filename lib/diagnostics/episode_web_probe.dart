@@ -49,7 +49,7 @@ Future<void> runEpisodeWebProbe() async {
           if (name == 'one') response.cookies.add(Cookie('fixture', 'one')..path = '/'..maxAge = 600);
           response.headers.contentType = ContentType.html;
           if (name == 'two') {
-            response.write('<main><iframe src="/player" width="540" height="280"></iframe></main>');
+            response.write('<main><iframe src="/player" allow="autoplay" width="540" height="280"></iframe></main>');
           } else {
             response.write('<video src="/clip" muted autoplay playsinline controls loop></video>'
                 '<script>const v = document.querySelector("video");'
@@ -64,6 +64,13 @@ Future<void> runEpisodeWebProbe() async {
             <button class="mytsumi-tab mytsumi-download-tab">Descargas</button>
             <div id="stage">No se pudo cargar esta fuente.</div>
             <script>
+              let reported = false;
+              window.addEventListener("message", e => {
+                if (!reported && e.data?.topic === "sameeri.episode.v1.media" && e.data.value?.length === 6) {
+                  reported = true;
+                  fetch("/nested-reported");
+                }
+              });
               document.getElementById("second").onclick = function () {
                 document.querySelector(".is-active").classList.remove("is-active");
                 this.classList.add("is-active");
@@ -75,13 +82,26 @@ Future<void> runEpisodeWebProbe() async {
                 document.querySelector(".is-active").classList.remove("is-active");
                 this.classList.add("is-active");
                 document.getElementById("stage").innerHTML =
-                  '<iframe src="/nested" width="360" height="150"></iframe>';
+                  '<iframe src="/nested" allow="autoplay" width="360" height="150"></iframe>';
               };
             </script>
           ''');
         } else if (name == 'nested') {
           response.headers.contentType = ContentType.html;
-          response.write('<video src="/clip" muted autoplay playsinline controls loop></video>');
+          stats['nestedLoaded'] = true;
+          response.write('''
+            <video src="/clip?nested" width="160" height="90" muted autoplay playsinline controls loop></video>
+            <script>
+              const video = document.querySelector('video');
+              video.addEventListener('playing', () => fetch('/nested-playing'), {once:true});
+              window.addEventListener('message', e => {
+                if (e.data?.action === 'sample') fetch('/nested-sampled');
+              }, {once:true});
+            </script>
+          ''');
+        } else if (name == 'nested-playing' || name == 'nested-sampled' || name == 'nested-reported') {
+          stats[name!] = true;
+          response.statusCode = 204;
         } else if (name == 'resumed') {
           if (!resumed.isCompleted) resumed.complete();
           response.statusCode = 204;

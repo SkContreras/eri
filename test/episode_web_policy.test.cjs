@@ -110,7 +110,10 @@ test('nested video reports are tied to the selected provider, exact window and o
     classList:{contains: name => name === 'is-active'}};
   const iframe = {src:provider + '/embed', clientWidth:640, clientHeight:360, contentWindow:leaf};
   let receive;
-  const ctx = vm.createContext({URL, location:{hostname:'mytsumi.com', origin:'https://mytsumi.com'},
+  let pending;
+  const ctx = vm.createContext({URL, setTimeout(cb) { pending = cb; return 1; },
+    clearTimeout() { pending = undefined; },
+    location:{hostname:'mytsumi.com', origin:'https://mytsumi.com'},
     window:{addEventListener(_, cb) { receive = cb; }}, parent:top, top,
     document:{querySelectorAll: s => s === 'iframe' ? [iframe] : [active],
       querySelector:() => null, addEventListener() {}, body:{innerText:''}}});
@@ -119,6 +122,12 @@ test('nested video reports are tied to the selected provider, exact window and o
   for (const action of ['sample','hide','show'])
     receive({source:top, origin:'https://animeyt.cc', data:{topic, action}});
   assert.deepEqual(relayed, ['sample','hide','show'].map(a => [a,provider]));
+  assert.equal(pending, undefined);
+  receive({source:top, origin:'https://animeyt.cc', data:{topic, action:'sample'}});
+  assert.equal(posts.length, 0);
+  pending();
+  assert.deepEqual(posts[0][0], [7,2,3,4]);
+  receive({source:top, origin:'https://animeyt.cc', data:{topic, action:'sample'}});
   const valid = [1920,1080,3400,100000,1,0];
   const report = (source,origin,value) => receive({source,origin,data:{topic:topic+'.media',value}});
   report(leaf, 'https://mega.nz.invalid', valid);
@@ -126,6 +135,7 @@ test('nested video reports are tied to the selected provider, exact window and o
   report(leaf, provider, ['url',1,2,3,4,5]);
   assert.equal(posts.length, 1);
   report(leaf, provider, valid);
+  assert.equal(pending, undefined);
   assert.deepEqual(posts[1], [[7,4,3,4,...valid],'https://animeyt.cc']);
   active.textContent = '4Abyss';
   report(leaf, provider, valid);
