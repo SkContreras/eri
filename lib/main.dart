@@ -220,6 +220,7 @@ class _MainAppState extends State<MainApp> {
       // The framework otherwise catches observer errors and still permits exit.
       return AppExitResponse.cancel;
     }
+    await MiruRequest.flushCookies();
     logger.info('Application exit: playback cleanup completed');
     try {
       await MiruLog.flush();
@@ -234,17 +235,22 @@ class _MainAppState extends State<MainApp> {
   void initState() {
     c = Get.put(ApplicationController());
     _logLifecycle = AppLifecycleListener(
-      onPause: () => unawaited(MiruLog.flush()),
-      onDetach: () => unawaited(MiruLog.flush()),
+      onPause: _flushPending,
+      onDetach: _flushPending,
       onExitRequested: _requestExit,
     );
     super.initState();
   }
 
+  void _flushPending() {
+    unawaited(MiruRequest.flushCookies());
+    unawaited(MiruLog.flush());
+  }
+
   @override
   void dispose() {
     _logLifecycle.dispose();
-    unawaited(MiruLog.flush());
+    _flushPending();
     super.dispose();
   }
 

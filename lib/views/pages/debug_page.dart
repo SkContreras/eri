@@ -13,7 +13,7 @@ import 'package:highlight/languages/json.dart';
 // 待执行的方法
 final List<Map<String, dynamic>> _methodList = [];
 // 执行结果 key 和 completer
-final Map<String, Completer> _resultMap = {};
+final Map<String, Completer<dynamic>> _resultMap = {};
 
 // 调用方法 往方法列表里添加方法
 Future<dynamic> callMethod(String method, [dynamic arguments]) async {
@@ -24,7 +24,7 @@ Future<dynamic> callMethod(String method, [dynamic arguments]) async {
     "arguments": arguments,
   });
   // 等待结果
-  final completer = Completer();
+  final completer = Completer<dynamic>();
   _resultMap[key] = completer;
   final result = await completer.future;
   _resultMap.remove(key);
@@ -133,7 +133,7 @@ class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
   }
 
   // 获取已安装扩展列表
-  _getInstalledExtensions() async {
+  Future<void> _getInstalledExtensions() async {
     final Object? extensions = await callMethod("getInstalledExtensions");
     if (!mounted || extensions is! List<Object?>) return;
     final extList = extensions.whereType<Map<Object?, Object?>>()
@@ -416,9 +416,8 @@ class _NetworkViewState extends State<NetworkView> {
                     for (var log in widget.logs.entries)
                       ListTile.selectable(
                         leading: Text(
-                          log.value.statusCode == null
-                              ? "waiting"
-                              : log.value.statusCode.toString(),
+                          log.value.statusCode?.toString() ??
+                              (log.value.failure == null ? '…' : 'Error'),
                           style: TextStyle(
                             color: log.value.statusCode != null
                                 ? (log.value.statusCode! >= 200 &&
@@ -436,7 +435,14 @@ class _NetworkViewState extends State<NetworkView> {
                         ),
                         selected: _selectLogKey == log.key,
                         title: Text(
-                          log.value.url.split('/').last,
+                          [
+                            if (Uri.tryParse(log.value.url)?.hasAuthority == true)
+                              Uri.parse(log.value.url).host
+                            else
+                              log.value.url,
+                            if (log.value.durationUs != null)
+                              '${(log.value.durationUs! / 1000).toStringAsFixed(1)} ms',
+                          ].join('  '),
                           overflow: TextOverflow.ellipsis,
                         ),
                         onPressed: () {
@@ -472,9 +478,22 @@ class _NetworkViewState extends State<NetworkView> {
                       ListTile(
                         title: const Text("Status Code"),
                         subtitle: SelectableText(
-                          _selectLog!.statusCode.toString(),
+                          [_selectLog!.statusCode?.toString(), _selectLog!.failure]
+                              .whereType<String>().join(' '),
                         ),
                       ),
+                      if (_selectLog!.durationUs != null)
+                        ListTile(
+                          title: const Text('Tiempos'),
+                          subtitle: SelectableText([
+                            'Cola de la operación: ${_selectLog!.queueUs ?? 0} µs',
+                            'Petición completa: ${_selectLog!.durationUs} µs',
+                            if (_selectLog!.httpUs != null)
+                              'HTTP hasta recibir el cuerpo: ${_selectLog!.httpUs} µs',
+                            if (_selectLog!.decodeUs != null)
+                              'Decodificación UTF-8 incluida: ${_selectLog!.decodeUs} µs',
+                          ].join('\n')),
+                        ),
                       if (_selectLog!.requestHeaders != null)
                         ListTile(
                           title: const Text("Request Headers"),

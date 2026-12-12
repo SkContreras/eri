@@ -14,6 +14,9 @@ class DiscoverCancellation {
   static DiscoverCancellation? get current =>
       Zone.current[_zoneKey] as DiscoverCancellation?;
 
+  // Time spent waiting for a scheduler slot, before entering the VM queue.
+  Duration _queueWait = Duration.zero;
+  Duration get queueWait => _queueWait;
   Object? _reason;
   final bool Function()? _isCurrent;
   final _listeners = <void Function(Object)>{};
@@ -61,13 +64,23 @@ class _QueuedRequest {
 /// queued jobs never start; a running job retains its slot until it settles.
 class DiscoverRequestScheduler {
   DiscoverRequestScheduler({
-    this.concurrency = 3,
+    int concurrency = 3,
     this.operationTimeout = const Duration(seconds: 15),
     this.queueTimeout = const Duration(seconds: 45),
-  }) : assert(concurrency > 0);
+  }) : assert(concurrency > 0), _concurrency = concurrency;
 
   static final shared = DiscoverRequestScheduler();
-  final int concurrency;
+  int _concurrency;
+  int get concurrency => _concurrency;
+
+  /// A lower limit drains existing jobs normally. Never replace the scheduler
+  /// while it is holding the exclusive slot for a running JS runtime.
+  void setConcurrency(int limit) {
+    if (limit < 1) throw ArgumentError.value(limit, 'limit');
+    _concurrency = limit;
+    _pump();
+  }
+
   final Duration operationTimeout, queueTimeout;
   final _pending = <_QueuedRequest>[];
   final _active = Set<Object>.identity();
@@ -80,6 +93,7 @@ class DiscoverRequestScheduler {
       Future<T> Function() work,{bool background=false}) {
     if (generation.cancelled) return Future<T>.error(const DiscoverCancelled());
     final result = Completer<T>();
+    final waiting = Stopwatch()..start();
     final operation = DiscoverCancellation();
     late final _QueuedRequest job;
     Timer? timer;
@@ -101,6 +115,7 @@ class DiscoverRequestScheduler {
     }
 
     Future<void> execute() async {
+      operation._queueWait = waiting.elapsed;
       timer?.cancel();
       timer = Timer(operationTimeout, () =>
           cancel(TimeoutException('Extension request timed out', operationTimeout)));

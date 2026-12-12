@@ -623,6 +623,22 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _networkSection()=>SettingsSection(
         content: Column(
           children: [
+            SettingsRadiosTile<int>(
+              title: 'settings.discover-concurrency'.i18n,
+              buildSubtitle: () => 'settings.discover-concurrency-subtitle'.i18n,
+              itemNameValue: const {'3': 3, '5': 5, '6': 6},
+              buildGroupValue: () => _setting(SettingKey.discoverConcurrency, 5),
+              applyValue: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.discoverConcurrency, value);
+                MiruRequest.refreshConcurrency();
+              },
+            ),
+            SettingsSwitchTile(
+              title: 'settings.discover-preconnect'.i18n,
+              buildSubtitle: () => 'settings.discover-preconnect-subtitle'.i18n,
+              buildValue: () => _setting(SettingKey.discoverPreconnect, false),
+              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.discoverPreconnect, value),
+            ),
             // UA
             SettingsIntpuTile(
               title: 'settings.network-ua'.i18n,

@@ -12,14 +12,13 @@ import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
+import 'package:jiruhub/data/services/extension_http.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
-import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
@@ -50,6 +49,7 @@ class ExtensionService {
   String className = '';
   bool isinit = false;
   final _operations = ExtensionOperationQueue();
+  Duration _queueWait = Duration.zero;
   bool _retired = false;
   DiscoverCancellation? _activeDiscovery;
   void _configure(Extension ext) {
@@ -120,83 +120,17 @@ class ExtensionService {
         headers['User-Agent'] = JiruHubStorage.getUASetting();
       }
 
-      final method = options['method'] as String? ?? 'get';
-      final requestBody = options['data'];
-
-      if (options['publicSource'] == true) {
-        if (method.toLowerCase() != 'get' || requestBody != null) {
-          throw const SourcePageException('unsupported');
-        }
-        return PublicSourcePage.read(url, referer: headers['Referer'] as String?,
-            cancellation: scope);
-      }
-
-      final log = ExtensionNetworkLog(
+      final key = UniqueKey().toString();
+      return requestExtension(
+        client: dio,
         extension: extension,
         url: url,
-        method: method,
-        requestHeaders: headers,
+        headers: headers,
+        options: options,
+        queueWait: _queueWait,
+        scope: scope,
+        publish: (log) => ExtensionUtils.addNetworkLog(key, log),
       );
-      final key = UniqueKey().toString();
-      ExtensionUtils.addNetworkLog(
-        key,
-        log,
-      );
-
-      final requested = options['timeoutMs'];
-      final requestedMs = requested is int && requested > 0 ? requested : null;
-      final timeoutMs = scope == null ? requestedMs :
-          (requestedMs == null || requestedMs > 12000 ? 12000 : requestedMs);
-      final cancel = timeoutMs != null || scope != null ? CancelToken() : null;
-      final detach = scope?.onCancel((reason) => cancel?.cancel(reason));
-      final timer = timeoutMs == null ? null : Timer(
-          Duration(milliseconds: timeoutMs), () => cancel?.cancel('Request timed out'));
-      try {
-        final res = await dio.request<String>(
-          url,
-          data: requestBody,
-          cancelToken: cancel,
-          queryParameters: Map<String, dynamic>.from(options['queryParameters'] as Map? ?? {}),
-          options: Options(
-            headers: headers,
-            method: method,
-          ),
-        );
-        log.requestHeaders = res.requestOptions.headers;
-        log.responseBody = res.data;
-        log.responseHeaders = res.headers.map.map(
-          (key, value) => MapEntry(
-            key,
-            value.join(';'),
-          ),
-        );
-        log.statusCode = res.statusCode;
-
-        ExtensionUtils.addNetworkLog(
-          key,
-          log,
-        );
-        return res.data;
-      } on DioException catch (e) {
-        log.url = e.requestOptions.uri.toString();
-        log.requestHeaders = e.requestOptions.headers;
-        log.responseBody = e.response?.data?.toString();
-        log.responseHeaders = e.response?.headers.map.map(
-          (key, value) => MapEntry(
-            key,
-            value.join(';'),
-          ),
-        );
-        log.statusCode = e.response?.statusCode;
-        ExtensionUtils.addNetworkLog(
-          key,
-          log,
-        );
-        rethrow;
-      } finally {
-        timer?.cancel();
-        detach?.call();
-      }
     }
 
     jsRegisterSetting(dynamic args) async {
@@ -247,7 +181,7 @@ class ExtensionService {
       return result;
     }
 
-    jsQueryXPath(args) {
+    jsQueryXPath(dynamic args) {
       final content = args[0];
       final selector = args[1];
       final fun = args[2];
@@ -285,7 +219,7 @@ class ExtensionService {
       return doc.outerHtml;
     }
 
-    jsGetAttributeText(args) {
+    jsGetAttributeText(dynamic args) {
       final content = args[0];
       final selector = args[1];
       final attr = args[2];
@@ -746,13 +680,13 @@ async function stringify(callback) {
   }
 
   // 清理 cookie
-  cleanCookie() async {
+  Future<void> cleanCookie() async {
     await MiruRequest.cleanCookie(extension.webSite);
   }
 
   /// 添加 cookie
   /// key=value; key=value
-  setCookie(String cookies) async {
+  Future<void> setCookie(String cookies) async {
     await MiruRequest.setCookie(cookies, extension.webSite);
   }
 
@@ -763,7 +697,9 @@ async function stringify(callback) {
 
   Future<T> runExtension<T>(Future<T> Function() fun) {
     final scope = DiscoverCancellation.current;
+    final wait = Stopwatch()..start();
     return _operations.run(() async {
+      _queueWait = (scope?.queueWait ?? Duration.zero) + wait.elapsed;
       _checkActive();
       scope?.throwIfCancelled();
       try {
@@ -787,6 +723,7 @@ async function stringify(callback) {
         }
         rethrow;
       } finally {
+        _queueWait = Duration.zero;
         _activeDiscovery = null;
       }
     });
@@ -852,6 +789,21 @@ async function stringify(callback) {
     }
   }
 
+  // A single catalog operation may issue several requests, so measure its
+  // final parse once, without attributing it to an arbitrary host.
+  List<ExtensionListItem> _parseCatalog(String payload) {
+    final clock = Stopwatch()..start();
+    try {
+      final items = (jsonDecode(payload) as List)
+          .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
+      _preparePublicCovers(items);
+      return items;
+    } finally {
+      ExtensionUtils.addLog(extension, ExtensionLogLevel.info,
+          'Procesamiento del catálogo (JSON y portadas): ${clock.elapsedMicroseconds} µs');
+    }
+  }
+
   Future<List<ExtensionListItem>> latest(int page) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
@@ -862,10 +814,7 @@ async function stringify(callback) {
       );
 
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = (jsonDecode(jsResult.stringResult) as List)
-          .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
-      _preparePublicCovers(result);
-      return result;
+      return _parseCatalog(jsResult.stringResult);
     });
   }
 
@@ -882,10 +831,7 @@ async function stringify(callback) {
         timeout: _promiseTimeout,
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = (jsonDecode(jsResult.stringResult) as List)
-          .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
-      _preparePublicCovers(result);
-      return result;
+      return _parseCatalog(jsResult.stringResult);
     });
   }
 
@@ -993,7 +939,7 @@ async function stringify(callback) {
     });
   }
 
-  Future<String> checkUpdate(url) async {
+  Future<String> checkUpdate(Object? url) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(
