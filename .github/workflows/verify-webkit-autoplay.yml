@@ -1,0 +1,37 @@
+name: Verificar sonido de los avances en Linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'fix/home-trailer-*']
+    paths:
+      - '.github/workflows/verify-webkit-autoplay.yml'
+      - 'linux/preview_webview.h'
+      - 'linux/webview_core_autoplay.cmake'
+      - 'tools/youtube_preview_probe/linux/**'
+      - 'assets/html/youtube_preview.html'
+      - 'lib/services/media/webview_core_youtube_host.dart'
+      - 'pubspec.lock'
+
+permissions:
+  contents: read
+
+jobs:
+  autoplay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar WebKitGTK, audio virtual y pantalla de prueba
+        run: |
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev xvfb xauth dbus-x11 ffmpeg pulseaudio pulseaudio-utils \
+            gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
+      - name: Medir la salida de un avance con y sin sonido sin hacer clic
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a dbus-run-session -- bash tools/youtube_preview_probe/linux/run.sh
