@@ -25,12 +25,24 @@ sombras decorativas locales y no ejecuta las transiciones personalizadas.
 Los otros modos reutilizan la miniatura visible y muestrean 32 × 48 píxeles;
 no descargan una portada distinta para extraer colores.
 
-La cuadrícula, los filtros, las fuentes, la navegación y los límites de resultados
-del bloque F no cambian. Los topes de decodificación de F siguen vigentes fuera
-del catálogo unificado; las imágenes de detalle no se reducen. Los tamaños
-reales dependen del ancho de celda y DPR, y se agrupan en múltiplos de 64.
-No se vacía la caché global de Flutter al cambiar de perfil; imágenes previamente
-decodificadas pueden permanecer en ella hasta su expulsión normal.
+La cuadrícula crea las tarjetas visibles y las del margen de precarga del
+perfil. Cuando una tarjeta sale de esa zona, Flutter puede desmontarla.
+Las pestañas que quedan ocultas conservan la posición de la lista y desmontan
+sus imágenes. Al volver, la app vuelve a decodificar las portadas necesarias
+y puede reutilizar las descargas que siguen en disco.
+
+`DiscoverThumbnail` multiplica las dimensiones interiores de la tarjeta por la
+escala de pantalla y redondea cada límite al píxel superior. Respeta los topes
+del perfil, la proporción del original y su tamaño máximo. Por ejemplo, una
+celda de 150 × 220 a escala 1 solicita hasta 150 × 220 píxeles. Si la proporción
+es distinta, `ResizeImagePolicy.fit` puede producir una dimensión menor.
+Las imágenes de detalle a resolución completa conservan su cargador.
+
+Cuando se desconecta el último oyente de una miniatura, se libera solo su
+entrada de `ImageCache`. Si hay una descarga en curso, el oyente de la caché
+puede recibir el primer cuadro y liberarlo al terminar. Otra tarjeta que usa la
+misma imagen y el mismo tamaño mantiene su propia suscripción. La extracción
+de colores aprovecha el cuadro mostrado incluso con movimiento reducido.
 
 La cola de paletas pertenece a Descubrir. Se libera cuando el catálogo deja
 de estar activo (ciclo de vida de aplicación o TickerMode) y al elegir Económico.
@@ -41,6 +53,47 @@ del sistema y el ajuste existente de animaciones cinematográficas desactivan
 las transiciones personalizadas y el zoom; no desactivan los controles.
 La decoración general de la ventana (fuera de Descubrir) conserva su propio
 sistema de paletas.
+
+## Prueba de desplazamiento y pintado
+
+Medición del 12 de diciembre de 2026 en Linux con Flutter 3.50.1.
+Se ejecutó la misma prueba sobre [la versión de referencia](https://github.com/SkContreras/eri/commit/50475d89fd611384e7856a6385f5904f93fccc07)
+y con los cambios de renderizado. La cuadrícula de prueba muestra cuatro
+portadas sintéticas de 150 × 220 a escala 1. Avanza por 16 grupos sin margen de
+precarga. La tabla recoge el máximo de las muestras tomadas después de
+estabilizar cada grupo y una muestra después de cerrar.
+
+| Medición | Referencia | Con los cambios |
+| --- | ---: | ---: |
+| Límite solicitado por portada | 192 × 256 | 150 × 220 |
+| Máximo observado en la caché de imágenes | 12 MiB | 528 000 bytes (≈ 516 KiB) |
+| Caché de la prueba al cerrar | 12 MiB | 0 bytes |
+| Pintados del borde en ocho cuadros de animación | 8 | 8 |
+| Pintados de la imagen en esos cuadros | 8 | 0 |
+| Pintados del título y la fuente en esos cuadros | 16 | 0 |
+
+El contador `debugOnProfilePaint` identifica el borde, la imagen y ambos textos
+de una tarjeta al pasar el puntero. La traza de la máquina virtual de Dart,
+obtenida con el servicio de DevTools y el seguimiento de construcción y
+pintado, confirmó los recuentos de `RenderImage` y `RenderParagraph`. En las
+dos versiones, las ocho transiciones de escala se ejecutaron sin reconstruir
+`DiscoverThumbnail`. Las tarjetas con animación usan dos capas independientes
+para la imagen y el texto. En el perfil económico se omiten esas capas.
+
+La prueba con un PNG local de 600 × 880 produjo 150 × 220, 225 × 330 y
+300 × 440 píxeles a escalas 1, 1,5 y 2. Otra prueba recorre el catálogo real
+con 240 títulos de prueba y verifica que se desmonta la primera tarjeta al
+llegar al final.
+
+```sh
+flutter test --reporter expanded test/discover_rendering_test.dart test/discover_performance_test.dart
+```
+
+El máximo depende del número de celdas visibles y del margen de precarga.
+Las cifras miden entradas decodificadas en `ImageCache`. Quedan fuera el
+consumo total del proceso, la memoria de la GPU y los picos entre muestras.
+Los ocho cuadros se avanzan con un reloj de prueba. Para verificar 60 o
+120 fps hace falta medir los tiempos reales en el equipo de destino.
 
 ## Validación y medición local
 

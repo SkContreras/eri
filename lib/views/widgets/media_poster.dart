@@ -153,13 +153,20 @@ class _MediaPosterState extends State<MediaPoster> {
     final renderEffects = scope?.active ?? true;
     final enabled = DiscoverMotion.enabled(context);
     final target = (light: light, emphasis: active ? 1.0 : 0.0, press: _pressed ? 1.0 : 0.0);
-    // The caption is laid out only when the poster's actual data changes,
-    // not on every hover/press animation frame. Palette changes retain the
-    // high-contrast reading surface; the rim still interpolates its colors.
-    final caption = Positioned.fill(child: IgnorePointer(child: DiscoverPosterCaption(
-      title: widget.title, subtitle: widget.subtitle, light: light,
-      progressLabel: widget.progressLabel, progress: widget.progress,
-    )));
+    // Only animated cards need extra layers. Keep text and its gradient
+    // together while the rim interpolates.
+    Widget staticLayer(Widget child) =>
+        enabled ? RepaintBoundary(child: child) : child;
+    final caption = Positioned.fill(
+      child: IgnorePointer(
+        child: staticLayer(
+          DiscoverPosterCaption(
+            title: widget.title, subtitle: widget.subtitle, light: light,
+            progressLabel: widget.progressLabel, progress: widget.progress,
+          ),
+        ),
+      ),
+    );
     final interaction = Material(type: MaterialType.transparency, child: InkWell(
       onTap: widget.onTap, onHover: (v) => _changeHighlight(hovered: v),
       onFocusChange: (v) => _changeHighlight(focused: v), onHighlightChanged: _changePressed,
@@ -183,14 +190,16 @@ class _MediaPosterState extends State<MediaPoster> {
           duration: DiscoverMotion.duration(context, _pressed ? DiscoverMotion.press
             : active ? DiscoverMotion.enter : DiscoverMotion.leave),
           curve: DiscoverMotion.curve,
-          // This exact child is reused on animation ticks. Its layout and
-          // image provider remain unchanged, including the H3 sampling probe.
-          child: file == null
-            ? Cover(alt: widget.title, url: widget.cover, headers: widget.headers,
-                noText: true, thumbnail: true, onThumbnailDecoded: callback,
-                paletteRequest: _paletteRequest)
-            : DiscoverThumbnail(url: '', localFile: file, onDecoded: callback,
-                paletteRequest: _paletteRequest),
+          // Keep the artwork layer inside the zoom transform. The rim can
+          // repaint and the scale can change without redrawing the bitmap.
+          child: staticLayer(
+            file == null
+              ? Cover(alt: widget.title, url: widget.cover, headers: widget.headers,
+                  noText: true, thumbnail: true, onThumbnailDecoded: callback,
+                  paletteRequest: _paletteRequest)
+              : DiscoverThumbnail(url: '', localFile: file, onDecoded: callback,
+                  paletteRequest: _paletteRequest),
+          ),
           builder: (context, value, artwork) {
             final visual = enabled ? value : target;
             final emphasis = visual.emphasis;
