@@ -23,6 +23,7 @@ import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/models/recommendation_config.dart';
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/streaming_episode_artwork.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
@@ -332,6 +333,28 @@ class AnimeDiscovery {
     return {...row,'synonyms':<String>{...titles(row),...local.aliases}.toList(),
       if(anidb!=null&&mal is int&&mal==local.mal&&count is int&&count==local.episodes)
         'sameeriAniDbId':anidb};
+  }
+
+  /// Called only for a verified release with missing episode artwork. Cache
+  /// once per release, even if several visible windows need the same lookup.
+  static Future<Map<int, String>> episodeThumbnails(int id, int? malId) async {
+    if (id <= 0 || !metadataEnabled) return const {};
+    final media = await _cached('series.artwork.v1.$id', (token) async {
+      final result = await _query(
+        r'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){'
+        'id idMal isAdult streamingEpisodes{title thumbnail}}}',
+        {'id': id}, token, stage: 'episode-artwork',
+      );
+      final row = result?['Media'];
+      if (row is! Map || row['id'] != id || row['isAdult'] != false ||
+          row['streamingEpisodes'] is! List) {
+        throw const FormatException('Invalid episode metadata');
+      }
+      return row;
+    }, recommendation: false, ttl: const Duration(hours: 6));
+    if (!metadataEnabled) return const {};
+    if (media == null) throw StateError('Episode metadata unavailable');
+    return StreamingEpisodeArtwork.decode(media, id, malId);
   }
 
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {

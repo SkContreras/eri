@@ -155,6 +155,25 @@ List<int> _firstNumbers(_Adapter adapter) => [
 ];
 
 void main() {
+  test('links without an item ID do not poison a subsequent lookup', () async {
+    var incomplete = true;
+    final adapter = _Adapter((options) {
+      if (!options.uri.path.endsWith('/mappings')) return _page(options, 2);
+      if (!incomplete) return _mappingResponse();
+      final row = _mapping();
+      row['relationships'] = {
+        'item': {'links': {'related': '/mappings/123/item'}},
+      };
+      return _json({'data': [row]});
+    });
+    final provider = _provider(adapter);
+    final first = provider.request(_malId, 2, 1, 2);
+    expect(await first.images, isEmpty);
+    expect(first.retryable, isTrue);
+    incomplete = false;
+    expect((await provider.request(_malId, 2, 1, 2).images)[1], _image(1));
+  });
+
   test('a mapped 24-episode release returns both valid pages', () async {
     final adapter = _Adapter(
       (options) => options.uri.path.endsWith('/mappings')
@@ -175,7 +194,7 @@ void main() {
       'myanimelist/anime',
     );
     expect(mapping.queryParameters['filter[externalId]'], '$_malId');
-    expect(mapping.queryParameters.containsKey('include'), isFalse);
+    expect(mapping.queryParameters['include'], 'item');
   });
 
   test(

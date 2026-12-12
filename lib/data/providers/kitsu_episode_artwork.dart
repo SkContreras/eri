@@ -159,6 +159,8 @@ class KitsuEpisodeArtwork {
       queryParameters: {
         'filter[externalSite]': 'myanimelist/anime',
         'filter[externalId]': '$malId',
+        // We need resource linkage, not just the related/self links.
+        'include': 'item',
         'page[limit]': 10,
       },
     );
@@ -179,6 +181,9 @@ class KitsuEpisodeArtwork {
       final relationships = row['relationships'];
       final item = relationships is Map ? relationships['item'] : null;
       final data = item is Map ? item['data'] : null;
+      if (data == null) {
+        throw const FormatException('Missing Kitsu item linkage');
+      }
       if (data is Map &&
           data['type'] == 'anime' &&
           data['id'] is String &&

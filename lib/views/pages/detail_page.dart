@@ -1296,6 +1296,8 @@ class _DetailPageState extends State<DetailPage> {
                 : null,
             loadReleaseArtwork: AnimeDiscovery.metadataEnabled
                 ? KitsuEpisodeArtwork.shared.request : null,
+            artworkFallback: AnimeDiscovery.metadataEnabled
+                ? AnimeDiscovery.episodeThumbnails : null,
             originUrl: widget.url,
             onRelated: (item) {
               final source = c.extension;

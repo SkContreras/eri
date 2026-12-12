@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/episode_artwork_request.dart';
+import 'package:jiruhub/data/services/streaming_episode_artwork.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -80,6 +81,7 @@ Widget _view({
   required UnifiedEpisodeCatalog catalog,
   Future<Map<int, String>> Function(int malId, int count)? load,
   DetailReleaseArtworkLoader? request,
+  DetailArtworkFallback? fallback,
   TMDBDetail? metadata,
 }) => MaterialApp(
   home: Scaffold(
@@ -96,6 +98,7 @@ Widget _view({
       catalog: catalog,
       tmdb: metadata,
       onUnifiedPlay: (_, __) async {},
+      artworkFallback: fallback,
       loadReleaseArtwork:
           request ??
           (load == null
@@ -145,6 +148,59 @@ Future<void> _selectRelease(WidgetTester tester, int releaseId) async {
 }
 
 void main() {
+  test('streaming art requires the same release and explicit unambiguous numbers', () {
+    const one = 'https://img1.ak.crunchyroll.com/i/1.jpg';
+    const two = 'https://img1.ak.crunchyroll.com/i/2.jpg';
+    final media = {
+      'id': 41, 'idMal': 101, 'isAdult': false,
+      'streamingEpisodes': [
+        {'title': 'Episode 2 - Second', 'thumbnail': two},
+        {'title': 'Episode 1 - First', 'thumbnail': one},
+        {'title': 'Episode 1.5 - Recap', 'thumbnail': two},
+        {'title': 'Episode 3', 'thumbnail': one},
+        {'title': 'Episode 3', 'thumbnail': two},
+        {'title': 'Episode 4', 'thumbnail': 'https://example.org/four.jpg'},
+      ],
+    };
+    expect(StreamingEpisodeArtwork.decode(media, 41, 101), {1: one, 2: two});
+    expect(StreamingEpisodeArtwork.decode(media, 42, 101), isEmpty);
+    expect(StreamingEpisodeArtwork.decode(media, 41, 102), isEmpty);
+  });
+
+  testWidgets('blocked artwork falls back by release and ignores a late season', (tester) async {
+    final scroll = _desktop(tester);
+    final first = _release(sequels: {42});
+    final second = _release(id: 42, malId: null, prequels: {41},
+        title: 'Thumbnail Test Story Season 2', date: '2024-04-01');
+    final detail = _detail(first);
+    final structure = OfficialAnimeStructure.build(first, [first, second]);
+    final catalog = UnifiedEpisodeCatalog.build(structure, null, [
+      _source(first, detail), _source(second, _detail(second)),
+    ]);
+    final pending = Completer<Map<int, String>>();
+    final calls = <(int, int?)>[];
+    const oldImage = 'https://images.example.org/previous.jpg';
+    const newImage = 'https://images.example.org/current.jpg';
+    await tester.pumpWidget(_view(
+      scroll: scroll, detail: detail, structure: structure, catalog: catalog,
+      request: (_, _, _, _) => EpisodeArtworkRequest(
+        images: Future.value(const {}), shouldRetry: () => true,
+      ),
+      fallback: (id, mal) {
+        calls.add((id, mal));
+        return id == 41 ? pending.future : Future.value({1: newImage});
+      },
+    ));
+    await _flush(tester);
+    await _selectRelease(tester, second.id);
+    pending.complete({1: oldImage});
+    await _flush(tester);
+    expect(calls, [(41, 101), (42, null)]);
+    expect(_thumbnail(oldImage), findsNothing);
+    expect(_thumbnail(newImage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('source thumbnail renders when no Kitsu lookup exists', (
     tester,
   ) async {
