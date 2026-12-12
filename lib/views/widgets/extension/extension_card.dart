@@ -104,7 +104,8 @@ class _ExtensionCardState extends State<ExtensionCard> {
       leading: SizedBox(
         width: 35,
         height: 35,
-        child: SourceIcon(widget.name, widget.icon, size: 35),
+        child: SourceIcon(widget.name, widget.icon,
+                  webSite: widget.webSite, size: 35),
       ),
       title: Text(widget.name),
       subtitle: DefaultTextStyle(
@@ -191,7 +192,8 @@ class _ExtensionCardState extends State<ExtensionCard> {
               borderRadius: BorderRadius.circular(8),
             ),
             clipBehavior: Clip.antiAlias,
-            child: SourceIcon(widget.name, widget.icon, size: 64),
+            child: SourceIcon(widget.name, widget.icon,
+                  webSite: widget.webSite, size: 64),
           ),
           const SizedBox(height: 8),
           Text(widget.name, style: const TextStyle(fontSize: 17)),

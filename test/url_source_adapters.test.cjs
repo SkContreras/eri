@@ -298,3 +298,57 @@ test('JKAnime detail requires episode evidence but accepts an explicitly empty A
     : jkDetail('<meta name="csrf-token" content="fixture-token">https://jkanime.net/ajax/episodes/2/');
   assert.equal((await source.detail('https://jkanime.net/naruto/')).episodes.length, 0);
 });
+
+test('AnimeYT accepts compact links and reordered attributes, and preserves other blocks on failure', async () => {
+  const source = extension('animeyt.cc');
+  const card = "<article class='featured aniyt-episode-card'><a href='/2/anime/river-capitulo-2/' class='aniyt-episode-media cover'></a>" +
+    "<span class='aniyt-card-code selected'><b>EP 02</b></span></article>";
+  source.request = async (_, options) => {
+    const url = options.headers['Miru-Url'];
+    if (url.includes('block=2')) throw Error('HTTP 403');
+    if (url.includes('block=3')) return {data: {html: card + "<a href='/1/anime/river-capitulo-1/'>EP 01</a>"}};
+    return "<meta content='River' property='og:title'>" + card +
+      "<div data-abismo-episode-browser data-blocks='3' data-anime-id='87' data-endpoint='/episodes'></div>" +
+      "<select name='ep_bloque'><option selected value='1'></option><option value='2'></option><option value='3'></option></select>" +
+      "<a href='https://other.example/4/anime/river-capitulo-4/'>EP 04</a>";
+  };
+  const detail = await source.detail('/tv/river/');
+  assert.equal(detail.title, 'River');
+  const items = detail.episodes[0].urls;
+  assert.equal(items.map(e => e.episodeNumber).join(','), '1,2');
+  assert.equal((await source.watch(items[0].url)).url, 'https://animeyt.cc/1/anime/river-capitulo-1/');
+  await assert.rejects(source.detail('https://other.example/fake/'));
+});
+
+test('AnimeX keeps the actual route and uses the internal slug only for episode lookup', async () => {
+  const source = extension('animex.one');
+  const page = 'https://animex.one/anime/river-7';
+  source.request = async (_, options) => {
+    const url = options.headers['Miru-Url'];
+    if (url === page + '/__data.json') return {nodes: [null, {data: [{animeInfo: 1},
+      {titleEnglish: 2, slug: 3, status: 4}, 'River: New Name', 'river-xx', 'FINISHED']}]};
+    assert.equal(url, 'https://pp.animex.one/rest/api/episodes?id=river-xx');
+    return {episodes: [null, {number: 3, hasDub: true}, {number: 2, hasDub: false}, {number: 3, hasSub: true},
+      {number: 1, hasSub: true, img: 'https://images.example/1.jpg'}]};
+  };
+  const detail = await source.detail(page + '/?from=search');
+  const items = detail.episodes[0].urls;
+  assert.equal(items.map(e => e.episodeNumber).join(','), '1,3');
+  assert.equal(items[0].thumbnail, 'https://images.example/1.jpg');
+  assert.equal((await source.watch(items[0].url)).url, 'https://animex.one/watch/river-7-episode-1');
+});
+
+test('AnimeX recovers only the selected title’s published links when the API fails', async () => {
+  const source = extension('animex.one');
+  source.request = async (_, options) => {
+    if (options.headers['Miru-Url'].endsWith('.json')) throw Error('API unavailable');
+    return '<h1>River</h1><a href="/watch/river-7-episode-3">Ep. 3</a>' +
+      '<a href="/watch/other-2-episode-1">Otro</a><a href="https://other.example/watch/river-7-episode-4">Otro</a>';
+  };
+  const detail = await source.detail('/anime/river-7');
+  assert.equal(detail.title, 'River');
+  assert.equal(detail.episodes[0].urls.length, 1);
+  assert.equal(detail.episodes[0].urls[0].episodeNumber, 3);
+  await assert.rejects(source.detail('https://fake.example/anime/river-7'));
+  await assert.rejects(source.watch('https://fake.example/watch/river-7-episode-1'));
+});

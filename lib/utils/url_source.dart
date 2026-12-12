@@ -35,6 +35,8 @@ class UrlSourceImportException implements Exception {
 
 const _catalogAdapters = <String, String>{
   'tioanime.com': 'extensions/tioanime.js',
+  'tiohentai.com': 'extensions/tiohentai.js',
+  'animex.one': 'extensions/animex.one.js',
   'animeav1.com': 'extensions/animeav1.com.js',
   'jkanime.net': 'extensions/jkanime.net.js',
   'animeyt.cc': 'extensions/animeyt.cc.js',
@@ -74,7 +76,7 @@ Future<String> resolveUrlSourceScript(String url, String fallback) async {
   // Keep the identifier used by the previously supported AnimeYT importer.
   return _catalogHost(uri) == 'animeyt.cc'
       ? adapter.replaceFirst(
-          RegExp(r'^// @package\s+animeyt\.cc$', multiLine: true),
+          RegExp(r'^// @package\s+animeyt\.cc(?=\r?$)', multiLine: true),
           '// @package ${_packageFor(_animeYtHome)}')
       : adapter;
 }

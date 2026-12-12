@@ -12,6 +12,7 @@ import 'package:jiruhub/models/extension_setting.dart';
 import 'package:jiruhub/models/jiruhub_detail.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/url_source.dart';
@@ -151,6 +152,38 @@ void main() {
       await directory!.delete(recursive: true);
     }
   });
+
+  test('older Cuevana keeps its catalogue and recovers failed details in QuickJS', () async {
+    final script = buildUrlSourceScript('https://cuevana3n.pro/', name: 'Cuevana 3')
+        .replaceFirst('@author ERI', '@author サメeri');
+    final hook = await cuevanaDetailFallback(ExtensionUtils.parseExtension(script));
+    expect(hook, isNotEmpty);
+    final runtime = ExtensionJavascriptRuntime();
+    try {
+      final loaded = runtime.evaluate('''
+        class Extension {
+          async request() {
+            return '<h1>River</h1><div class="tabs-video"><button class="video-play"></button></div>';
+          }
+        }
+        var instance = {
+          latest() { return ['original']; },
+          async detail() { throw Error('old parser'); },
+          async watch() { throw Error('old player'); }
+        };
+        ((original) => { $hook })(instance);
+      ''');
+      expect(loaded.isError, isFalse, reason: loaded.stringResult);
+      expect(await _jsonCall(runtime, 'instance.latest()'), ['original']);
+      final detail = await _jsonCall(runtime, 'instance.detail("/pelicula/river")') as Map;
+      expect(detail['title'], 'River');
+      expect(detail['episodes'], hasLength(1));
+      final watch = await _jsonCall(runtime, 'instance.watch("/pelicula/river")') as Map;
+      expect(watch['url'], 'https://cuevana3n.pro/pelicula/river');
+    } finally {
+      await runtime.close();
+    }
+  }, skip: nativeSkip);
 
   test(
     'generated catalogue runs in native QuickJS without DOMParser or URL',

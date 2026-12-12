@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:quickjs_engine/extensions/fetch.dart';
 import 'package:get/get.dart';
@@ -23,6 +22,7 @@ import 'package:dio/dio.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/extension_updates.dart';
 
 class ExtensionService {
   ExtensionService();
@@ -65,9 +65,9 @@ class ExtensionService {
 
   Future<ExtensionService> initRuntime(Extension ext, {String? script}) async {
     _configure(ext);
-    final content = script ?? await File(
+    final content = script ?? await ExtensionUtils.readInstalledScript(File(
       '${ExtensionUtils.extensionsDir}/${extension.package}.js',
-    ).readAsString();
+    ));
     await _startRuntime(content);
     return this;
   }
@@ -362,23 +362,7 @@ class ExtensionService {
     await _initRunExtension(content);
   }
 
-  // Previously imported generic sources embed the adapter in their script.
-  // Substitute only the exact shipped implementation, preserving custom edits.
-  static Future<String> _currentUrlAdapter(String script) async {
-    final header = RegExp(r'^const sourceUrl = (".*");\r?\nconst sourceName = (".*");',
-        multiLine: true).firstMatch(script);
-    if (header == null) return script;
-    final body = script.substring(header.end).replaceAll('\r\n', '\n');
-    const declarations = 'const sourceUrl = __ERI_SOURCE_URL__;\nconst sourceName = __ERI_SOURCE_NAME__;';
-    if (sha256.convert(utf8.encode(declarations + body)).toString() !=
-        'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f') return script;
-    final current = await rootBundle.loadString('assets/js/url_source_adapter.js');
-    return script.substring(0, header.start) + current.replaceAllMapped(
-      RegExp(r'__ERI_SOURCE_(URL|NAME)__'), (match) => header[match[1] == 'URL' ? 1 : 2]!);
-  }
-
   Future<void> _initRunExtension(String extScript) async {
-    if (extension.package.startsWith('urlsource.')) extScript = await _currentUrlAdapter(extScript);
     final cryptoJs = await rootBundle.loadString('assets/js/CryptoJS.min.js');
     final jsencrypt = await rootBundle.loadString('assets/js/jsencrypt.min.js');
     final md5 = await rootBundle.loadString('assets/js/md5.min.js');
@@ -727,11 +711,13 @@ async function stringify(callback) {
     final ext = extScript.replaceAll(RegExp(r'export default class.*'),
         'class $className extends Extension {');
 
+    final fallback = await cuevanaDetailFallback(extension);
     final initialize = runtime.evaluate('''
       $ext
       var ${className}Instance = new $className();
       (async () => {
         await ${className}Instance.load();
+        ${fallback.isEmpty ? '' : '((original) => { $fallback })(${className}Instance);'}
         await Promise.all(${className}Instance.pendingSettings);
         await sendMessage("cleanSettings", JSON.stringify([${className}Instance.settingKeys]));
         return "initialized";

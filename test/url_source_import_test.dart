@@ -7,6 +7,7 @@ import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/url_source.dart';
@@ -81,6 +82,72 @@ void main() {
     ExtensionUtils.installedExtensions[extension.package] = extension;
     return extension.package;
   }
+
+  test('known legacy readers keep their disabled switches and files', () async {
+    for (final site in ['animeflv.at', 'cuevana3n.pro', 'tiohentai.com', 'animeyt.cc']) {
+      final home = 'https://$site/';
+      final id = await saveLegacy(home);
+      settings.valuesByKey['${SettingKey.extensionEnabledPrefix}$id'] = false;
+      final path = '${ExtensionUtils.extensionsDir}/$id.js';
+      await ExtensionUtils.installByPath(path, deferRuntime: true);
+      final reader = ExtensionUtils.installedExtensions[id]!;
+      expect(ExtensionUtils.isEnabled(id), isFalse);
+      expect(ExtensionUtils.runtimes.containsKey(id), isFalse);
+      expect(await File(path).readAsString(), buildUrlSourceScript(home));
+      final current = await ExtensionUtils.readInstalledScript(File(path));
+      expect(ExtensionUtils.parseExtension(current).package, id);
+      expect(current, isNot(contains('episodeCount: 1 }];')));
+      expect(reader.nsfw, site == 'tiohentai.com');
+      expect(ExtensionUtils.installedExtensions.containsKey('tiohentai'), isFalse);
+    }
+  });
+
+  test('updates exact previous releases but preserves custom scripts and direct links', () async {
+    for (final address in ['https://animeflv.at/', 'https://cuevana3n.pro/pelicula/example',
+        'https://animeflv.at/episode.mp4', 'https://tiohentai.com/']) {
+      final original = buildUrlSourceScript(address);
+      final ext = ExtensionUtils.parseExtension(original);
+      final edited = '$original\n// my changes';
+      expect(await installedExtensionScript(ext, edited), edited);
+      if (Uri.parse(address).path != '/') {
+        expect(await installedExtensionScript(ext, original), original);
+      }
+    }
+  });
+
+  test('new domain imports select the existing provider, including its adult flag', () async {
+    final adult = await importer.prepare('https://tiohentai.com/');
+    expect(adult.package, 'tiohentai');
+    expect(ExtensionUtils.parseExtension(adult.script).nsfw, isTrue);
+    expect((await importer.prepare('https://animex.one/')).package, 'animex.one');
+  });
+
+  test('installed reader upgrades match the historical bundles including CRLF', () async {
+    final previous = Platform.environment['SAMEERI_PREVIOUS_SOURCES'];
+    if (previous == null) return;
+    for (final id in ['animex.one', 'jkanime.net', 'animeyt.cc']) {
+      var script = await File('$previous/$id.js').readAsString();
+      if (id == 'animeyt.cc') {
+        final imported = ExtensionUtils.parseExtension(buildUrlSourceScript('https://animeyt.cc/'));
+        script = script.replaceFirst('// @package      animeyt.cc', '// @package ${imported.package}');
+      }
+      script = script.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n');
+      final original = ExtensionUtils.parseExtension(script);
+      final updated = ExtensionUtils.parseExtension(await installedExtensionScript(original, script));
+      expect(updated.package, original.package);
+      expect(updated.version, isNot(original.version), reason: id);
+      expect(await installedExtensionScript(original, '$script// local'), '$script// local');
+    }
+    final previousTemplate = await File('$previous/template.js').readAsString();
+    const home = 'https://animeflv.at/';
+    final legacy = buildUrlSourceScript(home);
+    final header = legacy.substring(0, legacy.indexOf('const title = '));
+    final old = header + previousTemplate.replaceFirst('__ERI_SOURCE_URL__', '"$home"')
+        .replaceFirst('__ERI_SOURCE_NAME__', '""');
+    final ext = ExtensionUtils.parseExtension(old);
+    expect(await installedExtensionScript(ext, old), contains('function flvEpisodes('));
+    expect(await installedExtensionScript(ext, '$old// local'), '$old// local');
+  });
 
   test('normalizes pasted domains, escaped schemes, fragments and empty paths', () {
     for (final input in ['tioanime.com', ' https://tioanime.com ',
