@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeX
 // @package      animex.one
-// @version      v0.1.0
+// @version      v0.1.1
 // @author       サメeri
 // @lang         en
 // @type         bangumi
@@ -91,38 +91,65 @@ export default class extends Extension {
   }
 
   async detail(url) {
-    const response = await this.get(url.replace(/\/$/, "") + "/__data.json", url);
-    const table = response.nodes?.find(node => node?.data?.[0]?.animeInfo != null)?.data;
-    if (!table) throw new Error("AnimeX no devolvió la ficha del anime.");
-
-    const info = table[table[0].animeInfo];
-    const item = {
-      anilistId: table[info.anilistId],
-      titleEnglish: table[info.titleEnglish],
-      titleRomaji: table[info.titleRomaji],
-    };
-    const images = table[info.coverImage] || {};
-    const desc = String(table[info.description] || "").replace(/<[^>]+>/g, " ").trim();
-    const urls = [];
-    if (table[info.status] !== "NOT_YET_RELEASED") {
-      const episodes = await this.get(episodeHost + "/rest/api/episodes?id=" +
-        encodeURIComponent(table[info.slug]), url);
-      for (const episode of episodes) {
-        if (!episode.hasSub && !episode.hasDub) continue;
-        const number = episode.number;
-        urls.push({
-          name: "Episodio " + number + (episode.titles?.en ? " · " + episode.titles.en : ""),
-          url: base + "/watch/" + slug(item) + "-episode-" + number,
-        });
-      }
+    const route = /^(?:https:\/\/animex\.one)?(\/anime\/([a-z0-9-]+-\d+))\/?(?:[?#].*)?$/i.exec(url);
+    if (!route) throw new Error("Enlace de AnimeX no válido.");
+    const page = base + route[1], watch = base + "/watch/" + route[2] + "-episode-";
+    const rows = new Map();
+    let name, image, desc;
+    function add(value, label, thumbnail) {
+      if (!/^\d+(?:\.\d+)?$/.test(String(value))) return;
+      const number = Number(value);
+      if (!Number.isFinite(number) || rows.has(number)) return;
+      const row = {name: "Episodio " + value + (label ? " · " + label : ""), url: watch + value};
+      if (Number.isInteger(number)) row.episodeNumber = number;
+      if (typeof thumbnail === "string" && /^https:\/\//.test(thumbnail)) row.thumbnail = thumbnail;
+      rows.set(number, row);
     }
+    try {
+      const response = await this.get(page + "/__data.json", page);
+      const table = response?.nodes?.find(node => node?.data?.[0]?.animeInfo != null)?.data;
+      const info = table && table[table[0].animeInfo];
+      if (!info) throw new Error("AnimeX no devolvió la ficha del anime.");
+      name = table[info.titleEnglish] || table[info.titleRomaji] || table[info.title];
+      const images = table[info.coverImage] || {};
+      image = table[images.extraLarge] || table[images.large] || "";
+      desc = String(table[info.description] || "").replace(/<[^>]+>/g, " ").trim();
+      if (!name) throw new Error("Falta el título de AnimeX.");
+      if (table[info.status] !== "NOT_YET_RELEASED") {
+        const id = table[info.slug];
+        if (!id) throw new Error("Falta el identificador de AnimeX.");
+        const data = await this.get(episodeHost + "/rest/api/episodes?id=" + encodeURIComponent(id), page);
+        const episodes = Array.isArray(data) ? data : data?.episodes ?? data?.results;
+        if (!Array.isArray(episodes)) throw new Error("AnimeX no devolvió los episodios.");
+        for (const episode of episodes) {
+          if (episode?.hasSub || episode?.hasDub) add(episode.number, episode.titles?.en, episode.img);
+        }
+        if (!rows.size) throw new Error("No hay episodios disponibles en AnimeX.");
+      }
+    } catch (error) {
+      // Server-rendered episode links are independent of the indexed JSON
+      // table and of the secondary episode API. Never infer a list from totals.
+      let html;
+      try { html = await this.get(page); } catch (_) { throw error; }
+      if (typeof html !== "string") throw error;
+      const heading = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1];
+      name ||= heading?.replace(/<[^>]+>/g, "").trim();
+      for (const [, path, number] of html.matchAll(/<a\b[^>]*\shref=["'](?:https:\/\/animex\.one)?\/watch\/([a-z0-9-]+)-episode-(\d+(?:\.\d+)?)\/?["']/gi)) {
+        if (path === route[2]) add(number);
+      }
+      if (!name || !rows.size) throw error;
+    }
+    const urls = [...rows].sort((a,b) => a[0] - b[0]).map(entry => entry[1]);
     return {
-      title: title(item), cover: table[images.extraLarge] || table[images.large] || "", desc,
-      episodes: urls.length ? [{ title: "Episodios", urls }] : [],
+      title: name, cover: image || "", desc: desc || "",
+      episodes: urls.length ? [{title: "Episodios", urls}] : [],
     };
   }
 
   async watch(url) {
-    return { type: "browser", url };
+    if (!/^https:\/\/animex\.one\/watch\/[a-z0-9-]+-episode-\d+(?:\.\d+)?\/?$/i.test(url)) {
+      throw new Error("Enlace de episodio de AnimeX no válido.");
+    }
+    return { type: "browser", url, headers: {} };
   }
 }

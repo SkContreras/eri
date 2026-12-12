@@ -353,14 +353,21 @@ function player(doc) {
     const embed = resolveUrl(valueUrl(item.embedUrl), doc.base);
     if (embed && !unsafeNavigation(embed) && !/(?:captcha|challenge|advert|doubleclick)/i.test(embed)) verified = true;
   }
-  return {media, verified};
+  return {media, verified: verified || sitePlayer(doc)};
 }
 
 function catalogue(doc) {
   const rows = [], byUrl = Object.create(null);
   function add(title, rawUrl, cover) {
     title = meaningfulTitle(title);
-    const url = navigationUrl(rawUrl, doc.base);
+    let url = navigationUrl(rawUrl, doc.base);
+    if (url && siteName(url) === 'cuevana3n.pro') {
+      const route = /^\/(pelicula|serie)\/([^/]+)(?:\/(?:temporada-\d+|episodio-\d+x\d+))?\/?$/.exec(absoluteUrl(url).path);
+      if (!route) return;
+      url = absoluteUrl(url).origin + '/' + route[1] + '/' + route[2];
+      title = title.replace(/\s+Episodio\s+\d+x\d+$/i, '');
+    }
+    if (url && siteName(url) === 'animeflv.at' && !/^\/(?:anime|ver)\/[^/]+\/?$/.test(absoluteUrl(url).path)) return;
     if (!title || !url || url === withoutTracking(doc.url) || utilityUrl(url)) return;
     if (byUrl[url]) { if (!byUrl[url].cover && cover) byUrl[url].cover = cover; return; }
     if (rows.length >= MAX_ITEMS) return;
@@ -446,6 +453,98 @@ function searchUrl(spec, query) {
   });
   for (const pair of spec.hidden.concat([[spec.name, query]])) pairs.push(encodeURIComponent(pair[0]) + '=' + encodeURIComponent(pair[1]));
   return navigationUrl(parsed.origin + parsed.path + '?' + pairs.join('&'), spec.action);
+}
+
+// Some sites use a detail page per season, or publish episode links as
+// literal JSON rather than anchors. Never execute the surrounding scripts.
+function siteName(url) {
+  return absoluteUrl(url).host.replace(/^www\./, '');
+}
+
+function linkedPages(doc, pattern) {
+  const links = new Map();
+  for (const node of doc.nodes) {
+    if (node.tag !== 'a' || !node.attrs.href || excluded(node, true)) continue;
+    const url = navigationUrl(node.attrs.href, doc.base);
+    const match = url && pattern.exec(absoluteUrl(url).path);
+    if (match && !links.has(url)) links.set(url, match);
+  }
+  return links;
+}
+
+function flvEpisodes(doc) {
+  const rows = new Map();
+  function add(raw, image) {
+    const url = navigationUrl(raw, doc.base);
+    const match = url && /^\/ver\/[^/]+-(\d+(?:\.\d+)?)\/?$/i.exec(absoluteUrl(url).path);
+    if (!match || rows.size >= 3000) return;
+    const number = Number(match[1]);
+    const row = {name: 'Episodio ' + match[1], url};
+    if (Number.isInteger(number)) row.episodeNumber = number;
+    if (typeof image === 'string' && image) row.thumbnail = coverUrl(image, doc);
+    rows.set(number, row);
+  }
+  for (const node of doc.nodes) {
+    if (node.tag !== 'script' || !node.raw) continue;
+    const literal = /\b(?:var|let|const)\s+episodes\s*=\s*(\[[\s\S]*?\])\s*(?:;|$)/.exec(node.raw);
+    if (!literal) continue;
+    let data;
+    try { data = JSON.parse(literal[1]); } catch (_) { continue; }
+    if (!Array.isArray(data)) continue;
+    for (const entry of data.slice(0, 3000)) {
+      if (Array.isArray(entry) && typeof entry[2] === 'string') add(entry[2], entry[3]);
+    }
+  }
+  if (!rows.size) {
+    for (const [url] of linkedPages(doc, /^\/ver\//)) add(url);
+  }
+  return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(entry => entry[1]);
+}
+
+function sitePlayer(doc) {
+  const site = siteName(doc.url), path = absoluteUrl(doc.url).path;
+  const has = token => doc.nodes.some(n => tokenMatch(marker(n), token));
+  if (site === 'cuevana3n.pro' && /^\/(?:pelicula\/[^/]+|serie\/[^/]+\/episodio-\d+x\d+)\/?$/.test(path)) {
+    return has('tabs-video') && has('video-play|video-sandbox');
+  }
+  return site === 'animeflv.at' && /^\/ver\/[^/]+-\d+(?:\.\d+)?\/?$/.test(path) && has('video_box|capitcn');
+}
+
+async function cuevanaSeasons(doc, load) {
+  const series = /^\/serie\/([^/]+)(?:\/temporada-(\d+))?\/?$/.exec(absoluteUrl(doc.url).path);
+  if (!series) return [];
+  const groups = new Map(), seasons = new Map();
+  function collect(page, season) {
+    const links = linkedPages(page, /^\/serie\/([^/]+)\/episodio-(\d+)x(\d+)\/?$/);
+    for (const [url, match] of links) {
+      const number = Number(match[2]), episode = Number(match[3]);
+      if (match[1] !== series[1] || (season != null && season !== number) ||
+          !Number.isInteger(number) || number > 200 || !Number.isSafeInteger(episode)) continue;
+      if (!groups.has(number)) groups.set(number, new Map());
+      const rows = groups.get(number);
+      if (rows.size < 500) rows.set(episode, {name: 'Episodio ' + episode, episodeNumber: episode, url});
+    }
+  }
+  collect(doc, series[2] ? Number(series[2]) : null);
+  for (const [url, match] of linkedPages(doc, /^\/serie\/([^/]+)\/temporada-(\d+)\/?$/)) {
+    const number = Number(match[2]);
+    if (match[1] === series[1] && number <= 200 && number !== Number(series[2])) seasons.set(number, url);
+  }
+  // Bound requests and preserve completed seasons if a page is unavailable.
+  const pending = [...seasons].slice(0, 20);
+  const deadline = Date.now() + 6000;
+  async function worker() {
+    while (pending.length && Date.now() < deadline) {
+      const [number, url] = pending.shift();
+      try { collect(await load(url), number); } catch (_) { /* partial catalogue */ }
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  const ascending = (a, b) => a[0] - b[0];
+  return [...groups].sort(ascending).map(([number, rows]) => ({
+    title: 'Temporada ' + number, seasonNumber: number,
+    urls: [...rows].sort(ascending).map(entry => entry[1]),
+  }));
 }
 
 function episodeLinks(doc) {
@@ -593,8 +692,31 @@ export default class extends Extension {
     if (direct && (resolved === this._direct()?.url || this._media.has(resolved) || navigationUrl(resolved, sourceUrl))) {
       return {title: cleanText(sourceName) || 'Video', cover: '', desc: '', episodes: [{title: 'Video', urls: [{name: cleanText(sourceName) || 'Video', url: resolved}]}]};
     }
-    const doc = await this._page(rawUrl), info = metadata(doc), playback = this._remember(doc);
-    const episodes = episodeLinks(doc);
+    let doc = await this._page(rawUrl);
+    const site = siteName(doc.url);
+    // A recent-release card on AnimeFLV points to an episode. Follow the
+    // published backlink for this title, never a related series or guessed URL.
+    if (site === 'animeflv.at') {
+      const current = /^\/ver\/([^/]+)-\d+(?:\.\d+)?\/?$/.exec(absoluteUrl(doc.url).path);
+      if (current) {
+        for (const [url, match] of linkedPages(doc, /^\/anime\/([^/]+)\/?$/)) {
+          if (match[1] !== current[1]) continue;
+          try {
+            const parent = await this._page(url);
+            if (flvEpisodes(parent).length) doc = parent;
+          } catch (_) { /* keep the selected episode */ }
+          break;
+        }
+      }
+    }
+    const info = metadata(doc), playback = this._remember(doc);
+    if (site === 'cuevana3n.pro' && /^\/serie\/[^/]+(?:\/temporada-\d+)?\/?$/.test(absoluteUrl(doc.url).path)) {
+      const groups = await cuevanaSeasons(doc, url => this._page(url));
+      for (const group of groups) for (const episode of group.urls) this._rememberEpisode(episode.url);
+      return {...info, title: info.title || cleanText(sourceName), episodes: groups};
+    }
+    const episodes = site === 'animeflv.at' && /^\/anime\//.test(absoluteUrl(doc.url).path)
+      ? flvEpisodes(doc) : sitePlayer(doc) ? [] : episodeLinks(doc);
     for (const episode of episodes) {
       const type = mediaType(episode.url);
       if (type) this._rememberMedia(episode.url, doc.url); else this._rememberEpisode(episode.url);

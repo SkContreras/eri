@@ -17,6 +17,7 @@ import 'package:jiruhub/controllers/extension/extension_controller.dart';
 import 'package:jiruhub/controllers/settings_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -346,11 +347,22 @@ class ExtensionUtils {
 
   static final Set<String> _loading = {};
 
+  static Future<String> readInstalledScript(File file) async {
+    final original = await file.readAsString();
+    final ext = parseExtension(original);
+    try {
+      return await installedExtensionScript(ext, original);
+    } catch (error) {
+      debugPrint('Keeping installed extension ${ext.package}: $error');
+      return original;
+    }
+  }
+
   /// Returns true only when the installed state or visible error changed.
   static Future<bool> installByPath(String p, {bool deferRuntime = false}) async {
     if (path.extension(p) != '.js') return false;
     try {
-      final content = await File(p).readAsString();
+      final content = await readInstalledScript(File(p));
       final ext = ExtensionUtils.parseExtension(content);
       final package = ext.package;
       if (_loading.contains(package)) {

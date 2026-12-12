@@ -1,10 +1,13 @@
 name: Verificar fuentes por URL
 on:
   push:
-    branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
+    branches: [main, 'fix/extensiones-iconos', 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/utils/url_source.dart'
       - 'lib/utils/extension.dart'
+      - 'lib/utils/extension_updates.dart'
+      - 'lib/views/widgets/extension/**'
+      - 'extensions/animex.one.js'
       - 'lib/data/services/extension_service.dart'
       - 'lib/data/services/public_source_page.dart'
       - 'lib/views/dialogs/add_url_source_dialog.dart'
@@ -37,6 +40,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Preparar versiones anteriores de las fuentes
+        shell: bash
+        run: |
+          previous="$RUNNER_TEMP/previous-sources"
+          mkdir -p "$previous"
+          git show c661e03:extensions/animex.one.js > "$previous/animex.one.js"
+          git show edf6f0b:extensions/jkanime.net.js > "$previous/jkanime.net.js"
+          git show ac497a6:extensions/animeyt.cc.js > "$previous/animeyt.cc.js"
+          git show c2f4f69:assets/js/url_source_adapter.js > "$previous/template.js"
+          echo "SAMEERI_PREVIOUS_SOURCES=$previous" >> "$GITHUB_ENV"
       - name: Preparar Flutter 3.50.1
         shell: bash
         run: |
@@ -50,9 +64,9 @@ jobs:
           tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs-source-test"
           echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs-source-test/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
       - name: Probar detección, instalación, cancelación y transporte
-        run: flutter test --no-pub --reporter expanded test/url_source_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart test/extension_lifecycle_test.dart test/extension_javascript_runtime_native_test.dart
+        run: flutter test --no-pub --reporter expanded test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart test/extension_lifecycle_test.dart test/extension_javascript_runtime_native_test.dart
       - name: Probar los lectores de catálogos y episodios
         run: node --test test/generic_url_source_adapter.test.cjs test/url_source_adapters.test.cjs
       - name: Analizar la integración
         if: success() || failure()
-        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/utils/url_source.dart lib/utils/extension.dart lib/data/services/extension_service.dart lib/data/services/public_source_page.dart lib/views/dialogs/add_url_source_dialog.dart lib/views/pages/extension/extension_page.dart test/url_source_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/utils/url_source.dart lib/utils/extension.dart lib/utils/extension_updates.dart lib/views/widgets/extension/ lib/views/pages/extension/extension_settings_page.dart lib/views/pages/code_edit_page.dart lib/data/services/extension_service.dart lib/data/services/public_source_page.dart lib/views/dialogs/add_url_source_dialog.dart lib/views/pages/extension/extension_page.dart test/url_source_test.dart test/url_source_icon_test.dart test/url_source_import_test.dart test/add_url_source_dialog_test.dart test/public_source_page_test.dart test/url_source_runtime_test.dart

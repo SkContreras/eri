@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeYT
 // @package      animeyt.cc
-// @version      v0.2.0
+// @version      v0.2.1
 // @author       ERI
 // @lang         es
 // @type         bangumi
@@ -21,17 +21,24 @@ function plain(text = "") {
 }
 
 function attr(tag = "", name) {
-  return plain(tag.match(new RegExp('\\s' + name + '="([^"]*)"'))?.[1]);
+  const match = tag.match(new RegExp("\\s" + name + "\\s*=\\s*([\"'])(.*?)\\1", "i"));
+  return plain(match?.[2]);
 }
 
 function siteUrl(value) {
+  if (!value || /[\s\\]/.test(value)) return "";
   const url = value.startsWith("/") && !value.startsWith("//") ? base + value : value;
   return url.startsWith(base + "/") ? url : "";
 }
 
+function meta(html, name) {
+  const tag = (html.match(/<meta\b[^>]*>/gi) || []).find(t => attr(t, "property") === name);
+  return attr(tag, "content");
+}
+
 function cards(html) {
   const results = new Map();
-  for (const [card] of html.matchAll(/<article\b[^>]*class="aniyt-anime-card"[^>]*>[\s\S]*?<\/article>/gi)) {
+  for (const [card] of html.matchAll(/<article\b[^>]*class=["'][^"']*\baniyt-anime-card\b[^"']*["'][^>]*>[\s\S]*?<\/article>/gi)) {
     const image = card.match(/<img\b[^>]*>/i)?.[0];
     const link = card.match(/<h3\b[^>]*>\s*(<a\b[^>]*>)([\s\S]*?)<\/a>/i);
     if (!link) continue;
@@ -43,14 +50,28 @@ function cards(html) {
   return [...results.values()];
 }
 
-function addEpisodes(html, episodes) {
-  for (const [card] of html.matchAll(/<article\b[^>]*class="aniyt-episode-card"[^>]*>[\s\S]*?<\/article>/gi)) {
-    const link = card.match(/<a\b[^>]*class="aniyt-episode-media"[^>]*>/i)?.[0];
+function addEpisodes(html, episodes, page) {
+  const slug = page.match(/\/tv\/([^/?#]+)/)?.[1];
+  function add(link, label) {
     const url = siteUrl(attr(link, "href"));
-    const label = plain(card.match(/class="aniyt-card-code"[^>]*>([^<]*)/i)?.[1]);
-    const number = label.match(/\bEP\s+(\d+(?:[.,]\d+)?)/i)?.[1];
-    if (url && label && !episodes.has(url)) {
-      episodes.set(url, { name: number ? "Episodio " + number : label, url });
+    const number = label.match(/\b(?:EP(?:isodio)?|cap(?:[ií]tulo)?)\.?\s*#?\s*(\d+(?:[.,]\d+)?)/i)?.[1]
+      || url.match(/-(?:capitulo|episodio)-(\d+(?:\.\d+)?)\/?$/i)?.[1];
+    if (!url || episodes.has(url) || (!number && !label)) return;
+    const row = {name: number ? "Episodio " + number : label, url};
+    if (number && /^\d+$/.test(number)) row.episodeNumber = Number(number);
+    episodes.set(url, row);
+  }
+  for (const [card] of html.matchAll(/<article\b[^>]*\baniyt-episode-card\b[^>]*>[\s\S]*?<\/article>/gi)) {
+    const link = card.match(/<a\b[^>]*\baniyt-episode-media\b[^>]*>/i)?.[0];
+    const code = card.match(/<(\w+)\b[^>]*\baniyt-card-code\b[^>]*>([\s\S]*?)<\/\1>/i);
+    add(link, plain(code?.[2]) || attr(link, "title"));
+  }
+  // The compact episode list also occurs without article/card wrappers.
+  for (const [, link, content] of html.matchAll(/(<a\b[^>]*>)([\s\S]*?)<\/a>/gi)) {
+    const url = siteUrl(attr(link, "href"));
+    const match = /^https:\/\/animeyt\.cc\/\d+\/anime\/([^/]+)-(?:capitulo|episodio)-\d+(?:\.\d+)?\/?$/i.exec(url);
+    if (match && slug && match[1] === slug) {
+      add(link, plain(content));
     }
   }
 }
@@ -84,32 +105,37 @@ export default class extends Extension {
   }
 
   async detail(url) {
+    url = siteUrl(url);
+    if (!url) throw new Error("El enlace no pertenece a AnimeYT.");
     const html = await this.get(url);
-    const title = plain(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]);
+    const title = plain(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]) || meta(html, "og:title");
     if (!title) throw new Error("AnimeYT no devolvió la ficha.");
-    const cover = attr(html.match(/<meta\b[^>]*property="og:image"[^>]*>/i)?.[0], "content");
-    const desc = attr(html.match(/<meta\b[^>]*property="og:description"[^>]*>/i)?.[0], "content");
+    const cover = meta(html, "og:image");
+    const desc = meta(html, "og:description");
     const episodes = new Map();
-    addEpisodes(html, episodes);
+    addEpisodes(html, episodes, url);
 
-    const controls = html.match(/<section\b[^>]*\bdata-abismo-episode-browser\b[^>]*>/i)?.[0];
+    const controls = html.match(/<(?:section|div)\b[^>]*\bdata-abismo-episode-browser\b[^>]*>/i)?.[0];
     const blocks = Number(attr(controls, "data-blocks"));
     const id = attr(controls, "data-anime-id");
     const endpoint = siteUrl(attr(controls, "data-endpoint"));
     if (blocks > 1 && /^\d+$/.test(id) && endpoint) {
-      const select = html.match(/<select\b[^>]*name="ep_bloque"[^>]*>([\s\S]*?)<\/select>/i)?.[1] || "";
-      const pages = [...select.matchAll(/<option\s+value="(\d+)"([^>]*)>/g)]
-        .filter(match => !/\bselected\b/.test(match[2]))
-        .map(match => match[1]);
-      for (let first = 0; first < pages.length; first += 5) {
-        const responses = await Promise.all(pages.slice(first, first + 5).map(block =>
-          this.get(endpoint + "?anime_id=" + id + "&block=" + block + "&order=ASC", url),
-        ));
-        for (const response of responses) {
-          if (typeof response?.html !== "string") throw new Error("AnimeYT no devolvió los episodios.");
-          addEpisodes(response.html, episodes);
-        }
+      const select = html.match(/<select\b[^>]*name=["']ep_bloque["'][^>]*>([\s\S]*?)<\/select>/i)?.[1] || "";
+      const pages = [...new Set((select.match(/<option\b[^>]*>/gi) || [])
+        .filter(tag => !/\bselected\b/i.test(tag))
+        .map(tag => attr(tag, "value")).filter(value => /^\d+$/.test(value)))].slice(0, 40);
+      let failure;
+      for (let first = 0; first < pages.length; first += 4) {
+        await Promise.all(pages.slice(first, first + 4).map(async block => {
+          try {
+            const response = await this.get(endpoint + "?anime_id=" + id + "&block=" + block + "&order=ASC", url);
+            const fragment = typeof response === "string" ? response : response?.html ?? response?.data?.html;
+            if (!fragment) throw new Error("AnimeYT no devolvió los episodios.");
+            addEpisodes(fragment, episodes, url);
+          } catch (error) { failure = error; }
+        }));
       }
+      if (!episodes.size && failure) throw failure;
     }
 
     const urls = [...episodes.values()].sort((a, b) => {
