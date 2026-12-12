@@ -256,7 +256,11 @@ class _StreamingHomeState extends State<StreamingHome> {
         permission == AnimeDiscovery.recommendationPermissionEpoch &&
         Get.find<MainController>().selectedTab.value == 0;
     final source = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
-      HomeCatalogDetails(item: item, findSource: announced ? null :
+      HomeCatalogDetails(item: item,
+        dynamicLighting: HomePerformanceProfile.parse(
+          JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+        ) != HomePerformanceProfile.economy,
+        findSource: announced ? null :
         (active) => _findFeaturedSource(item, () => active() && current())));
     if (mounted && source != null && current() && (ModalRoute.of(context)?.isCurrent ?? true)) {
       if (!_openSource(source, item: item)) {

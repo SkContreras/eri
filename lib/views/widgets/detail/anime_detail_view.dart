@@ -25,15 +25,13 @@ import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/search/discover_effects.dart';
 import 'package:jiruhub/views/pages/search/discover_motion.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/artwork_palette.dart';
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/views/widgets/home/home_media_poster.dart'
     show storedArtworkFile;
 import 'package:jiruhub/views/widgets/media_poster.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 
-const detailAccent = Color(0xFF46E6BC);
-const _background = Color(0xFF0D0F1E);
-const _surface = Color(0xFF1B1F34);
 const _muted = Color(0xFFBBC6CF);
 
 enum DetailSection { episodes, details, cast, music, related }
@@ -557,10 +555,12 @@ class _DetailVisit {
   int? latestSeason;
 }
 
-class _AnimeDetailViewState extends State<AnimeDetailView> {
+class _AnimeDetailViewState extends State<AnimeDetailView>
+    with ArtworkPalette<AnimeDetailView> {
+  Color get _background => colors.background;
+  Color get _surface => colors.surface;
+  Color get detailAccent => colors.accent;
   static final _visits = <(String, String, String), _DetailVisit>{};
-  final _palettes = DiscoverPaletteCache(capacity: 6, maxPending: 2);
-  final _light = ValueNotifier<DiscoverLight?>(null);
   _DetailVisit? _visit;
   bool _newSeason = false, _restoreScroll = false;
 
@@ -1088,8 +1088,6 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   void dispose() {
     ++_seasonEpoch;
     widget.scrollController.removeListener(_rememberOffset);
-    _palettes.dispose();
-    _light.dispose();
     super.dispose();
   }
 
@@ -1108,8 +1106,6 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final posterUrl = presentation.cover;
     final backdrop = panoramic ?? posterUrl;
     final effects = DiscoverEffects.fromProfile(widget.profile);
-    final paletteKey = effects.dynamicLighting
-        ? DiscoverArtworkColors.key(posterUrl, presentation.coverHeaders) : null;
     final logo = DetailWork.image(widget.tmdb?.credits.logo, size: 'w300');
     final preview = _section == DetailSection.episodes && width >= 1160
         ? widget.preview?.call(presentation) : null;
@@ -1172,7 +1168,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
           key: const ValueKey('detail-resume'),
           style: FilledButton.styleFrom(
             backgroundColor: detailAccent,
-            foregroundColor: const Color(0xFF092921),
+            foregroundColor: colors.onAccent,
             minimumSize: Size(
               compact
                   ? 134.0
@@ -1267,7 +1263,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             Text(
               (presentation.format == 'MOVIE' ? 'detail.movie'.i18n
                   : presentation.format ?? 'Anime').toUpperCase(),
-              style: const TextStyle(color: detailAccent, fontWeight: FontWeight.w800,
+              style: TextStyle(color: detailAccent, fontWeight: FontWeight.w800,
                   fontSize: 12, letterSpacing: 2),
             ),
             if (presentation.year != null)
@@ -1275,7 +1271,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                   color: _muted, fontSize: 13, fontWeight: FontWeight.w600)),
             if (_newSeason)
               Text('detail.new-seasons'.i18n,
-                  style: const TextStyle(color: detailAccent, fontSize: 12)),
+                  style: TextStyle(color: detailAccent, fontSize: 12)),
           ],
         ),
         const SizedBox(height: 8),
@@ -1311,7 +1307,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     final poster = Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        color: const Color(0xFF21233A),
+        color: _surface,
         border: Border.all(color: const Color(0x40FFFFFF)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -1325,14 +1321,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             alt: presentation.title,
             url: posterUrl,
             headers: presentation.coverHeaders,
-            paletteRequest: paletteKey?.hashCode ?? 0,
-            onThumbnailDecoded: paletteKey == null ? null : (image) async {
-              final colors = await _palettes.request(paletteKey, image);
-              if (mounted && colors != null && paletteKey ==
-                  DiscoverArtworkColors.key(_presentation.cover, _presentation.coverHeaders)) {
-                _light.value = colors;
-              }
-            },
+            paletteRequest: paletteRevision,
+            onThumbnailDecoded: sampleArtwork,
             thumbnail: true,
             noText: true,
           ),
@@ -1346,7 +1336,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                const ColoredBox(color: _background),
+                ColoredBox(color: _background),
                 if (backdrop != null)
                   Align(
                     alignment: Alignment.centerRight,
@@ -1374,16 +1364,11 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                     gradient: LinearGradient(
                       begin: Alignment.centerLeft,
                       end: Alignment.centerRight,
-                      colors: compact ? const [
-                        Color(0xFA0D0F1E),
-                        Color(0xD80D0F1E),
-                        Color(0xB50D0F1E),
-                        Color(0xA00D0F1E),
-                      ] : const [
-                        Color(0xFA0D0F1E),
-                        Color(0xE80D0F1E),
-                        Color(0xAB0D0F1E),
-                        Color(0x120D0F1E),
+                      colors: [
+                        _background.withValues(alpha: .98),
+                        _background.withValues(alpha: compact ? .85 : .91),
+                        _background.withValues(alpha: compact ? .71 : .67),
+                        _background.withValues(alpha: compact ? .63 : .07),
                       ],
                       stops: const [0, .28, .60, 1],
                     ),
@@ -1394,37 +1379,26 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: stacked
-                          ? const [
-                              Color(0x500D0F1E),
-                              Color(0xEF0D0F1E),
-                              _background,
-                            ]
-                          : const [
-                              Color(0x000D0F1E),
-                              Color(0x290D0F1E),
-                              _background,
-                            ],
+                      colors: [
+                        _background.withValues(alpha: stacked ? .31 : 0),
+                        _background.withValues(alpha: stacked ? .94 : .16),
+                        _background,
+                      ],
                       stops: const [0, .60, 1],
                     ),
                   ),
                 ),
-                if (paletteKey != null)
-                  ValueListenableBuilder<DiscoverLight?>(
-                    valueListenable: _light,
-                    builder: (context, _, child) {
-                      final accent = _palettes.lookup(paletteKey)?.accent ?? detailAccent;
-                      return AnimatedContainer(
-                        duration: widget.animations && !MediaQuery.disableAnimationsOf(context)
-                            ? effects.ambientDuration : Duration.zero,
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: const Alignment(-.78, -.28), radius: 1.1,
-                            colors: [accent.withValues(alpha: .22), accent.withValues(alpha: 0)],
-                          ),
-                        ),
-                      );
-                    },
+                if (effects.dynamicLighting)
+                  AnimatedContainer(
+                    duration: widget.animations && !MediaQuery.disableAnimationsOf(context)
+                        ? effects.ambientDuration : Duration.zero,
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(-.78, -.28), radius: 1.1,
+                        colors: [detailAccent.withValues(alpha: .22),
+                            detailAccent.withValues(alpha: 0)],
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -1491,9 +1465,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
       OutlinedButton.icon(
         style: OutlinedButton.styleFrom(
           foregroundColor: Colors.white,
-          backgroundColor: const Color(0xAA22243B),
+          backgroundColor: _surface.withValues(alpha: .72),
           disabledForegroundColor: _muted.withValues(alpha: .65),
-          side: const BorderSide(color: Color(0x55D1DBF4)),
+          side: BorderSide(color: colors.accentSoft.withValues(alpha: .36)),
           minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           shape: RoundedRectangleBorder(
@@ -1508,8 +1482,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   Widget _tabs(double outer) => Padding(
     padding: EdgeInsets.symmetric(horizontal: outer),
     child: DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0xFF414A56))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: detailAccent.withValues(alpha: .22))),
       ),
       child: Wrap(
         spacing: outer <= 16 ? 2 : 16,
@@ -1790,7 +1764,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
     decoration: BoxDecoration(
       color: Colors.white.withValues(alpha: .035),
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: const Color(0xFF58616C)),
+      border: Border.all(color: colors.accentSoft.withValues(alpha: .34)),
     ),
     child: child,
   );
@@ -2240,7 +2214,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
             final actor = cast[i];
             final open = widget.onPerson;
             return Material(
-              color: const Color(0xFF262E39),
+              color: _surface,
               borderRadius: BorderRadius.circular(14),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -2424,14 +2398,12 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
   Widget build(BuildContext context) {
     _reportRelease();
     final effects = DiscoverEffects.fromProfile(widget.profile);
+    final presentation = _presentation;
+    useArtwork(effects.dynamicLighting
+        ? DiscoverArtworkColors.key(presentation.cover, presentation.coverHeaders)
+        : null);
     return Theme(
-      data: Theme.of(context).copyWith(
-        brightness: Brightness.dark,
-        colorScheme: const ColorScheme.dark(
-          primary: detailAccent,
-          surface: _surface,
-        ),
-      ),
+      data: colors.materialTheme(Theme.of(context)),
       child: Material(
         color: _background,
         child: DefaultTextStyle.merge(
@@ -2455,13 +2427,14 @@ class _AnimeDetailViewState extends State<AnimeDetailView> {
                       padding: EdgeInsets.fromLTRB(outer, 18, outer, 24),
                       sliver: DecoratedSliver(
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
+                          gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: [Color(0xA6192030), Color(0x260F1420)],
+                            colors: [_surface.withValues(alpha: .8),
+                                colors.accentAlt.withValues(alpha: .035)],
                           ),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0x20AAB4EE)),
+                          border: Border.all(color: colors.accentSoft.withValues(alpha: .14)),
                         ),
                         sliver: SliverPadding(
                           padding: EdgeInsets.all(inner),
@@ -2652,7 +2625,8 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     final approximateTime = estimate != null && estimate > 0
         ? '≈${DetailEpisodeLayout.time(estimate)}'
         : null;
-    const accent = detailAccent;
+    final scheme = Theme.of(context).colorScheme;
+    final accent = scheme.primary;
     final hidden = w.hideSpoilers && progress?.completed != true;
     final title = hidden ? null : w.title;
     final name = hidden ? w.safeName ?? w.name : w.name;
@@ -2723,10 +2697,10 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          const DecoratedBox(
+          DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0xFF293C48), Color(0xFF17212E)],
+                colors: [scheme.surfaceContainerHighest, scheme.surface],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -2792,7 +2766,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                   ),
                   child: Icon(w.onTap == null ? Icons.lock_outline_rounded
                       : hidden && !active ? Icons.visibility_off_outlined : Icons.play_arrow_rounded,
-                      color: active ? _background : Colors.white, size: w.listMode ? 22 : 28),
+                      color: active ? scheme.onPrimary : Colors.white, size: w.listMode ? 22 : 28),
                 ),
               ),
             ),
@@ -2866,7 +2840,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                 ),
               ),
               if (progress?.completed == true)
-                const Icon(Icons.check_circle, size: 16, color: detailAccent)
+                Icon(Icons.check_circle, size: 16, color: accent)
               else if (w.current)
                 const Icon(Icons.play_circle_fill, size: 17, color: accent),
             ],
@@ -2914,7 +2888,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
           child: Material(
-            color: const Color(0xFF191B2C),
+            color: scheme.surface,
             child: InkWell(
               onTap: w.onTap,
               onHover: (v) => setState(() => _hover = v),

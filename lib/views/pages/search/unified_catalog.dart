@@ -12,6 +12,8 @@ import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
+import 'package:jiruhub/views/widgets/artwork_palette.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -85,6 +87,16 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   final _catalogCache = CatalogResultsCache();
   final _paletteCache = DiscoverPaletteCache();
   final _ambient = DiscoverAmbientController();
+  final _tint = ArtworkTint();
+  bool _routeCurrent = false;
+
+  void _updateTint() {
+    final light = _ambient.value;
+    _tint.show(_routeCurrent && _paletteEnabled && light != DiscoverArtworkColors.fallback
+        ? SameeriPalette.fromArtwork(light.accent, light.alternate)
+        : null);
+  }
+
   Object? _lightingSession;
   List<CatalogTitle>? _projectedRows;
   CatalogProjection? _projection;
@@ -102,6 +114,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _ambient.addListener(_updateTint);
     final state = WidgetsBinding.instance.lifecycleState;
     _foreground = state == null || state == AppLifecycleState.resumed;
     tag = widget.filterSelection?.tag;
@@ -111,7 +124,13 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _tickerActive = TickerMode.valuesOf(context).enabled;
+    final active = TickerMode.valuesOf(context).enabled;
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (_tickerActive != active || _routeCurrent != current) {
+      _tickerActive = active;
+      _routeCurrent = current;
+      _updateTint();
+    }
   }
 
   @override
@@ -151,6 +170,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     scroll.dispose();
     _paletteCache.dispose();
     _ambient.dispose();
+    _tint.dispose();
     super.dispose();
   }
 
@@ -287,10 +307,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) =>
       DiscoverMotionPill(label: label, selected: selected, onTap: action, icon: icon);
 
-  Widget _search() => DecoratedBox(
+  Widget _search(ColorScheme scheme) => DecoratedBox(
     decoration: DiscoverGlassTheme.searchSurface,
     child: TextField(
     controller: widget.controller, textInputAction: TextInputAction.search,
+    cursorColor: scheme.primary,
     onSubmitted: (value) => widget.onSearch(value.trim()),
     onChanged: (value) { if (value.isEmpty && widget.query.isNotEmpty) widget.onSearch(''); },
     style: const TextStyle(color: Colors.white),
@@ -309,22 +330,22 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       enabledBorder: DiscoverGlassTheme.searchBorder(),
-      focusedBorder: DiscoverGlassTheme.searchBorder(focused: true),
+      focusedBorder: DiscoverGlassTheme.searchBorder(focused: true, focusColor: scheme.primary),
     ),
   ));
 
-  Widget _preferencesButton() => Semantics(
+  Widget _preferencesButton(ColorScheme scheme) => Semantics(
     selected: preferencesOpen,
     child: AnimatedContainer(
       duration: _catalogActive && widget.animationsEnabled && _effects != DiscoverEffects.economy
         ? DiscoverMotion.duration(context, DiscoverMotion.control) : Duration.zero,
       curve: DiscoverMotion.curve,
-      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen,
+      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen, scheme: scheme,
         shadows: _catalogActive && _effects.shadows),
       child: Material(
         color: Colors.transparent, shape: const CircleBorder(),
         child: Ink(
-          decoration: DiscoverGlassTheme.pill(preferencesOpen),
+          decoration: DiscoverGlassTheme.pill(preferencesOpen, scheme: scheme),
           child: IconButton(
             tooltip: 'search.preferences'.i18n,
             onPressed: () => setState(() {
@@ -333,14 +354,27 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
             }),
             icon: Icon(Icons.settings_outlined,
               color: preferencesOpen ? const Color(0xFF191828) :
-                widget.metadataEnabled ? DiscoverGlassTheme.cyan : _muted, size: 20),
+                widget.metadataEnabled ? scheme.primary : _muted, size: 20),
           ),
         ),
       ),
     ),
   );
 
-  Widget _header(double width) {
+  // Recolor only the controls when the highlighted poster changes. Keep the
+  // result grid and the current search field mounted.
+  Widget _themedControls(Widget controls) => ValueListenableBuilder<DiscoverLight>(
+    valueListenable: _ambient,
+    child: controls,
+    builder: (context, light, child) {
+      final palette = _paletteEnabled && light != DiscoverArtworkColors.fallback
+          ? SameeriPalette.fromArtwork(light.accent, light.alternate)
+          : SameeriPalette.inherited(context);
+      return Theme(data: palette.materialTheme(Theme.of(context)), child: child!);
+    },
+  );
+
+  Widget _header(double width, ColorScheme scheme) {
     final types = Wrap(spacing: 8, runSpacing: 6, children: [
       for (final choice in const <ExtensionType?, String>{
         null: 'search.all', ExtensionType.bangumi: 'extension-type.video',
@@ -368,14 +402,14 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         Row(children: [
           Expanded(child: heading),
           const SizedBox(width: 16),
-          SizedBox(width: (width * .36).clamp(280, 520).toDouble(), child: _search()),
-          if (_hasPreferences) ...[const SizedBox(width: 10), _preferencesButton()],
+          SizedBox(width: (width * .36).clamp(280, 520).toDouble(), child: _search(scheme)),
+          if (_hasPreferences) ...[const SizedBox(width: 10), _preferencesButton(scheme)],
         ])
       else ...[
         Row(children: [Expanded(child: heading),
-          if (_hasPreferences) ...[const SizedBox(width: 8), _preferencesButton()]]),
+          if (_hasPreferences) ...[const SizedBox(width: 8), _preferencesButton(scheme)]]),
         const SizedBox(height: 10),
-        _search(),
+        _search(scheme),
       ],
       const SizedBox(height: 10),
       if (desktop)
@@ -626,8 +660,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           final delegate = layout.delegate;
           return CustomScrollView(controller: scroll, scrollCacheExtent: ScrollCacheExtent.pixels(_effects.cacheExtent), slivers: [
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 14, inset, 12), sliver: SliverToBoxAdapter(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _header(width),
+              child: _themedControls(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Builder(builder: (context) => _header(width, Theme.of(context).colorScheme)),
                 if (_hasPreferences && preferencesOpen) _preferencePanel(),
                 if (widget.onEpisodeEngineChanged!=null&&!widget.episodeEngineEnabled&&
                     (widget.type==null||widget.type==ExtensionType.bangumi))
@@ -666,7 +700,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                 if (rows.isNotEmpty && (order == CatalogOrder.popular && rows.every((r) => r.relativePopularity == null) ||
                     (order == CatalogOrder.newest || order == CatalogOrder.oldest) && rows.every((r) => r.releaseDate == null)))
                   Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
-              ]),
+              ])),
             )),
             if (sources.isEmpty)
               SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))

@@ -16,6 +16,8 @@ class CatalogWelcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final host = Theme.of(context).colorScheme;
+      final scheme = host.brightness == Brightness.dark ? host : const ColorScheme.dark();
       final compact = box.maxWidth < 750;
       final inset = compact ? 22.0 : 38.0;
       final ratio = MediaQuery.devicePixelRatioOf(context);
@@ -35,12 +37,16 @@ class CatalogWelcome extends StatelessWidget {
                 excludeFromSemantics: true,
               ),
             ),
-            const Positioned.fill(
+            Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Color(0xFA0B0C1B), Color(0xC20B0C1B), Color(0x100B0C1B)],
-                    stops: [0, .32, .85],
+                    colors: [
+                      scheme.surface.withValues(alpha: .98),
+                      scheme.surface.withValues(alpha: .76),
+                      scheme.surface.withValues(alpha: .06),
+                    ],
+                    stops: const [0, .32, .85],
                   ),
                 ),
               ),
@@ -51,9 +57,9 @@ class CatalogWelcome extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: Colors.white12),
-                gradient: const LinearGradient(
+                gradient: LinearGradient(
                   begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Color(0x95070B1A)],
+                  colors: [Colors.transparent, scheme.surface.withValues(alpha: .58)],
                 ),
               ),
               padding: EdgeInsets.all(inset),
@@ -73,7 +79,7 @@ class CatalogWelcome extends StatelessWidget {
                     const SizedBox(height: 22),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white, foregroundColor: const Color(0xFF141529),
+                        backgroundColor: scheme.primary, foregroundColor: scheme.onPrimary,
                         minimumSize: const Size(0, 46),
                         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
                         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),

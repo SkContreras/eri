@@ -46,7 +46,7 @@ class DetailMusicSection extends StatelessWidget {
   final bool showLibrary;
   final Color accent;
 
-  static const _surface = Color(0xFF222832);
+  Color get _surface => Color.lerp(const Color(0xFF151821), accent, .08)!;
   static const _muted = Color(0xFFBBC6CF);
 
   Future<void> _open(BuildContext context, String value) async {
@@ -289,10 +289,10 @@ class DetailMusicSection extends StatelessWidget {
         gradient: LinearGradient(
           colors: active
               ? [
-                  Color.lerp(const Color(0xFF152831), accent, .12)!,
-                  const Color(0xFF13232D),
+                  Color.lerp(_surface, accent, .12)!,
+                  _surface,
                 ]
-              : [const Color(0xFF192831), const Color(0xFF18222C)],
+              : [Color.lerp(_surface, accent, .04)!, _surface],
         ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: border),
@@ -451,10 +451,10 @@ class DetailMusicSection extends StatelessWidget {
         key: const ValueKey('detail-music-section'),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF172B34), Color(0xFF151F2A)],
+            colors: [Color.lerp(_surface, accent, .075)!, _surface],
           ),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Colors.white12),

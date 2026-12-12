@@ -79,7 +79,7 @@ class DiscoverThumbnail extends StatelessWidget {
         final overlay = loadedOverlay;
         final artwork = overlay == null ? child : Stack(
           fit: StackFit.expand, children: [child, overlay]);
-        return callback == null ? artwork : _DecodedCoverProbe(
+        return callback == null ? artwork : DecodedCoverProbe(
           provider: imageProvider, request: paletteRequest, onDecoded: callback, child: artwork);
       },
     );
@@ -89,8 +89,8 @@ class DiscoverThumbnail extends StatelessWidget {
 /// Observe the already displayed thumbnail's exact ImageProvider and first
 /// frame. Resolve after layout, share its live stream, then detach immediately.
 /// No independent image download or full-resolution image provider is used.
-class _DecodedCoverProbe extends StatefulWidget {
-  const _DecodedCoverProbe({required this.provider, required this.request,
+class DecodedCoverProbe extends StatefulWidget {
+  const DecodedCoverProbe({required this.provider, required this.request,
     required this.onDecoded, required this.child});
   final ImageProvider<Object> provider;
   final int request;
@@ -98,10 +98,10 @@ class _DecodedCoverProbe extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_DecodedCoverProbe> createState() => _DecodedCoverProbeState();
+  State<DecodedCoverProbe> createState() => _DecodedCoverProbeState();
 }
 
-class _DecodedCoverProbeState extends State<_DecodedCoverProbe> {
+class _DecodedCoverProbeState extends State<DecodedCoverProbe> {
   ImageStream? _stream;
   ImageStreamListener? _listener;
   int _generation = 0;
@@ -113,7 +113,7 @@ class _DecodedCoverProbeState extends State<_DecodedCoverProbe> {
   }
 
   @override
-  void didUpdateWidget(covariant _DecodedCoverProbe oldWidget) {
+  void didUpdateWidget(covariant DecodedCoverProbe oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.provider != widget.provider || oldWidget.request != widget.request) _schedule();
   }

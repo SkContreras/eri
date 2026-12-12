@@ -68,13 +68,18 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   @override
   Widget build(BuildContext context) {
     // The shell inherits the single NeonBackground from the app builder.
+    final palette = Get.find<PaletteController>();
+    final base = Theme.of(context);
     return Material(
       type: MaterialType.transparency,
       child: DefaultTextStyle.merge(
         style: const TextStyle(color: Colors.white),
         child: Column(
           children: [
-            _titleBar(context),
+            Obx(() => Theme(
+              data: palette.chrome.materialTheme(base),
+              child: _titleBar(context),
+            )),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -179,7 +184,7 @@ class _SideRail extends StatelessWidget {
         borderRadius: BorderRadius.circular(22),
         child: RepaintBoundary(
           child: Obx(() {
-            final p = pc.palette.value;
+            final p = pc.chrome;
             Widget item(IconData icon, int i, String label) => _RailButton(
                   icon: icon,
                   label: label,

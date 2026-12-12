@@ -157,7 +157,7 @@ class _PendingPosterState extends State<_PendingPoster> {
 
   @override
   Widget build(BuildContext context) => _delay != null
-      ? const ColoredBox(color: Color(0xFF191E2F))
+      ? ColoredBox(color: Theme.of(context).colorScheme.surface)
       : Cover(alt: widget.title, url: widget.cover, headers: widget.headers,
           noText: true, thumbnail: true);
 }
@@ -344,18 +344,21 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
-  Widget _musicPanel({VoidCallback? onDefer}) => DetailMusicSection(
-    controller: _music,
-    themes: _musicThemes,
-    library: MusicLibrary.shared,
-    onFavoritesChanged: AnimeThemesSync.shared.sync,
-    enabled: _musicAllowed,
-    identityAvailable: _musicRelease != null,
-    loading: _musicLoading,
-    error: _musicError,
-    onEnable: _enableMusic,
-    onDefer: onDefer ?? _deferMusic,
-    onRetry: () => _loadMusic(refresh: true),
+  Widget _musicPanel({VoidCallback? onDefer}) => Builder(
+    builder: (context) => DetailMusicSection(
+      accent: Theme.of(context).colorScheme.primary,
+      controller: _music,
+      themes: _musicThemes,
+      library: MusicLibrary.shared,
+      onFavoritesChanged: AnimeThemesSync.shared.sync,
+      enabled: _musicAllowed,
+      identityAvailable: _musicRelease != null,
+      loading: _musicLoading,
+      error: _musicError,
+      onEnable: _enableMusic,
+      onDefer: onDefer ?? _deferMusic,
+      onRetry: () => _loadMusic(refresh: true),
+    ),
   );
 
   void _queueScenePlayback() {
@@ -1117,7 +1120,7 @@ class _DetailPageState extends State<DetailPage> {
           final title = local?.title ?? row?.title ?? '';
           if (title.isNotEmpty) {
             return ColoredBox(
-              color: const Color(0xFF0D0F1E),
+              color: Theme.of(context).colorScheme.surface,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(32),
                 child: Row(
@@ -1132,7 +1135,7 @@ class _DetailPageState extends State<DetailPage> {
                         Text(title, maxLines: 3, overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 26, color: Colors.white, fontWeight: FontWeight.bold)),
                         const SizedBox(height: 16),
-                        const LinearProgressIndicator(color: detailAccent, minHeight: 2),
+                        const LinearProgressIndicator(minHeight: 2),
                       ],
                     )),
                   ],
@@ -1195,7 +1198,8 @@ class _DetailPageState extends State<DetailPage> {
             trailerControl: !previewsAllowed ? null : IconButton(
               tooltip: 'detail.autoplay'.i18n,
               isSelected: autoplay,
-              selectedIcon: const Icon(Icons.motion_photos_on, color: detailAccent),
+              selectedIcon: Builder(builder: (context) =>
+                  Icon(Icons.motion_photos_on, color: Theme.of(context).colorScheme.primary)),
               icon: const Icon(Icons.motion_photos_off_outlined),
               onPressed: () => JiruHubStorage.setSetting(SettingKey.detailAutoplay, !autoplay),
             ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -14,11 +15,15 @@ class MusicArtworkThumbnail extends StatefulWidget {
     required this.theme,
     required this.accent,
     required this.allowNetwork,
+    this.onDecoded,
+    this.paletteRequest = 0,
   });
 
   final AnimeTheme theme;
   final Color accent;
   final bool allowNetwork;
+  final ValueChanged<ui.Image>? onDecoded;
+  final int paletteRequest;
 
   @override
   State<MusicArtworkThumbnail> createState() => _MusicArtworkThumbnailState();
@@ -52,6 +57,7 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
     super.didUpdateWidget(oldWidget);
     if (widget.theme.key != oldWidget.theme.key ||
         widget.theme.videoUrl != oldWidget.theme.videoUrl ||
+        widget.theme.artworkUrl != oldWidget.theme.artworkUrl ||
         widget.allowNetwork != oldWidget.allowNetwork) {
       _reset();
     }
@@ -113,7 +119,7 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
   Widget build(BuildContext context) {
     final accent = widget.accent;
     final ending = widget.theme.slug.startsWith('ED');
-    final shade = ending ? const Color(0xFF363045) : const Color(0xFF1B3E45);
+    final shade = Color.lerp(const Color(0xFF121D28), accent, ending ? .26 : .16)!;
     final placeholder = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -140,6 +146,8 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
               placeholder,
               DiscoverThumbnail(
                 url: artwork.toString(),
+                onDecoded: widget.onDecoded,
+                paletteRequest: widget.paletteRequest,
                 errorFallback: placeholder,
               ),
             ],
@@ -153,6 +161,16 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
           child: frame != null
               ? Image.memory(
                   frame,
+                  frameBuilder: (context, child, index, synchronous) {
+                    final sample = widget.onDecoded;
+                    if (index == null || sample == null) return child;
+                    return DecodedCoverProbe(
+                      provider: MemoryImage(frame),
+                      request: widget.paletteRequest,
+                      onDecoded: sample,
+                      child: child,
+                    );
+                  },
                   fit: BoxFit.cover,
                   excludeFromSemantics: true,
                   errorBuilder: (_, _, _) => fallback,

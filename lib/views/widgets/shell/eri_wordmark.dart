@@ -9,14 +9,14 @@ class EriWordmark extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     label: 'サメeri',
     excludeSemantics: true,
-    child: const FittedBox(
+    child: FittedBox(
       fit: BoxFit.scaleDown,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CustomPaint(size: Size(43, 23), painter: _Kana()),
-          SizedBox(width: 2),
-          Text('eri', textScaler: TextScaler.noScaling, style: TextStyle(
+          CustomPaint(size: const Size(43, 23), painter: _Kana(Theme.of(context).colorScheme.primary)),
+          const SizedBox(width: 2),
+          const Text('eri', textScaler: TextScaler.noScaling, style: TextStyle(
             fontSize: 26, color: Colors.white, height: 1,
             fontWeight: FontWeight.w800, letterSpacing: -1,
           )),
@@ -27,7 +27,9 @@ class EriWordmark extends StatelessWidget {
 }
 
 class _Kana extends CustomPainter {
-  const _Kana();
+  const _Kana(this.accent);
+
+  final Color accent;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -42,9 +44,9 @@ class _Kana extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeWidth = 3.2
-      ..color = const Color(0xFFFF79AF));
+      ..color = accent);
   }
 
   @override
-  bool shouldRepaint(_Kana oldDelegate) => false;
+  bool shouldRepaint(_Kana oldDelegate) => accent != oldDelegate.accent;
 }

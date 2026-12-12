@@ -12,6 +12,8 @@ import 'package:jiruhub/views/dialogs/anime_themes_login_dialog.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/views/widgets/artwork_palette.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
 import 'package:jiruhub/views/widgets/detail/music_waveform.dart';
@@ -25,8 +27,20 @@ class MusicLibraryPage extends StatefulWidget {
 }
 
 class _MusicLibraryPageState extends State<MusicLibraryPage>
-    with WidgetsBindingObserver, WindowListener {
-  static const _accent = Color(0xFF67E8CD);
+    with WidgetsBindingObserver, WindowListener, ArtworkPalette<MusicLibraryPage> {
+  Color get _accent => colors.accent;
+  AnimeTheme? _selection;
+
+  AnimeTheme? get _activeTrack =>
+      _player.enabled ? _player.current ?? _player.queue.firstOrNull : null;
+
+  void _trackChanged() {
+    // Position updates should only rebuild the transport, not its theme.
+    if (mounted && !identical(_selection, _activeTrack)) {
+      setState(() => _selection = _activeTrack);
+    }
+  }
+
   static const _maxPlayerWidth = 808.0;
   static const _maxLibraryWidth = 1140.0;
   final _library = MusicLibrary.shared;
@@ -46,10 +60,15 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _settings = Listenable.merge([
       _library.changes,
       AnimeThemesProvider.permissionChanges,
-      JiruHubStorage.settings.listenable(keys: [SettingKey.enableNSFW]),
+      JiruHubStorage.settings.listenable(keys: [
+        SettingKey.enableNSFW,
+        SettingKey.homePerformanceProfile,
+      ]),
     ]);
     _settings.addListener(_refresh);
     _updateQueue();
+    _selection = _activeTrack;
+    _player.addListener(_trackChanged);
     unawaited(_sync.sync());
     _refreshTimer = Timer.periodic(
       const Duration(minutes: 2),
@@ -106,6 +125,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     windowManager.removeListener(this);
     _refreshTimer?.cancel();
     _settings.removeListener(_refresh);
+    _player.removeListener(_trackChanged);
     _player.dispose();
     super.dispose();
   }
@@ -138,7 +158,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(Icons.sync_rounded, color: _accent, size: 21),
+              Icon(Icons.sync_rounded, color: _accent, size: 21),
               Text(
                 account == null
                     ? 'AnimeThemes'
@@ -247,7 +267,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.library_music_outlined, color: _accent),
+            Icon(Icons.library_music_outlined, color: _accent),
             const SizedBox(width: 10),
             Flexible(child: SectionHeading('music.library'.i18n)),
           ],
@@ -292,8 +312,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
 
       return DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF17313A), Color(0xFF121B27)],
+          gradient: LinearGradient(
+            colors: [Color.lerp(colors.surface, _accent, .10)!, colors.background],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -309,7 +329,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (height > 180) ...[
-                        const Icon(
+                        Icon(
                           Icons.ondemand_video_rounded,
                           size: 44,
                           color: _accent,
@@ -346,6 +366,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                               child: MusicArtworkThumbnail(
                                 key: ValueKey('music-stage-${theme.key}'),
                                 theme: theme,
+                                onDecoded: sampleArtwork,
+                                paletteRequest: paletteRevision,
                                 accent: _accent,
                                 allowNetwork: _player.enabled,
                               ),
@@ -358,7 +380,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                           videoHeight >= 90)
                         Center(
                           child: _player.loading
-                              ? const CircularProgressIndicator(color: _accent)
+                              ? CircularProgressIndicator(color: _accent)
                               : IconButton.filled(
                                   key: const ValueKey('music-stage-play'),
                                   iconSize: 34,
@@ -426,7 +448,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: active ? const Color(0xFF25504F) : const Color(0xFF242F3B),
+        color: active ? Color.lerp(colors.surface, _accent, .22) : colors.surface,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           key: ValueKey('music-queue-${theme.key}'),
@@ -452,6 +474,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                   child: MusicArtworkThumbnail(
                     key: ValueKey('music-artwork-${theme.key}'),
                     theme: theme,
+                    onDecoded: active ? sampleArtwork : null,
+                    paletteRequest: paletteRevision,
                     accent: _accent,
                     allowNetwork: _player.enabled,
                   ),
@@ -483,13 +507,13 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                   ),
                 ),
                 if (active && _player.playing)
-                  const SizedBox(
+                  SizedBox(
                     width: 36,
                     height: 20,
                     child: MusicWaveform(playing: true, accent: _accent),
                   )
                 else if (active && _player.loading)
-                  const SizedBox.square(
+                  SizedBox.square(
                     dimension: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
@@ -602,8 +626,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       children: [
         DecoratedBox(
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF244046), Color(0xFF16232E)],
+            gradient: LinearGradient(
+              colors: [Color.lerp(colors.surface, _accent, .16)!, colors.background],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -617,6 +641,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
               children: [
                 MusicArtworkThumbnail(
                   theme: theme,
+                  onDecoded: sampleArtwork,
+                  paletteRequest: paletteRevision,
                   accent: _accent,
                   allowNetwork: _player.enabled,
                 ),
@@ -627,7 +653,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                     children: [
                       Text(
                         kind,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: _accent,
                           fontWeight: FontWeight.w600,
                         ),
@@ -726,8 +752,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         .clamp(0.0, maximum);
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1C3540), Color(0xFF1B2735)],
+        gradient: LinearGradient(
+          colors: [Color.lerp(colors.surface, _accent, .12)!, colors.background],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -854,7 +880,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                     IconButton(
                       tooltip: 'music.autoplay'.i18n,
                       isSelected: _player.autoAdvance,
-                      selectedIcon: const Icon(
+                      selectedIcon: Icon(
                         Icons.playlist_play_rounded,
                         color: _accent,
                       ),
@@ -865,7 +891,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                     IconButton(
                       tooltip: 'music.repeat'.i18n,
                       isSelected: _player.repeat,
-                      selectedIcon: const Icon(
+                      selectedIcon: Icon(
                         Icons.repeat_one_rounded,
                         color: _accent,
                       ),
@@ -876,7 +902,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                       IconButton(
                         tooltip: 'music.remove'.i18n,
                         onPressed: () => unawaited(_remove(theme)),
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.favorite_rounded,
                           color: _accent,
                         ),
@@ -925,83 +951,86 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   }
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(
-      colorScheme: const ColorScheme.dark(
-        primary: _accent,
-        onPrimary: Color(0xFF0F2530),
-        surface: Color(0xFF233141),
-      ),
-    ),
-    child: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, viewport) => Align(
-          alignment: Alignment.topCenter,
-          child: SizedBox(
-            width: math.min(viewport.maxWidth, _maxLibraryWidth),
-            height: math.min(
-              viewport.maxHeight,
-              viewport.maxWidth >= 900 ? 690 : 820,
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: AnimatedBuilder(
-                animation: _player,
-                builder: (context, _) {
-                  final theme = _player.current ?? _player.queue.firstOrNull;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _heading(),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final stage = KeyedSubtree(
-                                key: const ValueKey('music-library-stage'),
-                                child: _stage(theme),
-                              );
-                              final queue = _queue(theme);
-                              final wide = constraints.maxWidth >= 880;
-                              return Flex(
-                                direction: wide
-                                    ? Axis.horizontal
-                                    : Axis.vertical,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(flex: wide ? 7 : 5, child: stage),
-                                  wide
-                                      ? const SizedBox(width: 14)
-                                      : const SizedBox(height: 10),
-                                  if (wide)
-                                    SizedBox(
-                                      width: (constraints.maxWidth * .29).clamp(
-                                        270.0,
-                                        410.0,
-                                      ),
-                                      child: queue,
-                                    )
-                                  else
-                                    Expanded(flex: 4, child: queue),
-                                ],
-                              );
-                            },
+  Widget build(BuildContext context) {
+    final track = _selection;
+    final profile = HomePerformanceProfile.parse(
+      JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+    );
+    useArtwork(track == null || profile == HomePerformanceProfile.economy
+        ? null
+        : '${track.key}|${track.artworkUrl}|${track.videoUrl}');
+    return Theme(
+      data: colors.materialTheme(Theme.of(context)),
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, viewport) => Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: math.min(viewport.maxWidth, _maxLibraryWidth),
+              height: math.min(
+                viewport.maxHeight,
+                viewport.maxWidth >= 900 ? 690 : 820,
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: AnimatedBuilder(
+                  animation: _player,
+                  builder: (context, _) {
+                    final theme = _player.current ?? _player.queue.firstOrNull;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _heading(),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final stage = KeyedSubtree(
+                                  key: const ValueKey('music-library-stage'),
+                                  child: _stage(theme),
+                                );
+                                final queue = _queue(theme);
+                                final wide = constraints.maxWidth >= 880;
+                                return Flex(
+                                  direction: wide
+                                      ? Axis.horizontal
+                                      : Axis.vertical,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(flex: wide ? 7 : 5, child: stage),
+                                    wide
+                                        ? const SizedBox(width: 14)
+                                        : const SizedBox(height: 10),
+                                    if (wide)
+                                      SizedBox(
+                                        width: (constraints.maxWidth * .29).clamp(
+                                          270.0,
+                                          410.0,
+                                        ),
+                                        child: queue,
+                                      )
+                                    else
+                                      Expanded(flex: 4, child: queue),
+                                  ],
+                                );
+                              },
+                            ),
                           ),
                         ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                        child: _transport(theme),
-                      ),
-                    ],
-                  );
-                },
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          child: _transport(theme),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

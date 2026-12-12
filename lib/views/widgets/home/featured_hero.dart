@@ -399,6 +399,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _mediaController.setSurfaceVisible(false);
     } else if (!wasVisible && _visible) {
       _blockedUntilSelection = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _visible) _updatePalette();
+      });
       if (_desktop) _windowVisible = false;
       unawaited(_refreshWindow());
     }

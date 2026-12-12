@@ -22,8 +22,10 @@ class NeonBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pc = Get.find<PaletteController>();
+    final base = Theme.of(context);
     return Obx(() {
-      final p = pc.palette.value;
+      final p = pc.chrome;
+      final home = pc.palette.value;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -45,7 +47,7 @@ class NeonBackground extends StatelessWidget {
               ],
             ),
           ),
-          child,
+          Theme(data: home.materialTheme(base), child: child),
         ],
       );
     });

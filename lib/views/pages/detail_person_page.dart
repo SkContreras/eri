@@ -3,7 +3,11 @@ import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/detail_work_navigation.dart';
 import 'package:jiruhub/models/detail_media.dart';
 import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/views/pages/search/discover_lighting.dart';
+import 'package:jiruhub/views/widgets/artwork_palette.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
 
@@ -17,7 +21,8 @@ class DetailPersonPage extends StatefulWidget {
   State<DetailPersonPage> createState() => _DetailPersonPageState();
 }
 
-class _DetailPersonPageState extends State<DetailPersonPage> {
+class _DetailPersonPageState extends State<DetailPersonPage>
+    with ArtworkPalette<DetailPersonPage> {
   late Future<DetailPerson> _person = TmdbApi.getPerson(widget.id);
   bool _opening = false;
 
@@ -33,29 +38,32 @@ class _DetailPersonPageState extends State<DetailPersonPage> {
 
   @override
   Widget build(BuildContext context) {
-    const background = Color(0xFF10151F);
-    const accent = Color(0xFF46E6BC);
-    return Theme(
-      data: Theme.of(context).copyWith(
-        colorScheme: const ColorScheme.dark(
-          primary: accent,
-          surface: background,
-        ),
-      ),
-      child: Material(
-        color: background,
-        child: FutureBuilder<DetailPerson>(
-          future: _person,
-          builder: (context, snapshot) {
-            final person = snapshot.data;
-            final name = person?.name.isNotEmpty == true
-                ? person!.name
-                : widget.cast?.name ?? 'detail.cast'.i18n;
-            final portrait =
-                person?.headshot ?? DetailWork.image(widget.cast?.profilePath);
-            final works = [...?person?.works]
-              ..sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
-            return CustomScrollView(
+    final profile = HomePerformanceProfile.parse(
+      JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+    );
+    return FutureBuilder<DetailPerson>(
+      future: _person,
+      builder: (context, snapshot) {
+        final person = snapshot.data;
+        final name = person?.name.isNotEmpty == true
+            ? person!.name
+            : widget.cast?.name ?? 'detail.cast'.i18n;
+        final portrait =
+            person?.headshot ?? DetailWork.image(widget.cast?.profilePath);
+        final works = [...?person?.works]
+          ..sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
+        useArtwork(
+          profile == HomePerformanceProfile.economy
+              ? null
+              : DiscoverArtworkColors.key(portrait, null),
+          scope: context,
+        );
+        final accent = colors.accent;
+        return Theme(
+          data: colors.materialTheme(Theme.of(context)),
+          child: Material(
+            color: colors.background,
+            child: CustomScrollView(
               slivers: [
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
@@ -74,8 +82,8 @@ class _DetailPersonPageState extends State<DetailPersonPage> {
                   sliver: SliverToBoxAdapter(
                     child: Container(
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF14322F), Color(0xFF1C2330)],
+                        gradient: LinearGradient(
+                          colors: [Color.lerp(colors.surface, accent, .12)!, colors.surface],
                         ),
                         borderRadius: BorderRadius.circular(22),
                       ),
@@ -94,6 +102,8 @@ class _DetailPersonPageState extends State<DetailPersonPage> {
                                 headers: null,
                                 noText: true,
                                 thumbnail: true,
+                                onThumbnailDecoded: sampleArtwork,
+                                paletteRequest: paletteRevision,
                               ),
                             ),
                           );
@@ -115,7 +125,7 @@ class _DetailPersonPageState extends State<DetailPersonPage> {
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
                                     widget.cast!.character,
-                                    style: const TextStyle(color: accent),
+                                    style: TextStyle(color: accent),
                                   ),
                                 ),
                               if (person != null &&
@@ -234,10 +244,10 @@ class _DetailPersonPageState extends State<DetailPersonPage> {
                     ),
                   ),
               ],
-            );
-          },
-        ),
-      ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -38,21 +38,21 @@ abstract final class DiscoverGlassTheme {
     ],
   );
 
-  static ShapeDecoration pill(bool selected) => ShapeDecoration(
+  static ShapeDecoration pill(bool selected, {ColorScheme? scheme}) => ShapeDecoration(
     shape: StadiumBorder(side: BorderSide(
       color: selected ? const Color(0xDCF0E7FF) : const Color(0x668F95BA))),
     gradient: selected
-      ? const LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
-          colors: [Color(0xFF7AE9FF), Color(0xFF9EC6FC), Color(0xFFDBA4F3)])
+      ? LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
+          colors: [scheme?.primary ?? cyan, scheme?.secondary ?? pink])
       : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
           colors: [Color(0x773B3457), Color(0x99202B40)]),
   );
 
-  static BoxDecoration pillHalo(bool selected, {bool shadows = true}) => BoxDecoration(
+  static BoxDecoration pillHalo(bool selected, {bool shadows = true, ColorScheme? scheme}) => BoxDecoration(
     borderRadius: BorderRadius.circular(pillRadius),
-    boxShadow: selected && shadows ? const [
-      BoxShadow(color: Color(0x4578DFFF), blurRadius: 9, spreadRadius: -2),
-      BoxShadow(color: Color(0x27FF82D9), blurRadius: 8, spreadRadius: -2),
+    boxShadow: selected && shadows ? [
+      BoxShadow(color: (scheme?.primary ?? cyan).withValues(alpha: .27), blurRadius: 9, spreadRadius: -2),
+      BoxShadow(color: (scheme?.secondary ?? pink).withValues(alpha: .16), blurRadius: 8, spreadRadius: -2),
     ] : const [],
   );
 
@@ -62,10 +62,10 @@ abstract final class DiscoverGlassTheme {
       colors: [Color(0x80382B4B), Color(0x90203045), Color(0x70244657)]),
   );
 
-  static OutlineInputBorder searchBorder({bool focused = false}) => OutlineInputBorder(
+  static OutlineInputBorder searchBorder({bool focused = false, Color focusColor = cyan}) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(pillRadius),
     borderSide: BorderSide(
-      color: focused ? cyan : const Color(0xAA8C91BF),
+      color: focused ? focusColor : const Color(0xAA8C91BF),
       width: focused ? 1.5 : 1,
     ),
   );
@@ -261,8 +261,12 @@ class DiscoverGlassPanel extends StatelessWidget {
     final active = scope?.active ?? true;
     final animate = active && (scope?.animations ?? true) &&
         !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
+    final scheme = Theme.of(context).colorScheme;
+    final home = scheme.brightness == Brightness.dark
+        ? (accent: scheme.primary, alternate: scheme.secondary)
+        : DiscoverArtworkColors.fallback;
     DiscoverLight visibleLight(DiscoverLight light) =>
-        effects.dynamicLighting ? light : DiscoverArtworkColors.fallback;
+        effects.dynamicLighting && light != DiscoverArtworkColors.fallback ? light : home;
     final decoration = effects.shadows && active
       ? effects.fullLighting ? DiscoverGlassTheme.panelShadow
         : BoxDecoration(borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
@@ -270,7 +274,7 @@ class DiscoverGlassPanel extends StatelessWidget {
       : const BoxDecoration();
     return DecoratedBox(
       decoration: decoration,
-      child: controller == null ? _paint(DiscoverArtworkColors.fallback, content, effects, active) :
+      child: controller == null ? _paint(home, content, effects, active) :
           ValueListenableBuilder<DiscoverLight>(
             valueListenable: controller, child: content,
             builder: (context, light, content) => TweenAnimationBuilder<DiscoverLight>(
