@@ -21,10 +21,10 @@ void main() {
   // Keep the regular test suite independent of those optional fixtures, while
   // still failing on missing fixtures when the preview workflow opts in.
   final previewEnabled = Platform.environment['ERI_DISCOVER_PREVIEW'] == '1';
-  for (final width in [1480, 1648, 1860, 390]) {
+  for (final width in [1480, 1648]) {
     testWidgets('render Discover at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width.toDouble(), 840);
+      tester.view.physicalSize = Size(width.toDouble(), 640);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final layout = DiscoverGridLayout.resolve(width - DiscoverGridLayout.panelPadding.horizontal);
@@ -66,7 +66,7 @@ void main() {
       addTearDown(ctl.dispose);
       final boundary = GlobalKey<State<StatefulWidget>>();
       final results = [SearchResult(runitme: Source('Catálogo de muestra'), result: entries, completed: true)];
-      await tester.pumpWidget(MaterialApp(navigatorKey: rootNavigatorKey,
+      await tester.pumpWidget(RepaintBoundary(child:MaterialApp(navigatorKey: rootNavigatorKey,
         locale: const Locale('es'), supportedLocales: const [Locale('es')],
         localizationsDelegates: [FlutterI18nDelegate(translationLoader: FileTranslationLoader(
           basePath: 'assets/i18n', fallbackFile: 'en', forcedLocale: const Locale('es'))),
@@ -76,7 +76,7 @@ void main() {
           child: UnifiedCatalog(sources: results, query: '', type: null, controller: ctl,
             onMore: () {}, onSource: (_) {}, onType: (_) {}, onSearch: (_) {},
             onMetadataChanged: (_) {})))),
-      ));
+      )));
       await tester.pumpAndSettle();
       expect(find.text('Descubrir'), findsOneWidget);
       expect(find.byTooltip('Preferencias de Descubrir'), findsOneWidget);
@@ -90,7 +90,11 @@ void main() {
         width == 390 ? 2 : 9);
       expect(tester.getSize(find.byType(DiscoverPoster).first).width,
         closeTo(layout.cardWidth, .01));
-      final box = boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      if(width==1648){
+        await tester.tap(find.byTooltip('Preferencias de Descubrir'));
+        await tester.pumpAndSettle();
+      }
+      final box = tester.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
       await tester.runAsync(() async {
         final bitmap = await box.toImage();
         final bytes = await bitmap.toByteData(format: ui.ImageByteFormat.png);

@@ -1,0 +1,30 @@
+name: Capturas de Sameeri
+on:
+  push:
+    branches: [docs/capturas-019]
+permissions:
+  contents: read
+jobs:
+  gallery:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          flutter pub get
+          python3 -m pip install --quiet Pillow
+          python3 test/preview_covers.py
+          ERI_DISCOVER_PREVIEW=1 flutter test --no-pub --reporter expanded test/preview_discover_test.dart
+          python3 - <<'PY'
+          from PIL import Image
+          import base64,glob,os,io
+          for f in glob.glob(os.environ['RUNNER_TEMP']+'/descubrir-*.png'):
+              im=Image.open(f).convert('RGB')
+              b=io.BytesIO()
+              im.save(b,'WEBP',quality=92)
+              data=base64.b64encode(b.getvalue()).decode()
+              for i in range(0,len(data),8000): print('SHOT'+str(im.width)+'='+data[i:i+8000])
+          PY
