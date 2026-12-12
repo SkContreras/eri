@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -93,7 +94,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   bool _routeCurrent = true;
   double? _seeking;
   final _sync = AnimeThemesSync.shared;
-  Timer? _refreshTimer;
+  late final _refreshTimer = VisibleRefresh(() => unawaited(_sync.sync()));
+  bool _foreground = appVisible(WidgetsBinding.instance.lifecycleState);
+  void _updateTimer() => _refreshTimer.show(
+      _foreground && _visible && AnimeThemesProvider.enabled);
   late final Listenable _settings;
 
   @override
@@ -114,10 +118,6 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _selection = _activeTrack;
     _player.addListener(_trackChanged);
     unawaited(_sync.sync());
-    _refreshTimer = Timer.periodic(
-      const Duration(minutes: 2),
-      (_) => unawaited(_sync.sync()),
-    );
   }
 
   void _updateQueue() {
@@ -126,7 +126,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _player.setQueue(_library.themes(allowNsfw: allowNsfw));
   }
 
-  void _refresh() => setState(_updateQueue);
+  void _refresh() {
+    _updateTimer();
+    setState(_updateQueue);
+  }
 
   Future<void> _enable() async {
     try {
@@ -150,10 +153,13 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     }
     _routeCurrent = current;
     _visible = current && (ModalRoute.isCurrentOf(context) ?? true);
+    _updateTimer();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = appVisible(state);
+    _updateTimer();
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -168,7 +174,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     windowManager.removeListener(this);
-    _refreshTimer?.cancel();
+    _refreshTimer.dispose();
     _settings.removeListener(_refresh);
     _player.removeListener(_trackChanged);
     _player.dispose();

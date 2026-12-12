@@ -32,6 +32,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
+import 'package:jiruhub/services/app_resources.dart';
 
 void main(List<String> args) async {
   if (args.contains('--episode-web-probe') && Platform.environment['SAMEERI_WEB_TEST'] == '1') {
@@ -85,21 +86,34 @@ void main(List<String> args) async {
     // Paint a real first frame before potentially slow initialization.
     runApp(const _StartupScreen());
     try {
-    stderr.writeln('サメeri: initializing directories');
-    await JiruHubDirectory.ensureInitialized();
-    stderr.writeln('サメeri: initializing storage');
-    await JiruHubStorage.ensureInitialized();
-    AnimeThemesSync.shared.start();
-    MiruLog.enableFileLogging();
-    stderr.writeln('サメeri: initializing application metadata');
-    await ApplicationUtils.ensureInitialized();
+    // Metadata, the window channel and profile files are independent.
+    // Keep the settings and DB migrations ordered within the profile task.
+    int? linuxMiB;
+    Future<void> openProfile() async {
+      stderr.writeln('サメeri: initializing directories');
+      await JiruHubDirectory.ensureInitialized();
+      stderr.writeln('サメeri: initializing storage');
+      await JiruHubStorage.ensureInitialized();
+      MiruLog.enableFileLogging();
+    }
+    await Future.wait<void>([
+      openProfile(),
+      ApplicationUtils.ensureInitialized(),
+      ResourceBudget.linuxMemory().then<void>((value) => linuxMiB = value),
+      if (!Platform.isAndroid) windowManager.ensureInitialized(),
+    ]);
+    final budget = ResourceBudget.forDevice(
+      processors: Platform.numberOfProcessors,
+      memoryMiB: Platform.isWindows ? windowsDeviceInfo.systemMemoryInMegabytes
+          : Platform.isAndroid ? androidDeviceInfo.physicalRamSize : linuxMiB,
+      lowRam: Platform.isAndroid && androidDeviceInfo.isLowRamDevice,
+    );
     stderr.writeln('サメeri: initializing network');
     await MiruRequest.ensureInitialized();
     stderr.writeln('サメeri: initializing media');
     MediaKit.ensureInitialized();
 
     if (!Platform.isAndroid) {
-      await windowManager.ensureInitialized();
       final size = StartupOptions.windowSize(
         JiruHubStorage.getSetting(SettingKey.windowSize),
       );
@@ -135,7 +149,10 @@ void main(List<String> args) async {
 
     Get.put(PaletteController(), permanent: true);
     stderr.writeln('サメeri: starting interface');
-    runApp(const MainApp());
+    runApp(MainApp(budget: budget));
+    // Let the interactive shell build before starting optional maintenance.
+    await WidgetsBinding.instance.endOfFrame;
+    AnimeThemesSync.shared.start();
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
     unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
@@ -158,7 +175,8 @@ void main(List<String> args) async {
 }
 
 class MainApp extends StatefulWidget {
-  const MainApp({super.key});
+  const MainApp({super.key, required this.budget});
+  final ResourceBudget budget;
 
   @override
   State<MainApp> createState() => _MainAppState();
@@ -199,6 +217,7 @@ class _MainAppState extends State<MainApp> {
 
   late ApplicationController c;
   late final AppLifecycleListener _logLifecycle;
+  late final AppResources _resources;
   Future<AppExitResponse>? _exitRequest;
 
   Future<AppExitResponse> _requestExit() => _exitRequest ??= _prepareExit();
@@ -239,13 +258,14 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void initState() {
+    super.initState();
+    _resources = AppResources(widget.budget)..start();
     c = Get.put(ApplicationController());
     _logLifecycle = AppLifecycleListener(
       onPause: _flushPending,
       onDetach: _flushPending,
       onExitRequested: _requestExit,
     );
-    super.initState();
   }
 
   void _flushPending() {
@@ -255,6 +275,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    _resources.dispose();
     _logLifecycle.dispose();
     _flushPending();
     super.dispose();

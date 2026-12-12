@@ -1,0 +1,37 @@
+name: Medir arranque y reposo en Linux
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/global-integration]
+    paths:
+      - 'tools/global_benchmark/linux.py'
+      - '.github/workflows/measure-global.yml'
+permissions:
+  contents: read
+concurrency:
+  group: measure-eri-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      DART_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preparar Flutter y el escritorio virtual
+        run: |
+          sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${sources[@]}" update
+          sudo apt-get "${sources[@]}" install -y --no-install-recommends build-essential clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev libgl1-mesa-dri libegl-mesa0 xvfb xauth dbus-x11 at-spi2-core
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Comparar main e integración con perfiles locales
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- python3 tools/global_benchmark/linux.py 50475d89fd611384e7856a6385f5904f93fccc07

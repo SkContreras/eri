@@ -33,20 +33,25 @@ class JiruHubStorage {
     // 初始化设置
     // The path is already resolved by JiruHubDirectory, including probe overrides.
     Hive.init(_path);
-    settings = await Hive.openBox<dynamic>("settings");
-    final activity = HomeActivityStore(
-      await Hive.openLazyBox<dynamic>("home_activity"),
-    );
+    late HomeActivityStore activity;
+    Future<void> openResponses() async {
+      // A damaged optional cache must not prevent startup.
+      try {
+        discoveryResponses = DiscoveryResponseCache(
+          await Hive.openLazyBox<dynamic>('discovery_responses'),
+        );
+      } catch (_) {
+        discoveryResponses = null;
+      }
+    }
+    await Future.wait<void>([
+      Hive.openBox<dynamic>('settings').then<void>((box) => settings = box),
+      Hive.openLazyBox<dynamic>('home_activity').then<void>(
+          (box) => activity = HomeActivityStore(box)),
+      openResponses(),
+    ]);
     await activity.migrate(settings);
     homeActivity = activity;
-    // Remote responses are disposable; a damaged optional cache must not prevent startup.
-    try {
-      discoveryResponses = DiscoveryResponseCache(
-        await Hive.openLazyBox<dynamic>('discovery_responses'),
-      );
-    } catch (_) {
-      discoveryResponses = null;
-    }
     await initializeDefaults();
     try {
       await progress.sweep();
@@ -175,7 +180,7 @@ class JiruHubStorage {
     // Collect missing keys first so there is a single Hive append on first
     // launch and no disk writes for a fully configured profile.
     final pending = <String, dynamic>{};
-    Future<void> _initSetting(String key, dynamic value) async {
+    void _initSetting(String key, dynamic value) {
       if (!settings.containsKey(key)) pending[key] = value;
     }
 
@@ -184,54 +189,54 @@ class JiruHubStorage {
     if (savedUrl != null && savedUrl.toString().contains("jephersonrd.github.io")) {
       pending[SettingKey.jiruhubRepoUrl] = correctRepoUrl;
     }
-    await _initSetting(SettingKey.jiruhubRepoUrl, correctRepoUrl);
-    await _initSetting(SettingKey.tmdbKey, "");
-    await _initSetting(SettingKey.autoCheckUpdate, true);
-    await _initSetting(SettingKey.language, 'en');
-    await _initSetting(SettingKey.novelFontSize, 18.0);
-    await _initSetting(SettingKey.theme, 'system');
-    await _initSetting(SettingKey.enableNSFW, false);
-    await _initSetting(SettingKey.videoPlayer, 'built-in');
-    await _initSetting(SettingKey.episodeRenderMode, 'auto');
-    await _initSetting(SettingKey.listMode, "grid");
-    await _initSetting(SettingKey.keyI, 10.0);
-    await _initSetting(SettingKey.keyJ, -10.0);
-    await _initSetting(SettingKey.arrowLeft, -2.0);
-    await _initSetting(SettingKey.arrowRight, 2.0);
-    await _initSetting(SettingKey.readingMode, "standard");
-    await _initSetting(SettingKey.aniListToken, '');
-    await _initSetting(SettingKey.aniListUserId, '');
-    await _initSetting(SettingKey.autoTracking, true);
-    await _initSetting(SettingKey.homeConsentAnswered, false);
-    await _initSetting(SettingKey.homeOnlineDiscovery, false);
-    await _initSetting(SettingKey.homeMetadata, false);
-    await _initSetting(SettingKey.discoverOnlineMetadata, false);
-    await _initSetting(SettingKey.animeThemesEnabled, false);
-    await _initSetting(SettingKey.homeTmdbArtwork, false);
-    await _initSetting(SettingKey.homeYouTubePreview, false);
-    await _initSetting(SettingKey.homePreviewSeconds, 0);
-    await _initSetting(SettingKey.homeFullPreview, false);
-    await _initSetting(SettingKey.homePerformanceProfile, 'balanced');
-    await _initSetting(SettingKey.homeRotation, true);
-    await _initSetting(SettingKey.homeAnimations, true);
-    await _initSetting(SettingKey.homeRecommendationCount, 6);
-    await _initSetting(SettingKey.homeRotationSeconds, 12);
-    await _initSetting(SettingKey.windowSize, "1280,720");
-    await _initSetting(SettingKey.androidWebviewUA,
+    _initSetting(SettingKey.jiruhubRepoUrl, correctRepoUrl);
+    _initSetting(SettingKey.tmdbKey, "");
+    _initSetting(SettingKey.autoCheckUpdate, true);
+    _initSetting(SettingKey.language, 'en');
+    _initSetting(SettingKey.novelFontSize, 18.0);
+    _initSetting(SettingKey.theme, 'system');
+    _initSetting(SettingKey.enableNSFW, false);
+    _initSetting(SettingKey.videoPlayer, 'built-in');
+    _initSetting(SettingKey.episodeRenderMode, 'auto');
+    _initSetting(SettingKey.listMode, "grid");
+    _initSetting(SettingKey.keyI, 10.0);
+    _initSetting(SettingKey.keyJ, -10.0);
+    _initSetting(SettingKey.arrowLeft, -2.0);
+    _initSetting(SettingKey.arrowRight, 2.0);
+    _initSetting(SettingKey.readingMode, "standard");
+    _initSetting(SettingKey.aniListToken, '');
+    _initSetting(SettingKey.aniListUserId, '');
+    _initSetting(SettingKey.autoTracking, true);
+    _initSetting(SettingKey.homeConsentAnswered, false);
+    _initSetting(SettingKey.homeOnlineDiscovery, false);
+    _initSetting(SettingKey.homeMetadata, false);
+    _initSetting(SettingKey.discoverOnlineMetadata, false);
+    _initSetting(SettingKey.animeThemesEnabled, false);
+    _initSetting(SettingKey.homeTmdbArtwork, false);
+    _initSetting(SettingKey.homeYouTubePreview, false);
+    _initSetting(SettingKey.homePreviewSeconds, 0);
+    _initSetting(SettingKey.homeFullPreview, false);
+    _initSetting(SettingKey.homePerformanceProfile, 'balanced');
+    _initSetting(SettingKey.homeRotation, true);
+    _initSetting(SettingKey.homeAnimations, true);
+    _initSetting(SettingKey.homeRecommendationCount, 6);
+    _initSetting(SettingKey.homeRotationSeconds, 12);
+    _initSetting(SettingKey.windowSize, "1280,720");
+    _initSetting(SettingKey.androidWebviewUA,
         "Mozilla/5.0 (Linux; Android 13; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.43 Mobile Safari/537.36");
-    await _initSetting(SettingKey.windowsWebviewUA,
+    _initSetting(SettingKey.windowsWebviewUA,
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0");
-    await _initSetting(SettingKey.discoverPreconnect, false);
-    await _initSetting(SettingKey.discoverConcurrency, 5);
-    await _initSetting(SettingKey.proxy, '');
-    await _initSetting(SettingKey.proxyType, 'DIRECT');
-    await _initSetting(SettingKey.saveLog, true);
-    await _initSetting(SettingKey.subtitleFontSize, 46.0);
-    await _initSetting(SettingKey.subtitleFontColor, Colors.white.value);
-    await _initSetting(SettingKey.subtitleFontWeight, 'bold');
-    await _initSetting(SettingKey.subtitleBackgroundColor, Colors.black.value);
-    await _initSetting(SettingKey.subtitleBackgroundOpacity, 0.5);
-    await _initSetting(SettingKey.subtitleTextAlign, TextAlign.center.index);
+    _initSetting(SettingKey.discoverPreconnect, false);
+    _initSetting(SettingKey.discoverConcurrency, 5);
+    _initSetting(SettingKey.proxy, '');
+    _initSetting(SettingKey.proxyType, 'DIRECT');
+    _initSetting(SettingKey.saveLog, true);
+    _initSetting(SettingKey.subtitleFontSize, 46.0);
+    _initSetting(SettingKey.subtitleFontColor, Colors.white.value);
+    _initSetting(SettingKey.subtitleFontWeight, 'bold');
+    _initSetting(SettingKey.subtitleBackgroundColor, Colors.black.value);
+    _initSetting(SettingKey.subtitleBackgroundOpacity, 0.5);
+    _initSetting(SettingKey.subtitleTextAlign, TextAlign.center.index);
     if (pending.isNotEmpty) {
       await settings.putAll(pending);
     }

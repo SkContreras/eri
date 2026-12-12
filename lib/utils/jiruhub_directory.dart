@@ -4,25 +4,38 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
 
 class JiruHubDirectory {
-  static late final Directory _appDocDir;
-  static late final Directory _cacheDir;
+  static late final String _profile;
+  static late final String _cache;
 
-  static ensureInitialized({Directory? documentsDirectory, Directory? cacheDirectory}) async {
-    _appDocDir = documentsDirectory ?? (Platform.isWindows
-        ? await getApplicationSupportDirectory()
-        : await getApplicationDocumentsDirectory());
-    _cacheDir = cacheDirectory ?? (Platform.isWindows
-        ? await getApplicationCacheDirectory()
-        : await getTemporaryDirectory());
+  static Future<void> ensureInitialized({
+    Directory? documentsDirectory,
+    Directory? cacheDirectory,
+  }) async {
+    final paths = await Future.wait<Directory>([
+      if (documentsDirectory != null)
+        Future.value(documentsDirectory)
+      else if (Platform.isWindows)
+        getApplicationSupportDirectory()
+      else
+        getApplicationDocumentsDirectory(),
+      if (cacheDirectory != null)
+        Future.value(cacheDirectory)
+      else if (Platform.isWindows)
+        getApplicationCacheDirectory()
+      else
+        getTemporaryDirectory(),
+    ]);
+    final profile = path.join(paths.first.path, 'jiruhub');
+    final cache = path.join(paths.last.path, 'jiruhub');
+    await Future.wait([
+      for (final dir in {profile, cache})
+        Directory(dir).create(recursive: true),
+    ]);
+    _profile = profile;
+    _cache = cache;
   }
 
-  static String get getDirectory => _jiruhubDir(_appDocDir);
-
-  static String get getCacheDirectory => _jiruhubDir(_cacheDir);
-
-  static String _jiruhubDir(Directory directory) {
-    final dir = path.join(directory.path, 'jiruhub');
-    Directory(dir).createSync(recursive: true);
-    return dir;
-  }
+  // Path reads also occur during rendering, logging and cookie lookup.
+  static String get getDirectory => _profile;
+  static String get getCacheDirectory => _cache;
 }

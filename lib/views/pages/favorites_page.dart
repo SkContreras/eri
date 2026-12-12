@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
@@ -40,7 +41,10 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   final _sync = AniListLibrarySync.shared;
   bool _syncing = false, _syncError = false;
   int _syncRequest = 0;
-  Timer? _refreshTimer;
+  late final _refreshTimer = VisibleRefresh(() {
+    if (!_syncing) unawaited(_refreshAniList());
+  });
+  bool _foreground = appVisible(WidgetsBinding.instance.lifecycleState);
 
   bool get _showAniList =>
       widget.type == null || widget.type == ExtensionType.bangumi;
@@ -52,6 +56,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final active = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    _refreshTimer.show(active && _foreground && _showAniList && AniListLibrarySync.connected);
     if (active == _visible) return;
     _visible = active;
     if (!active) return;
@@ -66,7 +71,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   Future<void> _refreshAniList({bool force = false}) async {
-    if (!_visible) {
+    if (!_visible || !_foreground) {
       _pendingSync = true;
       return;
     }
@@ -88,6 +93,10 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
           token != AniListProvider.anilistToken ||
           request != _syncRequest)
         return;
+      if (!_visible || !_foreground) {
+        _pendingSync = true;
+        return;
+      }
       await _sync.syncLocalFavorites(
         items
             .where((item) => item.type == ExtensionType.bangumi)
@@ -163,11 +172,6 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadFavorites();
-    _refreshTimer = Timer.periodic(const Duration(minutes: 2), (_) {
-      if (mounted && !_syncing) {
-        unawaited(_refreshAniList());
-      }
-    });
     ExtensionUtils.runtimeChanges.addListener(_runtimeChanged);
     _favoritesChanges = DatabaseService.db.favorites.watchLazy().listen((_) {
       if (!mounted) return;
@@ -180,6 +184,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     _catalogChanges = JiruHubStorage.settings.watch().listen((event) {
       if (!mounted) return;
       if (event.key == SettingKey.aniListToken) {
+        _refreshTimer.show(_visible && _foreground && _showAniList && AniListLibrarySync.connected);
         setState(_loadFavorites);
         unawaited(_refreshAniList());
       } else if (event.key == AniListLibrarySync.libraryKey ||
@@ -203,7 +208,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_syncing) {
+    final wasHidden = !_foreground;
+    _foreground = appVisible(state);
+    _refreshTimer.show(_foreground && _visible && _showAniList && AniListLibrarySync.connected);
+    if (_foreground && wasHidden && !_syncing) {
+      _pendingSync = false;
       unawaited(_refreshAniList());
     }
   }
@@ -264,7 +273,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
+    _refreshTimer.dispose();
     WidgetsBinding.instance.removeObserver(this);
     ExtensionUtils.runtimeChanges.removeListener(_runtimeChanged);
     _favoritesChanges.cancel();

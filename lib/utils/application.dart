@@ -22,21 +22,27 @@ late WindowsDeviceInfo windowsDeviceInfo;
 late LinuxDeviceInfo linuxDeviceInfo;
 
 class ApplicationUtils {
-  static Future ensureInitialized() async {
-    packageInfo = await PackageInfo.fromPlatform();
+  static Future<PackageInfo> ensureInitialized() async {
+    await Future.wait<void>([
+      PackageInfo.fromPlatform().then<void>((value) => packageInfo = value),
+      _readDeviceInfo(),
+    ]);
+    return packageInfo;
+  }
+
+  static Future<void> _readDeviceInfo() async {
     final deviceInfo = DeviceInfoPlugin();
     if (Platform.isAndroid) {
       androidDeviceInfo = await deviceInfo.androidInfo;
-      return packageInfo;
+      return;
     }
     if (Platform.isLinux) {
       linuxDeviceInfo = await deviceInfo.linuxInfo;
-      return packageInfo;
+      return;
     }
     if (Platform.isWindows) {
       windowsDeviceInfo = await deviceInfo.windowsInfo;
     }
-    return packageInfo;
   }
 
   static const _releaseApi =
@@ -63,7 +69,7 @@ class ApplicationUtils {
   static Future<void> checkUpdate(BuildContext context,
       {bool showSnackbar = false}) async {
     try {
-      final res = await dio.get(_releaseApi);
+      final res = await dio.get<dynamic>(_releaseApi);
       final data = res.data;
       if (data is! Map || data['tag_name'] is! String) {
         throw const FormatException('Invalid release metadata');
