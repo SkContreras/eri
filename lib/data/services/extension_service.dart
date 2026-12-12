@@ -5,9 +5,10 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:quickjs_engine/extensions/fetch.dart';
 import 'package:get/get.dart';
-import 'package:html/dom.dart';
-import 'package:html/parser.dart';
+import 'package:jiruhub/data/services/extension_parser.dart';
+import 'package:jiruhub/data/services/extension_public_page.dart';
 import 'package:jiruhub/data/services/extension_jscore_plugin.dart';
+import 'package:jiruhub/data/services/extension_libraries.dart';
 import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -16,7 +17,6 @@ import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
 import 'package:jiruhub/data/services/public_source_page.dart';
-import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -51,7 +51,18 @@ class ExtensionService {
   bool isinit = false;
   final _operations = ExtensionOperationQueue();
   bool _retired = false;
-  DiscoverCancellation? _activeDiscovery;
+  DiscoverCancellation? _activeOperation;
+  bool _discovery = false;
+  Future<void>? _retirement;
+  ExtensionParser? _parser;
+  ExtensionParser get _documents =>
+      _parser ??= ExtensionParser(cancellation: _activeOperation);
+
+  void _clearDocuments() {
+    _parser?.close();
+    _parser = null;
+  }
+
   void _configure(Extension ext) {
     extension = ext;
     className = extension.package.replaceAll('.', '');
@@ -68,6 +79,7 @@ class ExtensionService {
     final content = script ?? await File(
       '${ExtensionUtils.extensionsDir}/${extension.package}.js',
     ).readAsString();
+    _deferredScript = content;
     await _startRuntime(content);
     return this;
   }
@@ -78,10 +90,16 @@ class ExtensionService {
     // Experimental branch: use the same QuickJS-NG engine and direct bridge.
     runtime = ExtensionJavascriptRuntime();
     _runtimeCreated = true;
-    final initialization = DiscoverCancellation();
-    _activeDiscovery = initialization;
+    final initialization = DiscoverCancellation(
+        background: DiscoverCancellation.current?.background ?? false);
+    _activeOperation = initialization;
+    _discovery = true;
+    initialization.onCancel(runtime.cancelPending);
+    final detach = DiscoverCancellation.current?.onCancel(initialization.cancel);
     try {
+      initialization.throwIfCancelled();
       await runtime.run(() => _initializeRuntime(content));
+      initialization.throwIfCancelled();
     } catch (_) {
       // No caller owns this runtime until initialization succeeds. Cancel any
       // load() requests before releasing the partially initialized native VM.
@@ -92,7 +110,10 @@ class ExtensionService {
       _runtimeCreated = false;
       rethrow;
     } finally {
-      _activeDiscovery = null;
+      detach?.call();
+      _clearDocuments();
+      _activeOperation = null;
+      _discovery = false;
     }
   }
 
@@ -110,7 +131,7 @@ class ExtensionService {
 
     jsRequest(dynamic args) async {
       _checkActive();
-      final scope = _activeDiscovery;
+      final scope = _activeOperation;
       scope?.throwIfCancelled();
       final url = args[0] as String;
       final options = Map<String, dynamic>.from(args[1] as Map);
@@ -145,7 +166,7 @@ class ExtensionService {
 
       final requested = options['timeoutMs'];
       final requestedMs = requested is int && requested > 0 ? requested : null;
-      final timeoutMs = scope == null ? requestedMs :
+      final timeoutMs = !_discovery ? requestedMs :
           (requestedMs == null || requestedMs > 12000 ? 12000 : requestedMs);
       final cancel = timeoutMs != null || scope != null ? CancelToken() : null;
       final detach = scope?.onCancel((reason) => cancel?.cancel(reason));
@@ -227,83 +248,24 @@ class ExtensionService {
           extension.package, List<String>.from(args[0] as Iterable));
     }
 
-    jsQuerySelector(dynamic args) {
-      final content = args[0];
-      final selector = args[1];
-      final fun = args[2];
-
-      final doc = parse(content as String).querySelector(selector as String);
-      String result = '';
-      switch (fun) {
-        case 'text':
-          result = doc?.text ?? '';
-        case 'outerHTML':
-          result = doc?.outerHtml ?? '';
-        case 'innerHTML':
-          result = doc?.innerHtml ?? '';
-        default:
-          result = doc?.outerHtml ?? '';
-      }
-      return result;
-    }
-
-    jsQueryXPath(args) {
-      final content = args[0];
-      final selector = args[1];
-      final fun = args[2];
-
-      final xpath = HtmlXPath.html(content as String);
-      final result = xpath.queryXPath(selector as String);
-      String returnVal = '';
-      switch (fun) {
-        case 'attr':
-          returnVal = result.attr ?? '';
-        case 'attrs':
-          returnVal = jsonEncode(result.attrs);
-        case 'text':
-          returnVal = result.node?.text ?? '';
-        case 'allHTML':
-          returnVal = result.nodes
-              .map((e) => (e.node as Element).outerHtml)
-              .toList()
-              .toString();
-        case 'outerHTML':
-          returnVal = (result.node?.node as Element).outerHtml;
-        default:
-          returnVal = result.node?.text ?? "";
-      }
-      return returnVal;
-    }
-
-    jsRemoveSelector(dynamic args) {
-      final content = args[0];
-      final selector = args[1];
-      final doc = parse(content as String);
-      doc.querySelectorAll(selector as String).forEach((element) {
-        element.remove();
-      });
-      return doc.outerHtml;
-    }
-
-    jsGetAttributeText(args) {
-      final content = args[0];
-      final selector = args[1];
-      final attr = args[2];
-      final doc = parse(content as String).querySelector(selector as String);
-      return doc?.attributes[attr];
-    }
-
-    jsQuerySelectorAll(dynamic args) async {
-      final content = args["content"];
-      final selector = args["selector"];
-      final doc = parse(content as String).querySelectorAll(selector as String);
-      final elements = jsonEncode(doc.map((e) {
-        return e.outerHtml;
-      }).toList());
-      return elements;
-    }
+    FutureOr<String?> jsQuerySelector(dynamic args) =>
+        _documents.read(DomAction.first, args as List<dynamic>);
+    FutureOr<String?> jsQueryXPath(dynamic args) =>
+        _documents.read(DomAction.xpath, args as List<dynamic>);
+    FutureOr<String?> jsRemoveSelector(dynamic args) =>
+        _documents.query(DomAction.remove, args[0] as String, args[1] as String);
+    FutureOr<String?> jsGetAttributeText(dynamic args) =>
+        _documents.read(DomAction.attribute, args as List<dynamic>);
+    Future<String?> jsQuerySelectorAll(dynamic args) async =>
+        _documents.query(DomAction.all, args['content'] as String,
+            args['selector'] as String);
 
     if (extension.package.startsWith('urlsource.')) {
+      runtime.onMessage('parsePublicPage', (dynamic args) {
+        _checkActive();
+        return ExtensionPublicPage.parse(this, args[0] as String,
+            args[1] as String, args[2] as String, _activeOperation);
+      });
       runtime.onMessage('savedEpisodePage', (dynamic args) async {
         _checkActive();
         final url = args[0] as String;
@@ -370,8 +332,11 @@ class ExtensionService {
     if (header == null) return script;
     final body = script.substring(header.end).replaceAll('\r\n', '\n');
     const declarations = 'const sourceUrl = __ERI_SOURCE_URL__;\nconst sourceName = __ERI_SOURCE_NAME__;';
-    if (sha256.convert(utf8.encode(declarations + body)).toString() !=
-        'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f') return script;
+    const previous = {
+      'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f',
+      '30fb7700e4857395c56dca0271abc6a83e66adb7f08038029d112b9e09ce84df',
+    };
+    if (!previous.contains(sha256.convert(utf8.encode(declarations + body)).toString())) return script;
     final current = await rootBundle.loadString('assets/js/url_source_adapter.js');
     return script.substring(0, header.start) + current.replaceAllMapped(
       RegExp(r'__ERI_SOURCE_(URL|NAME)__'), (match) => header[match[1] == 'URL' ? 1 : 2]!);
@@ -379,14 +344,9 @@ class ExtensionService {
 
   Future<void> _initRunExtension(String extScript) async {
     if (extension.package.startsWith('urlsource.')) extScript = await _currentUrlAdapter(extScript);
-    final cryptoJs = await rootBundle.loadString('assets/js/CryptoJS.min.js');
-    final jsencrypt = await rootBundle.loadString('assets/js/jsencrypt.min.js');
-    final md5 = await rootBundle.loadString('assets/js/md5.min.js');
+    await ExtensionLibraries.install(runtime);
     final bootstrap = runtime.evaluate(_useLegacyJscBridge
         ? '''
-$cryptoJs
-$jsencrypt
-$md5
 class Element {
   constructor(content, selector) {
     this.content = content;
@@ -537,7 +497,7 @@ async function handlePromise(channelName,message){
 }
 async function stringify(callback) {
   const data = await callback();
-  return typeof data === "object" ? JSON.stringify(data,0,2) : data;
+  return typeof data === "object" ? JSON.stringify(data) : data;
 }
 
 
@@ -546,10 +506,32 @@ async function stringify(callback) {
         : '''
           // 重写 console.log
           var window = (global = globalThis);
-          $cryptoJs
-          $jsencrypt
-          $md5
           class Element {
+            // Reuse only small immutable answers for the last large source.
+            // Avoid serializing that same document across the bridge on every read.
+            static async select(channel, content, selector, field) {
+              const cache = Element.reads;
+              if (!cache || typeof content !== "string" ||
+                  content.length < 8192 || content.length > 524288 ||
+                  typeof selector !== "string" || selector.length > 1024) {
+                return sendMessage(channel, JSON.stringify([content, selector, field]));
+              }
+              const key = JSON.stringify([channel, selector, field]);
+              const reuse = cache.source === content;
+              if (!reuse) {
+                cache.source = content;
+                cache.values.clear();
+              }
+              if (cache.values.has(key)) return cache.values.get(key);
+              const value = await sendMessage(channel,
+                JSON.stringify([reuse ? null : content, selector, field, true]));
+              if (cache.source === content && cache.values.size < 32 &&
+                  typeof value === "string" && value.length <= 4096 && key.length <= 2048) {
+                cache.values.set(key, value);
+              }
+              return value;
+            }
+
             constructor(content, selector) {
               this.content = content;
               this.selector = selector || "";
@@ -560,10 +542,7 @@ async function stringify(callback) {
             }
 
             async excute(fun) {
-              return await sendMessage(
-                "querySelector",
-                JSON.stringify([this.content, this.selector, fun])
-              );
+              return Element.select("querySelector", this.content, this.selector, fun);
             }
 
             async removeSelector(selector) {
@@ -600,10 +579,7 @@ async function stringify(callback) {
             }
 
             async excute(fun) {
-              return await sendMessage(
-                "queryXPath",
-                JSON.stringify([this.content, this.selector, fun])
-              );
+              return Element.select("queryXPath", this.content, this.selector, fun);
             }
 
             get attr() {
@@ -640,6 +616,9 @@ async function stringify(callback) {
             // 在 load 中注册的 keys
             settingKeys = [];
             pendingSettings = [];
+            async parsePublicPage(html, url, origin) {
+              return sendMessage("parsePublicPage", JSON.stringify([html, url, origin]));
+            }
             async savedEpisodePage(url) {
               if (!this.package.startsWith('urlsource.')) return '';
               return sendMessage("savedEpisodePage", JSON.stringify([url]));
@@ -675,10 +654,7 @@ async function stringify(callback) {
               return elements;
             }
             async getAttributeText(content, selector, attr) {
-              return await sendMessage(
-                "getAttributeText",
-                JSON.stringify([content, selector, attr])
-              );
+              return Element.select("getAttributeText", content, selector, attr);
             }
             popular(page) {
               throw new Error("not implement popular");
@@ -718,8 +694,13 @@ async function stringify(callback) {
           }
 
           async function stringify(callback) {
-            const data = await callback();
-            return typeof data === "object" ? JSON.stringify(data,0,2) : data;
+            Element.reads = {source: null, values: new Map()};
+            try {
+              const data = await callback();
+              return typeof data === "object" ? JSON.stringify(data) : data;
+            } finally {
+              Element.reads = null;
+            }
           }
     ''');
 
@@ -746,13 +727,13 @@ async function stringify(callback) {
   }
 
   // 清理 cookie
-  cleanCookie() async {
+  Future<void> cleanCookie() async {
     await MiruRequest.cleanCookie(extension.webSite);
   }
 
   /// 添加 cookie
   /// key=value; key=value
-  setCookie(String cookies) async {
+  Future<void> setCookie(String cookies) async {
     await MiruRequest.setCookie(cookies, extension.webSite);
   }
 
@@ -766,28 +747,41 @@ async function stringify(callback) {
     return _operations.run(() async {
       _checkActive();
       scope?.throwIfCancelled();
+      final operation = DiscoverCancellation(background: scope?.background ?? false);
+      void Function()? detach;
       try {
         if (_deferred && !isinit) {
           // The same operation queue serializes initialization and all JS work.
           // A second caller never creates another VM for this service.
           await _startRuntime(_deferredScript!);
-          _deferredScript = null;
           _deferred = false;
         }
         _checkActive();
         scope?.throwIfCancelled();
-        _activeDiscovery = scope;
+        _discovery = scope != null;
+        _activeOperation = operation;
+        if (_runtimeCreated) operation.onCancel(runtime.cancelPending);
+        detach = scope?.onCancel(operation.cancel);
         final result = await fun();
         _checkActive();
         scope?.throwIfCancelled();
         return result;
       } catch (e) {
+        if (e is TimeoutException) operation.cancel(e);
         if (!_retired && scope?.cancelled != true) {
           ExtensionUtils.addLog(extension, ExtensionLogLevel.error, e.toString());
         }
         rethrow;
       } finally {
-        _activeDiscovery = null;
+        detach?.call();
+        _clearDocuments();
+        _activeOperation = null;
+        _discovery = false;
+        if (operation.cancelled && _runtimeCreated) {
+          // Recreate lazily for the next caller, never replay this operation.
+          _deferred = !_retired && _deferredScript != null;
+          await _closeRuntime();
+        }
       }
     });
   }
@@ -795,19 +789,21 @@ async function stringify(callback) {
   /// Settings must run load() before querying the registered fields.
   Future<void> ensureReady() => runExtension(() async {});
 
-  Future<void> retire() async {
-    if (_retired) return;
+  Future<void> retire() => _retirement ??= _retire();
+
+  Future<void> _retire() async {
     _retired = true;
     _deferredScript = null;
-    // A cold service owns no native resources. An in-flight initialization
-    // or operation is allowed to settle before its VM is closed.
-    await _operations.run(() async {
-      if (_runtimeCreated) {
-        await runtime.close();
-        _runtimeCreated = false;
-      }
-      isinit = false;
-    });
+    _activeOperation?.cancel(StateError('The extension is inactive.'));
+    // Teardown must also run if the caller cancelled its Discover generation.
+    await DiscoverCancellation().run(() => _operations.run(_closeRuntime));
+  }
+
+  Future<void> _closeRuntime() async {
+    if (!_runtimeCreated) return;
+    _runtimeCreated = false;
+    isinit = false;
+    await runtime.close();
   }
 
   void _checkActive() {
@@ -816,7 +812,7 @@ async function stringify(callback) {
 
   // Keep the runtime occupied until handlePromise settles; the outer
   // scheduler can time out the UI without starting a second JS operation.
-  Duration get _promiseTimeout => _activeDiscovery == null
+  Duration get _promiseTimeout => !_discovery
       ? const Duration(seconds: 60) : const Duration(seconds: 20);
 
   Future<Map<String, String>> get _defaultHeaders async {
@@ -862,8 +858,8 @@ async function stringify(callback) {
       );
 
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = (jsonDecode(jsResult.stringResult) as List)
-          .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
+      final result = await _documents.decode(
+          jsResult.stringResult, ExtensionParser.catalog);
       _preparePublicCovers(result);
       return result;
     });
@@ -882,8 +878,8 @@ async function stringify(callback) {
         timeout: _promiseTimeout,
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = (jsonDecode(jsResult.stringResult) as List)
-          .map((e) => ExtensionListItem.fromJson(e as Map<String, dynamic>)).toList();
+      final result = await _documents.decode(
+          jsResult.stringResult, ExtensionParser.catalog);
       _preparePublicCovers(result);
       return result;
     });
@@ -908,7 +904,8 @@ async function stringify(callback) {
         timeout: _promiseTimeout,
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = jsonDecode(jsResult.stringResult) as Map<String, dynamic>;
+      final result = await _documents.decode<Object?>(
+          jsResult.stringResult, jsonDecode) as Map<String, dynamic>;
       return result.map(
         (key, value) => MapEntry(
           key,
@@ -927,7 +924,8 @@ async function stringify(callback) {
         timeout: _promiseTimeout,
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = ExtensionDetail.fromJson(jsonDecode(jsResult.stringResult) as Map<String, dynamic>);
+      final result = await _documents.decode(
+          jsResult.stringResult, ExtensionParser.detail);
       result.headers ??= await _defaultHeaders;
       return result;
     });
@@ -954,7 +952,8 @@ async function stringify(callback) {
         timeout: _promiseTimeout,
       );
       if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final decoded = jsonDecode(jsResult.stringResult);
+      final decoded = await _documents.decode<Object?>(
+          jsResult.stringResult, jsonDecode);
       if (forDownload && (decoded == null || decoded == false)) return null;
       final data = decoded as Map<String, dynamic>;
 
@@ -964,7 +963,8 @@ async function stringify(callback) {
           if (!forDownload && result.type == ExtensionWatchBangumiType.browser) {
             final resolved = await PublicVideoResolver.resolve(
               result.url,
-              isActive: () => !_retired && _activeDiscovery?.cancelled != true,
+              isActive: () => !_retired,
+              cancellation: _activeOperation,
             );
             if (resolved != null && resolved.type != ExtensionWatchBangumiType.browser) {
               return resolved;
@@ -993,7 +993,7 @@ async function stringify(callback) {
     });
   }
 
-  Future<String> checkUpdate(url) async {
+  Future<String> checkUpdate(Object? url) async {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(

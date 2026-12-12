@@ -10,6 +10,8 @@ const MAX_ITEMS = 100;
 const MAX_PAGES = 4;
 const SEARCH_PAGE_SIZE = 24;
 const CACHE_MS = 120000;
+const CACHE_UNITS = 1024 * 1024;
+const tokenPatterns = new Map();
 
 function decodeEntities(value) {
   const named = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
@@ -226,9 +228,24 @@ function textOf(node, limit) {
 }
 
 function marker(node) { return ((node.attrs.id || '') + ' ' + (node.attrs.class || '')).toLowerCase(); }
-function tokenMatch(value, words) { return new RegExp('(?:^|[\\s_-])(?:' + words + ')(?:$|[\\s_-])', 'i').test(value); }
+function tokenMatch(value, words) {
+  // All word lists are fixed by this adapter. No page text becomes a pattern.
+  let expression = tokenPatterns.get(words);
+  if (!expression) {
+    expression = new RegExp('(?:^|[\\s_-])(?:' + words + ')(?:$|[\\s_-])', 'i');
+    if (tokenPatterns.size < 32) tokenPatterns.set(words, expression);
+  }
+  return expression.test(value);
+}
 
 function excluded(node, navigation) {
+  if (!node) return false;
+  const key = navigation ? 'navExcluded' : 'contentExcluded';
+  if (node[key] === undefined) node[key] = isExcluded(node, navigation);
+  return node[key];
+}
+
+function isExcluded(node, navigation) {
   for (let current = node; current && current.tag !== 'root'; current = current.parent) {
     const attrs = current.attrs;
     if ('hidden' in attrs || attrs['aria-hidden'] === 'true' || /display\s*:\s*none|visibility\s*:\s*hidden/i.test(attrs.style || '')) return true;
@@ -305,6 +322,7 @@ function nodeTitle(anchor, container) {
 }
 
 function metadata(doc) {
+  if (doc.info) return doc.info;
   function meta(names) {
     const node = doc.nodes.find(n => n.tag === 'meta' && names.indexOf((n.attrs.property || n.attrs.name || '').toLowerCase()) !== -1);
     return node ? node.attrs.content || '' : '';
@@ -321,10 +339,11 @@ function metadata(doc) {
   const description = cleanText(item.description || meta(['description', 'og:description', 'twitter:description']) || textOf(summary, 1600), 1600);
   const cover = coverUrl(item.image || item.thumbnailUrl, doc) || coverUrl(meta(['og:image', 'twitter:image']), doc) ||
     coverUrl(video && video.attrs.poster, doc) || nodeCover(poster, doc);
-  return {title, cover, desc: description};
+  return doc.info = {title, cover, desc: description};
 }
 
 function player(doc) {
+  if (doc.playback) return doc.playback;
   const media = [];
   let verified = false;
   function add(raw, mime) {
@@ -332,6 +351,7 @@ function player(doc) {
     if (type && !unsafeNavigation(url) && !media.some(row => row.url === url)) { media.push({type, url}); verified = true; }
   }
   for (const node of doc.nodes) {
+    if (node.tag !== 'video' && node.tag !== 'iframe') continue;
     if (excluded(node) || tokenMatch(marker(node), 'background|decorative|hero')) continue;
     if (node.tag === 'video') {
       if ('autoplay' in node.attrs && 'loop' in node.attrs && !('controls' in node.attrs)) continue;
@@ -357,6 +377,7 @@ function player(doc) {
 }
 
 function catalogue(doc) {
+  if (doc.items) return doc.items;
   const rows = [], byUrl = Object.create(null);
   function add(title, rawUrl, cover) {
     title = meaningfulTitle(title);
@@ -394,6 +415,7 @@ function catalogue(doc) {
 }
 
 function nextPage(doc) {
+  if (doc.next !== undefined) return doc.next;
   for (const node of doc.nodes) {
     if (!/^(?:a|link)$/.test(node.tag) || !node.attrs.href || excluded(node, true)) continue;
     const rel = String(node.attrs.rel || '').toLowerCase().split(/\s+/);
@@ -407,6 +429,7 @@ function nextPage(doc) {
 }
 
 function searchSpec(doc) {
+  if (doc.search !== undefined) return doc.search;
   for (const form of doc.nodes) {
     if (form.tag !== 'form' || excluded(form, true) || (form.attrs.method || 'get').toLowerCase() !== 'get') continue;
     const inputs = descendants(form, n => n.tag === 'input');
@@ -449,6 +472,7 @@ function searchUrl(spec, query) {
 }
 
 function episodeLinks(doc) {
+  if (doc.episodes) return doc.episodes.slice();
   const rows = [], seen = Object.create(null);
   function add(rawUrl, rawName, cover) {
     const resolved = resolveUrl(rawUrl, doc.base);
@@ -482,6 +506,16 @@ function episodeLinks(doc) {
   return rows;
 }
 
+// Acyclic, data-only projection. DOM nodes, script bodies, parent pointers
+// and the original response do not survive in the cache.
+function summarizePage(raw, url) {
+  const doc = parseHtml(raw, url);
+  doc.playback = player(doc);
+  return {url, base: doc.base, playback: doc.playback, info: metadata(doc),
+    items: catalogue(doc), search: searchSpec(doc), next: nextPage(doc),
+    episodes: episodeLinks(doc)};
+}
+
 export default class extends Extension {
   constructor() {
     super();
@@ -503,15 +537,38 @@ export default class extends Extension {
     const url = navigationUrl(rawUrl, sourceUrl);
     if (!url || mediaType(url)) throw Error('Only public pages on the source origin can be browsed.');
     const cached = this._cache.get(url);
-    if (cached && Date.now() - cached.at < CACHE_MS) return cached.doc;
+    if (cached) {
+      this._cache.delete(url);
+      const age = Date.now() - cached.at;
+      if (age >= 0 && age < CACHE_MS) {
+        this._cache.set(url, cached);
+        return cached.doc;
+      }
+    }
     if (this._pending.has(url)) return this._pending.get(url);
     const pending = Promise.resolve().then(async () => {
       const raw = await this.request('', {publicSource: true, timeoutMs: 8000,
         headers: {'Miru-Url': url, Accept: 'text/html,application/xhtml+xml', Referer: sourceUrl}});
-      const doc = parseHtml(raw, url);
-      this._cache.delete(url);
-      this._cache.set(url, {at: Date.now(), doc});
-      while (this._cache.size > 10) this._cache.delete(this._cache.keys().next().value);
+      if (typeof raw !== 'string' || raw.length > MAX_HTML) throw Error('Unsupported public HTML page.');
+      const packed = raw.length >= 8192 && typeof this.parsePublicPage === 'function'
+        ? await this.parsePublicPage(raw, url, sourceUrl)
+        : JSON.stringify(summarizePage(raw, url));
+      const doc = JSON.parse(packed);
+      // A large page is usable even when its projection cannot be retained.
+      if (packed.length <= CACHE_UNITS) {
+        const now = Date.now();
+        let units = packed.length;
+        for (const [key, entry] of this._cache) {
+          if (now < entry.at || now - entry.at >= CACHE_MS) this._cache.delete(key);
+          else units += entry.units;
+        }
+        while (this._cache.size >= 10 || units > CACHE_UNITS) {
+          const oldest = this._cache.keys().next().value;
+          units -= this._cache.get(oldest).units;
+          this._cache.delete(oldest);
+        }
+        this._cache.set(url, {at: now, doc, units: packed.length});
+      }
       return doc;
     });
     this._pending.set(url, pending);
@@ -525,6 +582,7 @@ export default class extends Extension {
   }
 
   _rememberMedia(url, page) {
+    this._media.delete(url);
     this._media.set(url, page);
     while (this._media.size > 400) this._media.delete(this._media.keys().next().value);
   }

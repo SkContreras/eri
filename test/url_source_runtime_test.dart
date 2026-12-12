@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -5,6 +6,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:isar/isar.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_parse_pool.dart';
 import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -358,6 +361,126 @@ void main() {
         expect(await service.latest(1), isEmpty);
       } finally {
         await service.retire();
+      }
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'large public pages keep results only and preserve detail and media',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      addTearDown(ExtensionParsePool.shared.closeIdle);
+      addTearDown(service.retire);
+      await service.ensureReady();
+      final requests = <String>[];
+      _replaceRequestBridge(service.runtime, (dynamic args) async {
+        final url = args[0] as String;
+        requests.add(url);
+        return '${_pages[url]!}<!--${"z" * 120000}-->';
+      });
+      final rows = await service.latest(1);
+      expect((await service.latest(1)).single.title, rows.single.title);
+      final detail = await service.detail(rows.single.url);
+      final episode = detail.episodes!.single.urls.single;
+      expect(episode.url, _episode);
+      final watch = await service.watch(episode.url) as ExtensionBangumiWatch;
+      expect(watch.url, _media);
+      expect(requests, [_source, _series, _episode]);
+      expect(
+        service.runtime.evaluate('typeof remoteScriptExecuted').stringResult,
+        'undefined',
+      );
+      final cache = '${service.className}Instance._cache';
+      expect(
+        service.runtime
+            .evaluate('[...$cache.values()].every(v=>!v.doc.nodes)')
+            .stringResult,
+        'true',
+      );
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'cancelling a stuck operation closes its VM and the next call starts clean',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      addTearDown(service.retire);
+      await service.ensureReady();
+      final original = service.runtime;
+      final entered = Completer<void>();
+      final pending = Completer<String>();
+      _replaceRequestBridge(original, (dynamic args) {
+        entered.complete();
+        return pending.future;
+      });
+      final scope = DiscoverCancellation();
+      final handled = expectLater(
+        scope.run(() => service.latest(1)),
+        throwsA(isA<DiscoverCancelled>()),
+      );
+      await entered.future.timeout(const Duration(seconds: 3));
+      scope.cancel();
+      await handled.timeout(const Duration(seconds: 3));
+      expect(service.isinit, isFalse);
+      expect(service.isAvailable, isTrue);
+      expect(original.evaluate('1').isError, isTrue);
+      await service.ensureReady();
+      expect(identical(service.runtime, original), isFalse);
+      pending.completeError(StateError('late transport failure'));
+      _replaceRequestBridge(
+        service.runtime,
+        (dynamic args) async => _pages[_source]!,
+      );
+      expect((await service.latest(1)).single.url, _series);
+      await scope.run(service.retire);
+      expect(service.isAvailable, isFalse);
+      expect(service.runtime.evaluate('1').isError, isTrue);
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'large selector reads share documents without crossing requests or concurrent sources',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: '''
+export default class extends Extension {
+  async latest(page) {
+    const suffix='<!--'+'z'.repeat(17000)+'-->';
+    const a='<a href="/first">First'+page+'</a>'+suffix;
+    const b='<a href="/second">Second</a>'+suffix;
+    const values=await Promise.all([
+      this.querySelector(a,'a').text, this.getAttributeText(a,'a','href'),
+      this.querySelector(b,'a').text, this.queryXPath(a,'//a').text,
+      this.querySelector(a,'a').text]);
+    return [{title:values.join('|'),url:"/1"}];
+  }
+}
+''',
+      );
+      addTearDown(ExtensionParsePool.shared.closeIdle);
+      addTearDown(service.retire);
+      for (var i = 1; i <= 2; i++) {
+        expect(
+          (await service.latest(i)).single.title,
+          'First$i|/first|Second|First$i|First$i',
+        );
+        expect(
+          service.runtime.evaluate('Element.reads===null').stringResult,
+          'true',
+        );
       }
     },
     skip: serviceSkip,

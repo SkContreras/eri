@@ -8,7 +8,11 @@ class DiscoverCancelled implements Exception {
 
 /// A generation or individual operation can be cancelled without waiting for JS.
 class DiscoverCancellation {
-  DiscoverCancellation({bool Function()? isCurrent}) : _isCurrent = isCurrent;
+  DiscoverCancellation({bool Function()? isCurrent, this.background = false})
+      : _isCurrent = isCurrent;
+
+  /// Nested parsing inherits the priority of the request that produced it.
+  final bool background;
 
   static final _zoneKey = Object();
   static DiscoverCancellation? get current =>
@@ -80,7 +84,7 @@ class DiscoverRequestScheduler {
       Future<T> Function() work,{bool background=false}) {
     if (generation.cancelled) return Future<T>.error(const DiscoverCancelled());
     final result = Completer<T>();
-    final operation = DiscoverCancellation();
+    final operation = DiscoverCancellation(background: background);
     late final _QueuedRequest job;
     Timer? timer;
     void Function()? detach;

@@ -45,6 +45,42 @@ function fixture(pages, options = {}) {
 
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('compact page cache shares in-flight reads, evicts by recency and expires safely', async () => {
+  const urls = Array.from({length: 11}, (_, i) => HOME + 'page-' + i);
+  const pages = Object.fromEntries(urls.map((url, i) =>
+    [url, card('Series ' + i, '/series/' + i) + '<script>unusedMarker</script>']));
+  const {adapter, calls} = fixture(pages);
+  const [first, same] = await Promise.all([adapter._page(urls[0]), adapter._page(urls[0])]);
+  assert.equal(first, same);
+  assert.equal(calls.length, 1);
+  assert.equal(first.nodes, undefined);
+  assert.ok(!JSON.stringify(first).includes('unusedMarker'));
+  for (const url of urls.slice(1, 10)) await adapter._page(url);
+  await adapter._page(urls[0]);
+  await adapter._page(urls[10]);
+  assert.equal(adapter._cache.size, 10);
+  assert.ok(adapter._cache.has(urls[0]));
+  assert.ok(!adapter._cache.has(urls[1]));
+  for (const time of [0, Date.now() + 60000]) {
+    adapter._cache.get(urls[0]).at = time;
+    const before = calls.length;
+    await adapter._page(urls[0]);
+    assert.equal(calls.length, before + 1);
+  }
+});
+
+test('large page parser errors are retryable and oversized projections are not retained', async () => {
+  const {adapter, calls} = fixture({[HOME]: '<!--' + 'x'.repeat(8200) + '-->'});
+  adapter.parsePublicPage = async () => { throw Error('parse failed'); };
+  await assert.rejects(adapter.latest(1), /parse failed/);
+  assert.equal(adapter._pending.size, 0);
+  assert.equal(adapter._cache.size, 0);
+  adapter.parsePublicPage = async () => JSON.stringify({items: [], extra: 'x'.repeat(1048576)});
+  await adapter._page(HOME);
+  assert.equal(adapter._cache.size, 0);
+  assert.equal(calls.length, 2);
+});
+
 test('extracts actual article cards, resolves URLs, and merges duplicate cover/title anchors', async () => {
   const url = 'https://catalogue.example/library/index.html';
   const {adapter, calls} = fixture({[url]: `<!doctype html><html><body>
