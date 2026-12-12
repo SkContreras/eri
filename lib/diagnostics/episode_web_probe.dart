@@ -95,11 +95,15 @@ Future<void> runEpisodeWebProbe() async {
               const video = document.querySelector('video');
               video.addEventListener('playing', () => fetch('/nested-playing'), {once:true});
               window.addEventListener('message', e => {
-                if (e.data?.action === 'sample') fetch('/nested-sampled');
+                if (e.data?.action === 'sample') {
+                  fetch('/nested-sampled');
+                  if (document[Symbol.for('sameeri.episode.observing')]) fetch('/nested-observed');
+                }
               }, {once:true});
             </script>
           ''');
-        } else if (name == 'nested-playing' || name == 'nested-sampled' || name == 'nested-reported') {
+        } else if (name == 'nested-playing' || name == 'nested-sampled' ||
+            name == 'nested-observed' || name == 'nested-reported') {
           stats[name!] = true;
           response.statusCode = 204;
         } else if (name == 'resumed') {

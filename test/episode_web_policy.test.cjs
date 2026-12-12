@@ -151,7 +151,12 @@ test('the inner player accepts media commands only from MyTsumi, never a server 
   const parent = {parent:top, postMessage:(data,origin) => replies.push([data.value, origin])};
   const ctx = vm.createContext({top,parent,location:{hostname:'ok.ru',origin:'https://ok.ru'},
     window:{addEventListener(_,cb) {receive = cb;}}, document:{addEventListener(){}}});
-  scripts.kFrameSetup.runInContext(ctx)(() => [1280,720,100,5000,1,0], () => paused++, () => {});
+  const install = () => scripts.kFrameSetup.runInContext(ctx)(
+      () => [1280,720,100,5000,1,0], () => paused++, () => {});
+  install();
+  const original = receive;
+  install();
+  assert.equal(receive, original);
   const send = (source,origin,action) => receive({source,origin,data:{topic:'sameeri.episode.v1.media',action}});
   send(top, 'https://mytsumi.com', 'sample');
   send(parent, 'https://other.example', 'hide');

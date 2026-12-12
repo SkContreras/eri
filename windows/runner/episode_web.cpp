@@ -86,6 +86,40 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
     if (SUCCEEDED(web_.As(&audio))) audio->put_IsMuted(visible_ ? FALSE : TRUE);
   }
 
+  // The creation script can miss a player inserted after an iframe has
+  // loaded. Observe exactly one child level below the selector. Never keep
+  // frame references alive or register a host object on an untrusted page.
+  void ObserveFrame(ICoreWebView2FrameCreatedEventArgs* args, bool nested) {
+    ComPtr<ICoreWebView2Frame> frame;
+    if (!args || FAILED(args->get_Frame(&frame)) || !frame) return;
+    const auto weak = weak_from_this();
+    const auto id = id_;
+    EventRegistrationToken token{};
+    if (!nested) {
+      ComPtr<ICoreWebView2Frame7> selector;
+      if (SUCCEEDED(frame.As(&selector))) {
+        selector->add_FrameCreated(Callback<ICoreWebView2FrameChildFrameCreatedEventHandler>(
+            [weak, id](ICoreWebView2Frame*, ICoreWebView2FrameCreatedEventArgs* child) -> HRESULT {
+              if (auto owner = weak.lock(); owner && owner->id_ == id) owner->ObserveFrame(child, true);
+              return S_OK;
+            }).Get(), &token);
+      }
+    }
+    ComPtr<ICoreWebView2Frame2> document;
+    if (FAILED(frame.As(&document))) return;
+    document->add_DOMContentLoaded(Callback<ICoreWebView2FrameDOMContentLoadedEventHandler>(
+        [weak, id](ICoreWebView2Frame* sender, ICoreWebView2DOMContentLoadedEventArgs*) -> HRESULT {
+          auto owner = weak.lock();
+          ComPtr<ICoreWebView2Frame2> loaded;
+          if (owner && owner->id_ == id && sender && SUCCEEDED(sender->QueryInterface(IID_PPV_ARGS(&loaded)))) {
+            // The script checks the document origin, frame depth and parent
+            // before accepting any commands. Its setup is idempotent.
+            loaded->ExecuteScript(Wide(episode_web::FrameScript()).c_str(), nullptr);
+          }
+          return S_OK;
+        }).Get(), &token);
+  }
+
   bool Attach(ICoreWebView2Controller* controller) {
     controller_ = controller;
     if (FAILED(controller_->get_CoreWebView2(&web_))) return false;
@@ -130,9 +164,9 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
         [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT {
           return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
         }).Get(), &token))) return false;
-    ComPtr<ICoreWebView2_4> downloads;
-    if (FAILED(web_.As(&downloads)) ||
-        FAILED(downloads->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>(
+    ComPtr<ICoreWebView2_4> web4;
+    if (FAILED(web_.As(&web4)) ||
+        FAILED(web4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>(
         [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT {
           args->put_Handled(TRUE);
           return args->put_Cancel(TRUE);
@@ -178,6 +212,11 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
         }).Get(), &token);
     SetVisible();
     if (prefix_ == L"https://animeyt.cc/" || prefix_.rfind(L"http://127.0.0.1:", 0) == 0) {
+      web4->add_FrameCreated(Callback<ICoreWebView2FrameCreatedEventHandler>(
+          [weak, id](ICoreWebView2*, ICoreWebView2FrameCreatedEventArgs* args) -> HRESULT {
+            if (auto owner = weak.lock(); owner && owner->id_ == id) owner->ObserveFrame(args, false);
+            return S_OK;
+          }).Get(), &token);
       const auto script = Wide(episode_web::FrameScript());
       const auto installed = Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
           [weak, id](HRESULT, LPCWSTR) -> HRESULT {

@@ -56,6 +56,11 @@ constexpr char kSample[] = R"JS((() => {
 // No app bridge is exposed. Only bounded numeric playback observations cross
 // the origin boundary. Server buttons are chosen by the user, never crawled.
 constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
+  // A document can be reached both by the creation script and a native
+  // frame-ready callback. Keep exactly one set of listeners per document.
+  const installed = Symbol.for('sameeri.episode.observing');
+  if (document[installed]) return;
+  document[installed] = true;
   const local = location.hostname === '127.0.0.1';
   const site = local ? location.origin : 'https://animeyt.cc';
   const player = local ? location.origin : 'https://mytsumi.com';
@@ -212,9 +217,10 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
 }))JS";
 
 inline std::string FrameScript() {
-  return std::string("document.addEventListener('DOMContentLoaded',()=>{") +
-      kFrameSetup + "(()=>" + kSample + ",()=>" + kHide + ",()=>" + kShow +
-      ");},{once:true});";
+  return std::string("(()=>{const start=()=>{") + kFrameSetup + "(()=>" + kSample +
+      ",()=>" + kHide + ",()=>" + kShow + ");};"
+      "if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true});"
+      "else start();})();";
 }
 
 inline std::string PickServer(int id) {
