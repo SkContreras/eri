@@ -49,16 +49,18 @@ jobs:
           $failed = 0
           foreach ($v in @('1.0.11', '1.0.12')) {
             if ($v -eq '1.0.12') {
-              dart pub cache add media_kit_libs_windows_video --version $v
-              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              # libmpv distribution chosen by the upstream Windows plugin.
+              $cmake = (Invoke-WebRequest 'https://raw.githubusercontent.com/media-kit/media-kit/16ea5564266ae7e6a53df62c6cff4ba69e9288d9/libs/windows/media_kit_libs_windows_video/windows/CMakeLists.txt').Content
+              if ($cmake -is [byte[]]) { $cmake = [Text.Encoding]::UTF8.GetString($cmake) }
+            } else {
+              $cmake = Get-Content "$env:PUB_CACHE/hosted/pub.dev/media_kit_libs_windows_video-$v/windows/CMakeLists.txt" -Raw
             }
-            Get-Content "$env:PUB_CACHE/hosted-hashes/pub.dev/media_kit_libs_windows_video-$v.sha256"
-            $cmake = Get-Content "$env:PUB_CACHE/hosted/pub.dev/media_kit_libs_windows_video-$v/windows/CMakeLists.txt" -Raw
             $archive = [regex]::Match($cmake, 'mpv-dev-x86_64-[\w.\-]+\.7z').Value
             $url = [regex]::Match($cmake, 'https://github.com/media-kit/[a-zA-Z0-9_-]+/releases/download/[^/]+/').Value
             if (!$archive -or !$url) { throw 'Falta la distribución fijada por CMake' }
             Write-Host "$v $url$archive"
             Invoke-WebRequest -Uri "$url$archive" -OutFile $archive
+            Write-Host (Get-FileHash $archive -Algorithm SHA256).Hash
             $digest = (Get-FileHash $archive -Algorithm MD5).Hash.ToLowerInvariant()
             if (!$cmake.Contains($digest)) { throw "El archivo no corresponde al paquete $v" }
             7z x -o"$v" -y $archive | Out-Null
@@ -66,9 +68,10 @@ jobs:
             if (!$env:ERI_TEST_LIBMPV) { throw 'No se encontró libmpv' }
             Get-FileHash $env:ERI_TEST_LIBMPV
             $start = Get-Date
-            flutter test --no-pub --reporter expanded test/episode_stream_native_test.dart
+            flutter test --no-pub --reporter expanded --plain-name 'native ASS' test/episode_stream_native_test.dart
             if ($LASTEXITCODE) {
               $failed++
+              Start-Sleep -Seconds 2
               Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start; Level=2} -ErrorAction SilentlyContinue | Select-Object -First 3 -ExpandProperty Message
             }
           }
