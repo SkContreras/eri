@@ -10,45 +10,161 @@ permissions:
   contents: write
   actions: read
 
+concurrency:
+  group: sameeri-release-019
+  cancel-in-progress: false
+
 jobs:
   publish:
-    if: >-
-      startsWith(github.event.head_commit.message, 'release: publicar los paquetes verificados de v0.1.9')
-    env:
-      SOURCE_SHA: 0b5b78d1f6f639dc5ed5225fcf5a73b196e30b48
+    if: startsWith(github.event.head_commit.message, 'release 0.1.9 - publicar la compilación 8 verificada')
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      actions: read
+    timeout-minutes: 15
+    env:
+      SOURCE_SHA: 27c4c16e13fb701be8b397f069e95b96e30207d9
+      PREVIOUS_SHA: 593298f988cbfa514e3a9c58b8edf526192b3859
+      BUILD_RUN: '48931660139'
+      TAG: v0.1.9
     steps:
+      - name: Preparar el commit compilado para actualizar la etiqueta
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: source
+          sparse-checkout: /pubspec.yaml
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48923441133
+          run-id: ${{ env.BUILD_RUN }}
           name: sameeri-linux-x86_64-test
           path: linux
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48923441133
+          run-id: ${{ env.BUILD_RUN }}
           name: sameeri-windows-x86_64-test
           path: windows
-      - name: Verificar los paquetes y publicar Sameeri 0.1.9
+      - name: Comprobar el origen y las sumas de los cuatro paquetes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for platform in linux/bundle windows/x64/runner/Release; do
-            jq -e --arg sha "$SOURCE_SHA" '.source_commit == $sha and .version == "0.1.9+7"' "$platform/build-info.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .head_branch == "main" and
+              .path == ".github/workflows/build-desktop-test.yml" and .conclusion == "success"'
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          # Fetch the previous tag too, so rollback works even from a shallow checkout.
+          git -C source fetch --no-tags --depth=1 origin "refs/tags/$TAG"
+          test "$(git -C source rev-parse FETCH_HEAD)" = "$PREVIOUS_SHA"
+          tar -xOzf linux/sameeri-linux-x86_64.tar.gz bundle/build-info.json | cmp - linux/bundle/build-info.json
+          tar -xOzf linux/sameeri-linux-update-kit.tar.gz sameeri-update/bundle/build-info.json | cmp - linux/bundle/build-info.json
+          unzip -p windows/sameeri-windows-x86_64.zip build-info.json | cmp - windows/x64/runner/Release/build-info.json
+          for manifest in linux/bundle/build-info.json windows/x64/runner/Release/build-info.json; do
+            jq -e --arg sha "$SOURCE_SHA" '.source_commit == $sha and .version == "0.1.9+8" and .source_branch == "main"' "$manifest"
           done
-          files=(linux/sameeri-linux-x86_64.tar.gz linux/sameeri-linux-update-kit.tar.gz windows/sameeri-windows-x86_64.zip windows/*-windows-x64-autosetup.exe)
-          test "${#files[@]}" -eq 4
-          assets=()
-          for file in "${files[@]}"; do
+          mkdir packages
+          for file in linux/sameeri-linux-{x86_64,update-kit}.tar.gz windows/sameeri-windows-x86_64.zip windows/sameeri-0.1.9-windows-x64-autosetup.exe; do
             test -s "$file"
             (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
-            assets+=("$file" "$file.sha256")
+            cp "$file" "$file.sha256" packages/
           done
-          gh release create v0.1.9 "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --latest \
-            --title "Sameeri 0.1.9" --notes "Nueva ficha de anime con protección de spoilers, reanudación de episodios, paletas dinámicas y mejoras de fluidez en Linux. Incluye instalador y ZIP para Windows, paquete y kit de actualización para Linux x86_64 y sumas SHA-256."
-          gh release view v0.1.9 --repo "$GITHUB_REPOSITORY" --json assets,isDraft,url
+      - name: Sustituir los archivos sin borrar la publicación y verificar las descargas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+
+          repo, tag = os.environ['GITHUB_REPOSITORY'], os.environ['TAG']
+          old, new = os.environ['PREVIOUS_SHA'], os.environ['SOURCE_SHA']
+          ref = 'refs/tags/' + tag
+          suffix = '.' + os.environ['GITHUB_RUN_ID']
+
+          def api(path, *args):
+              data = subprocess.check_output(['gh', 'api', 'repos/' + repo + '/' + path, *args])
+              return json.loads(data) if data else None
+
+          def release():
+              return api('releases/tags/' + tag)
+
+          def assets():
+              return {a['name']: a for a in release()['assets']}
+
+          def rename(asset, name):
+              api('releases/assets/' + str(asset['id']), '-X', 'PATCH', '-f', 'name=' + name)
+
+          def move_tag(before, after):
+              subprocess.run(['git', '-C', 'source', 'push', '--force-with-lease=' + ref + ':' + before,
+                              'origin', after + ':' + ref], check=True)
+
+          def digest(path):
+              return 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()
+
+          initial = release()
+          previous = {a['name']: a for a in initial['assets']}
+          files = {p.name: digest(p) for p in Path('packages').iterdir()}
+          assert len(files) == 8 and files.keys() <= previous.keys()
+          assert not initial['draft'] and not initial.get('immutable') and not initial['prerelease']
+          assert api('git/ref/tags/' + tag)['object']['sha'] == old
+          assert api('releases/latest')['id'] == initial['id']
+          assert not any(name.endswith(suffix) for name in previous)
+
+          # Keep each original in place until all staged uploads match their local digests.
+          staged = [Path('packages', name).rename(Path('packages', name + suffix)) for name in files]
+          swapped = []
+          moved = False
+          try:
+              subprocess.run(['gh', 'release', 'upload', tag, '--repo', repo, *staged], check=True)
+              uploaded = assets()
+              for name, checksum in files.items():
+                  assert uploaded[name]['id'] == previous[name]['id']
+                  assert uploaded[name + suffix]['digest'] == checksum
+              for name in sorted(files):
+                  swapped.append(name)
+                  rename(previous[name], name + '.previous' + suffix)
+                  rename(uploaded[name + suffix], name)
+              subprocess.run(['gh', 'release', 'download', tag, '--repo', repo, '--dir', 'verified',
+                              *['--pattern=' + name for name in files]], check=True)
+              for name, checksum in files.items():
+                  assert digest(Path('verified', name)) == checksum
+                  print(name, checksum)
+              move_tag(old, new)
+              moved = True
+              assert api('git/ref/tags/' + tag)['object']['sha'] == new
+              notes = (
+                  '## Compilación 8 · Fichas y miniaturas\n\n'
+                  '- Corrige el bloqueo al abrir otra ficha después de cambiar de catálogo desde la barra lateral.\n'
+                  '- Mejora la carga de miniaturas por temporada y permite reintentar si faltan imágenes.\n\n'
+                  '**Si ya instalaste la versión 0.1.9**, cierra Sameeri y descarga de nuevo el paquete de tu sistema. '
+                  'El actualizador automático solo detecta cambios de versión.\n\n'
+                  f"## Sameeri 0.1.9\n\n{initial['body']}\n\n"
+                  f'[Código de esta compilación](https://github.com/{repo}/commit/{new})'
+              )
+              api('releases/' + str(initial['id']), '-X', 'PATCH', '-f', 'body=' + notes,
+                  '-f', 'target_commitish=' + new, '-f', 'make_latest=true')
+          except Exception:
+              if moved:
+                  move_tag(new, old)
+              current = assets()
+              for name in reversed(swapped):
+                  if name in current and current[name]['id'] == previous[name]['id']:
+                      continue
+                  if name in current:
+                      assert current[name]['id'] == uploaded[name + suffix]['id']
+                      rename(current[name], name + suffix)
+                  rename(previous[name], name)
+              for name, asset in assets().items():
+                  if name in {f + suffix for f in files} and name not in previous:
+                      api('releases/assets/' + str(asset['id']), '-X', 'DELETE')
+              raise
+
+          # Delete only the eight replaced assets, after verifying the new downloads.
+          for name in files:
+              api('releases/assets/' + str(previous[name]['id']), '-X', 'DELETE')
+          final = api('releases/latest')
+          assert final['id'] == initial['id'] and final['tag_name'] == tag and not final['draft']
+          assert api('git/ref/tags/' + tag)['object']['sha'] == new
+          published = {a['name']: a['digest'] for a in final['assets']}
+          assert published.keys() == previous.keys() and files.items() <= published.items()
+          print(final['html_url'], new, len(published), 'archivos verificados')
