@@ -1,0 +1,63 @@
+name: Verificar formatos públicos de las fichas
+on:
+  push:
+    branches: ['fix/extensiones-iconos']
+    paths: ['.github/workflows/inspect-source-metadata.yml']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Comprobar catálogo y ficha, sin reproducir vídeo
+        run: |
+          node <<'JS'
+          const vm = require("node:vm"), fs=require("node:fs");
+          const sites = [
+            ['animex.one','animex.one'],
+            ['animeyt.cc','animeyt.cc'],
+            ['cuevana3n.pro',null],
+            ['animeflv.at',null],
+          ];
+          async function run([host, pkg]) {
+            const home = 'https://' + host + '/';
+            const raw = fs.readFileSync(pkg ? 'extensions/'+pkg+'.js' : 'assets/js/url_source_adapter.js','utf8')
+              .replace('__ERI_SOURCE_URL__',JSON.stringify(home)).replace('__ERI_SOURCE_NAME__','""');
+            const T=vm.runInNewContext(raw.replace('export default class extends Extension','(class extends Extension')+')',{Extension:class{}});
+            const adapter=new T();
+            adapter.request=async(path, opts)=>{
+              const url=new URL((opts.headers?.['Miru-Url']||home)+path);
+              if(url.protocol!=='https:'|| ![host,'www.'+host,...(host=='animex.one'?['graphql.animex.one','pp.animex.one']:[])].includes(url.hostname))throw Error('different host');
+              const res=await fetch(url,{signal:AbortSignal.timeout(10000),redirect:'manual'});
+              console.log(host,url.pathname.split('/')[1],res.status,res.headers.get('content-type'));
+              if(!res.ok)throw Error('HTTP '+res.status);
+              const text=await res.text();
+              if (text.length>3000000)throw Error('size');
+              try{
+                const obj=JSON.parse(text);
+                console.log(host, 'keys',Object.keys(obj||{}).slice(0,10),Object.keys(obj.results?.[0]||obj[0]||{}).slice(0,25));
+                const node=obj.nodes?.find(n=>n?.data?.[0]?.animeInfo!=null)?.data;
+                if(node)console.log(host,'animeInfo',Object.keys(node[node[0].animeInfo]));
+                return obj;
+              } catch{}
+              const tags=Array.from(text.matchAll(/<(?:li|article|section|div|a|span|ul)\s[^>]*class=["']([^"']{1,95})/gi),m=>m[1]);
+              console.log(host, 'selectors',[...new Set(tags.filter(x=>/episo|capit|anime-|season|player|video|chapter|temporada|server|card-code/.test(x)))].slice(0,35).join(', '));
+              const paths=Array.from(text.matchAll(/<a\b[^>]+href=["'](\/(?!\/)|https:\/\/(?:www\.)?[a-z0-9.-]+\/)([a-z-]+)\//gi),x=>x[2]);
+              console.log(host,'routes',[...new Set(paths)].slice(0,25).join(','));
+              return text;
+            };
+            try {
+              const rows=await adapter.latest(1);
+              console.log(host,'rows',rows.length);
+              if(rows.length){
+                const d=await adapter.detail(rows[0].url);
+                console.log(host,'episodes',d.episodes?.map(g=>g.urls?.length));
+              }
+            }catch(e){console.log(host,'stage failed',String(e.message).slice(0,100))}
+          }
+          Promise.all(sites.map(run));
+          JS
