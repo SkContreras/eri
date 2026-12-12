@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 void main() {
@@ -38,12 +39,54 @@ void main() {
     } finally { await Hive.close(); await directory.delete(recursive:true); }
   });
 
-  test('accepting home consent enables all five advertised preferences', () {
+  test('autoplay and sound default on and respect saved choices independently', () async {
+    final directory = await Directory.systemTemp.createTemp('trailer-defaults-');
+    Hive.init(directory.path);
+    try {
+      final box = await Hive.openBox<dynamic>('settings');
+      JiruHubStorage.settings = box;
+      expect(JiruHubStorage.homeAutoplay, isTrue);
+      expect(JiruHubStorage.detailAutoplay, isTrue);
+      expect(JiruHubStorage.trailerAudio, const HomeTrailerAudio());
+      expect(JiruHubStorage.trailerAudio.soundEnabled, isTrue);
+      expect(box.get(SettingKey.homeYouTubePreview), isNot(true));
+
+      await box.put(SettingKey.homeAutoplay, false);
+      await box.put(SettingKey.homeTrailerAudio, const HomeTrailerAudio(volume: 37).toMap());
+      await JiruHubStorage.setTrailerSound(false);
+      await box.putAll(JiruHubStorage.homeConsentSettings(allow: true));
+      expect(JiruHubStorage.homeAutoplay, isFalse);
+      expect(JiruHubStorage.detailAutoplay, isTrue);
+      expect(JiruHubStorage.trailerAudio, const HomeTrailerAudio(volume: 37, muted: true));
+
+      await box.put(SettingKey.detailAutoplay, false);
+      await JiruHubStorage.setTrailerSound(true);
+      expect(JiruHubStorage.trailerAudio, const HomeTrailerAudio(volume: 37));
+      expect(JiruHubStorage.detailAutoplay, isFalse);
+      await box.close();
+      final reopened = await Hive.openBox<dynamic>('settings');
+      expect(reopened.get(SettingKey.homeAutoplay), isFalse);
+      expect(reopened.get(SettingKey.detailAutoplay), isFalse);
+      expect(HomeTrailerAudio.parse(reopened.get(SettingKey.homeTrailerAudio)),
+          const HomeTrailerAudio(volume: 37));
+    } finally {
+      await Hive.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
+  test('sound can be re-enabled after setting volume to zero', () {
+    const silent = HomeTrailerAudio(volume: 0);
+    expect(silent.soundEnabled, isFalse);
+    expect(silent.withSound(false).volume, 0);
+    expect(silent.withSound(true), const HomeTrailerAudio());
+  });
+
+  test('accepting home consent grants online services only', () {
     expect(JiruHubStorage.homeConsentSettings(allow: true), {
       SettingKey.homeOnlineDiscovery: true,
       SettingKey.homeMetadata: true,
       SettingKey.homeYouTubePreview: true,
-      SettingKey.homeAutoplay: true,
       SettingKey.homeTmdbArtwork: true,
       SettingKey.homeConsentAnswered: true,
     });
@@ -81,6 +124,7 @@ void main() {
       await box.putAll(JiruHubStorage.homeConsentSettings(allow: false));
       await box.close();
       box = await Hive.openBox('settings');
+      expect(box.get(SettingKey.homeAutoplay), isFalse);
       for (final key in grants.keys) {
         expect(box.get(key), isTrue);
       }

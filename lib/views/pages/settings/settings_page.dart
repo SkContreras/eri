@@ -829,8 +829,8 @@ class _SettingsPageState extends State<SettingsPage> {
     ]));
   Widget _previewSection(){
     const defaultAudio = HomeTrailerAudio();
-    final audio = HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio));
-    final prefs=HomeMediaPreferences(autoplay:_setting(SettingKey.homeAutoplay,false),
+    final audio = JiruHubStorage.trailerAudio;
+    final prefs=HomeMediaPreferences(autoplay:JiruHubStorage.homeAutoplay,
       youtube:_setting(SettingKey.homeYouTubePreview,false),
       profile:HomePerformanceProfile.parse(JiruHubStorage.getSetting(SettingKey.homePerformanceProfile)),
       seconds:HomeMediaPreferences.parseSeconds(JiruHubStorage.getSetting(SettingKey.homePreviewSeconds)),
@@ -839,11 +839,24 @@ class _SettingsPageState extends State<SettingsPage> {
       subTitle:_t('Reproducción y duración','Playback and duration'),
       content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         SettingsSwitchTile(title:_t('Reproducción automática en Inicio','Autoplay on Home'),
-          enabled:prefs.profile.autoplay,buildValue:()=>_setting(SettingKey.homeAutoplay,false),
+          enabled:prefs.profile.autoplay,buildValue:()=>JiruHubStorage.homeAutoplay,
           buildSubtitle:()=>prefs.profile.autoplay?_t('Inicia los avances de YouTube al mostrar una recomendación. Si el navegador bloquea el sonido, el avance empieza silenciado.',
               'Start YouTube previews when a recommendation appears. If the browser blocks sound, previews start muted.'):
             _t('El perfil económico desactiva los reproductores integrados.','Economy mode disables embedded players.'),
           onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeAutoplay,v)),
+        SettingsSwitchTile(
+          title:_t('Reproducción automática en las fichas','Autoplay on anime details'),
+          enabled:prefs.profile.autoplay,
+          buildValue:()=>JiruHubStorage.detailAutoplay,
+          buildSubtitle:()=>_t('Inicia el avance al abrir la ficha de un anime.',
+            'Start the trailer when opening an anime detail page.'),
+          onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.detailAutoplay,v)),
+        SettingsSwitchTile(
+          title:_t('Sonido de los avances','Trailer sound'),
+          buildValue:()=>JiruHubStorage.trailerAudio.soundEnabled,
+          buildSubtitle:()=>_t('Se aplica a Inicio y a las fichas. Recordamos el volumen que elijas en el reproductor.',
+            'Applies to Home and anime details. The player remembers your volume.'),
+          onChanged:JiruHubStorage.setTrailerSound),
         SettingsSwitchTile(title:_t('Reproductor integrado de YouTube','Embedded YouTube player'),
           buildSubtitle:()=>embeddedYouTubeAvailable?_t('Permitir conexiones con YouTube para avances integrados.','Allow YouTube connections for embedded previews.'):
             _t('El permiso se guarda, pero la integración nativa no está disponible en esta configuración.','Permission is saved, but native integration is unavailable in this configuration.'),
@@ -864,9 +877,9 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap:()=>JiruHubStorage.setSetting(SettingKey.homeTrailerAudio,defaultAudio.toMap()),
           ),
         Text(!prefs.profile.autoplay?_t('Perfil económico: sin avances integrados.','Economy: no embedded previews.'):
-          '${prefs.automatic?_t("Autoplay activo","Autoplay on"):_t("Reproducción manual","Manual playback")} · '
+          '${prefs.automatic?_t("Inicio automático","Autoplay on Home"):_t("Inicio manual","Manual playback on Home")} · '
           '${prefs.fullPreview?_t("Avance completo","Full trailer"):"${prefs.limit.inSeconds} s"} · '
-          '${audio.muted?_t("Silenciado","Muted"):_t("Volumen inicial ${audio.volume} %","Starting volume ${audio.volume}%")}',
+          '${!audio.soundEnabled?_t("Silenciado","Muted"):_t("Volumen inicial ${audio.volume} %","Starting volume ${audio.volume}%")}',
           style:Theme.of(context).textTheme.bodySmall),
       ]));
   }

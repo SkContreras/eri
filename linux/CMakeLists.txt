@@ -137,6 +137,7 @@ endif()
 # Plugins are copied, not installed as targets, so use the relocatable RPATH
 # at link time for WebView Core rather than retaining the build directory.
 if(TARGET webview_core_plugin)
+  include(webview_core_autoplay.cmake)
   set_target_properties(webview_core_plugin PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
 endif()

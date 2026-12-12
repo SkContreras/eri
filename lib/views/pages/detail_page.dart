@@ -1190,7 +1190,7 @@ class _DetailPageState extends State<DetailPage> {
           ),
           builder: (context, box, _) {
             final profile = HomePerformanceProfile.parse(box.get(SettingKey.homePerformanceProfile));
-            final autoplay = box.get(SettingKey.detailAutoplay) == true;
+            final autoplay = JiruHubStorage.detailAutoplay;
             final previewsAllowed = embeddedYouTubeAvailable && profile.autoplay &&
                 AnimeDiscovery.metadataEnabled && box.get(SettingKey.homeYouTubePreview) == true &&
                 box.get(SettingKey.homeAnimations) != false && !MediaQuery.disableAnimationsOf(context) &&
@@ -1214,7 +1214,7 @@ class _DetailPageState extends State<DetailPage> {
                 profile: profile, scroll: c.scrollController,
                 allowed: () => mounted && c.sourceAvailable && !_openingEpisode &&
                     _trailer == null && !_music.playing && !_music.loading &&
-                    AnimeDiscovery.metadataEnabled && box.get(SettingKey.detailAutoplay) == true &&
+                    AnimeDiscovery.metadataEnabled && JiruHubStorage.detailAutoplay &&
                     box.get(SettingKey.homeYouTubePreview) == true,
                 resolve: (token, current) => resolveDetailTrailer(
                   title: presentation.title, budget: profile.previewResolveTimeout,
