@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:jiruhub/services/thumbnail_reuse.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/data/services/extension_parse_pool.dart';
@@ -86,6 +87,11 @@ class AppResources with WidgetsBindingObserver {
         ? math.min(16, budget.imageMiB ~/ 3)
         : budget.imageMiB;
     _images.maximumSizeBytes = math.min(_originalBytes, mib * 1024 * 1024);
+    // Keep a fraction of the existing cache warm for quick tab returns.
+    // Low-memory devices and pressure events always release immediately.
+    ThumbnailReuse.of(_images).configure(
+      restricted || budget.imageMiB <= 24 ? 0 : _images.maximumSizeBytes ~/ 6,
+    );
     _pool.scheduler.setConcurrency(
       restricted ? 1 : math.min(_originalWorkers, budget.workers),
     );
@@ -136,6 +142,7 @@ class AppResources with WidgetsBindingObserver {
     _recover?.cancel();
     _hide = _recover = null;
     _hidden = _pressure = false;
+    ThumbnailReuse.of(_images).configure(0);
     _images.maximumSizeBytes = _originalBytes;
     _pool.scheduler.setConcurrency(_originalWorkers);
     _pool.closeIdle();

@@ -50,6 +50,11 @@ jobs:
         run: |
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings \
             lib/main.dart \
+            lib/services/thumbnail_reuse.dart \
+            lib/views/widgets/shell/retained_tabs.dart \
+            lib/views/widgets/discover_thumbnail.dart \
+            test/discover_rendering_test.dart \
+            test/episode_player_initialization_test.dart \
             lib/services/app_resources.dart \
             lib/services/extension_diagnostics.dart \
             lib/data/services/extension_http.dart \

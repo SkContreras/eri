@@ -109,6 +109,9 @@ Future<void> run() async {
   final binding = WidgetsBinding.instance;
   binding.addPersistentFrameCallback((_) => _frames++);
   await Future<void>.delayed(const Duration(milliseconds: 1200));
+  final timings = <ui.FrameTiming>[];
+  void record(List<ui.FrameTiming> batch) => timings.addAll(batch);
+  binding.addTimingsCallback(record);
   final before = _sample();
   final cycles = <Map<String, int>>[];
   for (var i = 0; i < 4; i++) {
@@ -134,6 +137,13 @@ Future<void> run() async {
   // even on Xvfb, which has no desktop window manager.
   binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
   await Future<void>.delayed(const Duration(seconds: 11));
+  binding.removeTimingsCallback(record);
+  final builds = timings.map((f) => f.buildDuration.inMicroseconds).toList()..sort();
+  final raster = timings.map((f) => f.rasterDuration.inMicroseconds).toList()..sort();
+  // Callback batches can include the last frame before tab navigation.
+  // Keep separate distributions. Raster times here are software-rendered.
+  int p95(List<int> values) =>
+      values.isEmpty ? 0 : values[(values.length * .95).ceil() - 1];
   final hidden = _sample();
   await Future<void>.delayed(const Duration(seconds: 3));
   final idle = _sample();
@@ -143,7 +153,8 @@ Future<void> run() async {
   final resumed = _sample();
   stderr.writeln('ERI_LOAD ${jsonEncode({
     'before': before, 'cycles': cycles, 'hidden': hidden, 'idle': idle,
-    'resumed': resumed,
+    'resumed': resumed, 'timings': timings.length,
+    'uiP95Us': p95(builds), 'rasterP95Us': p95(raster),
   })}');
   await binding.exitApplication(ui.AppExitType.required);
 }

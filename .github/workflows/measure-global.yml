@@ -1,4 +1,4 @@
-name: Medir arranque y reposo en Linux
+name: Medir arranque, navegación y reposo en Linux
 on:
   workflow_dispatch:
   push:
@@ -34,4 +34,15 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Comparar arranque, navegación, extensiones y reposo con perfiles locales
         run: |
-          xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- python3 tools/global_benchmark/linux.py 50475d89fd611384e7856a6385f5904f93fccc07
+          set -euo pipefail
+          printf 'Base %s\nIntegration %s\n' 50475d89fd611384e7856a6385f5904f93fccc07 "$GITHUB_SHA" > global-benchmark.txt
+          xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- python3 tools/global_benchmark/linux.py 50475d89fd611384e7856a6385f5904f93fccc07 | tee "$RUNNER_TEMP/eri-measure.log"
+          grep -E '^ERI_(SAMPLE|MEDIAN|LOADED|ACTIVE) ' "$RUNNER_TEMP/eri-measure.log" >> global-benchmark.txt
+          test "$(grep -c '^ERI_LOADED ' global-benchmark.txt)" -eq 6
+          test "$(grep -c '^ERI_SAMPLE ' global-benchmark.txt)" -eq 12
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eri-global-linux
+          path: global-benchmark.txt
+          if-no-files-found: error
+          retention-days: 14

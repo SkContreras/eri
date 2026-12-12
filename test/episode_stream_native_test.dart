@@ -286,13 +286,28 @@ Dialogue: Marked=0,0:00:00.00,0:00:04.00,Default,,0,0,0,,Prueba SSA
         expect(nativeVisible, isTrue);
         expect(await native.getProperty('sub-visibility'), 'yes');
         expect(await native.getProperty('sub-ass'), 'yes');
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        final clean = await native.screenshot(format: null);
-        final styled = await native.screenshot(format: null, includeLibassSubtitles: true);
-        expect(clean, isNotNull);
-        expect(styled, isNotNull);
-        expect(styled!.length, clean!.length);
-        expect(_samePixels(styled, clean), isFalse, reason: 'Missing ${track.title}');
+        // Loading an external stream and rasterizing its first cue are
+        // asynchronous. Require actual styled pixels while still paused.
+        final clean = (await native.screenshot(format: null))!;
+        final waiting = Stopwatch()..start();
+        Future<bool> composed() async {
+          final pixels = (await native.screenshot(
+              format: null, includeLibassSubtitles: true))!;
+          expect(pixels.length, clean.length);
+          return !_samePixels(pixels, clean);
+        }
+        while (!await composed()) {
+          if (waiting.elapsed > const Duration(seconds: 2)) {
+            final info = <String, String>{};
+            for (final key in ['sid', 'current-tracks/sub/codec', 'sub-text',
+              'time-pos', 'pause', 'track-list/count', 'sub-visibility', 'sub-ass']) {
+              try { info[key] = await native.getProperty(key); } catch (_) {}
+            }
+            fail('Missing ${track.title} on a paused frame. $info');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(player.state.playing, isFalse);
         await player.setSubtitleTrack(SubtitleTrack.no());
         await renderer.sync(player.state.track.subtitle);
         expect(nativeVisible, isFalse);

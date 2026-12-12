@@ -115,7 +115,7 @@ def summary(rows):
         return round(statistics.median(fn(row) for row in rows), 2)
 
     mib = 1 << 20
-    return {
+    result = {
         'first_grid_ms': median(lambda r: r['cycles'][0]['grid'] / 1000),
         'active_cpu_ms': median(lambda r: (r['cycles'][-1]['ticks'] - r['before']['ticks']) * 1000 / r['hz']),
         'rss_mib': median(lambda r: r['cycles'][-1]['rss'] / mib),
@@ -127,6 +127,10 @@ def summary(rows):
         'hidden_frames': median(lambda r: r['idle']['frames'] - r['hidden']['frames']),
         'image_requests': median(lambda r: r['idle']['httpImages']),
     }
+    if all(row.get('timings', 0) for row in rows):
+        result['ui_p95_ms'] = median(lambda r: r['uiP95Us'] / 1000)
+        result['raster_p95_ms'] = median(lambda r: r['rasterP95Us'] / 1000)
+    return result
 
 
 def main(base):

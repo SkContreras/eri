@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/services/thumbnail_reuse.dart';
 import 'package:jiruhub/views/pages/search/discover_glass_theme.dart';
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
@@ -243,6 +244,51 @@ void main() {
       expect(imageCache.pendingImageCount, 0);
     },
   );
+
+  testWidgets('rapid return reuses the same frame, then expires without listeners',
+      (tester) async {
+    final reuse = ThumbnailReuse.of(imageCache)..configure(8 << 20);
+    addTearDown(() => reuse.configure(0));
+    final key = await _seed(5);
+    Widget tab(int index) => _app(RetainedTabs(
+      index: index, retain: const {0, 1},
+      child: index == 0
+          ? Center(child: SizedBox.fromSize(size: _size,
+              child: DiscoverThumbnail(url: _url(5))))
+          : const Text('Other'),
+    ));
+    await tester.pumpWidget(tab(0));
+    await tester.pumpAndSettle();
+    final frame = tester.widget<RawImage>(find.byType(RawImage)).image!.clone();
+    addTearDown(frame.dispose);
+    await tester.pumpWidget(tab(1));
+    expect(imageCache.statusForKey(key).live, isFalse);
+    expect(imageCache.statusForKey(key).keepAlive, isTrue);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(tab(0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(frame), isTrue);
+    await tester.pumpWidget(tab(1));
+    await tester.pump(const Duration(seconds: 7));
+    expect(imageCache.statusForKey(key).keepAlive, isFalse);
+  });
+
+  testWidgets('a switch honors the byte budget, pressure and live cards', (tester) async {
+    final reuse = ThumbnailReuse.of(imageCache)..configure(150 * 220 * 4);
+    addTearDown(() => reuse.configure(0));
+    final keys = [await _seed(1), await _seed(2), await _seed(3)];
+    await tester.pump();
+    reuse.beginSwitch();
+    reuse.detached(keys[0], 150 * 220 * 4);
+    reuse.detached(keys[1], 150 * 220 * 4);
+    expect(imageCache.statusForKey(keys[0]).keepAlive, isFalse);
+    expect(imageCache.statusForKey(keys[1]).keepAlive, isTrue);
+    reuse.configure(0);
+    expect(imageCache.statusForKey(keys[1]).keepAlive, isFalse);
+    expect(imageCache.statusForKey(keys[2]).keepAlive, isTrue);
+    imageCache.evict(keys[2]);
+    await tester.pump();
+  });
 
   testWidgets('retained tabs release frames, then restore the scrolled grid', (
     tester,

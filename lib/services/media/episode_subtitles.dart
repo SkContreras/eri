@@ -128,7 +128,11 @@ class EpisodeSubtitleRenderer {
       if (!visible) {
         try {
           await native.setProperty('sub-visibility', 'no', waitForInitialization: false);
-          await native.setProperty('sub-ass', 'no', waitForInitialization: false);
+          // A disabled track has no text to render. Do not reconfigure the
+          // ASS decoder between two styled tracks on a paused video.
+          if (track.id != 'no') {
+            await native.setProperty('sub-ass', 'no', waitForInitialization: false);
+          }
         } catch (_) {}
       }
       _nativeVisible = visible;

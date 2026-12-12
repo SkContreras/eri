@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/services/thumbnail_reuse.dart';
 import 'package:jiruhub/data/services/image_disk_cache.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/search/discover_effects.dart';
@@ -102,14 +103,14 @@ class _ThumbnailResize extends ResizeImage {
   void resolveStreamForKey(ImageConfiguration configuration, ImageStream stream,
       ResizeImageKey key, ImageErrorListener handleError) {
     super.resolveStreamForKey(configuration, stream, key, handleError);
+    final reuse = ThumbnailReuse.of(PaintingBinding.instance.imageCache);
+    reuse.attached(key);
     final completer = stream.completer;
     if (completer == null || _observed[completer] == true) return;
     _observed[completer] = true;
     completer.addOnLastListenerRemovedCallback(() {
       _observed[completer] = null;
-      final cache = PaintingBinding.instance.imageCache;
-      final status = cache.statusForKey(key);
-      if (status.keepAlive && !status.live) cache.evict(key, includeLive: false);
+      reuse.detached(key, width! * height! * 4);
     });
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' show TooltipVisibility;
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
+import 'package:jiruhub/services/thumbnail_reuse.dart';
 
 /// Only visited, frequently used pages survive a tab change. Utility pages
 /// (players, pickers, settings) still release their resources when left.
@@ -33,6 +34,9 @@ class _RetainedTabsState extends State<RetainedTabs> with WidgetsBindingObserver
   @override
   void didUpdateWidget(RetainedTabs oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index && widget.retain.contains(oldWidget.index)) {
+      ThumbnailReuse.of(PaintingBinding.instance.imageCache).beginSwitch();
+    }
     _visited.removeWhere((i, _) => !widget.retain.contains(i));
     _visited[widget.index] = widget.child;
   }
@@ -47,6 +51,7 @@ class _RetainedTabsState extends State<RetainedTabs> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ThumbnailReuse.of(PaintingBinding.instance.imageCache).clear();
     super.dispose();
   }
 
