@@ -107,14 +107,16 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
     }
     ComPtr<ICoreWebView2Frame2> document;
     if (FAILED(frame.As(&document))) return;
-    document->add_DOMContentLoaded(Callback<ICoreWebView2FrameDOMContentLoadedEventHandler>(
-        [weak, id](ICoreWebView2Frame* sender, ICoreWebView2DOMContentLoadedEventArgs*) -> HRESULT {
+    document->add_NavigationCompleted(Callback<ICoreWebView2FrameNavigationCompletedEventHandler>(
+        [weak, id](ICoreWebView2Frame* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
           auto owner = weak.lock();
           ComPtr<ICoreWebView2Frame2> loaded;
           if (owner && owner->id_ == id && sender && SUCCEEDED(sender->QueryInterface(IID_PPV_ARGS(&loaded)))) {
             // The script checks the document origin, frame depth and parent
             // before accepting any commands. Its setup is idempotent.
-            loaded->ExecuteScript(Wide(episode_web::FrameScript()).c_str(), nullptr);
+            loaded->ExecuteScript(Wide(episode_web::FrameScript()).c_str(),
+                Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+                    [](HRESULT, LPCWSTR) -> HRESULT { return S_OK; }).Get());
           }
           return S_OK;
         }).Get(), &token);

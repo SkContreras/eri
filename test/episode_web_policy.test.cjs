@@ -168,3 +168,37 @@ test('the inner player accepts media commands only from MyTsumi, never a server 
   assert.equal(paused, 1);
   assert.deepEqual(replies, [[[1280,720,100,5000,1,0],'https://mytsumi.com']]);
 });
+
+test('missing dynamic frame handler uses accessible media only for an exact shared origin', () => {
+  let receive, pending;
+  const reports = [];
+  const parent = {postMessage: data => reports.push(Array.from(data.value))};
+  const origin = 'http://127.0.0.1:4567';
+  const doc = {location:{origin}};
+  const child = {document:doc, postMessage() {}};
+  const button = {textContent:'3MEGA',clientWidth:24,clientHeight:24,
+    classList:{contains:name => name === 'is-active'}};
+  const frame = {clientWidth:600,clientHeight:400,src:origin+'/provider',contentWindow:child};
+  const ctx = vm.createContext({URL, location:new URL(origin), top:parent, parent,
+    setTimeout(cb) {pending = cb; return 1;}, clearTimeout() {pending = null;},
+    window:{addEventListener(_,cb){receive = cb;}},
+    document:{querySelectorAll:q=>q==='iframe'?[frame]:[button],
+      querySelector:()=>null,addEventListener(){},body:{innerText:''}}});
+  const seen = [];
+  scripts.kFrameSetup.runInContext(ctx)(d => {
+    seen.push(d);
+    return [640,360,80,1200,1,0];
+  }, () => {}, () => {});
+  function poll() {
+    receive({origin,source:parent,data:{topic:'sameeri.episode.v1',action:'sample'}});
+    pending();
+    return reports.at(-1);
+  }
+  assert.deepEqual(poll(),[7,4,3,4,640,360,80,1200,1,0]);
+  assert.deepEqual(seen,[doc]);
+  doc.location.origin = 'https://different.example';
+  assert.deepEqual(poll(),[7,2,3,4]);
+  Object.defineProperty(child,'document',{get(){throw new Error('opaque');}});
+  assert.deepEqual(poll(),[7,2,3,4]);
+  assert.equal(seen.length,1);
+});

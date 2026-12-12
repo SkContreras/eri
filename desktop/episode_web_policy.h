@@ -155,6 +155,17 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
     }
     return {mask,current};
   }
+  // Same-origin frames can expose their media even if a dynamically added
+  // document did not receive the native creation script. A cross-origin or
+  // sandboxed frame has no accessible contentDocument and stays unverified.
+  const accessible = state => {
+    if (state.origin !== location.origin) return null;
+    try {
+      const doc = state.child?.document;
+      if (doc && doc.location.origin === state.origin) return doc;
+    } catch (_) {}
+    return null;
+  };
   function report({mask,current}, v) {
     const intro = document.querySelector('a#mytsumi-intro-play');
     const failed = v[0] === -1 || (!v.length && mask && hasError());
@@ -191,8 +202,14 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
           pending = setTimeout(() => {
             pending = null;
             const now = selection();
-            if (now.child === state.child && now.current === state.current) report(now, []);
+            if (now.child !== state.child || now.current !== state.current) return;
+            const doc = accessible(now);
+            report(now, doc ? sample(doc) : []);
           }, 350);
+        }
+        if (cmd !== 'sample') {
+          const doc = accessible(state);
+          if (doc) cmd === 'hide' ? hide(doc) : show(doc);
         }
         state.child.postMessage({topic:mediaTopic, action:cmd}, state.origin);
       }
@@ -217,8 +234,10 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
 }))JS";
 
 inline std::string FrameScript() {
-  return std::string("(()=>{const start=()=>{") + kFrameSetup + "(()=>" + kSample +
-      ",()=>" + kHide + ",()=>" + kShow + ");};"
+  return std::string("(()=>{const start=()=>{") + kFrameSetup +
+      "((document=window.document)=>" + kSample +
+      ",(document=window.document)=>" + kHide +
+      ",(document=window.document)=>" + kShow + ");};"
       "if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true});"
       "else start();})();";
 }
