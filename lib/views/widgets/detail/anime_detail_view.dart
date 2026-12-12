@@ -40,7 +40,8 @@ typedef DetailPlay = void Function(int group, int index);
 typedef DetailSeasonLoader =
     Future<Map<int, TmdbEpisodeArtwork>> Function(int id, int season);
 typedef DetailReleaseArtworkLoader = EpisodeArtworkLoader;
-typedef _ReleaseArtworkKey = ({int releaseId, int malId, int episodeCount});
+typedef DetailArtworkFallback = Future<Map<int, String>> Function(int id, int? malId);
+typedef _ReleaseArtworkKey = ({int releaseId, int? malId, int episodeCount});
 typedef _EpisodeImage = ({String? url, Map<String, String>? headers});
 
 class _ReleaseArtworkCacheEntry {
@@ -89,12 +90,14 @@ class _ReleaseEpisodeArtwork extends StatefulWidget {
   const _ReleaseEpisodeArtwork({
     required this.release,
     required this.load,
+    required this.fallback,
     required this.cache,
     required this.builder,
   });
 
   final OfficialInstallment? release;
   final DetailReleaseArtworkLoader? load;
+  final DetailArtworkFallback? fallback;
   final Map<_ReleaseArtworkKey, _ReleaseArtworkCacheEntry> cache;
   final Widget Function(
     Map<int, String> images,
@@ -105,9 +108,10 @@ class _ReleaseEpisodeArtwork extends StatefulWidget {
   _ReleaseArtworkKey? get lookup {
     final id = release?.malId;
     final count = release?.count ?? release?.knownCount;
-    return id != null && id > 0 && count != null && count > 0
-        ? (releaseId: release!.id, malId: id, episodeCount: count)
-        : null;
+    final mal = id != null && id > 0 ? id : null;
+    if (count == null || count <= 0 || release!.id <= 0) return null;
+    if ((mal == null || load == null) && fallback == null) return null;
+    return (releaseId: release!.id, malId: mal, episodeCount: count);
   }
 
   @override
@@ -134,6 +138,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.lookup != widget.lookup ||
         (oldWidget.load == null) != (widget.load == null) ||
+        (oldWidget.fallback == null) != (widget.fallback == null) ||
         oldWidget.cache != widget.cache) {
       _reset();
     }
@@ -155,7 +160,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
   void _reset() {
     _cancelPending();
     final key = widget.lookup;
-    if (key == null || widget.load == null) {
+    if (key == null) {
       _entry = null;
       return;
     }
@@ -188,75 +193,66 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
       final pages = _queuedPages.toList();
       _queuedPages.clear();
       for (final page in pages) {
-        _loadPage(page, generation);
+        unawaited(_loadPage(page, generation));
       }
     });
   }
 
-  void _loadPage(int page, int generation) {
+  Future<void> _loadPage(int page, int generation) async {
     final key = widget.lookup, load = widget.load, entry = _entry;
-    if (key == null ||
-        load == null ||
-        entry == null ||
-        !_attemptedPages.add(page)) {
-      return;
-    }
+    if (key == null || entry == null || !_attemptedPages.add(page)) return;
     final first = page * episodeArtworkPageSize + 1;
     final last = math.min(first + episodeArtworkPageSize - 1, key.episodeCount);
-    late final EpisodeArtworkRequest request;
-    try {
-      request = load(key.malId, key.episodeCount, first, last);
-    } catch (_) {
-      _markFailed(page, generation);
-      return;
+    final valid = <int, String>{};
+    void collect(Map<int, String> images) {
+      for (final image in images.entries) {
+        if (image.key < first || image.key > last) continue;
+        final url = PublicCoverRequest.url(image.value);
+        if (url != null) valid[image.key] = url;
+      }
     }
-    _pending[page] = request;
-    unawaited(
-      request.images.then<void>(
-        (images) {
-          if (!mounted || generation != _generation || request.cancelled) {
-            return;
-          }
-          _pending.remove(page);
-          final valid = <int, String>{
-            for (final image in images.entries)
-              if (image.key >= first && image.key <= last)
-                if (PublicCoverRequest.url(image.value) case final url?)
-                  image.key: url,
-          };
-          final authoritative = !request.retryable;
-          final changed =
-              valid.entries.any(
-                (image) => entry.images[image.key] != image.value,
-              ) ||
-              authoritative &&
-                  entry.images.keys.any(
-                    (number) =>
-                        number >= first &&
-                        number <= last &&
-                        !valid.containsKey(number),
-                  );
-          if (!changed && authoritative) return;
-          setState(() {
-            if (authoritative) {
-              entry.images.removeWhere(
-                (number, _) => number >= first && number <= last,
-              );
-            }
-            entry.images.addAll(valid);
-            if (!authoritative) _failedPages.add(page);
-          });
-        },
-        onError: (Object _, StackTrace __) => _markFailed(page, generation),
-      ),
-    );
-  }
 
-  void _markFailed(int page, int generation) {
-    if (!mounted || generation != _generation) return;
-    _pending.remove(page);
-    // A loader can throw while a post-frame callback is dispatching the page.
-    setState(() => _failedPages.add(page));
+    bool current() => mounted && generation == _generation;
+    var retryable = false;
+    final mal = key.malId;
+    if (load != null && mal != null) {
+      try {
+        final request = load(mal, key.episodeCount, first, last);
+        _pending[page] = request;
+        final images = await request.images;
+        if (!current() || request.cancelled) return;
+        collect(images);
+        retryable = request.retryable;
+      } catch (_) {
+        retryable = true;
+      } finally {
+        if (current()) _pending.remove(page);
+      }
+    }
+    if (!current()) return;
+    final fallback = widget.fallback;
+    if (valid.isEmpty && fallback != null) {
+      try {
+        final alternate = await fallback(key.releaseId, mal);
+        if (!current()) return;
+        collect(alternate);
+        if (valid.length == last - first + 1) retryable = false;
+      } catch (_) {
+        retryable = true;
+      }
+    }
+    if (!current()) return;
+    final changed = valid.entries.any((e) => entry.images[e.key] != e.value) ||
+        entry.images.keys.any((n) => n >= first && n <= last && !valid.containsKey(n));
+    if (!changed && !retryable) return;
+    setState(() {
+      if (retryable) {
+        _failedPages.add(page);
+      } else {
+        entry.images.removeWhere((n, _) => n >= first && n <= last);
+      }
+      entry.images.addAll(valid);
+    });
   }
 
   void _retry() {
@@ -264,7 +260,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
     setState(_failedPages.clear);
     for (final page in pages) {
       _attemptedPages.remove(page);
-      _loadPage(page, _generation);
+      unawaited(_loadPage(page, _generation));
     }
   }
 
@@ -477,6 +473,7 @@ class AnimeDetailView extends StatefulWidget {
     this.onReleaseChanged,
     this.loadSeason,
     this.loadReleaseArtwork,
+    this.artworkFallback,
     this.profile = HomePerformanceProfile.balanced,
     this.animations = true,
     this.listMode = false,
@@ -540,6 +537,7 @@ class AnimeDetailView extends StatefulWidget {
   final Widget? tracking;
   final DetailSeasonLoader? loadSeason;
   final DetailReleaseArtworkLoader? loadReleaseArtwork;
+  final DetailArtworkFallback? artworkFallback;
   final HomePerformanceProfile profile;
 
   @override
@@ -807,6 +805,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
 
   int _seasonEpoch = 0;
   int? _season;
+  bool _automaticSeason = false;
   int? _chosenSlice;
   late List<SeasonSlice> _slices;
   bool _seasonLoading = false, _seasonFailed = false;
@@ -973,7 +972,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     }
     final mappingsChanged = !_sameMappings(oldWidget.equivalences, widget.equivalences);
     if ((oldWidget.loadReleaseArtwork == null) !=
-        (widget.loadReleaseArtwork == null)) {
+        (widget.loadReleaseArtwork == null) ||
+        (oldWidget.artworkFallback == null) != (widget.artworkFallback == null)) {
       _releaseArtworkCache.clear();
     }
     if (oldWidget.musicDismissEpoch != widget.musicDismissEpoch &&
@@ -1049,6 +1049,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     final epoch = ++_seasonEpoch;
     setState(() {
       _season = season;
+      _automaticSeason = automatic;
       _seasonLoading = true;
       _seasonFailed = false;
       _seasonArtwork = {};
@@ -1073,7 +1074,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       setState(() {
         _seasonArtwork = compatible ? rows : {};
         _seasonLoading = false;
-        if (!compatible) _season = null;
+        _seasonFailed = rows.isEmpty;
+        if (!compatible && !_seasonFailed) _season = null;
       });
     } catch (_) {
       if (mounted && epoch == _seasonEpoch)
@@ -1600,7 +1602,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       onRetry: _seasonFailed || retryReleaseArtwork != null
           ? () {
               retryReleaseArtwork?.call();
-              if (_seasonFailed) unawaited(_loadSeason(_season));
+              if (_seasonFailed) {
+                unawaited(_loadSeason(_season, automatic: _automaticSeason));
+              }
             }
           : null,
       controls: [
@@ -2013,6 +2017,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       return _ReleaseEpisodeArtwork(
         release: unified || numbers.isNotEmpty ? release : null,
         load: widget.loadReleaseArtwork,
+        fallback: widget.artworkFallback,
         cache: _releaseArtworkCache,
         builder: (images, demand, retry) =>
             _episodes(width, images, demand, numbers, retry),
@@ -3068,13 +3073,17 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
     try {
       final value = await load(meta.id, season);
       if (!mounted || generation != _epoch) return;
-      _artCache[key] = value;
+      // A missing season response must not suppress retries for this visit.
+      if (value.values.any((row) => row.still != null)) {
+        _artCache[key] = value;
+      }
       while (_artCache.length > 4) {
         _artCache.remove(_artCache.keys.first);
       }
       setState(() {
         _artwork = value;
         _artLoading = false;
+        _artFailed = value.isEmpty;
       });
     } catch (_) {
       if (mounted && generation == _epoch)

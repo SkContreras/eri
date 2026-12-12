@@ -22,6 +22,7 @@ class DiscoveryCachePolicy {
           suffix.startsWith('detail-relations.') ||
           suffix.startsWith('trailer.') ||
           suffix.startsWith('series.installment.') ||
+          suffix.startsWith('series.artwork.') ||
           suffix.startsWith('series.title.') ||
           suffix == 'popular' ||
           suffix.startsWith('home.catalog.') ||

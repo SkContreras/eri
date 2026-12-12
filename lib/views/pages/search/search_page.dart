@@ -12,6 +12,7 @@ import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/router/catalog_navigation.dart';
 import 'package:jiruhub/router/router.dart';
 import 'extension_searcher_page.dart';
 import 'unified_catalog.dart';
@@ -27,7 +28,8 @@ class SearchPage extends StatefulWidget {
       await Get.to<void>(() => SearchPage(initialQuery: title,
         initialType: type, initialMediaId: mediaId));
     } else {
-      await router.push<void>(DiscoverNavigation.searchLocation(title, type: type, mediaId: mediaId));
+      await pushCatalogPage(router,
+          DiscoverNavigation.searchLocation(title, type: type, mediaId: mediaId));
     }
   }
 
@@ -162,7 +164,7 @@ class _SearchPageState extends State<SearchPage> {
         await Get.to<void>(ExtensionSearcherPage(package: package,
           keyWord: c.search.value, initialFilters: filters));
       } else {
-        await router.push<void>(location);
+        await pushCatalogPage(router, location);
       }
     } finally {
       _openingSource = false;

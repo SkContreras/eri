@@ -58,6 +58,33 @@ Widget fixture(ScrollController scroll,ExtensionDetail detail,{
 })));
 
 void main(){
+  testWidgets('empty TMDB response can be retried on the same season', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1480, 950);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final calls = <int>[];
+    const image = 'https://image.tmdb.org/t/p/w300/season-one.jpg';
+    await tester.pumpWidget(fixture(scroll, anime(), metadata: tmdb(),
+        loader: (id, season) async {
+          calls.add(season);
+          return calls.length == 1
+              ? <int, TmdbEpisodeArtwork>{}
+              : {1: const TmdbEpisodeArtwork(still: image)};
+        }));
+    await tester.pumpAndSettle();
+    expect(calls, [1]);
+    await tester.tap(find.text('search.retry'));
+    await tester.pumpAndSettle();
+    expect(calls, [1, 1]);
+    expect(find.byWidgetPredicate((w) => w is DiscoverThumbnail && w.url == image),
+        findsOneWidget);
+    expect(find.text('search.retry'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('old and new extension schemas round trip without inventing episode metadata',(){
     final legacy=ExtensionDetail.fromJson({'title':'Old','episodes':[{
       'title':'Capitulos','urls':[{'name':'1','url':'/1'}]}]});
