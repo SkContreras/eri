@@ -24,6 +24,25 @@ Uri? episodePage(String? url) {
   return uri.path.isEmpty ? uri.replace(path: '/') : uri;
 }
 
+/// Resolve detail links against the configured site. Only AnimeYT has a
+/// known search route here. Never forward a query to a guessed endpoint.
+Uri? extensionDocument(String site, {String? detail, String query = ''}) {
+  final base = episodePage(site);
+  if (base == null) return null;
+  if (detail != null) {
+    if (detail.isEmpty || detail.length > 8192 || detail.startsWith('//') ||
+        RegExp(r'[\x00-\x20\\]').hasMatch(detail)) return null;
+    final link = Uri.tryParse(detail);
+    if (link == null || (link.hasScheme && !link.hasAuthority)) return null;
+    final page = episodePage(base.resolveUri(link).toString());
+    return page?.origin == base.origin ? page : null;
+  }
+  if (base.host != 'animeyt.cc') return base;
+  final term = query.trim();
+  return term.isEmpty ? base.resolve('/tv/') :
+      episodePage(base.resolve('/').replace(queryParameters: {'s': term}).toString());
+}
+
 class EpisodeEngines {
   EpisodeEngines(this.key, {this.preferred = EpisodeEngine.auto,
       this.sessions = EpisodeSessionMode.temporary, this.remember = true});

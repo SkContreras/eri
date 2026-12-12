@@ -53,11 +53,6 @@ dependencies:
   # Home YouTube preview host (D4); keep exact version until native validation.
   webview_core: 1.1.0
   flutter_inappwebview: ^6.0.0
-  # Windows implementation; retain while cross-platform support is required.
-  flutter_windows_webview:
-    git:
-      url: https://github.com/MiaoMint/flutter_windows_webview
-      ref: 096d24d88454819b9f8a94af14a130cb372fa5ae
   webview_cookie_manager: ^2.0.6
   html: ^0.15.4
   xpath_selector_html_parser: ^3.0.1

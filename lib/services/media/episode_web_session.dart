@@ -43,7 +43,8 @@ class WebVideoSample {
 /// At most one native web surface. Admission is owned by the episode lease.
 /// IDs also invalidate late load notifications and asynchronous COM creation.
 class EpisodeWebSession extends ChangeNotifier {
-  EpisodeWebSession({this.onPlayback, this.onFailure, this.allowed});
+  EpisodeWebSession({this.onPlayback, this.onFailure, this.allowed, this.browsing = false});
+  final bool browsing;
   final VoidCallback? onPlayback, onFailure;
   final bool Function()? allowed;
   static const channel = MethodChannel('sameeri/episode_web');
@@ -66,6 +67,8 @@ class EpisodeWebSession extends ChangeNotifier {
     for (final s in WebServer.values) if ((_serverMask & (1 << s.index)) != 0) s,
   ];
   bool get confirmed => _confirmed;
+  WebServer? get alternative => servers.where((s) => s != server &&
+      !observations.containsKey(s)).firstOrNull;
   bool get denied => httpStatus == 401 || httpStatus == 403 || httpStatus == 429;
   String? _profile;
   EpisodeSessionMode? _mode;
@@ -196,6 +199,9 @@ class EpisodeWebSession extends ChangeNotifier {
       if (next == null) return;
     }
     if (_requested != null && selected != _requested) return;
+    // A catalog without a video needs no recurring media queries. Navigation
+    // restarts discovery, and the user can inspect a late dynamic player.
+    if (browsing && values.isEmpty) _poll?.cancel();
     final old = (server, _serverMask, playback, sample?.resolution, _requested);
     if (server != selected) {
       _confirmed = false;
@@ -208,6 +214,7 @@ class EpisodeWebSession extends ChangeNotifier {
     final prev = sample;
     sample = next;
     if (next == null) {
+      _stationary = 0;
       playback = phase == 3 ? WebPlayback.mediaError : phase == 1 ?
           WebPlayback.openPlayer : _misses >= 6 ? WebPlayback.unverified : WebPlayback.waiting;
     } else if (!next.playing || next.ended) {
@@ -239,16 +246,24 @@ class EpisodeWebSession extends ChangeNotifier {
     if (allowed?.call() == false) { _fail(blocked: true); return; }
     // Limit initial probing even when a provider never responds.
     if (_misses >= 6) {
-      if (_requested != null || playback == WebPlayback.waiting) {
-        _requested = null;
-        playback = WebPlayback.unverified;
-        notifyListeners();
+      if (_requested != null || playback == WebPlayback.waiting || playback == WebPlayback.playing) {
+        _unverified();
       }
       return;
     }
     _misses++;
     unawaited(_send('sample', _id));
-    _poll = Timer(Duration(seconds: playback == WebPlayback.playing ? 8 : 2), inspect);
+    final delay = playback == WebPlayback.playing ? 8 : _misses <= 2 ? 1 : 2;
+    _poll = Timer(Duration(seconds: delay), inspect);
+  }
+
+  void _unverified() {
+    final target = _requested ?? server;
+    if (target != null) observations[target] = WebPlayback.unverified;
+    _requested = null;
+    sample = null;
+    playback = WebPlayback.unverified;
+    notifyListeners();
   }
 
   void refresh() {
@@ -262,6 +277,7 @@ class EpisodeWebSession extends ChangeNotifier {
     final id = _id;
     _poll?.cancel();
     _requested = target;
+    observations[target] = WebPlayback.waiting;
     _confirmed = false;
     sample = null;
     playback = WebPlayback.waiting;
@@ -269,9 +285,7 @@ class EpisodeWebSession extends ChangeNotifier {
     final ok = await _send('server', id, {'server': target.id});
     if (!_active || _id != id || _requested != target) return;
     if (!ok) {
-      _requested = null;
-      playback = WebPlayback.unverified;
-      notifyListeners();
+      _unverified();
     } else {
       refresh();
     }

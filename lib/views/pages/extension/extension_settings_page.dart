@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:jiruhub/services/media/episode_engines.dart';
@@ -515,10 +517,17 @@ class _EpisodeSettingsState extends State<_EpisodeSettings> {
           es ? 'Desactivar web integrada' : 'Disable embedded web': EpisodeSessionMode.disabled,
         },
         buildGroupValue: () => prefs.sessions,
-        buildSubtitle: () => es ? 'Perfil exclusivo de esta extensión. La sesión temporal se cierra al salir del episodio.'
-            : 'Separate extension profile. The temporary session ends when you leave the episode.',
+        buildSubtitle: () => es ? 'El catálogo, las fichas y los episodios usan el perfil de esta extensión. La sesión temporal se borra al cerrar el visor.'
+            : 'Catalog, details and episodes use this extension’s profile. Temporary data is cleared when the viewer closes.',
         applyValue: (value) async { prefs.sessions = value; await _save(); },
       ),
+      if (!clearing && SearchSourceAccess.canOpen(widget.package) && extensionDocument(widget.site) != null)
+        SettingsTile(isCard: true,
+          title: prefs.sessions == EpisodeSessionMode.disabled
+              ? (es ? 'Abrir catálogo en navegador externo' : 'Open catalog in external browser')
+              : (es ? 'Abrir catálogo web' : 'Open web catalog'),
+          buildSubtitle: () => widget.site,
+          onTap: () => openExtensionWeb(context, widget.package)),
       SettingsSwitchTile(isCard: true, title: es ? 'Recordar el motor por servidor' : 'Remember player per server',
         buildSubtitle: () => es ? 'En automático, recuerda durante siete días qué motor reprodujo el video.'
             : 'In automatic mode, remember confirmed playback for seven days.',

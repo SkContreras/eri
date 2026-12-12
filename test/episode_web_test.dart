@@ -42,6 +42,20 @@ void main() {
     }
   });
 
+  test('web details are same-origin and only AnimeYT receives the explicit search', () {
+    const site = 'https://animeyt.cc';
+    expect(extensionDocument(site)?.toString(), '$site/tv/');
+    expect(extensionDocument(site, query: '  A & B #2  ')?.queryParameters, {'s': 'A & B #2'});
+    expect(extensionDocument(site, detail: '/tv/river/'), Uri.parse('$site/tv/river/'));
+    expect(extensionDocument(site, detail: '$site/tv/river/'), Uri.parse('$site/tv/river/'));
+    expect(extensionDocument('https://other.example/home', query: 'private')?.toString(),
+        'https://other.example/home');
+    for (final bad in ['//outside.example', 'https://animeyt.cc.evil.example/', '$site:444/tv/',
+        'https://name@animeyt.cc/', r'/\outside.example', 'http://animeyt.cc/', '/a.mp4', 'file:///a']) {
+      expect(extensionDocument(site, detail: bad), isNull, reason: bad);
+    }
+  });
+
   test('bounded buffer respects economy and quality without overriding the decoder', () {
     final data = episodeBufferPolicy(SourceMode.data);
     final high = episodeBufferPolicy(SourceMode.quality);
@@ -89,6 +103,62 @@ void main() {
     for (final value in ['[]','{}','null','[0,0,0,0,1,0]','[1,2,9000,100,1,0]',
         '[1920,1080,-5,10000,0,0]', '[1920,1080,10,10000,0,3]','not-json']) {
       expect(WebVideoSample.parse(value), isNull);
+    }
+  });
+
+  testWidgets('HTTP failure, stalled iframe, stale server replies and actual recovery', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = EpisodeWebSession.channel;
+    final log = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async { log.add(call); return true; });
+    final web = EpisodeWebSession();
+    try {
+      await web.open(page, '/fake', EpisodeSessionMode.temporary);
+      final id = (log.first.arguments as Map)['id'];
+      Future<void> fire(String kind, String data) async {
+        await messenger.handlePlatformMessage(channel.name,
+          channel.codec.encodeMethodCall(MethodCall('event', {'id':id, 'kind':kind, 'data':data})), null);
+        await tester.pump();
+      }
+      await fire('ready', '403');
+      expect(web.denied, isTrue);
+      await fire('sample', '[7,4,1,3,160,90,500,5000,1,0]');
+      expect(web.sample, isNull);
+      expect(log.any((e) => e.method == 'sample'), isFalse);
+      await fire('navigation', '');
+      await fire('ready', '200');
+      await fire('sample', '[7,1,0,0]');
+      expect(web.playback, WebPlayback.openPlayer);
+      await fire('sample', '[7,3,2,1]'); // current server missing from the mask
+      expect(web.servers, isEmpty);
+      for (var i = 0; i < 4; i++) {
+        await fire('sample', '[7,4,1,3,160,90,0,5000,1,0]');
+      }
+      expect(web.playback, WebPlayback.stalled);
+      expect(web.confirmed, isFalse);
+      expect(web.alternative, WebServer.omega);
+      final count = log.length;
+      await tester.pump(const Duration(seconds: 30));
+      await web.selectServer(WebServer.mega);
+      expect(log.length, count);
+      await web.selectServer(WebServer.omega);
+      await fire('sample', '[7,3,1,3]');
+      expect(web.requested, WebServer.omega);
+      await fire('sample', '[7,4,2,3,160,90,100,5000,1,0]');
+      expect(web.confirmed, isFalse);
+      await fire('sample', '[7,4,2,3,160,90,900,5000,1,0]');
+      expect(web.confirmed, isTrue);
+      expect(web.playback, WebPlayback.playing);
+      expect(web.observations[WebServer.byse], WebPlayback.stalled);
+      await fire('sample', '[7,4,2,3,160,90,900,5000,0,0]');
+      expect(web.playback, WebPlayback.paused);
+      await fire('navigation', '');
+      expect(web.observations, isEmpty);
+      expect(web.confirmed, isFalse);
+    } finally {
+      await web.stop();
+      web.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
     }
   });
 

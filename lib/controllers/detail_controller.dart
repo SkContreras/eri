@@ -15,7 +15,7 @@ import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:flutter_windows_webview/flutter_windows_webview.dart';
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
@@ -233,47 +233,12 @@ class DetailPageController extends GetxController {
   }
 
   List<Widget> desktopActions() => [
-      fluent.IconButton(
-        icon: const Icon(fluent.FluentIcons.pop_expand),
+      Builder(builder: (context) => fluent.IconButton(
+        icon: const Icon(Icons.public),
         onPressed: () async {
-          if (!_sourceAvailable) return;
-          final base = Uri.tryParse(extension!.webSite);
-          final relative = Uri.tryParse(url);
-          if (base == null || relative == null || !base.hasAuthority ||
-              (base.scheme != 'http' && base.scheme != 'https')) return;
-          final destination = base.resolveUri(relative);
-          if (destination.host != base.host || destination.userInfo.isNotEmpty ||
-              (destination.scheme != 'http' && destination.scheme != 'https')) return;
-          if (!Platform.isWindows) {
-            await ExternalBrowserService.openWeb(destination.toString());
-            return;
-          }
-          final webview = FlutterWindowsWebview();
-          await webview.setUA(JiruHubStorage.getUASetting().toString());
-          if (!_sourceAvailable) return;
-          webview.launchWebview(
-            destination.toString(),
-            WebviewOptions(
-              onNavigation: (url) {
-                if (!_sourceAvailable || Uri.tryParse(url)?.host != base.host) {
-                  return false;
-                }
-                webview.getCookies(url).then((value) async {
-                  if (!_sourceAvailable) return;
-                  runtime.value!.setCookie(
-                    value.entries
-                        .map((e) => '${e.key}=${e.value}')
-                        .toList()
-                        .join(';'),
-                  );
-                });
-
-                return false;
-              },
-            ),
-          );
+          if (_sourceAvailable) await openExtensionWeb(context, package, detail: url);
         },
-      ),
+      )),
       fluent.FlyoutTarget(
         controller: _flyoutController,
         child: fluent.IconButton(

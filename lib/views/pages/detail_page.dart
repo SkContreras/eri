@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
+import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
@@ -922,6 +924,16 @@ class _DetailPageState extends State<DetailPage> {
           onPressed: c.isLoading.value ? null : c.onRefresh,
           child: Text('search.retry'.i18n),
         ),
+        if (EpisodeEngines.supported && c.sourceAvailable &&
+            extensionDocument(c.runtime.value!.extension.webSite, detail: c.url) != null)
+          TextButton.icon(
+            icon: const Icon(Icons.public),
+            label: Text(Localizations.localeOf(context).languageCode == 'es'
+                ? 'Abrir ficha web' : 'Open web details'),
+            onPressed: () {
+              if (c.sourceAvailable) openExtensionWeb(context, c.package, detail: c.url);
+            },
+          ),
       ],
     ),
   );

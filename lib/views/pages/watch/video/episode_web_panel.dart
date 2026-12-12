@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' show Obx;
+import 'package:jiruhub/views/widgets/extension/web_surface.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/services/media/episode_web_session.dart';
@@ -15,67 +16,15 @@ class EpisodeWebPanel extends StatefulWidget {
   State<EpisodeWebPanel> createState() => _EpisodeWebPanelState();
 }
 
-class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingObserver {
-  final _surface = GlobalKey();
-  bool _background = false, _queued = false, _servers = false;
-  Animation<double>? _routeAnimation;
+class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
+  bool _servers = false;
   late final c = widget.controller;
   late final web = c.web;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _routeAnimation?.removeListener(_schedule);
-    _routeAnimation = ModalRoute.of(context)?.animation;
-    _routeAnimation?.addListener(_schedule);
-    _schedule();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _background = state == AppLifecycleState.hidden || state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached;
-    if (_background) web.visible(false);
-    _schedule();
-  }
-
-  void _schedule() {
-    if (_queued) return;
-    _queued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _queued = false;
-      if (!mounted) return;
-      final box = _surface.currentContext?.findRenderObject() as RenderBox?;
-      final shown = !_background && (ModalRoute.of(context)?.isCurrent ?? true) &&
-          (_routeAnimation?.isCompleted ?? true) && box != null && box.hasSize && !box.size.isEmpty;
-      if (!shown) { web.visible(false); return; }
-      final origin = box.localToGlobal(Offset.zero);
-      final dpr = View.of(context).devicePixelRatio;
-      web.layout((origin.dx*dpr).round(), (origin.dy*dpr).round(),
-          (box.size.width*dpr).round(), (box.size.height*dpr).round());
-      web.visible(true);
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  @override
-  void dispose() {
-    _routeAnimation?.removeListener(_schedule);
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final es = Localizations.localeOf(context).languageCode == 'es';
     final width = MediaQuery.sizeOf(context).width;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     return Theme(
       data: ThemeData.dark(useMaterial3: true),
       child: Material(color: const Color(0xff101117), child: ListenableBuilder(
@@ -89,7 +38,6 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
           final blocked = web.state == EpisodeWebState.blocked;
           final loading = web.state == EpisodeWebState.loading;
           final size = web.sample?.resolution;
-          _schedule();
           return Column(children: [
             SizedBox(height: 52, child: Row(children: [
               IconButton(tooltip: es ? 'Volver' : 'Back', icon: const Icon(Icons.arrow_back),
@@ -135,9 +83,8 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
                   )),
               ])),
             if (loading) const LinearProgressIndicator(minHeight: 2),
-            Expanded(child: LayoutBuilder(builder: (context, constraints) {
-              if (pixelRatio > 0 && constraints.hasBoundedWidth) _schedule();
-              return SizedBox.expand(key: _surface, child: active
+            if (web.state == EpisodeWebState.ready) WebPlaybackBar(session: web),
+            Expanded(child: WebSurface(session: web, child: active
                   ? const ColoredBox(color: Colors.black)
                   : Center(child: SingleChildScrollView(padding: const EdgeInsets.all(16),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -154,8 +101,7 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> with WidgetsBindingOb
                           OutlinedButton(onPressed: c.openBrowserPlayback,
                               child: Text(es ? 'Abrir en el navegador' : 'Open in browser')),
                         ]),
-                      ]))));
-            })),
+                      ]))))),
           ]);
         }),
       )),

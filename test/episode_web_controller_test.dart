@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -36,6 +37,73 @@ void main() {
     await settings.changes.close();
     await temp.delete(recursive: true);
   });
+  testWidgets('catalog opens on demand, handles navigation, switches providers and revokes access', (tester) async {
+    const package = 'animeyt.cc';
+    final source = ExtensionService()..extension = Extension(
+      package: package, webSite: 'https://animeyt.cc', name: 'AnimeYT',
+      author: 'Test', version: '1', lang: 'es', license: 'MIT', type: ExtensionType.bangumi,
+    );
+    ExtensionUtils.runtimes[package] = source;
+    const channel = EpisodeWebSession.channel;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async { calls.add(call); return true; });
+    try {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>
+        TextButton(onPressed: () => openExtensionWeb(context, package, query: 'One Piece'),
+            child: const Text('Catalog'))))));
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Catalog'));
+      await tester.pump();
+      await tester.pump();
+      final opened = calls.singleWhere((c) => c.method == 'open').arguments as Map;
+      expect(Uri.parse(opened['url'] as String).queryParameters['s'], 'One Piece');
+      expect(opened['mode'], 'temporary');
+      expect(PlaybackIsolation.shared.episodeReserved, isTrue);
+      Future<void> fire(String kind, String data) async {
+        await messenger.handlePlatformMessage(channel.name, channel.codec.encodeMethodCall(
+            MethodCall('event', {'id': opened['id'], 'kind': kind, 'data': data})), null);
+        await tester.pump();
+      }
+      await fire('ready', '200');
+      await fire('sample', '[]');
+      await tester.pump(const Duration(seconds: 20));
+      expect(calls.where((c) => c.method == 'sample'), hasLength(1));
+      await fire('navigation', '');
+      await fire('ready', '403');
+      expect(find.textContaining('HTTP 403'), findsOneWidget);
+      await tester.tap(find.byTooltip('Reload'));
+      expect(calls.last.method, 'reload');
+      await fire('navigation', '');
+      await fire('ready', '200');
+      await fire('sample', '[7,3,1,3]');
+      expect(find.text('Byse · Video error'), findsOneWidget);
+      expect(find.textContaining('MEGA'), findsNothing);
+      await tester.tap(find.text('Try Omega'));
+      await tester.pump();
+      expect((calls.singleWhere((c) => c.method == 'server').arguments as Map)['server'], 2);
+      await fire('sample', '[7,4,2,3,160,90,10,5000,1,0]');
+      expect(find.text('Playing'), findsNothing);
+      await fire('sample', '[7,4,2,3,160,90,810,5000,1,0]');
+      expect(find.text('Playing'), findsOneWidget);
+      expect(find.text('160×90'), findsOneWidget);
+      ExtensionUtils.runtimes.remove(package);
+      ExtensionUtils.runtimeChanges.value++;
+      await tester.pump();
+      expect(calls.last.method, 'close');
+      expect(find.text('Source no longer available.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(PlaybackIsolation.shared.episodeReserved, isFalse);
+      expect(calls.where((c) => c.method == 'close'), hasLength(1));
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      ExtensionUtils.runtimes.remove(package);
+      messenger.setMockMethodCallHandler(channel, null);
+    }
+  });
+
   testWidgets('web-only episode mounts without mpv, reports native bounds and closes with its lease', (tester) async {
     const title = 'Sameeri web fixture';
     final service = ExtensionService()..extension = Extension(

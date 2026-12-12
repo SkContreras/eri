@@ -37,6 +37,10 @@ Future<void> runEpisodeWebProbe() async {
       try {
         if (request.headers.host != '127.0.0.1') {
           response.statusCode = 403;
+        } else if (name == 'denied') {
+          response.statusCode = 403;
+          response.headers.contentType = ContentType.html;
+          response.write('<p>Access denied</p>');
         } else if (pages.contains(name)) {
           cookies[name!] = request.cookies.any((c) => c.name == 'fixture' && c.value == 'one');
           if (name == 'one') response.cookies.add(Cookie('fixture', 'one')..path = '/'..maxAge = 600);
@@ -110,7 +114,7 @@ Future<void> runEpisodeWebProbe() async {
           stats['firstFailed'] = true;
           await session.selectServer(WebServer.omega);
         }
-        session.refresh();
+        // Exercise the production polling cadence, without manual refresh.
         final s = session.sample;
         if (s != null && s.width == 160 && s.height == 90 && s.playing && s.positionMs > 100 && session.confirmed) break;
       }
@@ -144,6 +148,15 @@ Future<void> runEpisodeWebProbe() async {
       await session.stop();
       session.visible(true);
       await Future<void>.delayed(const Duration(milliseconds: 350));
+    }
+    await session.open(base.resolve('denied'), '${temp.path}/b', EpisodeSessionMode.temporary);
+    final wait = Stopwatch()..start();
+    while (session.state == EpisodeWebState.loading && wait.elapsed < const Duration(seconds: 12)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    stats['deniedStatus'] = session.httpStatus;
+    if (!session.denied || session.httpStatus != 403 || session.confirmed || session.sample != null) {
+      throw StateError('HTTP denial was not distinguished from playback');
     }
     stats['rssAfter'] = ProcessInfo.currentRss;
     stats['ok'] = cookies['one'] == false && cookies['two'] == false && cookies['three'] == true;
