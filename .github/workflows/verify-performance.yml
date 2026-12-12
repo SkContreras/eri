@@ -3,7 +3,7 @@ name: Comprobar optimizaciones
 on:
   push:
     branches: [codex/performance-cleanup, perf/global-integration]
-    paths: ['lib/**', 'test/**', '.github/workflows/verify-performance.yml']
+    paths: ['lib/**', 'test/**', 'Web/**', 'tools/**', 'pubspec.*', '.github/workflows/verify-performance.yml']
   pull_request:
     paths:
       - 'lib/**'
@@ -80,16 +80,13 @@ jobs:
             lib/data/services/unified_catalog_store.dart \
             lib/data/services/unified_episode_catalog.dart \
             lib/data/services/unified_playback_selection.dart \
-            lib/main.dart \
             lib/services/media/playback_lifecycle.dart \
             lib/services/media/torrent_lease.dart \
             lib/utils/buffered_log_writer.dart \
-            lib/utils/extension.dart \
             lib/utils/i18n.dart \
             lib/utils/log.dart \
             lib/views/dialogs/anilist_binding_dialog.dart \
             lib/views/dialogs/tmdb_binding.dart \
-            lib/views/pages/favorites_page.dart \
             lib/views/pages/settings/settings_page.dart \
             lib/views/pages/tracking/anilist_more_page.dart \
             lib/views/pages/tracking/anilist_tracking_page.dart \
@@ -116,7 +113,12 @@ jobs:
             test/playback_resource_lifecycle_test.dart \
             test/preview_visibility_observer_test.dart \
             test/tracking_data_lifecycle_test.dart \
-            test/unified_episode_catalog_test.dart
+            test/unified_episode_catalog_test.dart \
+            lib/controllers/home_catalog_controller.dart \
+            lib/views/widgets/home/streaming_home.dart \
+            test/home_catalog_controller_test.dart \
+            test/extension_parser_test.dart \
+            test/discover_network_test.dart
       - name: Probar la compatibilidad de fuentes y reproducción web
         if: success() || failure()
         run: node --test test/*.test.cjs

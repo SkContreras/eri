@@ -26,8 +26,11 @@ class HomeCatalogController extends ChangeNotifier {
     final refresh = _deferred;
     if (visible && refresh != null) {
       _deferred = null;
+      final generation = _generation;
       scheduleMicrotask(() {
-        if (_enabled) unawaited(_request(refresh: refresh));
+        if (_enabled && _generation == generation) {
+          unawaited(_request(refresh: refresh));
+        }
       });
     }
   }
@@ -88,6 +91,11 @@ class HomeCatalogController extends ChangeNotifier {
         await _request(refresh: true);
       } finally {
         queued.complete();
+      }
+      // A hidden route defers the second load without publishing a loading
+      // state. Publish the completed first one for listeners on return.
+      if (generation == _generation && !_visible && _deferred != null) {
+        notifyListeners();
       }
       return;
     }

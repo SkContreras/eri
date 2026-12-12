@@ -108,10 +108,10 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
             if (!c.anilistIsLogin.value) {
               return const SizedBox.shrink();
             }
-            return PopupMenuButton(
+            return PopupMenuButton<String>(
               itemBuilder: (context) {
                 return [
-                  PopupMenuItem(
+                  PopupMenuItem<String>(
                     child: Text("common.logout".i18n),
                     onTap: () {
                       c.logoutAniList();

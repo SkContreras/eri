@@ -96,12 +96,13 @@ class AppResources with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_active) return;
     if (!appVisible(state)) {
-      if (!_hidden)
+      if (!_hidden) {
         _hide ??= Timer(const Duration(seconds: 10), () {
           _hide = null;
           _hidden = true;
           _apply();
         });
+      }
     } else {
       _hide?.cancel();
       _hide = null;

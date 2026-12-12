@@ -127,6 +127,33 @@ void main() {
     }
   });
 
+  test('closing detaches playback workers before native disposal finishes', () async {
+    final native = _NativePlayer()..disposing = Completer<void>();
+    final isolation = PlaybackIsolation();
+    final lease = isolation.reserveEpisode();
+    final controller = _Controller(Player(platformPlayer: native), lease);
+    controller.onInit();
+    native.videoReady.complete();
+    await controller.playbackStarted.future;
+    final close = controller.close();
+    try {
+      await native.disposeStarted.future;
+      // A stale sidebar event must not call play() a second time or mutate
+      // the sidebar after ownership was transferred to the shutdown path.
+      controller.isOpenSidebar.value = true;
+      controller.showSidebar.value = true;
+      controller.showSidebar.value = false;
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isOpenSidebar.value, isTrue);
+      expect(native.disposals, 1);
+    } finally {
+      native.disposing!.complete();
+      await close;
+      controller.onClose();
+      isolation.dispose();
+    }
+  });
+
   test('shutdown waits for episode disposal and cancels a pending setup',
       () async {
     final native = _NativePlayer()..disposing = Completer<void>();

@@ -137,7 +137,8 @@ class VideoPlayerController extends GetxController {
   final int extractionMs;
   PlaybackQualitySession? _qualitySession;
   Stopwatch? _qualityClock;
-  StreamSubscription<bool>? _playingSubscription;
+  final _playerSubscriptions = <StreamSubscription<dynamic>>[];
+  final _settingWorkers = <Worker>[];
   late final _samplingTimers = PlaybackSamplingTimers(
     onQuality: () {
       _sampleQuality();
@@ -608,6 +609,7 @@ class VideoPlayerController extends GetxController {
       if (_closing) return;
       await np.setProperty(
           'demuxer-lavf-o', 'reconnect=0,reconnect_delay_max=0');
+      if (_closing || !playbackLease.isActive) return;
       if (EpisodeEngines.supported) {
         _buffer = EpisodeBufferSession(np, sourceMode);
         _subtitleRenderer = EpisodeSubtitleRenderer(np, (visible) {
@@ -628,7 +630,7 @@ class VideoPlayerController extends GetxController {
     if (!_closing) nativeReady.value = true;
   }
 
-  _initSettings() {
+  void _initSettings() {
     subtitleFontSize.value =
         (JiruHubStorage.getSetting(SettingKey.subtitleFontSize) as num?)?.toDouble() ?? 46.0;
     subtitleFontColor.value = Color(
@@ -642,65 +644,65 @@ class VideoPlayerController extends GetxController {
     subtitleBackgroundOpacity.value = (JiruHubStorage.getSetting(SettingKey.subtitleBackgroundOpacity) as num?)?.toDouble() ?? .5;
     subtitleTextAlign.value = TextAlign.values[((JiruHubStorage.getSetting(SettingKey.subtitleTextAlign) as int?) ?? TextAlign.center.index).clamp(0,TextAlign.values.length-1).toInt()];
 
-    ever(subtitleFontSize, (callback) {
+    _settingWorkers.add(ever(subtitleFontSize, (callback) {
       JiruHubStorage.setSetting(SettingKey.subtitleFontSize, callback);
-    });
-    ever(subtitleFontColor, (callback) {
+    }));
+    _settingWorkers.add(ever(subtitleFontColor, (callback) {
       JiruHubStorage.setSetting(
         SettingKey.subtitleFontColor,
         callback.value,
       );
-    });
-    ever(subtitleFontWeight, (callback) {
+    }));
+    _settingWorkers.add(ever(subtitleFontWeight, (callback) {
       JiruHubStorage.setSetting(
         SettingKey.subtitleFontWeight,
         callback == FontWeight.bold ? 'bold' : 'normal',
       );
-    });
-    ever(subtitleBackgroundColor, (callback) {
+    }));
+    _settingWorkers.add(ever(subtitleBackgroundColor, (callback) {
       JiruHubStorage.setSetting(
         SettingKey.subtitleBackgroundColor,
         callback.value,
       );
-    });
-    ever(subtitleBackgroundOpacity, (callback) {
+    }));
+    _settingWorkers.add(ever(subtitleBackgroundOpacity, (callback) {
       JiruHubStorage.setSetting(
         SettingKey.subtitleBackgroundOpacity,
         callback,
       );
-    });
-    ever(subtitleTextAlign, (callback) {
+    }));
+    _settingWorkers.add(ever(subtitleTextAlign, (callback) {
       JiruHubStorage.setSetting(
         SettingKey.subtitleTextAlign,
         callback.index,
       );
-    });
+    }));
   }
 
-  _initPlayer() {
+  void _initPlayer() {
     // 切换剧集
-    ever(index, (callback) {
+    _settingWorkers.add(ever(index, (callback) {
       if(segmented){if(index.value!=playIndex)index.value=playIndex;return;}
       play();
-    });
+    }));
 
     // 切换倍速
-    ever(currentSpeed, (callback) {
+    _settingWorkers.add(ever(currentSpeed, (callback) {
       _nativePlayer?.setRate(callback);
-    });
+    }));
 
     // 显示剧集列表
-    ever(showSidebar, (callback) {
+    _settingWorkers.add(ever(showSidebar, (callback) {
       if (!showSidebar.value) {
         isOpenSidebar.value = false;
       }
-    });
+    }));
 
   }
 
   void _listenToPlayer() {
     // 自动切换下一集
-    player.stream.completed.listen((event) {
+    _playerSubscriptions.add(player.stream.completed.listen((event) {
       if (_closing || _qualityChanging || isGettingWatchData.value) return;
       if(segmented){
         if(event&&_windowReady){
@@ -730,14 +732,18 @@ class VideoPlayerController extends GetxController {
       if (!player.state.buffering) {
         index.value++;
       }
-    });
+    }));
 
     // A stream can change width, pixel aspect or rotation at constant height.
-    player.stream.videoParams.listen((_) => _refreshResolution());
+    _playerSubscriptions.add(
+      player.stream.videoParams.listen((_) => _refreshResolution()),
+    );
 
     // 自动恢复上次播放进度
-    player.stream.duration.listen((event) async {
-      if (_closing || segmented || _isAutoSeekPosition || event.inSeconds == 0) {
+    _playerSubscriptions.add(player.stream.duration.listen((event) async {
+      if (_closing) return;
+      if (dlnaDevice.value == null) duration.value = displayDuration(event);
+      if (segmented || _isAutoSeekPosition || event.inSeconds == 0) {
         return;
       }
 
@@ -765,33 +771,25 @@ class VideoPlayerController extends GetxController {
         player.seek(Duration(seconds:seconds));
         sendMessage(Message(Text('video.resume-last-playback'.i18n)));
       }
-    });
+    }));
 
     // Some servers announce embedded subtitles after the first video frame.
-    player.stream.tracks.listen((event) {
+    _playerSubscriptions.add(player.stream.tracks.listen((event) {
       if (_awaitingSubtitle && !_closing) _restoreSubtitle(event.subtitle);
-    });
-
-    // 总时长监听
-    player.stream.duration.listen((event) {
-      if (dlnaDevice.value != null) {
-        return;
-      }
-      duration.value = displayDuration(event);
-    });
+    }));
 
     // 监听播放状态
-    _playingSubscription = player.stream.playing.listen((event) {
+    _playerSubscriptions.add(player.stream.playing.listen((event) {
       if (_closing) return;
       _syncSamplingTimers(event);
       if (dlnaDevice.value != null) {
         return;
       }
       isPlaying.value = event;
-    });
+    }));
 
     // 监听进度
-    player.stream.position.listen((event) {
+    _playerSubscriptions.add(player.stream.position.listen((event) {
       if (dlnaDevice.value != null) {
         return;
       }
@@ -800,10 +798,10 @@ class VideoPlayerController extends GetxController {
         _lastPhysical=event.inSeconds;
         if(event.inMilliseconds>=playbackWindow!.segment.end*1000)unawaited(_finishWindow());
       }
-    });
+    }));
 
     // 错误监听 — detectar fallo de reproducción
-    player.stream.error.listen((event) {
+    _playerSubscriptions.add(player.stream.error.listen((event) {
       if(_closing||_recovering)return;
       logger.severe('media_kit error: $event');
       // A rendition may fail during a manual switch. The switch owns the
@@ -827,7 +825,7 @@ class VideoPlayerController extends GetxController {
           }
         }
       }
-    });
+    }));
   }
 
   // 播放
@@ -985,9 +983,10 @@ class VideoPlayerController extends GetxController {
         _loadEpisodeSubtitles();
       }
     } on StartServerException catch (_) {
+      if (!current()) return;
       // 如果是 启动 bt server 失败
       if (Platform.isAndroid) {
-        await showDialog(
+        await showDialog<void>(
           context: currentContext,
           builder: (context) => const BTDialog(),
         );
@@ -999,7 +998,7 @@ class VideoPlayerController extends GetxController {
       }
 
       // 延时 3 秒再重试
-      await Future.delayed(const Duration(seconds: 3));
+      await Future<void>.delayed(const Duration(seconds: 3));
       if (current()) play();
       return;
     } catch (e) {
@@ -1395,7 +1394,7 @@ class VideoPlayerController extends GetxController {
   }
 
   // 播放 torrent 媒体文件
-  playTorrentFile(String file) {
+  void playTorrentFile(String file) {
     if (_closing) return;
     currentTorrentFile.value = file;
     (player.platform as NativePlayer).setProperty("network-timeout", "60");
@@ -1403,9 +1402,11 @@ class VideoPlayerController extends GetxController {
   }
 
   // 切换全屏
-  toggleFullscreen() async {
-    await WindowManager.instance.setFullScreen(!isFullScreen.value);
-    isFullScreen.value = !isFullScreen.value;
+  Future<void> toggleFullscreen() async {
+    if (_closing) return;
+    final target = !isFullScreen.value;
+    await WindowManager.instance.setFullScreen(target);
+    if (!_closing) isFullScreen.value = target;
   }
 
   // 切换画质
@@ -1583,7 +1584,7 @@ class VideoPlayerController extends GetxController {
   }
 
   // 切换侧边栏
-  toggleSideBar(SidebarTab tab) {
+  void toggleSideBar(SidebarTab tab) {
     if (showSidebar.value) {
       showSidebar.value = false;
       return;
@@ -1775,18 +1776,18 @@ class VideoPlayerController extends GetxController {
         play: false,
       );
       // Esperar a que mpv procese el open antes de stop()
-      await Future.delayed(const Duration(milliseconds: 300));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       if (!current()) return;
       await player.stop();
       // Esperar a que el stop complete (estado 'idle') antes de retornar
       // Si retornamos muy rápido y el usuario navega atrás, video_output_dispose
       // puede correr mientras el stop aún está en progreso → crash
-      await Future.delayed(const Duration(milliseconds: 500));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       logger.info('_safePlayerInit completado');
     } catch (e) {
       logger.severe('_safePlayerInit error: $e');
       try {
-        await Future.delayed(const Duration(milliseconds: 500));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
         if (!current()) return;
         await player.stop();
       } catch (_) {}
@@ -1794,7 +1795,7 @@ class VideoPlayerController extends GetxController {
   }
 
   // 播放器相关操作
-  playOrPause() async {
+  Future<void> playOrPause() async {
     if (_closing||segmented&&(!_windowReady||_segmentFinishing)) return;
     if (dlnaDevice.value == null) {
       player.playOrPause();
@@ -1807,7 +1808,7 @@ class VideoPlayerController extends GetxController {
     }
   }
 
-  seek(Duration duration) async {
+  Future<void> seek(Duration duration) async {
     if (_closing) return;
     _noteQualitySeek();
     if (dlnaDevice.value == null) {
@@ -1815,9 +1816,13 @@ class VideoPlayerController extends GetxController {
       else await player.seek(duration);
       return;
     }
-    final curr = await dlnaDevice.value!.position();
+    final device = dlnaDevice.value!;
+    final generation = _dlnaGeneration;
+    final curr = await device.position();
+    if (_closing || generation != _dlnaGeneration ||
+        !identical(device, dlnaDevice.value)) return;
     final diff = duration - position.value;
-    await dlnaDevice.value!.seekByCurrent(curr, diff.inSeconds);
+    await device.seekByCurrent(curr, diff.inSeconds);
   }
 
   Future<void> close() => _shutdownRegistration.close();
@@ -1829,7 +1834,15 @@ class VideoPlayerController extends GetxController {
     final stopWeb = web.stop();
     _buffer?.cancel();
     _samplingTimers.dispose();
-    final cancelPlaying = _playingSubscription?.cancel();
+    for (final worker in _settingWorkers) {
+      worker.dispose();
+    }
+    _settingWorkers.clear();
+    final cancellations = [
+      for (final subscription in _playerSubscriptions) subscription.cancel(),
+      if (_tastePermission != null) _tastePermission!.cancel(),
+    ];
+    _playerSubscriptions.clear();
     final cancelSubtitles = _subtitleChanges?.cancel();
     final stopRenderer = _subtitleRenderer?.close();
     _cancelTorrentLoad('Player closed');
@@ -1843,14 +1856,13 @@ class VideoPlayerController extends GetxController {
     _recoveryTimer?.cancel();
     try {
     await Future.wait<void>([
-      if (cancelPlaying != null) cancelPlaying,
+      ...cancellations,
       if (cancelSubtitles != null) cancelSubtitles,
       if (stopRenderer != null) stopRenderer,
       saveProgress,
       saveQuality,
       stopWeb,
     ]);
-    await _tastePermission?.cancel();
     await _flushTaste();
     _resetTaste();
     final tracking=canonicalKeys[index.value];

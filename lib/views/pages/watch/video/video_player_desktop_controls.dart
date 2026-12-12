@@ -617,7 +617,7 @@ class _Volume extends StatefulWidget {
     required this.onVolumeChanged,
   });
   final double value;
-  final Function(double value) onVolumeChanged;
+  final void Function(double value) onVolumeChanged;
 
   @override
   State<_Volume> createState() => _VolumeState();
@@ -655,7 +655,7 @@ class _VolumeState extends State<_Volume> {
           ),
         ),
         onPressed: () {
-          _controller.showFlyout(
+          _controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -745,7 +745,7 @@ class _EpisodeState extends State<_Episode> {
         child: IconButton(
           icon: const Icon(FluentIcons.playlist_music),
           onPressed: () {
-            controller.showFlyout(
+            controller.showFlyout<void>(
               barrierDismissible: false,
               dismissOnPointerMoveAway: true,
               builder: (context) {
@@ -809,7 +809,7 @@ class _QualityState extends State<_Quality> {
       child: Button(
         child: Text(widget.controller.currentQuality.value),
         onPressed: () {
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -885,7 +885,7 @@ class _TrackState extends State<_Track> {
       child: IconButton(
         icon: const Icon(FluentIcons.locale_language),
         onPressed: () {
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -1030,7 +1030,7 @@ class _TorrentFilesState extends State<_TorrentFiles> {
       child: IconButton(
         icon: const Icon(FluentIcons.folder_open),
         onPressed: () {
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -1102,7 +1102,7 @@ class _SpeedState extends State<_Speed> {
       child: Button(
         child: Obx(() => Text('x${widget.controller.currentSpeed.value}')),
         onPressed: () {
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -1260,7 +1260,7 @@ class _ServerSelectorState extends State<_ServerSelector> {
               ],
             ),
             onPressed: () {
-              _flyout.showFlyout(
+              _flyout.showFlyout<void>(
                 barrierDismissible: false,
                 dismissOnPointerMoveAway: true,
                 builder: (context) {

@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
-import 'package:quickjs_engine/quickjs_engine.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/utils/extension.dart';
 

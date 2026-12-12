@@ -31,8 +31,8 @@ Future<String?> requestExtension({
     requestHeaders: public ? null : headers,
   );
   if (log != null) publish!(log);
-  final clock = Stopwatch()..start();
-  final http = Stopwatch();
+  final clock = log == null ? null : (Stopwatch()..start());
+  final http = log == null ? null : Stopwatch();
   Timer? timer;
   void Function()? detach;
   try {
@@ -71,13 +71,13 @@ Future<String?> requestExtension({
       options: Options(
         headers: headers,
         method: method,
-        extra: {ExtensionTransport.timingKey: http},
+        extra: http == null ? null : {ExtensionTransport.timingKey: http},
         connectTimeout: explicit == null ? null : limit,
         receiveTimeout: limit ?? const Duration(seconds: 30),
         // Match Dio's default String decoder. The transport starts the HTTP
         // clock after cookie lookup. Stop it before decoding or saving cookies.
         responseDecoder: (bytes, _, _) {
-          http.stop();
+          http?.stop();
           final decode = log == null ? null : (Stopwatch()..start());
           try {
             return utf8.decode(bytes, allowMalformed: true);
@@ -87,15 +87,15 @@ Future<String?> requestExtension({
         },
       ),
     );
-    clock.stop();
+    clock?.stop();
     if (log != null) {
       log.requestHeaders = response.requestOptions.headers;
       _recordResponse(log, response);
     }
     return response.data;
   } on DioException catch (error) {
-    clock.stop();
-    http.stop();
+    clock?.stop();
+    http?.stop();
     if (log == null) rethrow;
     log.failure = error.type.name;
     log.url = error.requestOptions.uri.toString();
@@ -111,8 +111,8 @@ Future<String?> requestExtension({
     timer?.cancel();
     detach?.call();
     if (log != null) {
-      if (!public) log.httpUs = http.elapsedMicroseconds;
-      log.durationUs = clock.elapsedMicroseconds;
+      if (!public) log.httpUs = http?.elapsedMicroseconds;
+      log.durationUs = clock?.elapsedMicroseconds;
       publish!(log);
     }
   }

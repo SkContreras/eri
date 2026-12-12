@@ -1,4 +1,5 @@
 import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/services/app_resources.dart';
 import 'dart:async';
 
 import 'package:jiruhub/data/services/discover_navigation.dart';
@@ -53,7 +54,7 @@ class StreamingHome extends StatefulWidget {
   State<StreamingHome> createState() => _StreamingHomeState();
 }
 
-class _StreamingHomeState extends State<StreamingHome> {
+class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserver {
   final _home = Get.find<HomePageController>();
   bool _savingHomeConsent = false;
   int _openGeneration = 0;
@@ -93,7 +94,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   bool _loadingRecommendations = false;
   bool? _planOnline, _planAdultAllowed;
   Timer? _profileTimer;
-  bool _visible = true, _profileDirty = true;
+  bool _routeVisible = false, _visible = false, _profileDirty = true;
+  bool _foreground = appVisible(WidgetsBinding.instance.lifecycleState);
   DateTime? _profileDate;
   late final Listenable _recommendationSettings;
   final _workers = <Worker>[];
@@ -490,6 +492,8 @@ class _StreamingHomeState extends State<StreamingHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _catalog.setVisible(false);
     _recommendationSettings = JiruHubStorage.settings.listenable(keys: [
       SettingKey.homeOnlineDiscovery, SettingKey.enableNSFW,
       SettingKey.homeRecommendationCount,
@@ -507,12 +511,25 @@ class _StreamingHomeState extends State<StreamingHome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    _routeVisible = TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    _updateVisibility();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = appVisible(state);
+    _updateVisibility();
+  }
+
+  void _updateVisibility() {
+    final visible = _routeVisible && _foreground;
     if (_visible == visible) return;
     _visible = visible;
     _catalog.setVisible(visible);
     if (!visible) {
       ++_openGeneration;
+      ++_profileReadGeneration;
       _profileTimer?.cancel();
     } else if (_profileDirty || !DateUtils.isSameDay(_profileDate, DateTime.now())) {
       _scheduleProfile();
@@ -525,9 +542,12 @@ class _StreamingHomeState extends State<StreamingHome> {
     ++_profileReadGeneration;
     _profileTimer?.cancel();
     _profileDirty = true;
-    if (!_visible) return;
+    if (!_visible) {
+      if (!AnimeDiscovery.enabled) _catalog.setEnabled(false);
+      return;
+    }
     _profileTimer = Timer(const Duration(milliseconds: 120), () {
-      if (mounted) unawaited(_syncProfile());
+      if (mounted && _visible) unawaited(_syncProfile());
     });
   }
 
@@ -687,6 +707,7 @@ class _StreamingHomeState extends State<StreamingHome> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ++_generation;
     ++_openGeneration;
     ++_profileReadGeneration;

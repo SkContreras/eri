@@ -50,7 +50,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
     if (mounted) setState(() {});
   }
 
-  _init() async {
+  Future<void> _init() async {
     _updateTimer();
     VolumeController().showSystemUI = false;
     final brightness = await ScreenBrightness().current;
@@ -260,7 +260,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                             FilledButton(
                               child: Text('common.error-message'.i18n),
                               onPressed: () {
-                                showDialog(
+                                showDialog<void>(
                                   context: context,
                                   builder: (context) => AlertDialog(
                                     title: Text('common.error-message'.i18n),
@@ -269,7 +269,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                                       FilledButton(
                                         child: Text('common.close'.i18n),
                                         onPressed: () {
-                                          Get.back();
+                                          Get.back<void>();
                                         },
                                       ),
                                     ],
@@ -481,7 +481,7 @@ class _Header extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.cast),
             onPressed: () {
-              showModalBottomSheet(
+              showModalBottomSheet<void>(
                 context: context,
                 useSafeArea: true,
                 showDragHandle: true,
@@ -495,7 +495,7 @@ class _Header extends StatelessWidget {
                         child: VideoPlayerCast(
                           onDeviceSelected: (device) {
                             controller.connectDLNADevice(device);
-                            Get.back();
+                            Get.back<void>();
                           },
                         ),
                       );
@@ -708,7 +708,7 @@ class _SeekBarState extends State<_SeekBar> {
   Duration _position = Duration.zero;
   Duration _buffer = Duration.zero;
 
-  StreamSubscription? _bufferSubscription;
+  StreamSubscription<Duration>? _bufferSubscription;
 
   @override
   void initState() {
@@ -717,6 +717,7 @@ class _SeekBarState extends State<_SeekBar> {
 
     _bufferSubscription =
         widget.controller.player.stream.buffer.listen((event) {
+      if (!mounted || _buffer == event) return;
       setState(() {
         _buffer = event;
       });

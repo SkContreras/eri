@@ -1121,7 +1121,7 @@ class NativePlayer extends PlatformPlayer {
         await _command(
           [
             'sub-add',
-            uri,
+            _subtitleInput(uri),
             'select',
             track.title ?? 'external',
             track.language ?? 'auto',
@@ -1512,7 +1512,7 @@ class NativePlayer extends PlatformPlayer {
       final prop = event.ref.data.cast<generated.mpv_event_property>();
       if (prop.ref.name.cast<Utf8>().toDartString() == 'pause' &&
           prop.ref.format == generated.mpv_format.MPV_FORMAT_FLAG) {
-        final playing = prop.ref.data.cast<Int8>().value == 0;
+        final playing = prop.ref.data.cast<Int32>().value == 0;
         if (isPlayingStateChangeAllowed) {
           state = state.copyWith(playing: playing);
           if (!playingController.isClosed) {
@@ -1523,7 +1523,7 @@ class NativePlayer extends PlatformPlayer {
       if (prop.ref.name.cast<Utf8>().toDartString() == 'core-idle' &&
           prop.ref.format == generated.mpv_format.MPV_FORMAT_FLAG) {
         // Check for [isBufferingStateChangeAllowed] because `pause` causes `core-idle` to be fired.
-        final buffering = prop.ref.data.cast<Int8>().value == 1;
+        final buffering = prop.ref.data.cast<Int32>().value == 1;
         if (buffering) {
           if (isBufferingStateChangeAllowed) {
             state = state.copyWith(buffering: true);
@@ -1541,7 +1541,7 @@ class NativePlayer extends PlatformPlayer {
       }
       if (prop.ref.name.cast<Utf8>().toDartString() == 'paused-for-cache' &&
           prop.ref.format == generated.mpv_format.MPV_FORMAT_FLAG) {
-        final buffering = prop.ref.data.cast<Int8>().value == 1;
+        final buffering = prop.ref.data.cast<Int32>().value == 1;
         state = state.copyWith(buffering: buffering);
         if (!bufferingController.isClosed) {
           bufferingController.add(buffering);
@@ -1948,7 +1948,7 @@ class NativePlayer extends PlatformPlayer {
       }
       if (prop.ref.name.cast<Utf8>().toDartString() == 'eof-reached' &&
           prop.ref.format == generated.mpv_format.MPV_FORMAT_FLAG) {
-        final value = prop.ref.data.cast<Bool>().value;
+        final value = prop.ref.data.cast<Int32>().value != 0;
         if (value) {
           if (isPlayingStateChangeAllowed) {
             state = state.copyWith(
@@ -2543,63 +2543,64 @@ class NativePlayer extends PlatformPlayer {
   final Map<int, Completer<int>> _commandRequests = {};
 
   Future<void> _setProperty(String name, int format, Pointer<Void> data) async {
-    final requestNumber = _asyncRequestNumber++;
-    final completer = _setPropertyRequests[requestNumber] = Completer<int>();
     final namePtr = name.toNativeUtf8();
-    if (configuration.async) {
-      final immediate = mpv.mpv_set_property_async(
-        ctx,
-        requestNumber,
-        namePtr.cast(),
-        format,
-        data,
-      );
-      final text = '_setProperty($name, $format)';
-      if (immediate < 0) {
-        // Sending failed.
-        _logError(immediate, text);
+    try {
+      if (!configuration.async) {
+        mpv.mpv_set_property(ctx, namePtr.cast(), format, data);
         return;
       }
-      _logError(await completer.future, text);
-    } else {
-      mpv.mpv_set_property(
-        ctx,
-        namePtr.cast(),
-        format,
-        data,
-      );
+      final id = _asyncRequestNumber++;
+      final pending = _setPropertyRequests[id] = Completer<int>();
+      try {
+        final code = mpv.mpv_set_property_async(ctx, id, namePtr.cast(), format, data);
+        _logError(code < 0 ? code : await pending.future, '_setProperty($name, $format)');
+      } finally {
+        // An immediate submission error never produces a reply event.
+        _setPropertyRequests.remove(id);
+      }
+    } finally {
+      calloc.free(namePtr);
     }
-    calloc.free(namePtr);
   }
 
   Future<void> _setPropertyFlag(String name, bool value) async {
-    final ptr = calloc<Bool>(1)..value = value;
-    await _setProperty(
-      name,
-      generated.mpv_format.MPV_FORMAT_FLAG,
-      ptr.cast(),
-    );
-    calloc.free(ptr);
+    // MPV_FORMAT_FLAG is a C int, including for true/false values.
+    final ptr = calloc<Int32>(1)..value = value ? 1 : 0;
+    try {
+      await _setProperty(
+        name,
+        generated.mpv_format.MPV_FORMAT_FLAG,
+        ptr.cast(),
+      );
+    } finally {
+      calloc.free(ptr);
+    }
   }
 
   Future<void> _setPropertyDouble(String name, double value) async {
     final ptr = calloc<Double>(1)..value = value;
-    await _setProperty(
-      name,
-      generated.mpv_format.MPV_FORMAT_DOUBLE,
-      ptr.cast(),
-    );
-    calloc.free(ptr);
+    try {
+      await _setProperty(
+        name,
+        generated.mpv_format.MPV_FORMAT_DOUBLE,
+        ptr.cast(),
+      );
+    } finally {
+      calloc.free(ptr);
+    }
   }
 
   Future<void> _setPropertyInt64(String name, int value) async {
     final ptr = calloc<Int64>(1)..value = value;
-    await _setProperty(
-      name,
-      generated.mpv_format.MPV_FORMAT_INT64,
-      ptr.cast(),
-    );
-    calloc.free(ptr);
+    try {
+      await _setProperty(
+        name,
+        generated.mpv_format.MPV_FORMAT_INT64,
+        ptr.cast(),
+      );
+    } finally {
+      calloc.free(ptr);
+    }
   }
 
   Future<void> _setPropertyString(String name, String value) async {
@@ -2607,39 +2608,61 @@ class NativePlayer extends PlatformPlayer {
     // API requires char**.
     final ptr = calloc<Pointer<Void>>(1);
     ptr.value = Pointer.fromAddress(string.address);
-    await _setProperty(
-      name,
-      generated.mpv_format.MPV_FORMAT_STRING,
-      ptr.cast(),
-    );
-    calloc.free(ptr);
-    calloc.free(string);
+    try {
+      await _setProperty(
+        name,
+        generated.mpv_format.MPV_FORMAT_STRING,
+        ptr.cast(),
+      );
+    } finally {
+      calloc.free(ptr);
+      calloc.free(string);
+    }
   }
 
   Future<void> _command(List<String> args) async {
-    final pointers = args.map<Pointer<Utf8>>((e) => e.toNativeUtf8()).toList();
-    final arr = calloc<Pointer<Utf8>>(128);
-    for (int i = 0; i < args.length; i++) {
-      (arr + i).value = pointers[i];
-    }
-
-    if (configuration.async) {
-      final requestNumber = _asyncRequestNumber++;
-      final completer = _commandRequests[requestNumber] = Completer<int>();
-      final immediate = mpv.mpv_command_async(ctx, requestNumber, arr.cast());
-      final text = '_command(${args.join(', ')})';
-      if (immediate < 0) {
-        // Sending failed.
-        _logError(immediate, text);
+    // libmpv expects a null-terminated vector, including for a long command.
+    final arr = calloc<Pointer<Utf8>>(args.length + 1);
+    var allocated = 0;
+    try {
+      for (final arg in args) {
+        arr[allocated] = arg.toNativeUtf8();
+        allocated++;
+      }
+      if (!configuration.async) {
+        mpv.mpv_command(ctx, arr.cast());
         return;
       }
-      _logError(await completer.future, text);
-    } else {
-      mpv.mpv_command(ctx, arr.cast());
+      final id = _asyncRequestNumber++;
+      final pending = _commandRequests[id] = Completer<int>();
+      try {
+        final code = mpv.mpv_command_async(ctx, id, arr.cast());
+        final result = code < 0 ? code : await pending.future;
+        if (result < 0) _logError(result, "_command(${args.isEmpty ? '' : args.first})");
+      } finally {
+        _commandRequests.remove(id);
+      }
+    } finally {
+      for (var i = 0; i < allocated; i++) {
+        calloc.free(arr[i]);
+      }
+      calloc.free(arr);
     }
+  }
 
-    calloc.free(arr);
-    pointers.forEach(calloc.free);
+  // mpv 0.37 can treat percent escapes in external file URIs as literal
+  // filename bytes. Keep remote URLs and their signed query strings intact.
+  String _subtitleInput(String input) {
+    final uri = Uri.tryParse(input);
+    if (uri == null || uri.scheme != 'file' || !uri.hasAbsolutePath ||
+        uri.hasQuery || uri.hasFragment) return input;
+    try {
+      return addPrefix(uri.toFilePath());
+    } on UnsupportedError {
+      return input;
+    } on ArgumentError {
+      return input;
+    }
   }
 
   String _sanitizeUri(String uri) {

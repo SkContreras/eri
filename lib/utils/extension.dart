@@ -41,7 +41,7 @@ class ExtensionUtils {
       );
 
   // 初始化扩展
-  static ensureInitialized() async {
+  static Future<void> ensureInitialized() async {
     // 创建目录
     await Directory(extensionsDir).create(recursive: true);
     if (Platform.isWindows) await _seedPackagedExtensions();
@@ -96,7 +96,7 @@ class ExtensionUtils {
     await JiruHubStorage.setSetting(key, true);
   }
 
-  static _loadExtensions() async {
+  static Future<void> _loadExtensions() async {
     // 获取扩展列表
     final extensionsList = await Directory(extensionsDir).list().toList();
     // 遍历扩展列表
@@ -107,10 +107,10 @@ class ExtensionUtils {
     _reloadPage();
   }
 
-  static uninstall(String package) async {
+  static Future<void> uninstall(String package) async {
     final file = File(path.join(extensionsDir, '$package.js'));
-    if (file.existsSync()) {
-      file.deleteSync();
+    if (await file.exists()) {
+      await file.delete();
     }
   }
 
@@ -171,7 +171,7 @@ class ExtensionUtils {
     _scriptDigests[package] = digest;
   }
 
-  static install(String url, BuildContext context) async {
+  static Future<void> install(String url, BuildContext context) async {
     try {
       final res = await dio.get<String>(url);
       if (res.data == null) {
@@ -210,7 +210,7 @@ class ExtensionUtils {
     }
   }
 
-  static installByScript(String script, BuildContext context) async {
+  static Future<void> installByScript(String script, BuildContext context) async {
     try {
       final ext = ExtensionUtils.parseExtension(script);
       final savePath = path.join(extensionsDir, '${ext.package}.js');
@@ -395,13 +395,13 @@ class ExtensionUtils {
     }
   }
 
-  static _safeReloadPage() {
+  static void _safeReloadPage() {
     try {
       _reloadPage();
     } catch (_) {}
   }
 
-  static _reloadPage() {
+  static void _reloadPage() {
     runtimeChanges.value++;
     // 重载扩展页面
     if (Get.isRegistered<ExtensionPageController>()) {

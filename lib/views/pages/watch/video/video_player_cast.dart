@@ -10,7 +10,7 @@ class VideoPlayerCast extends StatefulWidget {
     super.key,
     this.onDeviceSelected,
   });
-  final Function(DLNADevice device)? onDeviceSelected;
+  final void Function(DLNADevice device)? onDeviceSelected;
 
   @override
   State<VideoPlayerCast> createState() => _VideoPlayerCastState();
@@ -27,7 +27,7 @@ class _VideoPlayerCastState extends State<VideoPlayerCast> {
     _init();
   }
 
-  _init() async {
+  Future<void> _init() async {
     searcher = DLNAManager();
     logger.info('DLNA searching devices...');
     try {
