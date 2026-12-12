@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
 
 class SourceIcon extends StatelessWidget {
-  const SourceIcon(this.name, this.url, {super.key, required this.size, this.webSite, this.enabled = true});
+  const SourceIcon(this.name, this.url, {
+    super.key,
+    required this.size,
+    this.webSite,
+    this.enabled = true,
+  });
 
   final String name;
   final String? url;
@@ -47,9 +52,9 @@ class SourceIcon extends StatelessWidget {
         child: symbol != null
             ? Icon(symbol.$1, size: size * .68, color: Colors.white)
             : Text(
-          label.isEmpty ? '?' : label.characters.first.toUpperCase(),
-          style: TextStyle(color: Colors.white, fontSize: size * .52),
-        ),
+                label.isEmpty ? '?' : label.characters.first.toUpperCase(),
+                style: TextStyle(color: Colors.white, fontSize: size * .52),
+              ),
       ),
     );
     final uri = Uri.tryParse(url?.trim() ?? '');

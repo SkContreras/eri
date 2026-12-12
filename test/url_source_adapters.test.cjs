@@ -310,6 +310,7 @@ test('AnimeYT accepts compact links and reordered attributes, and preserves othe
     return "<meta content='River' property='og:title'>" + card +
       "<div data-abismo-episode-browser data-blocks='3' data-anime-id='87' data-endpoint='/episodes'></div>" +
       "<select name='ep_bloque'><option selected value='1'></option><option value='2'></option><option value='3'></option></select>" +
+      "<a href='/5/anime/another-capitulo-5/'>EP 05</a>" +
       "<a href='https://other.example/4/anime/river-capitulo-4/'>EP 04</a>";
   };
   const detail = await source.detail('/tv/river/');
@@ -351,4 +352,14 @@ test('AnimeX recovers only the selected title’s published links when the API f
   assert.equal(detail.episodes[0].urls[0].episodeNumber, 3);
   await assert.rejects(source.detail('https://fake.example/anime/river-7'));
   await assert.rejects(source.watch('https://fake.example/watch/river-7-episode-1'));
+});
+
+test('the dedicated TioHentai reader returns episode groups for the imported domain', async () => {
+  const source = extension('tiohentai');
+  source.request = async () => '<h1 class="title">River</h1><script>' +
+    'var anime_info = ["1", "river", "River"]; var episodes = [2, 1, 2];</script>';
+  const detail = await source.detail('https://tiohentai.com/anime/river');
+  assert.equal(detail.title, 'River');
+  assert.equal(detail.episodes[0].urls.map(e => e.url).join(','),
+    'https://tiohentai.com/ver/river-1,https://tiohentai.com/ver/river-2');
 });

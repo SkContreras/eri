@@ -84,8 +84,10 @@ void main() {
   }
 
   test('known legacy readers keep their disabled switches and files', () async {
-    for (final site in ['animeflv.at', 'cuevana3n.pro', 'tiohentai.com', 'animeyt.cc']) {
-      final home = 'https://$site/';
+    for (final home in ['https://animeflv.at/', 'https://cuevana3n.pro/',
+        'https://tiohentai.com/', 'https://animeyt.cc/', 'https://animeflv.at',
+        'https://tiohentai.com']) {
+      final site = Uri.parse(home).host;
       final id = await saveLegacy(home);
       settings.valuesByKey['${SettingKey.extensionEnabledPrefix}$id'] = false;
       final path = '${ExtensionUtils.extensionsDir}/$id.js';
@@ -147,6 +149,16 @@ void main() {
     final ext = ExtensionUtils.parseExtension(old);
     expect(await installedExtensionScript(ext, old), contains('function flvEpisodes('));
     expect(await installedExtensionScript(ext, '$old// local'), '$old// local');
+    const domain = 'https://tiohentai.com/';
+    final duplicate = buildUrlSourceScript(domain);
+    final label = duplicate.substring(0, duplicate.indexOf('const title = '));
+    final generated = label + previousTemplate.replaceFirst('__ERI_SOURCE_URL__', '"$domain"')
+        .replaceFirst('__ERI_SOURCE_NAME__', '""');
+    final alias = ExtensionUtils.parseExtension(generated);
+    final repaired = ExtensionUtils.parseExtension(await installedExtensionScript(alias, generated));
+    expect(repaired.package, alias.package);
+    expect(repaired.name, alias.name);
+    expect(repaired.nsfw, isTrue);
   });
 
   test('normalizes pasted domains, escaped schemes, fragments and empty paths', () {

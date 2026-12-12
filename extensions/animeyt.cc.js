@@ -50,7 +50,8 @@ function cards(html) {
   return [...results.values()];
 }
 
-function addEpisodes(html, episodes) {
+function addEpisodes(html, episodes, page) {
+  const slug = page.match(/\/tv\/([^/?#]+)/)?.[1];
   function add(link, label) {
     const url = siteUrl(attr(link, "href"));
     const number = label.match(/\b(?:EP(?:isodio)?|cap(?:[ií]tulo)?)\.?\s*#?\s*(\d+(?:[.,]\d+)?)/i)?.[1]
@@ -68,7 +69,8 @@ function addEpisodes(html, episodes) {
   // The compact episode list also occurs without article/card wrappers.
   for (const [, link, content] of html.matchAll(/(<a\b[^>]*>)([\s\S]*?)<\/a>/gi)) {
     const url = siteUrl(attr(link, "href"));
-    if (/^https:\/\/animeyt\.cc\/\d+\/anime\/[^/]+-(?:capitulo|episodio)-\d+(?:\.\d+)?\/?$/i.test(url)) {
+    const match = /^https:\/\/animeyt\.cc\/\d+\/anime\/([^/]+)-(?:capitulo|episodio)-\d+(?:\.\d+)?\/?$/i.exec(url);
+    if (match && slug && match[1] === slug) {
       add(link, plain(content));
     }
   }
@@ -111,7 +113,7 @@ export default class extends Extension {
     const cover = meta(html, "og:image");
     const desc = meta(html, "og:description");
     const episodes = new Map();
-    addEpisodes(html, episodes);
+    addEpisodes(html, episodes, url);
 
     const controls = html.match(/<(?:section|div)\b[^>]*\bdata-abismo-episode-browser\b[^>]*>/i)?.[0];
     const blocks = Number(attr(controls, "data-blocks"));
@@ -129,7 +131,7 @@ export default class extends Extension {
             const response = await this.get(endpoint + "?anime_id=" + id + "&block=" + block + "&order=ASC", url);
             const fragment = typeof response === "string" ? response : response?.html ?? response?.data?.html;
             if (!fragment) throw new Error("AnimeYT no devolvió los episodios.");
-            addEpisodes(fragment, episodes);
+            addEpisodes(fragment, episodes, url);
           } catch (error) { failure = error; }
         }));
       }

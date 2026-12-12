@@ -87,16 +87,21 @@ Future<String> installedExtensionScript(Extension ext, String original) async {
   }
   // The oldest importer saved only the homepage as "episode 1". Do not
   // convert saved individual pages, direct media links or handwritten files.
-  for (final host in const ['animeflv.at', 'cuevana3n.pro', 'tiohentai.com', 'animeyt.cc']) {
-    final home = 'https://$host/';
-    if (package != 'urlsource.${_digest(home)}') continue;
-    final legacy = buildUrlSourceScript(home, name: ext.name);
-    if (legacy != script) break;
-    if (host == 'animeyt.cc') return _bundled('animeyt.cc', ext);
-    if (host == 'tiohentai.com') return _bundled('tiohentai', ext);
-    final header = legacy.substring(0, legacy.indexOf('const title = '));
-    return header + _render(await rootBundle.loadString(_templatePath),
-        jsonEncode(home), jsonEncode(ext.name));
+  final origin = Uri.tryParse(ext.webSite);
+  const known = {'animeflv.at', 'cuevana3n.pro', 'tiohentai.com', 'animeyt.cc'};
+  if (origin != null && origin.scheme == 'https' && !origin.hasPort &&
+      origin.userInfo.isEmpty && known.contains(origin.host)) {
+    final host = origin.host;
+    for (final home in ['https://$host/', 'https://$host']) {
+      if (package != 'urlsource.${_digest(home)}') continue;
+      final legacy = buildUrlSourceScript(home, name: ext.name);
+      if (legacy != script) break;
+      if (host == 'animeyt.cc') return _bundled('animeyt.cc', ext);
+      if (host == 'tiohentai.com') return _bundled('tiohentai', ext);
+      final header = legacy.substring(0, legacy.indexOf('const title = '));
+      return header + _render(await rootBundle.loadString(_templatePath),
+          jsonEncode('https://$host/'), jsonEncode(ext.name));
+    }
   }
   final header = RegExp(r'^const sourceUrl = (".*");\nconst sourceName = (".*");',
       multiLine: true).firstMatch(script);
@@ -106,7 +111,10 @@ Future<String> installedExtensionScript(Extension ext, String original) async {
   if (ext.webSite == 'https://tiohentai.com' &&
       header[1] == '"https://tiohentai.com/"' &&
       package == 'urlsource.${_digest("https://tiohentai.com/")}') {
-    return _bundled('tiohentai', ext);
+    final home = buildUrlSourceScript('https://tiohentai.com/', name: ext.name);
+    if (script.substring(0, header.start) == home.substring(0, home.indexOf('const title = '))) {
+      return _bundled('tiohentai', ext);
+    }
   }
   return script.substring(0, header.start) + _render(
       await rootBundle.loadString(_templatePath), header[1]!, header[2]!);

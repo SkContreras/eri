@@ -53,8 +53,13 @@ class _ExtensionTileState extends State<ExtensionTile> {
       leading: SizedBox(
         width: 35,
         height: 35,
-        child: SourceIcon(widget.extension.name, widget.extension.icon,
-                  webSite: widget.extension.webSite, enabled: enabled, size: 35),
+        child: SourceIcon(
+          widget.extension.name,
+          widget.extension.icon,
+          webSite: widget.extension.webSite,
+          enabled: enabled,
+          size: 35,
+        ),
       ),
       title: Text(widget.extension.name),
       subtitle: Text(
@@ -133,8 +138,13 @@ class _ExtensionTileState extends State<ExtensionTile> {
                   child: SizedBox(
                     width: 45,
                     height: 45,
-                    child: SourceIcon(widget.extension.name, widget.extension.icon,
-                  webSite: widget.extension.webSite, enabled: enabled, size: 45),
+                    child: SourceIcon(
+                      widget.extension.name,
+                      widget.extension.icon,
+                      webSite: widget.extension.webSite,
+                      enabled: enabled,
+                      size: 45,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 16),
