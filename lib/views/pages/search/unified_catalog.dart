@@ -547,6 +547,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       final art = group.matches.firstWhere((m) => PublicCoverRequest.url(m.item.cover) != null, orElse: () => first);
       final count = group.sourceCount;
       return MediaPoster(key: ValueKey((first.source.package, first.item.url)),
+        detailTarget: (first.source.package, first.item.url),
         title: group.canonicalTitle??first.item.title, cover: art.item.cover, headers: art.item.headers,
         paletteCache: _paletteEnabled ? _paletteCache : null,
         ambient: _paletteEnabled ? _ambient : null, lightingSession: _lightingSession,

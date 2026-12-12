@@ -154,6 +154,8 @@ class _HomeMediaPosterState extends State<HomeMediaPoster> {
   Widget build(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_HomePaletteScope>();
     return MediaPoster(title:widget.title,subtitle:widget.subtitle,
+      detailTarget: widget.sourcePackage != null && widget.sourceUrl != null
+          ? (widget.sourcePackage!, widget.sourceUrl!) : null,
       cover:_headersReady ? widget.cover : null,
       headers:widget.headers ?? _storedHeaders,
       localArtwork:widget.storedArtwork ? storedArtworkFile(widget.cover) : null,

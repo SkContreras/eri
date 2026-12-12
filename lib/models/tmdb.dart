@@ -57,6 +57,10 @@ class TMDBDetail {
   final Map<int,String> seasonCovers,seasonTitles,seasonOverviews;
   final List<String> alternativeTitles;
 
+  // Keep legacy cached rows readable. Validate provider and cache data alike.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  DetailCredits credits = const DetailCredits();
+
   static Map<int,String> readSeasonText(Object? raw) {
     if(raw is! Map<Object?,Object?>)return const {};
     return Map.unmodifiable({
@@ -94,9 +98,54 @@ class TMDBDetail {
 
 
   factory TMDBDetail.fromJson(Map<String, dynamic> json) =>
-      _$TMDBDetailFromJson(json);
+      _$TMDBDetailFromJson(json)..credits = DetailCredits.read(json['credits']);
 
-  Map<String, dynamic> toJson() => _$TMDBDetailToJson(this);
+  Map<String, dynamic> toJson() => {
+    ..._$TMDBDetailToJson(this),
+    'credits': credits.toJson(),
+  };
+}
+
+class DetailCredits {
+  const DetailCredits({this.logo, this.directors = const [], this.companies = const {}});
+  final String? logo;
+  final List<String> directors;
+  final Map<int, String> companies;
+
+  factory DetailCredits.read(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return const DetailCredits();
+    Iterable<Map<Object?, Object?>> rows(Object? data) =>
+        data is List ? data.whereType<Map<Object?, Object?>>() : const [];
+    String? name(Object? value) =>
+        value is String && value.trim().isNotEmpty ? value.trim() : null;
+    final images = raw['images'];
+    final credits = raw['credits'];
+    return DetailCredits(
+      logo: rows(images is Map ? images['logos'] : null)
+          .map((row) => row['file_path'])
+          .whereType<String>()
+          .where(RegExp(r'^/[a-zA-Z0-9_-]+\.png$').hasMatch)
+          .firstOrNull,
+      directors: {
+        for (final row in rows(credits is Map ? credits['crew'] : null))
+          if (row['job'] == 'Director')
+            if (name(row['name']) case final director?) director,
+      }.take(6).toList(),
+      companies: {
+        for (final row in rows(raw['production_companies']).take(16))
+          if (row['id'] case final int id when id > 0)
+            if (name(row['name']) case final company?) id: company,
+      },
+    );
+  }
+
+  Map<String, Object> toJson() => {
+    'images': {'logos': [if (logo != null) {'file_path': logo}]},
+    'credits': {'crew': [for (final name in directors) {'name': name, 'job': 'Director'}]},
+    'production_companies': [
+      for (final entry in companies.entries) {'id': entry.key, 'name': entry.value},
+    ],
+  };
 }
 
 @JsonSerializable()

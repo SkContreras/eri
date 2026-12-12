@@ -146,7 +146,7 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
   late final String? _controllerTag;
-  CancelToken? _trailer;
+  CancelToken? _trailer, _seasonRequest, _extraRequest, _companyRequest;
   bool _openingEpisode = false, _savingFavorite = false;
   Worker? _scenePlaybackReady;
   final _historyPlaybackReady = <Worker>[];
@@ -175,6 +175,7 @@ class _DetailPageState extends State<DetailPage> {
   void _selectMusicRelease(int? id) {
     final next = id != null && id > 0 ? id : null;
     if (next == _musicRelease) return;
+    _trailer?.cancel('Selected release changed');
     _musicRequest?.cancel('Selected release changed');
     _musicRequest = null;
     _music.setQueue(const []);
@@ -402,6 +403,62 @@ class _DetailPageState extends State<DetailPage> {
       Get.to<void>(() => DetailPersonPage(id: actor.id, cast: actor));
     } else {
       router.push('/person/${actor.id}', extra: actor);
+    }
+  }
+
+  Future<void> _company(int id, String name) async {
+    if (!c.sourceAvailable || _companyRequest != null) return;
+    final token = CancelToken();
+    _companyRequest = token;
+    final current = c.tmdbDetail;
+    final works = TmdbApi.companyWorks(id, token);
+    try {
+      final selected = await showDialog<DetailWork>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(name),
+          content: SizedBox(
+            width: 460, height: 390,
+            child: FutureBuilder<List<DetailWork>>(
+              future: works,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: ProgressRing());
+                }
+                final rows = (snapshot.data ?? const <DetailWork>[]).where(
+                  (w) => w.id != current?.id || w.type != current?.mediaType,
+                ).toList();
+                if (rows.isEmpty) return Center(child: Text(
+                  (snapshot.hasError ? 'search.detail-load-failed' : 'detail.no-related').i18n,
+                ));
+                return ListView.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (context, index) {
+                    final row = rows[index];
+                    return ListTile(
+                      leading: SizedBox(width: 38, height: 54,
+                          child: Cover(alt: row.title, url: row.poster, headers: null, thumbnail: true)),
+                      title: Text(row.title),
+                      subtitle: Text([if (row.year != null) '${row.year}',
+                        row.type == 'movie' ? 'detail.movie'.i18n : 'TV'].join(' · ')),
+                      onTap: () => Navigator.pop(context, row),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text('detail.close'.i18n)),
+          ],
+        ),
+      );
+      if (selected != null && mounted && c.sourceAvailable && identical(c.tmdbDetail, current)) {
+        await openDetailWork(context, selected, origin: (package: widget.package, url: widget.url));
+      }
+    } finally {
+      token.cancel('Company closed');
+      _companyRequest = null;
     }
   }
 
@@ -802,6 +859,9 @@ class _DetailPageState extends State<DetailPage> {
       worker.dispose();
     }
     _trailer?.cancel('Detail closed');
+    _seasonRequest?.cancel('Detail closed');
+    _extraRequest?.cancel('Detail closed');
+    _companyRequest?.cancel('Detail closed');
     _shell?.clearDetailActions(this);
     Get.delete<DetailPageController>(tag: _controllerTag);
     super.dispose();
@@ -1008,6 +1068,37 @@ class _DetailPageState extends State<DetailPage> {
       }
 
       if (c.isLoading.value) {
+        if (c.type == ExtensionType.bangumi && c.sourceAvailable) {
+          final row = c.searchCatalogHint?.item;
+          final local = c.localPreview.value;
+          final title = local?.title ?? row?.title ?? '';
+          if (title.isNotEmpty) {
+            return ColoredBox(
+              color: const Color(0xFF0D0F1E),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(32),
+                child: Row(
+                  children: [
+                    SizedBox(width: 124, height: 182,
+                      child: Cover(alt: title, url: local?.cover ?? row?.cover,
+                          headers: local?.cover == null ? row?.headers : local?.headers,
+                          noText: true, thumbnail: true)),
+                    const SizedBox(width: 22),
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 26, color: Colors.white, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 16),
+                        const LinearProgressIndicator(color: detailAccent, minHeight: 2),
+                      ],
+                    )),
+                  ],
+                ),
+              ),
+            );
+          }
+        }
         return const Center(child: ProgressRing());
       }
       final detail = c.detail;
@@ -1034,6 +1125,9 @@ class _DetailPageState extends State<DetailPage> {
               SettingKey.homePerformanceProfile,
               SettingKey.homeAnimations,
               SettingKey.listMode,
+              SettingKey.detailSpoilers,
+              SettingKey.detailAutoplay,
+              SettingKey.homeYouTubePreview,
               SettingKey.homeMetadata,
               SettingKey.tmdbKey,
               SettingKey.language,
@@ -1049,6 +1143,10 @@ class _DetailPageState extends State<DetailPage> {
           ),
           builder: (context, box, _) => AnimeDetailView(
             detail: detail,
+            restoreVisit: widget.historyPlayback == null && widget.scenePlayback == null,
+            hideSpoilers: box.get(SettingKey.detailSpoilers) == true,
+            onHideSpoilers: (value) => JiruHubStorage.setSetting(SettingKey.detailSpoilers, value),
+            onCompany: (box.get(SettingKey.tmdbKey) as String? ?? '').isEmpty ? null : _company,
             tmdb: tmdb,
             history: history,
             group: group,
@@ -1111,7 +1209,9 @@ class _DetailPageState extends State<DetailPage> {
                 ? (id, season) {
                     if (!c.sourceAvailable || c.tmdbDetail?.id != id)
                       return Future.value(<int, TmdbEpisodeArtwork>{});
-                    return TmdbApi.getSeasonEpisodes(id, season);
+                    _seasonRequest?.cancel('Season changed');
+                    final token = _seasonRequest = CancelToken();
+                    return TmdbApi.getSeasonEpisodes(id, season, cancelToken: token);
                   }
                 : null,
             loadReleaseArtwork: AnimeDiscovery.metadataEnabled
@@ -1141,8 +1241,10 @@ class _DetailPageState extends State<DetailPage> {
               final loadTmdb =
                   tmdb != null &&
                   (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
+              _extraRequest?.cancel('Details changed');
+              final token = _extraRequest = CancelToken();
               final tmdbData = loadTmdb
-                  ? TmdbApi.getDetailExtras(tmdb.id, tmdb.mediaType)
+                  ? TmdbApi.getDetailExtras(tmdb.id, tmdb.mediaType, cancelToken: token)
                   : Future.value(const DetailMediaExtras());
               final relationData =
                   aniListId != null && AnimeDiscovery.metadataEnabled

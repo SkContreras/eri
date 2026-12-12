@@ -330,7 +330,13 @@ class DetailMusicSection extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(width: artWidth, child: artwork),
+                  SizedBox(
+                    width: artWidth,
+                    child: AnimatedScale(
+                      duration: rowMotion, curve: Curves.easeOutCubic,
+                      scale: playing ? 1 : .94, child: artwork,
+                    ),
+                  ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: wide

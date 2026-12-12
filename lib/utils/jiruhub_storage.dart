@@ -218,6 +218,8 @@ class SettingKey {
   static const videoPlayer = 'VideoPlayer';
   static const episodeRenderMode = 'SameeriEpisodeRenderMode';
   static const databaseVersion = 'DatabaseVersion';
+  static const detailSpoilers = 'detailHideSpoilers';
+  static const detailAutoplay = 'detailAutoplay';
   static const listMode = 'ListMode';
   static const keyI = 'KeyI';
   static const keyJ = 'KeyJ';

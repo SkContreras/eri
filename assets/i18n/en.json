@@ -329,6 +329,13 @@
     "enable-description": "Enable AnimeThemes to load thumbnails and play your saved tracks."
   },
   "detail": {
+    "next": "Next episode",
+    "hide-spoilers": "Hide unwatched episode images and titles",
+    "show-spoilers": "Show unwatched episode images and titles",
+    "director": "Directed by",
+    "production": "Production",
+    "autoplay": "Autoplay muted trailer",
+    "new-seasons": "New seasons available",
     "catalog-unified": "Unified episodes",
     "catalog-original": "Original source list",
     "catalog-mode": "Selection mode",

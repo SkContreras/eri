@@ -37,6 +37,7 @@ import 'package:jiruhub/views/pages/watch/watch_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
+import 'package:jiruhub/data/services/detail_preview_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
@@ -65,6 +66,7 @@ class DetailPageController extends GetxController {
   final Rx<History?> history = Rx(null);
   final RxString error = ''.obs;
   final RxBool isLoading = true.obs;
+  final localPreview = Rx<ExtensionDetail?>(null);
   final RxInt selectEpGroup = 0.obs;
   final RxString aniListID = ''.obs;
   final Rx<TMDBDetail?> tmdb = Rx(null);
@@ -317,6 +319,7 @@ class DetailPageController extends GetxController {
       final favorite=refreshFavorite().catchError((Object _){});
       final historyRequest=DatabaseService.getHistoryByPackageAndUrl(package,url)
         .catchError((Object _)=>null);
+      localPreview.value = DetailPreviewCache.peek(runtime.value, url);
       _miruDetail = await DatabaseService.getJiruHubDetail(package, url);
       if (!_sourceAvailable) return;
       _tmdbID = _miruDetail?.tmdbID ?? -1;
@@ -340,6 +343,7 @@ class DetailPageController extends GetxController {
       if (!_closed) {
         if (!_sourceAvailable) error.value = 'search.source-blocked'.i18n;
         isLoading.value = false;
+        localPreview.value = null;
       }
     }
   }
@@ -381,8 +385,12 @@ class DetailPageController extends GetxController {
     try {
       final stored = _miruDetail;
       if (stored != null) {
-        final decoded = jsonDecode(stored.data);
-        if (decoded is Map) cached = ExtensionDetail.fromJson(Map<String, dynamic>.from(decoded));
+        cached = DetailPreviewCache.peek(runtime.value, url, raw: stored.data);
+        if (cached == null) {
+          final decoded = jsonDecode(stored.data);
+          if (decoded is Map) cached = ExtensionDetail.fromJson(Map<String, dynamic>.from(decoded));
+        }
+        if (_sourceAvailable) localPreview.value = cached;
       }
     } catch (_) {
       // Malformed persisted data can be replaced by a fresh response.
