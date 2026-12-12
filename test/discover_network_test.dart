@@ -214,6 +214,21 @@ void main() {
       ),
     );
 
+    test('closed inspector leaves the decoded HTTP result intact', () async {
+      final result = await requestExtension(
+        client: d,
+        extension: source(base),
+        url: '$base/ok',
+        headers: {},
+        options: {},
+        queueWait: Duration.zero,
+        scope: null,
+        publish: null,
+      );
+      expect(result, 'fixture');
+      expect(events, isEmpty);
+    });
+
     test(
       'Includes host, queue, transport, decode and total on success',
       () async {

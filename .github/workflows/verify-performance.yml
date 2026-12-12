@@ -2,7 +2,8 @@ name: Comprobar optimizaciones
 
 on:
   push:
-    branches: [codex/performance-cleanup]
+    branches: [codex/performance-cleanup, perf/global-integration]
+    paths: ['lib/**', 'test/**', '.github/workflows/verify-performance.yml']
   pull_request:
     paths:
       - 'lib/**'
@@ -48,6 +49,18 @@ jobs:
         if: success() || failure()
         run: |
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings \
+            lib/main.dart \
+            lib/services/app_resources.dart \
+            lib/services/extension_diagnostics.dart \
+            lib/data/services/extension_http.dart \
+            lib/data/services/extension_parse_pool.dart \
+            lib/controllers/settings_controller.dart \
+            lib/utils/extension.dart \
+            lib/utils/jiruhub_storage.dart \
+            lib/views/pages/debug_page.dart \
+            lib/views/pages/favorites_page.dart \
+            lib/views/pages/music_library_page.dart \
+            test/global_resources_test.dart \
             lib/controllers/application_controller.dart \
             lib/controllers/binding_search_controller.dart \
             lib/controllers/search_controller.dart \
@@ -104,6 +117,9 @@ jobs:
             test/preview_visibility_observer_test.dart \
             test/tracking_data_lifecycle_test.dart \
             test/unified_episode_catalog_test.dart
+      - name: Probar la compatibilidad de fuentes y reproducción web
+        if: success() || failure()
+        run: node --test test/*.test.cjs
       - name: Contrato del puente de previews
         if: success() || failure()
         run: node --test tools/youtube_preview_probe/bridge.test.cjs

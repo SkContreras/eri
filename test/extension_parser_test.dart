@@ -21,7 +21,28 @@ int _overdue() {
   return 1;
 }
 
+int Function() _blockingTask(SendPort port) => () {
+  port.send(true);
+  sleep(const Duration(milliseconds: 700));
+  return 1;
+};
+
 void main() {
+  test('a cancelled active document cannot block the next parser job', () async {
+    final pool = ExtensionParsePool(workers: 1);
+    final begin = ReceivePort();
+    addTearDown(begin.close);
+    addTearDown(pool.closeIdle);
+    final cancel = DiscoverCancellation();
+    final running = pool.run(Object(), _blockingTask(begin.sendPort), cancellation: cancel);
+    final rejected = expectLater(running, throwsA(isA<DiscoverCancelled>()));
+    await begin.first;
+    cancel.cancel();
+    await rejected;
+    expect(pool.liveWorkers, 0);
+    expect(await pool.run(Object(), _worker), 'eri-parser');
+  });
+
   test('CSS and XPath reuse the original tree even after removal', () {
     final docs = ExtensionDocuments();
     expect(

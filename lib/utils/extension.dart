@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/extension_diagnostics.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
@@ -419,59 +420,45 @@ class ExtensionUtils {
     }
   }
 
-  static addLog(
-    Extension ext,
-    ExtensionLogLevel level,
-    String logContent,
+  static int get _debugWindow => Get.isRegistered<SettingsController>()
+      ? Get.find<SettingsController>().extensionLogWindowId.value
+      : -1;
+
+  static Future<void> _sendDiagnostic(
+    int window, String method, Map<String, dynamic> row,
   ) async {
-    if (!Get.isRegistered<SettingsController>()) {
-      return;
-    }
-    final windowId = Get.find<SettingsController>().extensionLogWindowId.value;
-    if (windowId == -1) {
-      return;
-    }
     try {
-      DesktopMultiWindow.invokeMethod(
-        windowId,
-        "addLog",
-        jsonEncode(
-          ExtensionLog(
-            extension: ext,
-            content: logContent,
-            time: DateTime.now(),
-            level: level,
-          ).toJson(),
-        ),
-      );
-    } catch (e) {
-      debugPrint(e.toString());
+      await DesktopMultiWindow.invokeMethod(window, method, jsonEncode(row))
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Closing the inspector must never fail an extension request.
     }
   }
 
-  static addNetworkLog(
-    String key,
-    ExtensionNetworkLog log,
-  ) {
-    if (!Get.isRegistered<SettingsController>()) {
-      return;
-    }
-    final windowId = Get.find<SettingsController>().extensionLogWindowId.value;
-    if (windowId == -1) {
-      return;
-    }
-    try {
-      DesktopMultiWindow.invokeMethod(
-        windowId,
-        "addNetworkLog",
-        jsonEncode({
-          'key': key,
-          'log': log.toJson(),
-        }),
-      );
-    } catch (e) {
-      debugPrint(e.toString());
-    }
+  static void addLog(Extension ext, ExtensionLogLevel level, String content) {
+    final window = _debugWindow;
+    if (window < 0) return;
+    unawaited(_sendDiagnostic(window, 'addLog', ExtensionLog(
+      extension: ext,
+      content: ExtensionDiagnostics.preview(content),
+      time: DateTime.now(),
+      level: level,
+    ).toJson()));
+  }
+
+  static int _networkSequence = 0;
+
+  static void Function(ExtensionNetworkLog)? networkObserver() {
+    final window = _debugWindow;
+    if (window < 0) return null;
+    final key = '${++_networkSequence}';
+    return (log) {
+      if (_debugWindow != window) return;
+      unawaited(_sendDiagnostic(window, 'addNetworkLog', {
+        'key': key,
+        'log': ExtensionDiagnostics.snapshot(log).toJson(),
+      }));
+    };
   }
 
   // ==MiruExtension==

@@ -1,3 +1,5 @@
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/services/extension_diagnostics.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -18,6 +20,12 @@ class SettingsController extends GetxController {
   Timer? _pollTimer;
   bool _changing=false;
   int? _polling;
+  DiscoverCancellation? _command;
+  void _cancelCommand() {
+    final current = _command;
+    _command = null;
+    current?.cancel();
+  }
   bool _current(int id)=>!isClosed&&extensionLogWindowId.value==id;
 
   Future<void> toggleExtensionLogWindow(bool open) async {
@@ -52,14 +60,14 @@ class SettingsController extends GetxController {
     if(extensionLogWindowId.value!=id)return;
     _pollTimer?.cancel();_pollTimer=null;
     extensionLogWindowId.value=-1;
+    _cancelCommand();
   }
 
   Future<void> _poll(int id)async{
     if(!_current(id)||_polling!=null||_changing)return;
     _polling=id;
     try{
-      await DesktopMultiWindow.invokeMethod(id,'state').timeout(const Duration(seconds:3));
-      if(_current(id))await _handleMethods(id);
+      await _handleMethods(id);
     }catch(_){if(_current(id))_clear(id);}
     finally{if(_polling==id)_polling=null;}
   }
@@ -85,7 +93,7 @@ class SettingsController extends GetxController {
         "key": methodKey,
         "result": result,
       },
-    );
+    ).timeout(const Duration(seconds: 3));
   }
 
   // 获取方法列表
@@ -93,7 +101,7 @@ class SettingsController extends GetxController {
     final Object? methods = await DesktopMultiWindow.invokeMethod(
       id,
       "getMethods",
-    );
+    ).timeout(const Duration(seconds: 3));
 
     if (methods is! List<Object?>) return [];
     return methods.whereType<Map<Object?, Object?>>().toList();
@@ -125,13 +133,27 @@ class SettingsController extends GetxController {
           final extension = ExtensionUtils.runtimes[arguments["package"]];
           final method = arguments["method"] as String;
           if (extension == null) throw StateError('Extension unavailable');
-          final result = await extension.runExtension(() async {
-            final runtime = extension.runtime;
-            final jsResult = await runtime.handlePromise(
-              await runtime.evaluateAsync('stringify(()=>{return $method})'),
-            );
-            return jsResult.stringResult;
-          });
+          final command = _command = DiscoverCancellation();
+          const deadline = Duration(seconds: 20);
+          late final String result;
+          try {
+            result = await command.run(() => extension.runExtension(() async {
+              final runtime = extension.runtime;
+              final jsResult = await runtime.handlePromise(
+                await runtime.evaluateAsync('stringify(()=>{return $method})'),
+                timeout: deadline,
+              );
+              return ExtensionDiagnostics.preview(
+                jsResult.stringResult, ExtensionDiagnostics.maxBody,
+              );
+            })).timeout(deadline, onTimeout: () {
+              final error = TimeoutException('Inspector command timed out', deadline);
+              command.cancel(error);
+              throw error;
+            });
+          } finally {
+            if (identical(_command, command)) _command = null;
+          }
           await _invokeMethodResult(id,
             key,
             result,
@@ -139,7 +161,7 @@ class SettingsController extends GetxController {
         } catch (e) {
           await _invokeMethodResult(id,
             key,
-            e.toString(),
+            ExtensionDiagnostics.preview(e.toString()),
           );
         }
       }

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:quickjs_engine/extensions/fetch.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/services/extension_parser.dart';
@@ -140,7 +139,6 @@ class ExtensionService {
         headers['User-Agent'] = JiruHubStorage.getUASetting();
       }
 
-      final key = UniqueKey().toString();
       return requestExtension(
         client: dio,
         extension: extension,
@@ -150,7 +148,7 @@ class ExtensionService {
         queueWait: _queueWait,
         scope: scope,
         discovery: _discovery,
-        publish: (log) => ExtensionUtils.addNetworkLog(key, log),
+        publish: ExtensionUtils.networkObserver(),
       );
     }
 

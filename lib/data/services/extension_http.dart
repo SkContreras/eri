@@ -18,19 +18,19 @@ Future<String?> requestExtension({
   required Duration queueWait,
   required DiscoverCancellation? scope,
   bool? discovery,
-  required void Function(ExtensionNetworkLog) publish,
+  required void Function(ExtensionNetworkLog)? publish,
 }) async {
   scope?.throwIfCancelled();
   final method = options['method'] as String? ?? 'get';
   final public = options['publicSource'] == true;
-  final log = ExtensionNetworkLog(
+  final log = publish == null ? null : ExtensionNetworkLog(
     extension: extension,
     url: public ? Uri.tryParse(url)?.host ?? '' : url,
     method: method,
     queueUs: queueWait.inMicroseconds,
     requestHeaders: public ? null : headers,
   );
-  publish(log);
+  if (log != null) publish!(log);
   final clock = Stopwatch()..start();
   final http = Stopwatch();
   Timer? timer;
@@ -45,7 +45,7 @@ Future<String?> requestExtension({
         referer: headers['Referer'] as String?,
         cancellation: scope,
       );
-      log.statusCode = HttpStatus.ok;
+      log?.statusCode = HttpStatus.ok;
       return page;
     }
 
@@ -78,38 +78,43 @@ Future<String?> requestExtension({
         // clock after cookie lookup. Stop it before decoding or saving cookies.
         responseDecoder: (bytes, _, _) {
           http.stop();
-          final decode = Stopwatch()..start();
+          final decode = log == null ? null : (Stopwatch()..start());
           try {
             return utf8.decode(bytes, allowMalformed: true);
           } finally {
-            log.decodeUs = decode.elapsedMicroseconds;
+            log?.decodeUs = decode?.elapsedMicroseconds;
           }
         },
       ),
     );
     clock.stop();
-    log.requestHeaders = response.requestOptions.headers;
-    _recordResponse(log, response);
+    if (log != null) {
+      log.requestHeaders = response.requestOptions.headers;
+      _recordResponse(log, response);
+    }
     return response.data;
   } on DioException catch (error) {
     clock.stop();
     http.stop();
+    if (log == null) rethrow;
     log.failure = error.type.name;
     log.url = error.requestOptions.uri.toString();
     log.requestHeaders = error.requestOptions.headers;
     _recordResponse(log, error.response);
     rethrow;
   } catch (error) {
-    log.failure = error is SourcePageException
+    log?.failure = error is SourcePageException
         ? error.code
         : error.runtimeType.toString();
     rethrow;
   } finally {
     timer?.cancel();
     detach?.call();
-    if (!public) log.httpUs = http.elapsedMicroseconds;
-    log.durationUs = clock.elapsedMicroseconds;
-    publish(log);
+    if (log != null) {
+      if (!public) log.httpUs = http.elapsedMicroseconds;
+      log.durationUs = clock.elapsedMicroseconds;
+      publish!(log);
+    }
   }
 }
 

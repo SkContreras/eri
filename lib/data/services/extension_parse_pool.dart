@@ -107,13 +107,18 @@ class _Worker {
       }
     });
     try {
-      _isolate = await Isolate.spawn(
+      final isolate = await Isolate.spawn(
         _work,
         events.sendPort,
         onExit: events.sendPort,
         onError: events.sendPort,
         debugName: 'eri-parser',
       );
+      if (!identical(_events, events)) {
+        isolate.kill(priority: Isolate.immediate);
+      } else {
+        _isolate = isolate;
+      }
       return await started.future;
     } catch (_) {
       events.close();
@@ -130,11 +135,19 @@ class _Worker {
   ) async {
     busy = true;
     _idle?.cancel();
+    void Function()? detach;
     try {
       final port = await _start();
       cancellation.throwIfCancelled();
       final result = _result = Completer<Object?>();
+      // A worker executes one synchronous task at a time. Cancelling that
+      // task must release the slot even if parsing cannot yield cooperatively.
       port.send(task);
+      detach = cancellation.onCancel((reason) {
+        if (result.isCompleted) return;
+        result.completeError(reason);
+        stop();
+      });
       final value = await result.future.timeout(
         deadline,
         onTimeout: () {
@@ -145,6 +158,7 @@ class _Worker {
       cancellation.throwIfCancelled();
       return value as T;
     } finally {
+      detach?.call();
       _result = null;
       busy = false;
       if (alive) _idle = Timer(idle, stop);

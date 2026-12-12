@@ -64,7 +64,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       });
     }
     // Drive sampling from playback ticks. No timer or second player.
-    if (!native || !_visible || !_player.playing || _sampling ||
+    if (!native || !_visible || !_foreground || !_player.playing || _sampling ||
         _profile == HomePerformanceProfile.economy ||
         _player.position < const Duration(milliseconds: 250) ||
         _sampleClock.elapsed < _nextSample) return;
@@ -78,7 +78,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _sampling = true;
     try {
       final bytes = await _player.sampleFrame();
-      if (!mounted || !_visible || !identical(video, _video) ||
+      if (!mounted || !_visible || !_foreground || !identical(video, _video) ||
           bytes == null || _profile == HomePerformanceProfile.economy) return;
       if (video.accept(bytes)) setState(() {});
     } finally {
@@ -94,7 +94,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   bool _routeCurrent = true;
   double? _seeking;
   final _sync = AnimeThemesSync.shared;
-  late final _refreshTimer = VisibleRefresh(() => unawaited(_sync.sync()));
+  late final _refreshTimer = VisibleRefresh(() {
+    if (!_sync.busy) unawaited(_sync.sync());
+  });
   bool _foreground = appVisible(WidgetsBinding.instance.lifecycleState);
   void _updateTimer() => _refreshTimer.show(
       _foreground && _visible && AnimeThemesProvider.enabled);

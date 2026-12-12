@@ -50,7 +50,18 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       widget.type == null || widget.type == ExtensionType.bangumi;
 
   bool _visible = true;
-  bool _pendingLoad = false, _pendingSync = false;
+  bool _pendingLoad = false, _pendingSync = false, _pendingForce = false;
+
+  void _resumeWork({bool refresh = false}) {
+    if (!_visible || !_foreground) return;
+    if (_pendingLoad) {
+      _pendingLoad = false;
+      setState(_loadFavorites);
+    }
+    if (_pendingSync || (refresh && !_syncing)) {
+      unawaited(_refreshAniList());
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -59,22 +70,17 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     _refreshTimer.show(active && _foreground && _showAniList && AniListLibrarySync.connected);
     if (active == _visible) return;
     _visible = active;
-    if (!active) return;
-    if (_pendingLoad) {
-      _pendingLoad = false;
-      _loadFavorites();
-    }
-    if (_pendingSync) {
-      _pendingSync = false;
-      unawaited(_refreshAniList());
-    }
+    if (active) _resumeWork();
   }
 
   Future<void> _refreshAniList({bool force = false}) async {
     if (!_visible || !_foreground) {
       _pendingSync = true;
+      _pendingForce |= force;
       return;
     }
+    force |= _pendingForce;
+    _pendingSync = _pendingForce = false;
     final request = ++_syncRequest;
     if (!_showAniList || !AniListLibrarySync.connected) {
       if (mounted && (_syncing || _syncError))
@@ -88,12 +94,18 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     var failed = false;
     final token = AniListProvider.anilistToken;
     try {
-      final items = await _favorites;
+      final source = _favorites;
+      final items = await source;
       if (!mounted ||
           token != AniListProvider.anilistToken ||
           request != _syncRequest)
         return;
+      if (!identical(source, _favorites)) {
+        unawaited(_refreshAniList(force: force));
+        return;
+      }
       if (!_visible || !_foreground) {
+        _pendingForce |= force;
         _pendingSync = true;
         return;
       }
@@ -106,12 +118,15 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       );
     } catch (_) {
       failed = true;
+    } finally {
+      // Early exits also own the spinner until superseded by another request.
+      if (mounted && request == _syncRequest) {
+        setState(() {
+          _syncing = false;
+          _syncError = failed && token == AniListProvider.anilistToken;
+        });
+      }
     }
-    if (mounted && request == _syncRequest)
-      setState(() {
-        _syncing = false;
-        _syncError = failed;
-      });
   }
 
   void _openAniList() {
@@ -175,7 +190,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     ExtensionUtils.runtimeChanges.addListener(_runtimeChanged);
     _favoritesChanges = DatabaseService.db.favorites.watchLazy().listen((_) {
       if (!mounted) return;
-      if (!_visible) {
+      if (!_visible || !_foreground) {
         _pendingLoad = _pendingSync = true;
         return;
       }
@@ -185,6 +200,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       if (!mounted) return;
       if (event.key == SettingKey.aniListToken) {
         _refreshTimer.show(_visible && _foreground && _showAniList && AniListLibrarySync.connected);
+        if (!_visible || !_foreground) {
+          _pendingLoad = _pendingSync = true;
+          _pendingForce = false;
+          return;
+        }
         setState(_loadFavorites);
         unawaited(_refreshAniList());
       } else if (event.key == AniListLibrarySync.libraryKey ||
@@ -211,10 +231,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     final wasHidden = !_foreground;
     _foreground = appVisible(state);
     _refreshTimer.show(_foreground && _visible && _showAniList && AniListLibrarySync.connected);
-    if (_foreground && wasHidden && !_syncing) {
-      _pendingSync = false;
-      unawaited(_refreshAniList());
-    }
+    if (_foreground && wasHidden) _resumeWork(refresh: true);
   }
 
   void _collectionChanged() {
@@ -266,6 +283,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   void didUpdateWidget(covariant FavoritesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.type != widget.type) {
+      _refreshTimer.show(_foreground && _visible && _showAniList && AniListLibrarySync.connected);
       _loadFavorites();
       unawaited(_refreshAniList());
     }

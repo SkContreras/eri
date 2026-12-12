@@ -44,31 +44,49 @@ class JiruHubStorage {
         discoveryResponses = null;
       }
     }
-    await Future.wait<void>([
-      Hive.openBox<dynamic>('settings').then<void>((box) => settings = box),
-      Hive.openLazyBox<dynamic>('home_activity').then<void>(
-          (box) => activity = HomeActivityStore(box)),
-      openResponses(),
-    ]);
-    await activity.migrate(settings);
-    homeActivity = activity;
-    await initializeDefaults();
-    try {
-      await progress.sweep();
-    } on FormatException {
-      // Keep a damaged index untouched. Other library features remain usable.
-      debugPrint('Unable to validate episode progress');
+    Future<void> openActivity() async {
+      activity = HomeActivityStore(await Hive.openLazyBox<dynamic>('home_activity'));
     }
 
-    // Detect a new profile before Isar creates default.isar.
-    final currentVersion = await getDatabaseVersion();
-    if (currentVersion == 1) {
-      await migrateV1ToV2(_path);
-      await settings.put(SettingKey.databaseVersion, _lastDatabaseVersion);
-    } else if (currentVersion != _lastDatabaseVersion) {
-      throw FormatException('Unknown database version', currentVersion);
+    Isar? opened;
+    Future<void> openDatabase() async {
+      // Check the version before creating default.isar. Old profiles must
+      // finish their transaction before the main isolate opens the database.
+      final currentVersion = await getDatabaseVersion();
+      if (currentVersion == 1) {
+        await migrateV1ToV2(_path);
+        await settings.put(SettingKey.databaseVersion, _lastDatabaseVersion);
+      } else if (currentVersion != _lastDatabaseVersion) {
+        throw FormatException('Unknown database version', currentVersion);
+      }
+      opened = await Isar.open(schemas, directory: _path);
     }
-    database = await Isar.open(schemas, directory: _path);
+
+    Future<void> openSettings() async {
+      settings = await Hive.openBox<dynamic>('settings');
+      // For an existing, up-to-date database, the native open is independent
+      // of the activity box and settings housekeeping. No version writes here.
+      final ready = settings.get(SettingKey.databaseVersion) == _lastDatabaseVersion;
+      if (ready) await openDatabase();
+    }
+
+    try {
+      await Future.wait<void>([openSettings(), openActivity(), openResponses()]);
+      await activity.migrate(settings);
+      homeActivity = activity;
+      await initializeDefaults();
+      try {
+        await progress.sweep();
+      } on FormatException {
+        // Keep a damaged index untouched. Other library features remain usable.
+        debugPrint('Unable to validate episode progress');
+      }
+      if (opened == null) await openDatabase();
+      database = opened!;
+    } catch (_) {
+      await opened?.close();
+      rethrow;
+    }
     ImageDiskCache.start();
   }
 
