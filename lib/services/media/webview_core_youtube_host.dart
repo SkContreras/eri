@@ -37,10 +37,10 @@ class _PreviewWebViewController extends WebViewController {
   }
 }
 
-/// Experimental native host. Only a dedicated trusted asset and one channel
-/// are registered. It is intentionally not selected by the default factory.
+/// Dedicated player for the packaged YouTube document. The Linux WebKit
+/// adapter identifies it by its single channel and navigation delegate.
 class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAwareYouTubeHost, PreferredPreviewAudio, YouTubeMusicPlayback, ConfigurablePreviewDuration {
-  WebViewCoreYouTubeHost._(this._controller, this.origin, this._limitMs, this._nonce, this._html, this._music, this._startMuted);
+  WebViewCoreYouTubeHost._(this._controller, this.origin, this._limitMs, this._nonce, this._html, this._music);
   final _PreviewWebViewController _controller;
   final String _html;
   final String origin;
@@ -48,7 +48,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   @override
   void setPreviewLimit(Duration? limit) => _limitMs = limit?.inMilliseconds;
   final String _nonce;
-  final bool _music, _startMuted;
+  final bool _music;
   final _events = StreamController<PreviewEvent>.broadcast();
   final _timeline = StreamController<YouTubeTimeline>.broadcast();
   @override
@@ -69,13 +69,10 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   int? _stopGeneration;
   Completer<void>? _stopAck;
   @override
-  bool get preferredMuted => _startMuted ||
-      (!_music && HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio)).muted);
+  bool get preferredMuted => !_music && JiruHubStorage.trailerAudio.muted;
 
   void _saveAudio(HomeTrailerAudio audio) {
-    // A silent preview is isolated from the user's Home audio preference.
-    if (_startMuted) return;
-    if (HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio)) == audio) return;
+    if (_music || JiruHubStorage.trailerAudio == audio) return;
     unawaited(JiruHubStorage.setSetting(SettingKey.homeTrailerAudio, audio.toMap())
       .catchError((Object _) {}));
   }
@@ -96,7 +93,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   /// channel registration races the initial native document.
   static Future<WebViewCoreYouTubeHost> prepare({
     required String origin, required HomePerformanceProfile profile,
-    bool music = false, bool startMuted = false,
+    bool music = false,
   }) async {
     if (!YouTubeBridgeCommand.validOrigin(origin) || (!music && (!profile.autoplay ||
         profile.previewLimit <= Duration.zero ||
@@ -115,7 +112,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     final html = template.replaceFirst(marker, nonce);
     final controller = _PreviewWebViewController();
     final host = WebViewCoreYouTubeHost._(controller, origin,
-      profile.previewLimit.inMilliseconds, nonce, html, music, startMuted);
+      profile.previewLimit.inMilliseconds, nonce, html, music);
     final policy = YouTubePreviewNavigation(origin);
     try {
       await controller.setNavigationDelegate(NavigationDelegate(
@@ -392,13 +389,11 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       throw const TrailerError(TrailerErrorKind.unavailable);
     }
     final generation = ++_generation;
-    final audio = _startMuted ? const HomeTrailerAudio(muted: true) :
-      _music ? const HomeTrailerAudio() :
-      HomeTrailerAudio.parse(JiruHubStorage.getSetting(SettingKey.homeTrailerAudio));
     _audioGeneration = generation;
     final command = _music
         ? YouTubeBridgeCommand.loadMusic(generation, videoId, origin)
-        : YouTubeBridgeCommand.load(generation, videoId, origin, _limitMs, audio: audio);
+        : YouTubeBridgeCommand.load(generation, videoId, origin, _limitMs,
+            audio: JiruHubStorage.trailerAudio);
     _active = generation;
     _expectedVideoId = videoId;
     _ready = false;

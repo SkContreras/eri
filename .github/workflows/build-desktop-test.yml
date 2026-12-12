@@ -3,7 +3,7 @@ name: Compilar y verificar Sameeri para escritorio
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
+    branches: [main, 'fix/home-trailer-*', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'

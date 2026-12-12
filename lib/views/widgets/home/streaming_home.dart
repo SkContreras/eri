@@ -457,9 +457,10 @@ class _StreamingHomeState extends State<StreamingHome> {
           'de tu historial y biblioteca, metadatos de sus IDs conocidos y hasta tres géneros o etiquetas derivados de tus gustos. '
           'Tus notas, progreso y contadores de clics se quedan en este dispositivo. Jikan ayuda a buscar avances y YouTube '
           'los reproduce. Con una credencial válida de TMDB, el destacado consulta imágenes, logotipos y la sinopsis en español por título y año. '
-          'Al pulsar Activar, permites el catálogo, los metadatos, YouTube, la reproducción automática de avances y las imágenes de TMDB. '
-          'Los avances empiezan sin sonido cuando el perfil de rendimiento y la integración de YouTube lo permiten; el perfil Económico no los reproduce automáticamente. '
-          'Puedes cambiar cada permiso en Ajustes. Si eliges «Ahora no», se conservan tus preferencias actuales.',
+          'Al pulsar Activar, permites el catálogo, los metadatos, YouTube y las imágenes de TMDB. '
+          'Por defecto, los avances de Inicio y las fichas se reproducen automáticamente con sonido. '
+          'Puedes cambiar estas preferencias en Ajustes → Inicio → Avances de vídeo. El perfil Económico desactiva los avances integrados. '
+          'Si eliges «Ahora no», se conservan tus preferencias actuales.',
         ),
         Wrap(spacing: 8, children: [
           FilledButton(

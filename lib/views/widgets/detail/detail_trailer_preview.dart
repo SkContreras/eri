@@ -6,11 +6,10 @@ import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
-import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/views/widgets/home/preview_visibility.dart';
 import 'package:jiruhub/views/widgets/home/preview_visibility_observer.dart';
 
-/// A single muted preview per visible release. The native player owns the
+/// A single preview per visible release. The native player owns the
 /// entire rectangle. No Flutter controls or labels are painted over it.
 class DetailTrailerPreview extends StatefulWidget {
   const DetailTrailerPreview({super.key, required this.scroll, required this.profile,
@@ -26,10 +25,7 @@ class DetailTrailerPreview extends StatefulWidget {
 }
 
 class _DetailTrailerPreviewState extends State<DetailTrailerPreview> with WidgetsBindingObserver {
-  late final _player = widget.controller ?? FeaturedMediaController(
-    createSession: (source, profile) =>
-        createDesktopPreviewSession(source, profile, startMuted: true),
-  );
+  late final _player = widget.controller ?? FeaturedMediaController();
   late final _visibility = PreviewVisibilityObserver(_check);
   final _bounds = GlobalKey();
   Timer? _delay;

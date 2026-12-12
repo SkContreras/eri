@@ -54,8 +54,7 @@ class AnimeDiscovery {
     _ => null,
   };
 
-  static bool get autoplay =>
-      JiruHubStorage.getSetting(SettingKey.homeAutoplay) == true;
+  static bool get autoplay => JiruHubStorage.homeAutoplay;
 
   static bool _allowed(bool recommendation) =>
       recommendation ? enabled : metadataEnabled;

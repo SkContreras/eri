@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hive_flutter/adapters.dart';
 import 'package:isar/isar.dart';
 import 'package:jiruhub/models/index.dart';
+import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/discovery_response_cache.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
@@ -119,7 +120,6 @@ class JiruHubStorage {
     if (savedUrl != null && savedUrl.toString().contains("jephersonrd.github.io")) {
       await settings.put(SettingKey.jiruhubRepoUrl, correctRepoUrl);
     }
-    await _initSetting(SettingKey.homeTrailerAudio, {'volume': 100, 'muted': false});
     await _initSetting(SettingKey.jiruhubRepoUrl, correctRepoUrl);
     await _initSetting(SettingKey.tmdbKey, "");
     await _initSetting(SettingKey.autoCheckUpdate, true);
@@ -144,7 +144,6 @@ class JiruHubStorage {
     await _initSetting(SettingKey.discoverOnlineMetadata, false);
     await _initSetting(SettingKey.animeThemesEnabled, false);
     await _initSetting(SettingKey.homeTmdbArtwork, false);
-    await _initSetting(SettingKey.homeAutoplay, false);
     await _initSetting(SettingKey.homeYouTubePreview, false);
     await _initSetting(SettingKey.homePreviewSeconds, 0);
     await _initSetting(SettingKey.homeFullPreview, false);
@@ -175,14 +174,26 @@ class JiruHubStorage {
     }
   }
 
-  /// The initial home consent grants only the explicitly described features.
+  // Defaults apply only when no choice has been saved. YouTube and metadata
+  // consent remain independent gates, including on a fresh install.
+  static bool get homeAutoplay =>
+      settings.get(SettingKey.homeAutoplay, defaultValue: true) == true;
+  static bool get detailAutoplay =>
+      settings.get(SettingKey.detailAutoplay, defaultValue: true) == true;
+  static HomeTrailerAudio get trailerAudio =>
+      HomeTrailerAudio.parse(settings.get(SettingKey.homeTrailerAudio));
+
+  static Future<void> setTrailerSound(bool enabled) => setSetting(
+    SettingKey.homeTrailerAudio, trailerAudio.withSound(enabled).toMap(),
+  );
+
+  /// Grant only the online services. Never overwrite playback preferences.
   /// Deferring consent records the answer without changing existing preferences.
   static Map<String, bool> homeConsentSettings({required bool allow}) => {
     if (allow) ...{
       SettingKey.homeOnlineDiscovery: true,
       SettingKey.homeMetadata: true,
       SettingKey.homeYouTubePreview: true,
-      SettingKey.homeAutoplay: true,
       SettingKey.homeTmdbArtwork: true,
     },
     SettingKey.homeConsentAnswered: true,
