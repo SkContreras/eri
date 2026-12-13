@@ -47,6 +47,12 @@ import 'package:jiruhub/views/widgets/home/home_catalog_details.dart';
 
 typedef _HomeCatalog = ({List<Featured> recent, List<Featured> trending, List<Featured> announced});
 
+List<Featured> retainedRecommendations(Iterable<Featured> items,
+    Iterable<Featured> hero, bool Function(Featured) visible) {
+  final kept = items.where(visible).toList(growable: false);
+  return kept.isNotEmpty ? kept : hero.where(visible).toList(growable: false);
+}
+
 class StreamingHome extends StatefulWidget {
   const StreamingHome({super.key});
 
@@ -58,7 +64,6 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
   final _home = Get.find<HomePageController>();
   bool _savingHomeConsent = false;
   int _openGeneration = 0;
-  Future<HomeRecommendationPlan>? _recommendation;
   HomeRecommendationPlan? _warmPlan;
   List<Featured> _hero = const [];
   final _heroSources = <String, HomeAnimeSource>{};
@@ -130,13 +135,6 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     }));
   }
 
-  static HomeRecommendationPlan _snapshotPlan(List<Featured> items, {String? notice}) => (
-    items: items,
-    sequels: Future.value(const <VerifiedHomeFeature>[]),
-    localSources: const <String, HomeAnimeSource>{},
-    notice: notice,
-  );
-
   Future<HomeRecommendationPlan> _recommend(List<History> histories, {
     required bool adultAllowed, required DateTime now,
     required int generation, required Map<dynamic, dynamic> playbackRows,
@@ -169,15 +167,14 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       onSourceResolved: (identity, source) {
         if (current()) _heroSources[identity] = source;
       },
-    ).then((plan) {
+    ).timeout(const Duration(seconds: 30)).then((plan) {
       if (!current()) return plan;
       if (plan.items.isEmpty && _warmPlan != null) {
         return (
           items: _warmPlan!.items, sequels: plan.sequels,
-          localSources: plan.localSources, notice: plan.notice,
+          localSources: {..._warmPlan!.localSources, ...plan.localSources}, notice: plan.notice,
         );
       }
-      _warmPlan = plan;
       if (online && persistentKey != null && plan.items.isNotEmpty) {
         unawaited(RecommendationPresentationCache.write(persistentKey,
           (hero: List.of(_hero), items: plan.items), now, current: current)
@@ -667,7 +664,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     final previousItems = (compatible ? _warmPlan?.items : null) ?? cached?.items ?? const <Featured>[];
     // A hide or snooze takes effect even if the replacement request fails.
     bool visible(Featured item) => !RecommendationFeedback.isHidden(feedback, item, now);
-    final retainedItems = previousItems.where(visible).toList(growable: false);
+    final retainedItems = retainedRecommendations(previousItems, previous, visible);
     final retainedHero = previous.where(visible).take(_count).toList(growable: false);
     setState(() {
       _profileKey = profileKey;
@@ -678,25 +675,44 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       _hero = retainedHero.isNotEmpty
           ? retainedHero
           : retainedItems.take(_count).toList(growable: false);
-      _warmPlan = retainedItems.isEmpty ? null : _snapshotPlan(retainedItems);
+      final prior = compatible ? _warmPlan : null;
+      _warmPlan = retainedItems.isEmpty ? null : (
+        items: retainedItems,
+        sequels: Future.value(const <VerifiedHomeFeature>[]),
+        localSources: prior?.localSources ?? const <String, HomeAnimeSource>{},
+        notice: null,
+      );
       if (!compatible) _heroSources.clear();
       _heroSources.removeWhere((id, _) => !_hero.any((item) => item.identity == id));
       if (!_hero.any((item) => item.identity == _openedHero)) _openedHero = null;
       _loadingRecommendations = true;
-      _recommendation = _recommend(histories, adultAllowed: adultAllowed,
+    });
+    HomeRecommendationPlan plan;
+    try {
+      plan = await _recommend(histories, adultAllowed: adultAllowed,
           now: now, generation: generation, playbackRows: playbackRows,
-          refresh: refresh, previousHero: previousHero)
-        .catchError((Object error, StackTrace stack) {
-          logger.warning('[Home] Recommendation plan failed: ${error.runtimeType}', null, stack);
-          return _snapshotPlan(
-            generation == _generation ? _warmPlan?.items ?? const <Featured>[] : const <Featured>[],
-            notice: 'No se pudieron cargar las recomendaciones. Inténtalo de nuevo.',
-          );
-        }).whenComplete(() {
-          if (mounted && generation == _generation) {
-            setState(() => _loadingRecommendations = false);
-          }
-        });
+          refresh: refresh, previousHero: previousHero);
+    } catch (error, stack) {
+      if (!mounted || generation != _generation) return;
+      logger.warning('[Home] Recommendation plan failed: ${error.runtimeType}', null, stack);
+      // Invalidate late callbacks from a timed-out ranking operation.
+      ++_generation;
+      plan = (
+        items: _warmPlan?.items ?? const <Featured>[],
+        sequels: Future.value(const <VerifiedHomeFeature>[]),
+        localSources: _warmPlan?.localSources ?? const <String, HomeAnimeSource>{},
+        notice: 'No se pudieron cargar las recomendaciones. Inténtalo de nuevo.',
+      );
+      setState(() {
+        _warmPlan = plan;
+        _loadingRecommendations = false;
+      });
+      return;
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _warmPlan = plan;
+      _loadingRecommendations = false;
     });
   }
 
@@ -863,24 +879,10 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
             Text('${data.recognizedTitles} de ${data.totalTitles} títulos reconocidos',
               style: Theme.of(context).textTheme.bodySmall),
         ),
-      FutureBuilder<HomeRecommendationPlan>(
-          key: ValueKey(_recommendation),
-          future: activePlan ? _recommendation : null,
-          builder: (context, snapshot) {
-            if (!activePlan) return const SizedBox.shrink();
-            final plan = snapshot.connectionState == ConnectionState.done ? snapshot.data : _warmPlan;
-            if (plan == null && !snapshot.hasError) {
-              if (waitingForHero || visibleHero.isNotEmpty) return const SizedBox.shrink();
-              return const Padding(padding: EdgeInsets.only(top: 16),
-                child: Text('Cargando recomendaciones…'));
-            }
-            if (snapshot.hasError) {
-              return Row(children: [
-                const Expanded(child: Text('No se pudieron cargar las recomendaciones.')),
-                TextButton(onPressed: _renewRecommendations, child: const Text('Reintentar')),
-              ]);
-            }
-            final ready = plan!;
+      Builder(
+          builder: (context) {
+            final ready = _warmPlan;
+            if (!activePlan || ready == null) return const SizedBox.shrink();
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (ready.notice != null && (online || ready.items.isNotEmpty))
                 Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [

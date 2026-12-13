@@ -285,10 +285,18 @@ class AnimeDiscovery {
           cancelToken: token, data: {'query': query, 'variables': variables}));
       final body = response.data;
       final errors = body is Map ? body['errors'] : null;
+      // A sibling Page may fail while other aliases contain usable results.
+      if (stage == 'discover' && body is Map && body['data'] is Map &&
+          (body['data'] as Map).values.any((page) => page is Map && page['media'] is List)) {
+        return body['data'] as Map;
+      }
       if (body is! Map || errors != null && (errors is! List || errors.isNotEmpty) ||
           body['data'] is! Map) {
         logger.warning('[AniList:$stage] ${graphQLErrorCategory(errors)} '
             'HTTP ${response.statusCode ?? 0}, errors=${errors is List ? errors.length : 0}');
+        if (stage == 'discover' && graphQLErrorCategory(errors) == 'query-complexity') {
+          throw const FormatException('Discover query complexity');
+        }
         throw StateError('AniList request failed');
       }
       return body['data'] as Map;
@@ -865,20 +873,43 @@ class AnimeDiscovery {
       sections.add('t$i:Page(page:1,perPage:8){media(search:\$q$i,type:ANIME,isAdult:false){$fields}}');
       variables['q$i'] = queries[i];
     }
-    final data = await _query('query(${declarations.join(',')}){${sections.join(' ')}}',
-      variables, token);
+    final query = 'query(${declarations.join(',')}){${sections.join(' ')}}';
+    Future<Map<dynamic, dynamic>?> request(String value) =>
+        _query(value, variables, token, stage: 'discover');
+    Map<dynamic, dynamic>? data;
+    try {
+      data = await request(query);
+    } catch (error) {
+      if (token.isCancelled || !discoverMetadataEnabled) return [];
+      final body = error is DioException ? error.response?.data : null;
+      final tooComplex = error is FormatException ||
+          (error is DioException && error.response?.statusCode == 400 &&
+           body is Map && graphQLErrorCategory(body['errors']) == 'query-complexity');
+      if (!tooComplex) rethrow;
+      // Retry once without the nested graph and expensive optional fields.
+      const compact = 'id isAdult episodes seasonYear startDate{year month day} '
+          'title{romaji english native} synonyms genres coverImage{large}';
+      data = await request(query.replaceAll(fields, compact).replaceAll('perPage:8', 'perPage:3'));
+    }
     if (token.isCancelled || !discoverMetadataEnabled) return [];
     if (data == null) throw StateError('Invalid Discover metadata response');
+    return discoverPages(data, queries.length);
+  }
+
+  static List<Map<dynamic, dynamic>> discoverPages(Map data, int count) {
     final result = <int, Map<dynamic, dynamic>>{};
-    for (var i = 0; i < queries.length; i++) {
+    var validPages = 0;
+    for (var i = 0; i < count; i++) {
       final page = data['t$i'];
       final rows = page is Map ? page['media'] : null;
-      if (rows is! List) throw StateError('Invalid Discover metadata page');
+      if (rows is! List) continue;
+      validPages++;
       for (final row in rows.whereType<Map<dynamic, dynamic>>()) {
         final id = row['id'];
         if (id is int && id > 0 && row['isAdult'] == false) result[id] = row;
       }
     }
+    if (validPages == 0) throw StateError('Invalid Discover metadata page');
     return result.values.toList(growable: false);
   }
 

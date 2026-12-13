@@ -16,6 +16,7 @@ class CatalogTitle {
   final int? anilistId;
   final bool identityConflict;
   final matches = <CatalogMatch>[];
+  final _visualCandidates = <int?>{};
   final episodeCounts = <int>{};
   final tags = <String, String>{};
   final _nativeSelections = <DiscoverFilterSelection>{};
@@ -146,6 +147,7 @@ class CatalogResults {
           ? groups.putIfAbsent(key, create) : create();
       final item = entry.match.item;
       group.matches.add(entry.match);
+      group._visualCandidates.add(identity.id ?? identity.visualCandidate);
       if (text.isNotEmpty && entry.rank < (titleRanks[group] ?? 4)) {
         titleRanks[group] = entry.rank;
       }
@@ -352,8 +354,12 @@ class CatalogProjection {
       if(official.containsKey(title))continue;
       final first = title.matches.first;
       if (first.source.type != ExtensionType.bangumi || first.source.nsfw) continue;
-      final names = namesByTitle[title] = title.matches.map((match) =>
-        DiscoverIdentityIndex.visualTitleKey(match.item)).where((name) => name.isNotEmpty).toSet();
+      final candidate = title._visualCandidates.length == 1
+          ? title._visualCandidates.single : null;
+      final names = namesByTitle[title] = candidate != null && !title.identityConflict
+          ? <String>{'alias:$candidate'}
+          : title.matches.map((match) => DiscoverIdentityIndex.visualTitleKey(match.item))
+              .where((name) => name.isNotEmpty).map((name) => 'name:$name').toSet();
       for (final name in names) { (buckets[name] ??= []).add(title); }
     }
 
@@ -418,7 +424,8 @@ class CatalogProjection {
         final candidates = selected[association]!;
         display.add(CatalogDisplayGroup(candidates.expand((t) => t.matches),
           possible: candidates.length > 1 && !association.artwork,
-          artwork: candidates.length > 1 && association.artwork));
+          artwork: candidates.length > 1 && association.artwork,
+          verifiedReleases: {for (final member in candidates) ..._verified(member)}));
       }
     }
     groups = List.unmodifiable(display);

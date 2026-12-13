@@ -27,6 +27,30 @@ CatalogProjection project(CatalogResults catalog) =>
     CatalogProjection(catalog.titles, allTitles: catalog.titles);
 
 void main() {
+  test('Mushoku punctuation variants share a card but not the sequel', () {
+    final catalog = CatalogResults([
+      source('a',[row('Mushoku Tensei: Isekai Ittara Honki Dasu')]),
+      source('b',[row('Mushoku Tensei Isekai Ittara Honki Dasu')]),
+      source('c',[row('Mushoku Tensei II: Isekai Ittara Honki Dasu')]),
+    ],'mushoku');
+    final groups = project(catalog).groups;
+    expect(groups, hasLength(2));
+    expect(groups.first.sourceCount, 2);
+    expect(groups.first.possible, isTrue);
+    expect(groups.first.verifiedReleases, isEmpty);
+  });
+
+  test('unique bilingual aliases suggest one card without inventing IDs', () {
+    final catalog = CatalogResults([
+      source('a',[row('Hoshi')]), source('b',[row('Star')]),
+    ],'',cachedMedia:[anime(1)]);
+    expect(catalog.titles, hasLength(2));
+    final group = project(catalog).groups.single;
+    expect(group.possible, isTrue);
+    expect(group.sourceCount, 2);
+    expect(group.verifiedReleases, isEmpty);
+  });
+
   test('manga ID prioritizes the related result without confirming an anime identity', () {
     final catalog = CatalogResults([
       source('comics', [
