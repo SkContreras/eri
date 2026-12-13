@@ -2,6 +2,11 @@ name: Compilar y verificar Sameeri para escritorio
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publicar la versión estable de pubspec.yaml si aún no se ha publicado
+        type: boolean
+        default: false
   push:
     branches: [main, 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
@@ -38,7 +43,7 @@ permissions:
 
 concurrency:
   group: desktop-test-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CI: 'true'
@@ -311,64 +316,40 @@ jobs:
   publish:
     needs: [linux-x64, windows-x64]
     if: >-
-      github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: Sameeri v0.1.10 ')
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: write
+    concurrency:
+      group: sameeri-desktop-publish
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Comprobar el incremento de versión
+        id: release
+        env:
+          PREVIOUS_COMMIT: ${{ github.event.before }}
+        run: python3 scripts/publish-desktop-release.py plan
+      - name: Probar las reglas de publicación
+        if: steps.release.outputs.publish == 'true'
+        run: python3 -m unittest discover -s scripts -p 'test_publish_desktop_release.py' -v
       - uses: actions/download-artifact@v4
+        if: steps.release.outputs.publish == 'true'
         with:
           name: sameeri-linux-x86_64-test
           path: linux
       - uses: actions/download-artifact@v4
+        if: steps.release.outputs.publish == 'true'
         with:
           name: sameeri-windows-x86_64-test
           path: windows
-      - name: Verificar los paquetes y publicar Sameeri 0.1.10
+      - name: Publicar solo paquetes completos y verificados
+        if: steps.release.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: '0.1.10'
-        run: |
-          set -euo pipefail
-          tag="v$VERSION"
-          tar -xOzf linux/sameeri-linux-x86_64.tar.gz bundle/build-info.json | cmp - linux/bundle/build-info.json
-          tar -xOzf linux/sameeri-linux-update-kit.tar.gz sameeri-update/bundle/build-info.json | cmp - linux/bundle/build-info.json
-          unzip -p windows/sameeri-windows-x86_64.zip build-info.json | cmp - windows/x64/runner/Release/build-info.json
-          for platform in linux/bundle windows/x64/runner/Release; do
-            jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION+9" \
-              '.source_commit == $sha and .source_branch == "main" and .version == $version' "$platform/build-info.json"
-          done
-          files=(linux/sameeri-linux-x86_64.tar.gz linux/sameeri-linux-update-kit.tar.gz windows/sameeri-windows-x86_64.zip "windows/sameeri-$VERSION-windows-x64-autosetup.exe")
-          assets=()
-          for file in "${files[@]}"; do
-            test -s "$file"
-            (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
-            assets+=("$file" "$file.sha256")
-          done
-          cat > notes.md <<'NOTES'
-          ## Fichas de anime y miniaturas
-
-          - Vuelve a abrir fichas desde Inicio y Descubrir después de cambiar de catálogo con la barra lateral.
-          - Si Kitsu no devuelve miniaturas y tienes los metadatos activados, Sameeri consulta AniList para esa temporada.
-          - Puedes reintentar una temporada vacía de TMDB. Al cambiar de temporada, las respuestas anteriores ya no sustituyen las imágenes actuales.
-
-          ## Actualización desde 0.1.9
-
-          Las dos compilaciones de 0.1.9 pueden detectar esta versión desde la aplicación. Si prefieres actualizar manualmente, cierra Sameeri y elige el paquete de tu sistema.
-
-          - **Linux x86-64** · Usa `sameeri-linux-update-kit.tar.gz` para conservar el perfil y el lanzador.
-          - **Windows x64** · Usa el instalador EXE o descarga el ZIP para la edición portátil.
-
-          Cada paquete tiene un archivo `.sha256` para comprobar la descarga.
-          NOTES
-          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --latest \
-            --target "$GITHUB_SHA" --title "Sameeri $VERSION" --notes-file notes.md
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir verified
-          for asset in "${assets[@]}"; do
-            cmp "$asset" "verified/$(basename "$asset")"
-            sha256sum "$asset"
-          done
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" | jq -e --arg sha "$GITHUB_SHA" '.object.sha == $sha'
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg tag "$tag" '
-            select(.tag_name == $tag and .draft == false and .prerelease == false and (.assets | length) == 8)
-            | {html_url, tag_name, assets: [.assets[].name]}'
+        run: python3 scripts/publish-desktop-release.py publish
