@@ -7,7 +7,11 @@ import 'package:jiruhub/models/extension.dart';
 /// A single Hive value makes changes to consent and application ID atomic.
 /// A distributor may supply the public ID in a build without enabling sharing.
 class DiscordOptions {
-  static const buildId = String.fromEnvironment('ERI_DISCORD_APPLICATION_ID');
+  // Public Discord application identifier. It does not authorize sharing.
+  static const buildId = String.fromEnvironment(
+    'ERI_DISCORD_APPLICATION_ID',
+    defaultValue: '1581540769599193150',
+  );
 
   const DiscordOptions({
     this.applicationId = buildId,
@@ -27,7 +31,8 @@ class DiscordOptions {
   factory DiscordOptions.read(Object? value) {
     if (value is! Map) return const DiscordOptions();
     final id = value['id'];
-    if (id is! String || (id.isNotEmpty && !validId(id))) return const DiscordOptions();
+    if (id is! String || (id.isNotEmpty && !validId(id)))
+      return const DiscordOptions();
     return DiscordOptions(
       applicationId: id,
       enabled: id.isNotEmpty && value['enabled'] == true,
@@ -46,11 +51,16 @@ class DiscordOptions {
   };
 
   DiscordOptions copyWith({
-    String? applicationId, bool? enabled, bool? details, bool? artwork, bool? downloads,
+    String? applicationId,
+    bool? enabled,
+    bool? details,
+    bool? artwork,
+    bool? downloads,
   }) => DiscordOptions(
     applicationId: applicationId ?? this.applicationId,
     enabled: applicationId != null && applicationId != this.applicationId
-        ? false : enabled ?? this.enabled,
+        ? false
+        : enabled ?? this.enabled,
     details: details ?? this.details,
     artwork: artwork ?? this.artwork,
     downloads: downloads ?? this.downloads,
@@ -61,8 +71,11 @@ class DiscordOptions {
 /// local paths, extension IDs, account data or episode group indices.
 class DiscordEpisode {
   const DiscordEpisode({
-    required this.title, required this.episode,
-    this.season, this.cover, this.window,
+    required this.title,
+    required this.episode,
+    this.season,
+    this.cover,
+    this.window,
   });
 
   final String title, episode;
@@ -80,21 +93,30 @@ class DiscordEpisode {
   }
 
   factory DiscordEpisode.online({
-    required String title, required ExtensionEpisode source,
-    String? cover, ExtensionEpisodeGroup? group, UnifiedEpisodeCatalog? catalog,
-    CanonicalEpisodeKey? key, EpisodePlaybackWindow? window,
+    required String title,
+    required ExtensionEpisode source,
+    String? cover,
+    ExtensionEpisodeGroup? group,
+    UnifiedEpisodeCatalog? catalog,
+    CanonicalEpisodeKey? key,
+    EpisodePlaybackWindow? window,
   }) {
     final verified = window?.key ?? key;
     final mapped = verified == null ? null : catalog?.episodeFor(verified);
-    final section = mapped == null ? null :
-        catalog?.sections.where((s) => s.id == mapped.section).firstOrNull;
-    final number = verified == null ? EpisodeOrdinal.read(source)?.label
+    final section = mapped == null
+        ? null
+        : catalog?.sections.where((s) => s.id == mapped.section).firstOrNull;
+    final number = verified == null
+        ? EpisodeOrdinal.read(source)?.label
         : EpisodeOrdinal.fromKey(verified.number)?.label;
     return DiscordEpisode(
       title: title,
       episode: mapped?.displayNumber ?? number ?? source.name,
-      season: section?.season ?? group?.seasonNumber ??
-          seasonFrom(group?.title ?? '') ?? seasonFrom(title),
+      season:
+          section?.season ??
+          group?.seasonNumber ??
+          seasonFrom(group?.title ?? '') ??
+          seasonFrom(title),
       cover: publicCover(mapped?.release.cover) ?? publicCover(cover),
       window: window,
     );
@@ -112,21 +134,37 @@ class DiscordEpisode {
   static String? publicCover(String? raw) {
     if (raw == null || raw.length > 256) return null;
     final uri = Uri.tryParse(raw);
-    if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty ||
-        uri.hasPort || uri.hasQuery || uri.hasFragment ||
-        uri.authority != uri.host || !const {
-          's4.anilist.co', 's.anilist.co', 'cdn.myanimelist.net',
-          'image.tmdb.org', 'media.kitsu.io', 'cdn.animeflv.net',
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.authority != uri.host ||
+        !const {
+          's4.anilist.co',
+          's.anilist.co',
+          'cdn.myanimelist.net',
+          'image.tmdb.org',
+          'media.kitsu.io',
+          'cdn.animeflv.net',
           'www3.animeflv.net',
-        }.contains(uri.host)) return null;
-    if (!RegExp(r'^/[\w./-]+\.(?:png|jpe?g|webp|avif)$', caseSensitive: false)
-        .hasMatch(uri.path)) return null;
+        }.contains(uri.host))
+      return null;
+    if (!RegExp(
+      r'^/[\w./-]+\.(?:png|jpe?g|webp|avif)$',
+      caseSensitive: false,
+    ).hasMatch(uri.path))
+      return null;
     return uri.toString();
   }
 
   static String _safe(String text, int limit) {
     final trimmed = text.trim().replaceAll(RegExp(r'[\x00-\x1f\x7f\s]+'), ' ');
-    if (RegExp(r'://|www\.|^/|\\|[?&]\w+=', caseSensitive: false).hasMatch(trimmed)) {
+    if (RegExp(
+      r'://|www\.|^/|\\|[?&]\w+=',
+      caseSensitive: false,
+    ).hasMatch(trimmed)) {
       return '';
     }
     final result = StringBuffer();
@@ -140,14 +178,19 @@ class DiscordEpisode {
   }
 
   int seconds(Duration physical) =>
-      window?.segment.canonicalPosition(physical.inSeconds) ?? physical.inSeconds;
+      window?.segment.canonicalPosition(physical.inSeconds) ??
+      physical.inSeconds;
   int duration(Duration physical) =>
       window?.binding.canonicalDuration ?? physical.inSeconds;
 
   static String _clock(int seconds) =>
       '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, "0")}';
 
-  DiscordPresence render(DiscordOptions options, PresenceTime time, {required bool es}) {
+  DiscordPresence render(
+    DiscordOptions options,
+    PresenceTime time, {
+    required bool es,
+  }) {
     final safeTitle = options.details ? _safe(title, 120) : '';
     final show = safeTitle.isNotEmpty;
     final image = show && options.artwork ? publicCover(cover) : null;
@@ -157,31 +200,44 @@ class DiscordEpisode {
       if (name.isNotEmpty)
         if (RegExp(r'^(?:S?\d+)(?:[.+]\d+)*$').hasMatch(name))
           'Ep. $name'
-        else name,
-      if (time.playing) (es ? 'Reproduciendo' : 'Playing')
-        else (es ? 'En pausa' : 'Paused'),
+        else
+          name,
+      if (time.playing)
+        (es ? 'Reproduciendo' : 'Playing')
+      else
+        (es ? 'En pausa' : 'Paused'),
       if (show && !time.playing && time.total > 0)
         '${_clock(time.position)} / ${_clock(time.total)}',
     ];
     return DiscordPresence(
       type: DiscordActivityType.watching,
-      details: show ? safeTitle : (es ? 'Viendo un episodio' : 'Watching an episode'),
+      details: show
+          ? safeTitle
+          : (es ? 'Viendo un episodio' : 'Watching an episode'),
       state: pieces.join(' · '),
-      largeAsset: image == null ? null : DiscordAsset.fromUrl(image, text: safeTitle),
-      timestamps: !show || !time.playing || time.total <= 0 ? null : DiscordTimestamps(
-        start: time.start,
-        end: time.start + (time.total / time.rate).ceil(),
-      ),
+      largeAsset: image == null
+          ? null
+          : DiscordAsset.fromUrl(image, text: safeTitle),
+      timestamps: !show || !time.playing || time.total <= 0
+          ? null
+          : DiscordTimestamps(
+              start: time.start,
+              end: time.start + (time.total / time.rate).ceil(),
+            ),
     );
   }
 }
 
 /// Timestamps let Discord advance the clock without periodic presence writes.
 class PresenceTime {
-  PresenceTime({required this.playing, required int seconds, required int duration,
-      required double speed, required int now})
-      : total = duration.clamp(0, 604800).toInt(),
-        rate = speed.isFinite && speed >= .1 && speed <= 16 ? speed : 1 {
+  PresenceTime({
+    required this.playing,
+    required int seconds,
+    required int duration,
+    required double speed,
+    required int now,
+  }) : total = duration.clamp(0, 604800).toInt(),
+       rate = speed.isFinite && speed >= .1 && speed <= 16 ? speed : 1 {
     position = seconds.clamp(0, total > 0 ? total : 604800).toInt();
     start = now - (position / rate).round();
   }
@@ -194,6 +250,8 @@ class PresenceTime {
     if (playing != other.playing) return false;
     if (!details) return true;
     if (total != other.total || rate != other.rate) return false;
-    return playing ? (start - other.start).abs() <= 2 : position == other.position;
+    return playing
+        ? (start - other.start).abs() <= 2
+        : position == other.position;
   }
 }

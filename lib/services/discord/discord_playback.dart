@@ -11,7 +11,9 @@ import 'discord_episode.dart';
 /// One sender per consent period and episode. Never wait for Discord to
 /// start playback. Keep just the latest pending state while IPC is busy.
 class DiscordSender {
-  DiscordSender(this.options, this.episode, {
+  DiscordSender(
+    this.options,
+    this.episode, {
     required this.es,
     DiscordRPC Function()? create,
   }) : _create = create ?? DiscordRPC.new;
@@ -38,7 +40,9 @@ class DiscordSender {
     _schedule(Duration(milliseconds: delay));
   }
 
-  bool get _unchanged => _sent != null && _latest != null &&
+  bool get _unchanged =>
+      _sent != null &&
+      _latest != null &&
       _sent!.sameDisplay(_latest!, details: options.details);
 
   void _schedule(Duration delay) {
@@ -58,7 +62,9 @@ class DiscordSender {
     try {
       final rpc = _rpc ??= _create();
       if (!rpc.isConnected) {
-        await rpc.initialize(options.applicationId).timeout(const Duration(seconds: 4));
+        await rpc
+            .initialize(options.applicationId)
+            .timeout(const Duration(seconds: 4));
         if (_closed || !identical(_rpc, rpc)) return;
         _disconnect = rpc.onDisconnected.listen((_) {
           if (identical(_rpc, rpc)) _lost();
@@ -66,11 +72,14 @@ class DiscordSender {
       }
       final state = _latest!;
       if (_closed || !identical(_rpc, rpc)) return;
-      await rpc.setPresence(episode.render(options, state, es: es))
+      await rpc
+          .setPresence(episode.render(options, state, es: es))
           .timeout(const Duration(seconds: 2));
       if (_closed || !identical(_rpc, rpc)) return;
       _sent = state;
-      _sinceUpdate..reset()..start();
+      _sinceUpdate
+        ..reset()
+        ..start();
     } catch (_) {
       _lost();
     } finally {
@@ -94,9 +103,11 @@ class DiscordSender {
     _rpc = null;
     final disconnect = _disconnect;
     _disconnect = null;
+    // Detach immediately. A completed or slow event stream must never delay
+    // clearing activity after the user has withdrawn consent.
+    disconnect?.cancel().ignore();
     if (rpc == null) return;
     try {
-      await disconnect?.cancel();
       if (clear && rpc.isConnected) {
         await rpc.clearPresence().timeout(const Duration(milliseconds: 300));
       }
@@ -131,8 +142,11 @@ class DiscordPlayback {
   int _generation = 0, _revision = 0;
   static DiscordPlayback? _owner;
 
-  void attach(Player player, DiscordEpisode Function() metadata,
-      {bool download = false}) {
+  void attach(
+    Player player,
+    DiscordEpisode Function() metadata, {
+    bool download = false,
+  }) {
     if (!supported) return;
     final previous = _owner;
     if (previous != null) unawaited(previous.close());
@@ -143,7 +157,8 @@ class DiscordPlayback {
       unawaited(_stop());
       try {
         final options = DiscordOptions.read(
-            JiruHubStorage.getSetting(SettingKey.discordPresence));
+          JiruHubStorage.getSetting(SettingKey.discordPresence),
+        );
         if (!options.active || (download && !options.downloads)) return;
         final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
         _listen(player, metadata(), options, es);
@@ -151,16 +166,26 @@ class DiscordPlayback {
         unawaited(_stop());
       }
     }
+
     try {
-      _settings = JiruHubStorage.settings.watch(key: SettingKey.discordPresence)
-          .listen((_) => configure(), onError: (Object _) => unawaited(close()));
+      _settings = JiruHubStorage.settings
+          .watch(key: SettingKey.discordPresence)
+          .listen(
+            (_) => configure(),
+            onError: (Object _) => unawaited(close()),
+          );
       configure();
     } catch (_) {
       unawaited(close());
     }
   }
 
-  void _listen(Player player, DiscordEpisode episode, DiscordOptions options, bool es) {
+  void _listen(
+    Player player,
+    DiscordEpisode episode,
+    DiscordOptions options,
+    bool es,
+  ) {
     final revision = ++_revision;
     int? lastSecond;
     void publish() {
@@ -172,28 +197,41 @@ class DiscordPlayback {
         if (previous != null) unawaited(previous.close());
         return;
       }
-      final sender = _sender ??= DiscordSender(options, episode, es: es, create: _create);
-      sender.update(PresenceTime(
-        playing: state.playing && !state.buffering,
-        seconds: episode.seconds(state.position),
-        duration: episode.duration(state.duration),
-        speed: state.rate,
-        now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      ));
+      final sender = _sender ??= DiscordSender(
+        options,
+        episode,
+        es: es,
+        create: _create,
+      );
+      sender.update(
+        PresenceTime(
+          playing: state.playing && !state.buffering,
+          seconds: episode.seconds(state.position),
+          duration: episode.duration(state.duration),
+          speed: state.rate,
+          now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
+      );
     }
 
     final events = player.stream;
     for (final stream in <Stream<dynamic>>[
-      events.playing, events.buffering, events.completed, events.duration, events.rate,
+      events.playing,
+      events.buffering,
+      events.completed,
+      events.duration,
+      events.rate,
     ]) {
       _events.add(stream.listen((_) => publish()));
     }
     if (options.details) {
-      _events.add(events.position.listen((position) {
-        if (lastSecond == position.inSeconds) return;
-        lastSecond = position.inSeconds;
-        publish();
-      }));
+      _events.add(
+        events.position.listen((position) {
+          if (lastSecond == position.inSeconds) return;
+          lastSecond = position.inSeconds;
+          publish();
+        }),
+      );
     }
     publish();
   }
@@ -207,7 +245,9 @@ class DiscordPlayback {
       for (final sub in _events) sub.cancel(),
     ];
     _events.clear();
-    return Future.wait<void>(pending).then<void>((_) {}, onError: (Object _) {});
+    return Future.wait<void>(
+      pending,
+    ).then<void>((_) {}, onError: (Object _) {});
   }
 
   Future<void> close() {
@@ -216,7 +256,9 @@ class DiscordPlayback {
     final settings = _settings;
     _settings = null;
     final stop = _stop();
-    return Future.wait<void>([stop, if (settings != null) settings.cancel()])
-        .then<void>((_) {}, onError: (Object _) {});
+    return Future.wait<void>([
+      stop,
+      if (settings != null) settings.cancel(),
+    ]).then<void>((_) {}, onError: (Object _) {});
   }
 }

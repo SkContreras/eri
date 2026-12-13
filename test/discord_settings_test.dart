@@ -7,37 +7,56 @@ import 'package:jiruhub/views/widgets/settings/settings_input_tile.dart';
 import 'package:jiruhub/views/widgets/settings/settings_switch_tile.dart';
 
 void main() {
-  testWidgets('public ID is required, privacy stays editable and changing ID revokes sharing',
-      (tester) async {
-    var options = const DiscordOptions(applicationId: '');
-    await tester.pumpWidget(fluent.FluentApp(home: Material(child: SingleChildScrollView(
-      child: StatefulBuilder(builder: (context, setState) => DiscordSettings(
-        options: options, es: true,
-        openPortal: () async {},
-        save: (next) async { setState(() => options = DiscordOptions.read(next.toMap())); },
-      )),
-    ))));
-    SettingsSwitchTile mainSwitch() =>
-        tester.widget<SettingsSwitchTile>(find.byType(SettingsSwitchTile).first);
-    SettingsIntpuTile editor() => tester.widget<SettingsIntpuTile>(find.byType(SettingsIntpuTile));
-    expect(mainSwitch().enabled, isFalse);
-    expect(editor().validator!('not-an-id'), isNotNull);
-    expect(editor().validator!('123456789012345678'), isNull);
-    await editor().onChanged('123456789012345678');
-    await tester.pumpAndSettle();
-    expect(mainSwitch().enabled, isTrue);
-    expect(options.active, isFalse);
-    await tester.tap(find.byType(fluent.ToggleSwitch).first);
-    await tester.pumpAndSettle();
-    expect(options.active, isTrue);
-    await tester.tap(find.text('Mostrar título, episodio y progreso'));
-    await tester.pumpAndSettle();
-    expect(options.details, isFalse);
-    expect(find.text('Mostrar portada'), findsNothing);
-    await editor().onChanged('987654321098765432');
-    await tester.pumpAndSettle();
-    expect(options.active, isFalse);
-    expect(options.details, isFalse);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'public ID is required, privacy stays editable and changing ID revokes sharing',
+    (tester) async {
+      var options = const DiscordOptions(applicationId: '');
+      await tester.pumpWidget(
+        fluent.FluentApp(
+          home: Material(
+            child: SingleChildScrollView(
+              child: StatefulBuilder(
+                builder: (context, setState) => DiscordSettings(
+                  options: options,
+                  es: true,
+                  openPortal: () async {},
+                  save: (next) async {
+                    setState(() => options = DiscordOptions.read(next.toMap()));
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      SettingsSwitchTile mainSwitch() => tester.widget<SettingsSwitchTile>(
+        find.byType(SettingsSwitchTile).first,
+      );
+      SettingsIntpuTile editor() =>
+          tester.widget<SettingsIntpuTile>(find.byType(SettingsIntpuTile));
+      expect(mainSwitch().enabled, isFalse);
+      expect(editor().validator!('not-an-id'), isNotNull);
+      expect(editor().validator!('123456789012345678'), isNull);
+      await editor().onChanged('123456789012345678');
+      await tester.pumpAndSettle();
+      expect(mainSwitch().enabled, isTrue);
+      expect(options.active, isFalse);
+      await tester.tap(find.byType(fluent.ToggleSwitch).first);
+      await tester.pumpAndSettle();
+      expect(options.active, isTrue);
+      await tester.tap(find.text('Mostrar título, episodio y progreso'));
+      await tester.pumpAndSettle();
+      expect(options.details, isFalse);
+      expect(find.text('Mostrar portada'), findsNothing);
+      await editor().onChanged('987654321098765432');
+      await tester.pumpAndSettle();
+      expect(options.active, isFalse);
+      expect(options.details, isFalse);
+      await editor().onChanged('');
+      await tester.pumpAndSettle();
+      expect(options.applicationId, DiscordOptions.buildId);
+      expect(options.active, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
