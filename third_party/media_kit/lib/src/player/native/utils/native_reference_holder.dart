@@ -40,7 +40,9 @@ class NativeReferenceHolder {
 
   /// Initializes the instance.
   static void ensureInitialized(NativeReferenceHolderCallback callback) {
-    if (!kDebugMode) return;
+    // flutter test creates fresh processes, not hot restarts. The OS can
+    // recycle a previous tester's PID while its temporary file still exists.
+    if (!kDebugMode || Platform.environment['FLUTTER_TEST'] == 'true') return;
     if (initialized) return;
     initialized = true;
     instance._ensureInitialized(callback);

@@ -10,26 +10,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/widgets/debug/extension_log_tile.dart';
 import 'package:highlight/languages/json.dart';
 
-// 待执行的方法
-final List<Map<String, dynamic>> _methodList = [];
-// 执行结果 key 和 completer
-final Map<String, Completer> _resultMap = {};
-
-// 调用方法 往方法列表里添加方法
-Future<dynamic> callMethod(String method, [dynamic arguments]) async {
-  final key = UniqueKey().toString();
-  _methodList.add({
-    "key": key,
-    "method": method,
-    "arguments": arguments,
-  });
-  // 等待结果
-  final completer = Completer();
-  _resultMap[key] = completer;
-  final result = await completer.future;
-  _resultMap.remove(key);
-  return result;
-}
+import 'package:jiruhub/services/extension_diagnostics.dart';
 
 class ExtensionDebugWindow extends StatefulWidget {
   const ExtensionDebugWindow({
@@ -43,8 +24,8 @@ class ExtensionDebugWindow extends StatefulWidget {
 }
 
 class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
-  final List<ExtensionLog> _logs = [];
-  final Map<String, ExtensionNetworkLog> _networkLogs = {};
+  final _calls = InspectorCalls();
+  final _history = ExtensionDiagnostics();
 
   // tab 列表
   final List<String> _tabs = [
@@ -63,84 +44,69 @@ class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
 
   @override
   void initState() {
+    super.initState();
     DesktopMultiWindow.setMethodHandler((call, fromWindowId) async {
-      if (call.method == "addLog") {
-        final Object? payload = call.arguments;
-        if (payload is! String) return null;
-        final Object? data = jsonDecode(payload);
-        if (data is! Map<String, dynamic>) return null;
-        final log = ExtensionLog.fromJson(data);
-        if (_selectedExtension == null) {
-          setState(() {
-            _logs.add(log);
-          });
+      if (!mounted) return null;
+      final Object? payload = call.arguments;
+      switch (call.method) {
+        case 'addLog':
+        case 'addNetworkLog':
+          if (payload is! String) return null;
+          try {
+            final data = jsonDecode(payload);
+            if (data is! Map<String, dynamic>) return null;
+            final package = _selectedExtension?.package;
+            if (call.method == 'addLog') {
+              final log = ExtensionLog.fromJson(data);
+              if (package == null || package == log.extension.package) {
+                setState(() => _history.add(log));
+              }
+            } else {
+              final key = data['key'];
+              final row = data['log'];
+              if (key is! String || row is! Map<String, dynamic>) return null;
+              final log = ExtensionNetworkLog.fromJson(row);
+              if (package == null || package == log.extension.package) {
+                setState(() => _history.update(key, log));
+              }
+            }
+          } on FormatException {
+            return null;
+          } on TypeError {
+            return null;
+          }
           return null;
-        }
-        if (_selectedExtension!.package == log.extension.package) {
-          setState(() {
-            _logs.add(log);
-          });
-        }
-      }
-
-      if (call.method == "addNetworkLog") {
-        final Object? payload = call.arguments;
-        if (payload is! String) return null;
-        final Object? args = jsonDecode(payload);
-        if (args is! Map<String, Object?>) return null;
-        final key = args['key'];
-        final data = args['log'];
-        if (key is! String || data is! Map<String, dynamic>) return null;
-        final log = ExtensionNetworkLog.fromJson(data);
-        if (_selectedExtension == null) {
-          setState(() {
-            _networkLogs[key] = log;
-          });
+        case 'getMethods':
+          return _calls.take();
+        case 'result':
+          if (payload is Map) _calls.resolve(payload['key'], payload['result']);
           return null;
-        }
-        if (_selectedExtension!.package == log.extension.package) {
-          setState(() {
-            _networkLogs[key] = log;
-          });
-        }
+        case 'state':
+          return 'yes';
       }
-
-      if (call.method == "state") {
-        return "yes";
-      }
-      // 主窗口轮询，返回方法列表里的方法
-      if (call.method == "getMethods") {
-        final methods = [..._methodList];
-        _methodList.clear();
-        return methods;
-      }
-
-      // 主窗口返回执行结果
-      if (call.method == "result") {
-        final arg = call.arguments;
-        final key = arg["key"];
-        final result = arg["result"];
-        final completer = _resultMap[key];
-        if (completer != null) {
-          completer.complete(
-            result,
-          );
-        }
-      }
+      return null;
     });
     _getInstalledExtensions();
-    super.initState();
+  }
+
+  @override
+  void dispose() {
+    _calls.close();
+    DesktopMultiWindow.setMethodHandler(null);
+    super.dispose();
   }
 
   // 获取已安装扩展列表
-  _getInstalledExtensions() async {
-    final Object? extensions = await callMethod("getInstalledExtensions");
+  Future<void> _getInstalledExtensions() async {
+    final Object? extensions = await _calls.call("getInstalledExtensions");
     if (!mounted || extensions is! List<Object?>) return;
     final extList = extensions.whereType<Map<Object?, Object?>>()
         .map((row) => Extension.fromJson(Map<String, dynamic>.from(row)));
     setState(() {
       _extensions.clear();
       _extensions.addAll(extList);
+      final package = _selectedExtension?.package;
+      _selectedExtension = _extensions.where((e) => e.package == package).firstOrNull;
     });
   }
 
@@ -148,22 +114,23 @@ class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
   Widget build(BuildContext context) {
     final views = [
       ConsoleView(
-        logs: _logs,
+        logs: _history.logs,
         onClear: () {
           setState(() {
-            _logs.clear();
+            _history.logs.clear();
           });
         },
       ),
       NetworkView(
-        logs: _networkLogs,
+        logs: _history.requests,
         onClear: () {
           setState(() {
-            _networkLogs.clear();
+            _history.requests.clear();
           });
         },
       ),
       DebugView(
+        calls: _calls,
         selectedExtension: _selectedExtension,
       ),
     ];
@@ -416,9 +383,8 @@ class _NetworkViewState extends State<NetworkView> {
                     for (var log in widget.logs.entries)
                       ListTile.selectable(
                         leading: Text(
-                          log.value.statusCode == null
-                              ? "waiting"
-                              : log.value.statusCode.toString(),
+                          log.value.statusCode?.toString() ??
+                              (log.value.failure == null ? '…' : 'Error'),
                           style: TextStyle(
                             color: log.value.statusCode != null
                                 ? (log.value.statusCode! >= 200 &&
@@ -436,7 +402,14 @@ class _NetworkViewState extends State<NetworkView> {
                         ),
                         selected: _selectLogKey == log.key,
                         title: Text(
-                          log.value.url.split('/').last,
+                          [
+                            if (Uri.tryParse(log.value.url)?.hasAuthority == true)
+                              Uri.parse(log.value.url).host
+                            else
+                              log.value.url,
+                            if (log.value.durationUs != null)
+                              '${(log.value.durationUs! / 1000).toStringAsFixed(1)} ms',
+                          ].join('  '),
                           overflow: TextOverflow.ellipsis,
                         ),
                         onPressed: () {
@@ -472,9 +445,22 @@ class _NetworkViewState extends State<NetworkView> {
                       ListTile(
                         title: const Text("Status Code"),
                         subtitle: SelectableText(
-                          _selectLog!.statusCode.toString(),
+                          [_selectLog!.statusCode?.toString(), _selectLog!.failure]
+                              .whereType<String>().join(' '),
                         ),
                       ),
+                      if (_selectLog!.durationUs != null)
+                        ListTile(
+                          title: const Text('Tiempos'),
+                          subtitle: SelectableText([
+                            'Cola de la operación: ${_selectLog!.queueUs ?? 0} µs',
+                            'Petición completa: ${_selectLog!.durationUs} µs',
+                            if (_selectLog!.httpUs != null)
+                              'HTTP hasta recibir el cuerpo: ${_selectLog!.httpUs} µs',
+                            if (_selectLog!.decodeUs != null)
+                              'Decodificación UTF-8 incluida: ${_selectLog!.decodeUs} µs',
+                          ].join('\n')),
+                        ),
                       if (_selectLog!.requestHeaders != null)
                         ListTile(
                           title: const Text("Request Headers"),
@@ -511,13 +497,7 @@ class _NetworkViewState extends State<NetworkView> {
                         ),
                       ListTile(
                         title: const Text("Response Body"),
-                        subtitle: TextBox(
-                          readOnly: true,
-                          maxLines: 100,
-                          controller: TextEditingController(
-                            text: _selectLog!.responseBody,
-                          ),
-                        ),
+                        subtitle: SelectableText(_selectLog!.responseBody ?? ''),
                       ),
                     ],
                   ),
@@ -534,8 +514,10 @@ class DebugView extends StatefulWidget {
   const DebugView({
     super.key,
     required this.selectedExtension,
+    required this.calls,
   });
   final Extension? selectedExtension;
+  final InspectorCalls calls;
 
   @override
   State<DebugView> createState() => _DebugViewState();
@@ -562,20 +544,29 @@ class _DebugViewState extends State<DebugView> {
   bool _isLoading = false;
 
   // 执行方法
-  void execute() async {
-    _isLoading = true;
-    final method = _controller.text;
-    if (method.isEmpty) {
-      return;
+  Future<void> execute() async {
+    final method = _controller.text.trim();
+    final package = widget.selectedExtension?.package;
+    if (_isLoading || method.isEmpty || package == null) return;
+    setState(() => _isLoading = true);
+    try {
+      final result = await widget.calls.call('debugExecute', {
+        'method': method,
+        'package': package,
+      });
+      if (!mounted || widget.selectedExtension?.package != package) return;
+      _resultController.text = result?.toString() ?? 'No response from the extension';
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
-    final result = await callMethod("debugExecute", {
-      "method": method,
-      "package": widget.selectedExtension!.package,
-    });
-    debugPrint(result.toString());
-    _resultController.text = result.toString();
-    _isLoading = false;
-    setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(DebugView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedExtension?.package != widget.selectedExtension?.package) {
+      _resultController.clear();
+    }
   }
 
   @override

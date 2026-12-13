@@ -1,0 +1,61 @@
+name: Aislar la composición y cierre de subtítulos en Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/global-integration]
+    paths: ['.github/workflows/diagnose-ass-windows.yml']
+permissions:
+  contents: read
+jobs:
+  subtitles:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      PUB_CACHE: ${{ github.workspace }}\probe-cache
+      ERI_NATIVE_OFFLINE_TEST: '1'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Repetir la creación y cierre de libmpv sin Flutter
+        shell: pwsh
+        run: |
+          $archive = 'mpv-dev-x86_64-20230924-git-652a1dd.7z'
+          Invoke-WebRequest -Uri "https://github.com/media-kit/libmpv-win32-video-build/releases/download/2023-09-24/$archive" -OutFile $archive
+          7z x -o"mpv" -y $archive | Out-Null
+          $env:ERI_TEST_LIBMPV = (Get-ChildItem -Recurse mpv -Filter libmpv-2.dll | Select-Object -First 1).FullName
+          if ((Get-FileHash $env:ERI_TEST_LIBMPV).Hash -ne 'D5F0694B08C124E785D858D00082F3E3B158DD9138BFC48C0382BF1EB443A5FC') { throw 'Unexpected libmpv' }
+          @'
+          import ctypes as c, os, sys, time
+          lib = c.CDLL(os.environ['ERI_TEST_LIBMPV'])
+          lib.mpv_create.restype = c.c_void_p
+          lib.mpv_terminate_destroy.argtypes = [c.c_void_p]
+          lib.mpv_terminate_destroy.restype = None
+          lib.mpv_initialize.argtypes = [c.c_void_p]
+          lib.mpv_command_string.argtypes = [c.c_void_p,c.c_char_p]
+          lib.mpv_set_property_string.argtypes = [c.c_void_p,c.c_char_p,c.c_char_p]
+          if sys.argv[1]=='overlap':
+              base = lib.mpv_create()
+              assert lib.mpv_initialize(base)==0
+          for i in range(3):
+              h=lib.mpv_create()
+              print(i, 'init', h)
+              assert lib.mpv_initialize(h)==0
+              if sys.argv[1]!='bare':
+                  for k,v in [(b'vo',b'null'),(b'ao',b'null'),(b'pause',b'yes'),(b'idle',b'yes'),(b'sub-ass',b'yes')]:
+                      lib.mpv_set_property_string(h,k,v)
+                  lib.mpv_command_string(h, b'stop')
+              time.sleep(.2)
+              print(i, 'destroy')
+              lib.mpv_terminate_destroy(h)
+              print(i, 'finished')
+          if sys.argv[1]=='overlap':
+              print('release initial')
+              lib.mpv_terminate_destroy(base)
+          '@ | Set-Content test_session.py
+          foreach ($case in @('bare','options','overlap')) {
+            python -u -X faulthandler test_session.py $case
+            Write-Host "$case EXIT $LASTEXITCODE"
+          }
+          exit 0

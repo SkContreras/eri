@@ -15,7 +15,7 @@ import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
-import 'package:flutter_windows_webview/flutter_windows_webview.dart';
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
@@ -42,6 +42,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/utils/external_player.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -232,47 +233,12 @@ class DetailPageController extends GetxController {
   }
 
   List<Widget> desktopActions() => [
-      fluent.IconButton(
-        icon: const Icon(fluent.FluentIcons.pop_expand),
+      Builder(builder: (context) => fluent.IconButton(
+        icon: const Icon(Icons.public),
         onPressed: () async {
-          if (!_sourceAvailable) return;
-          final base = Uri.tryParse(extension!.webSite);
-          final relative = Uri.tryParse(url);
-          if (base == null || relative == null || !base.hasAuthority ||
-              (base.scheme != 'http' && base.scheme != 'https')) return;
-          final destination = base.resolveUri(relative);
-          if (destination.host != base.host || destination.userInfo.isNotEmpty ||
-              (destination.scheme != 'http' && destination.scheme != 'https')) return;
-          if (!Platform.isWindows) {
-            await ExternalBrowserService.openWeb(destination.toString());
-            return;
-          }
-          final webview = FlutterWindowsWebview();
-          await webview.setUA(JiruHubStorage.getUASetting().toString());
-          if (!_sourceAvailable) return;
-          webview.launchWebview(
-            destination.toString(),
-            WebviewOptions(
-              onNavigation: (url) {
-                if (!_sourceAvailable || Uri.tryParse(url)?.host != base.host) {
-                  return false;
-                }
-                webview.getCookies(url).then((value) async {
-                  if (!_sourceAvailable) return;
-                  runtime.value!.setCookie(
-                    value.entries
-                        .map((e) => '${e.key}=${e.value}')
-                        .toList()
-                        .join(';'),
-                  );
-                });
-
-                return false;
-              },
-            ),
-          );
+          if (_sourceAvailable) await openExtensionWeb(context, package, detail: url);
         },
-      ),
+      )),
       fluent.FlyoutTarget(
         controller: _flyoutController,
         child: fluent.IconButton(
@@ -867,7 +833,8 @@ class DetailPageController extends GetxController {
     EpisodeDestination? previous;
     final excluded=<String>{};
     for(var attempt=0;attempt<3&&active()&&options.isNotEmpty;attempt++){
-      final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active,coverage:coverage);
+      final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active,
+          coverage:coverage,builtIn:JiruHubStorage.getSetting(SettingKey.videoPlayer).toString()=='built-in');
       if(!active())return;
       if(choice==null||!_destinationAvailable(choice.destination))break;
       final target=choice.destination;
@@ -1188,7 +1155,11 @@ class DetailPageController extends GetxController {
         }
         try {
           if (!targetAvailable() || !current()) return null;
-          if (watchData.type == ExtensionWatchBangumiType.browser) {
+          final delivery = EpisodePlaybackOptions.delivery(watchData);
+          if (delivery == EpisodeDelivery.unavailable || delivery == EpisodeDelivery.alternatives) {
+            throw StateError('La fuente no entregó un enlace para el reproductor externo.');
+          }
+          if (delivery == EpisodeDelivery.browser) {
             if (!await ExternalBrowserService.openWeb(watchData.url) &&
                 current()) {
               showPlatformSnackbar(

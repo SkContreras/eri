@@ -149,6 +149,36 @@ void main() {
     expect(controller.data, isNull);
   });
 
+  testWidgets('hidden completion publishes the loaded catalog and defers refresh',
+      (tester) async {
+    final first = Completer<HomeCatalogData?>();
+    final calls = <bool>[];
+    final controller = HomeCatalogController(
+      readCached: () => null,
+      load: ({bool refresh = false}) {
+        calls.add(refresh);
+        return refresh ? Future.value(data) : first.future;
+      },
+    );
+    addTearDown(controller.dispose);
+    final states = <bool>[];
+    controller.addListener(() => states.add(controller.loading));
+    controller.setEnabled(true);
+    final queued = controller.refresh();
+    controller.setVisible(false);
+    first.complete(data);
+    await tester.pump();
+    await queued;
+    expect(controller.data, data);
+    expect(states, [true, false]);
+    expect(calls, [false]);
+    controller.setVisible(true);
+    controller.setVisible(true);
+    await tester.pump();
+    expect(calls, [false, true]);
+    expect(states, [true, false, true, false]);
+  });
+
   testWidgets('an empty failure retries without a rebuild and manual refresh bypasses the cache', (tester) async {
     final requests = <bool>[];
     final controller = HomeCatalogController(load: ({bool refresh = false}) async {

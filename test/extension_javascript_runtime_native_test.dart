@@ -3,14 +3,61 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
+import 'package:jiruhub/data/services/extension_libraries.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // quickjs_engine documents this override for tests outside a plugin build.
   final library = Platform.environment['LIBQUICKJSC_TEST_PATH'];
   final nativeAvailable = library != null && File(library).existsSync();
   final nativeSkip = nativeAvailable
       ? false
       : 'Set LIBQUICKJSC_TEST_PATH to a built quickjs_engine bridge';
+
+  test(
+    'bundled libraries are lazy, functional and private to a runtime',
+    () async {
+      for (var i = 0; i < 2; i++) {
+        final runtime = ExtensionJavascriptRuntime();
+        try {
+          await ExtensionLibraries.install(runtime);
+          String read(String js) {
+            final value = runtime.evaluate(js);
+            expect(value.isError, isFalse, reason: value.stringResult);
+            return value.stringResult;
+          }
+
+          for (final name in ['CryptoJS', 'md5', 'JSEncrypt']) {
+            expect(
+              read(
+                'typeof Object.getOwnPropertyDescriptor(globalThis,"$name").get',
+              ),
+              'function',
+            );
+          }
+          expect(
+            read('globalThis["m"+"d5"]("abc")'),
+            '900150983cd24fb0d6963f7d28e17f72',
+          );
+          expect(
+            read('CryptoJS.MD5("abc").toString()'),
+            '900150983cd24fb0d6963f7d28e17f72',
+          );
+          expect(read('typeof new JSEncrypt().encrypt'), 'function');
+          expect(
+            read(
+              'typeof Object.getOwnPropertyDescriptor(globalThis,"md5").get',
+            ),
+            'undefined',
+          );
+          read('md5=null');
+        } finally {
+          await runtime.close();
+        }
+      }
+    },
+    skip: nativeSkip,
+  );
 
   test(
     'native runtime preserves arithmetic and asynchronous bridge results',

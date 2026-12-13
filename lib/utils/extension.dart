@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/extension_diagnostics.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
@@ -17,6 +18,7 @@ import 'package:jiruhub/controllers/extension/extension_controller.dart';
 import 'package:jiruhub/controllers/settings_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -39,7 +41,7 @@ class ExtensionUtils {
       );
 
   // 初始化扩展
-  static ensureInitialized() async {
+  static Future<void> ensureInitialized() async {
     // 创建目录
     await Directory(extensionsDir).create(recursive: true);
     if (Platform.isWindows) await _seedPackagedExtensions();
@@ -94,7 +96,7 @@ class ExtensionUtils {
     await JiruHubStorage.setSetting(key, true);
   }
 
-  static _loadExtensions() async {
+  static Future<void> _loadExtensions() async {
     // 获取扩展列表
     final extensionsList = await Directory(extensionsDir).list().toList();
     // 遍历扩展列表
@@ -105,10 +107,10 @@ class ExtensionUtils {
     _reloadPage();
   }
 
-  static uninstall(String package) async {
+  static Future<void> uninstall(String package) async {
     final file = File(path.join(extensionsDir, '$package.js'));
-    if (file.existsSync()) {
-      file.deleteSync();
+    if (await file.exists()) {
+      await file.delete();
     }
   }
 
@@ -169,7 +171,7 @@ class ExtensionUtils {
     _scriptDigests[package] = digest;
   }
 
-  static install(String url, BuildContext context) async {
+  static Future<void> install(String url, BuildContext context) async {
     try {
       final res = await dio.get<String>(url);
       if (res.data == null) {
@@ -208,7 +210,7 @@ class ExtensionUtils {
     }
   }
 
-  static installByScript(String script, BuildContext context) async {
+  static Future<void> installByScript(String script, BuildContext context) async {
     try {
       final ext = ExtensionUtils.parseExtension(script);
       final savePath = path.join(extensionsDir, '${ext.package}.js');
@@ -346,11 +348,22 @@ class ExtensionUtils {
 
   static final Set<String> _loading = {};
 
+  static Future<String> readInstalledScript(File file) async {
+    final original = await file.readAsString();
+    final ext = parseExtension(original);
+    try {
+      return await installedExtensionScript(ext, original);
+    } catch (error) {
+      debugPrint('Keeping installed extension ${ext.package}: $error');
+      return original;
+    }
+  }
+
   /// Returns true only when the installed state or visible error changed.
   static Future<bool> installByPath(String p, {bool deferRuntime = false}) async {
     if (path.extension(p) != '.js') return false;
     try {
-      final content = await File(p).readAsString();
+      final content = await readInstalledScript(File(p));
       final ext = ExtensionUtils.parseExtension(content);
       final package = ext.package;
       if (_loading.contains(package)) {
@@ -382,13 +395,13 @@ class ExtensionUtils {
     }
   }
 
-  static _safeReloadPage() {
+  static void _safeReloadPage() {
     try {
       _reloadPage();
     } catch (_) {}
   }
 
-  static _reloadPage() {
+  static void _reloadPage() {
     runtimeChanges.value++;
     // 重载扩展页面
     if (Get.isRegistered<ExtensionPageController>()) {
@@ -407,59 +420,45 @@ class ExtensionUtils {
     }
   }
 
-  static addLog(
-    Extension ext,
-    ExtensionLogLevel level,
-    String logContent,
+  static int get _debugWindow => Get.isRegistered<SettingsController>()
+      ? Get.find<SettingsController>().extensionLogWindowId.value
+      : -1;
+
+  static Future<void> _sendDiagnostic(
+    int window, String method, Map<String, dynamic> row,
   ) async {
-    if (!Get.isRegistered<SettingsController>()) {
-      return;
-    }
-    final windowId = Get.find<SettingsController>().extensionLogWindowId.value;
-    if (windowId == -1) {
-      return;
-    }
     try {
-      DesktopMultiWindow.invokeMethod(
-        windowId,
-        "addLog",
-        jsonEncode(
-          ExtensionLog(
-            extension: ext,
-            content: logContent,
-            time: DateTime.now(),
-            level: level,
-          ).toJson(),
-        ),
-      );
-    } catch (e) {
-      debugPrint(e.toString());
+      await DesktopMultiWindow.invokeMethod(window, method, jsonEncode(row))
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Closing the inspector must never fail an extension request.
     }
   }
 
-  static addNetworkLog(
-    String key,
-    ExtensionNetworkLog log,
-  ) {
-    if (!Get.isRegistered<SettingsController>()) {
-      return;
-    }
-    final windowId = Get.find<SettingsController>().extensionLogWindowId.value;
-    if (windowId == -1) {
-      return;
-    }
-    try {
-      DesktopMultiWindow.invokeMethod(
-        windowId,
-        "addNetworkLog",
-        jsonEncode({
-          'key': key,
-          'log': log.toJson(),
-        }),
-      );
-    } catch (e) {
-      debugPrint(e.toString());
-    }
+  static void addLog(Extension ext, ExtensionLogLevel level, String content) {
+    final window = _debugWindow;
+    if (window < 0) return;
+    unawaited(_sendDiagnostic(window, 'addLog', ExtensionLog(
+      extension: ext,
+      content: ExtensionDiagnostics.preview(content),
+      time: DateTime.now(),
+      level: level,
+    ).toJson()));
+  }
+
+  static int _networkSequence = 0;
+
+  static void Function(ExtensionNetworkLog)? networkObserver() {
+    final window = _debugWindow;
+    if (window < 0) return null;
+    final key = '${++_networkSequence}';
+    return (log) {
+      if (_debugWindow != window) return;
+      unawaited(_sendDiagnostic(window, 'addNetworkLog', {
+        'key': key,
+        'log': ExtensionDiagnostics.snapshot(log).toJson(),
+      }));
+    };
   }
 
   // ==MiruExtension==

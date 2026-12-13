@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
+import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 
 import 'package:flutter/foundation.dart';
@@ -689,6 +691,19 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                     TextButton(onPressed: canRetry ? (widget.onRetry ?? widget.onMore) : null,
                       child: Text('search.retry'.i18n)),
                   ])),
+                if (failed.isNotEmpty && EpisodeEngines.supported)
+                  Wrap(spacing: 8, children: [
+                    for (final source in sources)
+                      if (source.error != null && _allowed(source.runitme.extension) &&
+                          extensionDocument(source.runitme.extension.webSite) != null)
+                        TextButton.icon(icon: const Icon(Icons.public, size: 16),
+                          label: Text('${source.runitme.extension.name} · Web'),
+                          onPressed: () {
+                            if (_allowed(source.runitme.extension)) {
+                              openExtensionWeb(context, source.runitme.extension.package, query: widget.query);
+                            }
+                          }),
+                  ]),
                 if (limited)
                   Padding(padding: const EdgeInsets.only(top: 8), child: Text(
                     'search.result-limit'.i18n, style: const TextStyle(color: _muted))),

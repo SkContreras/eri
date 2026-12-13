@@ -18,7 +18,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
 typedef HomeAnimeSource = ({String package, String url});
-typedef LocalCatalogAnime = ({Map media, HomeAnimeSource source});
+typedef LocalCatalogAnime = ({Map<dynamic, dynamic> media, HomeAnimeSource source});
 
 class HomeRecommendationSources {
   static const _requestTimeout = Duration(seconds: 3);
@@ -315,7 +315,7 @@ class HomeRecommendationSources {
       detail.episodes?.any((group) =>
         group.urls.any((episode) => episode.url.trim().isNotEmpty)) ?? false;
 
-  static Future<HomeAnimeSource?> verify(Map media, {
+  static Future<HomeAnimeSource?> verify(Map<dynamic, dynamic> media, {
     required Map<String, ExtensionService> sources,
     required bool Function() current,
     required Duration budget,

@@ -10,8 +10,10 @@ class Favorite {
   late String package;
   late String url;
   @Enumerated(EnumType.name)
+  @Index(composite: [CompositeIndex('date')])
   late ExtensionType type;
   late String title;
   String? cover;
+  @Index()
   DateTime date = DateTime.now();
 }

@@ -5,7 +5,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 class TrackingPageController extends GetxController {
   final anilistIsLogin = false.obs;
-  final anilistUserData = {}.obs;
+  final anilistUserData = <String, dynamic>{}.obs;
   static final authorizationUri =
       Uri.https('anilist.co', '/api/v2/oauth/authorize', {
         'client_id': const String.fromEnvironment(

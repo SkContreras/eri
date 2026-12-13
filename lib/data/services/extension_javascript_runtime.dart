@@ -4,7 +4,7 @@ import 'dart:ffi';
 import 'package:quickjs_engine/quickjs_engine.dart';
 
 /// Owns the Dart callbacks that can outlive a native extension runtime.
-/// The engine itself and its JavaScript/bridge behavior remain unchanged.
+/// Drain QuickJS jobs on ready events instead of waiting for each poll.
 class ExtensionJavascriptRuntime extends JavascriptRuntime {
   factory ExtensionJavascriptRuntime({JavascriptRuntime Function()? create}) {
     final timers = _RuntimeTimers();
@@ -27,6 +27,41 @@ class ExtensionJavascriptRuntime extends JavascriptRuntime {
   final String _engineId;
   bool _closed = false;
   Future<void>? _closing;
+  bool _pumpScheduled = false;
+  final _waiting = <Completer<JsEvalResult>>{};
+  Object? _abort;
+  int _replies = 0;
+
+  // Only for a VM that is being discarded. No abandoned JS continuation
+  // may run during the next request.
+  void cancelPending(Object reason) {
+    _abort ??= reason;
+    for (final result in _waiting) {
+      if (!result.isCompleted) result.completeError(reason);
+    }
+  }
+
+  // QuickJS converts a Dart Future to a JS promise in a .then callback.
+  // Wait until that callback has unwound. Calling the VM inside its own
+  // native callback would re-enter the bridge.
+  void _notifyReady() {
+    if (_closed || _waiting.isEmpty || _abort != null || _pumpScheduled) return;
+    _pumpScheduled = true;
+    void pump() {
+      _pumpScheduled = false;
+      if (!_closed && _abort == null && _waiting.isNotEmpty) {
+        executePendingJob();
+      }
+    }
+
+    // Leave an event-loop turn for cancellation and input on long chains.
+    if (++_replies >= 8) {
+      _replies = 0;
+      Timer.run(pump);
+    } else {
+      scheduleMicrotask(pump);
+    }
+  }
 
   T run<T>(T Function() work) => _timers.run(work);
 
@@ -93,10 +128,16 @@ class ExtensionJavascriptRuntime extends JavascriptRuntime {
         unawaited(
           result.then<void>(
             (value) {
-              if (!_closed) reply.complete(value);
+              if (!_closed) {
+                reply.complete(value);
+                _notifyReady();
+              }
             },
             onError: (Object error, StackTrace stack) {
-              if (!_closed) reply.completeError(error, stack);
+              if (!_closed) {
+                reply.completeError(error, stack);
+                _notifyReady();
+              }
             },
           ),
         );
@@ -114,6 +155,47 @@ class ExtensionJavascriptRuntime extends JavascriptRuntime {
     Duration? timeout,
   }) async {
     if (_closed) return _inactive;
+    final pending = value.rawResult;
+    if (pending is Future<dynamic>) {
+      final waiter = Completer<JsEvalResult>();
+      _waiting.add(waiter);
+      // Handle host timers and fetch callbacks outside setupBridge as well.
+      // Back off while waiting on slow I/O. Normal calls need no timer tick.
+      Timer? fallback;
+      var interval = 20;
+      void arm() {
+        fallback = Timer(Duration(milliseconds: interval), () {
+          if (_closed) return;
+          executePendingJob();
+          if (interval < 160) interval *= 2;
+          arm();
+        });
+      }
+
+      try {
+        unawaited(
+          pending.then<void>(
+            (dynamic data) {
+              if (!waiter.isCompleted) {
+                waiter.complete(JsEvalResult('$data', pending));
+              }
+            },
+            onError: (Object error, StackTrace trace) {
+              if (!waiter.isCompleted) waiter.completeError(error, trace);
+            },
+          ),
+        );
+        if (_abort != null) waiter.completeError(_abort!);
+        final result = waiter.future;
+        _notifyReady();
+        arm();
+        return await (timeout == null ? result : result.timeout(timeout));
+      } finally {
+        fallback?.cancel();
+        _waiting.remove(waiter);
+        if (_waiting.isEmpty) _replies = 0;
+      }
+    }
     final polling = run(_RuntimeTimers.new);
     try {
       return await polling.run(
@@ -130,6 +212,7 @@ class ExtensionJavascriptRuntime extends JavascriptRuntime {
 
   Future<void> _close() async {
     _closed = true;
+    cancelPending(StateError("The extension is inactive."));
     _timers.cancel();
     // Drain replies that completed just before close. The engine's .then /
     // .whenComplete callbacks must release their JS references before dispose.

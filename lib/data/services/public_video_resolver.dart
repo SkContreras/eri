@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:html/parser.dart' as html;
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/extension_parse_pool.dart';
+import 'package:jiruhub/data/services/extension_parser.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/models/extension.dart';
 
@@ -46,13 +50,15 @@ class PublicVideoResolver {
     String? proxyHost,
     int? proxyPort,
   ) async {
-    if (!_web(uri) || proxyHost != null)
+    if (!_web(uri) || proxyHost != null) {
       throw const SocketException('Invalid public player address');
+    }
     final addresses = (await InternetAddress.lookup(
       uri.host,
     )).where(_publicAddress);
-    if (addresses.isEmpty)
+    if (addresses.isEmpty) {
       throw const SocketException('No public player address');
+    }
     final address = addresses.firstWhere(
       (address) => address.type == InternetAddressType.IPv4,
       orElse: () => addresses.first,
@@ -73,13 +79,16 @@ class PublicVideoResolver {
   static Future<ExtensionBangumiWatch?> resolve(
     String address, {
     bool Function()? isActive,
+    DiscoverCancellation? cancellation,
   }) async {
-    bool active() => isActive?.call() ?? true;
+    bool active() =>
+        cancellation?.cancelled != true && (isActive?.call() ?? true);
     final root = Uri.tryParse(address);
     if (!active() || root == null || !_web(root)) return null;
     final direct = mediaType(root);
-    if (direct != null)
+    if (direct != null) {
       return ExtensionBangumiWatch(type: direct, url: address, headers: {});
+    }
     final clock = Stopwatch()..start();
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 2)
@@ -88,7 +97,11 @@ class PublicVideoResolver {
     final queue = <({Uri uri, Uri? referer, int depth})>[
       (uri: root, referer: null, depth: 0),
     ];
+    final detach = cancellation?.onCancel((_) => client.close(force: true));
     final visited = <Uri>{};
+    // Cache only the advertised media checks for this lookup. Connections
+    // still resolve and validate the actual destination independently.
+    final publicHosts = <String, bool>{};
     final streams = <String, ExtensionBangumiWatch>{};
     var loaded = false;
 
@@ -105,6 +118,7 @@ class PublicVideoResolver {
             item.uri,
             item.referer,
           ).timeout(_budget - clock.elapsed);
+          if (!active()) return null;
           if (page == null) continue;
           if (page.redirect != null && item.depth < 3) {
             queue.insert(0, (
@@ -116,17 +130,26 @@ class PublicVideoResolver {
           final body = page.body;
           if (body == null) continue;
           if (item.referer == null) loaded = true;
-          final links = readPlayerLinks(item.uri, body);
+          final links = await extractLinks(
+            item.uri,
+            body,
+            cancellation: cancellation,
+          ).timeout(_budget - clock.elapsed);
           for (final link in links) {
+            if (!active()) return null;
             final type = mediaType(link);
             if (type != null && streams.length < _maxStreams) {
               final remaining = _budget - clock.elapsed;
               if (remaining <= Duration.zero) break;
               try {
-                final addresses = await InternetAddress.lookup(
-                  link.host,
-                ).timeout(remaining);
-                if (!addresses.any(_publicAddress)) continue;
+                if (!publicHosts.containsKey(link.host)) {
+                  final addresses = await InternetAddress.lookup(
+                    link.host,
+                  ).timeout(remaining);
+                  if (!active()) return null;
+                  publicHosts[link.host] = addresses.any(_publicAddress);
+                }
+                if (!publicHosts[link.host]!) continue;
               } on SocketException {
                 continue;
               }
@@ -141,7 +164,9 @@ class PublicVideoResolver {
               );
             } else if (type == null &&
                 item.depth < 3 &&
-                queue.length < _maxPages) {
+                queue.length < _maxPages &&
+                !visited.contains(link) &&
+                !queue.any((page) => page.uri == link)) {
               queue.add((uri: link, referer: item.uri, depth: item.depth + 1));
             }
           }
@@ -151,6 +176,7 @@ class PublicVideoResolver {
         }
       }
     } finally {
+      detach?.call();
       client.close(force: true);
     }
     if (!active() || (!loaded && streams.isEmpty)) return null;
@@ -191,8 +217,9 @@ class PublicVideoResolver {
       HttpHeaders.acceptHeader,
       'text/html, application/xhtml+xml',
     );
-    if (referer != null)
+    if (referer != null) {
       request.headers.set(HttpHeaders.refererHeader, _referer(referer, uri));
+    }
     final response = await request.close();
     final reader = StreamIterator<List<int>>(response);
     try {
@@ -209,16 +236,38 @@ class PublicVideoResolver {
           response.contentLength > _maxBytes) {
         return null;
       }
-      final bytes = <int>[];
+      final bytes = BytesBuilder(copy: false);
       while (await reader.moveNext()) {
-        bytes.addAll(reader.current);
-        if (bytes.length > _maxBytes) return null;
+        if (bytes.length + reader.current.length > _maxBytes) return null;
+        bytes.add(reader.current);
       }
-      return (body: utf8.decode(bytes, allowMalformed: true), redirect: null);
+      return (
+        body: utf8.decode(bytes.takeBytes(), allowMalformed: true),
+        redirect: null,
+      );
     } finally {
       await reader.cancel();
     }
   }
+
+  static Future<List<Uri>> extractLinks(
+    Uri page,
+    String body, {
+    DiscoverCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    if (body.length < ExtensionParser.htmlThreshold) {
+      return readPlayerLinks(page, body);
+    }
+    return ExtensionParsePool.shared.run(
+      page,
+      _linksJob(page, body),
+      cancellation: cancellation,
+    );
+  }
+
+  static List<Uri> Function() _linksJob(Uri page, String body) =>
+      () => readPlayerLinks(page, body);
 
   /// Ignores navigation, download links, scripts, and hidden tracker frames.
   /// The MyTsumi link is the visible "Abrir reproductor" action on its embed.
@@ -247,17 +296,20 @@ class PublicVideoResolver {
       final uri = page.resolveUri(parsed);
       if (uri == page || !_web(uri)) continue;
       if ((element.localName == 'video' || element.localName == 'source') &&
-          mediaType(uri) == null)
+          mediaType(uri) == null) {
         continue;
-      if (element.localName == 'a' && !HlsSourceManifest.sameOrigin(page, uri))
+      }
+      if (element.localName == 'a' && !HlsSourceManifest.sameOrigin(page, uri)) {
         continue;
+      }
       if (element.localName == 'iframe' &&
           const {
             'youtube.com',
             'www.youtube.com',
             'www.youtube-nocookie.com',
-          }.contains(uri.host))
+          }.contains(uri.host)) {
         continue;
+      }
       links.add(uri);
     }
     if (page.host == 'ok.ru' || page.host.endsWith('.ok.ru')) {

@@ -20,6 +20,8 @@ class RecommendationPresentationCache {
   static const ttl = Duration(hours: 24);
   static Future<void> _writes = Future.value();
   static int _epoch = 0;
+  // Discard in-memory presentations too when preferences are reset.
+  static int get epoch => _epoch;
 
   static String fingerprint(String profileKey) =>
       sha256.convert(utf8.encode(profileKey)).toString();

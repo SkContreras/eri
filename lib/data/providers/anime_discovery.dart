@@ -54,8 +54,7 @@ class AnimeDiscovery {
     _ => null,
   };
 
-  static bool get autoplay =>
-      JiruHubStorage.getSetting(SettingKey.homeAutoplay) == true;
+  static bool get autoplay => JiruHubStorage.homeAutoplay;
 
   static bool _allowed(bool recommendation) =>
       recommendation ? enabled : metadataEnabled;
@@ -121,27 +120,27 @@ class AnimeDiscovery {
   static String normalize(String s) =>
       s.toLowerCase().replaceAll(RegExp(r'[\s\p{P}]', unicode: true), '');
 
-  static List<String> titles(Map m) {
+  static List<String> titles(Map<dynamic, dynamic> m) {
     final t = m['title'];
     return <String>{if (t is Map) ...t.values.whereType<String>(),
       ...(m['synonyms'] is List ? (m['synonyms'] as List).whereType<String>() : <String>[])}
       .where((title) => title.trim().isNotEmpty).toList();
   }
 
-  static List<String> genres(Map m) =>
+  static List<String> genres(Map<dynamic, dynamic> m) =>
       (m['genres'] as List? ?? []).whereType<String>().toSet().toList();
 
   /// Null means the relations were not supplied; never assume first season.
-  static bool? hasAnimePrequel(Map m) {
+  static bool? hasAnimePrequel(Map<dynamic, dynamic> m) {
     final relations = m['relations'];
     final edges = relations is Map ? relations['edges'] : null;
     if (edges is! List) return null;
-    return edges.whereType<Map>().any((edge) =>
+    return edges.whereType<Map<dynamic, dynamic>>().any((edge) =>
       edge['relationType'] == 'PREQUEL' &&
       edge['node'] is Map && edge['node']['type'] == 'ANIME');
   }
 
-  static String? trailer(Map m) {
+  static String? trailer(Map<dynamic, dynamic> m) {
     final t = m['trailer'];
     if (t is! Map || t['site'] != 'youtube') return null;
     final id = t['id'];
@@ -152,7 +151,7 @@ class AnimeDiscovery {
   static const _homeCacheKey='sameeri.discovery.v3.rec.home.catalog.v1';
   static final _flights=CacheSingleFlight<(String,CancelToken),({dynamic data,bool stale})>();
 
-  static Future<Map?> _readResponse(String key)async{
+  static Future<Map<dynamic, dynamic>?> _readResponse(String key)async{
     final disk=JiruHubStorage.discoveryResponses;
     if(disk!=null&&key!=_homeCacheKey){
       try{
@@ -164,7 +163,7 @@ class AnimeDiscovery {
     return saved is Map?saved:null;
   }
 
-  static Future<void> _writeResponse(String key,Map saved,CancelToken token,bool recommendation)async{
+  static Future<void> _writeResponse(String key,Map<dynamic, dynamic> saved,CancelToken token,bool recommendation)async{
     bool active()=>_allowed(recommendation)&&!token.isCancelled;
     if(!active())return;
     final disk=JiruHubStorage.discoveryResponses;
@@ -266,7 +265,7 @@ class AnimeDiscovery {
   /// title, credential or the provider's untrusted error message.
   static String graphQLErrorCategory(Object? errors) {
     if (errors is! List || errors.isEmpty) return 'invalid-response';
-    final messages = errors.whereType<Map>().map((row) =>
+    final messages = errors.whereType<Map<dynamic, dynamic>>().map((row) =>
         (row['message'] is String ? row['message'] as String : '').toLowerCase());
     for (final message in messages) {
       if (message.contains('complexity') || message.contains('complex') ||
@@ -277,12 +276,12 @@ class AnimeDiscovery {
     return 'graphql-error';
   }
 
-  static Future<Map?> _query(String query, Map<String, dynamic> variables, CancelToken token,
+  static Future<Map<dynamic, dynamic>?> _query(String query, Map<String, dynamic> variables, CancelToken token,
       {String stage = 'metadata'}) async {
     if (token.isCancelled) return null;
     try {
       final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.anilist,
-        () => _dio.post('https://graphql.anilist.co',
+        () => _dio.post<dynamic>('https://graphql.anilist.co',
           cancelToken: token, data: {'query': query, 'variables': variables}));
       final body = response.data;
       final errors = body is Map ? body['errors'] : null;
@@ -395,13 +394,13 @@ class AnimeDiscovery {
     return row!=null&&metadataEnabled?await _enrichSeries(row):null;
   }
 
-  static Future<Map?> lookup(String title, {bool recommendation = true}) async {
+  static Future<Map<dynamic, dynamic>?> lookup(String title, {bool recommendation = true}) async {
     final data = await _cached('title.${normalize(title)}', (token) async {
       final r = await _query(
         r'query($q:String){Page(page:1,perPage:8){media(search:$q,type:ANIME,isAdult:false){'
         + _fields + '}}}', {'q': title}, token);
       final list = r?['Page']?['media'] as List? ?? [];
-      final matches = list.whereType<Map>().where((m) => m['isAdult'] == false &&
+      final matches = list.whereType<Map<dynamic, dynamic>>().where((m) => m['isAdult'] == false &&
           titles(m).any((t) => normalize(t) == normalize(title))).toList();
       return matches.length == 1 ? matches.single : null;
     }, recommendation: recommendation);
@@ -411,14 +410,14 @@ class AnimeDiscovery {
   /// Apply local evidence to public candidates. Candidate lists, rather than
   /// one source-specific decision, are cached so another source's episode
   /// count or year can never inherit the wrong season association.
-  static Map? resolveRecommendationTitle(
-    Iterable<Map> candidates,
+  static Map<dynamic, dynamic>? resolveRecommendationTitle(
+    Iterable<Map<dynamic, dynamic>> candidates,
     String title, {
     Iterable<String> aliases = const [],
     Set<int> episodeCounts = const {},
   }) {
     final year = HomeAnimeIdentity.titleYear(title);
-    final rows = <int, Map>{};
+    final rows = <int, Map<dynamic, dynamic>>{};
     for (final row in candidates) {
       final id = HomeAnimeIdentity.positiveId(row['id']);
       final candidateYear = HomeAnimeIdentity.mediaYear(row);
@@ -459,12 +458,12 @@ class AnimeDiscovery {
 
   /// Resolve up to twenty titles with at most two four-title HTTP batches in
   /// flight. Counts and aliases stay local and only search titles reach AniList.
-  static Future<Map<String, Map>> lookupRecommendationTitles(
+  static Future<Map<String, Map<dynamic, dynamic>>> lookupRecommendationTitles(
     Iterable<String> input, {
     Map<String, Set<int>> episodeCounts = const {},
     Map<String, List<String>> aliases = const {},
   }) async {
-    final result = <String, Map>{};
+    final result = <String, Map<dynamic, dynamic>>{};
     if (!enabled) return result;
     final token = _token(true);
     bool active() => enabled && !token.isCancelled;
@@ -481,7 +480,7 @@ class AnimeDiscovery {
     void resolve(MapEntry<String, String> entry, Object? raw) {
       if (raw is! List) return;
       final row = resolveRecommendationTitle(
-        raw.whereType<Map>(),
+        raw.whereType<Map<dynamic, dynamic>>(),
         entry.value,
         aliases: aliases[entry.key] ?? const [],
         episodeCounts: episodeCounts[entry.key] ?? const {},
@@ -492,7 +491,7 @@ class AnimeDiscovery {
     final missing = <MapEntry<String, String>>[];
     final stale = <String, Object?>{};
     for (final entry in queries.entries) {
-      Map? saved;
+      Map<dynamic, dynamic>? saved;
       try {
         saved = await _readResponse(cacheKey(entry.key));
       } catch (_) {}
@@ -517,7 +516,7 @@ class AnimeDiscovery {
         }
       }
     }
-    Future<void> save(MapEntry<String, String> entry, List rows) async {
+    Future<void> save(MapEntry<String, String> entry, List<dynamic> rows) async {
       resolve(entry, rows);
       if (!active()) return;
       try {
@@ -593,7 +592,7 @@ class AnimeDiscovery {
       ]);
     }
     if (active()) unawaited(pruneCache());
-    return active() ? result : <String, Map>{};
+    return active() ? result : <String, Map<dynamic, dynamic>>{};
   }
 
   static Future<Map<Object?, Object?>?> trailerMediaById(int id) async {
@@ -637,7 +636,7 @@ class AnimeDiscovery {
     final relations = data['relations'];
     final edges = relations is Map ? relations['edges'] : null;
     if (edges is List) {
-      for (final edge in edges.whereType<Map>()) {
+      for (final edge in edges.whereType<Map<dynamic, dynamic>>()) {
         final relation = edge['relationType'];
         if (relation == 'ADAPTATION' || relation == 'SOURCE' || relation == 'CHARACTER') continue;
         add(edge['node'], caption: relation is String ? relation : '');
@@ -646,19 +645,19 @@ class AnimeDiscovery {
     final recommendations = data['recommendations'];
     final rows = recommendations is Map ? recommendations['nodes'] : null;
     if (rows is List) {
-      for (final row in rows.whereType<Map>()) { add(row['mediaRecommendation']); }
+      for (final row in rows.whereType<Map<dynamic, dynamic>>()) { add(row['mediaRecommendation']); }
     }
     return result.values.take(24).toList(growable: false);
   }
 
-  static Future<List<Map>> popular() async {
+  static Future<List<Map<dynamic, dynamic>>> popular() async {
     final data = await _cached('popular', (token) async {
       final r = await _query(
         '{Page(page:1,perPage:35){media(type:ANIME,isAdult:false,sort:POPULARITY_DESC){'
         + _fields + '}}}', <String, dynamic>{}, token);
       return r?['Page']?['media'] ?? [];
     }, recommendation: true);
-    return data is List ? data.whereType<Map>().where((m) => m['isAdult'] == false).toList() : [];
+    return data is List ? data.whereType<Map<dynamic, dynamic>>().where((m) => m['isAdult'] == false).toList() : [];
   }
 
   /// An independent public reference spans decades and shallow/deep popularity
@@ -671,7 +670,7 @@ class AnimeDiscovery {
       (token) async {
         const decades = [1980, 1990, 2000, 2010, 2020];
         const pages = [1, 4, 8];
-        final catalog = <Map>[];
+        final catalog = <Map<dynamic, dynamic>>[];
         Future<void> sample(int page) async {
           final sections = decades
               .map(
@@ -695,7 +694,7 @@ class AnimeDiscovery {
             for (final year in decades) {
               final section = response?['y$year'];
               final rows = section is Map ? section['media'] : null;
-              if (rows is List) catalog.addAll(rows.whereType<Map>());
+              if (rows is List) catalog.addAll(rows.whereType<Map<dynamic, dynamic>>());
             }
           } catch (_) {
             /* A valid independent partial sample remains useful. */
@@ -793,10 +792,10 @@ class AnimeDiscovery {
   static HomeCatalogData? _selectHomeCatalog(Object? data,{required int lower,required int upper,required bool stale}){
     if (!enabled || data is! Map || data['recent'] is! List || data['trending'] is! List) return null;
     final seen = <int>{};
-    List<Map> select(Object? source, bool Function(Map) include) {
+    List<Map<dynamic, dynamic>> select(Object? source, bool Function(Map<dynamic, dynamic>) include) {
       if (source is! List) return [];
-      final items = <Map>[];
-      for (final item in source.whereType<Map>()) {
+      final items = <Map<dynamic, dynamic>>[];
+      for (final item in source.whereType<Map<dynamic, dynamic>>()) {
         final id = item['id'];
         if (id is! int || id <= 0 || item['isAdult'] != false || titles(item).isEmpty) continue;
         if (!include(item)) continue;
@@ -817,7 +816,7 @@ class AnimeDiscovery {
     return (recent: recent, trending: trending, announced: announced, stale: stale);
   }
 
-  static int publishedEpisodes(Map item) {
+  static int publishedEpisodes(Map<dynamic, dynamic> item) {
     final status = item['status'];
     final count = HomeAnimeIdentity.positiveId(item['episodes']);
     if (status == 'FINISHED') return count ?? 0;
@@ -928,18 +927,18 @@ class AnimeDiscovery {
 
   /// Seed descriptors are cached by public ID. Reopening Home reads the disk
   /// cache; missing IDs share one bounded GraphQL request rather than 20 calls.
-  static Future<List<Map>> publicAnimeByIds(Iterable<int> ids) async {
+  static Future<List<Map<dynamic, dynamic>>> publicAnimeByIds(Iterable<int> ids) async {
     final selected = ids.where((id) => id > 0).toSet().take(20).toList();
     if (selected.isEmpty || !enabled) return [];
     final token = _token(true);
     bool active() => enabled && !token.isCancelled;
-    final result = <int, Map>{};
-    final stale = <int, Map>{};
+    final result = <int, Map<dynamic, dynamic>>{};
+    final stale = <int, Map<dynamic, dynamic>>{};
     final missing = <int>[];
     String suffix(int id) => 'anime.id.v1.$id';
     String key(int id) => 'sameeri.discovery.v3.rec.${suffix(id)}';
     for (final id in selected) {
-      Map? saved;
+      Map<dynamic, dynamic>? saved;
       try {
         saved = await _readResponse(key(id));
       } catch (_) {}
@@ -976,7 +975,7 @@ class AnimeDiscovery {
         if (!active()) return [];
         final rows = data?['Page']?['media'];
         if (rows is! List) throw StateError('Invalid seed ID metadata');
-        for (final row in rows.whereType<Map>()) {
+        for (final row in rows.whereType<Map<dynamic, dynamic>>()) {
           final id = row['id'];
           if (id is! int || !missing.contains(id) || row['isAdult'] is! bool)
             continue;

@@ -5,6 +5,8 @@ import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/episode_buffer_policy.dart';
+import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -109,7 +111,11 @@ void main() {
 
         expect(native.properties['hwdec'], hwdec,
             reason: 'onInit must preserve VideoController decoder selection');
-        expect(native.writes, ['network-timeout', 'demuxer-lavf-o']);
+        expect(native.properties['sub-ass'], 'yes');
+        expect(native.writes, ['network-timeout', 'demuxer-lavf-o', 'sub-ass',
+          ...episodeBufferPolicy(SourceMode.auto).keys]);
+        expect(native.properties['cache-on-disk'], 'no');
+        expect(native.properties['demuxer-max-bytes'], '33554432');
         expect(native.properties['network-timeout'], '5');
         expect(native.properties['demuxer-lavf-o'],
             'reconnect=0,reconnect_delay_max=0');
@@ -119,6 +125,33 @@ void main() {
         await lease.released;
         isolation.dispose();
       }
+    }
+  });
+
+  test('closing detaches playback workers before native disposal finishes', () async {
+    final native = _NativePlayer()..disposing = Completer<void>();
+    final isolation = PlaybackIsolation();
+    final lease = isolation.reserveEpisode();
+    final controller = _Controller(Player(platformPlayer: native), lease);
+    controller.onInit();
+    native.videoReady.complete();
+    await controller.playbackStarted.future;
+    final close = controller.close();
+    try {
+      await native.disposeStarted.future;
+      // A stale sidebar event must not call play() a second time or mutate
+      // the sidebar after ownership was transferred to the shutdown path.
+      controller.isOpenSidebar.value = true;
+      controller.showSidebar.value = true;
+      controller.showSidebar.value = false;
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isOpenSidebar.value, isTrue);
+      expect(native.disposals, 1);
+    } finally {
+      native.disposing!.complete();
+      await close;
+      controller.onClose();
+      isolation.dispose();
     }
   });
 

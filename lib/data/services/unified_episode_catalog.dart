@@ -255,7 +255,7 @@ class UnifiedEpisodeCatalog {
         // Specials with an explicit release scope may be projected; a generic
         // root catalog containing several releases cannot assign them safely.
         if(installmentScoped&&(source.verifiedRelease||complete)&&
-            (seasonCompatible||specialGroup&&expected==0||specialGroup&&expected==null)){
+            (seasonCompatible || expected == 0)){
           final irregular=<int,List<int>>{};
           for(var i=0;i<group.urls.length;i++){
             final ordinal=specialGroup?EpisodeOrdinal.read(group.urls[i],specialGroup:true):ordinals[i];
@@ -265,7 +265,6 @@ class UnifiedEpisodeCatalog {
           for(final e in irregular.entries){
             if(e.value.length!=1)continue;
             final key=(releaseId:release.id,number:e.key),ordinal=EpisodeOrdinal.fromKey(e.key)!;
-            final external=crosswalk(release);
             final mapped=ordinal.specialNumber==null?const <TvEpisodeRef>[]:
               validTargets(external?.targets(0,ordinal.specialNumber!)??const []);
             final season=mapped.length==1?mapped.single.season:null;

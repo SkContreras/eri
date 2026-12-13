@@ -33,7 +33,7 @@ class _CodeEditPageState extends State<CodeEditPage> {
     final dir = ExtensionUtils.extensionsDir;
     final file = File('$dir/${widget.extension.package}.js');
     if (await file.exists()) {
-      final content = await file.readAsString();
+      final content = await ExtensionUtils.readInstalledScript(file);
       controller.text = content;
     }
   }

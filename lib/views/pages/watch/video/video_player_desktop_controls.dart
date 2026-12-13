@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/services/media/episode_engines.dart';
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'video_player_subtitles.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/views/pages/watch/video/episode_media_details.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
 import 'package:jiruhub/views/widgets/watch/playlist.dart';
 import 'package:window_manager/window_manager.dart';
@@ -563,6 +565,11 @@ class _Footer extends StatelessWidget {
                             );
                           }),
 
+                          if (controller.canSwitchToWeb)
+                            IconButton(
+                              icon: const Icon(FluentIcons.globe),
+                              onPressed: () => controller.retryEpisode(EpisodeEngine.web),
+                            ),
                           // 剧集
                           _Episode(controller: controller),
 
@@ -610,7 +617,7 @@ class _Volume extends StatefulWidget {
     required this.onVolumeChanged,
   });
   final double value;
-  final Function(double value) onVolumeChanged;
+  final void Function(double value) onVolumeChanged;
 
   @override
   State<_Volume> createState() => _VolumeState();
@@ -648,7 +655,7 @@ class _VolumeState extends State<_Volume> {
           ),
         ),
         onPressed: () {
-          _controller.showFlyout(
+          _controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -738,7 +745,7 @@ class _EpisodeState extends State<_Episode> {
         child: IconButton(
           icon: const Icon(FluentIcons.playlist_music),
           onPressed: () {
-            controller.showFlyout(
+            controller.showFlyout<void>(
               barrierDismissible: false,
               dismissOnPointerMoveAway: true,
               builder: (context) {
@@ -802,13 +809,7 @@ class _QualityState extends State<_Quality> {
       child: Button(
         child: Text(widget.controller.currentQuality.value),
         onPressed: () {
-          if (widget.controller.qualityMap.isEmpty) {
-            widget.controller.sendMessage(
-              Message(Text("video.no-qualities".i18n)),
-            );
-            return;
-          }
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -816,26 +817,36 @@ class _QualityState extends State<_Quality> {
                 data: FluentThemeData.dark(),
                 child: FlyoutContent(
                   useAcrylic: true,
-                  child: Container(
-                    width: 200,
-                    constraints: const BoxConstraints(
-                      maxHeight: 300,
-                    ),
-                    child: ListView(
-                      children: [
-                        for (final quality
-                            in widget.controller.qualityMap.entries)
-                          ListTile(
-                            title: Text(quality.key),
-                            onPressed: () {
-                              widget.controller.switchQuality(
-                                quality.value,
-                              );
-                              router.pop();
-                            },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 328, maxHeight: 380),
+                    child: Obx(() {
+                      final player = widget.controller;
+                      final resolution = player.currentQuality.value;
+                      if (resolution.isEmpty) return const SizedBox.shrink();
+                      final choices = player.qualityMap.entries.toList();
+                      return ListView(
+                        shrinkWrap: true,
+                        children: [
+                          EpisodeMediaDetails(
+                            key: ValueKey(resolution),
+                            read: player.readMediaInfo,
+                            resolution: resolution,
+                            hasVariants: choices.isNotEmpty,
                           ),
-                      ],
-                    ),
+                          for (final quality in choices)
+                            ListTile(
+                              title: Text(quality.key),
+                              trailing: quality.value == player.selectedQuality
+                                  ? const Icon(FluentIcons.check_mark, size: 14)
+                                  : null,
+                              onPressed: () {
+                                Navigator.of(context).pop();
+                                unawaited(player.switchQuality(quality.value));
+                              },
+                            ),
+                        ],
+                      );
+                    }),
                   ),
                 ),
               );
@@ -874,7 +885,7 @@ class _TrackState extends State<_Track> {
       child: IconButton(
         icon: const Icon(FluentIcons.locale_language),
         onPressed: () {
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -1019,7 +1030,7 @@ class _TorrentFilesState extends State<_TorrentFiles> {
       child: IconButton(
         icon: const Icon(FluentIcons.folder_open),
         onPressed: () {
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -1091,7 +1102,7 @@ class _SpeedState extends State<_Speed> {
       child: Button(
         child: Obx(() => Text('x${widget.controller.currentSpeed.value}')),
         onPressed: () {
-          controller.showFlyout(
+          controller.showFlyout<void>(
             barrierDismissible: false,
             dismissOnPointerMoveAway: true,
             builder: (context) {
@@ -1249,7 +1260,7 @@ class _ServerSelectorState extends State<_ServerSelector> {
               ],
             ),
             onPressed: () {
-              _flyout.showFlyout(
+              _flyout.showFlyout<void>(
                 barrierDismissible: false,
                 dismissOnPointerMoveAway: true,
                 builder: (context) {
