@@ -98,6 +98,34 @@ class _SamplingBackend extends ControlledMusicPlayer implements MusicFrameSample
 }
 
 void main() {
+  test('a repeat tap during native initialization opens the track only once', () async {
+    final isolation = PlaybackIsolation();
+    final backend = ControlledMusicPlayer();
+    final gate = Completer<void>();
+    final factoryStarted = Completer<void>();
+    var created = 0;
+    final music = MusicController(
+      enabled: true, isolation: isolation,
+      createPlayer: () async {
+        created++;
+        if (!factoryStarted.isCompleted) factoryStarted.complete();
+        await gate.future;
+        return backend;
+      },
+    )..setQueue([song('1')]);
+    final first = music.play(0);
+    await factoryStarted.future;
+    final second = music.play(0);
+    gate.complete();
+    await Future.wait([first, second]);
+    expect(created, 1);
+    expect(backend.calls.where((call) => call.startsWith('open:')), hasLength(1));
+    expect(music.playing, isTrue);
+    await music.close();
+    music.dispose();
+    isolation.dispose();
+  });
+
   test('late video pixels cannot tint a new track or a paused player', () async {
     final first = _SamplingBackend(), next = _SamplingBackend();
     final backends = [first, next].iterator;

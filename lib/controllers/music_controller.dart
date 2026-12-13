@@ -270,13 +270,15 @@ class MusicController extends ChangeNotifier {
       _notify();
       return;
     }
+    // A second tap may arrive before the asynchronous player factory returns.
+    if (_index == index && _source == selected && loading) return;
     if (_index == index &&
         _source == selected &&
         !(selected == MusicSource.youtube && _completed) &&
         _player != null &&
         _issue == null &&
         _state != MusicPlaybackState.idle) {
-      if (playing || loading) return;
+      if (playing) return;
       await _resume();
       return;
     }
