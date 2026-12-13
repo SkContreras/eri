@@ -1,0 +1,191 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/services/watch_party/cloud.dart';
+import 'package:jiruhub/services/watch_party/cloud_config.dart';
+import 'package:jiruhub/services/watch_party/protocol.dart';
+import 'package:jiruhub/services/watch_party/session.dart';
+
+class _Device {
+  _Device(_Server server) {
+    session = PartySession(
+      PartyPlayer(
+        read: () => PartyFrame(episode, position, 360000, playing, 1),
+        select: (id) {
+          episode = id;
+          return true;
+        },
+        play: () async {
+          playing = true;
+        },
+        pause: () async {
+          playing = false;
+        },
+        seek: (ms) async {
+          position = ms;
+        },
+        rate: (_) async {},
+      ),
+      cloudRequest: server.request,
+      cloudListen: (topic, callback) async {
+        expect(topic, 'realtime:eri:${server.signal}');
+        server.alerts.add(callback);
+      },
+    );
+  }
+  late final PartySession session;
+  bool playing = false;
+  int position = 0;
+  String episode = partyDigest('A');
+}
+
+class _Server {
+  final signal = newPartyKey();
+  final alerts = <void Function()>[];
+  final requests = <PartyData>[];
+  final members = <String>{};
+  String? owner;
+  PartyData? frame;
+  bool ended = false;
+  String? refusal;
+  bool offline = false;
+  void notify() {
+    for (final alert in alerts) {
+      alert();
+    }
+  }
+
+  Future<PartyData> request(PartyData body) async {
+    requests.add(body);
+    if (offline) throw StateError('temporarily unavailable');
+    if (refusal != null) return {'status': refusal};
+    if (ended) return {'status': 'end'};
+    final token = body['token'] as String;
+    final action = body['action'];
+    if (action == 'host') owner = token;
+    if (owner == null || body['room'] != partyDigest(owner!))
+      return {'status': 'missing'};
+    if (action == 'leave') {
+      if (owner == token) ended = true;
+      members.remove(token);
+      notify();
+      return {'status': 'end'};
+    }
+    members.add(token);
+    if (owner == token) {
+      frame = body['frame'] as PartyData?;
+    } else {
+      expect(body.containsKey('frame'), isFalse);
+    }
+    if (action == 'state' || action == 'join') notify();
+    return {
+      'status': 'ok',
+      'n': members.length,
+      'frame': frame,
+      'topic': signal,
+      'age': 100,
+    };
+  }
+}
+
+Future<void> waitFor(bool Function() ready) async {
+  final watch = Stopwatch()..start();
+  while (!ready()) {
+    if (watch.elapsed.inSeconds >= 5) fail('Watch Party timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
+void main() {
+  test('only the configured invitation origin is accepted', () {
+    final invite = PartyInvite.internet(newPartyKey());
+    expect(invite.shareable, '$partySite/#${invite.code}');
+    for (final s in [invite.code, invite.message, invite.shareable]) {
+      expect(PartyInvite.parse(s)?.room, invite.room);
+    }
+    for (final s in [
+      'https://not-eri.example/#${invite.code}',
+      '${invite.code}extra',
+      '${invite.shareable}?more',
+      'ERI2.abc',
+      '${invite.code} ${invite.code}',
+    ]) {
+      expect(PartyInvite.parse(s), isNull);
+    }
+  });
+
+  test(
+    'Internet follows only authorized snapshots, coalesces signals and forgets the room',
+    () async {
+      final server = _Server();
+      final host = _Device(server)..position = 5000, guest = _Device(server);
+      addTearDown(guest.session.dispose);
+      addTearDown(host.session.dispose);
+      await host.session.hostOnline();
+      final code = host.session.invitation!;
+      expect(code, startsWith('ERI2.'));
+      expect(code, isNot(contains(server.owner!)));
+      await guest.session.join(PartyInvite.parse(code)!.message);
+      await waitFor(() => guest.position == 5000 && host.session.people == 2);
+      expect(guest.session.following, isTrue);
+      expect(guest.session.invitation, isNull);
+      host.playing = true;
+      for (var i = 0; i < 100; i++) {
+        host.position = 21000 + i;
+        host.session.changed();
+      }
+      await waitFor(() => guest.playing);
+      expect(guest.position, closeTo(21199, 350));
+      expect(server.requests.where((m) => m['action'] == 'state').length, 1);
+      host.playing = false;
+      host.position = 71420;
+      host.session.changed();
+      await waitFor(() => !guest.playing && guest.position == 71420);
+      guest.position = 15;
+      guest.session.resync();
+      await waitFor(() => guest.position == 71420);
+      await host.session.leave();
+      await waitFor(() => guest.session.phase == PartyPhase.ended);
+      expect(guest.session.active, isFalse);
+      expect(server.ended, isTrue);
+      final count = server.requests.length;
+      server.notify();
+      await Future<void>.delayed(const Duration(milliseconds: 130));
+      expect(server.requests.length, count);
+    },
+  );
+
+  test(
+    'Internet reconnects as the same participant after a temporary error',
+    () async {
+      final server = _Server(), host = _Device(server), guest = _Device(server);
+      addTearDown(host.session.dispose);
+      addTearDown(guest.session.dispose);
+      await host.session.hostOnline();
+      await guest.session.join(host.session.invitation!);
+      await waitFor(() => host.session.people == 2);
+      server.offline = true;
+      guest.session.resync();
+      await waitFor(() => guest.session.phase == PartyPhase.reconnecting);
+      server.offline = false;
+      await waitFor(() => guest.session.phase == PartyPhase.synced);
+      final joins = server.requests
+          .where((m) => m['action'] == 'join')
+          .toList();
+      expect(joins.length, 2);
+      expect(joins.first['token'], joins.last['token']);
+      expect(server.members.length, 2);
+    },
+  );
+
+  test('capacity and ended rooms do not keep guest controls locked', () async {
+    for (final reason in ['full', 'missing', 'end', 'capacity']) {
+      final server = _Server()..refusal = reason;
+      final guest = _Device(server);
+      await guest.session.join(PartyInvite.internet(newPartyKey()).code);
+      expect(guest.session.active, isFalse);
+      expect(guest.session.following, isFalse);
+      await guest.session.dispose();
+    }
+  });
+}

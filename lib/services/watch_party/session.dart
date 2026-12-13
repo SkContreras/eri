@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'cloud.dart';
 import 'protocol.dart';
 import 'relay.dart';
 
@@ -16,6 +17,7 @@ enum PartyPhase {
   ended,
   unavailable,
   full,
+  capacity,
   failed,
 }
 
@@ -38,7 +40,12 @@ class PartyPlayer {
 }
 
 class PartySession {
-  PartySession(this.player);
+  PartySession(this.player, {this.cloudRequest, this.cloudListen});
+  final PartyRequest? cloudRequest;
+  final PartyListen? cloudListen;
+  PartyCloud? _cloud;
+  String? _cloudToken;
+  bool get online => _invite?.online ?? false;
   final PartyPlayer player;
   final _events = StreamController<void>.broadcast();
   Stream<void> get changes => _events.stream;
@@ -80,6 +87,14 @@ class PartySession {
         .where((ip) => !ip.isLoopback && localAddress(ip))
         .toSet()
         .toList();
+  }
+
+  Future<void> hostOnline() async {
+    if (!canStart) return;
+    final key = _owner = newPartyKey();
+    _invite = PartyInvite.internet(partyDigest(key));
+    _set(PartyPhase.connecting);
+    await _connect();
   }
 
   Future<void> host({InternetAddress? address, Uri? relay}) async {
@@ -137,6 +152,22 @@ class PartySession {
     final version = ++_version;
     void lost() => _lost(version);
     _timeout = Timer(const Duration(seconds: 8), lost);
+    if (invite.online) {
+      final cloud = _cloud = PartyCloud(
+        invite: invite,
+        token: _cloudToken ??= _owner ?? newPartyKey(),
+        host: !following,
+        read: player.read,
+        lost: lost,
+        request: cloudRequest,
+        listen: cloudListen,
+        receive: (packet) {
+          if (version == _version) _receive(packet);
+        },
+      );
+      await cloud.start();
+      return;
+    }
     try {
       final socket = await WebSocket.connect(
         invite.endpoint.toString(),
@@ -186,7 +217,7 @@ class PartySession {
         _connected = true;
         _failures = 0;
         _set(following ? PartyPhase.waiting : PartyPhase.hosting);
-        if (following) _probe();
+        if (following && !online) _probe();
       case 'count':
         final n = m['n'];
         if (n is int && n > 0 && n <= 11 && n != _people) {
@@ -199,6 +230,15 @@ class PartySession {
         if (!_connected || !following) return;
         final frame = PartyFrame.parse(m['frame']);
         if (frame == null && m['frame'] != null) return;
+        if (online) {
+          _delay = m['elapsed'] as int;
+          _pulse?.cancel();
+          if (frame?.playing == true) {
+            _pulse = Timer.periodic(const Duration(seconds: 3), (_) {
+              if (_connected && following && _haveSample) _apply();
+            });
+          }
+        }
         final answered = m['reply'] == true && _roundTrip.isRunning;
         if (answered) {
           _roundTrip.stop();
@@ -207,7 +247,8 @@ class PartySession {
         }
         // A play broadcast can arrive just after a paused probe. Switch the
         // cadence immediately, without deferring it on every position update.
-        if (!_roundTrip.isRunning &&
+        if (!online &&
+            !_roundTrip.isRunning &&
             (answered || !_haveSample || _latest?.playing != frame?.playing)) {
           _pulse?.cancel();
           _pulse = Timer(
@@ -229,6 +270,8 @@ class PartySession {
         _apply();
       case 'end':
         unawaited(leave(PartyPhase.ended));
+      case 'capacity':
+        unawaited(leave(PartyPhase.capacity));
       case 'full':
         unawaited(leave(PartyPhase.full));
       case 'missing':
@@ -266,6 +309,8 @@ class PartySession {
     if (!_connected) return;
     if (following) {
       if (_haveSample) _apply();
+    } else if (_cloud != null) {
+      _cloud!.publish();
     } else if (_people > 1 && _publish == null) {
       _publish = Timer(const Duration(milliseconds: 85), () {
         _publish = null;
@@ -275,7 +320,12 @@ class PartySession {
   }
 
   void resync() {
-    if (_connected && following) _probe();
+    if (!_connected || !following) return;
+    if (_cloud != null) {
+      _cloud!.sync();
+    } else {
+      _probe();
+    }
   }
 
   // Serialise player commands. A burst during an asynchronous seek replaces
@@ -342,7 +392,9 @@ class PartySession {
     }
   }
 
-  void _detach() {
+  void _detach({bool leaving = false}) {
+    _cloud?.close(leave: leaving);
+    _cloud = null;
     ++_version;
     _connected = false;
     _timeout?.cancel();
@@ -378,8 +430,9 @@ class PartySession {
   }
 
   Future<void> leave([PartyPhase result = PartyPhase.idle]) async {
-    if (_connected) _send({'t': 'leave'});
-    _detach();
+    if (_connected && !online) _send({'t': 'leave'});
+    _detach(leaving: result == PartyPhase.idle);
+    _cloudToken = null;
     _failures = 0;
     _owner = null;
     _invite = null;

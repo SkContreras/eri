@@ -12,7 +12,7 @@ name=eri-watch-party-linux-x86_64
 out="$work/$name"
 mkdir -p "$out/source/lib/services/watch_party" "$out/source/tools/watch_party" "$out/licenses" build
 cp tools/watch_party/{Caddyfile.example,eri-watch-party.service,INSTALAR.md} LICENSE "$out"
-cp lib/services/watch_party/{protocol,relay,session}.dart "$out/source/lib/services/watch_party/"
+cp lib/services/watch_party/{cloud,cloud_config,protocol,relay,session}.dart "$out/source/lib/services/watch_party/"
 cp tools/watch_party/{relay,check}.dart "$out/source/tools/watch_party/"
 cat > "$out/source/pubspec.yaml" <<'YAML'
 name: jiruhub

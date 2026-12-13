@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'cloud_config.dart';
+
 /// The host keeps a random key. Only the digest is shared as an invitation.
 String newPartyKey() {
   final random = Random.secure();
@@ -30,9 +32,12 @@ class PartyInvite {
   const PartyInvite(this.endpoint, this.room);
   final Uri endpoint;
   final String room;
-  String get code => 'ERI1.$room.$endpoint';
+  PartyInvite.internet(this.room) : endpoint = Uri.parse(partySite);
+  bool get online => endpoint.scheme == 'https';
+  String get code => online ? 'ERI2.$room' : 'ERI1.$room.$endpoint';
+  String get shareable => online ? '$partySite/#$code' : code;
   static const _prefix = 'Eri Watch Party · ';
-  String get message => '$_prefix$code';
+  String get message => '$_prefix$shareable';
   static const maxMessageLength = 345 + 18;
 
   static Uri? server(String value) {
@@ -58,6 +63,13 @@ class PartyInvite {
   static PartyInvite? parse(String input) {
     final raw = input.trim();
     final value = raw.startsWith(_prefix) ? raw.substring(_prefix.length) : raw;
+    const prefix = '$partySite/#';
+    final candidate = value.startsWith(prefix)
+        ? value.substring(prefix.length)
+        : value;
+    if (candidate.startsWith('ERI2.') && validKey(candidate.substring(5))) {
+      return PartyInvite.internet(candidate.substring(5));
+    }
     if (value.length > 345 ||
         !value.startsWith('ERI1.') ||
         value.length < 39 ||

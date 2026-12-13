@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:jiruhub/services/watch_party/cloud_config.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -23,6 +24,7 @@ class WatchPartyButton extends StatelessWidget {
         PartyPhase.failed,
         PartyPhase.unavailable,
         PartyPhase.full,
+        PartyPhase.capacity,
       }.contains(session.phase);
       return Material(
         type: MaterialType.transparency,
@@ -49,7 +51,7 @@ class WatchPartyButton extends StatelessWidget {
   );
 }
 
-enum _Mode { local, join, remote }
+enum _Mode { internet, local, join, remote }
 
 class WatchPartyDialog extends StatefulWidget {
   const WatchPartyDialog({super.key, required this.session, required this.es});
@@ -61,7 +63,7 @@ class WatchPartyDialog extends StatefulWidget {
 
 class _WatchPartyDialogState extends State<WatchPartyDialog> {
   PartySession get room => widget.session;
-  _Mode mode = _Mode.local;
+  _Mode mode = partyOnline ? _Mode.internet : _Mode.local;
   final input = TextEditingController();
   List<InternetAddress>? networks;
   InternetAddress? chosen;
@@ -123,10 +125,22 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       return;
     }
     switch (mode) {
+      case _Mode.internet:
+        unawaited(room.hostOnline());
       case _Mode.local:
         unawaited(createLocal());
       case _Mode.join:
-        if (PartyInvite.parse(input.text) == null) {
+        final invite = PartyInvite.parse(input.text);
+        if (invite != null && invite.online && !partyOnline) {
+          setState(
+            () => warning = t(
+              'Esta versión no tiene configuradas las salas de Internet.',
+              'Online rooms are not configured in this build.',
+            ),
+          );
+          return;
+        }
+        if (invite == null) {
           setState(
             () => warning = t(
               'Pega el código completo de Eri.',
@@ -170,6 +184,10 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       'El anfitrión cerró la sala.',
       'The host ended the room.',
     ),
+    PartyPhase.capacity => t(
+      'El servicio de Internet está lleno. Intenta más tarde.',
+      'The online service is full. Try later.',
+    ),
     PartyPhase.full => t(
       'La sala ya tiene 10 invitados.',
       'The room already has 10 guests.',
@@ -190,7 +208,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   };
 
   Future<void> copyCode() async {
-    final code = room.invitation;
+    final code = PartyInvite.parse(room.invitation ?? '')?.shareable;
     if (code == null) return;
     try {
       await Clipboard.setData(ClipboardData(text: code));
@@ -252,11 +270,14 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
         spacing: 8,
         runSpacing: 6,
         children: [
-          for (final m in _Mode.values)
+          for (final m in _Mode.values.where(
+            (m) => partyOnline || m != _Mode.internet,
+          ))
             ChoiceChip(
               selected: m == mode,
               showCheckmark: false,
               label: Text(switch (m) {
+                _Mode.internet => 'Internet',
                 _Mode.local => t('Red local', 'Local network'),
                 _Mode.join => t('Unirme', 'Join'),
                 _Mode.remote => t('Servidor WSS', 'WSS server'),
@@ -275,7 +296,14 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
         ],
       ),
       const SizedBox(height: 12),
-      if (mode == _Mode.local) ...[
+      if (mode == _Mode.internet) ...[
+        Text(
+          t(
+            'Crea una sala para un máximo de diez invitados. Supabase sincroniza los dispositivos y Vercel muestra la invitación. No hace falta configurar un servidor.',
+            'Host up to ten guests. Supabase keeps devices in sync and Vercel displays the invite. No server setup required.',
+          ),
+        ),
+      ] else if (mode == _Mode.local) ...[
         Text(
           t(
             'Solo para redes de confianza. El código incluye tu IP local y la conexión local no va cifrada.',
@@ -305,7 +333,9 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
             labelText: mode == _Mode.join
                 ? t('Código de invitación', 'Invitation code')
                 : t('Servidor propio', 'Your relay'),
-            hintText: mode == _Mode.join ? 'ERI1.…' : 'wss://…/party',
+            hintText: mode == _Mode.join
+                ? t('Enlace o código de Eri', 'Eri link or code')
+                : 'wss://…/party',
             border: const OutlineInputBorder(),
             counterText: '',
           ),
@@ -352,7 +382,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       ),
       const SizedBox(height: 8),
       SelectableText(
-        code,
+        PartyInvite.parse(code)?.shareable ?? code,
         style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
       ),
       const SizedBox(height: 8),
