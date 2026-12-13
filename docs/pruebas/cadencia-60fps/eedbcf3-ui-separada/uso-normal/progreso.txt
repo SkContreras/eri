@@ -1,3 +1,0 @@
-posicion_inicial_s=0
-posicion_durante_s=44
-posicion_final_s=55
