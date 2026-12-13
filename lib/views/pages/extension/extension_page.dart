@@ -54,10 +54,15 @@ class _ExtensionPageState extends State<ExtensionPage> {
     final cancellation = DiscoverCancellation(isCurrent: () => mounted);
     _sourceImportCancellation = cancellation;
     try {
-      await showAddUrlSourceDialog(
+      final added = await showAddUrlSourceDialog(
         context: context,
         cancellation: cancellation,
       );
+      if (mounted && added == true) {
+        showPlatformSnackbar(context: context,
+          content: 'extension.add-source.success'.i18n,
+          severity: fluent.InfoBarSeverity.success);
+      }
     } finally {
       cancellation.cancel();
       if (identical(_sourceImportCancellation, cancellation)) {
@@ -219,8 +224,14 @@ class _ExtensionPageState extends State<ExtensionPage> {
                 onPressed: () => _loadErrorDialog(),
               ),
             IconButton(
-              onPressed: () => _importDialog(),
+              onPressed: _addSource,
+              tooltip: 'extension.add-source.title'.i18n,
               icon: const Icon(Icons.add),
+            ),
+            IconButton(
+              onPressed: _importDialog,
+              tooltip: 'extension.import.title'.i18n,
+              icon: const Icon(Icons.code),
             ),
             IconButton(
               onPressed: () {
@@ -300,11 +311,12 @@ class _ExtensionPageState extends State<ExtensionPage> {
                     },
                   ),
                 // 导入按钮
-                fluent.IconButton(
-                  icon: const Icon(fluent.FluentIcons.add_space_before),
-                  onPressed: () {
-                    _importDialog();
-                  },
+                fluent.Tooltip(
+                  message: 'extension.import.title'.i18n,
+                  child: fluent.IconButton(
+                    icon: const Icon(Icons.code),
+                    onPressed: _importDialog,
+                  ),
                 ),
               ],
             ),

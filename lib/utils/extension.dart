@@ -251,6 +251,13 @@ class ExtensionUtils {
       script.contains('return Number(page) > 1 ? [] : [{ title, url, episodeCount: 1 }];') &&
       script.contains('return { type: "browser", url, headers: {} };');
 
+  static Future<String?> installedDigest(String package) async {
+    if (!installedExtensions.containsKey(package)) return null;
+    final file = File(path.join(extensionsDir, '$package.js'));
+    if (!await file.exists()) return null;
+    return (await sha256.bind(file.openRead()).first).toString();
+  }
+
   /// Only obsolete, generated homepage placeholders are replaced. Handwritten
   /// extensions and individual media/page links retain their own identities.
   static Future<Map<String, String>> legacyUrlSourcesFor(Uri uri,
@@ -282,6 +289,7 @@ class ExtensionUtils {
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
+    String? expectedDigest,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
@@ -303,10 +311,17 @@ class ExtensionUtils {
         await JiruHubStorage.setSetting(enabledKey, true);
       }
       cancellation?.throwIfCancelled();
+      final destination = File(path.join(extensionsDir, '$package.js'));
+      // If the dialog obtained consent for a replacement, that consent
+      // applies to the file the user saw, never to a subsequent edit.
+      if (expectedDigest != null &&
+          sha256.convert(destination.readAsBytesSync()).toString() != expectedDigest) {
+        throw StateError('Source changed while importing');
+      }
       final runtime = ExtensionService.deferred(extension, script: script);
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.
-      temporary.renameSync(path.join(extensionsDir, '$package.js'));
+      temporary.renameSync(destination.path);
       _retireRuntime(package);
       installedExtensions[package] = extension;
       runtimes[package] = runtime;
@@ -493,6 +508,11 @@ class ExtensionUtils {
     }
     result['nsfw'] = result['nsfw'] == "true";
     result['discoverFilters'] = result['discoverFilters'] == "true";
+    final id = result['package'];
+    if (id is! String || id.isEmpty || id == '.' || id == '..' ||
+        RegExp(r'[/\\:\x00-\x1f]').hasMatch(id)) {
+      throw const FormatException('Invalid extension package name');
+    }
     return Extension.fromJson(result);
   }
 }

@@ -1,9 +1,15 @@
 name: Verificar fuentes por URL
 on:
   push:
-    branches: [main, 'fix/extensiones-iconos', 'feat/episode-downloads', 'fix/bugs-and-stability']
+    branches: [main, 'codex/edicion-microsoft-store', 'fix/extensiones-iconos', 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/utils/url_source.dart'
+      - 'lib/utils/url_source_template.dart'
+      - 'lib/data/services/open_animation.dart'
+      - 'extensions/eriopenanimation.js'
+      - 'extensions/mangadex.org.js'
+      - 'extensions/animefenix.vip.js'
+      - 'extensions/katanime.net.js'
       - 'lib/utils/extension.dart'
       - 'lib/utils/extension_updates.dart'
       - 'lib/views/widgets/extension/**'
