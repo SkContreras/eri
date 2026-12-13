@@ -18,7 +18,10 @@ class _HomeRecentState extends State<HomeRecent> {
   @override
   Widget build(BuildContext context)=>Column(
     crossAxisAlignment:CrossAxisAlignment.start,children:[
-      HomeSectionHeader(label: 'LECTURA', title: 'Continuar leyendo',
+      HomeSectionHeader(
+        label: Localizations.localeOf(context).languageCode == 'es' ? 'LECTURA' : 'READING',
+        title: Localizations.localeOf(context).languageCode == 'es'
+            ? 'Continuar leyendo' : 'Continue reading',
         accent: Theme.of(context).colorScheme.primary,
         onMore: () => openWatchingHistory(context, widget.data)),
       const SizedBox(height:10),

@@ -86,7 +86,7 @@ class _HistoryTileState extends State<HistoryTile> {
         canRequestFocus: false,
         onFocusChange: (focused) => setState(() => _focus = focused),
         child: AnimatedScale(
-          scale: _pressed ? .978 : active ? 1.012 : 1,
+          scale: duration == Duration.zero ? 1 : _pressed ? .978 : active ? 1.012 : 1,
           duration: _pressed ? DiscoverMotion.duration(context, DiscoverMotion.press) : duration,
           curve: DiscoverMotion.curve,
           child: AnimatedContainer(

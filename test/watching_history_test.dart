@@ -80,6 +80,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(WatchingHistory), findsOneWidget);
     expect(find.byType(HistoryTile), findsNWidgets(2));
+    await tester.tap(find.text('Title 1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('common.close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('home.view-all'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(WatchingHistory), findsNothing);
@@ -111,6 +118,9 @@ void main() {
     controller.jumpTo(controller.position.maxScrollExtent);
     await tester.pumpAndSettle();
     expect(find.text('Title 95'), findsOneWidget);
+    await tester.tap(find.byTooltip('Search history'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
     await tester.enterText(find.byType(TextField), 'title 11999');
     await tester.pumpAndSettle();
     expect(count(), 1);
@@ -118,6 +128,20 @@ void main() {
     expect(controller.offset, 0);
     expect(tester.takeException(), isNull);
     debugPrint('ERI_HISTORY rows=12000 initial=$initial afterScroll=$after firstDisposed=${!first.mounted}');
+  });
+
+  testWidgets('sort reverses the visible cards by actual progress and resets to recent',
+      (tester) async {
+    await tester.pumpWidget(app([row(1), row(2)..progress = '900']));
+    await tester.pumpAndSettle();
+    String first() => tester.widget<HistoryTile>(find.byType(HistoryTile).first).entry.history.title;
+    expect(first(), 'Title 1');
+    await tester.tap(find.text('Most recent'));
+    await tester.pumpAndSettle();
+    expect(first(), 'Title 2');
+    await tester.tap(find.text('Most progress'));
+    await tester.pumpAndSettle();
+    expect(first(), 'Title 1');
   });
 
   testWidgets('narrow screen, large text, combined filters and empty state',

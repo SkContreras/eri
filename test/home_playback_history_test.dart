@@ -147,9 +147,11 @@ Map<String, Object> _canonicalRows(
 };
 
 void main() {
+  final settings = _MemorySettings();
+  setUpAll(() => JiruHubStorage.settings = settings);
+  setUp(settings.entriesByKey.clear);
+
   test('mark a restored interval complete without writing a physical position', () async {
-    final settings = _MemorySettings();
-    JiruHubStorage.settings = settings;
     final binding = _timeline();
     await EpisodeProgressStore.recordWindow(EpisodePlaybackWindow(binding, 0), 250);
     List<History> restored() => HomePlaybackHistory.restore(
@@ -171,8 +173,6 @@ void main() {
   });
 
   test('finish the exact episode, then delete only its source and canonical mirrors', () async {
-    final settings = _MemorySettings();
-    JiruHubStorage.settings = settings;
     for (final i in [1, 2, 3]) {
       final package = i == 3 ? 'other' : _package;
       final address = 'https://fixture.example/$i';
@@ -205,8 +205,6 @@ void main() {
   test(
     'deleting a source removes its canonical-only history without changing other origins',
     () async {
-      final settings = _MemorySettings();
-      JiruHubStorage.settings = settings;
       final own = _timeline();
       final anotherPackage = EpisodeTimelineBinding(
         package: 'another.source',

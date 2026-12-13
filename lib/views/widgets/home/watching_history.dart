@@ -72,9 +72,14 @@ Future<void> openWatchingHistory(BuildContext context, List<History> fallback) a
   final accent = Get.isRegistered<PaletteController>()
       ? Get.find<PaletteController>().palette.value.accent
       : const Color(0xff57e1da);
+  var leaving = false;
   Widget page(List<History> rows) => WatchingHistory(
     histories: rows, accent: accent,
-    onResume: (history) => navigator.pop(history),
+    onResume: (history) {
+      if (leaving) return;
+      leaving = true;
+      navigator.pop(history);
+    },
     onChange: (entry, remove) async {
       try {
         if (remove) {
@@ -89,15 +94,19 @@ Future<void> openWatchingHistory(BuildContext context, List<History> fallback) a
   );
   final child = HomePosterScope.dialog(context,
       home == null ? page(fallback) : Obx(() => page(home.resents.toList())));
-  final selected = await navigator.push<History>(PageRouteBuilder<History>(
+  final route = PageRouteBuilder<History>(
     transitionDuration: DiscoverMotion.duration(context, DiscoverMotion.enter),
     reverseTransitionDuration: DiscoverMotion.duration(context, DiscoverMotion.leave),
     pageBuilder: (_, animation, secondary) => child,
     transitionsBuilder: (_, animation, secondary, child) =>
         FadeTransition(opacity: animation, child: child),
-  ));
-  // Return to the router before opening the detail, including on desktop.
-  if (selected != null && navigator.mounted) {
+  );
+  final selected = await navigator.push<History>(route);
+  if (selected == null) return;
+  // Wait until the underlying tab is active again. DetailPage.open rejects
+  // offstage requests while the foreground route is still transitioning.
+  await route.completed;
+  if (navigator.mounted) {
     await resumeHistory(context.mounted ? context : navigator.context, selected);
   }
 }
@@ -119,6 +128,7 @@ class WatchingHistory extends StatefulWidget {
 class _WatchingHistoryState extends State<WatchingHistory>
     with HomeCatalogRowsState<WatchingHistory> {
   final _query = TextEditingController();
+  final _searchFocus = FocusNode();
   final _scroll = ScrollController();
   ExtensionType? _type;
   HistoryFilter? _filter;
@@ -148,16 +158,23 @@ class _WatchingHistoryState extends State<WatchingHistory>
     });
   }
 
-  void _reset() => _change(() {
+  void _clearFilters() {
     _type = null;
     _filter = null;
     _query.clear();
-  });
+  }
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_more);
+  }
+
+  void _focusSearch() {
+    _scroll.jumpTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
   }
 
   void _more() {
@@ -169,6 +186,7 @@ class _WatchingHistoryState extends State<WatchingHistory>
 
   @override
   void dispose() {
+    _searchFocus.dispose();
     _query.dispose();
     _scroll.dispose();
     super.dispose();
@@ -238,6 +256,7 @@ class _WatchingHistoryState extends State<WatchingHistory>
         constraints: const BoxConstraints(maxWidth: 450),
         child: TextField(
           controller: _query,
+          focusNode: _searchFocus,
           onChanged: (_) => _change(() {}),
           style: const TextStyle(color: Colors.white),
           decoration: InputDecoration(
@@ -257,11 +276,7 @@ class _WatchingHistoryState extends State<WatchingHistory>
       const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _chip(es ? 'Todos' : 'All', clear, () {
-            _type = null;
-            _filter = null;
-            _query.clear();
-          }),
+          _chip(es ? 'Todos' : 'All', clear, _clearFilters),
           for (final item in ExtensionType.values)
             _chip(switch (item) {
               ExtensionType.bangumi => 'Anime',
@@ -309,6 +324,11 @@ class _WatchingHistoryState extends State<WatchingHistory>
                     fontWeight: FontWeight.w800, color: Colors.white))),
                 Text('${_results.length}', style: const TextStyle(
                   color: Colors.white70, fontWeight: FontWeight.bold)),
+                IconButton(
+                  tooltip: es ? 'Buscar en el historial' : 'Search history',
+                  onPressed: _focusSearch,
+                  icon: const Icon(Icons.search_rounded, color: Colors.white),
+                ),
                 TextButton(
                   onPressed: () => _change(() => _progress = !_progress),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -349,7 +369,7 @@ class _WatchingHistoryState extends State<WatchingHistory>
                             ? (es ? 'El historial está vacío' : 'Your history is empty')
                             : (es ? 'Sin coincidencias' : 'No matches'),
                           style: const TextStyle(color: Colors.white70)),
-                        if (_all.isNotEmpty) TextButton(onPressed: _reset,
+                        if (_all.isNotEmpty) TextButton(onPressed: () => _change(_clearFilters),
                             child: Text(es ? 'Quitar filtros' : 'Clear filters')),
                       ]),
                     ))
