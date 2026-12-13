@@ -65,6 +65,23 @@ void nativeEnsureInitialized({String? libmpv}) {
   });
 }
 
+// Windows can terminate the process when a second libmpv core is destroyed
+// on Flutter's thread. Serialize only the destruction calls, not playback.
+// The worker receives no Player, stream or isolate-bound callback.
+final _windowsRelease = Lock();
+
+void _destroyWindowsPlayer((int, String) input) {
+  final (address, library) = input;
+  final api = generated.MPV(DynamicLibrary.open(library));
+  api.mpv_terminate_destroy(Pointer<generated.mpv_handle>.fromAddress(address));
+}
+
+Future<void> _scheduleWindowsRelease(int address, String library) =>
+    Future<void>.delayed(const Duration(seconds: 5), () {
+      return _windowsRelease.synchronized<void>(() =>
+          compute(_destroyWindowsPlayer, (address, library)));
+    });
+
 /// {@template native_player}
 ///
 /// NativePlayer
@@ -105,9 +122,11 @@ class NativePlayer extends PlatformPlayer {
       Initializer(mpv).dispose(ctx);
 
       NativeDisposalQueue.shared.track(
-        Future<void>.delayed(const Duration(seconds: 5), () {
-          mpv.mpv_terminate_destroy(ctx);
-        }),
+        Platform.isWindows
+            ? _scheduleWindowsRelease(ctx.address, NativeLibrary.path)
+            : Future<void>.delayed(const Duration(seconds: 5), () {
+                mpv.mpv_terminate_destroy(ctx);
+              }),
       );
     }
 

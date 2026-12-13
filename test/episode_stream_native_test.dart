@@ -328,4 +328,27 @@ Dialogue: Marked=0,0:00:00.00,0:00:04.00,Default,,0,0,0,,Prueba SSA
     }
   }, skip: Platform.environment['ERI_NATIVE_OFFLINE_TEST'] != '1',
       timeout: const Timeout(Duration(minutes: 1)));
+
+  if (Platform.isWindows) {
+    test('Windows drains consecutive and overlapping native releases', () async {
+      MediaKit.ensureInitialized(libmpv: Platform.environment['ERI_TEST_LIBMPV']);
+      for (final count in [1, 1, 2]) {
+        final players = List.generate(count, (_) =>
+            Player(configuration: const PlayerConfiguration(vo: 'null')));
+        try {
+          for (final player in players) {
+            final native = player.platform as NativePlayer;
+            await native.setProperty('ao', 'null');
+            expect(await native.getProperty('mpv-version'), isNotEmpty);
+          }
+        } finally {
+          for (final player in players) {
+            await player.dispose();
+          }
+          await MediaKit.waitForPendingDisposals();
+        }
+      }
+    }, skip: Platform.environment['ERI_NATIVE_OFFLINE_TEST'] != '1',
+        timeout: const Timeout(Duration(minutes: 1)));
+  }
 }

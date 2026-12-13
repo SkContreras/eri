@@ -49,3 +49,25 @@ Archivos funcionales modificados o añadidos:
 Las regresiones están en `test/native_disposal_queue_test.dart` del proyecto ERI.
 Al actualizar media_kit, revisar si upstream ya ofrece un Future que incluya la
 destrucción nativa; entonces se puede retirar este override.
+
+## Integración de escritorio
+
+En Windows, el cierre de la segunda sesión podía terminar el proceso con
+`0xC0000005` incluso con el reproductor vacío. Se reprodujo con las dos
+distribuciones probadas de libmpv. La destrucción en un isolate separado
+completó la misma secuencia. La [comparación en Windows](https://github.com/SkContreras/eri/actions/runs/49043428082/job/150854976994)
+recoge las cuatro variantes.
+
+La versión de Windows transfiere únicamente la dirección del reproductor y
+la ruta de la biblioteca después de desconectar los callbacks. Un bloqueo
+propio serializa las destrucciones. La cola conserva el retraso original y
+espera a que termine la llamada nativa en el isolate. Los fallos se propagan
+sin intentar liberar dos veces el mismo recurso. Linux y Android conservan
+su ruta de cierre. La regresión de Windows en
+`test/episode_stream_native_test.dart` espera también las liberaciones de
+sesiones consecutivas y superpuestas.
+
+Las escrituras FFI liberan sus argumentos incluso si falla el envío. Las
+solicitudes rechazadas se retiran de los mapas de respuestas y las opciones
+de tipo `MPV_FORMAT_FLAG` reciben un entero de C. Los subtítulos de archivos
+locales se abren con la ruta nativa y se preservan las URL remotas.
