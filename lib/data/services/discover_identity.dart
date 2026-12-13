@@ -93,7 +93,7 @@ class DiscoverIdentityIndex {
     final year = suffixYear(item.title);
     final title = titleKey(year != null && year == itemYear(item)
       ? item.title.replaceFirst(_yearSuffix, '') : item.title);
-    return title.replaceAll(RegExp(r'\s*:\s*'), ' ').trim();
+    return AnimeTitleEvidence.displayKey(title);
   }
 
   static bool _artworkMatches(ExtensionListItem item, CatalogMedia row) {
@@ -154,6 +154,10 @@ class DiscoverIdentityIndex {
       return row['status']=='RELEASING'&&count<episodes;
     }
     bool compatible(CatalogMedia row) {
+      final format = row['format'];
+      final names = row['title'];
+      if (!AnimeTitleEvidence.compatibleAlias(item.title, format is String ? format : null,
+          names is Map ? names.values.whereType<String>() : const <String>[])) return false;
       final candidateYear = mediaYear(row);
       final episodes = ExtensionListItem.readPositiveInt(row['episodes']);
       final candidateDate=release(row);

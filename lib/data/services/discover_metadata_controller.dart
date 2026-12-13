@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/discover_media_memory.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -22,10 +23,12 @@ class DiscoverMetadataController extends ChangeNotifier {
     bool Function()? onlineAllowed,
     Iterable<CatalogMedia> Function()? homeCache,
     MetadataLookup? lookup,
+    DiscoverMediaMemory? memory,
     EvidenceReader? readEvidence,
     Duration debounce = const Duration(milliseconds: 120),
     Duration spacing = const Duration(milliseconds: 900),
   }) : _onlineAllowed = onlineAllowed ?? (() => AnimeDiscovery.discoverMetadataEnabled),
+       _memory = memory ?? (lookup == null ? DiscoverMediaMemory.shared : DiscoverMediaMemory()),
        _homeCache = homeCache ?? (() => AnimeDiscovery.cachedCatalogMedia),
        _lookup = lookup ?? AnimeDiscovery.discoverMetadataCandidates,
        _readEvidence = readEvidence ?? _readLocal,
@@ -36,6 +39,7 @@ class DiscoverMetadataController extends ChangeNotifier {
 
   final bool Function() _onlineAllowed;
   final Iterable<CatalogMedia> Function() _homeCache;
+  final DiscoverMediaMemory _memory;
   final MetadataLookup _lookup;
   final EvidenceReader _readEvidence;
   final Duration _debounce, _spacing;
@@ -69,6 +73,8 @@ class DiscoverMetadataController extends ChangeNotifier {
   bool get loading => enabled && _loading;
   bool get failed => enabled && _failed;
   List<CatalogMedia> get media => [
+    if (enabled && _failed)
+      ..._memory.rows.where((row) => !_online.containsKey(row['id'])),
     ..._cached, if (enabled) ..._online.values,
   ];
   Map<CatalogDestination, CatalogEvidence> get localEvidence =>
@@ -125,6 +131,7 @@ class DiscoverMetadataController extends ChangeNotifier {
   void update(List<SearchResult> sources, Object session, {bool permissionsChanged = false}) {
     if (_closed) return;
     final allowed = enabled;
+    if (!allowed || permissionsChanged) _memory.clear();
     final changed = session != _session || allowed != _lastAllowed || permissionsChanged;
     _session = session;
     _lastAllowed = allowed;
@@ -185,7 +192,10 @@ class DiscoverMetadataController extends ChangeNotifier {
   void _accept(Iterable<CatalogMedia> rows) {
     for (final row in rows) {
       final id = row['id'];
-      if (id is int && id > 0 && row['isAdult'] == false) _online[id] = row;
+      if (id is int && id > 0 && row['isAdult'] == false) {
+        _online[id] = row;
+        _memory.remember(row);
+      }
     }
   }
 
@@ -303,6 +313,7 @@ class DiscoverMetadataController extends ChangeNotifier {
   @override
   void dispose() {
     OfflineAnimeDatabase.status.removeListener(_offlineChanged);
+    _memory.clear();
     _closed = true;
     ++_generation;
     _timer?.cancel();

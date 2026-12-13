@@ -27,6 +27,24 @@ CatalogProjection project(CatalogResults catalog) =>
     CatalogProjection(catalog.titles, allTitles: catalog.titles);
 
 void main() {
+  test('different release formats and conflicting season aliases cannot link to TV', () {
+    final aliases = ['Star Movie','Star OVA','Star Special','Star Season 3'];
+    final catalog = CatalogResults([
+      for (final name in aliases) source(name,[row(name,date:'2024')]),
+    ],'',cachedMedia:[{...anime(1),'format':'TV',
+      'title':{'english':'Star Season 2'},'synonyms':aliases}]);
+    expect(catalog.titles.every((t) => t.anilistId == null), isTrue);
+    expect(project(catalog).groups,hasLength(4));
+  });
+
+  test('visual folding keeps sequel punctuation and parts distinct', () {
+    final catalog = CatalogResults([
+      source('a',[row('K-On!')]), source('b',[row('K-On!!')]),
+      source('c',[row('Star Season 2 Part 1')]), source('d',[row('Star S02 Part 2')]),
+    ],'');
+    expect(project(catalog).groups,hasLength(4));
+  });
+
   test('Mushoku punctuation variants share a card but not the sequel', () {
     final catalog = CatalogResults([
       source('a',[row('Mushoku Tensei: Isekai Ittara Honki Dasu')]),

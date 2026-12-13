@@ -1,3 +1,4 @@
+import 'package:jiruhub/utils/extension.dart';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:jiruhub/utils/settings_validation.dart';
@@ -47,7 +48,8 @@ class ExtensionRepoPageController extends GetxController {
       final allowAdult = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
       extensions = [
         for (final row in index.whereType<Map<String, Object?>>())
-          if (allowAdult || (row['nsfw'] != true && row['nsfw'] != 'true'))
+          if (!ExtensionUtils.internalPackage(row['package']?.toString() ?? '') &&
+              (allowAdult || (row['nsfw'] != true && row['nsfw'] != 'true')))
             {
               for (final field in row.entries)
                 if (field.value case final String value) field.key: value,

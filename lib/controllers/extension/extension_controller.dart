@@ -16,7 +16,8 @@ class ExtensionPageController extends GetxController {
   }
 
   onRefresh() async {
-    extensions.assignAll(Map.of(ExtensionUtils.installedExtensions));
+    extensions.assignAll(Map.of(ExtensionUtils.installedExtensions)
+      ..removeWhere((key, value) => ExtensionUtils.internalPackage(value.package)));
     errors.assignAll(Map.of(ExtensionUtils.extensionErrorMap));
   }
 

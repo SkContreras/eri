@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/discover_media_memory.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 // ignore_for_file: use_build_context_synchronously
 
@@ -413,8 +414,12 @@ class DetailPageController extends GetxController {
       if (!validListing && !independentlyBound) return;
       final hint = validListing ? listing : null;
       final localEvidence = independentlyBound ? null : hint;
+      Iterable<CatalogMedia> candidates() sync* {
+        yield* AnimeDiscovery.cachedCatalogMedia;
+        if (AnimeDiscovery.discoverMetadataEnabled) yield* DiscoverMediaMemory.shared.rows;
+      }
       final hinted = permitted ? hint?.lookupId ??
-          hint?.resolveCandidates(AnimeDiscovery.cachedCatalogMedia) : null;
+          hint?.resolveCandidates(candidates()) : null;
       final homeId=permitted?DetailMetadataIdentity.homeId(
         HomeAnimeIdentityStore.cached((package:package,url:url)),selected,
         linkedId:linked,verifiedId:verified):null;
@@ -451,6 +456,12 @@ class DetailPageController extends GetxController {
         raw=await byTitle();
         if(!current()||!AnimeDiscovery.metadataEnabled)return;
         resolved=OfficialInstallment.decode(raw);
+      }
+      if (permitted && resolved == null && AnimeDiscovery.discoverMetadataEnabled) {
+        raw = DiscoverMediaMemory.shared.recover(selected.title, id: known,
+          artworkId: artworkId ?? hint?.reportedId ?? hint?.artworkId,
+          counts: counts, date: hint?.releaseDate, count: hint?.reportedCount);
+        resolved = OfficialInstallment.decode(raw);
       }
       final seed=resolved;
       if(seed==null){
@@ -491,7 +502,7 @@ class DetailPageController extends GetxController {
       }
       final searchConfirmed=listingAgrees&&hint!=null&&(known==null||known==seed.id)&&
         hint.corroborates(seed,selected,structure:structure,candidates:[
-          ...AnimeDiscovery.cachedCatalogMedia,
+          ...candidates(),
           if(raw!=null)raw,
         ])&&
         (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id);

@@ -37,6 +37,7 @@ class OfficialInstallment {
     ],
   }..remove('');
   bool exactTitle(String value){
+    if (!AnimeTitleEvidence.compatibleAlias(value, format, [title])) return false;
     final year=AnimeTitleEvidence.year(value);
     if(year!=null&&(date==null||!date!.startsWith(year.toString())))return false;
     return _aliasKeys.contains(AnimeTitleEvidence.variant(year==null?value:AnimeTitleEvidence.withoutYear(value)));
