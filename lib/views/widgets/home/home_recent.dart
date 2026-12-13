@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/views/widgets/home/home_resent_card.dart';
-import 'package:jiruhub/utils/i18n.dart';
 import 'home_media_poster.dart';
+import 'home_section_header.dart';
+import 'watching_history.dart';
 
 class HomeRecent extends StatefulWidget {
   const HomeRecent({super.key,required this.data});
@@ -17,8 +18,9 @@ class _HomeRecentState extends State<HomeRecent> {
   @override
   Widget build(BuildContext context)=>Column(
     crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('home.continue-watching'.i18n,
-        style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      HomeSectionHeader(label: 'LECTURA', title: 'Continuar leyendo',
+        accent: Theme.of(context).colorScheme.primary,
+        onMore: () => openWatchingHistory(context, widget.data)),
       const SizedBox(height:10),
       HomePosterRail(controller:_scroll,navigation:true,itemCount:widget.data.length,
         itemBuilder:(context,index){

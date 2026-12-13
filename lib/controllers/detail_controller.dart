@@ -158,7 +158,7 @@ class DetailPageController extends GetxController {
   bool _historyPlaybackTaken = false;
 
   bool historyPlaybackPending(HistoryPlaybackIntent intent) {
-    if (!intent.opens(package, url) || !_sourceAvailable ||
+    if (type != ExtensionType.bangumi || !intent.opens(package, url) || !_sourceAvailable ||
         error.value.isNotEmpty) return false;
     // The original verified source is sufficient; do not wait for probes of
     // other extensions or optional artwork before resuming that destination.
@@ -180,7 +180,11 @@ class DetailPageController extends GetxController {
   ) {
     final selected = detail;
     if (!_sourceAvailable || error.value.isNotEmpty || selected == null ||
-        type != ExtensionType.bangumi) return null;
+        type != intent.type) return null;
+    if (type != ExtensionType.bangumi) {
+      final chapter = intent.episodeFor(selected, package: package, url: url);
+      return chapter == null ? null : HistoryPlaybackSelection(chapter.group, chapter.index);
+    }
     return intent.resolve(selected, package: package, url: url,
         version: extension!.version, catalog: unifiedCatalog.value);
   }

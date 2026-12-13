@@ -147,6 +147,61 @@ Map<String, Object> _canonicalRows(
 };
 
 void main() {
+  test('mark a restored interval complete without writing a physical position', () async {
+    final settings = _MemorySettings();
+    JiruHubStorage.settings = settings;
+    final binding = _timeline();
+    await EpisodeProgressStore.recordWindow(EpisodePlaybackWindow(binding, 0), 250);
+    List<History> restored() => HomePlaybackHistory.restore(
+      histories: [], details: [_cached()],
+      progressSnapshot: settings.get(SettingKey.episodeProgress),
+    );
+    final entry = restored().single as RestoredPlaybackHistory;
+    await EpisodeProgressStore.completeHistory(
+      history: entry, timeline: entry.timeline, episodeUrl: entry.episodeUrl,
+      savedAt: entry.date.millisecondsSinceEpoch + 10,
+    );
+    expect(restored().single.progress, '1200');
+    expect(EpisodeProgressStore.canonical(binding.key)?.completed, isTrue);
+    expect(EpisodeProgressStore.read(_package, _url), isEmpty);
+    await expectLater(EpisodeProgressStore.completeHistory(
+      history: entry, timeline: entry.timeline, episodeUrl: entry.episodeUrl,
+      savedAt: entry.date.millisecondsSinceEpoch + 20,
+    ), throwsStateError);
+  });
+
+  test('finish the exact episode, then delete only its source and canonical mirrors', () async {
+    final settings = _MemorySettings();
+    JiruHubStorage.settings = settings;
+    for (final i in [1, 2, 3]) {
+      final package = i == 3 ? 'other' : _package;
+      final address = 'https://fixture.example/$i';
+      await EpisodeProgressStore.record(
+        package: package, url: _url, group: 0, episodeName: 'Episode $i',
+        episodeUrl: address, position: 371, duration: 1200,
+        canonicalKey: (releaseId: 1, number: i),
+        scope: jsonEncode([package, '1', _url, 0, address]),
+        edition: EpisodeEdition.television,
+      );
+    }
+    final first = EpisodeProgressStore.read(_package, _url)[_episode(1)]!;
+    await EpisodeProgressStore.completeHistory(
+      history: _history(at: first.savedAt), timeline: null,
+      episodeUrl: 'https://fixture.example/1', savedAt: first.savedAt + 50,
+    );
+    EpisodeProgress? shared(int i) => EpisodeProgressStore.canonical((releaseId: 1, number: i));
+    expect(shared(1)?.completed, isTrue);
+    expect(shared(2)?.position, 371);
+    expect(EpisodeProgressStore.read(_package, _url)[_episode(1)]?.position, 1200);
+    expect(HomePlaybackHistory.restore(histories: [], details: [_cached()],
+        progressSnapshot: settings.get(SettingKey.episodeProgress)).single.progress, '1200');
+    await EpisodeProgressStore.remove(_package, _url);
+    expect(shared(1), isNull);
+    expect(shared(2), isNull);
+    expect(shared(3)?.position, 371);
+    expect(EpisodeProgressStore.read(_package, _url), isEmpty);
+  });
+
   test(
     'deleting a source removes its canonical-only history without changing other origins',
     () async {

@@ -7,6 +7,7 @@ import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
 import 'package:jiruhub/views/pages/search/discover_lighting.dart';
 import 'package:jiruhub/views/pages/search/discover_motion.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
+import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 
 /// One bounded palette cache for the home screen; no change to the Hero's
 /// global palette. Stored local screenshots are explicitly opted into.
@@ -91,7 +92,9 @@ class HomeMediaPoster extends StatefulWidget {
   const HomeMediaPoster({super.key,required this.title,required this.onTap,
     this.cover,this.subtitle='',this.storedArtwork=false,this.progressLabel,
     this.progress,this.onRate,this.headers,this.sourcePackage,this.sourceUrl,
-    this.headerStore});
+    this.headerStore, this.thumbnailFallback});
+  /// Landscape artwork only, sharing header resolution and the bounded decoder.
+  final Widget? thumbnailFallback;
   final String title,subtitle;
   final String? cover,progressLabel;
   final String? sourcePackage,sourceUrl;
@@ -152,6 +155,17 @@ class _HomeMediaPosterState extends State<HomeMediaPoster> {
 
   @override
   Widget build(BuildContext context) {
+    final fallback = widget.thumbnailFallback;
+    if (fallback != null) {
+      final image = widget.cover;
+      if (!_headersReady || image == null || image.trim().isEmpty) return fallback;
+      final file = widget.storedArtwork ? storedArtworkFile(image) : null;
+      final uri = Uri.tryParse(image);
+      if (file == null && (uri == null || uri.host.isEmpty ||
+          (uri.scheme != 'https' && uri.scheme != 'http'))) return fallback;
+      return DiscoverThumbnail(url: image, localFile: file,
+        headers: widget.headers ?? _storedHeaders, errorFallback: fallback);
+    }
     final scope = context.dependOnInheritedWidgetOfExactType<_HomePaletteScope>();
     return MediaPoster(title:widget.title,subtitle:widget.subtitle,
       detailTarget: widget.sourcePackage != null && widget.sourceUrl != null
