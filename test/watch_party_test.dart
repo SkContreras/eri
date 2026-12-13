@@ -80,6 +80,10 @@ void main() {
     expect(validKey(key), isTrue);
     final invite = PartyInvite(Uri.parse('ws://192.168.0.10:41055/party'), key);
     expect(PartyInvite.parse(invite.code)?.code, invite.code);
+    expect(PartyInvite.parse(invite.message)?.code, invite.code);
+    expect(PartyInvite.parse('Text ${invite.message}'), isNull);
+    expect(PartyInvite.parse('${invite.message} extra'), isNull);
+    expect(PartyInvite.parse('${invite.code} ${invite.code}'), isNull);
     expect(
       PartyInvite.parse('ERI1.$key.wss://watch.example.org/party')?.room,
       key,

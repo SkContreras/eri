@@ -1,10 +1,35 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/relay.dart';
 
+import 'check.dart';
+
 Future<void> main(List<String> args) async {
-  final port = args.isEmpty ? 8787 : int.parse(args.single);
+  if ((args.length == 2 || args.length == 4 && args[2] == '--ca') &&
+      args.first == '--check') {
+    final endpoint = PartyInvite.server(args[1]);
+    if (endpoint != null) {
+      try {
+        await checkRelay(endpoint, ca: args.length == 4 ? args.last : null);
+      } catch (_) {
+        stderr.writeln(
+          'La prueba no pudo sincronizar los clientes. Revisa el servicio, el certificado y la ruta /party.',
+        );
+        exitCode = 1;
+      }
+      return;
+    }
+  }
+  final port = args.isEmpty ? 8787 : int.tryParse(args.first);
+  if (args.length > 1 || port == null || port < 1 || port > 65535) {
+    stderr.writeln(
+      'Uso: eri-watch-party [puerto] | --check wss://dominio/party [--ca archivo.pem]',
+    );
+    exitCode = 64;
+    return;
+  }
   final server = await PartyRelay.bind(
     InternetAddress.loopbackIPv4,
     port: port,

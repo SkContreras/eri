@@ -31,6 +31,9 @@ class PartyInvite {
   final Uri endpoint;
   final String room;
   String get code => 'ERI1.$room.$endpoint';
+  static const _prefix = 'Eri Watch Party · ';
+  String get message => '$_prefix$code';
+  static const maxMessageLength = 345 + 18;
 
   static Uri? server(String value) {
     if (value.length > 300 || value.contains(RegExp(r'[\s\\@?#]'))) return null;
@@ -53,7 +56,8 @@ class PartyInvite {
   }
 
   static PartyInvite? parse(String input) {
-    final value = input.trim();
+    final raw = input.trim();
+    final value = raw.startsWith(_prefix) ? raw.substring(_prefix.length) : raw;
     if (value.length > 345 ||
         !value.startsWith('ERI1.') ||
         value.length < 39 ||
