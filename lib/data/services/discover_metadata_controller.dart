@@ -182,6 +182,13 @@ class DiscoverMetadataController extends ChangeNotifier {
     _timer = Timer(_debounce, () => unawaited(_drain()));
   }
 
+  void _accept(Iterable<CatalogMedia> rows) {
+    for (final row in rows) {
+      final id = row['id'];
+      if (id is int && id > 0 && row['isAdult'] == false) _online[id] = row;
+    }
+  }
+
   Future<void> _drain() async {
     if (_closed || _running || !_visibleTab) return;
     _running = true;
@@ -255,11 +262,14 @@ class DiscoverMetadataController extends ChangeNotifier {
           });
           if (!current() || !enabled) return;
           _attempted.addAll(titles.keys);
-          for (final row in result) {
-            final id = row['id'];
-            if (id is int && id > 0 && row['isAdult'] == false) _online[id] = row;
-          }
+          _accept(result);
           notifyListeners();
+        } on PartialDiscoverMetadata catch (partial) {
+          if (!current() || !enabled) return;
+          _accept(partial.rows);
+          _attempted.addAll(titles.keys.where((key) => partial.completed.contains(titles[key])));
+          _failed = true;
+          break;
         } catch (_) {
           if (_closed || generation != _generation || !enabled) return;
           _failed = true;

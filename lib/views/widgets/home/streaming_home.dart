@@ -891,6 +891,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
                     child: const Text('Reintentar')),
                 ])),
               FutureBuilder<List<VerifiedHomeFeature>>(
+                key: ValueKey(ready.sequels),
                 future: ready.sequels,
                 builder: (context, verification) {
                   final entries = verification.data ?? const <VerifiedHomeFeature>[];

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart' show PartialDiscoverMetadata;
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/discover_metadata_controller.dart';
@@ -262,6 +263,32 @@ void main() {
     expect(requests.every((batch) => batch.length <= 4), isTrue);
     expect(requests.expand((batch) => batch).toSet(), hasLength(24));
     controller.dispose();
+  });
+
+  testWidgets('retry requests only missing pages and retains successful aliases', (tester) async {
+    final requests = <List<String>>[];
+    final controller = DiscoverMetadataController(
+      onlineAllowed: () => true, homeCache: () => [],
+      readEvidence: (_) async => const CatalogEvidence(),
+      lookup: (titles, _) async {
+        requests.add(titles);
+        if (requests.length == 1) {
+          throw PartialDiscoverMetadata([anime(1)], {'Example A'});
+        }
+        return [anime(2)];
+      },
+      debounce: Duration.zero, spacing: Duration.zero,
+    );
+    addTearDown(controller.dispose);
+    controller.update([source('safe', [item('Example A'), item('Example B', url: '/b')])], 'session');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(controller.failed, isTrue);
+    expect(controller.media, hasLength(1));
+    controller.retry();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(requests.last, ['Example B']);
+    expect(controller.failed, isFalse);
+    expect(controller.media, hasLength(2));
   });
 
   testWidgets('failed enrichment leaves source results usable and supports explicit retry', (tester) async {

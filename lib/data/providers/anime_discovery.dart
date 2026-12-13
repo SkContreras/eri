@@ -30,6 +30,12 @@ import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 typedef HomeCatalogData = ({List<Map<dynamic, dynamic>> recent, List<Map<dynamic, dynamic>> trending,
   List<Map<dynamic, dynamic>> announced, bool stale});
 
+class PartialDiscoverMetadata implements Exception {
+  const PartialDiscoverMetadata(this.rows, this.completed);
+  final List<Map<dynamic, dynamic>> rows;
+  final Set<String> completed;
+}
+
 class AnimeDiscovery {
   static final _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 5),
@@ -889,11 +895,19 @@ class AnimeDiscovery {
       // Retry once without the nested graph and expensive optional fields.
       const compact = 'id isAdult episodes seasonYear startDate{year month day} '
           'title{romaji english native} synonyms genres coverImage{large}';
-      data = await request(query.replaceAll(fields, compact).replaceAll('perPage:8', 'perPage:3'));
+      data = await request(query.replaceAll(fields, compact));
     }
     if (token.isCancelled || !discoverMetadataEnabled) return [];
     if (data == null) throw StateError('Invalid Discover metadata response');
-    return discoverPages(data, queries.length);
+    final pages = data;
+    final rows = discoverPages(pages, queries.length);
+    final completed = <String>{};
+    for (var i = 0; i < queries.length; i++) {
+      final page = pages['t$i'];
+      if (page is Map && page['media'] is List) completed.add(queries[i]);
+    }
+    if (completed.length < queries.length) throw PartialDiscoverMetadata(rows, completed);
+    return rows;
   }
 
   static List<Map<dynamic, dynamic>> discoverPages(Map data, int count) {
