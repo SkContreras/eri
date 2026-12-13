@@ -29,7 +29,7 @@ void main() {
       'Sameeri',
       'libmpv',
       'FFmpeg',
-      'ANGLE',
+      'media_kit_video',
     ], await rootBundle.loadString('assets/SOURCES.txt'));
     yield LicenseEntryWithLineBreaks(const [
       'libmpv',

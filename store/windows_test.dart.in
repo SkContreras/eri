@@ -137,6 +137,35 @@ void main() {
     final resumed = await open(find.text('Continuar'));
     expect(resumed.state.position.inSeconds, greaterThanOrEqualTo(saved - 1));
     await close();
+    await MediaKit.waitForPendingDisposals();
+
+    // Exercise the fallback explicitly, even when the runner supports D3D11.
+    final software = Player(configuration: localConfiguration);
+    try {
+      final output = VideoController(
+        software,
+        configuration: const VideoControllerConfiguration(
+          enableHardwareAcceleration: false,
+          hwdec: 'no',
+        ),
+      );
+      await tester.pumpWidget(
+        StoreApp(home: Scaffold(body: Video(controller: output))),
+      );
+      await tester.pump();
+      await configureLocalPlayer(software);
+      await software.open(Media(copy.uri.toString()));
+      await output.waitUntilFirstFrameRendered.timeout(
+        const Duration(seconds: 20),
+      );
+      await until(
+        'reproducción por software',
+        () => software.state.position.inMilliseconds > 250,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    } finally {
+      await software.dispose();
+    }
     await PlaybackShutdown.shared.shutdown();
     await MediaKit.waitForPendingDisposals();
     await reopened.clear();

@@ -89,9 +89,8 @@ class _LocalPlayerState extends State<LocalPlayer> {
       final video = _video = VideoController(
         player,
         configuration: VideoControllerConfiguration(
-          // The pinned Windows build has no OpenGL or scripting backends.
-          // Use media_kit's pixel buffer and allow GPU decoding via auto-copy.
-          enableHardwareAcceleration: !Platform.isWindows && render.hardware,
+          // Prefer Direct3D 11 on Windows. The plugin has a software fallback.
+          enableHardwareAcceleration: render.hardware,
           hwdec: render.hwdec,
         ),
       );

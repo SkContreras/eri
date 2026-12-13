@@ -27,7 +27,7 @@ LOGOS = ('StoreLogo.png', 'Square150x150Logo.png', 'Square44x44Logo.png')
 REQUIRED = {
     EXE, 'flutter_windows.dll', 'libmpv-2.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'flutter_secure_storage_windows_plugin.dll', 'media_kit_video_plugin.dll',
-    'media_kit_libs_windows_video_plugin.dll', 'libEGL.dll', 'libGLESv2.dll',
+    'media_kit_libs_windows_video_plugin.dll',
     'data/icudtl.dat', 'data/app.so',
     *('data/flutter_assets/' + entry for entry in (
         'AssetManifest.bin', 'FontManifest.json', 'NOTICES.Z',
@@ -38,7 +38,6 @@ REQUIRED = {
     )),
 }
 OPTIONAL = {
-    'd3dcompiler_47.dll', 'vk_swiftshader.dll', 'vulkan-1.dll', 'zlib.dll',
     'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
     'msvcp140_codecvt_ids.dll', 'concrt140.dll', 'vcruntime140_1.dll',
     'vcruntime140_threads.dll', 'vccorlib140.dll',
@@ -215,7 +214,8 @@ def build():
         'identity': product.name, 'preview': product.preview, 'signed': False,
         'edition': edition, 'app_version': app_version(), 'msix_version': package_version,
         'commit': os.environ.get('GITHUB_SHA'), 'capabilities': ['runFullTrust'],
-        'player': {'mpv': '0.42.0', 'ffmpeg': '9.1', 'javascript': False, 'lua': False},
+        'player': {'mpv': '0.42.0', 'ffmpeg': '9.1', 'javascript': False, 'lua': False,
+                   'renderers': ['Direct3D 11', 'software']},
         'files_sha256': hashes, 'archives_sha256': {},
     }
     for artifact in [msix, portable]:

@@ -154,10 +154,29 @@ def native_player(stage=PROJECT):
     cmake = (source / 'windows/CMakeLists.txt').read_text(encoding='utf8')
     start = cmake.index('function(download_and_verify ')
     end = cmake.index(f'set(PLUGIN_NAME "{plugin}_plugin")', start)
+    bundle = cmake.index(f'set(\n  {plugin}_bundled_libraries', end)
     pinned = (ROOT / 'store/native_player.cmake').read_text(encoding='utf8')
     (local / 'windows/CMakeLists.txt').write_text(
-        cmake[:start] + pinned + '\n' + cmake[end:], encoding='utf8')
+        cmake[:start] + pinned + '\n' + cmake[end:bundle] +
+        f'set({plugin}_bundled_libraries "${{LIBMPV_SRC}}/libmpv-2.dll" PARENT_SCOPE)\n',
+        encoding='utf8')
     override_package(stage, plugin, '"direct main"', 'direct main')
+
+    # Keep the released package's Dart API. The native D3D11 implementation
+    # is checked into the repository, including its MIT license and origin.
+    video = 'media_kit_video'
+    source = pub_source(stage, video)
+    local = stage / 'third_party' / video
+    for path in (source / 'lib').rglob('*.dart'):
+        copy_file(source, local, path.relative_to(source), path.relative_to(source))
+    copy_file(source, local, 'pubspec.yaml', 'pubspec.yaml')
+    windows = ROOT / 'third_party/media_kit_video_windows'
+    copy_file(windows, local, 'LICENSE', 'LICENSE')
+    for path in windows.rglob('*'):
+        if path.name == 'CMakeLists.txt' or path.suffix in ('.cc', '.h'):
+            name = path.relative_to(windows)
+            copy_file(windows, local / 'windows', name, name)
+    override_package(stage, video, '"direct main"', 'direct main')
 
 
 def create_runner(stage):
