@@ -1,0 +1,45 @@
+Sameeri para Windows · Código fuente y componentes
+Sameeri for Windows · Source code and components
+
+Sameeri deriva de JiruHub. Sameeri y la muestra Atardecer se distribuyen
+bajo la licencia GNU AGPL v3 incluida en LICENSE.txt. El siguiente enlace
+identifica el código de la aplicación y sus instrucciones de compilación.
+Los componentes de terceros conservan sus propias licencias.
+
+Sameeri is based on JiruHub. Sameeri and the video sample Atardecer are
+distributed under the GNU AGPL v3 included in LICENSE.txt. The following
+link identifies the application source code and build instructions.
+Third-party components retain their respective licenses.
+
+https://github.com/SkContreras/eri/tree/@COMMIT@
+docs/microsoft-store.md
+store/build.ps1
+tools/store-sample/render.sh
+https://github.com/jephersonRD/JiruHub
+
+Flutter, media_kit y paquetes Dart · Flutter, media_kit and Dart packages
+Los avisos están disponibles en Licencias, incluido media_kit (MIT).
+Notices are available under Licenses, including media_kit (MIT).
+https://github.com/media-kit/media-kit
+https://github.com/flutter/flutter
+El código de media_kit adaptado está en third_party/media_kit.
+The modified media_kit source is in third_party/media_kit.
+
+Reproductor nativo · Native player
+media_kit_libs_windows_video 1.0.11
+https://pub.dev/packages/media_kit_libs_windows_video/versions/1.0.11
+libmpv-2.dll, mpv, FFmpeg
+Se incluye una copia de la GNU GPL v3 en GPL-3.0.txt.
+A copy of the GNU GPL v3 is provided in GPL-3.0.txt.
+https://github.com/media-kit/libmpv-win32-video-build/releases/tag/2023-09-24
+https://github.com/mpv-player/mpv/tree/652a1dd90711839acdccc08004056d25514ef2d8
+https://github.com/media-kit/libmpv-win32-video-cmake/tree/f5a6f879c9b8bef6a73e52c8c0f35e51636c96e5
+https://ffmpeg.org/
+https://github.com/FFmpeg/FFmpeg
+
+ANGLE · Copyright The ANGLE Project Authors
+https://github.com/alexmercerind/flutter-windows-ANGLE-OpenGL-ES/releases/tag/v1.0.1
+https://chromium.googlesource.com/angle/angle/
+
+Microsoft Visual C++ Runtime · Microsoft Corporation
+https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist

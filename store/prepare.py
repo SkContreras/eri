@@ -38,6 +38,8 @@ ASSETS = {
     'store/privacy.es.txt': 'assets/privacy.es.txt',
     'store/privacy.en.txt': 'assets/privacy.en.txt',
     'LICENSE': 'assets/LICENSE.txt',
+    'store/SOURCES.txt': 'assets/SOURCES.txt',
+    'store/GPL-3.0.txt': 'assets/GPL-3.0.txt',
     'store/pubspec.lock': 'pubspec.lock',
     'store/windows_test.dart.in': 'integration_test/windows_test.dart',
     'analysis_options.yaml': 'analysis_options.yaml',
@@ -69,6 +71,10 @@ def source_files(stage, root=ROOT):
         encoding='utf8')
     for src, dest in ASSETS.items():
         copy_file(root, stage, src, dest)
+    revision = os.environ.get('GITHUB_SHA', 'main')
+    if not re.fullmatch(r'([0-9a-f]{40}|main)', revision):
+        raise ValueError('Revisar la referencia de código fuente de la compilación.')
+    replace_once(stage / 'assets/SOURCES.txt', '@COMMIT@', revision)
     for test in (root / 'test/store').glob('*_test.dart'):
         copy_file(root, stage, test.relative_to(root), 'test/' + test.name)
     template = (root / 'store/pubspec.yaml.in').read_text(encoding='utf8')
@@ -150,6 +156,8 @@ def create_runner(stage):
     replace_once(resource, '"CompanyName", "com.skcontreras"', '"CompanyName", "SkContreras"')
     replace_once(resource, '"FileDescription", "sameeri_store"', '"FileDescription", "Sameeri"')
     replace_once(resource, '"ProductName", "sameeri_store"', '"ProductName", "Sameeri Store"')
+    replace_once(resource, 'com.skcontreras. All rights reserved.',
+                 'Sameeri contributors. GNU AGPL v3.')
     # Include the MSVC redistributables in both the portable test and MSIX.
     marker = 'install(TARGETS ${BINARY_NAME} RUNTIME'
     replace_once(stage / 'windows/CMakeLists.txt', marker, '''

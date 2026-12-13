@@ -32,6 +32,7 @@ REQUIRED = {
         'AssetManifest.bin', 'FontManifest.json', 'NOTICES.Z',
         'fonts/MaterialIcons-Regular.otf', 'assets/sample.mp4',
         'assets/privacy.es.txt', 'assets/privacy.en.txt', 'assets/LICENSE.txt',
+        'assets/SOURCES.txt', 'assets/GPL-3.0.txt',
     )),
 }
 OPTIONAL = {
@@ -206,6 +207,7 @@ def build():
     }
     for artifact in [msix, portable]:
         sha = digest(artifact)
+        print(f'SHA-256  {artifact.name}  {sha}')
         audit['archives_sha256'][artifact.name] = sha
         (OUTPUT / (artifact.name + '.sha256')).write_text(
             f'{sha}  {artifact.name}\n', encoding='ascii')

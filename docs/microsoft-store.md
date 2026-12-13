@@ -2,6 +2,8 @@
 
 **Estado actual.** Esta edición está en pruebas. Un paquete de vista previa permite revisar el producto y el proceso de compilación. La disponibilidad en la tienda depende de la reserva del nombre, la revisión del publicador y la certificación de Microsoft.
 
+![Inicio de Sameeri para Windows con la muestra Atardecer y las opciones para agregar vídeos y fuentes](screenshots/store-inicio.png)
+
 ## Descargar y probar en Windows
 
 1. Inicia sesión en GitHub. En [Actions → Sameeri para Microsoft Store](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Sameeri+para+Microsoft+Store%22) abre una ejecución correcta y comprueba la rama y el commit.
@@ -57,6 +59,10 @@ El MSIX de envío lo firma Microsoft al distribuirlo. Para instalar una copia pr
 [prepare.py](../store/prepare.py) genera un proyecto Flutter de Windows en `build/microsoft-store`. Selecciona las pantallas de `lib/store` y componentes compartidos de Sameeri, entre ellos la identidad tipográfica, el tema, el modelo de progreso y el cierre del reproductor. Usa el SDK de [`.fvmrc`](../.fvmrc), un ejecutable propio y un [archivo de dependencias bloqueadas](../store/pubspec.lock). Los recursos de navegador de media_kit y wakelock_plus se omiten en copias de compilación. Se conserva la caché de Pub.
 
 El paquete excluye los JS de extensiones, QuickJS, los índices de fuentes, el editor, el navegador integrado y el actualizador de GitHub. [package.py](../store/package.py) rechaza archivos fuera de la lista permitida y comprueba la integridad del ZIP y del MSIX después de empaquetarlos. Un cambio de Flutter o de plugins que introduzca archivos desconocidos requiere revisar su función y licencia antes de ampliar la lista.
+
+El reproductor solo recibe archivos locales. La adaptación en [media_kit](../third_party/media_kit/lib/src/player/native/player/real.dart) abre el archivo directamente cuando el único protocolo permitido es `file`. Así pueden mantenerse desactivadas las listas de reproducción y las referencias a archivos externos. El perfil comunitario conserva su configuración.
+
+En **Licencias** se incluyen la AGPL, la GPL y [referencias al código fuente](../store/SOURCES.txt). Actions inserta el commit compilado en este último archivo. Para cada versión conserva junto al paquete el código y las instrucciones de sus componentes nativos, en especial los de [libmpv para Windows](https://github.com/media-kit/libmpv-win32-video-build/releases/tag/2023-09-24) y FFmpeg. Revisa los términos de esos binarios por separado de los del plugin de Flutter antes de distribuirlos.
 
 El [diseño del icono y los paisajes](../lib/store/artwork.dart) se dibuja con Flutter. La [muestra de vídeo y su música](../tools/store-sample/valley.cpp) se generan a partir de código del proyecto bajo la [misma licencia](../LICENSE). Para reproducir el proceso en Linux x64 instala g++, pkg-config, los encabezados de Cairo y FFmpeg con libx264 y ejecuta `bash tools/store-sample/render.sh`. El archivo generado está en el repositorio para que las compilaciones de Windows puedan usarlo sin instalar estas herramientas.
 

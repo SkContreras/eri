@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 import zipfile
 
@@ -29,6 +30,8 @@ class PackageTest(unittest.TestCase):
         self.assertNotIn('windows/runner/resources/app_icon.ico', paths)
         self.assertIn('assets/privacy.es.txt', paths)
         self.assertIn('assets/privacy.en.txt', paths)
+        self.assertIn('assets/GPL-3.0.txt', paths)
+        self.assertIn('assets/SOURCES.txt', paths)
         self.assertNotIn('lib/utils/url_source.dart', paths)
         self.assertNotIn('assets/web', (self.folder / 'third_party/media_kit/pubspec.yaml')
                          .read_text(encoding='utf8'))
@@ -36,6 +39,15 @@ class PackageTest(unittest.TestCase):
         self.assertIn('version: ' + prepare.app_version(), spec)
         self.assertNotIn('quickjs', spec)
         self.assertNotIn('webview', spec)
+
+    def test_source_reference_matches_build(self):
+        with patch.dict('os.environ', GITHUB_SHA='f' * 40):
+            prepare.source_files(self.folder)
+        sources = (self.folder / 'assets/SOURCES.txt').read_text(encoding='utf8')
+        self.assertIn('github.com/SkContreras/eri/tree/' + 'f' * 40, sources)
+        self.assertNotIn('@COMMIT@', sources)
+        with patch.dict('os.environ', GITHUB_SHA='untrusted/ref'), self.assertRaises(ValueError):
+            prepare.source_files(self.folder)
 
     def test_no_credentials_needed_for_preview(self):
         product = package.identity({})

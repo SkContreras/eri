@@ -13,6 +13,7 @@ on:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'
       - 'lib/**'
+      - '!lib/store/**'
       - 'third_party/media_kit/**'
       - 'test/episode_stream_native_test.dart'
       - 'test/home_playback_history_test.dart'

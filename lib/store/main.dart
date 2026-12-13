@@ -23,7 +23,18 @@ void main() {
     yield LicenseEntryWithLineBreaks(const [
       'Sameeri',
       'JiruHub',
+      'Atardecer',
     ], await rootBundle.loadString('assets/LICENSE.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'Sameeri',
+      'libmpv',
+      'FFmpeg',
+      'ANGLE',
+    ], await rootBundle.loadString('assets/SOURCES.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'libmpv',
+      'FFmpeg',
+    ], await rootBundle.loadString('assets/GPL-3.0.txt'));
   });
   runApp(const StoreApp());
 }

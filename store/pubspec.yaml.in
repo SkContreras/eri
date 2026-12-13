@@ -39,3 +39,5 @@ flutter:
     - assets/privacy.es.txt
     - assets/privacy.en.txt
     - assets/LICENSE.txt
+    - assets/SOURCES.txt
+    - assets/GPL-3.0.txt
