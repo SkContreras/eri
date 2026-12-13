@@ -41,6 +41,11 @@ jobs:
       - name: Probar dos arranques del ZIP con un perfil independiente
         shell: pwsh
         run: ./store/smoke.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-store-capturas-es-en
+          path: build/microsoft-store/previews/*.png
+          if-no-files-found: error
       - name: Resumir el tipo de paquete
         shell: pwsh
         run: |

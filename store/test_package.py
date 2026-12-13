@@ -1,6 +1,7 @@
 """Run with python -m unittest discover -s store."""
 
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -40,6 +41,27 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(product.name, 'Sameeri.Preview')
         with self.assertRaises(ValueError):
             package.identity({'STORE_DISPLAY_NAME': 'Sameeri'})
+
+    def test_web_only_asset_omitted_without_changing_pub_cache(self):
+        stage = self.folder / 'stage'
+        prepare.source_files(stage)
+        cache = self.folder / 'Pub Cache'
+        (cache / 'lib').mkdir(parents=True)
+        (cache / 'LICENSE').write_text('license')
+        (cache / 'lib/wakelock_plus.dart').write_text('// dart')
+        spec = 'name: wakelock_plus\nflutter:\n  assets:\n    - assets/no_sleep.js\n'
+        (cache / 'pubspec.yaml').write_text(spec)
+        (stage / '.dart_tool').mkdir()
+        (stage / '.dart_tool/package_config.json').write_text(json.dumps({
+            'packages': [{'name': 'wakelock_plus', 'rootUri': cache.as_uri()}]
+        }))
+        prepare.windows_assets(stage)
+        local = stage / 'third_party/wakelock_plus'
+        self.assertTrue((local / 'lib/wakelock_plus.dart').is_file())
+        self.assertEqual((local / 'LICENSE').read_text(), 'license')
+        self.assertNotIn('no_sleep.js', (local / 'pubspec.yaml').read_text())
+        self.assertEqual((cache / 'pubspec.yaml').read_text(), spec)
+        self.assertIn('third_party/wakelock_plus', (stage / 'pubspec.lock').read_text())
 
     def test_identity_validation_and_escaping(self):
         values = ['Demo.Sameeri', 'CN=Test', 'One & Two', 'Sameeri & <Test>']

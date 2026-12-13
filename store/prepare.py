@@ -1,11 +1,15 @@
 """Build a fresh Windows Flutter project from a small, explicit source list."""
 
-from pathlib import Path
+import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +95,43 @@ def replace_once(path, old, new):
     path.write_text(original.replace(old, new), encoding='utf8')
 
 
+def windows_assets(stage=PROJECT):
+    """Stage wakelock_plus without its browser-only no_sleep.js.
+
+    Run after pub has verified the hosted tarball against store/pubspec.lock.
+    Do not modify the Pub cache. Keep the license and the Dart implementation.
+    A second offline locked resolution checks the generated local override.
+    """
+    config = json.loads((stage / '.dart_tool/package_config.json').read_text(encoding='utf8'))
+    plugin = 'wakelock_plus'
+    uri = urlsplit(next(pkg['rootUri'] for pkg in config['packages'] if pkg['name'] == plugin))
+    if uri.scheme != 'file' or uri.netloc:
+        raise ValueError('Se esperaba un paquete local en la caché de Pub')
+    source = Path(url2pathname(uri.path)).resolve()
+    spec = (source / 'pubspec.yaml').read_text(encoding='utf8')
+    spec, count = re.subn(r'\n  assets:\n    - assets/no_sleep\.js\s*\Z', '\n', spec)
+    if count != 1:
+        raise ValueError('Revisar los recursos web de wakelock_plus')
+    local = stage / 'third_party' / plugin
+    for path in (source / 'lib').rglob('*.dart'):
+        copy_file(source, local, path.relative_to(source), path.relative_to(source))
+    copy_file(source, local, 'LICENSE', 'LICENSE')
+    (local / 'pubspec.yaml').write_text(spec, encoding='utf8')
+    replace_once(stage / 'pubspec.yaml', 'dependency_overrides:\n',
+                 'dependency_overrides:\n  wakelock_plus:\n    path: third_party/wakelock_plus\n')
+    lock = stage / 'pubspec.lock'
+    old = lock.read_text(encoding='utf8')
+    updated, count = re.subn(
+        r'  wakelock_plus:\n    dependency: transitive\n    description:\n'
+        r'      name: wakelock_plus\n      sha256: "?[a-f0-9]{64}"?\n'
+        r'      url: "https://pub\.dev"\n    source: hosted\n',
+        '  wakelock_plus:\n    dependency: "direct overridden"\n    description:\n'
+        '      path: "third_party/wakelock_plus"\n      relative: true\n    source: path\n', old)
+    if count != 1:
+        raise ValueError('Revisar la versión bloqueada de wakelock_plus')
+    lock.write_text(updated, encoding='utf8')
+
+
 def create_runner(stage):
     # A stock runner has no links to the community WebView, debug windows,
     # extension channel, or scene clipboard. Keep a distinct profile root.
@@ -138,4 +179,9 @@ def prepare():
 
 if __name__ == '__main__':
     os.chdir(ROOT)
-    prepare()
+    if sys.argv[1:] == ['--windows-assets']:
+        windows_assets()
+    elif len(sys.argv) == 1:
+        prepare()
+    else:
+        raise SystemExit('Uso: python store/prepare.py [--windows-assets]')

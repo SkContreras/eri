@@ -49,8 +49,17 @@ try {
     Push-Location 'build/microsoft-store'
     try {
         Invoke-Checked flutter @('pub', 'get', '--enforce-lockfile')
+        Invoke-Checked python @('../../store/prepare.py', '--windows-assets')
+        Invoke-Checked flutter @('pub', 'get', '--offline', '--enforce-lockfile')
         Invoke-Checked dart @('analyze', 'lib', 'test')
         Invoke-Checked flutter @('test', '--no-pub', '--reporter', 'expanded', 'test/library_test.dart', 'test/home_test.dart')
+        $oldPreviews = $env:SAMEERI_STORE_PREVIEWS
+        try {
+            $env:SAMEERI_STORE_PREVIEWS = Join-Path $PWD 'previews'
+            Invoke-Checked flutter @('test', '--no-pub', '--reporter', 'expanded', 'test/preview_test.dart')
+        } finally {
+            $env:SAMEERI_STORE_PREVIEWS = $oldPreviews
+        }
         $version = ((Select-String -Path pubspec.yaml -Pattern '^version: (.+)$').Matches[0].Groups[1]).Value
         Invoke-Checked flutter @('build', 'windows', '--release', '--no-pub', "--dart-define=SAMEERI_VERSION=$version")
         $release = (Resolve-Path 'build/windows/x64/runner/Release').Path
