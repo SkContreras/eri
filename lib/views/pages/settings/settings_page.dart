@@ -1,3 +1,6 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/services/discord/discord_playback.dart';
+import 'package:jiruhub/views/widgets/settings/discord_settings.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -581,6 +584,18 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       );
+  Widget _discordSection() => SettingsSection(
+    icon: Icons.sports_esports_outlined,
+    title: 'Discord Rich Presence',
+    subTitle: _t('Actividad del reproductor integrado', 'Built-in player activity'),
+    content: DiscordSettings(
+      es: _spanish,
+      options: DiscordOptions.read(JiruHubStorage.getSetting(SettingKey.discordPresence)),
+      save: (next) => JiruHubStorage.setSetting(SettingKey.discordPresence, next.toMap()),
+      openPortal: () => _openLink(Uri.parse('https://discord.com/developers/applications')),
+    ),
+  );
+
   Widget _trackingSection()=>SettingsSection(
         icon: fluent.FluentIcons.sync,
         androidIcon: Icons.sync,
@@ -1045,7 +1060,10 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory('playback','settings.playback-category'.i18n,Icons.play_circle_outline,()=>[_videoSection(),_readerSection()]),
     SettingsCategory('storage','settings.storage-category'.i18n,Icons.folder_open_outlined,()=>[_downloadSection(),_offlineIdentitySettings(),_episodeCrosswalkSettings()]),
     SettingsCategory('network','settings.network-category'.i18n,Icons.language,()=>[_extensionsSection(),_networkSection()]),
-    SettingsCategory('account','settings.tracking'.i18n,Icons.account_circle_outlined,()=>[_trackingSection()]),
+    SettingsCategory('account','settings.tracking'.i18n,Icons.account_circle_outlined,()=>[
+      _trackingSection(),
+      if (DiscordPlayback.supported) _discordSection(),
+    ]),
     SettingsCategory('diagnostics','settings.diagnostics-category'.i18n,Icons.bug_report_outlined,()=>[_recommendationDiagnosticsSection(),_logsSection(),if(Platform.isLinux||Platform.isWindows)_debugSection()]),
     SettingsCategory('about','settings.about'.i18n,Icons.info_outline,()=>[_aboutSection()]),
   ];

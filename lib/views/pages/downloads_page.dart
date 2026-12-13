@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:async';
 import 'dart:io';
@@ -850,6 +852,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   VideoController? video;
   StreamSubscription<String>? errors;
   Timer? saveTimer;
+  final _discord = DiscordPlayback();
   bool loading = true, failed = false, closing = false, opened = false;
 
   @override
@@ -882,6 +885,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         protocolWhitelist:['file','data']));
       video = createEpisodeVideoController(p);
       errors = p.stream.error.listen((_) {
+        unawaited(_discord.close());
         if (mounted && !closing) setState(() => failed = true);
       });
       await p.open(Media(widget.local.file.uri.toString()), play: false);
@@ -899,6 +903,12 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing) return;
       await p.play();
       if (closing) return;
+      if (!failed && lease.isActive) {
+        final entry = widget.entry;
+        _discord.attach(p, () => DiscordEpisode.download(
+          entry.title, entry.episode, entry.group,
+        ), download: true);
+      }
       saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!closing && !failed && opened && p.state.playing) {
           unawaited(episodeDownloads.savePosition(widget.entry.id, p.state.position));
@@ -913,9 +923,11 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Future<void> _release() async {
     closing = true;
     saveTimer?.cancel();
+    final stopDiscord = _discord.close();
     await startup;
     final p = player;
     try {
+      await stopDiscord;
       await errors?.cancel();
       if (p != null) {
         if (opened && !failed) await episodeDownloads.savePosition(widget.entry.id, p.state.position);

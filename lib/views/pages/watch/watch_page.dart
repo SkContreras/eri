@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
@@ -17,6 +18,7 @@ class WatchPage extends StatelessWidget {
     required this.detailUrl,
     required this.anilistID,
     this.cover,
+    this.discordEpisodeFor,
     this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,this.recoverableKeys=const {},
   });
   final List<ExtensionEpisode> playList;
@@ -26,6 +28,7 @@ class WatchPage extends StatelessWidget {
   final String detailUrl;
   final int episodeGroupId;
   final String? cover;
+  final DiscordEpisode Function(int)? discordEpisodeFor;
   final String anilistID;
   final Map<int,CanonicalEpisodeKey> canonicalKeys;
   final Map<int,EpisodeEdition> canonicalEditions;
@@ -43,6 +46,7 @@ class WatchPage extends StatelessWidget {
     switch (runtime.extension.type) {
       case ExtensionType.bangumi:
         return VideoPlayer(
+          discordEpisodeFor: discordEpisodeFor,
           title: title,
           cover: cover,
           playList: playList,

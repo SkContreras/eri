@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 // ignore_for_file: use_build_context_synchronously
 
@@ -1123,6 +1124,20 @@ class DetailPageController extends GetxController {
     final targetUrl=destination?.source.url??url;
     final targetDetail=destination?.source.detail??detail!;
     final targetRuntime=ExtensionUtils.runtimes[targetPackage];
+    final catalog = unifiedCatalog.value;
+    DiscordEpisode discordEpisodeFor(int i) {
+      final groups = targetDetail.episodes;
+      return DiscordEpisode.online(
+        title: targetDetail.title,
+        cover: targetDetail.cover,
+        source: urls[i],
+        group: groups != null && selectEpGroup >= 0 && selectEpGroup < groups.length
+            ? groups[selectEpGroup] : null,
+        catalog: catalog,
+        key: canonicalKeys[i],
+        window: playbackWindow,
+      );
+    }
     bool targetAvailable()=>_sourceAvailable&&targetRuntime!=null&&
       identical(ExtensionUtils.runtimes[targetPackage],targetRuntime)&&
       SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
@@ -1208,6 +1223,7 @@ class DetailPageController extends GetxController {
               ),
             ),
             child: WatchPage(
+              discordEpisodeFor: discordEpisodeFor,
               cover: targetDetail.cover,
               playList: urls,
               package: targetPackage,
