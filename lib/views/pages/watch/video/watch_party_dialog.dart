@@ -68,7 +68,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   List<InternetAddress>? networks;
   InternetAddress? chosen;
   String? warning;
-  bool copied = false;
+  bool copied = false, reveal = false;
   String t(String es, String en) => widget.es ? es : en;
 
   @override
@@ -114,6 +114,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     setState(() {
       warning = null;
       copied = false;
+      reveal = false;
     });
     if (!room.canStart) {
       setState(
@@ -207,14 +208,44 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     PartyPhase.idle => '',
   };
 
+  Future<void> pasteInvite() async {
+    try {
+      final value = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      if (!mounted || room.active || mode != _Mode.join) return;
+      final invite = PartyInvite.parse(value ?? '');
+      if (invite != null) {
+        input.text = invite.shareable;
+        setState(() => warning = null);
+        return;
+      }
+    } catch (_) {
+      // A user may decline access to the clipboard.
+    }
+    if (mounted && !room.active && mode == _Mode.join) {
+      setState(
+        () => warning = t(
+          'No encontré una invitación de Eri. Pégala en el campo.',
+          'No Eri invitation found. Paste it in the field.',
+        ),
+      );
+    }
+  }
+
   Future<void> copyCode() async {
     final code = PartyInvite.parse(room.invitation ?? '')?.shareable;
     if (code == null) return;
     try {
       await Clipboard.setData(ClipboardData(text: code));
-      if (mounted) setState(() => copied = true);
+      if (mounted &&
+          PartyInvite.parse(room.invitation ?? '')?.shareable == code) {
+        setState(() {
+          copied = true;
+          warning = null;
+        });
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && room.invitation != null) {
+        setState(() => reveal = true);
         setState(
           () => warning = t(
             'Selecciona y copia el código manualmente.',
@@ -299,8 +330,8 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       if (mode == _Mode.internet) ...[
         Text(
           t(
-            'Crea una sala para un máximo de diez invitados. Supabase sincroniza los dispositivos y Vercel muestra la invitación. No hace falta configurar un servidor.',
-            'Host up to ten guests. Supabase keeps devices in sync and Vercel displays the invite. No server setup required.',
+            'Invita hasta 10 personas con un enlace privado. Cada una abre el mismo episodio en Eri, sin registro.',
+            'Invite up to 10 guests with a private link. Each guest opens the same episode in Eri, without signing up.',
           ),
         ),
       ] else if (mode == _Mode.local) ...[
@@ -337,6 +368,13 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                 ? t('Enlace o código de Eri', 'Eri link or code')
                 : 'wss://…/party',
             border: const OutlineInputBorder(),
+            suffixIcon: mode == _Mode.join
+                ? IconButton(
+                    tooltip: t('Pegar invitación', 'Paste invitation'),
+                    onPressed: pasteInvite,
+                    icon: const Icon(Icons.content_paste_rounded),
+                  )
+                : null,
             counterText: '',
           ),
         ),
@@ -369,23 +407,141 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     ];
   }
 
+  Widget participants() {
+    final guests = room.people - 1;
+    final online = room.online;
+    final live = online && room.realtimeConnected;
+    final weak = online && (!live || room.recovering);
+    final link = !online
+        ? (room.localNetwork
+              ? t('Red local', 'Local network')
+              : t('Servidor WSS', 'WSS server'))
+        : live
+        ? (room.recovering
+              ? t('Renovando sesión', 'Renewing session')
+              : t('Tiempo real', 'Realtime'))
+        : t('Sincronización por HTTPS', 'HTTPS sync');
+    final accent = weak ? Colors.amber : const Color(0xff78e6d5);
+    final seats = guests == 10
+        ? t('Sala llena', 'Room full')
+        : guests == 0
+        ? t('Esperando invitados', 'Waiting for guests')
+        : guests == 1
+        ? t('1 invitado', '1 guest')
+        : t('$guests invitados', '$guests guests');
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        color: const Color(0xff22263b),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(
+                weak ? Icons.sync_rounded : Icons.sensors_rounded,
+                color: accent,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  link,
+                  style: TextStyle(color: accent, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t('Participantes', 'Participants'),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Text(
+                '${room.people} / 11',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ExcludeSemantics(
+            child: Row(
+              children: [
+                for (int seat = 0; seat < 11; seat++)
+                  Expanded(
+                    child: Container(
+                      height: 6,
+                      margin: EdgeInsets.only(right: seat == 10 ? 0 : 3),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3),
+                        color: seat == 0
+                            ? const Color(0xfff29dc2)
+                            : seat < room.people
+                            ? const Color(0xff78e6d5)
+                            : const Color(0xff43465d),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 9),
+          Text(
+            '${t("1 anfitrión", "1 host")} · $seats',
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> connected() => [
-    if (room.people > 0)
-      Text('${t("Personas en la sala", "People in room")} · ${room.people}'),
+    if (room.phase == PartyPhase.reconnecting) ...[
+      Text(t('Intento ${room.attempt}', 'Attempt ${room.attempt}')),
+      OutlinedButton.icon(
+        onPressed: room.canRetry ? room.retryNow : null,
+        icon: const Icon(Icons.refresh_rounded),
+        label: Text(t('Reintentar ahora', 'Retry now')),
+      ),
+    ],
+    if (room.people > 0) participants(),
     if (room.invitation case final code?) ...[
       const SizedBox(height: 12),
       Text(
         t(
-          'Comparte este código en privado. Funciona mientras tu sala esté abierta.',
-          'Share this code privately. It works while your room is open.',
+          'Comparte la invitación solo con personas de confianza.',
+          'Share the invitation only with people you trust.',
         ),
       ),
-      const SizedBox(height: 8),
-      SelectableText(
-        PartyInvite.parse(code)?.shareable ?? code,
-        style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => setState(() => reveal = !reveal),
+          icon: Icon(
+            reveal ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+            size: 18,
+          ),
+          label: Text(
+            reveal
+                ? t('Ocultar código', 'Hide code')
+                : t('Mostrar código', 'Show code'),
+          ),
+        ),
       ),
-      const SizedBox(height: 8),
+      if (reveal) ...[
+        SelectableText(
+          PartyInvite.parse(code)?.shareable ?? code,
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+        ),
+        const SizedBox(height: 8),
+      ],
       FilledButton.icon(
         onPressed: copyCode,
         icon: Icon(copied ? Icons.check : Icons.copy),
@@ -461,7 +617,10 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                   status(),
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: room.active && room.phase != PartyPhase.mismatch
+                    color:
+                        room.active &&
+                            room.phase != PartyPhase.mismatch &&
+                            room.phase != PartyPhase.reconnecting
                         ? const Color(0xff78e6d5)
                         : Colors.amber,
                   ),
@@ -490,7 +649,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
               onPressed: () {
                 unawaited(room.leave());
                 setState(() {
-                  copied = false;
+                  copied = reveal = false;
                   warning = null;
                 });
               },

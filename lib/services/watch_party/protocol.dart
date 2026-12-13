@@ -142,10 +142,12 @@ class PartyFrame {
       .toInt();
   bool matches(PartyFrame local) =>
       local.episode == episode && (local.duration - duration).abs() <= 4000;
-  int? correction(PartyFrame local, int ageMs) {
+  int? correction(PartyFrame local, int ageMs, {bool liveStart = false}) {
     if (!matches(local)) return null;
     final expected = target(ageMs).clamp(0, local.duration).toInt();
-    final threshold = playing ? 450 : 120;
+    // Compensate the initial flight time once while still paused. Keep the
+    // wider tolerance during playback to avoid repeated seeks and buffering.
+    final threshold = playing ? (liveStart && !local.playing ? 40 : 450) : 120;
     return (local.position - expected).abs() > threshold ? expected : null;
   }
 }

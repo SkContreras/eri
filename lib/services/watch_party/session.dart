@@ -5,6 +5,7 @@ import 'dart:io';
 import 'cloud.dart';
 import 'protocol.dart';
 import 'relay.dart';
+import 'tempo.dart';
 
 enum PartyPhase {
   idle,
@@ -31,12 +32,14 @@ class PartyPlayer {
     required this.play,
     required this.pause,
     required this.rate,
+    this.temporaryRate,
   });
   final PartyFrame? Function() read;
   final bool Function(String) select;
   final Future<void> Function(int) seek;
   final Future<void> Function() play, pause;
   final Future<void> Function(double) rate;
+  final void Function(double?)? temporaryRate;
 }
 
 class PartySession {
@@ -47,6 +50,14 @@ class PartySession {
   String? _cloudToken;
   bool get online => _invite?.online ?? false;
   bool get realtimeConnected => _cloud?.live ?? false;
+  bool get recovering => _cloud?.recovering ?? false;
+  bool get localNetwork => _invite?.endpoint.scheme == 'ws';
+  int get attempt => _failures;
+  bool _liveSample = false;
+  bool _wasConnected = false;
+  late final PartyTempo? _tempo = player.temporaryRate == null
+      ? null
+      : PartyTempo(player.temporaryRate!);
   final PartyPlayer player;
   final _events = StreamController<void>.broadcast();
   Stream<void> get changes => _events.stream;
@@ -158,6 +169,7 @@ class PartySession {
         invite: invite,
         token: _cloudToken ??= _owner ?? newPartyKey(),
         host: !following,
+        resumeHost: _wasConnected && !following,
         read: player.read,
         lost: lost,
         request: cloudRequest,
@@ -212,10 +224,13 @@ class PartySession {
 
   void _receive(Map<String, dynamic> m) {
     switch (m['t']) {
+      case 'transport':
+        _events.add(null);
       case 'ready':
         if (_connected) return;
         _timeout?.cancel();
         _connected = true;
+        _wasConnected = true;
         _failures = 0;
         _set(following ? PartyPhase.waiting : PartyPhase.hosting);
         if (following && !online) _probe();
@@ -232,6 +247,7 @@ class PartySession {
         final frame = PartyFrame.parse(m['frame']);
         if (frame == null && m['frame'] != null) return;
         if (online) {
+          _liveSample = m['live'] == true;
           _delay = m['elapsed'] as int;
           _pulse?.cancel();
           if (frame?.playing == true) {
@@ -276,7 +292,7 @@ class PartySession {
       case 'full':
         unawaited(leave(PartyPhase.full));
       case 'missing':
-        if (_phase == PartyPhase.reconnecting) {
+        if (_phase == PartyPhase.reconnecting && !online) {
           _lost(_version);
         } else {
           unawaited(leave(PartyPhase.unavailable));
@@ -348,6 +364,14 @@ class PartySession {
             version == _version && !_pending && following && _connected;
         try {
           final local = player.read();
+          if (!_liveSample ||
+              remote == null ||
+              !remote.playing ||
+              local == null ||
+              !local.playing ||
+              !remote.matches(local)) {
+            _tempo?.clear();
+          }
           if (local == null) {
             _set(PartyPhase.waiting);
             continue;
@@ -369,7 +393,8 @@ class PartySession {
           }
           if (!remote.playing && local.playing) await player.pause();
           if (!current()) continue;
-          if ((remote.rate - local.rate).abs() > .01) {
+          if ((remote.rate - (_tempo?.base ?? local.rate)).abs() > .01) {
+            _tempo?.clear();
             await player.rate(remote.rate);
           }
           if (!current()) continue;
@@ -378,8 +403,17 @@ class PartySession {
           final seek = remote.correction(
             now,
             _age.elapsedMilliseconds + _delay,
+            liveStart: _liveSample && !now.playing && remote.playing,
           );
-          if (seek != null) await player.seek(seek);
+          if (seek != null) {
+            _tempo?.clear();
+            await player.seek(seek);
+          } else if (_liveSample && remote.playing && now.playing) {
+            _tempo?.adjust(
+              remote.target(_age.elapsedMilliseconds + _delay) - now.position,
+              remote.rate,
+            );
+          }
           if (!current()) continue;
           final next = player.read();
           if (next == null || !remote.matches(next)) continue;
@@ -395,6 +429,7 @@ class PartySession {
   }
 
   void _detach({bool leaving = false}) {
+    _tempo?.clear();
     _cloud?.close(leave: leaving);
     _cloud = null;
     ++_version;
@@ -410,6 +445,7 @@ class PartySession {
     _haveSample = false;
     _latest = null;
     _delay = 0;
+    _liveSample = false;
     _people = 0;
     _socket?.close().ignore();
     _socket = null;
@@ -420,21 +456,39 @@ class PartySession {
     final shouldPause = following && _connected;
     _detach();
     if (shouldPause) player.pause().ignore();
-    if (++_failures > 5) {
+    if (++_failures > (online && _wasConnected ? 7 : 5)) {
       unawaited(leave(PartyPhase.failed));
       return;
     }
-    _set(PartyPhase.reconnecting);
-    _retry = Timer(
-      Duration(seconds: 1 << (_failures - 1).clamp(0, 3)),
-      _connect,
-    );
+    if (_phase == PartyPhase.reconnecting) {
+      _events.add(null);
+    } else {
+      _set(PartyPhase.reconnecting);
+    }
+    _retry = Timer(Duration(seconds: 1 << (_failures - 1).clamp(0, 3)), () {
+      if (_phase == PartyPhase.reconnecting && !_disposed) {
+        unawaited(_connect());
+        _events.add(null);
+      }
+    });
+  }
+
+  // Only shorten a scheduled backoff. Never start a second connection
+  // while an existing attempt is still awaiting a response.
+  bool get canRetry =>
+      _phase == PartyPhase.reconnecting && _retry?.isActive == true;
+  void retryNow() {
+    if (!canRetry) return;
+    _retry!.cancel();
+    unawaited(_connect());
+    _events.add(null);
   }
 
   Future<void> leave([PartyPhase result = PartyPhase.idle]) async {
     if (_connected && !online) _send({'t': 'leave'});
     _detach(leaving: result == PartyPhase.idle);
     _cloudToken = null;
+    _wasConnected = false;
     _failures = 0;
     _owner = null;
     _invite = null;

@@ -1,10 +1,10 @@
-import 'dart:async';
-
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/watch_party/cloud.dart';
 import 'package:jiruhub/services/watch_party/cloud_config.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
+import 'package:jiruhub/services/watch_party/tempo.dart';
 
 class _Device {
   _Device(_Server server) {
@@ -63,8 +63,9 @@ class _Server {
     final token = body['token'] as String;
     final action = body['action'];
     if (action == 'host') owner = token;
-    if (owner == null || body['room'] != partyDigest(owner!))
+    if (owner == null || body['room'] != partyDigest(owner!)) {
       return {'status': 'missing'};
+    }
     if (action == 'leave') {
       if (owner == token) ended = true;
       members.remove(token);
@@ -97,6 +98,130 @@ Future<void> waitFor(bool Function() ready) async {
 }
 
 void main() {
+  test(
+    'live starts compensate once without seeking during normal playback',
+    () {
+      final paused = PartyFrame(partyDigest('x'), 5000, 10000, false, 1);
+      final active = PartyFrame(paused.episode, 5000, 10000, true, 1);
+      expect(active.correction(paused, 90, liveStart: true), 5090);
+      expect(active.correction(active, 90, liveStart: true), isNull);
+      expect(active.correction(paused, 35, liveStart: true), isNull);
+      expect(active.correction(paused, 90), isNull);
+    },
+  );
+  test('temporary speed is bounded, restores, and cancels on a large jump', () {
+    fakeAsync((time) {
+      final values = <double?>[];
+      final tempo = PartyTempo(values.add);
+      tempo.adjust(35, 1);
+      expect(values, isEmpty);
+      tempo.adjust(120, 1);
+      expect(values.single, closeTo(1.04, .001));
+      time.elapse(const Duration(seconds: 2));
+      tempo.adjust(115, 1);
+      time.elapse(const Duration(seconds: 1));
+      expect(values.last, isNull);
+      expect(tempo.base, isNull);
+      tempo.adjust(-200, 1.25);
+      expect(values.last, closeTo(1.2, .001));
+      tempo.adjust(560, 1.25);
+      expect(values.last, isNull);
+      tempo.adjust(200, 3);
+      expect(values.last, isNull);
+      tempo.adjust(-300, 1);
+      time.elapse(const Duration(milliseconds: 6500));
+      expect(values.last, isNull);
+      expect(time.nonPeriodicTimerCount, 0);
+    });
+  });
+  test(
+    '30 slider changes keep the final snapshot, renewals are bounded and dispose cancels timers',
+    () {
+      fakeAsync((time) {
+        int pos = 0;
+        final writes = <PartyData>[];
+        final cloud = PartyCloud(
+          invite: PartyInvite.internet(newPartyKey()),
+          token: newPartyKey(),
+          host: true,
+          read: () => PartyFrame(partyDigest('a'), pos, 120000, false, 1),
+          receive: (_) {},
+          lost: () => fail('unexpected disconnect'),
+          request: (body) async {
+            writes.add(body);
+            return {'status': 'ok', 'n': 2, 'topic': 'a' * 64};
+          },
+          listen: (_, __) async {},
+        );
+        cloud.start();
+        time.flushMicrotasks();
+        writes.clear();
+        time.elapse(const Duration(seconds: 301));
+        expect(writes.length, 10);
+        writes.clear();
+        for (int i = 0; i < 30; i++) {
+          pos = 1000 * i;
+          cloud.publish();
+          time.elapse(const Duration(milliseconds: 120));
+        }
+        time.elapse(const Duration(seconds: 2));
+        expect(writes.length, 6);
+        expect((writes.last['frame'] as Map)['p'], 29000);
+        cloud.publish();
+        cloud.close(leave: false);
+        time.flushMicrotasks();
+        expect(time.nonPeriodicTimerCount + time.periodicTimerCount, 0);
+      });
+    },
+  );
+  test(
+    'host retries once on user action, preserves the room and never recreates a missing lease',
+    () async {
+      final server = _Server(), host = _Device(server);
+      addTearDown(host.session.dispose);
+      await host.session.hostOnline();
+      final before = host.session.invitation;
+      server.offline = true;
+      host.session.changed();
+      await waitFor(() => host.session.canRetry);
+      expect(host.session.attempt, 1);
+      server.offline = false;
+      host.session.retryNow();
+      host.session.retryNow();
+      await waitFor(() => host.session.phase == PartyPhase.hosting);
+      expect(host.session.invitation, before);
+      expect(server.requests.where((r) => r['action'] == 'host'), hasLength(1));
+      expect(server.requests.where((r) => r['action'] == 'sync'), hasLength(1));
+      server.offline = true;
+      host.session.changed();
+      await waitFor(() => host.session.canRetry);
+      server.offline = false;
+      server.refusal = 'missing';
+      host.session.retryNow();
+      await waitFor(() => host.session.phase == PartyPhase.unavailable);
+      expect(host.session.active, isFalse);
+      expect(server.requests.where((r) => r['action'] == 'host'), hasLength(1));
+    },
+  );
+
+  test('leave during backoff prevents a scheduled rejoin', () {
+    fakeAsync((time) {
+      final server = _Server()..offline = true;
+      final host = _Device(server);
+      host.session.hostOnline();
+      time.flushMicrotasks();
+      expect(host.session.canRetry, isTrue);
+      host.session.leave();
+      server.offline = false;
+      time.elapse(const Duration(seconds: 60));
+      expect(host.session.active, isFalse);
+      expect(server.requests, hasLength(1));
+      host.session.dispose();
+      time.flushMicrotasks();
+      expect(time.nonPeriodicTimerCount + time.periodicTimerCount, 0);
+    });
+  });
+
   test('only the configured invitation origin is accepted', () {
     final invite = PartyInvite.internet(newPartyKey());
     expect(invite.shareable, '$partySite/#${invite.code}');

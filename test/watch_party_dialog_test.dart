@@ -8,8 +8,21 @@ import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
 class _Hosting extends Fake implements PartySession {
   @override
   bool get active => true;
+  _Hosting({
+    this.online = false,
+    this.people = 1,
+    this.realtimeConnected = false,
+  });
   @override
-  int get people => 1;
+  final bool online;
+  @override
+  final int people;
+  @override
+  final bool realtimeConnected;
+  @override
+  bool get localNetwork => false;
+  @override
+  bool get recovering => false;
   @override
   bool get following => false;
   @override
@@ -17,13 +30,100 @@ class _Hosting extends Fake implements PartySession {
   @override
   Stream<void> get changes => const Stream<void>.empty();
   @override
-  String get invitation => PartyInvite(
-    Uri.parse('wss://example.org/party'),
-    partyDigest('test-room'),
-  ).code;
+  String get invitation => online
+      ? PartyInvite.internet(partyDigest('dummy')).code
+      : PartyInvite(
+          Uri.parse('wss://example.org/party'),
+          partyDigest('test-room'),
+        ).code;
 }
 
 void main() {
+  testWidgets('private invite, occupancy and fallback on a narrow screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 600);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final host = _Hosting(online: true, people: 11);
+    final url = PartyInvite.parse(host.invitation)!.shareable;
+    await tester.pumpWidget(
+      MaterialApp(home: WatchPartyDialog(session: host, es: true)),
+    );
+    expect(find.text('11 / 11'), findsOneWidget);
+    expect(find.textContaining('Sala llena'), findsOneWidget);
+    expect(find.text('Sincronización por HTTPS'), findsOneWidget);
+    expect(find.text(url), findsNothing);
+    await tester.ensureVisible(find.text('Mostrar código'));
+    await tester.tap(find.text('Mostrar código'));
+    await tester.pumpAndSettle();
+    expect(find.text(url), findsOneWidget);
+    await tester.ensureVisible(find.text('Ocultar código'));
+    await tester.tap(find.text('Ocultar código'));
+    await tester.pumpAndSettle();
+    expect(find.text(url), findsNothing);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WatchPartyDialog(
+          session: _Hosting(online: true, people: 2, realtimeConnected: true),
+          es: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Realtime'), findsOneWidget);
+    expect(find.text('2 / 11'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('paste accepts only explicit invitations and does not autojoin', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final invitation = PartyInvite.internet(partyDigest('mock'));
+    var value = 'unrelated clipboard content';
+    int reads = 0;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') {
+        reads++;
+        return {'text': value};
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final session = PartySession(
+      PartyPlayer(
+        read: () => PartyFrame(partyDigest('episode'), 0, 9000, false, 1),
+        select: (_) => false,
+        play: () async {},
+        pause: () async {},
+        seek: (_) async {},
+        rate: (_) async {},
+      ),
+    );
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: WatchPartyDialog(session: session, es: true)),
+    );
+    await tester.tap(find.text('Unirme'));
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    await tester.tap(find.byTooltip('Pegar invitación'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No encontré'), findsOneWidget);
+    expect(find.text(value), findsNothing);
+    value = invitation.message;
+    await tester.tap(find.byTooltip('Pegar invitación'));
+    await tester.pumpAndSettle();
+    expect(find.text(invitation.shareable), findsOneWidget);
+    expect(find.textContaining('No encontré'), findsNothing);
+    expect(reads, 2);
+    expect(session.active, isFalse);
+  });
+
   testWidgets(
     'Discord opens a clean inbox and the code stays in the clipboard',
     (tester) async {

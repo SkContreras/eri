@@ -345,6 +345,11 @@ class VideoPlayerController extends GetxController {
       },
       play:()async{if(_following&&_hasLocalVideo)await player.play();},
       pause:()async{if(_following&&_hasLocalVideo)await player.pause();},
+      temporaryRate:(rate){
+        if(_closing||!_hasLocalVideo||!playbackLease.isActive)return;
+        // Correct only the decoder clock. Preserve currentSpeed and user preferences.
+        if(rate==null||_following)player.setRate(rate??currentSpeed.value).ignore();
+      },
       rate:(rate)async{
         if(!_following||!_hasLocalVideo)return;
         if(currentSpeed.value==rate){await player.setRate(rate);}

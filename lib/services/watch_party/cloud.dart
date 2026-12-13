@@ -18,22 +18,25 @@ class PartyCloud {
     required this.invite,
     required this.token,
     required this.host,
+    this.resumeHost = false,
     required this.read,
     required this.receive,
     required this.lost,
     PartyRequest? request,
     PartyListen? listen,
+    this.openSocket,
   }) : _request = request,
        _listen = listen;
 
   final PartyInvite invite;
   final String token;
-  final bool host;
+  final bool host, resumeHost;
   final PartyFrame? Function() read;
   final void Function(PartyData) receive;
   final void Function() lost;
   final PartyRequest? _request;
   final PartyListen? _listen;
+  final Future<WebSocket> Function()? openSocket;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
   final _time = Stopwatch()..start();
   bool _closed = false, _busy = false, _pending = false, _publish = false;
@@ -42,11 +45,29 @@ class PartyCloud {
   Timer? _renew, _heartbeat, _coalesce, _retry;
   int _ref = 0, _rtt = 0, _lastReply = 0;
   String? _channel;
-  Timer? _liveSend, _repeat;
+  Timer? _liveSend, _repeat, _snapshotGuard, _settle;
+  int _socketFailures = 0, _memberRevision = 0, _liveRevision = 0;
+  int _lastSent = -1000;
+  bool? _sentPlaying;
+  bool _retryHttp = false, _forceSnapshot = false;
+  bool get recovering => _retryHttp || _socketFailures > 0;
+  void _notifyTransport() {
+    if (!_closed) receive({'t': 'transport'});
+  }
+
+  // Leave room for a failed renewal and reconnect before the 70s lease ends.
+  void _scheduleRenewal() {
+    _renew?.cancel();
+    if (!_closed) {
+      _renew = Timer(Duration(seconds: _subscribed ? 30 : 4), sync);
+    }
+  }
+
   int _lastLive = -60000, _lastPing = 0, _socketDelay = 60;
   bool _joining = false;
   int _people = 0;
-  bool get live => _subscribed && _socket?.readyState == WebSocket.open;
+  bool get live =>
+      !_closed && _subscribed && _socket?.readyState == WebSocket.open;
   bool get _recent => live && _time.elapsedMilliseconds - _lastLive < 25000;
   String get _publisher {
     final digest = sha256.convert(utf8.encode(token));
@@ -73,7 +94,20 @@ class PartyCloud {
     _liveSend?.cancel();
     _liveSend = null;
     if (host && live && !_closed) {
-      _broadcast('frame', {'frame': read()?.toMap()});
+      final state = read();
+      // Sample the actual decoder position once both players have started.
+      // This is one extra broadcast per resume, without an API write.
+      if (state?.playing == true && _sentPlaying != true) {
+        _settle?.cancel();
+        _settle = Timer(const Duration(milliseconds: 1250), () {
+          if (_people > 1 && live) _sendFrame();
+        });
+      } else if (state?.playing != true) {
+        _settle?.cancel();
+      }
+      _sentPlaying = state?.playing;
+      _lastSent = _time.elapsedMilliseconds;
+      _broadcast('frame', {'frame': state?.toMap(), 'rtt': _socketDelay});
     }
   }
 
@@ -110,7 +144,16 @@ class PartyCloud {
   void publish() {
     if (_closed) return;
     if (live) {
-      _liveSend ??= Timer(const Duration(milliseconds: 65), _sendFrame);
+      // Play and pause go out on the next event loop turn. While scrubbing,
+      // sample only the newest position, at most once per 65 ms.
+      final edge = _sentPlaying != read()?.playing;
+      if (edge) {
+        _liveSend?.cancel();
+        _liveSend = null;
+      }
+      final gap = _time.elapsedMilliseconds - _lastSent;
+      final wait = edge ? 0 : (65 - gap).clamp(0, 65);
+      _liveSend ??= Timer(Duration(milliseconds: wait), _sendFrame);
     }
     // The HTTP snapshot supports guests without a working WebSocket. It must
     // never delay a pause or a seek on the live channel.
@@ -122,7 +165,7 @@ class PartyCloud {
     if (_closed) return;
     _pending = true;
     _publish |= publish;
-    if (!_busy) {
+    if (!_busy && _snapshotGuard == null) {
       _coalesce ??= Timer(const Duration(milliseconds: 65), _refresh);
     }
   }
@@ -133,17 +176,31 @@ class PartyCloud {
     if (_closed || _busy) return;
     _busy = true;
     final action = !_registered || _joining
-        ? (host ? 'host' : 'join')
+        ? (host ? (resumeHost ? 'sync' : 'host') : 'join')
         : _publish
         ? 'state'
         : 'sync';
+    if (_subscribed && action == 'state') {
+      // One leading write and a trailing snapshot. WebSocket controls are
+      // independent of this timer, as are joins and the final leave.
+      _snapshotGuard = Timer(const Duration(milliseconds: 750), () {
+        _snapshotGuard = null;
+        if (_pending) _queue(false);
+      });
+    }
+    final membersAtSend = _memberRevision;
+    final liveAtSend = _liveRevision;
+    final force = _forceSnapshot;
+    _forceSnapshot = false;
     _joining = false;
     _pending = _publish = false;
     _renew?.cancel();
     final sent = _time.elapsedMilliseconds;
     try {
+      // A live frame is already broadcast. A quiet snapshot serves guests
+      // on HTTPS without broadcasting a second 'refresh' to the whole room.
       final data = await _post(
-        _body(action),
+        _body(action == 'state' && live ? 'sync' : action),
       ).timeout(const Duration(seconds: 7));
       _rtt = (_time.elapsedMilliseconds - sent).clamp(0, 3000);
       if (_closed) return;
@@ -171,9 +228,12 @@ class PartyCloud {
         unawaited(_subscribe());
       }
       if (_closed) return;
-      _people = count;
-      receive({'t': 'count', 'n': count});
-      if (!host && !_recent) {
+      // A slow HTTPS reply must not replace a newer Realtime update.
+      if (_memberRevision == membersAtSend) {
+        _people = count;
+        receive({'t': 'count', 'n': count});
+      }
+      if (!host && liveAtSend == _liveRevision && (force || !_recent)) {
         final frame = PartyFrame.parse(data['frame']);
         if (frame == null && data['frame'] != null) {
           throw const FormatException('Invalid frame');
@@ -190,11 +250,24 @@ class PartyCloud {
       }
       // Heartbeats refresh the lease. If Realtime is temporarily unavailable,
       // fall back to periodic reads while retrying the subscription.
-      if (!_closed) {
-        _renew = Timer(Duration(seconds: _subscribed ? 20 : 4), sync);
+      if (_retryHttp) {
+        _retryHttp = false;
+        _notifyTransport();
       }
+      _scheduleRenewal();
     } catch (_) {
-      if (!_closed) lost();
+      // A transient failure of the snapshot service need not pause a working
+      // realtime stream. Retry once, keeping the original participant token.
+      if (!_closed && _registered && live && !_retryHttp) {
+        _retryHttp = true;
+        _publish |= action == 'state';
+        _joining |= action == 'join';
+        _forceSnapshot |= force;
+        _notifyTransport();
+        _renew = Timer(const Duration(seconds: 1), sync);
+      } else if (!_closed) {
+        lost();
+      }
     } finally {
       _busy = false;
       if (_closed) {
@@ -211,7 +284,10 @@ class PartyCloud {
     try {
       if (_listen != null) {
         await _listen(_channel!, sync);
-        _subscribed = true;
+        if (!_closed) {
+          _subscribed = true;
+          _scheduleRenewal();
+        }
         return;
       }
       final url = Uri(
@@ -220,12 +296,14 @@ class PartyCloud {
         path: '/realtime/v1/websocket',
         queryParameters: {'apikey': partyPublicKey, 'vsn': '1.0.0'},
       );
-      socket = await WebSocket.connect(
-        url.toString(),
-        customClient: _client,
-        headers: host ? {'x-eri-publisher': _publisher} : null,
-        compression: CompressionOptions.compressionOff,
-      );
+      socket =
+          await (openSocket?.call() ??
+              WebSocket.connect(
+                url.toString(),
+                customClient: _client,
+                headers: host ? {'x-eri-publisher': _publisher} : null,
+                compression: CompressionOptions.compressionOff,
+              ));
       if (_closed) {
         await socket.close();
         return;
@@ -262,7 +340,7 @@ class PartyCloud {
           send('heartbeat', 'phoenix', {});
         }
       });
-      await for (final raw in socket) {
+      await for (final raw in socket.timeout(const Duration(seconds: 35))) {
         if (_closed) break;
         if (raw is! String || raw.length > 4096) continue;
         final packet = jsonDecode(raw) as PartyData;
@@ -276,6 +354,9 @@ class PartyCloud {
           }
           if (topic == _channel && !_subscribed) {
             _subscribed = true;
+            _socketFailures = 0;
+            _notifyTransport();
+            if (!_busy && !_retryHttp) _scheduleRenewal();
             send('heartbeat', 'phoenix', {});
             if (host) {
               _sendFrame();
@@ -298,23 +379,36 @@ class PartyCloud {
               receive({'t': 'end'});
             case 'members':
               if (body is PartyData && body['n'] is int) {
+                _memberRevision++;
                 _people = body['n'] as int;
                 receive({'t': 'count', 'n': _people});
               }
               if (host) _sendFrame();
             case 'refresh':
-              if (!host && !_recent) sync();
+              // A host on HTTPS fallback still signals a snapshot. Do not
+              // ignore its changes just because a previous live frame is fresh.
+              if (!host && _time.elapsedMilliseconds - _lastLive > 2000) {
+                _forceSnapshot = true;
+                sync();
+              }
             case 'frame':
               if (host || body is! PartyData || !body.containsKey('frame')) {
                 continue;
               }
               final frame = PartyFrame.parse(body['frame']);
               if (frame == null && body['frame'] != null) continue;
+              _liveRevision++;
+              _forceSnapshot = false;
               _lastLive = _time.elapsedMilliseconds;
+              final peerRtt = body['rtt'];
+              final uplink = peerRtt is int && peerRtt >= 0 && peerRtt <= 400
+                  ? peerRtt
+                  : _socketDelay;
               receive({
                 't': 'state',
                 'frame': frame?.toMap(),
-                'elapsed': _socketDelay,
+                'elapsed': (uplink + _socketDelay) ~/ 2,
+                'live': true,
               });
           }
         } else if (event == 'phx_error' || event == 'phx_close') {
@@ -327,12 +421,17 @@ class PartyCloud {
       if (_listen == null) {
         _heartbeat?.cancel();
         _repeat?.cancel();
+        _settle?.cancel();
+        _sentPlaying = null;
         _lastLive = -60000;
         _subscribed = false;
         _socket = null;
         socket?.close().ignore();
         if (!_closed) {
-          _retry = Timer(const Duration(seconds: 15), _subscribe);
+          final seconds = (1 << _socketFailures.clamp(0, 4)).clamp(1, 15);
+          _socketFailures++;
+          _notifyTransport();
+          _retry = Timer(Duration(seconds: seconds), _subscribe);
           sync();
         }
       }
@@ -349,6 +448,8 @@ class PartyCloud {
     _leave = leave;
     _renew?.cancel();
     _coalesce?.cancel();
+    _snapshotGuard?.cancel();
+    _settle?.cancel();
     _retry?.cancel();
     _heartbeat?.cancel();
     _socket?.close().ignore();
