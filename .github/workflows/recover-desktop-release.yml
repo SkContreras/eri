@@ -1,0 +1,45 @@
+name: Recuperar publicación verificada 0.1.12
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/recover-desktop-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: sameeri-desktop-publish
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Probar las reglas de publicación
+        run: python3 -m unittest discover -s scripts -p 'test_publish_desktop_release.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '49046971724'
+          name: sameeri-linux-x86_64-test
+          path: linux
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '49046971724'
+          name: sameeri-windows-x86_64-test
+          path: windows
+      - name: Recuperar únicamente el borrador y los artefactos comprobados
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish-desktop-release.py recover 49046971724 479971922

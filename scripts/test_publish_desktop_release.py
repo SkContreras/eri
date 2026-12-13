@@ -63,5 +63,45 @@ class ReleaseTests(unittest.TestCase):
             release.verify_build_info(raw, "b" * 40, "0.1.12+10", "linux-x64")
 
 
+    def test_create_draft_uses_response_id_not_list(self):
+        from unittest.mock import patch
+        response = {"id": 123, "draft": True}
+        with patch.object(release, "api", return_value=response) as api:
+            self.assertEqual(release.create_draft("owner/repo", "v0.1.12", "a" * 40, "0.1.12"), response)
+            api.assert_called_once()
+            self.assertIn("draft=true", api.call_args.args)
+
+    def test_draft_identity_and_commit_are_required(self):
+        draft = {"id": 123, "draft": True, "prerelease": False,
+                 "tag_name": "v0.1.12", "target_commitish": "a" * 40, "assets": []}
+        self.assertEqual(release.validate_draft(draft, "v0.1.12", "a" * 40, {}), draft)
+        for changed in (dict(draft, draft=False), dict(draft, tag_name="v0.1.11"),
+                        dict(draft, target_commitish="b" * 40), dict(draft, assets=[{"name": "unexpected"}])):
+            with self.assertRaises(RuntimeError):
+                release.validate_draft(changed, "v0.1.12", "a" * 40, {})
+
+    def test_upload_targets_draft_id_and_resumes_without_overwrite(self):
+        from unittest.mock import patch
+        import json
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "asset"
+            path.write_bytes(b"abc")
+            assets = {"asset": path}
+            remote = {"name": "asset", "state": "uploaded", "size": 3,
+                      "digest": "sha256:" + hashlib.sha256(b"abc").hexdigest()}
+            draft = {"id": 123, "upload_url": "https://uploads.github.com/repos/owner/repo/releases/123/assets{?name,label}"}
+            with patch.dict(os.environ, {"GH_TOKEN": "test-token"}):
+                with patch.object(release, "api", return_value=[]), \
+                     patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(remote), "")) as command:
+                    release.upload_assets("owner/repo", draft, assets)
+                    self.assertIn("https://uploads.github.com/repos/owner/repo/releases/123/assets?name=asset", command.call_args.args[0])
+                with patch.object(release, "api", return_value=[remote]), \
+                     patch.object(release.subprocess, "run") as command:
+                    release.upload_assets("owner/repo", draft, assets)
+                    command.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+from urllib.parse import quote
 
 VERSION_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+(0|[1-9]\d*))?$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
@@ -163,12 +164,91 @@ def ensure_not_superseded(all_releases, tag):
                 f"Refusing to publish {tag} after {release['tag_name']}")
 
 
-def publish():
+def validate_draft(draft, tag, sha, assets):
+    require(draft["draft"] and not draft["prerelease"] and draft["tag_name"] == tag
+            and draft["target_commitish"] == sha,
+            "Existing release is not a draft for this exact version and commit")
+    require({a["name"] for a in draft["assets"]} <= set(assets),
+            "Draft contains unexpected assets; refusing to overwrite")
+    return draft
+
+
+def create_draft(repo, tag, sha, version):
+    # POST returns the authoritative release ID even if listing is not yet consistent.
+    return api(repo, "releases", "-X", "POST", "-f", "tag_name=" + tag,
+               "-f", "target_commitish=" + sha, "-f", "name=Sameeri " + version,
+               "-F", "draft=true", "-F", "prerelease=false",
+               "-F", "generate_release_notes=true",
+               "-f", "body=Paquetes verificados para Linux x86-64 y Windows x64. "
+               "La actualización conserva el perfil. Cada descarga incluye su SHA-256.")
+
+
+def upload_assets(repo, draft, assets):
+    # Address the draft by ID, not by a public tag that may not exist yet.
+    release_id = draft["id"]
+    endpoint = draft["upload_url"].split("{", 1)[0]
+    require(endpoint == f"https://uploads.github.com/repos/{repo}/releases/{release_id}/assets",
+            "Unexpected asset upload endpoint")
+    existing = api(repo, f"releases/{release_id}/assets?per_page=100")
+    require(len({a["name"] for a in existing}) == len(existing), "Duplicate assets")
+    require({a["name"] for a in existing} <= set(assets), "Unexpected existing assets")
+    by_name = {a["name"]: a for a in existing}
+    for name, path in assets.items():
+        if name in by_name:
+            # Never overwrite; byte-for-byte verification below also covers resumed uploads.
+            validate_asset_list([by_name[name]], {name: path})
+            continue
+        url = endpoint + "?name=" + quote(name, safe="")
+        result = subprocess.run(
+            ["curl", "--fail-with-body", "--silent", "--show-error",
+             "--connect-timeout", "20", "--max-time", "300",
+             "--request", "POST", "--header", "@-",
+             "--data-binary", "@" + str(path), url],
+            input="Authorization: Bearer " + os.environ["GH_TOKEN"] + "\n"
+                  "Content-Type: application/octet-stream\n"
+                  "Accept: application/vnd.github+json\n"
+                  "X-GitHub-Api-Version: 2022-11-28\n",
+            text=True, capture_output=True, check=True)
+        uploaded = json.loads(result.stdout)
+        validate_asset_list([uploaded], {name: path})
+        print("Uploaded", name, flush=True)
+
+
+def recover_source(repo, run_id):
+    require(run_id.isdigit(), "Invalid recovery run ID")
+    source = api(repo, "actions/runs/" + run_id)
+    sha = source["head_sha"]
+    require(COMMIT_PATTERN.fullmatch(sha) is not None and source["head_branch"] == "main"
+            and source["path"] == ".github/workflows/build-desktop-test.yml"
+            and source["event"] in {"push", "workflow_dispatch"} and source["status"] == "completed",
+            "Invalid recovery workflow provenance")
+    jobs = api(repo, f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+    for name in ("linux-x64", "windows-x64"):
+        matches = [job for job in jobs if job["name"] == name]
+        require(len(matches) == 1 and matches[0]["conclusion"] == "success",
+                f"Recovery requires a successful {name} job")
+    artifacts = api(repo, f"actions/runs/{run_id}/artifacts?per_page=100")["artifacts"]
+    for name in ("sameeri-linux-x86_64-test", "sameeri-windows-x86_64-test"):
+        matches = [a for a in artifacts if a["name"] == name and not a["expired"]]
+        require(len(matches) == 1 and matches[0]["workflow_run"]["head_sha"] == sha,
+                f"Missing verified artifact {name}")
+    subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], check=True)
+    original = run("git", "show", sha + ":pubspec.yaml")
+    version, _ = read_version(original)
+    require(read_version(Path("pubspec.yaml").read_text())[0] == version,
+            "Current and recovered release versions differ")
+    return sha, version
+
+
+def publish(recovery_run=None, recovery_draft=None):
     repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
     require(os.environ["GITHUB_REF"] == "refs/heads/main", "Publication is restricted to main")
     require(COMMIT_PATTERN.fullmatch(sha) is not None and run("git", "rev-parse", "HEAD") == sha,
-            "Checkout does not match the build commit")
+            "Checkout does not match the workflow commit")
     full_version, _ = read_version(Path("pubspec.yaml").read_text())
+    if recovery_run:
+        require(recovery_draft is not None and recovery_draft.isdigit(), "Recovery requires a draft ID")
+        sha, full_version = recover_source(repo, recovery_run)
     version = full_version.split("+")[0]
     tag = "v" + version
     assets = local_assets(Path("."), sha, full_version)
@@ -177,26 +257,17 @@ def publish():
     ensure_not_superseded(all_releases, tag)
     matching = [r for r in all_releases if r["tag_name"] == tag]
     require(len(matching) <= 1, "Ambiguous release")
-    if matching:
-        draft = matching[0]
-        require(draft["draft"] and not draft["prerelease"] and draft["target_commitish"] == sha,
-                "Existing release is not a draft for this exact commit; refusing to overwrite")
-        require({a["name"] for a in draft["assets"]} <= set(assets),
-                "Draft contains unexpected assets; refusing to overwrite")
+    if recovery_draft:
+        draft = api(repo, "releases/" + recovery_draft)
+        require(not matching or matching[0]["id"] == draft["id"], "Recovery draft conflicts with existing release")
+    elif matching:
+        draft = api(repo, f"releases/{matching[0]['id']}")
     else:
-        subprocess.run(["gh", "release", "create", tag, "--repo", repo, "--draft",
-                        "--target", sha, "--title", f"Sameeri {version}", "--generate-notes",
-                        "--notes", "Paquetes verificados para Linux x86-64 y Windows x64. "
-                        "La actualización desde la aplicación conserva el perfil. "
-                        "Cada descarga incluye su SHA-256."], check=True)
-        matching = [r for r in releases(repo) if r["tag_name"] == tag]
-        require(len(matching) == 1, "Expected one draft after creation")
-        draft = matching[0]
-    require(draft["draft"] and draft["target_commitish"] == sha, "Draft provenance changed")
+        draft = create_draft(repo, tag, sha, version)
+    validate_draft(draft, tag, sha, assets)
     release_id = draft["id"]
-    # A failed attempt stays a draft. Retry only this same commit, never overwrite a public release.
-    subprocess.run(["gh", "release", "upload", tag, "--repo", repo, "--clobber",
-                    *[str(path) for path in assets.values()]], check=True)
+    # No public release is ever modified; a failed upload leaves an incomplete draft private.
+    upload_assets(repo, draft, assets)
     verified = verify_remote(repo, release_id, assets)
     fresh = api(repo, f"releases/{release_id}")
     require(fresh["draft"] and not fresh["prerelease"] and fresh["tag_name"] == tag
@@ -234,5 +305,8 @@ def plan():
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 2 and sys.argv[1] in {"plan", "publish"}, "Use plan or publish")
-    {"plan": plan, "publish": publish}[sys.argv[1]]()
+    if len(sys.argv) == 4 and sys.argv[1] == "recover":
+        publish(sys.argv[2], sys.argv[3])
+    else:
+        require(len(sys.argv) == 2 and sys.argv[1] in {"plan", "publish"}, "Use plan, publish or recover RUN_ID DRAFT_ID")
+        {"plan": plan, "publish": publish}[sys.argv[1]]()
