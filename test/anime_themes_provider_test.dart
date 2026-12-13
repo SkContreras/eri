@@ -102,6 +102,35 @@ void main() {
     await storage.delete(recursive: true);
   });
 
+  test('music load counts for repeated and concurrent detail visits', () async {
+    final disk = _MemoryCache();
+    var requests = 0;
+    final dio = transport((_) async {
+      requests++;
+      return response(fixture());
+    });
+    // Seed the lazy cache once. Recreate the provider to model a new session.
+    await _provider(dio, disk).load(1, allowNsfw: false);
+    final reopened = _provider(dio, disk);
+    disk.reads = 0;
+    requests = 0;
+    for (var i = 0; i < 12; i++) {
+      final result = await reopened.load(1, allowNsfw: false, cancelToken: CancelToken());
+      expect(result.status, AnimeThemesStatus.ready);
+      expect(result.fromCache, isTrue);
+    }
+    expect(requests, 0);
+    final cold = _MemoryCache();
+    final concurrent = _provider(dio, cold);
+    final results = await Future.wait([
+      for (var i = 0; i < 4; i++)
+        concurrent.load(1, allowNsfw: false, cancelToken: CancelToken()),
+    ]);
+    expect(results.every((r) => r.status == AnimeThemesStatus.ready), isTrue);
+    print('ERI_MUSIC visits=12 diskReads=${disk.reads} parallel=4 '
+        'coldReads=${cold.reads} http=$requests writes=${cold.writes}');
+  });
+
   test(
     'JSON fixture selects first safe entry and prefers OGG among its videos',
     () {
