@@ -8,6 +8,20 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  test('Un intento fallido de audio no descarta un vídeo válido', () {
+    expect(localFileFailure('Failed to open audio device'), isFalse);
+    expect(
+      localFileFailure('Could not open/initialize audio device -> no sound.'),
+      isFalse,
+    );
+    expect(
+      localFileFailure('Hardware decoder failed, falling back to software'),
+      isFalse,
+    );
+    expect(localFileFailure('Failed to open file'), isTrue);
+    expect(localFileFailure('Unrecognized file format.'), isTrue);
+  });
+
   final nativeLibrary = Platform.environment['SAMEERI_STORE_LIBMPV'];
   test(
     'Decodifica la muestra, pausa y reanuda en una ruta local con espacios',
@@ -15,9 +29,7 @@ void main() {
       MediaKit.ensureInitialized(libmpv: nativeLibrary);
       final temp = await Directory.systemTemp.createTemp('Sameeri ');
       final sample = File('assets/sample.mp4');
-      final source = sample.existsSync()
-          ? sample
-          : File('docs/pruebas/cadencia-60fps/cadence-24.mp4');
+      final source = sample.existsSync() ? sample : File('store/atardecer.mp4');
       final file = await source.copy(p.join(temp.path, 'Vídeo 24 #1.mp4'));
       final item = LibraryVideo.local(file.path)!;
       final verified = await StoreFiles(temp).playable(item);
@@ -34,6 +46,8 @@ void main() {
         await configureLocalPlayer(player);
         expect(await native.getProperty('cache-on-disk'), 'no');
         expect(await native.getProperty('sub-auto'), 'no');
+        expect(await native.getProperty('access-references'), 'no');
+        expect(await native.getProperty('ordered-chapters'), 'no');
         await player.open(Media(verified!.uri.toString()), play: false);
         await player.play();
         await player.stream.position

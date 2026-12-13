@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
+    branches: [main, 'codex/edicion-microsoft-store', 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'

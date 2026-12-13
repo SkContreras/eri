@@ -78,7 +78,7 @@ Removing a personal video from your library leaves the original file on your PC.
 
 No sign-in, subscription, payment, test credentials or external media are required to test local playback.
 
-1. Launch Sameeri. On Home, choose **Play sample**. The bundled 19-second video plays offline. Return with the back arrow.
+1. Launch Sameeri. On Home, choose **Play sample**. The bundled 19-second animation *Atardecer* shows two hot air balloons at sunset and plays offline. Return with the back arrow.
 2. Choose **Add videos** (Ctrl+O) to select your own compatible MP4 file. In **My library**, click the heart, play several seconds and return. Use **Resume** on Home. Close and reopen the app to verify persistence.
 3. Optional network test. Choose **Add source** (Ctrl+L) and select **Llama Drama**. Review its attribution and download size. Choose **Download and add**. Sameeri downloads the unmodified, openly licensed short from Wikimedia over HTTPS. After verification it plays offline from **My library**.
 4. The URL field only identifies the three built-in works. It never executes a pasted URL or installs extensions. An unknown address keeps the download button disabled. Press Escape to cancel.

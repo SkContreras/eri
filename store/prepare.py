@@ -34,7 +34,7 @@ SOURCES = (
     'store/dialogs.dart',
 )
 ASSETS = {
-    'docs/pruebas/cadencia-60fps/cadence-24.mp4': 'assets/sample.mp4',
+    'store/atardecer.mp4': 'assets/sample.mp4',
     'store/privacy.es.txt': 'assets/privacy.es.txt',
     'store/privacy.en.txt': 'assets/privacy.en.txt',
     'LICENSE': 'assets/LICENSE.txt',

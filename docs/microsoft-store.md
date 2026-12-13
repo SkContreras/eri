@@ -6,7 +6,7 @@
 
 1. Inicia sesión en GitHub. En [Actions → Sameeri para Microsoft Store](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Sameeri+para+Microsoft+Store%22) abre una ejecución correcta y comprueba la rama y el commit.
 2. Descarga `sameeri-store-portable-windows-x64`. Extrae el contenedor de GitHub Actions y después el ZIP que contiene. Conserva los archivos juntos y abre `sameeri_store.exe`.
-3. Pulsa **Ver muestra** para reproducir 19 segundos sin conexión. Con **Agregar vídeos** (Ctrl+O) selecciona uno o varios archivos propios. Busca con Ctrl+F, marca el corazón, reproduce unos segundos, vuelve a Inicio y comprueba **Continuar viendo**.
+3. Pulsa **Ver muestra** para reproducir [Atardecer](../store/atardecer.mp4), una animación original de 19 segundos que funciona sin conexión. Con **Agregar vídeos** (Ctrl+O) selecciona uno o varios archivos propios. Busca con Ctrl+F, marca el corazón, reproduce unos segundos, vuelve a Inicio y comprueba **Continuar viendo**.
 4. Abre **Agregar fuente** (Ctrl+L). Selecciona un corto o pega [una ficha de ejemplo](https://commons.wikimedia.org/wiki/File:Caminandes-_Llama_Drama_-_Short_Movie.ogv). Revisa la licencia y el tamaño. Solo **Descargar y agregar** inicia la conexión. Escape permite cancelar.
 5. Desconecta la red y abre el corto desde **Mi biblioteca**. En **Más opciones → Vaciar biblioteca** puedes eliminar las entradas y las copias descargadas. Tus archivos originales permanecen en disco.
 
@@ -57,6 +57,8 @@ El MSIX de envío lo firma Microsoft al distribuirlo. Para instalar una copia pr
 [prepare.py](../store/prepare.py) genera un proyecto Flutter de Windows en `build/microsoft-store`. Selecciona las pantallas de `lib/store` y componentes compartidos de Sameeri, entre ellos la identidad tipográfica, el tema, el modelo de progreso y el cierre del reproductor. Usa el SDK de [`.fvmrc`](../.fvmrc), un ejecutable propio y un [archivo de dependencias bloqueadas](../store/pubspec.lock). Los recursos de navegador de media_kit y wakelock_plus se omiten en copias de compilación. Se conserva la caché de Pub.
 
 El paquete excluye los JS de extensiones, QuickJS, los índices de fuentes, el editor, el navegador integrado y el actualizador de GitHub. [package.py](../store/package.py) rechaza archivos fuera de la lista permitida y comprueba la integridad del ZIP y del MSIX después de empaquetarlos. Un cambio de Flutter o de plugins que introduzca archivos desconocidos requiere revisar su función y licencia antes de ampliar la lista.
+
+El [diseño del icono y los paisajes](../lib/store/artwork.dart) se dibuja con Flutter. La [muestra de vídeo y su música](../tools/store-sample/valley.cpp) se generan a partir de código del proyecto bajo la [misma licencia](../LICENSE). Para reproducir el proceso en Linux x64 instala g++, pkg-config, los encabezados de Cairo y FFmpeg con libx264 y ejecuta `bash tools/store-sample/render.sh`. El archivo generado está en el repositorio para que las compilaciones de Windows puedan usarlo sin instalar estas herramientas.
 
 El [catálogo compilado](../lib/data/services/open_animation.dart) acepta identificadores de obras concretas. Las direcciones pegadas se comparan localmente. Para descargar, la app construye una URL HTTPS fija por obra. Rechaza redirecciones, respuestas incompletas y cambios de SHA-256. Los originales se guardan sin modificar. Las páginas de Wikimedia documentan la autoría y las licencias.
 

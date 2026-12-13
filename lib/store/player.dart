@@ -16,11 +16,23 @@ const localConfiguration = PlayerConfiguration(
   libass: true,
 );
 
+/// mpv may report errors while trying an audio output or hardware decoder,
+/// then successfully switch to another device. A decoded frame wins over
+/// these diagnostics. Only definite file failures abort the opening early.
+final _fileFailure = RegExp(
+  r'no such file or directory|failed to open file|unrecognized file format|no video or audio streams',
+  caseSensitive: false,
+);
+
+bool localFileFailure(String message) => _fileFailure.hasMatch(message);
+
 Future<void> configureLocalPlayer(Player player) async {
   final native = player.platform as NativePlayer;
   // Only embedded tracks. Do not discover adjacent files, scripts or URLs.
   await native.setProperty('sub-auto', 'no');
   await native.setProperty('audio-file-auto', 'no');
+  await native.setProperty('access-references', 'no');
+  await native.setProperty('ordered-chapters', 'no');
   await native.setProperty('cache-on-disk', 'no');
   await native.setProperty('ytdl', 'no');
 }
@@ -45,6 +57,7 @@ class _LocalPlayerState extends State<LocalPlayer> {
   Timer? _timer;
   PlaybackShutdownRegistration? _registration;
   late final Future<void> _opening;
+  final _interrupted = Completer<void>();
   bool _failed = false, _closing = false, _ready = false, _saveFailed = false;
 
   @override
@@ -64,13 +77,15 @@ class _LocalPlayerState extends State<LocalPlayer> {
   Future<void> _start() async {
     try {
       final player = _player = Player(configuration: localConfiguration);
-      _errors = player.stream.error.listen((_) {
-        if (mounted && !_closing) setState(() => _failed = true);
+      _errors = player.stream.error.listen((message) {
+        if (_closing || !localFileFailure(message)) return;
+        if (!_interrupted.isCompleted) _interrupted.complete();
+        if (mounted) setState(() => _failed = true);
       });
       final render = EpisodeRenderMode.auto.desktopConfiguration(
         isLinux: Platform.isLinux,
       );
-      _video = VideoController(
+      final video = _video = VideoController(
         player,
         configuration: VideoControllerConfiguration(
           enableHardwareAcceleration: render.hardware,
@@ -105,7 +120,16 @@ class _LocalPlayerState extends State<LocalPlayer> {
       }
       if (_closing) return;
       await player.play();
+      final rendered = await Future.any([
+        video.waitUntilFirstFrameRendered.then((_) => true),
+        _interrupted.future.then((_) => false),
+      ]).timeout(const Duration(seconds: 12), onTimeout: () => false);
       if (_closing || !mounted) return;
+      if (!rendered || _failed) {
+        setState(() => _failed = true);
+        await player.pause();
+        return;
+      }
       setState(() => _ready = true);
       if (widget.item != null) {
         _playing = player.stream.playing.listen((playing) {
@@ -153,6 +177,7 @@ class _LocalPlayerState extends State<LocalPlayer> {
 
   Future<void> _close() async {
     _closing = true;
+    if (!_interrupted.isCompleted) _interrupted.complete();
     _timer?.cancel();
     await _opening;
     try {
@@ -179,7 +204,10 @@ class _LocalPlayerState extends State<LocalPlayer> {
       appBar: AppBar(
         title: Text(
           widget.item?.title ??
-              context.words('Muestra de vídeo', 'Video sample'),
+              context.words(
+                'Atardecer · Muestra de vídeo',
+                'Atardecer · Video sample',
+              ),
         ),
         actions: [
           if (_saveFailed)
