@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -369,6 +370,11 @@ class CatalogProjection {
       if (titles.length < 2 || titles.any((title) =>
           title.identityConflict || namesByTitle[title]!.length != 1)) continue;
       final matches = titles.expand((title) => title.matches).toList();
+      // Compare all results, including filtered-out rows. A bare spelling
+      // must never bridge explicitly different installments (! vs !!).
+      final markers = matches.map((m) => AnimeTitleEvidence.emphasis(m.item.title))
+          .where((count) => count > 0).toSet();
+      if (markers.length > 1) continue;
       if (matches.map((m) => m.source.package).toSet().length != matches.length) continue;
       final years = <int>{
         ...titles.map((t) => t.year).whereType<int>(),

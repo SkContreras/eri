@@ -27,6 +27,47 @@ CatalogProjection project(CatalogResults catalog) =>
     CatalogProjection(catalog.titles, allTitles: catalog.titles);
 
 void main() {
+  test('missing punctuation is a visual suggestion only, in either order', () {
+    for (final name in ['Haikyuu', 'Durarara', 'Example']) {
+      final sources = [source('a',[row('$name！！')]), source('b',[row(name)])];
+      for (final input in [sources, sources.reversed.toList()]) {
+        final catalog = CatalogResults(input, '');
+        expect(catalog.titles, hasLength(2));
+        final card = project(catalog).groups.single;
+        expect(card.possible, isTrue);
+        expect(card.sourceCount, 2);
+        expect(card.verifiedReleases, isEmpty);
+      }
+    }
+  });
+
+  test('a bare title cannot bridge ! and !! even after filtering', () {
+    final catalog = CatalogResults([
+      source('a',[row('K-On!', tags:['Music'])]),
+      source('b',[row('K-On', tags:['Music'])]),
+      source('c',[row('K-On！！ (2010)', tags:['Comedy'])]),
+    ],'');
+    expect(project(catalog).groups, hasLength(3));
+    final shown = catalog.select(tag:'Music');
+    expect(CatalogProjection(shown, allTitles:catalog.titles).groups, hasLength(2));
+  });
+
+  test('a matching date cannot override explicit punctuation in metadata', () {
+    final catalog = CatalogResults([
+      source('a',[row('K-On!!', date:'2024')]),
+    ],'', cachedMedia:[{...anime(1), 'title':{'romaji':'K-On!'}, 'synonyms':[]}]);
+    expect(catalog.titles.single.anilistId, isNull);
+    expect(catalog.titles.single.identityConflict, isTrue);
+  });
+
+  test('incompatible release dates still veto a punctuation fallback', () {
+    final catalog = CatalogResults([
+      source('a',[row('Example!!', date:'2001')]),
+      source('b',[row('Example', date:'2024')]),
+    ],'');
+    expect(project(catalog).groups, hasLength(2));
+  });
+
   test('different release formats and conflicting season aliases cannot link to TV', () {
     final aliases = ['Star Movie','Star OVA','Star Special','Star Season 3'];
     final catalog = CatalogResults([

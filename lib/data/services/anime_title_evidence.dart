@@ -33,17 +33,22 @@ abstract final class AnimeTitleEvidence {
   // Presentation only. Never use the folded key as an ID or playback binding.
   static final _kind = RegExp(
       r'(?:^|\s)(movie|pelicula|film|ova|oav|oad|special|especial|specials|especiales)(?:\s+\d+)?$');
-  static final _emphasis = RegExp(r'!{2,}$');
+  static final _emphasis = RegExp(r'[!！]+$');
+
+  // Zero means the source supplied no marker, not that it is season one.
+  static int emphasis(String title) {
+    if (!title.contains('!') && !title.contains('！')) return 0;
+    return _emphasis.firstMatch(withoutYear(title))?.group(0)?.length ?? 0;
+  }
+
   static final _season = RegExp(r'\bseason (\d+)(?: part \d+)?$');
 
   static String displayKey(String title) {
     if (title.length > 240) return title;
     final folded = variant(title.replaceAll('×', ' x '));
     if (folded.isEmpty) return title;
-    // Preserve repeated punctuation used to distinguish sequels (K-On!!).
-    final suffix = _emphasis.firstMatch(title.trim())?.group(0) ?? '';
     final symbols = _symbols.allMatches(title).map((m) => m[0]).join();
-    return folded + suffix + symbols;
+    return folded + symbols;
   }
 
   static String? formatMarker(String folded) {
@@ -56,6 +61,15 @@ abstract final class AnimeTitleEvidence {
 
   static bool compatibleAlias(String title, String? format, Iterable<String> aliases) {
     final folded = variant(withoutYear(title));
+    final marks = emphasis(title);
+    if (marks > 0) {
+      final explicit = <int>{
+        for (final alias in aliases)
+          if (emphasis(alias) > 0 && variant(withoutYear(alias)) == folded)
+            emphasis(alias),
+      };
+      if (explicit.isNotEmpty && !explicit.contains(marks)) return false;
+    }
     final marker = formatMarker(folded);
     if (marker != null && format != null && format != marker) return false;
     final season = _season.firstMatch(folded)?.group(1);
