@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -184,7 +185,12 @@ class UrlSourceImporter {
               except: extension.package, origins: origins,
               isGenerated: _unchangedLegacyPlaceholder)
           : const <String, String>{};
-      final digest = await ExtensionUtils.installedDigest(extension.package);
+      final String? digest;
+      try {
+        digest = await ExtensionUtils.installedDigest(extension.package);
+      } on FileSystemException {
+        throw const UrlSourceImportException('install_failed');
+      }
       if (caller.cancelled) throw const UrlSourceImportException('cancelled');
       if (timedOut) throw const UrlSourceImportException('timeout');
       return UrlSourceImport(script: script, name: extension.name, existingDigest: digest,

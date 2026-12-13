@@ -252,9 +252,14 @@ class ExtensionUtils {
       script.contains('return { type: "browser", url, headers: {} };');
 
   static Future<String?> installedDigest(String package) async {
-    if (!installedExtensions.containsKey(package)) return null;
+    // An edited file can exist before the directory watcher indexes it, or
+    // after parsing failed. Protect it even when it has no running reader.
     final file = File(path.join(extensionsDir, '$package.js'));
-    if (!await file.exists()) return null;
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return null;
+    if (type != FileSystemEntityType.file) {
+      throw const FileSystemException('Expected a regular extension file');
+    }
     return (await sha256.bind(file.openRead()).first).toString();
   }
 
@@ -289,7 +294,7 @@ class ExtensionUtils {
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
-    String? expectedDigest,
+    required String? expectedDigest,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
@@ -312,10 +317,16 @@ class ExtensionUtils {
       }
       cancellation?.throwIfCancelled();
       final destination = File(path.join(extensionsDir, '$package.js'));
-      // If the dialog obtained consent for a replacement, that consent
-      // applies to the file the user saw, never to a subsequent edit.
-      if (expectedDigest != null &&
-          sha256.convert(destination.readAsBytesSync()).toString() != expectedDigest) {
+      // Consent only covers the snapshot shown to the user. Guard a newly
+      // created file too, including edits while the preference was saving.
+      final type = FileSystemEntity.typeSync(destination.path, followLinks: false);
+      if (type != FileSystemEntityType.file && type != FileSystemEntityType.notFound) {
+        throw const FileSystemException('Expected a regular extension file');
+      }
+      final current = type == FileSystemEntityType.file
+          ? sha256.convert(destination.readAsBytesSync()).toString() : null;
+      final digest = sha256.convert(utf8.encode(script));
+      if (current != expectedDigest && current != digest.toString()) {
         throw StateError('Source changed while importing');
       }
       final runtime = ExtensionService.deferred(extension, script: script);
@@ -325,7 +336,7 @@ class ExtensionUtils {
       _retireRuntime(package);
       installedExtensions[package] = extension;
       runtimes[package] = runtime;
-      _scriptDigests[package] = sha256.convert(utf8.encode(script));
+      _scriptDigests[package] = digest;
       extensionErrorMap.remove(path.join(extensionsDir, '$package.js'));
       committed = true;
       for (final entry in replaceLegacy.entries) {

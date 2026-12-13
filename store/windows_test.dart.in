@@ -91,7 +91,8 @@ void main() {
     }
 
     Future<void> close() async {
-      await tester.pageBack();
+      // WidgetTester.pageBack searches for the English tooltip "Back".
+      await tester.tap(find.byType(BackButton));
       await until(
         'regreso a la biblioteca',
         () => find.byType(LocalPlayer, skipOffstage: false).evaluate().isEmpty,

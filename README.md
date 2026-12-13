@@ -2,8 +2,14 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="#instalación">Instalación</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="#instalación">Instalación</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
+
+## Elige tu edición
+
+**[GitHub · versión estable 0.1.12](https://github.com/SkContreras/eri/releases/tag/v0.1.12)** conserva las extensiones, las descargas y el actualizador de escritorio. Los cambios del importador inteligente se prueban en el [ZIP de desarrollo para Windows](https://github.com/SkContreras/eri/actions/workflows/build-windows.yml) y se incluirán en la próxima versión. Las instrucciones de esta página corresponden a la edición de GitHub.
+
+**[Microsoft Store · en preparación](docs/microsoft-store.md)** ofrece una biblioteca personal para Windows con reproducción local, favoritos y tres cortos con licencia abierta. Tiene su propio perfil. Puedes probar el ZIP portátil de [GitHub Actions](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Sameeri+para+Microsoft+Store%22) antes de que llegue a la tienda.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
@@ -17,13 +23,13 @@
 
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.10 | Cómo usarla |
+| Sistema | Descarga de la versión 0.1.12 | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-0.1.10-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.12/sameeri-0.1.12-windows-x64-autosetup.exe) · [SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.12/sameeri-0.1.12-windows-x64-autosetup.exe.sha256) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.12/sameeri-windows-x86_64.zip) · [SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.12/sameeri-windows-x86_64.zip.sha256) | Extrae la carpeta completa y abre `sameeri.exe`. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.12/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.12/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&

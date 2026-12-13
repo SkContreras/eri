@@ -340,9 +340,10 @@ void main() {
   });
 
   test('re-adding updates and enables one canonical installed source', () async {
-    final source = await importer.prepare('https://tioanime.com/');
-    final file = File('${ExtensionUtils.extensionsDir}/${source.package}.js');
+    final file = File('${ExtensionUtils.extensionsDir}/tioanime.js');
     await file.writeAsString('old installed content');
+    final source = await importer.prepare('https://tioanime.com/');
+    expect(source.replacesScript, isTrue);
     final previous = _ExistingRuntime();
     ExtensionUtils.runtimes[source.package] = previous;
     settings.valuesByKey['${SettingKey.extensionEnabledPrefix}${source.package}'] = false;
@@ -356,10 +357,24 @@ void main() {
     expect(ExtensionUtils.installedExtensions.keys, [source.package]);
   });
 
-  test('cancel during preference persistence keeps old file and runtime and restores setting', () async {
+  test('a file created during installation is not silently replaced', () async {
     final source = await importer.prepare('https://tioanime.com/');
     final file = File('${ExtensionUtils.extensionsDir}/${source.package}.js');
+    expect(source.existingDigest, isNull);
+    settings.saving = (_, __) async {
+      await file.writeAsString('// local work');
+    };
+    await expectLater(installUrlSource(source), failure('install_failed'));
+    expect(await file.readAsString(), '// local work');
+    expect(ExtensionUtils.installedExtensions, isEmpty);
+    expect(settings.valuesByKey, isEmpty);
+    expect((await importer.prepare('https://tioanime.com/')).replacesScript, isTrue);
+  });
+
+  test('cancel during preference persistence keeps old file and runtime and restores setting', () async {
+    final file = File('${ExtensionUtils.extensionsDir}/tioanime.js');
     await file.writeAsString('previous script');
+    final source = await importer.prepare('https://tioanime.com/');
     final previous = _ExistingRuntime();
     ExtensionUtils.runtimes[source.package] = previous;
     final key = '${SettingKey.extensionEnabledPrefix}${source.package}';
