@@ -192,6 +192,29 @@ class OfficialAnimeStructure {
     };
   }
 
+  /// Only complete, explicitly numbered TV seasons can supply absolute
+  /// episode boundaries without an external season mapping.
+  late final List<int> absoluteSeasonEnds = _absoluteSeasonEnds();
+
+  List<int> _absoluteSeasonEnds() {
+    if (!complete || releases.length < 2) return const [];
+    final ends = <int>[];
+    var total = 0;
+    for (var i = 0; i < releases.length; i++) {
+      final row = releases[i];
+      final count = row.count;
+      if (row.format != 'TV' || !row.finished || count == null ||
+          count <= 0 || count > 2000 || !row.relationsKnown ||
+          (i > 0 && _wholeSeasonReleases[i + 1] != row.id)) return const [];
+      final label = SeasonTitle.parse(AnimeTitleEvidence.withoutYear(row.title));
+      if (label.special || label.part != null ||
+          (label.season != null && label.season != i + 1)) return const [];
+      total += count;
+      ends.add(total);
+    }
+    return List.unmodifiable(ends);
+  }
+
   /// Sources may append the official season number to another official name
   /// of the series. Require an explicit, unique whole season in the graph.
   bool sourceTitleMatches(OfficialInstallment release, String value) {

@@ -76,6 +76,19 @@ test('TioAnime propagates request failures and rejects unrecognized catalogue HT
   }
 });
 
+test('TioAnime preserves absolute numbers and links for descriptive episode labels', async () => {
+  const source = extension('tioanime');
+  source.request = async () => '<h1 class="title">Series</h1>' +
+    Array.from({length:25}, (_, i) =>
+      '<a href="/ver/series-' + (25-i) + '">Título del capítulo</a>').join('');
+  const rows = (await source.detail('/anime/series')).episodes[0].urls;
+  assert.equal(rows.length, 25);
+  for (const [i, row] of rows.entries()) {
+    assert.equal(row.episodeNumber, i + 1);
+    assert.equal(row.url, 'https://tioanime.com/ver/series-' + (i + 1));
+  }
+});
+
 test('TioAnime detail builds the complete sorted, deduplicated script episode list', async () => {
   const source = extension('tioanime');
   source.request = async (_, options) => {

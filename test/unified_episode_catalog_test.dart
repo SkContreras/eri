@@ -19,6 +19,51 @@ void main(){
   final metadata=TMDBDetail(id:7,mediaType:'tv',title:'Anime',originalTitle:'Anime',cover:'',
     genres:[],languages:[],images:[],status:'Ended',casts:[],releaseDate:'2020-01-01',runtime:24,
     seasonNumbers:[1,2],seasonEpisodeCounts:{1:2,2:3},seasonAirDates:{1:'2020-01-01',2:'2021-01-01'});
+  test('TioAnime: 25 absolute episodes map to 12 + 13 without TMDB', () {
+    const name = 'Boku no Kokoro no Yabai Yatsu';
+    final first = release(10,name,12,'2023-04-02',next:{20});
+    final second = release(20,'$name 2nd Season',13,'2024-01-07',pre:{10});
+    final series = OfficialAnimeStructure.build(first,[first,second]);
+    final playlist = group('Episodios',1,25);
+    final catalog = UnifiedEpisodeCatalog.build(series,null,[
+      source('tioanime',name,[playlist]),
+      source('separate',second.title,[group('Sub',1,13)]),
+    ]);
+    expect(catalog.forSection('release:10'),hasLength(12));
+    expect(catalog.forSection('release:20'),hasLength(13));
+    for (var n = 1; n <= 25; n++) {
+      final key = (releaseId:n <= 12 ? 10 : 20, number:n <= 12 ? n : n - 12);
+      final episode = catalog.episodeFor(key)!;
+      final target = episode.destinations.first;
+      expect(episode.number,key.number);
+      expect(target.source.package,'tioanime');
+      expect(target.index,n - 1);
+      expect(target.episode.url,'/episode/$n');
+      expect(catalog.playlistKeys(target)[n - 1],key);
+      if (n > 12) expect(episode.destinations.last.index,n - 13);
+    }
+  });
+
+  test('absolute mapping uses episode numbers even in reverse order', () {
+    final reversed = ExtensionEpisodeGroup(title:'Episodios',
+        urls:group('Episodios',1,5).urls.reversed.toList());
+    final result = UnifiedEpisodeCatalog.build(structure,null,[source('a','Anime',[reversed])]);
+    expect(result.episodeFor((releaseId:2,number:1))!.destinations.single.index,2);
+    expect(result.episodeFor((releaseId:2,number:3))!.destinations.single.index,0);
+  });
+
+  test('ambiguous ranges, duplicate destinations and split parts remain unassigned', () {
+    final duplicate = ExtensionEpisodeGroup(title:'Episodios',urls:[
+      for(var i=1;i<=5;i++) ExtensionEpisode(name:'Episode $i',url:'/same')]);
+    for(final rows in [group('Episodes',1,4),group('Episodes',2,5),
+      group('Season 1',1,5),group('Part 2',1,5),duplicate]){
+      expect(UnifiedEpisodeCatalog.build(structure,null,[source('a','Anime',[rows])]).playable,isFalse);
+    }
+    final part = release(2,'Anime Season 2 Part 1',3,'2021-01-01',pre:{1});
+    expect(OfficialAnimeStructure.build(a,[a,part]).absoluteSeasonEnds,isEmpty);
+    expect(OfficialAnimeStructure.build(a,[a]).absoluteSeasonEnds,isEmpty);
+  });
+
   test('separate source release and whole series share a canonical episode',(){
     final catalog=UnifiedEpisodeCatalog.build(structure,metadata,[
       source('A','Anime',[group('Episodes',1,5)]),
