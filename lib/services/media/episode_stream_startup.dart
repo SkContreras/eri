@@ -8,6 +8,60 @@ final _openFailure = RegExp(
   caseSensitive: false,
 );
 
+/// Observe readiness instead of quantizing successful starts to 100 ms.
+/// Attach the error listener before open, but only inspect frames after open
+/// has reset the previous media. The timer only guards silent cancellations.
+class _OpenProbe {
+  _OpenProbe(this.player, this.active) {
+    _subscriptions.add(
+      player.stream.error.listen((message) {
+        if (_openFailure.hasMatch(message)) {
+          rejected = true;
+          _finish(false);
+        }
+      }),
+    );
+  }
+
+  final Player player;
+  final bool Function() active;
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+  final _result = Completer<bool>();
+  Timer? _cancelCheck;
+  bool rejected = false;
+
+  void _finish(bool ready) {
+    if (!_result.isCompleted) _result.complete(ready);
+  }
+
+  Future<bool> wait(Duration timeout, {required bool paused}) {
+    void check(Object? _) {
+      if (!active() || rejected) {
+        _finish(false);
+        return;
+      }
+      final state = player.state;
+      final time = paused ? state.duration : state.position;
+      if (time > Duration.zero && EpisodeMediaInfo.frame(state.videoParams) != null) {
+        _finish(true);
+      }
+    }
+
+    _subscriptions.add(player.stream.videoParams.listen(check));
+    _subscriptions.add((paused ? player.stream.duration : player.stream.position).listen(check));
+    check(null);
+    _cancelCheck = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!active()) _finish(false);
+    });
+    return _result.future.timeout(timeout, onTimeout: () => false);
+  }
+
+  Future<void> close() async {
+    _cancelCheck?.cancel();
+    await Future.wait(_subscriptions.map((sub) => sub.cancel()));
+  }
+}
+
 /// Opening a playlist in mpv can succeed even when the server returns HTML.
 /// Require video dimensions and forward playback before accepting the stream.
 Future<bool> startEpisodeStream(
@@ -18,32 +72,25 @@ Future<bool> startEpisodeStream(
   Duration timeout = const Duration(seconds: 8),
 }) async {
   if (!active()) return false;
-  StreamSubscription<String>? errors;
+  _OpenProbe? probe;
   try {
     await player.stop();
     if (!active()) return false;
-    var rejected = false;
-    errors = player.stream.error.listen((message) {
-      if (_openFailure.hasMatch(message)) {
-        rejected = true;
-      }
-    });
+    probe = _OpenProbe(player, active);
     await player.open(Media(url, httpHeaders: headers));
-    final clock = Stopwatch()..start();
-    while (active() && !rejected && clock.elapsed < timeout) {
-      if (EpisodeMediaInfo.frame(player.state.videoParams) != null && player.state.position > Duration.zero) {
-        return true;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (await probe.wait(timeout, paused: false) && active() && !probe.rejected) {
+      return true;
     }
   } catch (_) {
     // Let the caller continue with the next compatible server.
   } finally {
-    await errors?.cancel();
+    await probe?.close();
   }
   // A newer selection may already own the same player.
   if (active()) {
-    try { await player.stop(); } catch (_) {}
+    try {
+      await player.stop();
+    } catch (_) {}
   }
   return false;
 }
@@ -61,37 +108,33 @@ Future<bool> reopenEpisodeStream(
   required bool Function() active,
   Duration timeout = const Duration(seconds: 8),
 }) async {
-  bool ready() => player.state.duration > Duration.zero &&
-      EpisodeMediaInfo.frame(player.state.videoParams) != null;
   if (!active()) return false;
-  var rejected = false;
   var opened = false;
-  final errors = player.stream.error.listen((message) {
-    if (_openFailure.hasMatch(message)) rejected = true;
-  });
+  final probe = _OpenProbe(player, active);
   try {
     await player.open(Media(url, httpHeaders: headers), play: false);
-    final clock = Stopwatch()..start();
-    while (active() && !rejected && !ready() && clock.elapsed < timeout) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!await probe.wait(timeout, paused: true) || !active() || probe.rejected) {
+      return false;
     }
-    if (!active() || rejected || !ready()) return false;
     if (originalDuration > Duration.zero &&
         (originalDuration - player.state.duration).abs() <= const Duration(seconds: 2) &&
-        position > Duration.zero && position < player.state.duration) {
+        position > Duration.zero &&
+        position < player.state.duration) {
       onSeek();
       await player.seek(position);
     }
-    if (!active() || rejected) return false;
+    if (!active() || probe.rejected) return false;
     if (resume) await player.play();
-    opened = active() && !rejected;
+    opened = active() && !probe.rejected;
     return opened;
   } catch (_) {
     return false;
   } finally {
-    await errors.cancel();
+    await probe.close();
     if (!opened && active()) {
-      try { await player.stop(); } catch (_) {}
+      try {
+        await player.stop();
+      } catch (_) {}
     }
   }
 }

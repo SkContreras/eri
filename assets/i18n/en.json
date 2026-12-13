@@ -252,7 +252,7 @@
     "external-player-subtitle": "Currently, the preferred player is {player}",
     "external-player-builtin": "Built-in",
     "episode-render-mode": "Episode rendering",
-    "episode-render-mode-subtitle": "Applies when opening a new built-in player. Auto and Software render on the CPU. Hardware requests the GPU.",
+    "episode-render-mode-subtitle": "Automatic and Hardware try the GPU when you open an episode and can fall back to the CPU. Choose Software to always use the CPU.",
     "episode-acceleration-mode": "Episode acceleration",
     "episode-acceleration-mode-subtitle": "Automatic and Hardware try the GPU when you open an episode and can fall back to the CPU. Choose Software to always use the CPU.",
     "episode-acceleration-auto": "Automatic (recommended)",
@@ -432,6 +432,11 @@
     "music-unsafe": "This theme has no valid audio link."
   },
   "video": {
+    "startup": "Startup",
+    "buffered": "Buffered",
+    "decoder-drops": "Decoder drops",
+    "output-drops": "Output drops",
+    "subtitle-load-failed": "Could not load the subtitle file.",
     "now-playing": "Now playing",
     "audio-channels": "channels",
     "hls-variants": "Advertised HLS variants",

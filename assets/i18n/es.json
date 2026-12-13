@@ -232,7 +232,7 @@
     "external-player-subtitle": "Actualmente, el reproductor preferido es {player}",
     "external-player-builtin": "Incorporado",
     "episode-render-mode": "Renderizado de episodios",
-    "episode-render-mode-subtitle": "Se aplica al abrir un nuevo reproductor integrado. Automático y Software usan el renderizado por CPU. Hardware solicita la GPU.",
+    "episode-render-mode-subtitle": "Automático y Hardware intentan usar la GPU al abrir un episodio y recurren a la CPU si no hay aceleración compatible. Elige Software para usar siempre la CPU.",
     "episode-acceleration-mode": "Aceleración de episodios",
     "episode-acceleration-mode-subtitle": "Automático y Hardware intentan usar la GPU al abrir un episodio y recurren a la CPU si no hay aceleración compatible. Elige Software para usar siempre la CPU.",
     "episode-acceleration-auto": "Automático (recomendado)",
@@ -412,6 +412,11 @@
     "music-unsafe": "Este tema no tiene un enlace de audio válido."
   },
   "video": {
+    "startup": "Inicio",
+    "buffered": "Búfer",
+    "decoder-drops": "Descartes al decodificar",
+    "output-drops": "Descartes de salida",
+    "subtitle-load-failed": "No se pudo cargar el archivo de subtítulos.",
     "now-playing": "En reproducción",
     "audio": "Audio",
     "audio-channels": "canales",

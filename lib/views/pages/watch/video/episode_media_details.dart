@@ -55,6 +55,14 @@ class _EpisodeMediaDetailsState extends State<EpisodeMediaDetails> {
       if (info?.transfer case final String transfer) transfer,
       if (info?.videoBitrate case final int bits) '≈ ${StreamQuality.formatRate(bits)}',
     ];
+    final stats = [
+      if (info?.decoder case final String decoder) decoder,
+      if (info?.startupMs case final int ms) '${'video.startup'.i18n} $ms ms',
+      if (info?.bufferSeconds case final double secs)
+        '${'video.buffered'.i18n} ${secs.toStringAsFixed(1)} s',
+      if (info?.decoderDrops case final int count) '${'video.decoder-drops'.i18n} $count',
+      if (info?.outputDrops case final int count) '${'video.output-drops'.i18n} $count',
+    ];
     final audio = [
       if (info?.audioCodec case final String codec) codec,
       if (info?.audioLanguage case final String lang) lang.toUpperCase(),
@@ -72,6 +80,10 @@ class _EpisodeMediaDetailsState extends State<EpisodeMediaDetails> {
           Text('video.now-playing'.i18n, style: heading),
           const SizedBox(height: 6),
           Text(video.join(' · ')),
+          if (stats.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(stats.join(' · ')),
+          ],
           if (audio.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text('video.audio'.i18n, style: heading),

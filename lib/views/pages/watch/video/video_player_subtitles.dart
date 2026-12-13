@@ -18,6 +18,7 @@ class _VideoPlayerSubtitlesState extends State<VideoPlayerSubtitles> {
   @override
   Widget build(BuildContext context) => Obx(() {
     final controller = widget.controller;
+    if (controller.nativeStyledSubtitles.value) return const SizedBox.shrink();
     return SubtitleView(
       key: _subtitleViewKey,
       controller: controller.videoController,

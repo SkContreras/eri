@@ -65,6 +65,26 @@ void main() {
     expect(StreamQuality.formatRate(64000), '64.0 kb/s');
   });
 
+  test('reports real hwdec, cache and separate zero-valued drop counters', () {
+    final info = EpisodeMediaInfo.fromState(state, const {
+      'hwdec-current': 'vaapi-copy', 'decoder-frame-drop-count': '2',
+      'frame-drop-count': '0', 'demuxer-cache-duration': '13.5',
+      'startup-ms': '79',
+    })!;
+    expect(info.decoder, 'vaapi-copy');
+    expect(info.decoderDrops, 2);
+    expect(info.outputDrops, 0);
+    expect(info.bufferSeconds, 13.5);
+    expect(info.startupMs, 79);
+    final broken = EpisodeMediaInfo.fromState(state, const {
+      'hwdec-current': 'https://secret.test/', 'frame-drop-count': '-1',
+      'demuxer-cache-duration': 'NaN',
+    })!;
+    expect(broken.decoder, isNull);
+    expect(broken.outputDrops, isNull);
+    expect(broken.bufferSeconds, isNull);
+  });
+
   testWidgets('single-quality playback shows live details and stops polling on close', (tester) async {
     var reads = 0;
     await tester.pumpWidget(Directionality(
@@ -73,12 +93,14 @@ void main() {
         resolution: '1440×1080',
         hasVariants: false,
         read: () async => EpisodeMediaInfo.fromState(state, {
+          'hwdec-current': 'no', 'startup-ms': '123', 'demuxer-cache-duration': '7.5',
           'aid': '2', 'video-bitrate': ++reads == 1 ? '2500000' : '3500000',
         }),
       ))),
     ));
     await tester.pump();
     expect(find.textContaining('1440×1080 · H.264 · 23.976 fps · PQ · ≈ 2.50 Mb/s'), findsOneWidget);
+    expect(find.textContaining('CPU · video.startup 123 ms · video.buffered 7.5 s'), findsOneWidget);
     expect(find.textContaining('OPUS · SPA · 48000 Hz'), findsOneWidget);
     expect(find.text('video.hls-variants'), findsNothing);
     await tester.pump(const Duration(seconds: 2));

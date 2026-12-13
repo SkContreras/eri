@@ -3,20 +3,20 @@ import 'package:jiruhub/services/media/episode_render_mode.dart';
 
 void main() {
   const cpu = (hardware: false, hwdec: 'no');
-  const linuxGpu = (hardware: true, hwdec: 'auto-copy');
+  const copyBack = (hardware: true, hwdec: 'auto-copy');
 
   test('automatic mode follows the platform for new and existing profiles', () {
     for (final value in [null, '', 'unknown', 1, 'auto']) {
       final mode = resolveEpisodeRenderMode(saved: value);
       expect(mode, EpisodeRenderMode.auto);
-      expect(mode.desktopConfiguration(isLinux: true), linuxGpu);
-      expect(mode.desktopConfiguration(isLinux: false), cpu);
+      expect(mode.desktopConfiguration(isLinux: true), copyBack);
+      expect(mode.desktopConfiguration(isLinux: false), copyBack);
     }
   });
 
   test('explicit hardware preserves the Windows platform decoder', () {
     final mode = resolveEpisodeRenderMode(saved: 'hardware');
-    expect(mode.desktopConfiguration(isLinux: true), linuxGpu);
+    expect(mode.desktopConfiguration(isLinux: true), copyBack);
     expect(
       mode.desktopConfiguration(isLinux: false),
       (hardware: true, hwdec: null),

@@ -15,11 +15,15 @@ class EpisodeMediaInfo {
     this.sampleRate,
     this.channels,
     this.audioBitrate,
+    this.decoder, this.decoderDrops, this.outputDrops, this.bufferSeconds, this.startupMs,
   });
 
   final String resolution;
   final String? videoCodec, transfer, audioCodec, audioLanguage;
   final double? fps;
+  final String? decoder;
+  final int? decoderDrops, outputDrops, startupMs;
+  final double? bufferSeconds;
   final int? videoBitrate, sampleRate, channels, audioBitrate;
 
   /// dw/dh and PlayerState.width/height include display aspect and rotation.
@@ -36,13 +40,14 @@ class EpisodeMediaInfo {
 
   // Read on demand, while the details panel is visible. Packet rates are
   // estimates for the current tracks and may be unavailable at startup.
-  static Future<EpisodeMediaInfo?> read(Player player) async {
+  static Future<EpisodeMediaInfo?> read(Player player, {int? startupMs}) async {
     final native = player.platform;
     final state = player.state;
     if (frame(state.videoParams) == null) return null;
     final props = <String, String>{};
     if (native is NativePlayer) {
       for (final key in const [
+        'hwdec-current', 'decoder-frame-drop-count', 'frame-drop-count', 'demuxer-cache-duration',
         'vid', 'aid', 'current-tracks/video/codec', 'current-tracks/audio/codec',
         'current-tracks/audio/lang', 'container-fps', 'video-bitrate', 'audio-bitrate',
       ]) {
@@ -54,6 +59,7 @@ class EpisodeMediaInfo {
         }
       }
     }
+    if (startupMs != null) props['startup-ms'] = '$startupMs';
     return fromState(state, props);
   }
 
@@ -76,12 +82,24 @@ class EpisodeMediaInfo {
       return bits.round();
     }
 
+    int? counter(String key) {
+      final value = int.tryParse(props[key] ?? '');
+      return value != null && value >= 0 ? value : null;
+    }
+
+    final hwdec = token(props['hwdec-current']);
+    final seconds = double.tryParse(props['demuxer-cache-duration'] ?? '');
     final codec = token(props['current-tracks/video/codec']) ?? token(video?.codec);
     final language = token(props['current-tracks/audio/lang']) ?? token(audio?.language);
     final audioCodec = token(props['current-tracks/audio/codec']) ?? token(audio?.codec);
     final params = state.audioParams;
     return EpisodeMediaInfo._(
       resolution: resolution,
+      decoder: hwdec == 'no' ? 'CPU' : hwdec,
+      decoderDrops: counter('decoder-frame-drop-count'),
+      outputDrops: counter('frame-drop-count'),
+      startupMs: counter('startup-ms'),
+      bufferSeconds: seconds != null && seconds.isFinite && seconds >= 0 ? seconds : null,
       videoCodec: StreamQuality.codecFamily(codec) ?? codec?.toUpperCase(),
       fps: StreamQuality.boundedDouble(double.tryParse(props['container-fps'] ?? ''), 240)
           ?? StreamQuality.boundedDouble(video?.fps, 240),
