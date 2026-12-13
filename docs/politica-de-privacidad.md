@@ -1,7 +1,8 @@
 # Política de Privacidad de Eri
 
-> **Borrador para revisión · 12 de diciembre de 2026**
-> Esta propuesta aún no está en vigor. Algunas funciones descritas están en desarrollo.
+> **Publicado el 12 de diciembre de 2026**
+>
+> Algunas funciones descritas están en desarrollo.
 
 Esta política describe la aplicación **Eri**, distribuida también como **Sameeri** o **サメeri** por [SkContreras](https://github.com/SkContreras/eri). Las conexiones que realiza dependen de tu plataforma, versión, fuentes y ajustes. Puedes revisar también las [Condiciones del Servicio](./condiciones-del-servicio.md).
 

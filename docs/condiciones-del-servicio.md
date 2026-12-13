@@ -1,7 +1,8 @@
 # Condiciones del Servicio de Eri
 
-> **Borrador para revisión · 12 de diciembre de 2026**
-> Esta propuesta aún no está en vigor. Algunas funciones descritas están en desarrollo.
+> **Publicado el 12 de diciembre de 2026**
+>
+> Algunas funciones descritas están en desarrollo.
 
 Estas condiciones se refieren a la aplicación **Eri**, distribuida también como **Sameeri** o **サメeri** por [SkContreras](https://github.com/SkContreras/eri). Eri permite buscar, organizar y reproducir contenido de las fuentes que configures, leer manga y novelas y guardar tu progreso.
 
