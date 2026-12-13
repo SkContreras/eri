@@ -51,9 +51,20 @@ class _Startup extends StatefulWidget {
   State<_Startup> createState() => _StartupState();
 }
 
+/// The Windows plugin encrypts its file using the current user's DPAPI key.
+Future<StoreLibrary> openProtectedLibrary({
+  String key = 'sameeri.store.library.v1',
+}) async {
+  const storage = FlutterSecureStorage(wOptions: WindowsOptions());
+  return StoreLibrary(
+    (value) => value == null
+        ? storage.delete(key: key)
+        : storage.write(key: key, value: value),
+    data: await storage.read(key: key),
+  );
+}
+
 class _StartupState extends State<_Startup> {
-  static const _storage = FlutterSecureStorage(wOptions: WindowsOptions());
-  static const _key = 'sameeri.store.library.v1';
   late final AppLifecycleListener _listener;
   RandomAccessFile? _lock;
   StoreLibrary? _library;
@@ -90,13 +101,7 @@ class _StartupState extends State<_Startup> {
       _files = StoreFiles(
         Directory(p.join(cache.path, 'sameeri-store', 'films')),
       );
-      final encoded = await _storage.read(key: _key);
-      _library = StoreLibrary(
-        (value) => value == null
-            ? _storage.delete(key: _key)
-            : _storage.write(key: _key, value: value),
-        data: encoded,
-      );
+      _library = await openProtectedLibrary();
       if (mounted) setState(() {});
     } catch (_) {
       await _lock?.close();

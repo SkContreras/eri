@@ -15,32 +15,6 @@ function Invoke-Checked {
     }
 }
 
-function New-StoreLogos {
-    Add-Type -AssemblyName System.Drawing
-    $folder = New-Item -ItemType Directory -Path 'logos'
-    $source = [System.Drawing.Image]::FromFile((Resolve-Path 'assets/icon/sameeri.png').Path)
-    try {
-        foreach ($logo in @{
-            'Square44x44Logo' = 44
-            'Square150x150Logo' = 150
-            'StoreLogo' = 50
-        }.GetEnumerator()) {
-            $bitmap = [System.Drawing.Bitmap]::new($logo.Value, $logo.Value)
-            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-            try {
-                $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-                $graphics.DrawImage($source, 0, 0, $logo.Value, $logo.Value)
-                $bitmap.Save((Join-Path $folder.FullName ($logo.Key + '.png')), [System.Drawing.Imaging.ImageFormat]::Png)
-            } finally {
-                $graphics.Dispose()
-                $bitmap.Dispose()
-            }
-        }
-    } finally {
-        $source.Dispose()
-    }
-}
-
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     Invoke-Checked python @('-m', 'unittest', 'discover', '-s', 'store', '-v')
@@ -51,8 +25,16 @@ try {
         Invoke-Checked flutter @('pub', 'get', '--enforce-lockfile')
         Invoke-Checked python @('../../store/prepare.py', '--windows-assets')
         Invoke-Checked flutter @('pub', 'get', '--offline', '--enforce-lockfile')
-        Invoke-Checked dart @('analyze', 'lib', 'test')
+        Invoke-Checked dart @('analyze', 'lib', 'test', 'integration_test')
         Invoke-Checked flutter @('test', '--no-pub', '--reporter', 'expanded', 'test/library_test.dart', 'test/home_test.dart')
+        $oldArtwork = $env:SAMEERI_STORE_ARTWORK
+        try {
+            $env:SAMEERI_STORE_ARTWORK = Join-Path $PWD 'logos'
+            Invoke-Checked flutter @('test', '--no-pub', '--reporter', 'expanded', 'test/artwork_test.dart')
+            Copy-Item 'logos/app_icon.ico' 'windows/runner/resources/app_icon.ico'
+        } finally {
+            $env:SAMEERI_STORE_ARTWORK = $oldArtwork
+        }
         $oldPreviews = $env:SAMEERI_STORE_PREVIEWS
         try {
             $env:SAMEERI_STORE_PREVIEWS = Join-Path $PWD 'previews'
@@ -60,6 +42,7 @@ try {
         } finally {
             $env:SAMEERI_STORE_PREVIEWS = $oldPreviews
         }
+        Copy-Item 'logos/AppTile.png' 'previews/AppTile.png'
         $version = ((Select-String -Path pubspec.yaml -Pattern '^version: (.+)$').Matches[0].Groups[1]).Value
         Invoke-Checked flutter @('build', 'windows', '--release', '--no-pub', "--dart-define=SAMEERI_VERSION=$version")
         $release = (Resolve-Path 'build/windows/x64/runner/Release').Path
@@ -74,7 +57,6 @@ try {
             $env:PATH = $oldPath
             $env:SAMEERI_STORE_LIBMPV = $oldLibrary
         }
-        New-StoreLogos
     } finally {
         Pop-Location
     }

@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:jiruhub/data/services/open_animation.dart';
+import 'package:jiruhub/store/artwork.dart';
 import 'package:jiruhub/store/dialogs.dart';
 import 'package:jiruhub/store/library.dart';
 import 'package:jiruhub/store/media_files.dart';
@@ -41,12 +43,14 @@ class StoreHome extends StatefulWidget {
 class _StoreHomeState extends State<StoreHome> {
   _Tab _tab = _Tab.home;
   final _search = TextEditingController();
+  final _queryFocus = FocusNode();
   final _scroll = ScrollController();
   bool _busy = false;
 
   @override
   void dispose() {
     _search.dispose();
+    _queryFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -55,6 +59,19 @@ class _StoreHomeState extends State<StoreHome> {
     _search.clear();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() => _tab = tab);
+  }
+
+  void _findVideo() {
+    if (_tab == _Tab.home) _go(_Tab.library);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _queryFocus.requestFocus();
+      _search.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _search.text.length,
+      );
+    });
   }
 
   void _message(String message) {
@@ -176,47 +193,60 @@ class _StoreHomeState extends State<StoreHome> {
   @override
   Widget build(BuildContext context) {
     final small = MediaQuery.sizeOf(context).width < 680;
-    return Scaffold(
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xff282440), Color(0xff121527), Color(0xff112731)],
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              _bar(small),
-              if (_busy) const LinearProgressIndicator(minHeight: 2),
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: widget.library,
-                  builder: (_, _) => _body(small),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      bottomNavigationBar: !small
-          ? null
-          : NavigationBar(
-              height: 64,
-              selectedIndex: _tab.index,
-              onDestinationSelected: (value) => _go(_Tab.values[value]),
-              destinations: [
-                for (final tab in _Tab.values)
-                  NavigationDestination(
-                    icon: Icon(_icon(tab)),
-                    label: _tabs[tab.index],
-                  ),
-              ],
-            ),
+    return CallbackShortcuts(
+      bindings: {
+        if (!_busy) ...{
+          const SingleActivator(LogicalKeyboardKey.keyO, control: true):
+              _addFiles,
+          const SingleActivator(LogicalKeyboardKey.keyL, control: true): () =>
+              _source(),
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+              _findVideo,
+        },
+      },
+      child: Focus(autofocus: true, child: _layout(small)),
     );
   }
 
+  Widget _layout(bool small) => Scaffold(
+    body: DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xff282440), Color(0xff121527), Color(0xff112731)],
+        ),
+      ),
+      child: SafeArea(
+        child: Column(
+          children: [
+            _bar(small),
+            if (_busy) const LinearProgressIndicator(minHeight: 2),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: widget.library,
+                builder: (_, _) => _body(small),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    bottomNavigationBar: !small
+        ? null
+        : NavigationBar(
+            height: 64,
+            selectedIndex: _tab.index,
+            onDestinationSelected: (value) => _go(_Tab.values[value]),
+            destinations: [
+              for (final tab in _Tab.values)
+                NavigationDestination(
+                  icon: Icon(_icon(tab)),
+                  label: _tabs[tab.index],
+                ),
+            ],
+          ),
+  );
   IconData _icon(_Tab tab) => switch (tab) {
     _Tab.home => Icons.home_outlined,
     _Tab.library => Icons.video_library_outlined,
@@ -287,11 +317,17 @@ class _StoreHomeState extends State<StoreHome> {
           itemBuilder: (context) => [
             PopupMenuItem(
               value: 'add',
-              child: Text(context.words('Agregar vídeos', 'Add videos')),
+              child: _command(
+                context.words('Agregar vídeos', 'Add videos'),
+                'Ctrl+O',
+              ),
             ),
             PopupMenuItem(
               value: 'source',
-              child: Text(context.words('Agregar fuente', 'Add source')),
+              child: _command(
+                context.words('Agregar fuente', 'Add source'),
+                'Ctrl+L',
+              ),
             ),
             PopupMenuItem(
               value: 'demo',
@@ -306,6 +342,14 @@ class _StoreHomeState extends State<StoreHome> {
         ),
       ],
     ),
+  );
+
+  Widget _command(String label, String shortcut) => Row(
+    children: [
+      Expanded(child: Text(label)),
+      const SizedBox(width: 14),
+      Text(shortcut, style: Theme.of(context).textTheme.bodySmall),
+    ],
   );
 
   Widget _body(bool small) {
@@ -336,12 +380,26 @@ class _StoreHomeState extends State<StoreHome> {
                       context.words('Continuar viendo', 'Continue watching'),
                     ),
                   ),
-                  _rows(resume),
+                  _rows(resume.take(5).toList()),
                 ],
                 SliverToBoxAdapter(
                   child: _heading(
                     context.words('Animación libre', 'Open animation'),
                     action: _sourceButton(),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 18),
+                    child: Text(
+                      context.words(
+                        'Elige un corto de Caminandes para ver sus créditos y descargarlo en este equipo.',
+                        'Choose a Caminandes short to see its credits and download it to this device.',
+                      ),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 ),
                 SliverToBoxAdapter(child: _films()),
@@ -371,6 +429,7 @@ class _StoreHomeState extends State<StoreHome> {
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 18),
                     child: TextField(
+                      focusNode: _queryFocus,
                       controller: _search,
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
@@ -378,7 +437,10 @@ class _StoreHomeState extends State<StoreHome> {
                           'Buscar en la biblioteca',
                           'Search library',
                         ),
-                        prefixIcon: const Icon(Icons.search),
+                        prefixIcon: const Tooltip(
+                          message: 'Ctrl+F',
+                          child: Icon(Icons.search),
+                        ),
                         suffixIcon: _search.text.isEmpty
                             ? null
                             : IconButton(
@@ -480,13 +542,9 @@ class _StoreHomeState extends State<StoreHome> {
               Positioned(
                 right: 0,
                 top: 0,
-                bottom: -18,
-                width: constraints.maxWidth * .39,
-                child: Image.asset(
-                  'assets/icon/sameeri.png',
-                  fit: BoxFit.contain,
-                  excludeFromSemantics: true,
-                ),
+                bottom: 0,
+                width: constraints.maxWidth * .43,
+                child: const CustomPaint(painter: StoreBackdrop()),
               ),
             Padding(
               padding: EdgeInsets.fromLTRB(
@@ -581,6 +639,18 @@ class _StoreHomeState extends State<StoreHome> {
                         _fileButton(),
                     ],
                   ),
+                  if (resume == null) ...[
+                    const SizedBox(height: 18),
+                    Text(
+                      LibraryVideo.formats
+                          .map((f) => f.toUpperCase())
+                          .join('   ·   '),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xffd1c4de),
+                        letterSpacing: .55,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -625,65 +695,81 @@ class _StoreHomeState extends State<StoreHome> {
       ),
       child: InkWell(
         onTap: _busy ? null : () => item == null ? _source(film) : _play(item),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'CAMINANDES   0${film.index + 1}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        letterSpacing: 1.3,
-                        fontWeight: FontWeight.w800,
-                        color: color,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    timestamp(film.seconds),
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Text(
-                film.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 22,
-                  letterSpacing: -.5,
-                  fontWeight: FontWeight.w700,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FractionallySizedBox(
+                  widthFactor: .6,
+                  heightFactor: 1,
+                  child: CustomPaint(painter: StoreBackdrop(scene: film.index)),
                 ),
               ),
-              const SizedBox(height: 6),
-              Row(
+            ),
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      film.license,
-                      style: const TextStyle(color: Colors.white70),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'CAMINANDES   0${film.index + 1}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            letterSpacing: 1.3,
+                            fontWeight: FontWeight.w800,
+                            color: color,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        timestamp(film.seconds),
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 32),
+                  Text(
+                    film.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      letterSpacing: -.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Icon(
-                    item == null
-                        ? Icons.download_for_offline_outlined
-                        : Icons.play_circle_rounded,
-                    semanticLabel: item == null
-                        ? context.words('Ver descarga', 'View download')
-                        : context.words('Reproducir', 'Play'),
-                    color: color,
-                    size: 28,
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item == null
+                              ? '${film.license}   ·   ${(film.bytes / 1000000).ceil()} MB'
+                              : '${film.license}   ·   ${context.words('En el equipo', 'On device')}',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                      Icon(
+                        item == null
+                            ? Icons.download_for_offline_outlined
+                            : Icons.play_circle_rounded,
+                        semanticLabel: item == null
+                            ? context.words('Ver descarga', 'View download')
+                            : context.words('Reproducir', 'Play'),
+                        color: color,
+                        size: 28,
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

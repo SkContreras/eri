@@ -21,11 +21,13 @@ Future<void> _loadFonts() async {
           '/usr/share/fonts/noto/NotoSans-Regular.ttf',
           '/usr/share/fonts/noto/NotoSans-Bold.ttf',
         ];
-  final text = FontLoader('Segoe UI');
-  for (final path in fonts) {
-    text.addFont(File(path).readAsBytes().then(ByteData.sublistView));
+  for (final family in ['Segoe UI', 'Roboto']) {
+    final text = FontLoader(family);
+    for (final path in fonts) {
+      text.addFont(File(path).readAsBytes().then(ByteData.sublistView));
+    }
+    await text.load();
   }
-  await text.load();
   final icons = FontLoader('MaterialIcons')
     ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
   await icons.load();
@@ -56,12 +58,23 @@ void main() {
           ),
         ),
       );
-      final context = tester.element(find.byType(StoreHome));
-      await tester.runAsync(
-        () =>
-            precacheImage(const AssetImage('assets/icon/sameeri.png'), context),
-      );
       await tester.pumpAndSettle();
+      final label = tester.element(find.text('Llama Drama'));
+      double measure(String glyph) {
+        final painter = TextPainter(
+          text: TextSpan(text: glyph, style: DefaultTextStyle.of(label).style),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      }
+
+      expect(
+        measure('W'),
+        greaterThan(measure('i')),
+        reason: 'Check the desktop font',
+      );
       Future<void> capture(String name) async {
         final boundary =
             frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;

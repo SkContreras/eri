@@ -28,12 +28,13 @@ dependency_overrides:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   flutter_lints: 3.0.2
 
 flutter:
   uses-material-design: true
   assets:
-    - assets/icon/sameeri.png
     - assets/sample.mp4
     - assets/privacy.es.txt
     - assets/privacy.en.txt

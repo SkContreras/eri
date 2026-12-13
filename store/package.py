@@ -30,7 +30,7 @@ REQUIRED = {
     'data/icudtl.dat', 'data/app.so',
     *('data/flutter_assets/' + entry for entry in (
         'AssetManifest.bin', 'FontManifest.json', 'NOTICES.Z',
-        'fonts/MaterialIcons-Regular.otf', 'assets/icon/sameeri.png', 'assets/sample.mp4',
+        'fonts/MaterialIcons-Regular.otf', 'assets/sample.mp4',
         'assets/privacy.es.txt', 'assets/privacy.en.txt', 'assets/LICENSE.txt',
     )),
 }

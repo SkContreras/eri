@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/episode_progress.dart';
 import 'package:jiruhub/data/services/open_animation.dart';
@@ -66,6 +67,34 @@ void main() {
 
   final address = find.byKey(const Key('store-source-url'));
   final submit = find.byKey(const Key('store-download'));
+
+  testWidgets(
+    'El teclado permite buscar y agregar una fuente sin descargarla',
+    (tester) async {
+      await open(tester);
+      Future<void> shortcut(LogicalKeyboardKey key) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await shortcut(LogicalKeyboardKey.keyO);
+      expect(library.items, isEmpty);
+      await shortcut(LogicalKeyboardKey.keyF);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+        isTrue,
+      );
+      await shortcut(LogicalKeyboardKey.keyL);
+      expect(address, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(address, findsNothing);
+      expect(files.requests, isEmpty);
+    },
+  );
+
   testWidgets(
     'Reconoce enlaces localmente y pide confirmación antes de descargar',
     (tester) async {

@@ -41,6 +41,11 @@ jobs:
       - name: Probar dos arranques del ZIP con un perfil independiente
         shell: pwsh
         run: ./store/smoke.ps1
+      - name: Abrir, importar y reanudar vídeo con el escritorio y el almacenamiento de Windows
+        shell: pwsh
+        working-directory: build/microsoft-store
+        timeout-minutes: 10
+        run: flutter test --no-pub --reporter expanded -d windows integration_test/windows_test.dart
       - uses: actions/upload-artifact@v4
         with:
           name: sameeri-store-capturas-es-en

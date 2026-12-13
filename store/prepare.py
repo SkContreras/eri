@@ -26,6 +26,7 @@ SOURCES = (
     'views/widgets/shell/eri_wordmark.dart',
     'views/widgets/shell/section_heading.dart',
     'store/main.dart',
+    'store/artwork.dart',
     'store/library.dart',
     'store/media_files.dart',
     'store/player.dart',
@@ -33,14 +34,13 @@ SOURCES = (
     'store/dialogs.dart',
 )
 ASSETS = {
-    'assets/icon/sameeri.png': 'assets/icon/sameeri.png',
     'docs/pruebas/cadencia-60fps/cadence-24.mp4': 'assets/sample.mp4',
     'store/privacy.es.txt': 'assets/privacy.es.txt',
     'store/privacy.en.txt': 'assets/privacy.en.txt',
     'LICENSE': 'assets/LICENSE.txt',
     'store/pubspec.lock': 'pubspec.lock',
+    'store/windows_test.dart.in': 'integration_test/windows_test.dart',
     'analysis_options.yaml': 'analysis_options.yaml',
-    'windows/runner/resources/app_icon.ico': 'windows/runner/resources/app_icon.ico',
 }
 
 
@@ -143,6 +143,8 @@ def create_runner(stage):
                        check=True)
         shutil.copytree(scaffold / 'windows', stage / 'windows')
     runner = stage / 'windows/runner'
+    # The Store mark is drawn by artwork_test.dart before the release build.
+    (runner / 'resources/app_icon.ico').unlink()
     replace_once(runner / 'main.cpp', 'L"sameeri_store"', 'L"Sameeri"')
     resource = runner / 'Runner.rc'
     replace_once(resource, '"CompanyName", "com.skcontreras"', '"CompanyName", "SkContreras"')

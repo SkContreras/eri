@@ -1,0 +1,145 @@
+// A temporary profile, a real window, Windows DPAPI and the packaged sample.
+// Substitute just the file-dialog result so no human interaction is needed.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:jiruhub/services/media/playback_shutdown.dart';
+import 'package:jiruhub/store/home.dart';
+import 'package:jiruhub/store/library.dart';
+import 'package:jiruhub/store/main.dart';
+import 'package:jiruhub/store/media_files.dart';
+import 'package:jiruhub/store/player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Reproduce la muestra e importa, protege y reanuda un vídeo', (
+    tester,
+  ) async {
+    MediaKit.ensureInitialized();
+    final folder = await Directory.systemTemp.createTemp('Sameeri CI ');
+    final copy = File(p.join(folder.path, 'Prueba de vídeo #1.mp4'));
+    final cache = StoreFiles(Directory(p.join(folder.path, 'cache')));
+    final profileKey =
+        'sameeri.store.test.$pid.${DateTime.now().microsecondsSinceEpoch}';
+    final library = await openProtectedLibrary(key: profileKey);
+    final sample = await rootBundle.load('assets/sample.mp4');
+    await copy.writeAsBytes(Uint8List.sublistView(sample));
+
+    addTearDown(() async {
+      try {
+        await PlaybackShutdown.shared.shutdown();
+        await MediaKit.waitForPendingDisposals();
+      } finally {
+        await library.clear();
+        if (folder.existsSync()) await folder.delete(recursive: true);
+      }
+    });
+
+    Future<void> until(String description, bool Function() check) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 25));
+      while (!check()) {
+        if (DateTime.now().isAfter(deadline)) {
+          final labels = tester
+              .widgetList<Text>(find.byType(Text))
+              .map((e) => e.data);
+          fail('Tiempo agotado en $description. $labels');
+        }
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      debugPrint('Comprobado · $description');
+    }
+
+    Future<void> ui(StoreLibrary state) async {
+      await tester.pumpWidget(
+        StoreApp(
+          key: UniqueKey(),
+          locale: const Locale('es'),
+          home: StoreHome(
+            library: state,
+            files: cache,
+            pick: () async => [copy.path],
+          ),
+        ),
+      );
+      await until('inicio', () => find.byType(StoreHome).evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+    }
+
+    Future<Player> open(Finder action) async {
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await until(
+        'ventana del reproductor',
+        () => find.byType(Video).evaluate().isNotEmpty,
+      );
+      final controller = tester.widget<Video>(find.byType(Video)).controller;
+      await controller.waitUntilFirstFrameRendered.timeout(
+        const Duration(seconds: 20),
+      );
+      await until(
+        'decodificación',
+        () => controller.player.state.position.inMilliseconds > 200,
+      );
+      return controller.player;
+    }
+
+    Future<void> close() async {
+      await tester.pageBack();
+      await until(
+        'regreso a la biblioteca',
+        () => find.byType(LocalPlayer, skipOffstage: false).evaluate().isEmpty,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await ui(library);
+    final demo = await open(find.byKey(const Key('store-demo')));
+    expect(demo.state.width, 960);
+    expect(demo.state.duration.inSeconds, 19);
+    await close();
+    expect(library.items, isEmpty);
+
+    await tester.tap(find.byKey(const Key('store-add-files')));
+    await until(
+      'importación',
+      () => find.text('Prueba de vídeo #1').evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Agregar a favoritos'));
+    await until('favorito', () => library.items.single.favorite);
+    await tester.pumpAndSettle();
+    final player = await open(find.text('Prueba de vídeo #1'));
+    await player.seek(const Duration(seconds: 6));
+    await until(
+      'posición del primer vídeo',
+      () => player.state.position.inMilliseconds >= 6200,
+    );
+    await player.pause();
+    await close();
+    await until('progreso', () => library.resume.isNotEmpty);
+    await library.flushed;
+    await MediaKit.waitForPendingDisposals();
+
+    final reopened = await openProtectedLibrary(key: profileKey);
+    expect(reopened.items.single.favorite, isTrue);
+    expect(reopened.items.single.path, copy.path);
+    final saved = reopened.resume.single.progress!.position;
+    expect(saved, greaterThanOrEqualTo(6));
+    await ui(reopened);
+    final resumed = await open(find.text('Continuar'));
+    expect(resumed.state.position.inSeconds, greaterThanOrEqualTo(saved - 1));
+    await close();
+    await PlaybackShutdown.shared.shutdown();
+    await MediaKit.waitForPendingDisposals();
+    await reopened.clear();
+    expect((await openProtectedLibrary(key: profileKey)).items, isEmpty);
+    expect(await copy.length(), sample.lengthInBytes);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}

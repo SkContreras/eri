@@ -212,7 +212,12 @@ class _SourceDialogState extends State<SourceDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {const SingleActivator(LogicalKeyboardKey.escape): _cancel},
+    child: Focus(autofocus: true, child: _dialog(context)),
+  );
+
+  Widget _dialog(BuildContext context) {
     final film = matchSource(_address.text);
     final busy = _received != null;
     final invalid = film == null && _address.text.trim().isNotEmpty;
@@ -258,6 +263,7 @@ class _SourceDialogState extends State<SourceDialog> {
               TextField(
                 key: const Key('store-source-url'),
                 controller: _address,
+                autofocus: widget.initial == null,
                 enabled: !busy,
                 autocorrect: false,
                 keyboardType: TextInputType.url,

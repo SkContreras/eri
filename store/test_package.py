@@ -25,6 +25,8 @@ class PackageTest(unittest.TestCase):
         self.assertFalse(any(path.lower().endswith(('.js', '.html', '.so', '.dll'))
                              or 'extensions/' in path for path in paths))
         self.assertIn('assets/sample.mp4', paths)
+        self.assertNotIn('assets/icon/sameeri.png', paths)
+        self.assertNotIn('windows/runner/resources/app_icon.ico', paths)
         self.assertIn('assets/privacy.es.txt', paths)
         self.assertIn('assets/privacy.en.txt', paths)
         self.assertNotIn('lib/utils/url_source.dart', paths)
