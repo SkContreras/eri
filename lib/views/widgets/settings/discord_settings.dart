@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 
 import 'settings_input_tile.dart';
@@ -82,7 +82,7 @@ class DiscordSettings extends StatelessWidget {
               'En General Information, copia el Application ID.',
               'Copy the Application ID from General Information.',
             ),
-            trailing: const Icon(Icons.open_in_new),
+            trailing: const Icon(FluentIcons.open_in_new_tab),
             onTap: openPortal,
           ),
         SettingsSwitchTile(

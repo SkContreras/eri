@@ -31,8 +31,9 @@ class DiscordOptions {
   factory DiscordOptions.read(Object? value) {
     if (value is! Map) return const DiscordOptions();
     final id = value['id'];
-    if (id is! String || (id.isNotEmpty && !validId(id)))
+    if (id is! String || (id.isNotEmpty && !validId(id))) {
       return const DiscordOptions();
+    }
     return DiscordOptions(
       applicationId: id,
       enabled: id.isNotEmpty && value['enabled'] == true,
@@ -149,13 +150,15 @@ class DiscordEpisode {
           'media.kitsu.io',
           'cdn.animeflv.net',
           'www3.animeflv.net',
-        }.contains(uri.host))
+        }.contains(uri.host)) {
       return null;
+    }
     if (!RegExp(
       r'^/[\w./-]+\.(?:png|jpe?g|webp|avif)$',
       caseSensitive: false,
-    ).hasMatch(uri.path))
+    ).hasMatch(uri.path)) {
       return null;
+    }
     return uri.toString();
   }
 

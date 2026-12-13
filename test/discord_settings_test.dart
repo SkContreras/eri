@@ -1,5 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/views/widgets/settings/discord_settings.dart';
@@ -13,17 +13,15 @@ void main() {
       var options = const DiscordOptions(applicationId: '');
       await tester.pumpWidget(
         fluent.FluentApp(
-          home: Material(
-            child: SingleChildScrollView(
-              child: StatefulBuilder(
-                builder: (context, setState) => DiscordSettings(
-                  options: options,
-                  es: true,
-                  openPortal: () async {},
-                  save: (next) async {
-                    setState(() => options = DiscordOptions.read(next.toMap()));
-                  },
-                ),
+          home: SingleChildScrollView(
+            child: StatefulBuilder(
+              builder: (context, setState) => DiscordSettings(
+                options: options,
+                es: true,
+                openPortal: () async {},
+                save: (next) async {
+                  setState(() => options = DiscordOptions.read(next.toMap()));
+                },
               ),
             ),
           ),

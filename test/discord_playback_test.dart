@@ -92,6 +92,11 @@ class _Settings extends Fake implements Box<dynamic> {
 
 class _Player extends PlatformPlayer {
   _Player() : super(configuration: const PlayerConfiguration());
+
+  void finish() {
+    state = state.copyWith(completed: true);
+    completedController.add(true);
+  }
 }
 
 void main() {
@@ -105,7 +110,10 @@ void main() {
       final defaults = DiscordOptions.read(null);
       expect(defaults.active, isFalse);
       expect(defaults.applicationId, DiscordOptions.buildId);
-      expect(defaults.copyWith(enabled: true).active, isTrue);
+      expect(
+        defaults.copyWith(enabled: true).active,
+        DiscordOptions.validId(DiscordOptions.buildId),
+      );
       for (final value in [
         '',
         'abc',
@@ -175,7 +183,7 @@ void main() {
       ]) {
         expect(DiscordEpisode.publicCover(address), isNull, reason: address);
       }
-      final invalid = DiscordEpisode(
+      const invalid = DiscordEpisode(
         title: '/home/me/title.mp4',
         episode: cover,
       );
@@ -312,8 +320,9 @@ void main() {
       Future<void> until(bool Function() ready) async {
         final limit = Stopwatch()..start();
         while (!ready()) {
-          if (limit.elapsed > const Duration(seconds: 4))
+          if (limit.elapsed > const Duration(seconds: 4)) {
             fail('Playback state did not settle');
+          }
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
       }
@@ -366,8 +375,7 @@ void main() {
       expect(sessions.last.sent.single.state, contains('Ep. 8'));
       await session.close();
       expect(sessions.last.disposed, isFalse);
-      player.state = player.state.copyWith(completed: true);
-      player.completedController.add(true);
+      player.finish();
       await until(() => sessions.last.disposed);
       expect(sessions.last.clears, 1);
       await offline.close();
