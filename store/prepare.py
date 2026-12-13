@@ -1,0 +1,141 @@
+"""Build a fresh Windows Flutter project from a small, explicit source list."""
+
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = ROOT / 'build' / 'microsoft-store'
+# The Store boundary is the set of inputs, never a UI flag or a blacklist of
+# provider names. Adding a new community source cannot opt it into this build.
+SOURCES = (
+    'data/services/episode_progress.dart',
+    'data/services/open_animation.dart',
+    'services/media/episode_render_mode.dart',
+    'services/media/playback_shutdown.dart',
+    'views/widgets/shell/desktop_theme.dart',
+    'views/widgets/shell/empty_section.dart',
+    'views/widgets/shell/eri_wordmark.dart',
+    'views/widgets/shell/section_heading.dart',
+    'store/main.dart',
+    'store/library.dart',
+    'store/media_files.dart',
+    'store/player.dart',
+    'store/home.dart',
+    'store/dialogs.dart',
+)
+ASSETS = {
+    'assets/icon/sameeri.png': 'assets/icon/sameeri.png',
+    'docs/pruebas/cadencia-60fps/cadence-24.mp4': 'assets/sample.mp4',
+    'store/privacy.es.txt': 'assets/privacy.es.txt',
+    'store/privacy.en.txt': 'assets/privacy.en.txt',
+    'LICENSE': 'assets/LICENSE.txt',
+    'store/pubspec.lock': 'pubspec.lock',
+    'analysis_options.yaml': 'analysis_options.yaml',
+    'windows/runner/resources/app_icon.ico': 'windows/runner/resources/app_icon.ico',
+}
+
+
+def app_version(root=ROOT):
+    match = re.search(r'^version:\s*(\d+\.\d+\.\d+\+\d+)\s*$',
+                      (root / 'pubspec.yaml').read_text(encoding='utf8'), re.M)
+    if not match:
+        raise ValueError('Se esperaba X.Y.Z+BUILD en pubspec.yaml')
+    return match[1]
+
+
+def copy_file(root, stage, src, dest):
+    source = root / src
+    if not source.is_file() or source.resolve() != source.absolute():
+        raise ValueError(f'Entrada ausente o enlace simbólico: {src}')
+    target = stage / dest
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
+def source_files(stage, root=ROOT):
+    for path in SOURCES:
+        copy_file(root, stage, 'lib/' + path, 'lib/' + path)
+    (stage / 'lib/main.dart').write_text(
+        "import 'package:jiruhub/store/main.dart' as store;\n\nvoid main() => store.main();\n",
+        encoding='utf8')
+    for src, dest in ASSETS.items():
+        copy_file(root, stage, src, dest)
+    for test in (root / 'test/store').glob('*_test.dart'):
+        copy_file(root, stage, test.relative_to(root), 'test/' + test.name)
+    template = (root / 'store/pubspec.yaml.in').read_text(encoding='utf8')
+    (stage / 'pubspec.yaml').write_text(template.replace('@APP_VERSION@', app_version(root)),
+                                      encoding='utf8')
+
+    # Keep Sameeri's patched native shutdown. media_kit declares an HLS
+    # JavaScript asset for browsers even on Windows. Leave it out at source.
+    media = Path('third_party/media_kit')
+    for path in (root / media / 'lib').rglob('*.dart'):
+        copy_file(root, stage, path.relative_to(root), path.relative_to(root))
+    copy_file(root, stage, media / 'LICENSE', media / 'LICENSE')
+    spec = (root / media / 'pubspec.yaml').read_text(encoding='utf8')
+    spec, count = re.subn(r'\nflutter:\n  assets:\n    - assets/web/\s*\Z', '\n', spec)
+    if count != 1:
+        raise ValueError('Revisar los recursos de la nueva versión de media_kit')
+    (stage / media / 'pubspec.yaml').write_text(spec, encoding='utf8')
+
+
+def replace_once(path, old, new):
+    original = path.read_text(encoding='utf8')
+    if original.count(old) != 1:
+        raise ValueError(f'Revisar la plantilla de Flutter en {path.name}')
+    path.write_text(original.replace(old, new), encoding='utf8')
+
+
+def create_runner(stage):
+    # A stock runner has no links to the community WebView, debug windows,
+    # extension channel, or scene clipboard. Keep a distinct profile root.
+    with tempfile.TemporaryDirectory() as temporary:
+        scaffold = Path(temporary) / 'app'
+        subprocess.run([shutil.which('flutter') or 'flutter', '--no-version-check',
+                        'create', '--empty', '--offline', '--no-pub', '--platforms=windows',
+                        '--project-name=sameeri_store', '--org=com.skcontreras', str(scaffold)],
+                       check=True)
+        shutil.copytree(scaffold / 'windows', stage / 'windows')
+    runner = stage / 'windows/runner'
+    replace_once(runner / 'main.cpp', 'L"sameeri_store"', 'L"Sameeri"')
+    resource = runner / 'Runner.rc'
+    replace_once(resource, '"CompanyName", "com.skcontreras"', '"CompanyName", "SkContreras"')
+    replace_once(resource, '"FileDescription", "sameeri_store"', '"FileDescription", "Sameeri"')
+    replace_once(resource, '"ProductName", "sameeri_store"', '"ProductName", "Sameeri Store"')
+    # Include the MSVC redistributables in both the portable test and MSIX.
+    marker = 'install(TARGETS ${BINARY_NAME} RUNTIME'
+    replace_once(stage / 'windows/CMakeLists.txt', marker, '''
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+include(InstallRequiredSystemLibraries)
+if(NOT CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+  message(FATAL_ERROR "VC++ runtime is required for this package")
+endif()
+install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+
+''' + marker)
+
+
+def prepare():
+    if PROJECT.parent.is_symlink() or PROJECT.is_symlink():
+        raise ValueError('La carpeta de compilación no debe ser un enlace')
+    marker = PROJECT / '.sameeri-generated'
+    if PROJECT.exists():
+        if not marker.is_file():
+            raise ValueError(f'Directorio ajeno a la compilación: {PROJECT}')
+        shutil.rmtree(PROJECT)
+    PROJECT.mkdir(parents=True)
+    marker.touch()
+    create_runner(PROJECT)
+    source_files(PROJECT)
+    print('Proyecto aislado:', PROJECT)
+
+
+if __name__ == '__main__':
+    os.chdir(ROOT)
+    prepare()

@@ -1,0 +1,40 @@
+name: jiruhub
+description: Sameeri for Windows. Personal video library and licensed shorts.
+publish_to: "none"
+version: @APP_VERSION@
+
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  crypto: 3.0.3
+  file_picker: 6.2.1
+  flutter_secure_storage: 9.2.4
+  media_kit: 1.2.6
+  media_kit_video: 2.0.1
+  media_kit_libs_windows_video: 1.0.11
+  path: 1.9.1
+  path_provider: 2.1.4
+
+dependency_overrides:
+  media_kit:
+    path: third_party/media_kit
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 3.0.2
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/sameeri.png
+    - assets/sample.mp4
+    - assets/privacy.es.txt
+    - assets/privacy.en.txt
+    - assets/LICENSE.txt

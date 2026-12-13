@@ -1,0 +1,22 @@
+Privacidad de Sameeri para Microsoft Store
+13 de diciembre de 2026
+
+Esta edición funciona sin cuenta. Sameeri no incluye publicidad, analítica ni seguimiento. El proyecto no recibe tu biblioteca, archivos personales ni historial de reproducción.
+
+Datos guardados en el equipo
+
+Al elegir vídeos, la aplicación lee los archivos seleccionados para comprobar el formato y reproducirlos. Guarda las rutas, los favoritos, el progreso y los identificadores de cortos en el perfil de Windows mediante el almacenamiento seguro de Windows (DPAPI). No copia tus vídeos personales. Las copias de los cortos públicos se guardan por separado, sin cifrado, en la caché local.
+
+Conexiones opcionales
+
+Pegar una dirección o elegir un título en Agregar fuente solo compara el texto en el equipo. Al pulsar Descargar y agregar, la aplicación pide el original al servidor de Wikimedia por HTTPS. Wikimedia recibe la dirección IP, el nombre del archivo y el identificador de la aplicación. No se envían el texto pegado, las rutas ni tus preferencias. Puedes cancelar o usar únicamente archivos locales. Consulta https://foundation.wikimedia.org/wiki/Policy:Privacy_policy
+
+Tus controles
+
+En Mi biblioteca puedes buscar y revisar las entradas, cambiar los favoritos, borrar el progreso o quitar un título y su copia descargada. Más opciones → Vaciar biblioteca elimina las entradas, el historial y los cortos descargados. Tus archivos originales se conservan. No se pide acceso a tu cuenta de Microsoft.
+
+Para consultas sobre privacidad, contacta con SkContreras en https://github.com/SkContreras/eri/issues. Este canal es público. Evita publicar datos personales, nombres de archivos y capturas que expongan tu historial.
+
+Software y obras
+
+Sameeri deriva de JiruHub y se ofrece bajo la licencia GNU AGPL v3. Consulta las licencias desde esta ventana. Las fichas de Caminandes incluyen los autores, la procedencia y las condiciones de cada obra. Sus creadores y Wikimedia no patrocinan esta aplicación.

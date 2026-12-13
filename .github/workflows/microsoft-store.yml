@@ -1,0 +1,73 @@
+name: Sameeri para Microsoft Store
+
+on:
+  push:
+    branches: [main, 'codex/edicion-microsoft-store']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-store:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preparar la versión de Flutter del proyecto
+        shell: pwsh
+        run: |
+          $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
+          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+      - name: Probar, compilar e inspeccionar el ZIP y el MSIX
+        shell: pwsh
+        env:
+          STORE_IDENTITY_NAME: ${{ github.ref == 'refs/heads/main' && vars.STORE_IDENTITY_NAME || '' }}
+          STORE_PUBLISHER: ${{ github.ref == 'refs/heads/main' && vars.STORE_PUBLISHER || '' }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ github.ref == 'refs/heads/main' && vars.STORE_PUBLISHER_DISPLAY_NAME || '' }}
+          STORE_DISPLAY_NAME: ${{ github.ref == 'refs/heads/main' && vars.STORE_DISPLAY_NAME || '' }}
+        run: ./store/build.ps1
+      - name: Probar dos arranques del ZIP con un perfil independiente
+        shell: pwsh
+        run: ./store/smoke.ps1
+      - name: Resumir el tipo de paquete
+        shell: pwsh
+        run: |
+          $audit = Get-Content 'build/microsoft-store/artifacts/audit.json' -Raw | ConvertFrom-Json
+          "### Sameeri $($audit.app_version) · MSIX $($audit.msix_version) · x64" >> $env:GITHUB_STEP_SUMMARY
+          if ($audit.preview) {
+            "**Vista previa con identidad de prueba. No enviar este MSIX a Partner Center.**" >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            "**Candidato con identidad de Partner Center. Falta la revisión y certificación.**" >> $env:GITHUB_STEP_SUMMARY
+          }
+          "Para probar la aplicación, descarga el ZIP portátil y extrae todo su contenido. El MSIX no está firmado." >> $env:GITHUB_STEP_SUMMARY
+          "Consulta [la guía de Store]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_SHA/docs/microsoft-store.md)." >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-store-portable-windows-x64
+          path: |
+            build/microsoft-store/artifacts/*.zip
+            build/microsoft-store/artifacts/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-msix-x64
+          path: |
+            build/microsoft-store/artifacts/*.msix
+            build/microsoft-store/artifacts/*.msix.sha256
+            build/microsoft-store/artifacts/audit.json
+            build/microsoft-store/artifacts/AppxManifest.xml
+          if-no-files-found: error
+          compression-level: 0

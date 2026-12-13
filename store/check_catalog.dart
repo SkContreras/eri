@@ -25,13 +25,19 @@ Future<void> main() async {
           .bind(
             response.timeout(const Duration(seconds: 20)).map((chunk) {
               size += chunk.length;
-              if (size > 80 * 1024 * 1024)
+              if (size > 80 * 1024 * 1024) {
                 throw const FormatException('Too large');
+              }
               return chunk;
             }),
           )
           .first;
-      print('${film.title} · $size bytes · SHA-256 $digest');
+      stdout.writeln('${film.title} · $size bytes · SHA-256 $digest');
+      if (size != film.bytes || digest.toString() != film.sha256) {
+        throw const FormatException(
+          'El original cambió. Revisar obra y licencia.',
+        );
+      }
     } catch (error) {
       stderr.writeln('${film.title} · $error');
       exitCode = 1;

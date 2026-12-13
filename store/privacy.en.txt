@@ -1,0 +1,22 @@
+Sameeri privacy for Microsoft Store
+December 13, 2026
+
+This edition works without an account. Sameeri has no advertising, analytics or tracking. The project does not receive your library, personal files or playback history.
+
+On your device
+
+When you choose videos, the app reads the selected files to check their format and play them. Windows secure storage (DPAPI) protects paths, favorites, progress and short film identifiers in your Windows profile. The app does not copy your personal videos. Downloaded copies of public shorts are stored separately, unencrypted, in your local cache.
+
+Optional connections
+
+Pasting an address or selecting a title in Add source only checks the text on your device. When you choose Download and add, the app requests the original from Wikimedia over HTTPS. Wikimedia receives your IP address, the requested file name and the app identifier. The app does not send the pasted text, your paths or your preferences. You can cancel or use only local files. See https://foundation.wikimedia.org/wiki/Policy:Privacy_policy
+
+Your controls
+
+In My library you can search and review entries, change favorites, clear progress or remove a title and its downloaded copy. More options → Clear library removes all entries, history and downloaded shorts. Your original files are kept. The app does not request access to your Microsoft account.
+
+For privacy questions contact SkContreras at https://github.com/SkContreras/eri/issues. This channel is public. Do not post personal details, file names or screenshots showing your viewing history.
+
+Software and works
+
+Sameeri is based on JiruHub and is available under GNU AGPL v3. You can read the licenses in this window. Each Caminandes listing includes the authors, source and license. The creators and Wikimedia do not endorse this application.
