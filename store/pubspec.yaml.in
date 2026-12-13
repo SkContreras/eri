@@ -41,3 +41,5 @@ flutter:
     - assets/LICENSE.txt
     - assets/SOURCES.txt
     - assets/GPL-3.0.txt
+    - assets/LGPL-2.1.txt
+    - assets/LGPL-3.0.txt

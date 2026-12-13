@@ -203,9 +203,7 @@ class NativePlayer extends PlatformPlayer {
       // In file-only mode the caller can disable access-references. In that
       // case mpv correctly rejects even our own temporary playlist. Pass the
       // files as individual arguments without re-enabling playlist parsing.
-      final localOnly = configuration.protocolWhitelist.length == 1 &&
-          configuration.protocolWhitelist.first == 'file';
-      if (localOnly || playlist.any((media) => media.uri.startsWith('fd://'))) {
+      if (_localOnly || playlist.any((media) => media.uri.startsWith('fd://'))) {
         // The fd:// scheme is used to reference content:// URIs on Android.
         // The loadlist command does not support this by default, yielding "Refusing to load potentially unsafe URL from a playlist."
         // So, we fallback to loading each file individually.
@@ -2346,10 +2344,18 @@ class NativePlayer extends PlatformPlayer {
     }
   }
 
+  bool get _localOnly =>
+      configuration.protocolWhitelist.length == 1 &&
+      configuration.protocolWhitelist.first == 'file';
+
   Future<void> _create() {
     return lock.synchronized(() async {
       // The options which must be set before [MPV.mpv_initialize].
       final options = <String, String>{
+        if (_localOnly) ...{
+          'config': 'no',
+          'load-scripts': 'no',
+        },
         // Set --vid=no by default to prevent redundant video decoding.
         // [VideoController] internally sets --vid=auto upon attachment to enable video rendering & decoding.
         if (!test) 'vid': 'no',

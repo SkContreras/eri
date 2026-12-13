@@ -35,6 +35,13 @@ void main() {
       'libmpv',
       'FFmpeg',
     ], await rootBundle.loadString('assets/GPL-3.0.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'libmpv',
+    ], await rootBundle.loadString('assets/LGPL-2.1.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'libmpv',
+      'FFmpeg',
+    ], await rootBundle.loadString('assets/LGPL-3.0.txt'));
   });
   runApp(const StoreApp());
 }

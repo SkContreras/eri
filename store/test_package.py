@@ -31,6 +31,8 @@ class PackageTest(unittest.TestCase):
         self.assertIn('assets/privacy.es.txt', paths)
         self.assertIn('assets/privacy.en.txt', paths)
         self.assertIn('assets/GPL-3.0.txt', paths)
+        self.assertIn('assets/LGPL-2.1.txt', paths)
+        self.assertIn('assets/LGPL-3.0.txt', paths)
         self.assertIn('assets/SOURCES.txt', paths)
         self.assertNotIn('lib/utils/url_source.dart', paths)
         self.assertNotIn('assets/web', (self.folder / 'third_party/media_kit/pubspec.yaml')
@@ -94,6 +96,20 @@ class PackageTest(unittest.TestCase):
         for key, value in [('STORE_IDENTITY_NAME', 'bad id'), ('STORE_PUBLISHER', 'Test')]:
             with self.assertRaises(ValueError):
                 package.identity({**env, key: value})
+
+    def test_modified_native_player_is_rejected(self):
+        player = self.folder / 'libmpv-2.dll'
+        data = b'-Djavascript=disabled -Dlua=disabled -Dgpl=false'
+        player.write_bytes(data)
+        with self.assertRaises(ValueError):
+            package.verify_player(player)
+        with patch.object(package, 'PLAYER_SHA256', hashlib.sha256(data).hexdigest()):
+            package.verify_player(player)
+        data = data.replace(b'javascript=disabled', b'javascript=enabled')
+        player.write_bytes(data)
+        with patch.object(package, 'PLAYER_SHA256', hashlib.sha256(data).hexdigest()):
+            with self.assertRaises(ValueError):
+                package.verify_player(player)
 
     def test_ascending_version_and_reserved_digit(self):
         self.assertEqual(package.version(65535), '1.0.65535.0')

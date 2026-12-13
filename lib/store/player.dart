@@ -34,7 +34,8 @@ Future<void> configureLocalPlayer(Player player) async {
   await native.setProperty('access-references', 'no');
   await native.setProperty('ordered-chapters', 'no');
   await native.setProperty('cache-on-disk', 'no');
-  await native.setProperty('ytdl', 'no');
+  // The Store DLL has no Lua scripting or ytdl option.
+  if (!Platform.isWindows) await native.setProperty('ytdl', 'no');
 }
 
 class LocalPlayer extends StatefulWidget {
@@ -88,7 +89,9 @@ class _LocalPlayerState extends State<LocalPlayer> {
       final video = _video = VideoController(
         player,
         configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: render.hardware,
+          // The pinned Windows build has no OpenGL or scripting backends.
+          // Use media_kit's pixel buffer and allow GPU decoding via auto-copy.
+          enableHardwareAcceleration: !Platform.isWindows && render.hardware,
           hwdec: render.hwdec,
         ),
       );

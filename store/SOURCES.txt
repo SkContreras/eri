@@ -28,14 +28,24 @@ The modified media_kit source is in third_party/media_kit.
 Reproductor nativo · Native player
 media_kit_libs_windows_video 1.0.11
 https://pub.dev/packages/media_kit_libs_windows_video/versions/1.0.11
-libmpv-2.dll, mpv, FFmpeg
-Se incluye una copia de la GNU GPL v3 en GPL-3.0.txt.
-A copy of the GNU GPL v3 is provided in GPL-3.0.txt.
-https://github.com/media-kit/libmpv-win32-video-build/releases/tag/2023-09-24
-https://github.com/mpv-player/mpv/tree/652a1dd90711839acdccc08004056d25514ef2d8
-https://github.com/media-kit/libmpv-win32-video-cmake/tree/f5a6f879c9b8bef6a73e52c8c0f35e51636c96e5
+Esta edición usa otra compilación de libmpv-2.dll. Consulta la selección
+del archivo y su huella SHA-256 en store/native_player.cmake.
+This edition selects a separate build of libmpv-2.dll. The archive and
+its SHA-256 are pinned in store/native_player.cmake.
+
+mpv 0.42.0 (-Dgpl=false, LGPL 2.1 or later) · The mpv developers
+https://github.com/mpv-player/mpv/tree/b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+FFmpeg 9.1 (--disable-gpl --disable-nonfree --enable-version3, LGPL 3 or later)
+Copyright the FFmpeg developers
 https://ffmpeg.org/
-https://github.com/FFmpeg/FFmpeg
+https://github.com/FFmpeg/FFmpeg/tree/74e4393595cf2b5857f0da925c4e0dd74ea306e5
+Textos incluidos · Included license texts
+LGPL-2.1.txt, LGPL-3.0.txt, GPL-3.0.txt
+
+Fuentes, parches y compilación del reproductor · Sources, patches and build
+https://github.com/media-kit/libmpv-win32-video-cmake/tree/db25acb742186a801daa136a22dc99284f473464
+https://github.com/media-kit/libmpv-win32-video-cmake/releases/tag/20261123
+https://github.com/media-kit/libmpv-win32-video-cmake/releases/download/20261123/build-x86_64.json
 
 ANGLE · Copyright The ANGLE Project Authors
 https://github.com/alexmercerind/flutter-windows-ANGLE-OpenGL-ES/releases/tag/v1.0.1

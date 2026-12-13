@@ -44,6 +44,8 @@ void main() {
         await native.setProperty('vo', 'null');
         await native.setProperty('ao', 'null');
         await configureLocalPlayer(player);
+        expect(await native.getProperty('load-scripts'), 'no');
+        expect(await native.getProperty('config'), 'no');
         expect(await native.getProperty('cache-on-disk'), 'no');
         expect(await native.getProperty('sub-auto'), 'no');
         expect(await native.getProperty('access-references'), 'no');

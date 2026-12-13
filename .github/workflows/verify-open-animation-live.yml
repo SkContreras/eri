@@ -1,11 +1,13 @@
 name: Verificar fuente pública de animación
 on:
   push:
-    branches: ['feat/episode-downloads', 'codex/edicion-microsoft-store']
+    branches: [main, 'feat/episode-downloads', 'codex/edicion-microsoft-store']
     paths:
       - 'extensions/eriopenanimation.js'
       - 'lib/data/services/open_animation.dart'
       - 'store/check_catalog.dart'
+      - 'store/native_player.cmake'
+      - 'test/store/live_catalog_test.dart'
       - 'tools/open_animation/**'
       - '.github/workflows/verify-open-animation-live.yml'
   workflow_dispatch:
@@ -13,7 +15,7 @@ permissions:
   contents: read
 jobs:
   public-media:
-    if: github.ref != 'refs/heads/codex/edicion-microsoft-store'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feat/episode-downloads'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -26,18 +28,31 @@ jobs:
       - name: Comprobar MP4 publicados (lectura parcial)
         run: node tools/open_animation/live-check.cjs
   store-originals:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/codex/edicion-microsoft-store'
-    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/feat/episode-downloads'
+    runs-on: windows-2022
     timeout-minutes: 10
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Preparar Flutter y las dependencias del proyecto
+        shell: pwsh
         run: |
-          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
-          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
+          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
       - run: flutter pub get --enforce-lockfile
-      - name: Verificar los originales con licencia abierta
-        run: dart store/check_catalog.dart
+      - name: Descargar, comprobar y reproducir los tres originales con el motor de Store
+        shell: pwsh
+        run: |
+          Push-Location $env:RUNNER_TEMP
+          try {
+            cmake -P "$env:GITHUB_WORKSPACE/store/native_player.cmake"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:SAMEERI_STORE_LIBMPV = (Resolve-Path 'libmpv/libmpv-2.dll').Path
+          } finally { Pop-Location }
+          $env:SAMEERI_STORE_CHECK_CATALOG = '1'
+          flutter test --no-pub --reporter expanded test/store/live_catalog_test.dart

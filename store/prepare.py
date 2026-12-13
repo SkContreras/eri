@@ -40,6 +40,8 @@ ASSETS = {
     'LICENSE': 'assets/LICENSE.txt',
     'store/SOURCES.txt': 'assets/SOURCES.txt',
     'store/GPL-3.0.txt': 'assets/GPL-3.0.txt',
+    'store/LGPL-2.1.txt': 'assets/LGPL-2.1.txt',
+    'store/LGPL-3.0.txt': 'assets/LGPL-3.0.txt',
     'store/pubspec.lock': 'pubspec.lock',
     'store/windows_test.dart.in': 'integration_test/windows_test.dart',
     'analysis_options.yaml': 'analysis_options.yaml',
@@ -101,19 +103,34 @@ def replace_once(path, old, new):
     path.write_text(original.replace(old, new), encoding='utf8')
 
 
-def windows_assets(stage=PROJECT):
-    """Stage wakelock_plus without its browser-only no_sleep.js.
-
-    Run after pub has verified the hosted tarball against store/pubspec.lock.
-    Do not modify the Pub cache. Keep the license and the Dart implementation.
-    A second offline locked resolution checks the generated local override.
-    """
+def pub_source(stage, plugin):
     config = json.loads((stage / '.dart_tool/package_config.json').read_text(encoding='utf8'))
-    plugin = 'wakelock_plus'
     uri = urlsplit(next(pkg['rootUri'] for pkg in config['packages'] if pkg['name'] == plugin))
     if uri.scheme != 'file' or uri.netloc:
         raise ValueError('Se esperaba un paquete local en la caché de Pub')
-    source = Path(url2pathname(uri.path)).resolve()
+    return Path(url2pathname(uri.path)).resolve()
+
+
+def override_package(stage, plugin, dependency, result):
+    replace_once(stage / 'pubspec.yaml', 'dependency_overrides:\n',
+                 f'dependency_overrides:\n  {plugin}:\n    path: third_party/{plugin}\n')
+    lock = stage / 'pubspec.lock'
+    old = lock.read_text(encoding='utf8')
+    updated, count = re.subn(
+        rf'  {plugin}:\n    dependency: {dependency}\n    description:\n'
+        rf'      name: {plugin}\n      sha256: "?[a-f0-9]{{64}}"?\n'
+        r'      url: "https://pub\.dev"\n    source: hosted\n',
+        f'  {plugin}:\n    dependency: "{result}"\n    description:\n'
+        f'      path: "third_party/{plugin}"\n      relative: true\n    source: path\n', old)
+    if count != 1:
+        raise ValueError(f'Revisar la versión bloqueada de {plugin}')
+    lock.write_text(updated, encoding='utf8')
+
+
+def windows_assets(stage=PROJECT):
+    """Use verified package copies, leaving the shared Pub cache unchanged."""
+    plugin = 'wakelock_plus'
+    source = pub_source(stage, plugin)
     spec = (source / 'pubspec.yaml').read_text(encoding='utf8')
     spec, count = re.subn(r'\n  assets:\n    - assets/no_sleep\.js\s*\Z', '\n', spec)
     if count != 1:
@@ -123,19 +140,24 @@ def windows_assets(stage=PROJECT):
         copy_file(source, local, path.relative_to(source), path.relative_to(source))
     copy_file(source, local, 'LICENSE', 'LICENSE')
     (local / 'pubspec.yaml').write_text(spec, encoding='utf8')
-    replace_once(stage / 'pubspec.yaml', 'dependency_overrides:\n',
-                 'dependency_overrides:\n  wakelock_plus:\n    path: third_party/wakelock_plus\n')
-    lock = stage / 'pubspec.lock'
-    old = lock.read_text(encoding='utf8')
-    updated, count = re.subn(
-        r'  wakelock_plus:\n    dependency: transitive\n    description:\n'
-        r'      name: wakelock_plus\n      sha256: "?[a-f0-9]{64}"?\n'
-        r'      url: "https://pub\.dev"\n    source: hosted\n',
-        '  wakelock_plus:\n    dependency: "direct overridden"\n    description:\n'
-        '      path: "third_party/wakelock_plus"\n      relative: true\n    source: path\n', old)
-    if count != 1:
-        raise ValueError('Revisar la versión bloqueada de wakelock_plus')
-    lock.write_text(updated, encoding='utf8')
+    override_package(stage, plugin, 'transitive', 'direct overridden')
+
+
+def native_player(stage=PROJECT):
+    """Keep the plugin bridge. Pin the Windows x64 player without JS or Lua."""
+    plugin = 'media_kit_libs_windows_video'
+    source = pub_source(stage, plugin)
+    local = stage / 'third_party' / plugin
+    for path in ('pubspec.yaml', 'LICENSE', f'windows/{plugin}_plugin_c_api.cpp',
+                 f'windows/include/{plugin}/{plugin}_plugin_c_api.h'):
+        copy_file(source, local, path, path)
+    cmake = (source / 'windows/CMakeLists.txt').read_text(encoding='utf8')
+    start = cmake.index('function(download_and_verify ')
+    end = cmake.index(f'set(PLUGIN_NAME "{plugin}_plugin")', start)
+    pinned = (ROOT / 'store/native_player.cmake').read_text(encoding='utf8')
+    (local / 'windows/CMakeLists.txt').write_text(
+        cmake[:start] + pinned + '\n' + cmake[end:], encoding='utf8')
+    override_package(stage, plugin, '"direct main"', 'direct main')
 
 
 def create_runner(stage):
@@ -191,6 +213,7 @@ if __name__ == '__main__':
     os.chdir(ROOT)
     if sys.argv[1:] == ['--windows-assets']:
         windows_assets()
+        native_player()
     elif len(sys.argv) == 1:
         prepare()
     else:

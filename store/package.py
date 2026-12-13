@@ -17,6 +17,7 @@ RELEASE = PROJECT / 'build/windows/x64/runner/Release'
 LAYOUT = PROJECT / 'layout'
 OUTPUT = PROJECT / 'artifacts'
 EXE = 'sameeri_store.exe'
+PLAYER_SHA256 = '02294dae539c811a4439e6947f057df43fec7efe2386ce84148e91939600520c'
 IDENTITY_FIELDS = ('STORE_IDENTITY_NAME', 'STORE_PUBLISHER',
                    'STORE_PUBLISHER_DISPLAY_NAME', 'STORE_DISPLAY_NAME')
 XMLNS = 'http://schemas.microsoft.com/appx/manifest/foundation/windows10'
@@ -33,6 +34,7 @@ REQUIRED = {
         'fonts/MaterialIcons-Regular.otf', 'assets/sample.mp4',
         'assets/privacy.es.txt', 'assets/privacy.en.txt', 'assets/LICENSE.txt',
         'assets/SOURCES.txt', 'assets/GPL-3.0.txt',
+        'assets/LGPL-2.1.txt', 'assets/LGPL-3.0.txt',
     )),
 }
 OPTIONAL = {
@@ -125,6 +127,15 @@ def check_code(data):
             raise ValueError(f'Código comunitario inesperado en el binario: {marker}')
 
 
+def verify_player(path):
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != PLAYER_SHA256:
+        raise ValueError('Cambió libmpv. Revisar licencia, código fuente y opciones de compilación.')
+    required = (b'-Djavascript=disabled', b'-Dlua=disabled', b'-Dgpl=false')
+    if any(flag not in data for flag in required):
+        raise ValueError('Compilación de libmpv no admitida.')
+
+
 def release_files(release):
     allowed = {path.lower() for path in REQUIRED | OPTIONAL}
     files = {}
@@ -177,6 +188,7 @@ def build():
     package_version = version(int(os.getenv('GITHUB_RUN_NUMBER', '1')))
     edition = 'preview' if product.preview else 'partner-center'
     files = release_files(RELEASE)
+    verify_player(RELEASE / 'libmpv-2.dll')
     hashes = {name: digest(file) for name, file in files.items()}
     OUTPUT.mkdir()
     LAYOUT.mkdir()
@@ -203,6 +215,7 @@ def build():
         'identity': product.name, 'preview': product.preview, 'signed': False,
         'edition': edition, 'app_version': app_version(), 'msix_version': package_version,
         'commit': os.environ.get('GITHUB_SHA'), 'capabilities': ['runFullTrust'],
+        'player': {'mpv': '0.42.0', 'ffmpeg': '9.1', 'javascript': False, 'lua': False},
         'files_sha256': hashes, 'archives_sha256': {},
     }
     for artifact in [msix, portable]:
