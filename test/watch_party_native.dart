@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
+import 'package:jiruhub/services/watch_party/tempo.dart';
 import 'package:media_kit/media_kit.dart';
 
 Future<void> _wait(bool Function() condition, String reason) async {
@@ -120,6 +121,26 @@ void registerNativePartyTest() {
         final pauseError = delta();
         await host.leave();
         await _wait(() => guest.phase == PartyPhase.ended, 'Room cleanup');
+        // Check the speed on libmpv itself, not just the player state cache.
+        final engine = follower.platform as NativePlayer;
+        final original = follower.state.rate;
+        Future<void>? applied;
+        final tempo = PartyTempo((value) {
+          applied = follower.setRate(value ?? original);
+        });
+        try {
+          tempo.adjust(180, original);
+          await applied!;
+          final adjusted = double.parse(await engine.getProperty('speed'));
+          expect(adjusted, closeTo(original * 1.04, .001));
+        } finally {
+          tempo.clear();
+          await applied!;
+        }
+        final restored = double.parse(await engine.getProperty('speed'));
+        expect(restored, closeTo(original, .001));
+        // ignore: avoid_print
+        print('ERI_PARTY_NATIVE tempo=ok restored=$restored');
         // ignore: avoid_print
         print(
           'ERI_PARTY_NATIVE players=2 seek_ms=$seekError playing_ms=$playError paused_ms=$pauseError',

@@ -98,17 +98,15 @@ Future<void> waitFor(bool Function() ready) async {
 }
 
 void main() {
-  test(
-    'live starts compensate once without seeking during normal playback',
-    () {
-      final paused = PartyFrame(partyDigest('x'), 5000, 10000, false, 1);
-      final active = PartyFrame(paused.episode, 5000, 10000, true, 1);
-      expect(active.correction(paused, 90, liveStart: true), 5090);
-      expect(active.correction(active, 90, liveStart: true), isNull);
-      expect(active.correction(paused, 35, liveStart: true), isNull);
-      expect(active.correction(paused, 90), isNull);
-    },
-  );
+  test('small startup drift never triggers a costly seek', () {
+    final paused = PartyFrame(partyDigest('x'), 5000, 10000, false, 1);
+    final active = PartyFrame(paused.episode, 5000, 10000, true, 1);
+    expect(active.correction(paused, 230), isNull);
+    expect(active.correction(paused, 450), isNull);
+    expect(active.correction(paused, 451), 5451);
+    expect(active.correction(active, 90), isNull);
+    expect(active.correction(paused, 90), isNull);
+  });
   test('temporary speed is bounded, restores, and cancels on a large jump', () {
     fakeAsync((time) {
       final values = <double?>[];
@@ -128,7 +126,12 @@ void main() {
       expect(values.last, isNull);
       tempo.adjust(200, 3);
       expect(values.last, isNull);
+      tempo.adjust(250, 1);
+      expect(values.last, closeTo(1.05, .001));
+      tempo.adjust(-60, 1);
+      expect(values.last, isNull);
       tempo.adjust(-300, 1);
+      expect(values.last, closeTo(.95, .001));
       time.elapse(const Duration(milliseconds: 6500));
       expect(values.last, isNull);
       expect(time.nonPeriodicTimerCount, 0);

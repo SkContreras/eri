@@ -403,7 +403,6 @@ class PartySession {
           final seek = remote.correction(
             now,
             _age.elapsedMilliseconds + _delay,
-            liveStart: _liveSample && !now.playing && remote.playing,
           );
           if (seek != null) {
             _tempo?.clear();
@@ -417,7 +416,23 @@ class PartySession {
           if (!current()) continue;
           final next = player.read();
           if (next == null || !remote.matches(next)) continue;
-          if (remote.playing && !next.playing) await player.play();
+          if (remote.playing && !next.playing) {
+            await player.play();
+            // Measure once the decoder actually starts. Seeking for network-sized
+            // errors can take longer than the whole offset, especially on HTTP.
+            if (current() && _liveSample && _tempo != null) {
+              final started = player.read();
+              if (started != null &&
+                  started.playing &&
+                  remote.matches(started)) {
+                _tempo.adjust(
+                  remote.target(_age.elapsedMilliseconds + _delay) -
+                      started.position,
+                  remote.rate,
+                );
+              }
+            }
+          }
           if (current()) _set(PartyPhase.synced);
         } catch (_) {
           if (current()) _set(PartyPhase.waiting);

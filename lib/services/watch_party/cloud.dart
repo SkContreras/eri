@@ -99,7 +99,7 @@ class PartyCloud {
       // This is one extra broadcast per resume, without an API write.
       if (state?.playing == true && _sentPlaying != true) {
         _settle?.cancel();
-        _settle = Timer(const Duration(milliseconds: 1250), () {
+        _settle = Timer(const Duration(milliseconds: 800), () {
           if (_people > 1 && live) _sendFrame();
         });
       } else if (state?.playing != true) {
