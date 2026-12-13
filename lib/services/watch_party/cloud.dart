@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 import 'cloud_config.dart';
 import 'protocol.dart';
 
@@ -9,8 +11,8 @@ typedef PartyData = Map<String, dynamic>;
 typedef PartyRequest = Future<PartyData> Function(PartyData);
 typedef PartyListen = Future<void> Function(String, void Function());
 
-/// A Realtime event is just a wake-up signal. The player only follows the
-/// authorized snapshot returned by the fixed Eri endpoint.
+/// The host publishes directly on the private Realtime channel. A slower
+/// HTTP lease provides membership and snapshots on join and during outages.
 class PartyCloud {
   PartyCloud({
     required this.invite,
@@ -40,6 +42,40 @@ class PartyCloud {
   Timer? _renew, _heartbeat, _coalesce, _retry;
   int _ref = 0, _rtt = 0, _lastReply = 0;
   String? _channel;
+  Timer? _liveSend, _repeat;
+  int _lastLive = -60000, _lastPing = 0, _socketDelay = 60;
+  bool _joining = false;
+  int _people = 0;
+  bool get live => _subscribed && _socket?.readyState == WebSocket.open;
+  bool get _recent => live && _time.elapsedMilliseconds - _lastLive < 25000;
+  String get _publisher {
+    final digest = sha256.convert(utf8.encode(token));
+    return sha256.convert(utf8.encode('eri-live:$digest')).toString();
+  }
+
+  void _broadcast(String event, PartyData payload) {
+    if (!host || !live) return;
+    try {
+      _socket!.add(
+        jsonEncode({
+          'topic': _channel,
+          'event': 'broadcast',
+          'ref': '${++_ref}',
+          'payload': {'event': event, 'type': 'broadcast', 'payload': payload},
+        }),
+      );
+    } catch (_) {
+      _socket?.close().ignore();
+    }
+  }
+
+  void _sendFrame() {
+    _liveSend?.cancel();
+    _liveSend = null;
+    if (host && live && !_closed) {
+      _broadcast('frame', {'frame': read()?.toMap()});
+    }
+  }
 
   Future<PartyData> _post(PartyData body) async {
     if (_request != null) return _request(body);
@@ -71,7 +107,16 @@ class PartyCloud {
   };
 
   Future<void> start() => _refresh();
-  void publish() => _queue(true);
+  void publish() {
+    if (_closed) return;
+    if (live) {
+      _liveSend ??= Timer(const Duration(milliseconds: 65), _sendFrame);
+    }
+    // The HTTP snapshot supports guests without a working WebSocket. It must
+    // never delay a pause or a seek on the live channel.
+    _queue(true);
+  }
+
   void sync() => _queue(false);
   void _queue(bool publish) {
     if (_closed) return;
@@ -87,11 +132,12 @@ class PartyCloud {
     _coalesce = null;
     if (_closed || _busy) return;
     _busy = true;
-    final action = !_registered
+    final action = !_registered || _joining
         ? (host ? 'host' : 'join')
         : _publish
         ? 'state'
         : 'sync';
+    _joining = false;
     _pending = _publish = false;
     _renew?.cancel();
     final sent = _time.elapsedMilliseconds;
@@ -111,7 +157,8 @@ class PartyCloud {
       }
       final topic = data['topic'], count = data['n'];
       if (status != 'ok' ||
-          !validKey(topic) ||
+          topic is! String ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(topic) ||
           count is! int ||
           count < 1 ||
           count > 11) {
@@ -119,13 +166,14 @@ class PartyCloud {
       }
       if (!_registered) {
         _registered = true;
-        _channel = 'realtime:eri:$topic';
+        _channel = 'realtime:eri-live:$topic';
         receive({'t': 'ready'});
         unawaited(_subscribe());
       }
       if (_closed) return;
+      _people = count;
       receive({'t': 'count', 'n': count});
-      if (!host) {
+      if (!host && !_recent) {
         final frame = PartyFrame.parse(data['frame']);
         if (frame == null && data['frame'] != null) {
           throw const FormatException('Invalid frame');
@@ -175,6 +223,7 @@ class PartyCloud {
       socket = await WebSocket.connect(
         url.toString(),
         customClient: _client,
+        headers: host ? {'x-eri-publisher': _publisher} : null,
         compression: CompressionOptions.compressionOff,
       );
       if (_closed) {
@@ -185,6 +234,7 @@ class PartyCloud {
       _lastReply = _time.elapsedMilliseconds;
       void send(String event, String topic, PartyData payload) {
         if (socket!.readyState == WebSocket.open) {
+          if (event == 'heartbeat') _lastPing = _time.elapsedMilliseconds;
           socket.add(
             jsonEncode({
               'event': event,
@@ -199,7 +249,7 @@ class PartyCloud {
 
       send('phx_join', _channel!, {
         'config': {
-          'broadcast': {'ack': false, 'self': false},
+          'broadcast': {'ack': true, 'self': false},
           'presence': {'enabled': false},
           'postgres_changes': <Object>[],
           'private': true,
@@ -221,15 +271,52 @@ class PartyCloud {
         if (event == 'phx_reply' && payload is PartyData) {
           if (payload['status'] != 'ok') break;
           _lastReply = _time.elapsedMilliseconds;
+          if (topic == 'phoenix') {
+            _socketDelay = (_lastReply - _lastPing).clamp(0, 400);
+          }
           if (topic == _channel && !_subscribed) {
             _subscribed = true;
-            sync(); // Cover the gap between registration and subscription.
+            send('heartbeat', 'phoenix', {});
+            if (host) {
+              _sendFrame();
+              _repeat = Timer.periodic(const Duration(seconds: 10), (_) {
+                if (_people > 1) _sendFrame();
+              });
+            } else {
+              // One idempotent registration after subscribing closes the race
+              // where the first host snapshot arrived before we were listening.
+              _joining = true;
+              sync();
+            }
           }
         } else if (topic == _channel &&
             event == 'broadcast' &&
-            payload is PartyData &&
-            payload['event'] == 'refresh') {
-          sync();
+            payload is PartyData) {
+          final body = payload['payload'];
+          switch (payload['event']) {
+            case 'end':
+              receive({'t': 'end'});
+            case 'members':
+              if (body is PartyData && body['n'] is int) {
+                _people = body['n'] as int;
+                receive({'t': 'count', 'n': _people});
+              }
+              if (host) _sendFrame();
+            case 'refresh':
+              if (!host && !_recent) sync();
+            case 'frame':
+              if (host || body is! PartyData || !body.containsKey('frame')) {
+                continue;
+              }
+              final frame = PartyFrame.parse(body['frame']);
+              if (frame == null && body['frame'] != null) continue;
+              _lastLive = _time.elapsedMilliseconds;
+              receive({
+                't': 'state',
+                'frame': frame?.toMap(),
+                'elapsed': _socketDelay,
+              });
+          }
         } else if (event == 'phx_error' || event == 'phx_close') {
           break;
         }
@@ -239,6 +326,8 @@ class PartyCloud {
     } finally {
       if (_listen == null) {
         _heartbeat?.cancel();
+        _repeat?.cancel();
+        _lastLive = -60000;
         _subscribed = false;
         _socket = null;
         socket?.close().ignore();
@@ -253,7 +342,10 @@ class PartyCloud {
   bool _leave = false;
   void close({required bool leave}) {
     if (_closed) return;
+    if (leave && host) _broadcast('end', {});
     _closed = true;
+    _repeat?.cancel();
+    _liveSend?.cancel();
     _leave = leave;
     _renew?.cancel();
     _coalesce?.cancel();
@@ -266,7 +358,7 @@ class PartyCloud {
   Future<void> _finish() async {
     if (_leave) {
       try {
-        await _post(_body('leave')).timeout(const Duration(seconds: 3));
+        await _post(_body('leave')).timeout(const Duration(seconds: 10));
       } catch (_) {
         // The server also expires disconnected participants.
       }

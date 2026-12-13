@@ -1,13 +1,12 @@
--- Eri Watch Party. Apply once in a dedicated Supabase project.
--- Clients can only wake up on broadcast signals. All data lives in this
--- unexposed schema. The Edge Function authenticates each request.
+-- Eri Watch Party. Apply once to a dedicated Supabase project.
+-- The private schema holds the membership leases and latest snapshots.
 create schema if not exists eri_party;
 revoke all on schema eri_party from public, anon, authenticated;
 grant usage on schema eri_party to service_role;
 create table eri_party.rooms (
   room_hash text primary key check (length(room_hash) = 64),
   host_hash text not null check (length(host_hash) = 64),
-  signal text not null default replace(gen_random_uuid()::text, '-', ''),
+  signal text not null,
   guests jsonb not null default '{}'::jsonb,
   frame jsonb,
   sampled_at timestamptz not null default now(),
@@ -19,11 +18,18 @@ alter table eri_party.rooms enable row level security;
 revoke all on eri_party.rooms from public, anon, authenticated;
 grant select, insert, update, delete on eri_party.rooms to service_role;
 
--- A subscription can receive a content-free refresh event on an opaque
--- channel. App clients have no policy granting permission to broadcast.
-create policy eri_party_receive on realtime.messages
+-- Each channel is the hash of a separate ephemeral publishing capability.
+-- Only the host can derive the matching header.
+create policy eri_live_receive on realtime.messages
 for select to anon, authenticated using (
-  extension = 'broadcast' and (select realtime.topic()) ~ '^eri:[0-9a-f]{32}$'
+  extension = 'broadcast' and (select realtime.topic()) ~ '^eri-live:[0-9a-f]{64}$'
+);
+create policy eri_live_host_only on realtime.messages
+for insert to anon, authenticated with check (
+  extension = 'broadcast'
+  and length((select current_setting('request.headers', true)::json ->> 'x-eri-publisher')) = 64
+  and (select realtime.topic()) = 'eri-live:' || encode(sha256(convert_to(
+    (select current_setting('request.headers', true)::json ->> 'x-eri-publisher'), 'UTF8')), 'hex')
 );
 
 create or replace function public.eri_party_exchange(
@@ -52,8 +58,11 @@ begin
       if (select count(*) from eri_party.rooms where not ended and expires_at > stamp) >= 16 then
         return jsonb_build_object('status','capacity');
       end if;
-      insert into eri_party.rooms (room_hash,host_hash,expires_at)
-        values (p_room,p_member,stamp + interval '70 seconds');
+      insert into eri_party.rooms (room_hash,host_hash,signal,expires_at)
+        values (p_room, p_member,
+          encode(sha256(convert_to(encode(sha256(convert_to(
+            'eri-live:' || p_member,'UTF8')),'hex'),'UTF8')),'hex'),
+          stamp + interval '70 seconds');
     end if;
   end if;
   select * into r from eri_party.rooms where room_hash = p_room for update;
@@ -104,9 +113,12 @@ begin
     sampled_at=r.sampled_at, expires_at=r.expires_at, ended=r.ended
     where room_hash=p_room;
   select count(*) into attendees from jsonb_object_keys(r.guests);
-  if signal_update or attendees <> (select count(*) from jsonb_object_keys(prior))
-    or (p_action = 'join' and not (prior ? p_member)) then
-    perform realtime.send('{}'::jsonb, 'refresh', 'eri:' || r.signal, true);
+  if r.ended then
+    perform realtime.send('{}'::jsonb,'end','eri-live:' || r.signal,true);
+  elsif p_action = 'join' or attendees <> (select count(*) from jsonb_object_keys(prior)) then
+    perform realtime.send(jsonb_build_object('n', attendees+1),'members','eri-live:' || r.signal,true);
+  elsif signal_update then
+    perform realtime.send('{}'::jsonb,'refresh','eri-live:' || r.signal,true);
   end if;
   if p_action='leave' then return jsonb_build_object('status','end'); end if;
   return jsonb_build_object('status','ok','topic',r.signal,'n',attendees+1,

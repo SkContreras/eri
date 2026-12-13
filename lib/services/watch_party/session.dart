@@ -46,6 +46,7 @@ class PartySession {
   PartyCloud? _cloud;
   String? _cloudToken;
   bool get online => _invite?.online ?? false;
+  bool get realtimeConnected => _cloud?.live ?? false;
   final PartyPlayer player;
   final _events = StreamController<void>.broadcast();
   Stream<void> get changes => _events.stream;
@@ -322,6 +323,7 @@ class PartySession {
   void resync() {
     if (!_connected || !following) return;
     if (_cloud != null) {
+      if (_haveSample) _apply();
       _cloud!.sync();
     } else {
       _probe();

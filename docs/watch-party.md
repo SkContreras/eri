@@ -4,13 +4,13 @@ Dos o más personas pueden ver juntas una serie desde el reproductor nativo. Cad
 
 ## Internet con Vercel y Supabase
 
-En una compilación configurada, entra en **Watch Party → Internet → Crear sala**. Comparte la invitación en privado. En el otro dispositivo abre el mismo episodio y pega el enlace completo, el mensaje de Discord o el código que empieza por `ERI2.` en **Unirme**. El enlace muestra una guía de acceso y un botón para copiar el código.
+En esta versión, entra en **Watch Party → Internet → Crear sala**. Comparte la invitación en privado. En el otro dispositivo abre el mismo episodio y pega el enlace completo, el mensaje de Discord o el código que empieza por `ERI2.` en **Unirme**. El enlace muestra una guía de acceso y un botón para copiar el código.
 
 La página estática lee el código en el fragmento del enlace y lo elimina de la barra de direcciones. El código no forma parte de la petición HTTP a Vercel. El destinatario y la aplicación de mensajería elegida sí reciben el enlace. Cualquier persona que conozca ese código puede solicitar acceso mientras haya plazas.
 
 Los clientes usan identificadores aleatorios temporales por sesión, sin correo ni perfil persistente. La función de Supabase valida el código de sala y la credencial temporal de cada participante. El servidor almacena sus huellas, el último estado, el identificador derivado del episodio y el tiempo de vigencia. Supabase recibe las direcciones de red al procesar las conexiones. La página de Vercel no recibe estados de reproducción.
 
-Supabase Realtime envía avisos de cambio sin datos del vídeo. La aplicación consulta el estado autorizado tras cada aviso y comprueba el desfase localmente mientras avanza el episodio. Mantiene la sesión cada 20 segundos. Si se interrumpe Realtime, durante la reconexión consulta el estado cada cuatro segundos. Las salas expiran tras 70 segundos sin contacto del anfitrión o al alcanzar seis horas. La limpieza se ejecuta cada minuto. El servicio gestionado limita las salas activas a 16 con un máximo de diez invitados por sala. El servidor propio tiene límites independientes.
+El anfitrión publica la posición y los cambios de reproducción directamente en un canal privado de Supabase Realtime. Los invitados escuchan. Eri confirma el acceso al entrar, conserva una copia del estado para la reconexión y comprueba el desfase localmente. Renueva la sesión cada 20 segundos y, si hay invitados, transmite una referencia cada 10 segundos. Si se interrumpe Realtime, durante la reconexión consulta el estado cada cuatro segundos. Las salas expiran tras 70 segundos sin contacto del anfitrión o al alcanzar seis horas. La limpieza se ejecuta cada minuto. El servicio gestionado limita las salas activas a 16 con un máximo de diez invitados por sala. El servidor propio tiene límites independientes.
 
 ### Configurar otra instalación
 
@@ -18,6 +18,10 @@ Supabase Realtime envía avisos de cambio sin datos del vídeo. La aplicación c
 2. Despliega [la función de salas](../tools/watch_party/supabase/party.ts) como `party` con verificación JWT del gateway desactivada. La función valida la clave publicable mediante la cabecera `apikey` y las credenciales temporales en cada solicitud. Usa las variables que inyecta Supabase en el entorno del servidor. No incluyas credenciales de servidor en Eri ni en la web.
 3. Publica solo [el directorio de invitaciones](../tools/watch_party/invite) en Vercel como sitio estático. Usa una dirección estable HTTPS sin barra final.
 4. Las opciones de compilación `ERI_PARTY_PROJECT`, `ERI_PARTY_PUBLIC_KEY` y `ERI_PARTY_SITE` reciben respectivamente la referencia de proyecto, la clave publicable y el origen HTTPS de las invitaciones. Admite `--dart-define`. En compilaciones sin configuración la opción de Internet permanece oculta. Las demás modalidades siguen disponibles.
+
+### Comprobación por Internet
+
+La [página de invitaciones](https://eri-watch-party.vercel.app/) funciona sin registro. Para comprobar el servicio desde el repositorio, tras resolver las dependencias de Flutter ejecuta `dart run tools/watch_party/verify_online.dart`. La prueba crea una sala real y dos reproductores simulados, espera la conexión privada, confirma las órdenes antes y después de la renovación y cierra la sala. No envía invitaciones a terceros.
 
 ## Probar en la misma red
 

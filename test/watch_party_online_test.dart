@@ -28,7 +28,7 @@ class _Device {
       ),
       cloudRequest: server.request,
       cloudListen: (topic, callback) async {
-        expect(topic, 'realtime:eri:${server.signal}');
+        expect(topic, 'realtime:eri-live:${server.signal}');
         server.alerts.add(callback);
       },
     );
@@ -40,7 +40,7 @@ class _Device {
 }
 
 class _Server {
-  final signal = newPartyKey();
+  final signal = 'a' * 64;
   final alerts = <void Function()>[];
   final requests = <PartyData>[];
   final members = <String>{};
