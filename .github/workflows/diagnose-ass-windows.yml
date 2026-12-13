@@ -43,37 +43,46 @@ jobs:
           $s = $s.Replace('await player.dispose();', "print('ASS dispose'); await player.dispose();")
           $s = $s.Replace('await MediaKit.waitForPendingDisposals();', "print('ASS drain'); await MediaKit.waitForPendingDisposals(); print('ASS drained');")
           Set-Content -Path $target -Value $s -Encoding utf8
-      - name: Comparar las dos distribuciones de libmpv
+      - name: Aislar la secuencia de salida de la segunda sesión
         shell: pwsh
         run: |
-          $failed = 0
-          foreach ($v in @('1.0.11', '1.0.12')) {
-            if ($v -eq '1.0.12') {
-              # libmpv distribution chosen by the upstream Windows plugin.
-              $cmake = (Invoke-WebRequest 'https://raw.githubusercontent.com/media-kit/media-kit/16ea5564266ae7e6a53df62c6cff4ba69e9288d9/libs/windows/media_kit_libs_windows_video/windows/CMakeLists.txt').Content
-              if ($cmake -is [byte[]]) { $cmake = [Text.Encoding]::UTF8.GetString($cmake) }
+          $archive = 'mpv-dev-x86_64-20230924-git-652a1dd.7z'
+          Invoke-WebRequest -Uri "https://github.com/media-kit/libmpv-win32-video-build/releases/download/2023-09-24/$archive" -OutFile $archive
+          7z x -o"mpv" -y $archive | Out-Null
+          $env:ERI_TEST_LIBMPV = (Get-ChildItem -Recurse mpv -Filter libmpv-2.dll | Select-Object -First 1).FullName
+          if ((Get-FileHash $env:ERI_TEST_LIBMPV).Hash -ne 'D5F0694B08C124E785D858D00082F3E3B158DD9138BFC48C0382BF1EB443A5FC') { throw 'Unexpected libmpv' }
+          $player = 'third_party/media_kit/lib/src/player/native/player/real.dart'
+          $source = Get-Content -Raw $player
+          $target = 'test/episode_stream_native_test.dart'
+          $original = Get-Content -Raw $target
+          $quit = @'
+          final cmd = 'quit'.toNativeUtf8();
+          print('command');
+          mpv.mpv_command_string(ctx, cmd.cast());
+          calloc.free(cmd);
+          print('stopping');
+          mpv.mpv_terminate_destroy(ctx);
+          print('stopped');
+          '@
+          foreach ($variant in @('quit','empty','software','worker')) {
+            Write-Host "BEGIN $variant"
+            $s = $original
+            $code = $source
+            if ($variant -eq 'quit') {
+              $code = $source.Replace('mpv.mpv_terminate_destroy(ctx);', $quit)
+            } elseif ($variant -eq 'empty') {
+              $s = $s.Replace('await renderer.prepare();', 'return;')
+            } elseif ($variant -eq 'software') {
+              $s = $s.Replace("'auto-copy'", "'no'")
             } else {
-              $cmake = Get-Content "$env:PUB_CACHE/hosted/pub.dev/media_kit_libs_windows_video-$v/windows/CMakeLists.txt" -Raw
+              $code = $source.Replace('mpv.mpv_terminate_destroy(ctx);', 'return compute(_eriRelease, (ctx.address, NativeLibrary.path));')
+              $code += "`nvoid _eriRelease((int, String) pair) { final (addr, path) = pair; generated.MPV(DynamicLibrary.open(path)).mpv_terminate_destroy(Pointer<generated.mpv_handle>.fromAddress(addr)); }"
             }
-            $archive = [regex]::Match($cmake, 'mpv-dev-x86_64-[\w.\-]+\.7z').Value
-            $url = [regex]::Match($cmake, 'https://github.com/media-kit/[a-zA-Z0-9_-]+/releases/download/[^/]+/').Value
-            if (!$archive -or !$url) { throw 'Falta la distribución fijada por CMake' }
-            Write-Host "$v $url$archive"
-            Invoke-WebRequest -Uri "$url$archive" -OutFile $archive
-            Write-Host (Get-FileHash $archive -Algorithm SHA256).Hash
-            $digest = (Get-FileHash $archive -Algorithm MD5).Hash.ToLowerInvariant()
-            if (!$cmake.Contains($digest)) { throw "El archivo no corresponde al paquete $v" }
-            7z x -o"$v" -y $archive | Out-Null
-            $env:ERI_TEST_LIBMPV = (Get-ChildItem -Recurse $v -Filter libmpv-2.dll | Select-Object -First 1).FullName
-            if (!$env:ERI_TEST_LIBMPV) { throw 'No se encontró libmpv' }
-            Get-FileHash $env:ERI_TEST_LIBMPV
-            $start = Get-Date
-            flutter test --no-pub --reporter expanded test/episode_stream_native_test.dart
-            if ($LASTEXITCODE) {
-              $failed++
-              Start-Sleep -Seconds 2
-              Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start; Level=2} -ErrorAction SilentlyContinue | Select-Object -First 3 -ExpandProperty Message
-            }
+            Set-Content $target $s -Encoding utf8
+            Set-Content $player $code -Encoding utf8
+            flutter test --no-pub --reporter expanded -v test/episode_stream_native_test.dart *> "$variant.log"
+            $rc = $LASTEXITCODE
+            Get-Content "$variant.log" | Select-String 'ASS |Error:|did not complete|exited|process terminated|exit code|command$|stopping$|stopped$|All tests passed' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(180, $_.Line.Length)) }
+            Write-Host "$variant EXIT $rc"
           }
-          if ($failed -eq 2) { throw 'Fallaron ambas distribuciones' }
           exit 0
