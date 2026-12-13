@@ -1,26 +1,10 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:media_kit/media_kit.dart';
-
-// Separate uncompressed video files. No codec tools, sound device, video output,
-// third-party stream or player mock is needed on the native Linux job.
-Future<File> _video(Directory directory, int id) async {
-  final out = BytesBuilder(copy: false)
-    ..add('YUV4MPEG2 W64 H48 F24:1 Ip A1:1 C420jpeg\n'.codeUnits);
-  for (var n = 0; n < 24 * 24; n++) {
-    final frame = Uint8List(64 * 48 * 3 ~/ 2);
-    frame.fillRange(0, 64 * 48, 25 + (n + id) % 190);
-    frame.fillRange(64 * 48, frame.length, 128);
-    out
-      ..add('FRAME\n'.codeUnits)
-      ..add(frame);
-  }
-  return File('${directory.path}/local-$id.y4m').writeAsBytes(out.takeBytes());
-}
 
 Future<void> _wait(bool Function() condition, String reason) async {
   final watch = Stopwatch()..start();
@@ -61,12 +45,17 @@ void registerNativePartyTest() {
       MediaKit.ensureInitialized(
         libmpv: Platform.environment['ERI_TEST_LIBMPV'],
       );
-      final dir = await Directory.systemTemp.createTemp('eri-party-');
       final players = <Player>[];
       final sessions = <PartySession>[];
       try {
         for (var i = 0; i < 2; i++) {
-          final file = await _video(dir, i);
+          // These two repository fixtures contain H.264 video and audio,
+          // with separate encodes of the same timeline at 24 and 60 fps.
+          final fps = i == 0 ? 24 : 60;
+          final file = File(
+            'docs/pruebas/cadencia-60fps/cadence-$fps.mp4',
+          ).absolute;
+          expect(await file.exists(), isTrue, reason: file.path);
           final player = Player(
             configuration: const PlayerConfiguration(
               vo: 'null',
@@ -75,12 +64,18 @@ void registerNativePartyTest() {
             ),
           );
           players.add(player);
-          await (player.platform as NativePlayer).setProperty('ao', 'null');
+          // A headless Player has no VideoController to enable decoding.
+          final native = player.platform as NativePlayer;
+          await native.setProperty('vid', 'auto');
+          await native.setProperty('ao', 'null');
           await player.open(Media(file.uri.toString()), play: false);
           await _wait(
-            () => player.state.duration.inSeconds >= 23,
+            () =>
+                player.state.duration.inSeconds >= 18 &&
+                EpisodeMediaInfo.frame(player.state.videoParams) != null,
             'libmpv did not load the local video',
           );
+          expect(EpisodeMediaInfo.frame(player.state.videoParams)?.width, 960);
           sessions.add(_room(player));
         }
         final host = sessions.first, guest = sessions.last;
@@ -139,7 +134,6 @@ void registerNativePartyTest() {
         await MediaKit.waitForPendingDisposals().timeout(
           const Duration(seconds: 20),
         );
-        await dir.delete(recursive: true);
       }
     },
     skip:
