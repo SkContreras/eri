@@ -1,7 +1,7 @@
-Sameeri privacy for Microsoft Store
+Eri privacy for Microsoft Store
 December 13, 2026
 
-This edition works without an account. Sameeri has no advertising, analytics or tracking. The project does not receive your library, personal files or playback history.
+This edition works without an account. Eri has no advertising, analytics or tracking. The project does not receive your library, personal files or playback history.
 
 On your device
 
@@ -19,4 +19,4 @@ For privacy questions contact SkContreras at https://github.com/SkContreras/eri/
 
 Software and works
 
-Sameeri is based on JiruHub and is available under GNU AGPL v3. You can read the licenses in this window. Each Caminandes listing includes the authors, source and license. The creators and Wikimedia do not endorse this application.
+Eri is based on Sameeri and JiruHub and is available under GNU AGPL v3. You can read the licenses in this window. Each Caminandes listing includes the authors, source and license. The creators and Wikimedia do not endorse this application.

@@ -1,5 +1,5 @@
 name: jiruhub
-description: Sameeri for Windows. Personal video library and licensed shorts.
+description: Eri for Windows. Personal video library and licensed shorts.
 publish_to: "none"
 version: @APP_VERSION@
 

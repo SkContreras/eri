@@ -1,4 +1,4 @@
-"""Create and inspect the offline portable build and unsigned Store MSIX."""
+"""Build the portable kit. CI uses a disposable manifest for MakeAppx only."""
 
 from dataclasses import dataclass
 import hashlib
@@ -8,18 +8,19 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 from xml.etree import ElementTree as ET
 import zipfile
 
-from prepare import PROJECT, ROOT, app_version
+from prepare import PROJECT, app_version, build_version
 
 RELEASE = PROJECT / 'build/windows/x64/runner/Release'
-LAYOUT = PROJECT / 'layout'
 OUTPUT = PROJECT / 'artifacts'
-EXE = 'sameeri_store.exe'
+EXE = 'eri_store.exe'
+PORTABLE = 'eri-store-windows-x64.zip'
 PLAYER_SHA256 = '02294dae539c811a4439e6947f057df43fec7efe2386ce84148e91939600520c'
-IDENTITY_FIELDS = ('STORE_IDENTITY_NAME', 'STORE_PUBLISHER',
-                   'STORE_PUBLISHER_DISPLAY_NAME', 'STORE_DISPLAY_NAME')
+IDENTITY_FIELDS = ('Name', 'Publisher', 'PublisherDisplayName', 'DisplayName')
+OLD_PREVIEW = ('Sameeri.Preview', 'CN=Sameeri Preview', 'Sameeri Preview', 'Sameeri Preview')
 XMLNS = 'http://schemas.microsoft.com/appx/manifest/foundation/windows10'
 UAP = 'http://schemas.microsoft.com/appx/manifest/uap/windows10'
 RESCAP = 'http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities'
@@ -59,29 +60,79 @@ class Identity:
     publisher: str
     author: str
     title: str
-    preview: bool = False
+
+    @property
+    def family(self):
+        # MSIX publisher ID: first 64 bits of SHA-256 in Windows base32.
+        alphabet = '0123456789abcdefghjkmnpqrstvwxyz'
+        prefix = hashlib.sha256(self.publisher.encode('utf-16-le')).digest()[:8]
+        bits = int.from_bytes(prefix, 'big') << 1
+        return self.name + '_' + ''.join(alphabet[bits >> n & 31] for n in range(60, -1, -5))
 
 
-def identity(env):
-    values = [env.get(key, '').strip() for key in IDENTITY_FIELDS]
-    if not any(values):
-        return Identity('Sameeri.Preview', 'CN=Sameeri Preview', 'Sameeri Preview',
-                        'Sameeri Preview', preview=True)
-    if not all(values):
-        raise ValueError('Se necesitan los cuatro valores de Identidad del producto.')
-    if not re.fullmatch(r'[a-zA-Z0-9.-]{3,50}', values[0]) or not values[1].startswith('CN='):
+VALIDATION_ONLY = Identity('Example.Validation', 'CN=Local Test', 'Local Test', 'Local Test')
+
+
+def identity(settings):
+    """Read only explicitly supplied local data, never CI variables or defaults."""
+    fields = (*IDENTITY_FIELDS, 'PackageFamilyName')
+    if not isinstance(settings, dict) or set(settings) != set(fields):
+        raise ValueError('Datos de Partner Center necesarios: ' + ', '.join(fields))
+    for field, value in settings.items():
+        if not isinstance(value, str) or not value.strip() or value != value.strip() or not value.isprintable():
+            raise ValueError(f'Revisar {field} en la identidad local.')
+        if value.casefold() in {v.casefold() for v in (*OLD_PREVIEW, VALIDATION_ONLY.name,
+                                                        VALIDATION_ONLY.publisher, VALIDATION_ONLY.title)}:
+            raise ValueError(f'Identidad de prueba no admitida en {field}.')
+    product = Identity(*(settings[key] for key in IDENTITY_FIELDS))
+    if not re.fullmatch(r'[a-zA-Z0-9.-]{3,50}', product.name) or not re.fullmatch(r'CN=\S.*', product.publisher):
         raise ValueError('Revisar Package/Identity/Name y Publisher en Partner Center.')
-    if any(not field.isprintable() for field in values):
-        raise ValueError('La identidad contiene caracteres de control.')
-    return Identity(*values)
+    if product.family != settings['PackageFamilyName']:
+        raise ValueError('El nombre y el editor no generan la familia de paquetes de la reserva.')
+    return product
 
 
-def version(number):
-    # Partner Center owns the fourth field. The release tag is independent.
-    if not 1 <= number <= 0xffffffff:
-        raise ValueError('Número de compilación fuera de rango')
-    minor, build = divmod(number, 65536)
-    return f'1.{minor}.{build}.0'
+def verify_manifest(data, expected):
+    """Inspect the actual XML and compare all four fields, including case."""
+    root = ET.fromstring(data)
+    identities = root.findall(f'{{{XMLNS}}}Identity')
+    props = root.findall(f'{{{XMLNS}}}Properties')
+    if root.tag != f'{{{XMLNS}}}Package' or len(identities) != 1 or len(props) != 1:
+        raise ValueError('Se esperaba un paquete con una identidad única.')
+    ident = identities[0]
+    actual = (ident.get('Name'), ident.get('Publisher'),
+              props[0].findtext(f'{{{XMLNS}}}PublisherDisplayName'),
+              props[0].findtext(f'{{{XMLNS}}}DisplayName'))
+    wanted = (expected.name, expected.publisher, expected.author, expected.title)
+    differences = [k for k, value, target in zip(IDENTITY_FIELDS, actual, wanted) if value != target]
+    if differences:
+        raise ValueError('El MSIX difiere de la reserva local en ' + ', '.join(differences))
+    packages = root.findall('{*}Applications/{*}Application')
+    families = root.findall('{*}Dependencies/{*}TargetDeviceFamily')
+    caps = root.findall('{*}Capabilities/*')
+    if ident.get('ProcessorArchitecture') != 'x64' or (
+            [item.get('Name') for item in families] != ['Windows.Desktop']):
+        raise ValueError('Solo se admite Windows.Desktop x64.')
+    if len(packages) != 1 or packages[0].get('Id') != 'Eri' or packages[0].get('Executable') != EXE or (
+            packages[0].get('EntryPoint') != 'Windows.FullTrustApplication'):
+        raise ValueError('Ejecutable o punto de entrada de Windows incorrecto.')
+    visual = packages[0].find(f'{{{UAP}}}VisualElements')
+    if visual is None or visual.get('DisplayName') != actual[3]:
+        raise ValueError('El nombre visible de la aplicación no coincide con DisplayName.')
+    if [(c.tag, c.get('Name')) for c in caps] != [(f'{{{RESCAP}}}Capability', 'runFullTrust')]:
+        raise ValueError('La aplicación Win32 requiere únicamente runFullTrust.')
+    package_version = ident.get('Version', '')
+    if not re.fullmatch(r'[1-9]\d{0,4}\.\d{1,5}\.\d{1,5}\.0', package_version) or any(
+            int(n) > 65535 for n in package_version.split('.')):
+        raise ValueError('La versión MSIX debe ser X.Y.Z.0 con X positivo.')
+    return package_version
+
+
+def inspect_msix(path, expected):
+    with zipfile.ZipFile(path) as bundle:
+        if bundle.namelist().count('AppxManifest.xml') != 1:
+            raise ValueError('Debe haber un único AppxManifest.xml en el MSIX.')
+        return verify_manifest(bundle.read('AppxManifest.xml'), expected)
 
 
 def manifest(product, package_version):
@@ -102,7 +153,7 @@ def manifest(product, package_version):
     for language in ('es-ES', 'en-US'):
         ET.SubElement(languages, 'Resource', Language=language)
     apps = ET.SubElement(package, 'Applications')
-    app = ET.SubElement(apps, 'Application', Id='Sameeri', Executable=EXE,
+    app = ET.SubElement(apps, 'Application', Id='Eri', Executable=EXE,
                         EntryPoint='Windows.FullTrustApplication')
     ET.SubElement(app, f'{{{UAP}}}VisualElements', DisplayName=product.title,
                   Description=product.title, BackgroundColor='#171A2D',
@@ -182,51 +233,66 @@ def makeappx():
     return max(candidates, key=lambda p: tuple(map(int, p.parents[1].name.split('.'))))
 
 
-def build():
-    product = identity(os.environ)
-    package_version = version(int(os.getenv('GITHUB_RUN_NUMBER', '1')))
-    edition = 'preview' if product.preview else 'partner-center'
-    files = release_files(RELEASE)
-    verify_player(RELEASE / 'libmpv-2.dll')
-    hashes = {name: digest(file) for name, file in files.items()}
-    OUTPUT.mkdir()
-    LAYOUT.mkdir()
-    portable = OUTPUT / 'sameeri-store-windows-x64.zip'
-    with zipfile.ZipFile(portable, 'w', zipfile.ZIP_DEFLATED) as bundle:
+def write_msix(files, product, number, destination, makemsix=None):
+    """Only temporary layouts contain a manifest. Never sign or upload."""
+    if destination.exists():
+        raise FileExistsError(destination)
+    with tempfile.TemporaryDirectory() as temp:
+        layout = Path(temp) / 'layout'
         for name, file in files.items():
-            bundle.write(file, name)
-            target = LAYOUT / name
+            target = layout / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, target)
-    verify_zip(portable, hashes)
+        xml = layout / 'AppxManifest.xml'
+        xml.write_bytes(manifest(product, number))
+        expected = {name: digest(file) for name, file in files.items()}
+        expected[xml.name] = digest(xml)
+        candidate = Path(temp) / 'application.msix'
+        if makemsix:
+            command = [str(makemsix), 'pack', '-d', str(layout), '-p', str(candidate)]
+        else:
+            command = [str(makeappx()), 'pack', '/h', 'SHA256', '/d', str(layout), '/p', str(candidate)]
+        subprocess.run(command, check=True)
+        verify_zip(candidate, expected, msix=True)
+        if inspect_msix(candidate, product) != number:
+            raise ValueError('Cambió la versión del MSIX empaquetado.')
+        with candidate.open('rb') as stream, destination.open('xb') as output:
+            shutil.copyfileobj(stream, output)
+        return expected
 
-    (LAYOUT / 'AppxManifest.xml').write_bytes(manifest(product, package_version))
-    (LAYOUT / 'Assets').mkdir()
+
+def build():
+    # CI and local Flutter builds produce the same kit, regardless of env.
+    number = build_version()
+    files = release_files(RELEASE)
+    verify_player(RELEASE / 'libmpv-2.dll')
+    OUTPUT.mkdir()
+    portable = OUTPUT / PORTABLE
+    with zipfile.ZipFile(portable, 'x', zipfile.ZIP_DEFLATED) as bundle:
+        for name, file in files.items():
+            bundle.write(file, name)
+    verify_zip(portable, {name: digest(file) for name, file in files.items()})
+    (OUTPUT / 'Assets').mkdir()
     for logo in LOGOS:
-        shutil.copyfile(PROJECT / 'logos' / logo, LAYOUT / 'Assets' / logo)
-    for name in ['AppxManifest.xml', *('Assets/' + logo for logo in LOGOS)]:
-        hashes[name] = digest(LAYOUT / name)
-    msix = OUTPUT / f'sameeri-{edition}-{package_version}-x64.msix'
-    subprocess.run([str(makeappx()), 'pack', '/o', '/h', 'SHA256',
-                    '/d', str(LAYOUT), '/p', str(msix)], check=True)
-    verify_zip(msix, hashes, msix=True)
+        name = 'Assets/' + logo
+        shutil.copyfile(PROJECT / 'logos' / logo, OUTPUT / name)
+        files[name] = OUTPUT / name
+
+    with tempfile.TemporaryDirectory() as temp:
+        hashes = write_msix(files, VALIDATION_ONLY, number, Path(temp) / 'validation.msix')
+    del hashes['AppxManifest.xml']
+    sha = digest(portable)
     audit = {
-        'identity': product.name, 'preview': product.preview, 'signed': False,
-        'edition': edition, 'app_version': app_version(), 'msix_version': package_version,
+        'app_version': app_version(), 'msix_version': number,
         'commit': os.environ.get('GITHUB_SHA'), 'capabilities': ['runFullTrust'],
+        'device_families': ['Windows.Desktop'], 'architecture': 'x64',
         'player': {'mpv': '0.42.0', 'ffmpeg': '9.1', 'javascript': False, 'lua': False,
                    'renderers': ['Direct3D 11', 'software']},
-        'files_sha256': hashes, 'archives_sha256': {},
+        'files_sha256': hashes, 'archives_sha256': {PORTABLE: sha},
     }
-    for artifact in [msix, portable]:
-        sha = digest(artifact)
-        print(f'SHA-256  {artifact.name}  {sha}')
-        audit['archives_sha256'][artifact.name] = sha
-        (OUTPUT / (artifact.name + '.sha256')).write_text(
-            f'{sha}  {artifact.name}\n', encoding='ascii')
     (OUTPUT / 'audit.json').write_text(json.dumps(audit, indent=2) + '\n', encoding='utf8')
-    shutil.copyfile(LAYOUT / 'AppxManifest.xml', OUTPUT / 'AppxManifest.xml')
-    print(f'Compilación verificada: {msix.name} ({len(hashes)} archivos)')
+    (OUTPUT / (PORTABLE + '.sha256')).write_text(f'{sha}  {PORTABLE}\n', encoding='ascii')
+    print(f'Kit portátil verificado · {len(files)} archivos · SHA-256 {sha}')
 
 
 if __name__ == '__main__':

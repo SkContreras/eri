@@ -112,7 +112,7 @@ class StoreFiles {
     final client = _client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..userAgent =
-          'Sameeri/1.0 (https://github.com/SkContreras/eri; Open animation)';
+          'Eri/1.0 (https://github.com/SkContreras/eri; Open animation)';
     return _active = _download(client, film, onProgress).whenComplete(() {
       client.close(force: true);
       _client = null;

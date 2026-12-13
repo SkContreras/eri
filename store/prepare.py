@@ -23,7 +23,6 @@ SOURCES = (
     'services/media/playback_shutdown.dart',
     'views/widgets/shell/desktop_theme.dart',
     'views/widgets/shell/empty_section.dart',
-    'views/widgets/shell/eri_wordmark.dart',
     'views/widgets/shell/section_heading.dart',
     'store/main.dart',
     'store/artwork.dart',
@@ -46,6 +45,18 @@ ASSETS = {
     'store/windows_test.dart.in': 'integration_test/windows_test.dart',
     'analysis_options.yaml': 'analysis_options.yaml',
 }
+
+
+def msix_version(number):
+    # Partner Center owns the fourth field. GitHub releases are independent.
+    if not 1 <= number <= 0xffffffff:
+        raise ValueError('Número de compilación fuera de rango')
+    minor, build = divmod(number, 65536)
+    return f'1.{minor}.{build}.0'
+
+
+def build_version():
+    return msix_version(int(os.getenv('GITHUB_RUN_NUMBER', '1')))
 
 
 def app_version(root=ROOT):
@@ -80,7 +91,8 @@ def source_files(stage, root=ROOT):
     for test in (root / 'test/store').glob('*_test.dart'):
         copy_file(root, stage, test.relative_to(root), 'test/' + test.name)
     template = (root / 'store/pubspec.yaml.in').read_text(encoding='utf8')
-    (stage / 'pubspec.yaml').write_text(template.replace('@APP_VERSION@', app_version(root)),
+    flutter_version = build_version().removesuffix('.0') + '+0'
+    (stage / 'pubspec.yaml').write_text(template.replace('@APP_VERSION@', flutter_version),
                                       encoding='utf8')
 
     # Keep Sameeri's patched native shutdown. media_kit declares an HLS
@@ -186,17 +198,17 @@ def create_runner(stage):
         scaffold = Path(temporary) / 'app'
         subprocess.run([shutil.which('flutter') or 'flutter', '--no-version-check',
                         'create', '--empty', '--offline', '--no-pub', '--platforms=windows',
-                        '--project-name=sameeri_store', '--org=com.skcontreras', str(scaffold)],
+                        '--project-name=eri_store', '--org=com.skcontreras', str(scaffold)],
                        check=True)
         shutil.copytree(scaffold / 'windows', stage / 'windows')
     runner = stage / 'windows/runner'
     # The Store mark is drawn by artwork_test.dart before the release build.
     (runner / 'resources/app_icon.ico').unlink()
-    replace_once(runner / 'main.cpp', 'L"sameeri_store"', 'L"Sameeri"')
+    replace_once(runner / 'main.cpp', 'L"eri_store"', 'L"Eri"')
     resource = runner / 'Runner.rc'
     replace_once(resource, '"CompanyName", "com.skcontreras"', '"CompanyName", "SkContreras"')
-    replace_once(resource, '"FileDescription", "sameeri_store"', '"FileDescription", "Sameeri"')
-    replace_once(resource, '"ProductName", "sameeri_store"', '"ProductName", "Sameeri Store"')
+    replace_once(resource, '"FileDescription", "eri_store"', '"FileDescription", "Eri"')
+    replace_once(resource, '"ProductName", "eri_store"', '"ProductName", "Eri"')
     replace_once(resource, 'com.skcontreras. All rights reserved.',
                  'Sameeri contributors. GNU AGPL v3.')
     # Include the MSVC redistributables in both the portable test and MSIX.

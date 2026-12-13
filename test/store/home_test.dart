@@ -99,6 +99,8 @@ void main() {
     'Reconoce enlaces localmente y pide confirmación antes de descargar',
     (tester) async {
       await open(tester);
+      expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Eri');
+      expect(find.text('Eri'), findsOneWidget);
       expect(find.text('Tu biblioteca de vídeo'), findsOneWidget);
       await click(tester, find.byKey(const Key('store-add-files')));
       expect(library.items, isEmpty);

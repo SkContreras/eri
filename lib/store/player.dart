@@ -11,7 +11,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 const localConfiguration = PlayerConfiguration(
-  title: 'Sameeri',
+  title: 'Eri',
   protocolWhitelist: ['file'],
   libass: true,
 );

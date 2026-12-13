@@ -44,7 +44,8 @@ try {
         }
         Copy-Item 'logos/AppTile.png' 'previews/AppTile.png'
         $version = ((Select-String -Path pubspec.yaml -Pattern '^version: (.+)$').Matches[0].Groups[1]).Value
-        Invoke-Checked flutter @('build', 'windows', '--release', '--no-pub', "--dart-define=SAMEERI_VERSION=$version")
+        $version = $version.Replace('+', '.')
+        Invoke-Checked flutter @('build', 'windows', '--release', '--no-pub', "--dart-define=ERI_MSIX_VERSION=$version")
         $release = (Resolve-Path 'build/windows/x64/runner/Release').Path
         Get-ChildItem -LiteralPath $release -File -Recurse | Select-Object FullName, Length | Format-Table -AutoSize
         $oldPath = $env:PATH

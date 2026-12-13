@@ -10,7 +10,6 @@ import 'package:jiruhub/store/library.dart';
 import 'package:jiruhub/store/media_files.dart';
 import 'package:jiruhub/store/player.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
-import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 
 enum _Tab { home, library, favorites }
@@ -257,7 +256,16 @@ class _StoreHomeState extends State<StoreHome> {
     padding: EdgeInsets.fromLTRB(small ? 16 : 32, 14, small ? 8 : 26, 14),
     child: Row(
       children: [
-        const EriWordmark(),
+        const CustomPaint(size: Size.square(36), painter: StoreMark()),
+        const SizedBox(width: 6),
+        const Text(
+          'Eri',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 26,
+            letterSpacing: -0.8,
+          ),
+        ),
         if (!small) ...[
           const SizedBox(width: 30),
           Expanded(

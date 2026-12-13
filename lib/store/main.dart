@@ -21,12 +21,13 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
+      'Eri',
       'Sameeri',
       'JiruHub',
       'Atardecer',
     ], await rootBundle.loadString('assets/LICENSE.txt'));
     yield LicenseEntryWithLineBreaks(const [
-      'Sameeri',
+      'Eri',
       'libmpv',
       'FFmpeg',
       'media_kit_video',
@@ -53,7 +54,7 @@ class StoreApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Sameeri',
+    title: 'Eri',
     debugShowCheckedModeBanner: false,
     theme: desktopMaterialTheme,
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -153,10 +154,7 @@ class _StartupState extends State<_Startup> {
         body: EmptySection(
           icon: Icons.video_library_outlined,
           title: _inUse
-              ? context.words(
-                  'Sameeri ya está abierto',
-                  'Sameeri is already open',
-                )
+              ? context.words('Eri ya está abierto', 'Eri is already open')
               : context.words(
                   'No se pudo abrir la biblioteca',
                   'Could not open your library',

@@ -3,6 +3,17 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 
+class StoreMark extends CustomPainter {
+  const StoreMark();
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      paintStoreMark(canvas, Offset.zero & size, tile: false);
+
+  @override
+  bool shouldRepaint(StoreMark oldDelegate) => false;
+}
+
 /// Original Store artwork. The icon and the library header use the same mark,
 /// so packaging needs neither a character illustration nor a web font.
 void paintStoreMark(Canvas canvas, Rect bounds, {bool tile = true}) {

@@ -1,12 +1,12 @@
-Sameeri para Windows · Código fuente y componentes
-Sameeri for Windows · Source code and components
+Eri para Windows · Código fuente y componentes
+Eri for Windows · Source code and components
 
-Sameeri deriva de JiruHub. Sameeri y la muestra Atardecer se distribuyen
+Eri se basa en Sameeri y JiruHub. Eri y la muestra Atardecer se distribuyen
 bajo la licencia GNU AGPL v3 incluida en LICENSE.txt. El siguiente enlace
 identifica el código de la aplicación y sus instrucciones de compilación.
 Los componentes de terceros conservan sus propias licencias.
 
-Sameeri is based on JiruHub. Sameeri and the video sample Atardecer are
+Eri is based on Sameeri and JiruHub. Eri and the video sample Atardecer are
 distributed under the GNU AGPL v3 included in LICENSE.txt. The following
 link identifies the application source code and build instructions.
 Third-party components retain their respective licenses.

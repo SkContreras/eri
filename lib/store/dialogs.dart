@@ -94,9 +94,12 @@ Future<void> showPrivacy(BuildContext context) {
         TextButton(
           onPressed: () => showLicensePage(
             context: context,
-            applicationName: 'Sameeri',
-            applicationVersion: const String.fromEnvironment('SAMEERI_VERSION'),
-            applicationLegalese: 'Sameeri · AGPL-3.0 · SkContreras / JiruHub',
+            applicationName: 'Eri',
+            applicationVersion: const String.fromEnvironment(
+              'ERI_MSIX_VERSION',
+            ),
+            applicationLegalese:
+                'Eri · AGPL-3.0 · SkContreras / Sameeri / JiruHub',
           ),
           child: Text(context.words('Licencias', 'Licenses')),
         ),

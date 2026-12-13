@@ -1,13 +1,13 @@
-# Sameeri para Microsoft Store
+# Eri para Microsoft Store
 
-**Estado actual.** Esta edición está en pruebas. Un paquete de vista previa permite revisar el producto y el proceso de compilación. La disponibilidad en la tienda depende de la reserva del nombre, la revisión del publicador y la certificación de Microsoft.
+**Eri está en preparación para Windows de escritorio x64.** Puedes probar la biblioteca con el ZIP portátil. La disponibilidad en la tienda depende de la certificación de Microsoft. La edición comunitaria de GitHub se llama Sameeri.
 
-![Inicio de Sameeri para Windows con la muestra Atardecer y las opciones para agregar vídeos y fuentes](screenshots/store-inicio.png)
+![Inicio de Eri para Windows con la muestra Atardecer y las opciones para agregar vídeos y fuentes](screenshots/store-inicio.png)
 
 ## Descargar y probar en Windows
 
-1. Inicia sesión en GitHub. En [Actions → Sameeri para Microsoft Store](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Sameeri+para+Microsoft+Store%22) abre una ejecución correcta y comprueba la rama y el commit.
-2. Descarga `sameeri-store-portable-windows-x64`. Extrae el contenedor de GitHub Actions y después el ZIP que contiene. Conserva los archivos juntos y abre `sameeri_store.exe`.
+1. Inicia sesión en GitHub. En [Actions → Eri para Microsoft Store](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Eri+para+Microsoft+Store%22) abre una ejecución correcta y comprueba la rama y el commit.
+2. Descarga `eri-store-portable-windows-x64`. Extrae el contenedor de GitHub Actions y después el ZIP que contiene. Conserva los archivos juntos y abre `eri_store.exe`.
 3. Pulsa **Ver muestra** para reproducir [Atardecer](../store/atardecer.mp4), una animación original de 19 segundos que funciona sin conexión. Con **Agregar vídeos** (Ctrl+O) selecciona uno o varios archivos propios. Busca con Ctrl+F, marca el corazón, reproduce unos segundos, vuelve a Inicio y comprueba **Continuar viendo**.
 4. Abre **Agregar fuente** (Ctrl+L). Selecciona un corto o pega [una ficha de ejemplo](https://commons.wikimedia.org/wiki/File:Caminandes-_Llama_Drama_-_Short_Movie.ogv). Revisa la licencia y el tamaño. Solo **Descargar y agregar** inicia la conexión. Escape permite cancelar.
 5. Desconecta la red y abre el corto desde **Mi biblioteca**. En **Más opciones → Vaciar biblioteca** puedes eliminar las entradas y las copias descargadas. Tus archivos originales permanecen en disco.
@@ -28,35 +28,53 @@ El [flujo de Store](../.github/workflows/microsoft-store.yml) se ejecuta al subi
 
 | Artefacto | Contenido y uso |
 | --- | --- |
-| `sameeri-store-portable-windows-x64` | ZIP para probar la app sin instalarla y su SHA-256 |
-| `sameeri-msix-x64` | MSIX sin firma local, SHA-256, manifiesto y `audit.json` con la identidad, la versión, el commit y las huellas de los archivos |
-| `sameeri-store-capturas-es-en` | Inicio, biblioteca y fuente en español e inglés con datos de ejemplo, más el icono de 300 × 300 |
+| `eri-store-portable-windows-x64` | ZIP portátil con su SHA-256, tres iconos del paquete y `audit.json` con versión, commit y huellas por archivo |
+| `eri-store-capturas-es-en` | Inicio, biblioteca y fuente en español e inglés con datos de ejemplo, más el icono de 300 × 300 |
 
 El código comunitario conserva `0.1.12+10`. Su [proceso de publicaciones](desktop-release.md) sigue siendo independiente. Para publicar una actualización comunitaria elige una **nueva** versión estable. La etiqueta y los instaladores de 0.1.12 se conservan.
 
 La versión MSIX es `1.M.B.0`. El número de ejecución del flujo dividido entre 65536 da `M` y el residuo da `B`. Las ejecuciones 1 y 2 generan `1.0.1.0` y `1.0.2.0`. Un reintento repite la versión. Para publicar una actualización crea una ejecución nueva y verifica que supera la versión de Partner Center, sobre todo si se recreó el flujo. El cuarto campo se reserva para Microsoft. Consulta los [requisitos de versión MSIX](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/app-package-requirements?pivots=store-installer-msix).
 
-## Configurar la identidad una vez
+## Generar el MSIX en tu equipo
 
-Reserva el nombre de la aplicación en [Partner Center](https://partner.microsoft.com/dashboard). Copia los valores exactos de **Identidad del producto** y del nombre reservado en **Settings → Secrets and variables → Actions → Variables** de este repositorio. Son datos que formarán parte del manifiesto público. No introduzcas contraseñas, certificados ni credenciales de la cuenta.
+Actions comprueba la estructura con MakeAppx y una identidad temporal que descarta. Solo entrega los dos artefactos de la tabla. Los datos de Partner Center permanecen en el equipo del publicador. Los antiguos `sameeri-preview-…msix` contienen valores ficticios y no sirven para el envío.
 
-| Variable del repositorio | Valor |
-| --- | --- |
-| `STORE_IDENTITY_NAME` | `Package/Identity/Name` |
-| `STORE_PUBLISHER` | `Package/Identity/Publisher` completo, incluido `CN=` |
-| `STORE_PUBLISHER_DISPLAY_NAME` | `Package/Properties/PublisherDisplayName` |
-| `STORE_DISPLAY_NAME` | Nombre para mostrar reservado para esta aplicación |
+1. En Partner Center abre **Administración del producto → Identidad del producto**. Copia los [datos de identidad](https://learn.microsoft.com/es-es/windows/apps/publish/view-app-identity-details) en `~/.config/eri-msix/identity.json`, fuera del repositorio. En Windows, `~` corresponde a tu carpeta de usuario. Sustituye todos los campos de este ejemplo y respeta las mayúsculas. El nombre para mostrar es el nombre reservado. La familia del paquete (PFN) sirve para verificar la pareja de nombre y editor. El archivo local no necesita contraseña, SID, clave de firma ni datos de MSA.
 
-En Actions solo la rama `main` utiliza esos valores. Sin los cuatro valores configurados, una rama de prueba produce `Sameeri.Preview`. En `main`, cuatro valores vacíos producen la vista previa y una configuración parcial detiene la compilación.
+```json
+{
+  "Name": "<Package/Identity/Name>",
+  "Publisher": "<Package/Identity/Publisher completo con CN=>",
+  "PublisherDisplayName": "<Package/Properties/PublisherDisplayName>",
+  "DisplayName": "<nombre reservado>",
+  "PackageFamilyName": "<PFN>"
+}
+```
 
-- **`sameeri-preview-…msix`** identifica una prueba. Evita enviarlo a Partner Center.
-- **`sameeri-partner-center-…msix`** utiliza la identidad configurada. Comprueba en el manifiesto que los cuatro campos coinciden con tu reserva. El script valida el formato localmente y carece de acceso a tu cuenta.
+2. Instala Python 3.12 o posterior. Para empaquetar usa [MakeAppx en Windows](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool) o [makemsix en Linux](https://learn.microsoft.com/en-us/windows/msix/msix-sdk/msix-linux). Para obtener el kit directamente de GitHub, inicia sesión con `gh auth login` y ejecuta desde la raíz del repositorio el comando correspondiente. En Linux, si `makemsix` está fuera de `PATH`, añade `--makemsix /ruta/al/ejecutable`.
 
-El MSIX de envío lo firma Microsoft al distribuirlo. Para instalar una copia privada en una máquina de pruebas sigue las [instrucciones de firma de MSIX](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview). Conserva el artefacto original para el envío. Para probar solo la app, usa el ZIP.
+```sh
+# Mientras los cambios estén en la rama de prueba
+python store/local_msix.py --branch codex/edicion-microsoft-store
+
+# Después de integrar el flujo en main
+python store/local_msix.py --branch main
+```
+
+3. El comando comprueba el commit más reciente, la ejecución correcta de Windows, el SHA-256 de GitHub y cada archivo del kit. Si prefieres trabajar sin conexión, descomprime el artefacto exterior y usa `python store/local_msix.py --kit RUTA` con la carpeta que contiene `audit.json`, `Assets` y el ZIP interior intacto.
+4. El resultado se guarda por versión en `~/Downloads/Eri-Partner-Center`. Puedes cambiar la carpeta con `--output RUTA`. Conserva juntos el MSIX, el manifiesto, la suma SHA-256 y el registro de archivos. Revisa el paquete con `python store/local_msix.py --check RUTA_AL_MSIX`. La validación local compara los cuatro campos de identidad del manifiesto, la familia calculada y la integridad del paquete.
+
+## Cargar y validar en Partner Center
+
+1. En **Paquetes** quita del borrador cualquier `sameeri-preview-…msix` rechazado. Reintentar el mismo archivo conserva la identidad equivocada.
+2. Sube solo `eri-partner-center-…-x64.msix`. Microsoft lo firma al distribuirlo. Si utilizas grupos de mercado, comprueba que cada grupo dispone de un paquete válido. Consulta el [proceso de carga](https://learn.microsoft.com/es-es/windows/apps/publish/publish-your-app/msix/upload-app-packages).
+3. En las familias de dispositivos selecciona solo **PC de escritorio Windows 10/11**. El manifiesto declara `Windows.Desktop` x64 desde la compilación 19041. Deja Xbox y las demás familias sin marcar.
+4. En **Opciones de envío** explica la [funcionalidad restringida](https://learn.microsoft.com/es-es/windows/apps/package-and-deploy/app-capability-declarations) `runFullTrust`. La [ficha propuesta](microsoft-store-listing.md) incluye textos en ambos idiomas. El ejecutable Win32 la necesita y corresponde a Microsoft aprobarla.
+5. Revisa los nuevos resultados de validación. Completa la ficha y la lista de comprobación antes de enviar a certificación. Si quieres instalar una copia privada, sigue las [instrucciones de firma de MSIX](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview). Conserva el original sin firma para el envío.
 
 ## Cómo se separan las ediciones
 
-[prepare.py](../store/prepare.py) genera un proyecto Flutter de Windows en `build/microsoft-store`. Selecciona las pantallas de `lib/store` y componentes compartidos de Sameeri, entre ellos la identidad tipográfica, el tema, el modelo de progreso y el cierre del reproductor. Usa el SDK de [`.fvmrc`](../.fvmrc), un ejecutable propio y un [archivo de dependencias bloqueadas](../store/pubspec.lock). Los recursos de navegador de media_kit y wakelock_plus se omiten en copias de compilación. Se conserva la caché de Pub.
+[prepare.py](../store/prepare.py) genera un proyecto Flutter de Windows en `build/microsoft-store`. Selecciona las pantallas de `lib/store` y componentes compartidos de Sameeri, entre ellos el tema, el modelo de progreso y el cierre del reproductor. Usa el SDK de [`.fvmrc`](../.fvmrc), un ejecutable propio y un [archivo de dependencias bloqueadas](../store/pubspec.lock). Los recursos de navegador de media_kit y wakelock_plus se omiten en copias de compilación. Se conserva la caché de Pub.
 
 El paquete excluye los JS de extensiones, QuickJS, los índices de fuentes, el editor, el navegador integrado y el actualizador de GitHub. [package.py](../store/package.py) rechaza archivos fuera de la lista permitida y comprueba la integridad del ZIP y del MSIX después de empaquetarlos. Un cambio de Flutter o de plugins que introduzca archivos desconocidos requiere revisar su función y licencia antes de ampliar la lista.
 
@@ -87,14 +105,14 @@ En Windows x64 instala Git, PowerShell 7, Python 3.12, el Flutter de `.fvmrc`, V
 ```powershell
 pwsh -NoProfile -File ./store/build.ps1
 Get-Content build/microsoft-store/artifacts/audit.json
-Get-FileHash build/microsoft-store/artifacts/*.msix -Algorithm SHA256
+python store/local_msix.py
 ```
 
-Las variables de identidad del entorno local son opcionales. Sin `GITHUB_RUN_NUMBER` se usa el número 1. Evita reutilizar esa versión para una actualización. Para ejecutar las pruebas de aislamiento en cualquier plataforma basta con `python -m unittest discover -s store -v`.
+El último comando usa el kit generado y la identidad local. Sin `GITHUB_RUN_NUMBER` se usa el número 1. Evita reutilizar esa versión para una actualización. Para ejecutar las pruebas de aislamiento en cualquier plataforma basta con `python -m unittest discover -s store -v`.
 
 ## Antes de enviar
 
-- [ ] Revisa los [requisitos de Microsoft](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist) y sus [políticas](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies). Esta revisión es preventiva. No existe un informe de rechazo para esta versión.
+- [ ] Revisa los [requisitos de Microsoft](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist) y sus [políticas](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies). Confirma que Partner Center acepta la nueva identidad.
 - [ ] Confirma identidad, derechos de distribución, marca, términos de las dependencias nativas y disponibilidad del código fuente correspondiente bajo [AGPL v3](../LICENSE). Conserva el commit y las herramientas de compilación del paquete enviado. Revisa los requisitos de software libre del [acuerdo del desarrollador](https://learn.microsoft.com/en-us/legal/windows/agreements/app-developer-agreement).
 - [ ] Abre la política de privacidad publicada en una ventana privada. Incluye la URL en Partner Center. Revisa los textos, capturas y explicaciones de `runFullTrust` de la [ficha propuesta](microsoft-store-listing.md).
 - [ ] Completa la clasificación por edades (IARC), el público, los mercados, el precio y los datos de soporte. Describe fielmente el catálogo y las conexiones opcionales.

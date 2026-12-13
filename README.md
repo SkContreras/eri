@@ -9,7 +9,7 @@
 
 **[GitHub · versión estable 0.1.12](https://github.com/SkContreras/eri/releases/tag/v0.1.12)** conserva las extensiones, las descargas y el actualizador de escritorio. Las mejoras del importador inteligente se pueden probar en los [paquetes de desarrollo para Windows y Linux](https://github.com/SkContreras/eri/actions/workflows/build-desktop-test.yml). Las instrucciones de esta página corresponden a la edición de GitHub.
 
-**[Microsoft Store · en preparación](docs/microsoft-store.md)** ofrece una biblioteca personal para Windows con reproducción local, favoritos y tres cortos con licencia abierta. Tiene su propio perfil. Puedes probar el ZIP portátil de [GitHub Actions](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Sameeri+para+Microsoft+Store%22) antes de que llegue a la tienda.
+**[Eri para Microsoft Store · en preparación](docs/microsoft-store.md)** ofrece una biblioteca personal para Windows con reproducción local, favoritos y tres cortos con licencia abierta. Tiene su propio perfil. Puedes probar el ZIP portátil de [GitHub Actions](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Eri+para+Microsoft+Store%22) antes de que llegue a la tienda.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
