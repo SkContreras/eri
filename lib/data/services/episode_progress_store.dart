@@ -215,5 +215,13 @@ class EpisodeProgressStore {
     }
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
   });
+  /// Sync shares the same writer queue as live player progress.
+  static Future<void> applySynced(bool Function(Map<Object?,Object?>) update)=>_serial(()async{
+    final current=JiruHubStorage.progress.read();
+    if(current!=null && current is! Map<Object?,Object?>)throw const FormatException('Invalid progress');
+    final all=Map<Object?,Object?>.of((current as Map<Object?,Object?>?)??const {});
+    if(update(all))await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
+  });
+
   static Future<void> clear()=>_serial(()=>JiruHubStorage.progress.clear());
 }

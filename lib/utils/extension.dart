@@ -36,7 +36,7 @@ class ExtensionUtils {
   static final _fileChanges = ExtensionFileDebouncer(_applyFileChange);
 
   static String get extensionsDir => path.join(
-        JiruHubDirectory.getDirectory,
+        JiruHubDirectory.root,
         'extensions',
       );
 

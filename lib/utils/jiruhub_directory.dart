@@ -1,13 +1,18 @@
 import 'dart:io';
+import 'package:jiruhub/services/profiles/profile_book.dart';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
 
 class JiruHubDirectory {
   static late final String _profile;
+  static late final String root;
+  static ProfileBook? profiles;
+  static String get profileId => profiles?.activeId ?? 'local';
   static late final String _cache;
 
   static Future<void> ensureInitialized({
+    Future<String> Function(List<LocalProfile>)? choose,
     Directory? documentsDirectory,
     Directory? cacheDirectory,
   }) async {
@@ -31,8 +36,17 @@ class JiruHubDirectory {
       for (final dir in {profile, cache})
         Directory(dir).create(recursive: true),
     ]);
-    _profile = profile;
-    _cache = cache;
+    root = profile;
+    final book = await ProfileBook.open(root, choose: choose);
+    profiles = book;
+    _profile = book.active.directory(root);
+    _cache = book.active.directory(cache);
+    if (!book.active.original) {
+      await Future.wait([
+        for (final dir in {_profile, _cache})
+          Directory(dir).create(recursive: true),
+      ]);
+    }
   }
 
   // Path reads also occur during rendering, logging and cookie lookup.

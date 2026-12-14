@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
@@ -1040,6 +1041,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<SettingsCategory> _categories()=>[
     SettingsCategory('general','settings.general'.i18n,Icons.settings_outlined,()=>[_generalSection(),_updateSection()]),
+    SettingsCategory('profiles',_t('Perfiles','Profiles'),Icons.people_outline,()=>[ProfileSettings(es:_spanish)]),
     if(!Platform.isAndroid)SettingsCategory('home','common.home'.i18n,Icons.home_outlined,()=>[_homeSection(),_previewSection()]),
     SettingsCategory('catalog','settings.catalog-category'.i18n,Icons.layers_outlined,()=>[_catalogPermissions(),_sourceQualitySettings(),_credentialsSection()]),
     SettingsCategory('playback','settings.playback-category'.i18n,Icons.play_circle_outline,()=>[_videoSection(),_readerSection()]),

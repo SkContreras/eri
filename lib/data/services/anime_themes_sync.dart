@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/utils/jiruhub_directory.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
@@ -17,7 +18,9 @@ class AnimeThemesSync extends ChangeNotifier with WidgetsBindingObserver {
     () => AnimeThemesProvider.enabled,
   );
 
-  static const sessionKey = 'sameeri-anime-themes-session-v1';
+  static String get sessionKey => JiruHubDirectory.profileId == 'local'
+      ? 'sameeri-anime-themes-session-v1'
+      : 'sameeri-anime-themes-session-v1-${JiruHubDirectory.profileId}';
   final MusicLibrary _library;
   final AnimeThemesAccountClient _client;
   final FlutterSecureStorage _storage;
