@@ -1,4 +1,10 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/profile_sync.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/profiles/account.dart';
 import 'package:jiruhub/services/profiles/devices.dart';
@@ -8,7 +14,79 @@ import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'watch_party_test.dart' as fixture;
 
+class _SwitchingSync extends ProfileSync {
+  @override
+  String? vaultId = 'a';
+  final requests = <Completer<Json>>[];
+  @override
+  Future<Json> social(String action, [Json args = const {}]) {
+    final response = Completer<Json>();
+    requests.add(response);
+    return response.future;
+  }
+
+  void select(String id) {
+    vaultId = id;
+    notifyListeners();
+  }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'An in-flight list cannot replace the new identity or restart a removed card',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('eri-social-');
+      Hive.init(dir.path);
+      final prefs = JiruHubStorage.settings = await Hive.openBox<dynamic>(
+        'settings',
+      );
+      final sync = _SwitchingSync();
+      final community = Community(sync: sync);
+      addTearDown(() async {
+        community.stop();
+        community.dispose();
+        sync.dispose();
+        await Hive.close();
+        await dir.delete(recursive: true);
+      });
+      await prefs.put('eri-contacts-v1-b', true);
+      await community.start();
+      community.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      Json sample(String name) => {
+        'name': name,
+        'code': 'FA1234567890',
+        'contacts': <Json>[
+          {'kind': 'friend', 'name': name},
+        ],
+      };
+      final first = community.refresh();
+      sync.requests.single.complete(sample('first'));
+      expect(await first, isTrue);
+      expect(community.friends.single['name'], 'first');
+      final stale = community.refresh();
+      sync.busy = true;
+      sync.select('b');
+      expect(community.contacts, isEmpty);
+      expect(community.linked, isFalse);
+      sync.requests[1].complete(sample('stale'));
+      await stale;
+      expect(sync.requests, hasLength(3));
+      expect(community.contacts, isEmpty);
+      sync.requests[2].complete(sample('second'));
+      await Future<void>.delayed(Duration.zero);
+      expect(community.friends.single['name'], 'second');
+      final removed = community.refresh();
+      sync.requests.last.completeError(const SyncFailure('inactive'));
+      expect(await removed, isFalse);
+      expect(community.linked, isFalse);
+      expect(prefs.containsKey('eri-contacts-v1-b'), isFalse);
+      expect(prefs.get('eri-contacts-v1-a'), isTrue);
+      community.didChangeAppLifecycleState(AppLifecycleState.paused);
+      community.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(sync.requests, hasLength(4));
+    },
+  );
   test(
     'Only an explicitly selected nickname reaches the party roster',
     () async {

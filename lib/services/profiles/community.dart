@@ -10,7 +10,9 @@ import 'vault.dart';
 /// access to an encrypted library, nor does sharing a friend code link it.
 class Community extends ChangeNotifier with WidgetsBindingObserver {
   static final shared = Community();
-  final _sync = ProfileSync.shared;
+  Community({ProfileSync? sync}) : _sync = sync ?? ProfileSync.shared;
+  final ProfileSync _sync;
+  bool _refreshPending = false;
   late final _account = AccountLogin(
     'eri-social-v1-${JiruHubDirectory.profileId}',
   );
@@ -41,6 +43,11 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     if (_started) return;
     _started = true;
     WidgetsBinding.instance.addObserver(this);
+    _foreground = !const {
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.detached,
+    }.contains(WidgetsBinding.instance.lifecycleState);
     if (JiruHubStorage.settings.get(_providerFlag) == true) {
       try {
         await _account.restore();
@@ -54,18 +61,19 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _switch() {
-    if (!_started || _sync.busy || _current == _identity) return;
+    if (!_started || _current == _identity) return;
     _clear();
     _current = _identity;
+    _refreshPending = available && JiruHubStorage.settings.get(_flag) == true;
     notifyListeners();
-    if (available && JiruHubStorage.settings.get(_flag) == true && !busy) {
-      unawaited(refresh());
-    }
+    if (_refreshPending && !busy && _foreground) unawaited(refresh());
   }
 
   void stop() {
     _started = false;
-    _poll?.cancel();
+    _clear();
+    _current = null;
+    _refreshPending = false;
     _sync.removeListener(_switch);
     WidgetsBinding.instance.removeObserver(this);
     _account.cancel();
@@ -74,8 +82,9 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (!_foreground && linked && !busy) unawaited(refresh());
+      final resume = !_foreground && !busy && (linked || _refreshPending);
       _foreground = true;
+      if (resume) unawaited(refresh());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
@@ -117,7 +126,10 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
       busy = false;
       _signingIn = false;
       _switch();
-      if (_foreground &&
+      if (_refreshPending && _started && _foreground && !busy) {
+        unawaited(refresh());
+      } else if (!busy &&
+          _foreground &&
           _started &&
           available &&
           JiruHubStorage.settings.get(_flag) == true &&
@@ -173,7 +185,19 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _action(String action, Json args) async {
     final current = _identity;
     if (current == null) throw const SyncFailure('inactive');
-    final result = await _call(action, args);
+    _refreshPending = false;
+    final Json result;
+    try {
+      result = await _call(action, args);
+    } on SyncFailure catch (e) {
+      if (current != _identity || !_started) return;
+      if (const {'inactive', 'revoked', 'missing'}.contains(e.reason)) {
+        _clear();
+        await JiruHubStorage.settings.delete(_flag);
+        if (current != _identity || !_started) return;
+      }
+      rethrow;
+    }
     if (current != _identity || !_started) return;
     if (action == 'delete_card') {
       _clear();

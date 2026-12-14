@@ -9,22 +9,30 @@ En **Ajustes → Perfiles**, elige **Editar** para cambiar tu nombre y el color 
 ## Conectar tu biblioteca
 
 1. En el primer dispositivo, abre **Ajustes → Perfiles → Activar sincronización** y confirma el envío de la biblioteca cifrada.
-2. Pulsa **Ver código** y guárdalo en tu gestor de contraseñas. **Todo el que lo tenga podrá leer, cambiar o borrar la copia en la nube.** Eri no puede recuperar el código si pierdes todos los dispositivos vinculados. Si lo copias, ten en cuenta el historial del portapapeles.
+2. Pulsa **Ver código**. Los perfiles nuevos generan un código privado de un solo uso (`ERI-P2`). Al generar otro, el anterior queda invalidado. **Quien use el código puede leer, cambiar o borrar la copia en la nube.** No lo uses como código de amistad. Si lo copias, ten en cuenta el historial del portapapeles.
 3. En el segundo dispositivo, selecciona el perfil local de destino. Si prefieres mantener separada una biblioteca que ya existe, crea un perfil vacío y vuelve a abrir la aplicación.
 4. Elige **Vincular con código**, introduce el código y confirma la combinación. Eri adopta el nombre y color de la nube y combina las bibliotecas. Si un título necesita una extensión, tendrás que tenerla disponible en ambos dispositivos.
 5. **Sincronizar ahora** comprueba inmediatamente si hay cambios. Eri también comprueba el perfil vinculado al iniciar y al regresar del segundo plano. En primer plano agrupa los cambios durante 30 segundos y consulta la versión cada cinco minutos cuando no hay cambios. Si falla la conexión, conserva las ediciones locales y vuelve a intentarlo. Si el sistema no permite acceder al almacén seguro, la sincronización se pausa.
 
-**Desvincular** quita la conexión y el código de ese dispositivo. La copia en Supabase sigue disponible. **Borrar copia de la nube** requiere confirmación, comprueba la versión y elimina la copia compartida. Las bibliotecas locales de todos los dispositivos se conservan. Los demás dispositivos pueden desvincularse después. Para cambiar el código por pérdida o exposición, borra la copia desde un dispositivo conectado y vuelve a activar la sincronización.
+### Gestionar los equipos
+
+En **Dispositivos → Ver dispositivos**, puedes renombrar la conexión actual o revocar el acceso de otro equipo. La revocación impide futuras consultas y cambios desde ese equipo e invalida el código pendiente. Conserva las copias locales y las descargas. Se admiten hasta doce dispositivos por perfil nuevo.
+
+**Desvincular** quita la conexión actual. Antes de retirar el último equipo, genera un código y guárdalo de forma segura. Sin dispositivos ni un código válido, Eri no puede recuperar la biblioteca cifrada. **Borrar copia de la nube** comprueba la versión y, tras confirmación, elimina la copia remota y el perfil social asociado a esa biblioteca. Conserva las bibliotecas locales y cualquier cuenta social independiente.
+
+Los perfiles anteriores (`ERI-P1`) mantienen su código reutilizable. Para utilizar la gestión de equipos con uno de ellos, sincroniza primero todos los cambios y conserva una copia local completa. Después puedes borrar la copia antigua de la nube y volver a activar la sincronización. Cada equipo adicional necesitará un código nuevo.
 
 ## Datos y límites de esta versión
 
 - Se incluyen el nombre y color, favoritos, historial, avance por episodio e identificadores de catálogo necesarios, como fuente, páginas de fichas y episodios y portadas web compatibles. Se filtran rutas de portada locales, enlaces de vídeo y parámetros sensibles conocidos. Se excluyen archivos descargados, capturas, ajustes, cookies y credenciales de otras integraciones.
-- La aplicación cifra el contenido con AES-256-GCM antes de enviarlo. Del código aleatorio de 256 bits se derivan claves distintas de cifrado y acceso mediante HKDF-SHA256. El código se guarda en el almacén seguro del sistema. La función de Supabase recibe el identificador de acceso derivado por HTTPS. PostgreSQL conserva su hash, la versión, la fecha de cambio y los datos cifrados. El proveedor puede procesar metadatos de conexión como la IP y el momento de la petición. Las bases de datos locales de Eri conservan su formato habitual.
+- La aplicación cifra el contenido con AES-256-GCM antes de enviarlo. Del código aleatorio de 256 bits se derivan claves distintas de cifrado y acceso mediante HKDF-SHA256. El dispositivo guarda el material de cifrado y su credencial en el almacén seguro del sistema. La función de Supabase recibe el identificador de acceso derivado por HTTPS. PostgreSQL conserva su hash, la versión, la fecha de cambio y los datos cifrados. El proveedor puede procesar metadatos de conexión como la IP y el momento de la petición. Las bases de datos locales de Eri conservan su formato habitual.
 - Los dispositivos comparan su última copia cifrada, el estado local y la nube. Una biblioteca nueva vacía no borra la anterior. Las eliminaciones se propagan mediante marcas. Si dos clientes cambian la misma entrada, se compara la fecha de cada cambio y en empate se prioriza el borrado. Conviene mantener la hora del sistema actualizada. Un cambio de versión simultáneo obliga a recalcular la combinación. Si se modifica el avance durante la descarga, se conserva el cambio local para la siguiente sincronización.
 - El piloto admite 128 perfiles sincronizados en total, con 2 MiB por copia cifrada en base64 y 24 MiB antes de comprimir. Si se alcanza un límite, se conserva la biblioteca local. Los perfiles exclusivamente locales no ocupan cupo.
-- El código da acceso a un único perfil. No hay cuentas sociales, correo de recuperación ni administración remota por dispositivo.
+- El código da acceso a un único perfil. El inicio de sesión en [Comunidad](community.md) es independiente de la biblioteca. El correo del proveedor no permite recuperar su clave.
 
 ## Desarrollo y verificación
+
+Para las bibliotecas nuevas, sigue también la [configuración del servicio de comunidad](community.md#instalación-del-servicio). La función original se conserva para clientes anteriores.
 
 El proyecto gratuito de Eri usa un esquema privado `eri_profiles` y una función `profiles` independientes de Watch Party. Para una instancia propia, aplica una vez [schema.sql](../tools/profiles/schema.sql) y publica [profiles.ts](../tools/profiles/profiles.ts) como punto de entrada de la función `profiles`. La función verifica la clave publicable del proyecto y la credencial derivada de cada perfil, sin JWT de usuario. Requiere las variables integradas `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS` y `SUPABASE_SECRET_KEYS`. Solo el servicio puede ejecutar la operación SQL. Configura el cliente de otra instancia con `--dart-define=ERI_SYNC_PROJECT=...` y `--dart-define=ERI_SYNC_PUBLIC_KEY=...`. Nunca incluyas una clave privada del servidor en el cliente.
 
