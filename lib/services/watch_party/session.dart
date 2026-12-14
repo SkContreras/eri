@@ -201,6 +201,22 @@ class PartySession {
     }).ignore();
   }
 
+  // Browsing, retries and readiness share the same local WebSocket. Keep
+  // space for an immediate withdrawal and leave during a burst of changes.
+  final _guestClock = Stopwatch()..start();
+  final _guestMessages = <int>[];
+  Timer? _deferredReady, _deferredProbe;
+  Duration? _guestDelay() {
+    if (online || !following) return null;
+    final now = _guestClock.elapsedMilliseconds;
+    const windowMs = 1050;
+    _guestMessages.removeWhere((t) => now - t >= windowMs);
+    if (_guestMessages.length < PartyRelay.guestMessagesPerSecond - 2) {
+      return null;
+    }
+    return Duration(milliseconds: windowMs - (now - _guestMessages.first));
+  }
+
   void _confirm() {
     if (!_connected ||
         !following ||
@@ -208,6 +224,19 @@ class PartySession {
         _revision == null ||
         _receipt == _revision ||
         _destination == null) {
+      return;
+    }
+    final delay = _guestDelay();
+    if (delay != null) {
+      _deferredReady ??= Timer(delay, () {
+        _deferredReady = null;
+        // A queued receipt cannot outlive a selection or a decoder stall.
+        if (_destination?.watching == true) {
+          confirmPlayback();
+        } else {
+          confirmDetail();
+        }
+      });
       return;
     }
     _receipt = _revision;
@@ -243,12 +272,10 @@ class PartySession {
         _events.add(null);
       }
     }
-    if (id == _revision) {
-      if (!online && _receipt == id && m['reply'] == true) {
-        _send({'t': 'ready', 'ready': id});
-      }
-      return;
-    }
+    // A probe on an existing socket does not invalidate its receipt.
+    if (id == _revision) return;
+    _deferredReady?.cancel();
+    _deferredReady = null;
     _resetSeeks();
     _opening = true;
     _revision = id;
@@ -331,7 +358,7 @@ class PartySession {
     }
     _resetSeeks();
     _confirm();
-    _set(PartyPhase.synced);
+    _set(_receipt == _revision ? PartyPhase.synced : PartyPhase.waiting);
   }
 
   final PartyRequest? cloudRequest;
@@ -529,6 +556,7 @@ class PartySession {
     if (s == null || s.readyState != WebSocket.open) return;
     try {
       s.add(jsonEncode(message));
+      if (following) _guestMessages.add(_guestClock.elapsedMilliseconds);
     } catch (_) {
       _lost(_version);
     }
@@ -662,6 +690,15 @@ class PartySession {
   void _probe() {
     if (!_connected || !following || _roundTrip.isRunning) return;
     _pulse?.cancel();
+    if (_deferredProbe != null) return;
+    final delay = _guestDelay();
+    if (delay != null) {
+      _deferredProbe = Timer(delay, () {
+        _deferredProbe = null;
+        _probe();
+      });
+      return;
+    }
     final version = _version;
     _roundTrip
       ..reset()
@@ -757,6 +794,12 @@ class PartySession {
             following &&
             _connected;
         try {
+          // Home and detail pages have no decoder. A probe with an empty
+          // frame must not revoke the acknowledgment for a loaded page.
+          if (_destination?.watching == false) {
+            confirmDetail();
+            continue;
+          }
           final local = player.read();
           if (_revision != null &&
               remote != null &&
@@ -870,6 +913,10 @@ class PartySession {
       _receipt = null;
       _waitingForPlayback = true;
     }
+    _deferredReady?.cancel();
+    _deferredProbe?.cancel();
+    _deferredReady = _deferredProbe = null;
+    _guestMessages.clear();
     _tempo?.clear();
     _checkReady?.cancel();
     _afterSeek?.cancel();

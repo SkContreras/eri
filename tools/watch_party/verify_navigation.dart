@@ -119,6 +119,36 @@ Future<void> verifyNavigation({
         'Realtime connected',
       );
     }
+    if (!online) {
+      // A burst of catalogue acknowledgments and manual refreshes used to
+      // disconnect the guest, releasing the host before the player was ready.
+      var disconnected = false;
+      final subscriptions = [
+        for (final v in all)
+          v.room.changes.listen((_) {
+            if (v.room.people != 3 || v.room.phase == PartyPhase.reconnecting) {
+              disconnected = true;
+            }
+          }),
+      ];
+      try {
+        for (var i = 0; i < 9; i++) {
+          final entry = detail('eri-burst-$i');
+          await host.go(entry);
+          a.room.resync();
+          await until(
+            () =>
+                !host.room.holding &&
+                host.room.waitingFor == 0 &&
+                all.every((v) => v.page.samePage(entry)),
+            'rapid catalogue transition $i',
+          );
+        }
+        if (disconnected) throw StateError('Browsing dropped a participant');
+      } finally {
+        await Future.wait(subscriptions.map((s) => s.cancel()));
+      }
+    }
     final detailPage = detail('eri-test');
     b.catalogReady = false;
     await host.go(detailPage);

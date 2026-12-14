@@ -7,6 +7,7 @@ import 'destination.dart';
 /// In-memory rendezvous for both the embedded LAN listener and a standalone
 /// relay behind TLS. Guests only request fresh samples. Never forward raw data.
 class PartyRelay {
+  static const guestMessagesPerSecond = 8;
   PartyRelay._(this._server, this._localOwner, this.limit) {
     _server.listen(_handle, onError: (Object _) {});
   }
@@ -239,7 +240,8 @@ class _Peer {
       _window.reset();
       _messages = 0;
     }
-    return ++_messages <= (room?.host == this ? 64 : 8);
+    return ++_messages <=
+        (room?.host == this ? 64 : PartyRelay.guestMessagesPerSecond);
   }
 
   void send(Map<String, Object?> data) {
