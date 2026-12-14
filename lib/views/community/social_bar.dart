@@ -1,0 +1,331 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/services/community/desktop_links.dart';
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/services/watch_party/session.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
+import 'package:window_manager/window_manager.dart';
+import 'profile_art.dart';
+import 'social_panel.dart';
+import 'welcome.dart';
+
+class SocialBar extends StatefulWidget {
+  const SocialBar({super.key});
+  @override
+  State<SocialBar> createState() => _SocialBarState();
+}
+
+class _SocialBarState extends State<SocialBar> {
+  final c = Community.shared;
+  final desktop = DesktopRoom.shared;
+  PartySession get room => desktop.session;
+  StreamSubscription<EriLink>? _links;
+  bool _showing = false;
+  EriLink? _pending;
+  bool get es => JiruHubStorage.getSetting(SettingKey.language) == 'es';
+  String t(String spanish, String english) => es ? spanish : english;
+  static const _welcomed = 'eri-welcome-v2';
+
+  @override
+  void initState() {
+    super.initState();
+    _links = DesktopLinks.shared.links.listen((link) {
+      _pending = link;
+      if (mounted) unawaited(_handlePending());
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_start());
+    });
+  }
+
+  Future<void> _start() async {
+    await c.start();
+    if (!mounted ||
+        _showing ||
+        _pending != null ||
+        router.routeInformationProvider.value.uri.path != '/' ||
+        JiruHubStorage.settings.get(_welcomed) == true)
+      return;
+    // Existing linked identities may need to finish their secure-store read.
+    if (c.available || JiruHubStorage.settings.get('eri-oauth-enabled') == true)
+      return;
+    _showing = true;
+    try {
+      final joined = await welcome(context, es: es, first: true);
+      await JiruHubStorage.settings.put(_welcomed, true);
+      if (mounted && joined && _pending == null) {
+        await _panel(c.alias == null ? SocialPage.edit : SocialPage.me);
+      }
+    } finally {
+      _showing = false;
+      unawaited(_handlePending());
+    }
+  }
+
+  Future<void> _handlePending() async {
+    if (_showing || _pending == null || !mounted) return;
+    final link = _pending!;
+    _pending = null;
+    _showing = true;
+    try {
+      try {
+        await windowManager.show();
+        await windowManager.focus();
+      } catch (_) {}
+      if (!mounted) return;
+      switch (link.kind) {
+        case EriDestination.room:
+          await _room(link.value);
+        case EriDestination.anime:
+          router.go(
+            DiscoverNavigation.searchLocation(
+              link.value,
+              type: ExtensionType.bangumi,
+              mediaId: link.animeId,
+            ),
+          );
+        case EriDestination.friends:
+        case EriDestination.friend:
+          await _panel(
+            SocialPage.friends,
+            target: link.kind == EriDestination.friend ? link.value : null,
+          );
+      }
+    } finally {
+      _showing = false;
+      unawaited(_handlePending());
+    }
+  }
+
+  Future<void> _panel(SocialPage page, {String? target}) async {
+    await c.waitForIdentity();
+    if (!mounted) return;
+    if (!c.linked) {
+      if (!await welcome(context, es: es) || !mounted) return;
+      await JiruHubStorage.settings.put(_welcomed, true);
+    }
+    if (!mounted || !c.linked) return;
+    final result = await showDialog<EriLink>(
+      context: context,
+      builder: (_) =>
+          SocialPanel(community: c, es: es, initial: page, target: target),
+    );
+    if (result != null) _pending = result;
+    if (mounted && page == SocialPage.alerts) c.markSeen();
+  }
+
+  Future<void> _room([String? invitation]) async {
+    if (invitation != null && room.active) {
+      final change = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(t('¿Cambiar de sala?', 'Switch rooms?')),
+          content: Text(
+            room.following
+                ? t(
+                    'Saldrás de tu sala actual.',
+                    'You will leave your current room.',
+                  )
+                : t(
+                    'Tu sala actual terminará para todos.',
+                    'Your current room will end for everyone.',
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(t('Cancelar', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(t('Cambiar', 'Switch')),
+            ),
+          ],
+        ),
+      );
+      if (change != true || !mounted) return;
+      await room.leave();
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => WatchPartyDialog(
+        session: room,
+        es: es,
+        startJoining: true,
+        invitation: invitation,
+      ),
+    );
+  }
+
+  Future<void> _open([SocialPage? page]) async {
+    if (_showing) return;
+    _showing = true;
+    try {
+      if (page == null) {
+        await _room();
+      } else {
+        await _panel(page);
+      }
+    } finally {
+      _showing = false;
+      unawaited(_handlePending());
+    }
+  }
+
+  @override
+  void dispose() {
+    _links?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: c,
+    builder: (context, _) => StreamBuilder<void>(
+      stream: room.changes,
+      builder: (context, _) => ValueListenableBuilder<String?>(
+        valueListenable: desktop.issue,
+        builder: (context, issue, _) {
+          final narrow = MediaQuery.sizeOf(context).width < 780;
+          final attention =
+              room.active &&
+              (issue != null ||
+                  room.phase == PartyPhase.mismatch ||
+                  room.phase == PartyPhase.reconnecting);
+          final label = attention
+              ? t('Revisar sala', 'Check room')
+              : room.active
+              ? room.holding
+                    ? t(
+                        'Esperando · ${room.waitingFor}',
+                        'Waiting · ${room.waitingFor}',
+                      )
+                    : t('En sala · ${room.people}', 'Room · ${room.people}')
+              : t('Unirse a sala', 'Join room');
+          return CommunityActions(
+            es: es,
+            compact: narrow,
+            card: c.card,
+            activity: c.activityCount,
+            messages: c.unread,
+            requests: c.requests.length,
+            active: room.active,
+            warning: attention,
+            label: label,
+            open: _open,
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class CommunityActions extends StatelessWidget {
+  const CommunityActions({
+    super.key,
+    required this.es,
+    required this.compact,
+    required this.card,
+    required this.activity,
+    required this.messages,
+    required this.requests,
+    required this.active,
+    required this.warning,
+    required this.label,
+    required this.open,
+  });
+  final bool es, compact, active, warning;
+  final int activity, messages, requests;
+  final String label;
+  final Map<String, dynamic> card;
+  final void Function([SocialPage?]) open;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = warning
+        ? Colors.amberAccent
+        : active
+        ? scheme.secondary
+        : scheme.primary;
+    Widget action(SocialPage page, IconData icon, String title, int n) =>
+        IconButton(
+          tooltip: title,
+          onPressed: () => open(page),
+          icon: Badge.count(
+            count: n,
+            isLabelVisible: n > 0,
+            backgroundColor: scheme.primary,
+            textColor: scheme.onPrimary,
+            child: Icon(icon, size: 21),
+          ),
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (compact)
+          IconButton(
+            tooltip: label,
+            color: color,
+            onPressed: () => open(),
+            icon: Icon(
+              active ? Icons.groups_rounded : Icons.meeting_room_outlined,
+            ),
+          )
+        else
+          FilledButton.tonalIcon(
+            onPressed: () => open(),
+            style: FilledButton.styleFrom(
+              foregroundColor: color,
+              backgroundColor: color.withValues(alpha: .13),
+              minimumSize: const Size(0, 36),
+            ),
+            icon: Icon(
+              warning
+                  ? Icons.sync_problem
+                  : active
+                  ? Icons.groups_rounded
+                  : Icons.meeting_room_outlined,
+              size: 19,
+            ),
+            label: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        if (!compact) const SizedBox(width: 10),
+        action(
+          SocialPage.friends,
+          Icons.people_outline_rounded,
+          es ? 'Amigos y solicitudes' : 'Friends and requests',
+          requests,
+        ),
+        action(
+          SocialPage.inbox,
+          Icons.send_outlined,
+          es ? 'Mensajes' : 'Messages',
+          messages,
+        ),
+        action(
+          SocialPage.alerts,
+          Icons.notifications_none_rounded,
+          es ? 'Notificaciones' : 'Notifications',
+          activity,
+        ),
+        IconButton(
+          tooltip: es ? 'Mi perfil' : 'My profile',
+          onPressed: () => open(SocialPage.me),
+          icon: ProfileArt(card, size: 32),
+        ),
+        const SizedBox(width: 8),
+      ],
+    );
+  }
+}

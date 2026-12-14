@@ -9,6 +9,10 @@ class _Hosting extends Fake implements PartySession {
   @override
   bool get active => true;
   @override
+  bool get holding => false;
+  @override
+  bool get navigates => false;
+  @override
   List<PartyBadge?> get badges=>const [];
   _Hosting({
     this.online = false,

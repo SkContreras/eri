@@ -227,7 +227,7 @@ void main() {
 
   test('only the configured invitation origin is accepted', () {
     final invite = PartyInvite.internet(newPartyKey());
-    expect(invite.shareable, '$partySite/#${invite.code}');
+    expect(invite.shareable, '$partySite/sala#${invite.code}');
     for (final s in [invite.code, invite.message, invite.shareable]) {
       expect(PartyInvite.parse(s)?.room, invite.room);
     }

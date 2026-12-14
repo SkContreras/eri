@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -120,8 +121,19 @@ class _VideoPlayerState extends State<VideoPlayer> {
     }
   }
 
+  Route<dynamic>? _route;
+  @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    if(DesktopRoom.shared.enabled){
+      _route=ModalRoute.of(context);
+      DesktopRoom.shared.videoRoute=_route;
+    }
+  }
+
   @override
   void dispose() {
+    if(identical(DesktopRoom.shared.videoRoute,_route))DesktopRoom.shared.videoRoute=null;
     if (_initialized) {
       Get.delete<VideoPlayerController>(tag: widget.title);
     } else {

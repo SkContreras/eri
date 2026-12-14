@@ -49,6 +49,9 @@ class _Rpc extends Fake implements DiscordRPC {
   @override
   Stream<DiscordDisconnectedEvent> get onDisconnected => disconnected.stream;
   final disconnected = StreamController<DiscordDisconnectedEvent>.broadcast();
+  final errors = StreamController<DiscordErrorEvent>.broadcast();
+  @override
+  Stream<DiscordErrorEvent> get onError => errors.stream;
   @override
   Future<void> initialize(String applicationId) async {
     connections++;
@@ -72,6 +75,7 @@ class _Rpc extends Fake implements DiscordRPC {
     disposed = true;
     online = false;
     await disconnected.close();
+    await errors.close();
   }
 }
 
@@ -314,6 +318,32 @@ void main() {
     timeout: const Timeout(Duration(seconds: 25)),
   );
 
+  testWidgets('Discord IPC rejection clears the preview and waits to retry', (
+    tester,
+  ) async {
+    final rpc = _Rpc();
+    final events = <DiscordActivity>[];
+    final sender = DiscordSender(
+      options,
+      first,
+      es: true,
+      create: () => rpc,
+      notify: events.add,
+    );
+    sender.update(time(90));
+    await tester.pump(const Duration(seconds: 1));
+    expect(events.last.title, 'River');
+    rpc.errors.add(
+      const DiscordErrorEvent(errorCode: 4000, message: 'Bad activity'),
+    );
+    await tester.pump();
+    expect(events.last.link, DiscordLink.unavailable);
+    expect(events.last.title, isNull);
+    await sender.close();
+    await tester.pump(const Duration(minutes: 1));
+    expect(rpc.connections, 1);
+  });
+
   test(
     'player integration observes consent, episode ownership, completion and download opt-in',
     () async {
@@ -354,6 +384,9 @@ void main() {
       settings.change(options);
       await until(() => sessions.isNotEmpty && sessions.first.sent.isNotEmpty);
       expect(sessions.single.sent.single.details, 'River');
+      await until(() => session.activity.value.link == DiscordLink.sent);
+      expect(session.activity.value.title, 'River');
+      expect(session.activity.value.state, contains('Ep. 7'));
       settings.change(options.copyWith(details: false));
       await until(() => sessions.length == 2 && sessions.last.sent.isNotEmpty);
       expect(sessions.first.clears, 1);
@@ -361,6 +394,8 @@ void main() {
       settings.change(options.copyWith(enabled: false));
       await until(() => sessions.last.disposed);
       expect(sessions.last.disposed, isTrue);
+      expect(session.activity.value.title, isNull);
+      expect(session.activity.value.link, DiscordLink.idle);
       settings.change(options);
       final offline = DiscordPlayback(create: create);
       offline.attach(

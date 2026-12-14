@@ -1,47 +1,75 @@
-'use strict';
-const $ = (id) => document.getElementById(id);
-function extract(value) {
-  const raw = value.trim().replace(/^Eri Watch Party · /, '');
-  const prefix = location.origin + '/#';
-  const code = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
-  return /^ERI2\.[A-Za-z0-9_-]{32}$/.test(code) ? code : null;
+import { profileName, roomCode, origin } from './links.js';
+
+const byId = (id) => document.getElementById(id);
+const form = byId('entry');
+const input = byId('input');
+const open = byId('open');
+const notice = byId('notice');
+const isRoom = document.body.dataset.kind === 'room';
+
+function explainLaunch() {
+  notice.textContent =
+    'Acepta el aviso del navegador para abrir Eri. Si no aparece, instala la última versión de escritorio.';
 }
-function show(raw) {
-  const code = extract(raw);
-  $('notice').textContent = '';
-  $('entry').hidden = !!code;
-  $('invite').hidden = !code;
-  $('code').value = code || '';
-  $('input').value = '';
-  $('copy').querySelector('span').textContent = 'Copiar código';
-  if (!code) {
-    if (raw) $('notice').textContent = 'Invitación no válida. Pide al anfitrión el enlace completo de Internet.';
-    return;
+open.addEventListener('click', explainLaunch);
+document.querySelector('.manage')?.addEventListener('click', explainLaunch);
+
+if (isRoom) {
+  const codeField = byId('code');
+  const copy = byId('copy');
+  const initialText = byId('intro').textContent;
+  function show(value) {
+    const code = roomCode(value, location.origin);
+    notice.textContent =
+      code || !value ? '' : 'La invitación no es válida. Pide un enlace nuevo al anfitrión.';
+    if (!code) {
+      codeField.value = '';
+      open.removeAttribute('href');
+      byId('invite').hidden = true;
+      byId('intro').textContent = initialText;
+      form.hidden = false;
+      return;
+    }
+    codeField.value = code;
+    open.href = 'sameeri://sala/' + code;
+    byId('intro').textContent =
+      'Te invitaron a una sala privada. Sigue al anfitrión al cambiar de anime o episodio. La reproducción esperará hasta que todos estén listos.';
+    input.value = '';
+    byId('invite').hidden = false;
+    form.hidden = true;
   }
-  $('title').textContent = 'Te invitaron a ver anime.';
-  $('intro').textContent = 'Abre el mismo episodio en Eri. En el reproductor, elige Watch Party → Unirme y pega este código.';
-}
-$('entry').addEventListener('submit', (event) => {
-  event.preventDefault();
-  show($('input').value);
-});
-$('code').addEventListener('click', () => $('code').select());
-$('copy').addEventListener('click', async () => {
-  const code = $('code').value;
-  if (!extract(code)) return;
-  try {
-    await navigator.clipboard.writeText(code);
-    $('copy').querySelector('span').textContent = 'Código copiado';
-    $('notice').textContent = 'Ahora pégalo en Eri.';
-  } catch {
-    $('code').select();
-    $('notice').textContent = 'Selecciona y copia el código manualmente.';
+  function consumeFragment() {
+    const fragment = location.hash.slice(1);
+    if (fragment || location.search) history.replaceState(null, '', '/sala');
+    show(fragment);
   }
-});
-function readInvite() {
-  const fragment = location.hash.slice(1);
-  if (fragment) history.replaceState(null, '', location.pathname);
-  show(fragment);
+  consumeFragment();
+  window.addEventListener('hashchange', consumeFragment);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    show(input.value);
+  });
+  copy.addEventListener('click', async () => {
+    const code = roomCode(codeField.value);
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(origin + '/sala#' + code);
+      notice.textContent = 'Invitación copiada.';
+    } catch {
+      codeField.closest('details').open = true;
+      codeField.select();
+      notice.textContent = 'Copia el código seleccionado y compártelo en privado.';
+    }
+  });
+} else {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = profileName(input.value);
+    if (!name) {
+      notice.textContent = 'Usa un alias de 3 a 24 letras, números o guiones bajos.';
+      input.focus();
+      return;
+    }
+    location.assign('/u/' + name);
+  });
 }
-window.addEventListener('hashchange', readInvite);
-readInvite();

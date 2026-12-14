@@ -61,7 +61,7 @@ Future<void> main(List<String> args) async {
     await host.session.hostOnline();
     await waitFor(() => host.session.invitation != null, 'host');
     final url = PartyInvite.parse(host.session.invitation!)!.shareable;
-    if (!url.startsWith('$partySite/#ERI2.')) throw StateError('link');
+    if (!url.startsWith('$partySite/sala#ERI2.')) throw StateError('link');
     await guest.session.join(url);
     await waitFor(
       () => guest.pos == 5300 && host.session.people == 2,

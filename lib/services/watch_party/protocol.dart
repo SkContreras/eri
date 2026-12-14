@@ -35,7 +35,7 @@ class PartyInvite {
   PartyInvite.internet(this.room) : endpoint = Uri.parse(partySite);
   bool get online => endpoint.scheme == 'https';
   String get code => online ? 'ERI2.$room' : 'ERI1.$room.$endpoint';
-  String get shareable => online ? '$partySite/#$code' : code;
+  String get shareable => online ? '$partySite/sala#$code' : code;
   static const _prefix = 'Eri Watch Party · ';
   String get message => '$_prefix$shareable';
   static const maxMessageLength = 345 + 18;
@@ -63,10 +63,17 @@ class PartyInvite {
   static PartyInvite? parse(String input) {
     final raw = input.trim();
     final value = raw.startsWith(_prefix) ? raw.substring(_prefix.length) : raw;
-    const prefix = '$partySite/#';
-    final candidate = value.startsWith(prefix)
-        ? value.substring(prefix.length)
-        : value;
+    var candidate = value;
+    for (final prefix in const [
+      '$partySite/sala#',
+      '$partySite/#',
+      'sameeri://sala/',
+    ]) {
+      if (value.startsWith(prefix)) {
+        candidate = value.substring(prefix.length);
+        break;
+      }
+    }
     if (candidate.startsWith('ERI2.') && validKey(candidate.substring(5))) {
       return PartyInvite.internet(candidate.substring(5));
     }

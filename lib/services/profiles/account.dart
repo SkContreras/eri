@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart' show rootBundle;
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -47,6 +48,35 @@ class AccountLogin {
         : null;
   }
 
+  /// Everything the browser needs is local. Do not echo the callback URL,
+  /// provider error or PKCE code into the document.
+  static String returnPage(
+    bool received, {
+    String artwork = '',
+    bool es = true,
+  }) {
+    final heading = received
+        ? (es ? 'Vuelve a Eri' : 'Return to Eri')
+        : (es ? 'Acceso cancelado' : 'Sign-in canceled');
+    final text = received
+        ? (es
+              ? 'Termina de iniciar sesión en la aplicación. Ya puedes cerrar esta pestaña.'
+              : 'Complete sign-in in Eri. You can close this tab.')
+        : (es
+              ? 'Puedes volver a intentarlo desde la aplicación.'
+              : 'You can try again from the app.');
+    return '''<!doctype html><html lang="${es ? 'es' : 'en'}">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$heading · Sameeri</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;min-height:100svh;place-items:center;padding:22px;color:#f9faff;font:17px/1.6 system-ui;background:radial-gradient(ellipse at 80% 15%,#2c3157,#101322 68%)}
+main{background:#191f35;border:1px solid #ffffff25;border-radius:28px;overflow:hidden;max-width:520px;text-align:center;box-shadow:0 35px 90px #06091488;animation:enter .55s ease-out}
+header{height:clamp(130px,30vh,230px);background:linear-gradient(0deg,#191f35,transparent 50%),url(data:image/webp;base64,$artwork) 80% 36%/cover}
+b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;border-radius:50%;color:#23152b;width:68px;height:68px;margin:-39px auto 0;font-size:30px}h1{font-size:clamp(26px,6vw,40px);letter-spacing:-.045em;margin:10px 12px}p{margin:0 8% 34px;color:#d1d6ee}
+@keyframes enter{from{opacity:0;transform:translateY(12px)}}@media(prefers-reduced-motion:reduce){main{animation:none}}
+</style><main><header></header><b>${received ? '✓' : '!'}</b><h1>$heading</h1><p>$text</p></main></html>''';
+  }
+
   Future<void> login(String provider) async {
     if (_callback != null) return;
     final info = await apiJson('auth/v1/settings', null);
@@ -56,6 +86,10 @@ class AccountLogin {
     final verifier = ManagedVault.random();
     final auth = authorize(provider, verifier);
     final endpoint = Uri.parse(redirect);
+    final image = await rootBundle.load('assets/community/welcome.webp');
+    final art = base64Encode(
+      image.buffer.asUint8List(image.offsetInBytes, image.lengthInBytes),
+    );
     final server = await HttpServer.bind(
       InternetAddress.loopbackIPv4,
       endpoint.port,
@@ -73,13 +107,20 @@ class AccountLogin {
           req.response
             ..headers.set('Cache-Control', 'no-store')
             ..headers.set('Referrer-Policy', 'no-referrer')
-            ..headers.set('Content-Security-Policy', "default-src 'none'")
-            ..headers.contentType = ContentType.text
+            ..headers.set(
+              'Content-Security-Policy',
+              "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+            )
+            ..headers.contentType = ContentType.html
             ..statusCode = code == null ? 400 : 200
             ..write(
-              code != null
-                  ? 'Eri · Vuelve a la aplicación para terminar.'
-                  : 'Eri · Solicitud no válida o cancelada.',
+              returnPage(
+                code != null,
+                artwork: allowed ? art : '',
+                es: !(req.headers.value('accept-language') ?? '').startsWith(
+                  'en',
+                ),
+              ),
             );
           await req.response.close();
           if (!received.isCompleted &&
@@ -138,7 +179,13 @@ class AccountLogin {
     _session = session;
   }
 
-  Future<String> access() async {
+  Future<String>? _refreshing;
+  // Roster images and chat can all request access at the same time. Refresh
+  // once so a rotating refresh token is never redeemed by multiple requests.
+  Future<String> access() =>
+      _refreshing ??= _access().whenComplete(() => _refreshing = null);
+
+  Future<String> _access() async {
     if (_session == null) throw const SyncFailure('login');
     if ((_session!['until'] as int) <
         DateTime.now().millisecondsSinceEpoch + 90000) {

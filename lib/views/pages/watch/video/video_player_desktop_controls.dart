@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'video_player_subtitles.dart';
 import 'watch_party_dialog.dart';
+import 'viewer_panel.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -32,7 +33,8 @@ class _VideoPlayerDesktopControlsState
     extends State<VideoPlayerDesktopControls> {
   late final _c = widget.controller;
   final FocusNode _focusNode = FocusNode();
-  final _visibility = PlaybackControlsVisibility();
+  late final _visibility = PlaybackControlsVisibility(delay: Duration(seconds: _c.viewer.value.delay));
+  late final Worker _hideDelay;
   bool get _showControls => _visibility.visible;
 
   void _updateTimer() => _visibility.show();
@@ -45,11 +47,13 @@ class _VideoPlayerDesktopControlsState
   void initState() {
     super.initState();
     _visibility.addListener(_visibilityChanged);
+    _hideDelay = ever(_c.viewer, (v) => _visibility.setDelay(Duration(seconds: v.delay)));
     _updateTimer();
   }
 
   @override
   void dispose() {
+    _hideDelay.dispose();
     _visibility.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -75,6 +79,11 @@ class _VideoPlayerDesktopControlsState
           },
           child: Stack(
             children: [
+              Positioned.fill(
+                child: IgnorePointer(child: Obx(() => ColoredBox(
+                  color: Colors.black.withValues(alpha: _c.viewer.value.dim / 100),
+                ))),
+              ),
               // subtitle
               Positioned.fill(
                 child: VideoPlayerSubtitles(controller: _c),
@@ -269,7 +278,11 @@ class _VideoPlayerDesktopControlsState
                   ],
                 ),
               ),
-
+              if (_c.partySupported)
+                Positioned(
+                  top: 80, left: 12, right: 12,
+                  child: Center(child: WaitingForRoom(session: _c.watchParty)),
+                ),
             ],
           ),
         ),
@@ -346,6 +359,7 @@ class _HeaderState extends State<_Header> {
                 ),
               ),
             ),
+            ViewerButton(controller: widget.controller),
             if (widget.controller.partySupported)
               WatchPartyButton(session: widget.controller.watchParty),
             // 置顶

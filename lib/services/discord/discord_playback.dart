@@ -3,10 +3,21 @@ import 'dart:io';
 
 import 'package:dart_discord_presence/dart_discord_presence.dart';
 import 'package:hive/hive.dart';
+import 'package:flutter/foundation.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'discord_episode.dart';
+
+enum DiscordLink { idle, connecting, sent, unavailable }
+
+/// A local receipt for the last IPC write. Never keep the source media,
+/// account data, error payloads or a previously disabled title here.
+class DiscordActivity {
+  const DiscordActivity(this.link, [this.title, this.state]);
+  final DiscordLink link;
+  final String? title, state;
+}
 
 /// One sender per consent period and episode. Never wait for Discord to
 /// start playback. Keep just the latest pending state while IPC is busy.
@@ -15,12 +26,15 @@ class DiscordSender {
     this.options,
     this.episode, {
     required this.es,
+    this.notify,
     DiscordRPC Function()? create,
   }) : _create = create ?? DiscordRPC.new;
 
   final DiscordOptions options;
   final DiscordEpisode episode;
   final bool es;
+  final void Function(DiscordActivity)? notify;
+  StreamSubscription<DiscordErrorEvent>? _errors;
   final DiscordRPC Function() _create;
   DiscordRPC? _rpc;
   StreamSubscription<DiscordDisconnectedEvent>? _disconnect;
@@ -62,21 +76,27 @@ class DiscordSender {
     try {
       final rpc = _rpc ??= _create();
       if (!rpc.isConnected) {
+        notify?.call(const DiscordActivity(DiscordLink.connecting));
         await rpc
             .initialize(options.applicationId)
             .timeout(const Duration(seconds: 4));
         if (_closed || !identical(_rpc, rpc)) return;
+        _errors = rpc.onError.listen((_) {
+          if (identical(_rpc, rpc)) _lost();
+        });
         _disconnect = rpc.onDisconnected.listen((_) {
           if (identical(_rpc, rpc)) _lost();
         });
       }
       final state = _latest!;
       if (_closed || !identical(_rpc, rpc)) return;
-      await rpc
-          .setPresence(episode.render(options, state, es: es))
-          .timeout(const Duration(seconds: 2));
+      final presence = episode.render(options, state, es: es);
+      await rpc.setPresence(presence).timeout(const Duration(seconds: 2));
       if (_closed || !identical(_rpc, rpc)) return;
       _sent = state;
+      notify?.call(
+        DiscordActivity(DiscordLink.sent, presence.details, presence.state),
+      );
       _sinceUpdate
         ..reset()
         ..start();
@@ -91,6 +111,7 @@ class DiscordSender {
   void _lost() {
     if (_closed) return;
     _sent = null;
+    notify?.call(const DiscordActivity(DiscordLink.unavailable));
     unawaited(_release(clear: false));
     _timer?.cancel();
     _timer = null;
@@ -101,6 +122,8 @@ class DiscordSender {
   Future<void> _release({required bool clear}) async {
     final rpc = _rpc;
     _rpc = null;
+    _errors?.cancel().ignore();
+    _errors = null;
     final disconnect = _disconnect;
     _disconnect = null;
     // Detach immediately. A completed or slow event stream must never delay
@@ -141,27 +164,41 @@ class DiscordPlayback {
   DiscordSender? _sender;
   int _generation = 0, _revision = 0;
   static DiscordPlayback? _owner;
+  // A previous sender must finish clearing its activity before the next
+  // one publishes. Only IPC configuration waits for it, never the player.
+  static Future<void> _clearing = Future.value();
+  final activity = ValueNotifier(const DiscordActivity(DiscordLink.idle));
+  void _retire(DiscordSender sender) {
+    _clearing = Future.wait([
+      _clearing,
+      sender.close(),
+    ]).then<void>((_) {}, onError: (Object _) {});
+  }
 
   void attach(
     Player player,
     DiscordEpisode Function() metadata, {
     bool download = false,
+    double Function()? playbackSpeed,
   }) {
     if (!supported) return;
     final previous = _owner;
     if (previous != null) unawaited(previous.close());
     _owner = this;
     final generation = ++_generation;
-    void configure() {
+    Future<void> configure() async {
       if (generation != _generation) return;
-      unawaited(_stop());
+      final stop = _stop();
+      final revision = _revision;
+      await stop;
+      if (generation != _generation || revision != _revision) return;
       try {
         final options = DiscordOptions.read(
           JiruHubStorage.getSetting(SettingKey.discordPresence),
         );
         if (!options.active || (download && !options.downloads)) return;
         final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
-        _listen(player, metadata(), options, es);
+        _listen(player, metadata(), options, es, playbackSpeed);
       } catch (_) {
         unawaited(_stop());
       }
@@ -185,6 +222,7 @@ class DiscordPlayback {
     DiscordEpisode episode,
     DiscordOptions options,
     bool es,
+    double Function()? playbackSpeed,
   ) {
     final revision = ++_revision;
     int? lastSecond;
@@ -194,21 +232,29 @@ class DiscordPlayback {
       if (state.completed) {
         final previous = _sender;
         _sender = null;
-        if (previous != null) unawaited(previous.close());
+        if (previous != null) _retire(previous);
+        activity.value = const DiscordActivity(DiscordLink.idle);
         return;
+      }
+      if (_sender == null && activity.value.link == DiscordLink.idle) {
+        activity.value = const DiscordActivity(DiscordLink.connecting);
       }
       final sender = _sender ??= DiscordSender(
         options,
         episode,
         es: es,
         create: _create,
+        notify: (update) {
+          if (revision == _revision && _sender != null) activity.value = update;
+        },
       );
       sender.update(
         PresenceTime(
           playing: state.playing && !state.buffering,
           seconds: episode.seconds(state.position),
           duration: episode.duration(state.duration),
-          speed: state.rate,
+          // Temporary room drift corrections do not change viewing speed.
+          speed: playbackSpeed?.call() ?? state.rate,
           now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
         ),
       );
@@ -240,10 +286,9 @@ class DiscordPlayback {
     ++_revision;
     final sender = _sender;
     _sender = null;
-    final pending = [
-      if (sender != null) sender.close(),
-      for (final sub in _events) sub.cancel(),
-    ];
+    activity.value = const DiscordActivity(DiscordLink.idle);
+    if (sender != null) _retire(sender);
+    final pending = [_clearing, for (final sub in _events) sub.cancel()];
     _events.clear();
     return Future.wait<void>(
       pending,

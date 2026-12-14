@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/community/links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/profiles/community.dart';
@@ -8,7 +9,22 @@ import 'profile_settings.dart' show profileColors;
 String contactProblem(String? key, bool es) {
   String t(String a, String b) => es ? a : b;
   return switch (key) {
-    'unknown' => t('Revisa el código de tu amigo.', 'Check the friend code.'),
+    'unknown' => t(
+      'No se encontró ese perfil. Revisa el alias o el enlace.',
+      'Profile not found. Check the alias or link.',
+    ),
+    'taken' => t(
+      'Ese alias ya está en uso. Prueba otro.',
+      'This alias is taken. Try another one.',
+    ),
+    'invalid' => t(
+      'Revisa los datos e inténtalo de nuevo.',
+      'Check the information and try again.',
+    ),
+    'slow' => t(
+      'Espera unos segundos para enviar otro mensaje.',
+      'Wait a few seconds before sending another message.',
+    ),
     'not_friends' => t(
       'Solo puedes invitar a amistades confirmadas.',
       'Invite accepted friends only.',
@@ -95,11 +111,12 @@ class CommunitySettings extends StatelessWidget {
                 autofocus: true,
                 autocorrect: false,
                 enableSuggestions: false,
-                maxLength: 12,
+                maxLength: 140,
                 decoration: InputDecoration(
-                  labelText: t('Código de amistad', 'Friend code'),
+                  labelText: t('Alias, enlace o código', 'Alias, link or code'),
                 ),
-                onChanged: (v) => update(() => code = v.trim().toUpperCase()),
+                onChanged: (v) =>
+                    update(() => code = EriLink.friendTarget(v) ?? ''),
               ),
             ],
           ),
@@ -109,8 +126,7 @@ class CommunitySettings extends StatelessWidget {
               child: Text(t('Cancelar', 'Cancel')),
             ),
             FilledButton(
-              onPressed:
-                  RegExp(r'^[A-F0-9]{12}$').hasMatch(code) && code != c.code
+              onPressed: code.isNotEmpty && code != c.code
                   ? () => Navigator.pop(d, true)
                   : null,
               child: Text(t('Enviar solicitud', 'Send request')),
@@ -206,8 +222,8 @@ class CommunitySettings extends StatelessWidget {
           if (person['room'] != null) ...[
             Text(
               t(
-                'Invitación a Watch Party. Abre el mismo episodio y elige la invitación en el reproductor.',
-                'Watch Party invitation. Open the same episode and select this invitation in the player.',
+                'Abre la campana de la barra superior para unirte a la sala.',
+                'Open the bell in the top bar to join the room.',
               ),
             ),
             TextButton(
@@ -289,8 +305,8 @@ class CommunitySettings extends StatelessWidget {
                 )
               : c.linked
               ? t(
-                  'Comparte solo tu código de amistad. El código de sincronización da acceso a tu biblioteca.',
-                  'Share only your friend code. Your pairing code gives access to your library.',
+                  'Comparte el enlace de tu perfil. El código privado de sincronización da acceso a tu biblioteca.',
+                  'Share your profile link. Keep the private library pairing code to yourself.',
                 )
               : t(
                   'Al activar tu perfil social se guardan tu nombre y color en Supabase. Solo tus contactos aceptados pueden invitarte a una sala.',
@@ -319,7 +335,7 @@ class CommunitySettings extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     SelectableText(
-                      c.code!,
+                      c.shareUrl!,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 18,
@@ -328,11 +344,11 @@ class CommunitySettings extends StatelessWidget {
                     ),
                     IconButton(
                       tooltip: t(
-                        'Copiar código de amistad',
-                        'Copy friend code',
+                        'Copiar enlace de amistad',
+                        'Copy friend link',
                       ),
                       onPressed: () =>
-                          Clipboard.setData(ClipboardData(text: c.code!)),
+                          Clipboard.setData(ClipboardData(text: c.shareUrl!)),
                       icon: const Icon(Icons.copy_outlined),
                     ),
                     IconButton(

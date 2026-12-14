@@ -18,6 +18,9 @@ if [[ -f "$appdir/.sameeri-install" ]]; then
   rm -rf -- "$appdir"
 fi
 rm -f -- "$desktop" "$legacy_desktop"
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database "$share/applications" || true
+fi
 if $purge; then
   rm -rf -- "$profile"
 else

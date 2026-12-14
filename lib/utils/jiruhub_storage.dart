@@ -210,7 +210,7 @@ class JiruHubStorage {
     _initSetting(SettingKey.jiruhubRepoUrl, correctRepoUrl);
     _initSetting(SettingKey.tmdbKey, "");
     _initSetting(SettingKey.autoCheckUpdate, true);
-    _initSetting(SettingKey.language, 'en');
+    _initSetting(SettingKey.language, Platform.localeName.startsWith('es') ? 'es' : 'en');
     _initSetting(SettingKey.novelFontSize, 18.0);
     _initSetting(SettingKey.theme, 'system');
     _initSetting(SettingKey.enableNSFW, false);
@@ -342,6 +342,7 @@ class SettingKey {
   static const aniListToken = 'AniListToken';
   static const aniListUserId = 'AniListUserId';
   static const discordPresence = 'discord.presence.v1';
+  static const viewerOptions = 'video.viewer.v1';
   static const autoTracking = 'AutoTracking';
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
   static const homeTmdbArtwork = 'SameeriHomeTmdbArtwork';

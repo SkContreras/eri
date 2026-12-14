@@ -2,7 +2,7 @@
 // as plaintext. This endpoint accepts only public app keys and authenticates
 // each operation using a device proof or a Supabase-verified social account.
 const max=2097152;
-const social=new Set(['enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss']);
+const social=new Set(['enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send']);
 const managed=new Set(['create','read','write','erase','ticket','enroll','revoke','rename','unlink','devices']);
 const proof=(x:unknown):x is string=>typeof x==='string' && /^[A-Za-z0-9_-]{43}$/.test(x);
 function label(x:unknown,len:number):x is string{
@@ -12,9 +12,32 @@ async function digest(value:string) {
   const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
   return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 }
+const aliasPattern=/^[a-z0-9][a-z0-9_]{2,23}$/;
+function alias(x:unknown):x is string{
+  return typeof x==='string' && aliasPattern.test(x) && !/^[a-f0-9]{12}$/.test(x);
+}
+function artwork(x:unknown,avatar:boolean){
+  if(typeof x!=='string')return false;
+  if((avatar?/^a[0-5]$/:/^c[0-2]$/).test(x))return true;
+  // The desktop decoder resizes and re-encodes a single frame as PNG.
+  // Accept only that format and cap pixel count as well as bytes.
+  if(x.length>(avatar?360004:1280004)||!/^png:[a-zA-Z0-9+/]+={0,2}$/.test(x))return false;
+  try{
+    const head=Uint8Array.from(atob(x.slice(4,48)),c=>c.charCodeAt(0));
+    if(head.length!==33||![137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((v,i)=>head[i]===v))return false;
+    const meta=new DataView(head.buffer),width=meta.getUint32(16),height=meta.getUint32(20);
+    return (x.length-4)%4===0 && width>0 && height>0 && width<=(avatar?256:960) &&
+      height<=(avatar?256:320) && head[24]===8 && [2,6].includes(head[25]) &&
+      x.length>64 && atob(x.slice(-16)).endsWith('IEND\xaeB\x60\x82');
+  }catch{return false;}
+}
+function description(x:unknown,maxLength:number):x is string{
+  return typeof x==='string'&&Array.from(x).length<=maxLength&&!/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(x);
+}
+
 export async function input(value:unknown,user?:string){
   if(!value || typeof value!=='object' || Array.isArray(value))return null;
-  const {action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
+  const {v,alias:handle,bio,avatar,cover,discoverable,favorites,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
   if(typeof action!=='string'||(!social.has(action)&&!managed.has(action)))return null;
   if(user && !social.has(action))return null;
   if(!user && (!proof(token)||!proof(device))) return null;
@@ -49,15 +72,34 @@ export async function input(value:unknown,user?:string){
     if(typeof show!=='boolean')return null;
     args.show=show;
   }
-  if(['request','accept','remove','invite','dismiss'].includes(action)){
-    if(typeof target!=='string'||!/^[A-F0-9]{12}$/.test(target))return null;
+  const extended=['profile','picture','edit','chat','send'].includes(action);
+  if(extended && v!==2)return null;
+  if(action==='edit'){
+    if(!label(name,32)||!alias(handle)||!description(bio,200)||typeof discoverable!=='boolean'||
+      !Array.isArray(favorites)||favorites.length>8||!favorites.every(s=>label(s,90)))return null;
+    if(avatar!==undefined){if(!artwork(avatar,true))return null;args.avatar=avatar;}
+    if(cover!==undefined){if(!artwork(cover,false))return null;args.cover=cover;}
+    args.name=name.trim();args.alias=handle;args.bio=bio.trim();args.discoverable=discoverable;
+    args.favorites=[...new Set(favorites.map(s=>s.trim()))];
+  }
+  if(action==='picture'){
+    if((slot!=='avatar'&&slot!=='cover')||typeof version!=='string'||!/^[a-f0-9]{32}$/.test(version))return null;
+    args.slot=slot;args.version=version;
+  }
+  if(action==='send'){
+    if(!description(message,1000)||!message.trim())return null;
+    args.message=message.trim();
+  }
+  if(['request','accept','remove','invite','dismiss','profile','picture','chat','send'].includes(action)){
+    if(typeof target!=='string'||(!/^[A-F0-9]{12}$/.test(target)&&
+       !(v===2 && ['request','profile'].includes(action) && target.startsWith('@') && alias(target.slice(1)))))return null;
     args.target=target;
   }
   if(action==='invite'){
     if(typeof room!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(room))return null;
     args.room=room;
   }
-  return {rpc:social.has(action)?'eri_social_action':'eri_devices',body:{
+  return {rpc:social.has(action)?(v===2?'eri_community':'eri_social_action'):'eri_devices',body:{
     p_action:action,p_handle:await digest(user?'oauth:'+user:'vault-v2:'+token),
     p_device:user?null:await digest('device:'+device),p_args:args}};
 }

@@ -77,6 +77,8 @@ jobs:
           git diff --exit-code -- pubspec.lock
       - name: Verificar actualización, navegación y miniaturas
         run: flutter test --no-pub --reporter expanded test/application_update_test.dart test/detail_navigation_regression_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart
+      - name: Verificar bienvenida, comunidad, invitaciones, salas y Discord
+        run: flutter test --no-pub --concurrency=2 --reporter expanded test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
       - name: Identificar y empaquetar la actualización
         run: |
           python3 - <<'PY'
@@ -115,7 +117,7 @@ jobs:
         run: |
           export XDG_CACHE_HOME="$RUNNER_TEMP/eri-media-cache"
           mkdir -p "$XDG_CACHE_HOME/fontconfig"
-          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hd_native_test.dart test/music_video_palette_native_test.dart
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hd_native_test.dart test/music_video_palette_native_test.dart test/desktop_room_flow_test.dart
       - name: Probar WebKitGTK, reproducción y aislamiento de sesiones
         run: |
           app=$PWD/build/linux/x64/release/bundle/sameeri
@@ -137,6 +139,9 @@ jobs:
           printf '%s\n' profile-preserved > "$XDG_DATA_HOME/sameeri-profile/update-marker.txt"
           bash "$RUNNER_TEMP/linux-update-kit/sameeri-update/install.sh" "$RUNNER_TEMP/linux-update-kit/sameeri-update/bundle"
           test "$(cat "$XDG_DATA_HOME/sameeri-profile/update-marker.txt")" = profile-preserved
+          shortcut="$XDG_DATA_HOME/applications/com.skcontreras.sameeri.desktop"
+          grep -Fx 'MimeType=x-scheme-handler/sameeri;' "$shortcut"
+          grep -E '^Exec=.*launch-sameeri" %u$' "$shortcut"
           python3 - <<'PY'
           import json, os, pathlib
           info = json.loads((pathlib.Path(os.environ["XDG_DATA_HOME"]) / "sameeri/build-info.json").read_text())
@@ -157,6 +162,7 @@ jobs:
                grep -q 'サメeri: starting interface' "$RUNNER_TEMP/linux-startup.log" &&
                xwininfo -root -tree | grep -Eq 'サメeri|Sameeri'; then
               sleep 5
+              timeout 25s "$XDG_DATA_HOME/sameeri/launch-sameeri" 'sameeri://amigos/'
               kill -0 "$app_pid"
               if grep -Eq 'サメeri: startup failed:|サメeri: Flutter error:' "$RUNNER_TEMP/linux-startup.log"; then
                 cat "$RUNNER_TEMP/linux-startup.log"
@@ -217,6 +223,10 @@ jobs:
       - name: Verificar preferencias y arranque del reproductor en Windows
         run: |
           flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verificar comunidad, salas y Discord en Windows
+        run: |
+          flutter test --no-pub --concurrency=2 --reporter expanded test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar Inicio, historial y navegación de fichas en Windows
         run: |
@@ -300,6 +310,12 @@ jobs:
           $info = Get-Content "$installed/build-info.json" -Raw | ConvertFrom-Json
           if ($info.source_commit -ne $env:GITHUB_SHA) { throw 'La instalación no contiene el commit compilado.' }
           if ((Get-Content "$dataDirectory/update-marker.txt" -Raw).Trim() -ne 'profile-preserved') { throw 'El perfil no se conservó.' }
+          $scheme = Get-Item -LiteralPath 'HKCU:\Software\Classes\sameeri'
+          $handler = (Get-Item -LiteralPath 'HKCU:\Software\Classes\sameeri\shell\open\command').GetValue('')
+          $expected = '"' + (Join-Path $installed 'sameeri.exe') + '" "%1"'
+          if (($scheme.GetValueNames() -notcontains 'URL Protocol') -or $handler -ne $expected) {
+            throw 'El protocolo de invitaciones no apunta a la aplicación instalada.'
+          }
           Assert-AppStarts $installed
       - uses: actions/upload-artifact@v4
         with:

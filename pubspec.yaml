@@ -1,7 +1,7 @@
 name: jiruhub
 description: Sameeri - Anime, manga and novels streaming application
 publish_to: "none"
-version: 0.1.13+11
+version: 0.1.14+12
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -94,6 +94,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/i18n/
+    - assets/community/
     - assets/icon/logo.png
     - assets/icon/sameeri.png
     - assets/icon/anilist.jpg
