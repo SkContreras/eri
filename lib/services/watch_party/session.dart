@@ -70,7 +70,7 @@ class PartySession {
   bool get holding => _holding;
   int get waitingFor => _waiting ?? (_people - 1).clamp(0, 10);
   bool get preparing => _opening;
-  Timer? _checkReady;
+  Timer? _checkReady, _afterSeek;
   void _clearNavigation() {
     _destination = null;
     _revision = _receipt = null;
@@ -111,6 +111,7 @@ class PartySession {
         target.sameEpisode(_destination)) {
       return;
     }
+    _afterSeek?.cancel();
     final id = _revision = newPartyKey();
     _destination = target;
     _holding = target.watching
@@ -598,6 +599,34 @@ class PartySession {
     });
   }
 
+  /// Native seek() acknowledges a command before the new position is
+  /// necessarily visible. In particular a paused decoder might then emit
+  /// no other events until the next heartbeat. Only publish the last seek
+  /// in a burst once the clock catches up, with a bounded keyframe fallback.
+  void hostSeeked(int targetMs) {
+    _afterSeek?.cancel();
+    if (!_connected || following) return;
+    final before = player.read();
+    if (before == null) return;
+    final target = targetMs.clamp(0, before.duration);
+    final revision = _revision;
+    const delays = [32, 48, 80, 120, 240, 480, 800];
+    var step = 0;
+    void confirm() {
+      _afterSeek = null;
+      if (!_connected || following || revision != _revision) return;
+      final frame = player.read();
+      if (frame == null || frame.episode != before.episode) return;
+      if ((frame.position - target).abs() <= 120 || step == delays.length) {
+        changed();
+      } else {
+        _afterSeek = Timer(Duration(milliseconds: delays[step++]), confirm);
+      }
+    }
+
+    confirm();
+  }
+
   /// Called only for discrete state changes, never for position ticks.
   void changed() {
     if (!_connected) return;
@@ -739,6 +768,7 @@ class PartySession {
   void _detach({bool leaving = false}) {
     _tempo?.clear();
     _checkReady?.cancel();
+    _afterSeek?.cancel();
     _waiting = null;
     _cloud?.close(leave: leaving);
     _cloud = null;

@@ -56,16 +56,6 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   }
 
   @override
-  void didUpdateWidget(DesktopMainPage oldWidget){
-    super.didUpdateWidget(oldWidget);
-    if(oldWidget.state.uri.path=='/detail'&&widget.state.uri.path!='/detail'){
-      WidgetsBinding.instance.addPostFrameCallback((_){
-        if(mounted && widget.state.uri.path!='/detail')DesktopRoom.shared.home();
-      });
-    }
-  }
-
-  @override
   void dispose() {
     DesktopRoom.shared.enabled=false;
     windowManager.removeListener(this);

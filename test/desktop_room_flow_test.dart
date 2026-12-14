@@ -208,6 +208,27 @@ void main() {
         );
         expect(host.shell.manualPlayBlocked, isFalse);
         expect(guest.shell.manualPlayBlocked, isTrue);
+        host.shell.hideDetail(host);
+        await _wait(
+          () =>
+              guest.session.destination?.home == true &&
+              router.routeInformationProvider.value.uri.path == '/',
+          'Popping the detail did not return the guest to Home',
+        );
+        guest.shell.hideDetail(guest);
+        await Future<void>.delayed(Duration.zero);
+        host.detail(ready: true);
+        await _wait(
+          () =>
+              guest.session.destination?.samePage(_page) == true &&
+              router.routeInformationProvider.value.uri.path == '/detail',
+          'No navigation after returning home',
+        );
+        guest.detail(ready: true);
+        await _wait(
+          () => !host.session.holding,
+          'Reloaded catalogue did not settle',
+        );
         for (final index in [0, 1]) {
           guest.block = true;
           await host.open(index);

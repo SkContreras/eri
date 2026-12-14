@@ -933,7 +933,7 @@ class VideoPlayerController extends GetxController {
       if(seconds!=null&&seconds>0&&seconds<event.inSeconds){
         _noteQualitySeek();
         await player.seek(Duration(seconds:seconds));
-        if(!_closing&&generation==_progressLoadGeneration)_party?.changed();
+        if(!_closing&&generation==_progressLoadGeneration)_party?.hostSeeked(seconds*1000);
         sendMessage(Message(Text('video.resume-last-playback'.i18n)));
       }
     }));
@@ -2017,8 +2017,13 @@ class VideoPlayerController extends GetxController {
     _noteQualitySeek();
     if (dlnaDevice.value == null) {
       if(segmented){if(_windowReady&&!_segmentFinishing)await player.seek(playbackWindow!.physical(duration));}
-      else await player.seek(duration);
-      _party?.changed();
+      else {
+        final generation = _progressLoadGeneration;
+        await player.seek(duration);
+        if (!_closing && generation == _progressLoadGeneration) {
+          _party?.hostSeeked(duration.inMilliseconds);
+        }
+      }
       return;
     }
     final device = dlnaDevice.value!;

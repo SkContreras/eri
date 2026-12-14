@@ -80,6 +80,11 @@ class DesktopRoom {
     _play = null;
     _detailReady = false;
     _pageOwner = null;
+    // A pushed detail may be popped without changing the shell's URI.
+    // Let a replacement detail claim this slot before publishing Home.
+    scheduleMicrotask(() {
+      if (_pageOwner == null) home();
+    });
   }
 
   void home() {

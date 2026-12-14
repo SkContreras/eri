@@ -279,7 +279,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $dataDirectory = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub'
-          function Assert-AppStarts([string] $directory) {
+          function Assert-AppStarts([string] $directory, [switch] $CheckLink) {
             $process = Start-Process -FilePath (Join-Path $directory 'sameeri.exe') -WorkingDirectory $directory -PassThru
             try {
               $deadline = [DateTime]::UtcNow.AddSeconds(60)
@@ -292,6 +292,20 @@ jobs:
                 if (!$ready) { Start-Sleep -Milliseconds 500 }
               } until ($ready -or [DateTime]::UtcNow -ge $deadline)
               if (!$ready) { throw 'No se completó el arranque del paquete.' }
+              if ($CheckLink) {
+                # A browser can use a different working directory. The second
+                # process should hand off to the installed app and terminate.
+                $launcher = Start-Process -FilePath (Join-Path $directory 'sameeri.exe') -WorkingDirectory $env:TEMP -ArgumentList 'sameeri://amigos/' -PassThru
+                try {
+                  if (!$launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0) {
+                    throw 'La invitación no llegó a la ventana de Sameeri en ejecución.'
+                  }
+                  $process.Refresh()
+                  if ($process.HasExited) { throw 'La ventana inicial se cerró al abrir el enlace.' }
+                } finally {
+                  if (!$launcher.HasExited) { Stop-Process -Id $launcher.Id }
+                }
+              }
             } finally {
               if (!$process.HasExited) {
                 $process.CloseMainWindow() | Out-Null
@@ -316,7 +330,7 @@ jobs:
           if (($scheme.GetValueNames() -notcontains 'URL Protocol') -or $handler -ne $expected) {
             throw 'El protocolo de invitaciones no apunta a la aplicación instalada.'
           }
-          Assert-AppStarts $installed
+          Assert-AppStarts $installed -CheckLink
       - uses: actions/upload-artifact@v4
         with:
           name: sameeri-windows-x86_64-test
