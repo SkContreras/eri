@@ -102,6 +102,110 @@ void main() {
     await storage.delete(recursive: true);
   });
 
+  test('music load counts for repeated and concurrent detail visits', () async {
+    final disk = _MemoryCache();
+    var requests = 0;
+    final dio = transport((_) async {
+      requests++;
+      return response(fixture());
+    });
+    // Seed the lazy cache once. Recreate the provider to model a new session.
+    await _provider(dio, disk).load(1, allowNsfw: false);
+    final reopened = _provider(dio, disk);
+    disk.reads = 0;
+    requests = 0;
+    for (var i = 0; i < 12; i++) {
+      final result = await reopened.load(1, allowNsfw: false, cancelToken: CancelToken());
+      expect(result.status, AnimeThemesStatus.ready);
+      expect(result.fromCache, isTrue);
+    }
+    expect(requests, 0);
+    final cold = _MemoryCache();
+    final concurrent = _provider(dio, cold);
+    final results = await Future.wait([
+      for (var i = 0; i < 4; i++)
+        concurrent.load(1, allowNsfw: false, cancelToken: CancelToken()),
+    ]);
+    expect(results.every((r) => r.status == AnimeThemesStatus.ready), isTrue);
+    print('ERI_MUSIC visits=12 diskReads=${disk.reads} parallel=4 '
+        'coldReads=${cold.reads} http=$requests writes=${cold.writes}');
+    expect(disk.reads, 1);
+    expect(cold.reads, 1);
+    expect(requests, 1);
+    expect(cold.writes, 1);
+  });
+
+  test('leaving one detail does not cancel another waiting for the same release', () async {
+    final arrived = Completer<void>();
+    final responseGate = Completer<ResponseBody>();
+    final disk = _MemoryCache();
+    var requests = 0;
+    final provider = _provider(transport((_) {
+      requests++;
+      if (!arrived.isCompleted) arrived.complete();
+      return responseGate.future;
+    }), disk);
+    final first = CancelToken();
+    final a = provider.load(1, allowNsfw: false, cancelToken: first);
+    await arrived.future;
+    final b = provider.load(1, allowNsfw: false, cancelToken: CancelToken());
+    first.cancel('left');
+    expect((await a).status, AnimeThemesStatus.disabled);
+    responseGate.complete(response(fixture()));
+    final result = await b;
+    expect(result.status, AnimeThemesStatus.ready);
+    expect(requests, 1);
+    expect(disk.writes, 1);
+    expect(provider.cached(1, allowNsfw: false)?.themes, same(result.themes));
+    expect(provider.cached(1, allowNsfw: true), isNull);
+    await provider.invalidate(clearDisk: false);
+    expect(provider.cached(1, allowNsfw: false), isNull);
+  });
+
+  test('reopening a cancelled request immediately starts fresh work', () async {
+    final disk = _MemoryCache();
+    final arrived = Completer<void>();
+    final delayed = Completer<ResponseBody>();
+    var requests = 0;
+    final service = _provider(transport((_) async {
+      if (++requests == 1) {
+        arrived.complete();
+        return delayed.future;
+      }
+      return response(fixture());
+    }), disk);
+    final token = CancelToken();
+    final first = service.load(1, allowNsfw: false, cancelToken: token);
+    await arrived.future;
+    token.cancel();
+    final next = service.load(1, allowNsfw: false);
+    delayed.complete(response({'anime': []}));
+    expect((await first).status, AnimeThemesStatus.disabled);
+    expect((await next).status, AnimeThemesStatus.ready);
+    expect(requests, 2);
+    expect(disk.writes, 1);
+  });
+
+  test('promoting a disk hit does not extend its expiration or mask refresh', () async {
+    var now = DateTime.utc(2026, 12, 1);
+    var requests = 0;
+    final disk = _MemoryCache();
+    final dio = transport((_) async {
+      requests++;
+      return response(fixture());
+    });
+    await _provider(dio, disk, clock: () => now).load(1, allowNsfw: false);
+    now = now.add(const Duration(days: 6));
+    final service = _provider(dio, disk, clock: () => now);
+    final hit = await service.load(1, allowNsfw: false);
+    expect(service.cached(1, allowNsfw: false)?.themes, same(hit.themes));
+    now = now.add(const Duration(days: 1));
+    expect(service.cached(1, allowNsfw: false), isNull);
+    await service.load(1, allowNsfw: false);
+    await service.load(1, allowNsfw: false, refresh: true);
+    expect(requests, 3);
+  });
+
   test(
     'JSON fixture selects first safe entry and prefers OGG among its videos',
     () {

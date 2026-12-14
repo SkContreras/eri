@@ -291,7 +291,31 @@ class UnifiedEpisodeCatalog {
         }
         // Whole-series catalogs must corroborate the *root* and exact
         // TV season boundaries before crossing an installment boundary.
-        if(release.id!=structure.root.id||!structure.complete||tvClaims.isEmpty)continue;
+        if(release.id!=structure.root.id||!structure.complete)continue;
+        if (tvClaims.isEmpty) {
+          // Keep the source playlist intact. Only change the canonical
+          // destination, never infer a season from the total alone.
+          final ends = structure.absoluteSeasonEnds;
+          if (ends.isEmpty || expected != null || label.part != null ||
+              title.season != null || title.part != null || title.special ||
+              mapping.isNotEmpty || reviewed.isNotEmpty || crosswalks.isNotEmpty ||
+              regularIndices.length != group.urls.length ||
+              !_completeGroup(numbers, regularIndices.length, urls, ends.last)) continue;
+          if (tmdb != null) {
+            final knownSeasons = tmdb.seasonNumbers.where((s) => s > 0).toSet();
+            if (tmdb.mediaType != 'tv' || knownSeasons.length != ends.length ||
+                !SeasonTitle.matches(source.detail.title, SeasonResolver.aliases(tmdb)) ||
+                knownSeasons.any((s) => s > ends.length ||
+                    tmdb.seasonEpisodeCounts[s] != structure.releases[s - 1].count)) continue;
+          }
+          for (final index in regularIndices) {
+            final absolute = ordinals[index]!.key;
+            final season = ends.indexWhere((end) => absolute <= end);
+            final offset = season == 0 ? 0 : ends[season - 1];
+            add((releaseId: structure.releases[season].id, number: absolute - offset), g, index);
+          }
+          continue;
+        }
         for(final slice in slicesFor(g).where((s)=>s.season!=null&&s.artworkOffset!=null)){
           final count=tmdb?.seasonEpisodeCounts[slice.season];
           final numbers=slice.indices.map((i)=>slice.episodeNumber(group.urls[i])).whereType<int>().toSet();

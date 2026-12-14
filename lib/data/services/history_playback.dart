@@ -37,6 +37,7 @@ class HistoryPlaybackIntent {
     required this.group,
     required this.index,
     required this.episodeName,
+    this.type = ExtensionType.bangumi,
     this.episodeUrl,
     this.ambiguous = false,
     this.timeline,
@@ -49,7 +50,9 @@ class HistoryPlaybackIntent {
     HistorySourceReplacement? replacement,
   }) {
     final entries =
-        progress ?? EpisodeProgressStore.read(history.package, history.url);
+        history.type == ExtensionType.bangumi
+            ? progress ?? EpisodeProgressStore.read(history.package, history.url)
+            : const <String, EpisodeProgress>{};
     final matches = <({String url, int at})>[];
     for (final entry in entries.entries) {
       try {
@@ -77,6 +80,7 @@ class HistoryPlaybackIntent {
       package: history.package,
       url: history.url,
       title: history.title,
+      type: history.type,
       group: history.episodeGroupId,
       index: history.episodeId,
       episodeName: history.episodeTitle,
@@ -92,6 +96,7 @@ class HistoryPlaybackIntent {
   }
 
   final String package, url, title, episodeName;
+  final ExtensionType type;
   final int group, index;
   final String? episodeUrl;
   final bool ambiguous;

@@ -1,8 +1,11 @@
+import 'package:jiruhub/data/services/discover_media_memory.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart' show PartialDiscoverMetadata;
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/discover_metadata_controller.dart';
@@ -36,6 +39,57 @@ CatalogMedia anime(int id, {int year = 2024, int episodes = 12, bool adult = fal
 };
 
 void main() {
+  test('legacy internal animation never appears as an available provider', () {
+    final ext = source('eriopenanimation', []).runitme.extension;
+    expect(SearchSourceAccess.allows(ext, adultAllowed: true), isFalse);
+    expect(SearchSourceAccess.allows(ext, adultAllowed: false), isFalse);
+  });
+
+  test('all detail entry points recover the same public release and reject conflicts', () {
+    var now = DateTime.utc(2026, 12, 12);
+    final memory = DiscoverMediaMemory(clock: () => now);
+    memory.remember({...anime(42), 'format':'TV'});
+    memory.remember({...anime(49, adult:true), 'format':'TV'});
+    expect(memory.rows, hasLength(1));
+    expect(memory.recover('Hoshi', id:42)?['id'], 42);
+    expect(memory.recover('Star', date:'2024', count:12)?['id'], 42);
+    expect(memory.recover('Estrella')?['id'], 42);
+    expect(memory.recover('Star', id:22), isNull);
+    expect(memory.recover('Star', date:'2018'), isNull);
+    expect(memory.recover('Star', artworkId:13), isNull);
+    memory.remember({...anime(43), 'format':'MOVIE'});
+    expect(memory.recover('Star'), isNull);
+    now = now.add(const Duration(minutes:21));
+    expect(memory.rows, isEmpty);
+  });
+
+  testWidgets('AniList outage restores public metadata until permission is revoked', (tester) async {
+    var allowed = true;
+    var calls = 0;
+    final memory = DiscoverMediaMemory();
+    final controller = DiscoverMetadataController(
+      memory: memory, onlineAllowed: () => allowed, homeCache: () => [],
+      readEvidence: (_) async => const CatalogEvidence(),
+      lookup: (_, _) async {
+        if (++calls > 1) throw StateError('offline');
+        return [anime(1)];
+      },
+      debounce: Duration.zero, spacing: Duration.zero,
+    );
+    addTearDown(controller.dispose);
+    final sources = [source('safe',[item('Star', date:'2024')])];
+    controller.update(sources, 'first');
+    await tester.pump(const Duration(milliseconds:1));
+    controller.update(sources, 'second');
+    await tester.pump(const Duration(milliseconds:1));
+    expect(controller.failed, isTrue);
+    expect(CatalogResults(sources, '', cachedMedia:controller.media).titles.single.anilistId, 1);
+    allowed = false;
+    controller.update(sources, 'second', permissionsChanged:true);
+    expect(memory.rows, isEmpty);
+    expect(controller.media, isEmpty);
+  });
+
   test('same-year homonyms require compatible full premiere dates', () {
     final spring=anime(1);
     final autumn={...anime(2),'startDate':{'year':2024,'month':10,'day':3}};
@@ -262,6 +316,32 @@ void main() {
     expect(requests.every((batch) => batch.length <= 4), isTrue);
     expect(requests.expand((batch) => batch).toSet(), hasLength(24));
     controller.dispose();
+  });
+
+  testWidgets('retry requests only missing pages and retains successful aliases', (tester) async {
+    final requests = <List<String>>[];
+    final controller = DiscoverMetadataController(
+      onlineAllowed: () => true, homeCache: () => [],
+      readEvidence: (_) async => const CatalogEvidence(),
+      lookup: (titles, _) async {
+        requests.add(titles);
+        if (requests.length == 1) {
+          throw PartialDiscoverMetadata([anime(1)], {'Example A'});
+        }
+        return [anime(2)];
+      },
+      debounce: Duration.zero, spacing: Duration.zero,
+    );
+    addTearDown(controller.dispose);
+    controller.update([source('safe', [item('Example A'), item('Example B', url: '/b')])], 'session');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(controller.failed, isTrue);
+    expect(controller.media, hasLength(1));
+    controller.retry();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(requests.last, ['Example B']);
+    expect(controller.failed, isFalse);
+    expect(controller.media, hasLength(2));
   });
 
   testWidgets('failed enrichment leaves source results usable and supports explicit retry', (tester) async {

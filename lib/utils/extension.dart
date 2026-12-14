@@ -28,6 +28,10 @@ import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:path/path.dart' as path;
 
 class ExtensionUtils {
+  // Bundled for CI only. Ignore legacy installations without deleting files.
+  static bool internalPackage(String package) =>
+      package.trim().toLowerCase() == 'eriopenanimation';
+
   static Map<String, ExtensionService> runtimes = {};
   static final installedExtensions = <String, Extension>{};
   static final runtimeChanges = ValueNotifier<int>(0);
@@ -178,6 +182,7 @@ class ExtensionUtils {
         throw Exception("Does not seem to be an extension");
       }
       final ext = ExtensionUtils.parseExtension(res.data!);
+      if (internalPackage(ext.package)) return;
       final savePath = path.join(extensionsDir, '${ext.package}.js');
       // Guard before writing so the file watcher skips this package
       if (!_loading.add(ext.package)) {
@@ -213,6 +218,7 @@ class ExtensionUtils {
   static Future<void> installByScript(String script, BuildContext context) async {
     try {
       final ext = ExtensionUtils.parseExtension(script);
+      if (internalPackage(ext.package)) return;
       final savePath = path.join(extensionsDir, '${ext.package}.js');
       // Mark as loading BEFORE writing the file so the file watcher skips this package
       if (!_loading.add(ext.package)) {
@@ -286,6 +292,7 @@ class ExtensionUtils {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
     final package = extension.package;
+    if (internalPackage(package)) throw StateError('Reserved test provider');
     final enabledKey = _enabledKey(package);
     final previousEnabled = JiruHubStorage.settings.get(enabledKey);
     if (!_loading.add(package)) throw StateError('The extension is being updated.');
@@ -361,11 +368,12 @@ class ExtensionUtils {
 
   /// Returns true only when the installed state or visible error changed.
   static Future<bool> installByPath(String p, {bool deferRuntime = false}) async {
-    if (path.extension(p) != '.js') return false;
+    if (path.extension(p) != '.js' || internalPackage(path.basenameWithoutExtension(p))) return false;
     try {
       final content = await readInstalledScript(File(p));
       final ext = ExtensionUtils.parseExtension(content);
       final package = ext.package;
+      if (internalPackage(package)) return false;
       if (_loading.contains(package)) {
         _fileChanges.schedule(p);
         return false;

@@ -5,16 +5,17 @@ abstract final class AnimeTitleEvidence {
   static int? year(String title) => int.tryParse(_year.firstMatch(title)?.group(1) ?? '');
   static String withoutYear(String title) => title.replaceFirst(_year, '').trim();
 
+  static final _folds = <RegExp, String>{
+    RegExp('[áàâäãåā]'): 'a', RegExp('[éèêëē]'): 'e', RegExp('[íìîïī]'): 'i',
+    RegExp('[óòôöõō]'): 'o', RegExp('[úùûüū]'): 'u', RegExp('[ýÿ]'): 'y', RegExp('ç'): 'c',
+  };
+  static final _symbols = RegExp(r'[+&]');
   static String variant(String title) {
     var value = String.fromCharCodes(title.runes.map((c) =>
         c >= 0xff01 && c <= 0xff5e ? c - 0xfee0 : c == 0x3000 ? 32 : c))
         .toLowerCase().trim();
-    const folds = {
-      'áàâäãåā':'a', 'éèêëē':'e', 'íìîïī':'i', 'óòôöõō':'o',
-      'úùûüū':'u', 'ýÿ':'y', 'ç':'c',
-    };
-    for (final entry in folds.entries) {
-      value = value.replaceAll(RegExp('[' + entry.key + ']'), entry.value);
+    for (final entry in _folds.entries) {
+      value = value.replaceAll(entry.key, entry.value);
     }
     value = value.replaceAll(RegExp(r'[\u0300-\u0304\u0308]'), '');
     value = value.replaceAll(RegExp(r'[\s\p{P}]+', unicode:true), ' ').trim();
@@ -27,6 +28,55 @@ abstract final class AnimeTitleEvidence {
       (m) => 'part ${int.parse(m[1]!)}',
     );
     return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  // Presentation only. Never use the folded key as an ID or playback binding.
+  static final _kind = RegExp(
+      r'(?:^|\s)(movie|pelicula|film|ova|oav|oad|special|especial|specials|especiales)(?:\s+\d+)?$');
+  static final _emphasis = RegExp(r'[!！]+$');
+
+  // Zero means the source supplied no marker, not that it is season one.
+  static int emphasis(String title) {
+    if (!title.contains('!') && !title.contains('！')) return 0;
+    return _emphasis.firstMatch(withoutYear(title))?.group(0)?.length ?? 0;
+  }
+
+  static final _season = RegExp(r'\bseason (\d+)(?: part \d+)?$');
+
+  static String displayKey(String title) {
+    if (title.length > 240) return title;
+    final folded = variant(title.replaceAll('×', ' x '));
+    if (folded.isEmpty) return title;
+    final symbols = _symbols.allMatches(title).map((m) => m[0]).join();
+    return folded + symbols;
+  }
+
+  static String? formatMarker(String folded) {
+    final marker = _kind.firstMatch(folded)?.group(1);
+    if (marker == null) return null;
+    if (const {'movie', 'pelicula', 'film'}.contains(marker)) return 'MOVIE';
+    if (const {'ova', 'oav', 'oad'}.contains(marker)) return 'OVA';
+    return 'SPECIAL';
+  }
+
+  static bool compatibleAlias(String title, String? format, Iterable<String> aliases) {
+    final folded = variant(withoutYear(title));
+    final marks = emphasis(title);
+    if (marks > 0) {
+      final explicit = <int>{
+        for (final alias in aliases)
+          if (emphasis(alias) > 0 && variant(withoutYear(alias)) == folded)
+            emphasis(alias),
+      };
+      if (explicit.isNotEmpty && !explicit.contains(marks)) return false;
+    }
+    final marker = formatMarker(folded);
+    if (marker != null && format != null && format != marker) return false;
+    final season = _season.firstMatch(folded)?.group(1);
+    if (season == null) return true;
+    final known = aliases.map((alias) => _season.firstMatch(variant(withoutYear(alias)))?.group(1))
+        .whereType<String>().toSet();
+    return known.isEmpty || known.contains(season);
   }
 
   static bool datesAgree(String a,String b) =>

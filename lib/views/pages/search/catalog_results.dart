@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -16,6 +17,7 @@ class CatalogTitle {
   final int? anilistId;
   final bool identityConflict;
   final matches = <CatalogMatch>[];
+  final _visualCandidates = <int?>{};
   final episodeCounts = <int>{};
   final tags = <String, String>{};
   final _nativeSelections = <DiscoverFilterSelection>{};
@@ -146,6 +148,7 @@ class CatalogResults {
           ? groups.putIfAbsent(key, create) : create();
       final item = entry.match.item;
       group.matches.add(entry.match);
+      group._visualCandidates.add(identity.id ?? identity.visualCandidate);
       if (text.isNotEmpty && entry.rank < (titleRanks[group] ?? 4)) {
         titleRanks[group] = entry.rank;
       }
@@ -352,8 +355,12 @@ class CatalogProjection {
       if(official.containsKey(title))continue;
       final first = title.matches.first;
       if (first.source.type != ExtensionType.bangumi || first.source.nsfw) continue;
-      final names = namesByTitle[title] = title.matches.map((match) =>
-        DiscoverIdentityIndex.visualTitleKey(match.item)).where((name) => name.isNotEmpty).toSet();
+      final candidate = title._visualCandidates.length == 1
+          ? title._visualCandidates.single : null;
+      final names = namesByTitle[title] = candidate != null && !title.identityConflict
+          ? <String>{'alias:$candidate'}
+          : title.matches.map((match) => DiscoverIdentityIndex.visualTitleKey(match.item))
+              .where((name) => name.isNotEmpty).map((name) => 'name:$name').toSet();
       for (final name in names) { (buckets[name] ??= []).add(title); }
     }
 
@@ -363,6 +370,11 @@ class CatalogProjection {
       if (titles.length < 2 || titles.any((title) =>
           title.identityConflict || namesByTitle[title]!.length != 1)) continue;
       final matches = titles.expand((title) => title.matches).toList();
+      // Compare all results, including filtered-out rows. A bare spelling
+      // must never bridge explicitly different installments (! vs !!).
+      final markers = matches.map((m) => AnimeTitleEvidence.emphasis(m.item.title))
+          .where((count) => count > 0).toSet();
+      if (markers.length > 1) continue;
       if (matches.map((m) => m.source.package).toSet().length != matches.length) continue;
       final years = <int>{
         ...titles.map((t) => t.year).whereType<int>(),
@@ -418,7 +430,8 @@ class CatalogProjection {
         final candidates = selected[association]!;
         display.add(CatalogDisplayGroup(candidates.expand((t) => t.matches),
           possible: candidates.length > 1 && !association.artwork,
-          artwork: candidates.length > 1 && association.artwork));
+          artwork: candidates.length > 1 && association.artwork,
+          verifiedReleases: {for (final member in candidates) ..._verified(member)}));
       }
     }
     groups = List.unmodifiable(display);

@@ -16,9 +16,11 @@ class CatalogEvidence {
 }
 
 class CatalogIdentity {
-  const CatalogIdentity({this.id, this.media, this.conflict = false});
+  const CatalogIdentity({this.id, this.media, this.visualCandidate, this.conflict = false});
   final int? id;
   final CatalogMedia? media;
+  // A unique alias without corroboration can suggest a card, never a link.
+  final int? visualCandidate;
   final bool conflict;
 }
 
@@ -89,8 +91,9 @@ class DiscoverIdentityIndex {
 
   static String visualTitleKey(ExtensionListItem item) {
     final year = suffixYear(item.title);
-    return titleKey(year != null && year == itemYear(item)
+    final title = titleKey(year != null && year == itemYear(item)
       ? item.title.replaceFirst(_yearSuffix, '') : item.title);
+    return AnimeTitleEvidence.displayKey(title);
   }
 
   static bool _artworkMatches(ExtensionListItem item, CatalogMedia row) {
@@ -151,6 +154,10 @@ class DiscoverIdentityIndex {
       return row['status']=='RELEASING'&&count<episodes;
     }
     bool compatible(CatalogMedia row) {
+      final format = row['format'];
+      final names = row['title'];
+      if (!AnimeTitleEvidence.compatibleAlias(item.title, format is String ? format : null,
+          names is Map ? names.values.whereType<String>() : const <String>[])) return false;
       final candidateYear = mediaYear(row);
       final episodes = ExtensionListItem.readPositiveInt(row['episodes']);
       final candidateDate=release(row);
@@ -218,7 +225,8 @@ class DiscoverIdentityIndex {
     // converted into a weak title-only match.
     // A unique compatible alias without corroboration is still unlinked,
     // but is not itself contradictory evidence.
-    return CatalogIdentity(conflict: (candidates.isNotEmpty && compatibleIds.length != 1) ||
+    return CatalogIdentity(visualCandidate: compatibleIds.length == 1 ? compatibleIds.single : null,
+        conflict: (candidates.isNotEmpty && compatibleIds.length != 1) ||
         (item.anilistId != null && (compatibleIds.length != 1 || compatibleIds.single != item.anilistId)));
   }
 

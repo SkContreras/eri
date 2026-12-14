@@ -116,10 +116,15 @@ Future<bool> reopenEpisodeStream(
     if (!await probe.wait(timeout, paused: true) || !active() || probe.rejected) {
       return false;
     }
-    if (originalDuration > Duration.zero &&
-        (originalDuration - player.state.duration).abs() <= const Duration(seconds: 2) &&
-        position > Duration.zero &&
-        position < player.state.duration) {
+    if (position > Duration.zero) {
+      // A successful open at zero would silently lose the current position.
+      // Let switchServer/switchQuality restore the previous stream instead.
+      final duration = player.state.duration;
+      if (originalDuration <= Duration.zero ||
+          (originalDuration - duration).abs() > const Duration(seconds: 2) ||
+          position >= duration) {
+        return false;
+      }
       onSeek();
       await player.seek(position);
     }

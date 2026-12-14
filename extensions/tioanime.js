@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version      v0.2.3
+// @version      v0.2.4
 // @author       JiruHub
 // @lang         es
 // @license      MIT
@@ -230,7 +230,7 @@ export default class extends Extension {
       const epUrl = this._abs(m[1], base);
       if (!epUrl || seen.has(epUrl)) continue;
       seen.add(epUrl);
-      const num = Number((epUrl.match(/-(\d+)(?:[\/?#]|$)/) || [])[1] || 0);
+      const num = Number((epUrl.split(/[?#]/)[0].match(/-(\d+)\/?$/) || [])[1] || 0);
       const label = this._clean(m[2]) || (num ? "Episodio " + num : "Episodio");
       episodes.push({ number: num, title: label, url: epUrl });
     }
@@ -273,6 +273,9 @@ export default class extends Extension {
           title: "Episodios",
           urls: episodes.map((episode, index) => ({
             name: episode.title || `Episodio ${episode.number || index + 1}`,
+            ...(Number.isSafeInteger(episode.number) && episode.number > 0 &&
+                !/\b(?:ova|oad|especial|special|recap|pel[ií]cula)\b/i.test(episode.title)
+                ? {episodeNumber: episode.number} : {}),
             url: episode.url,
           })),
         }]

@@ -73,7 +73,7 @@ CatalogSourceDetail source(ExtensionDetail data) => CatalogSourceDetail(
 );
 
 class Runtime extends ExtensionService {
-  Runtime([String package = 'source']) {
+  Runtime([String package = 'source', ExtensionType type = ExtensionType.bangumi]) {
     extension = Extension(
       package: package,
       name: 'Source',
@@ -81,7 +81,7 @@ class Runtime extends ExtensionService {
       author: '',
       lang: '',
       license: '',
-      type: ExtensionType.bangumi,
+      type: type,
       webSite: '',
     );
     isinit = true;
@@ -105,6 +105,32 @@ void main() {
   final settings = _HistorySettings();
   setUpAll(() => JiruHubStorage.settings = settings);
   setUp(settings.data.clear);
+
+  test('reading history opens the exact saved chapter once and rejects type changes', () {
+    for (final type in [ExtensionType.manga, ExtensionType.fikushon]) {
+      final runtime = Runtime('source', type);
+      final previous = ExtensionUtils.runtimes['source'];
+      ExtensionUtils.runtimes['source'] = runtime;
+      final controller = DetailPageController(package: 'source', url: '/anime')
+        ..runtime.value = runtime
+        ..detail = detail([1, 2])
+        ..isLoading.value = false;
+      try {
+        final chapter = HistoryPlaybackIntent.fromHistory(history()..type = type);
+        expect(controller.historyPlaybackPending(chapter), isFalse);
+        expect(controller.historyPlaybackSelection(intent()), isNull);
+        expect(controller.takeHistoryPlayback(chapter)?.index, 1);
+        expect(controller.takeHistoryPlayback(chapter), isNull);
+      } finally {
+        controller.scrollController.dispose();
+        if (previous == null) {
+          ExtensionUtils.runtimes.remove('source');
+        } else {
+          ExtensionUtils.runtimes['source'] = previous;
+        }
+      }
+    }
+  });
 
   test('loading a detail selects a playable group without overriding valid history', () async {
     final source = Runtime();
@@ -247,6 +273,12 @@ void main() {
       final selected = resolve();
       expect(selected?.canonical?.key, (releaseId: 1, number: 2));
       expect(selected?.destination?.episode.url, '/second');
+      final backup = selected!.destination!;
+      expect(EpisodeProgressStore.compatibleResume(
+        EpisodeProgressStore.canonical(selected.canonical!.key),
+        backup.episode.durationSeconds!, edition: backup.edition,
+        scope: '["backup","1","/official",0,"/second"]',
+      ), 300);
       expect(resolve(audio: 'Latino'), isNull);
       expect(resolve(edition: 'Blu-ray'), isNull);
       expect(resolve(duration: 1400), isNull);

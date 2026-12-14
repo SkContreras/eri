@@ -15,15 +15,22 @@
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
 
+## Novedades de la versión 0.1.13
+
+- Desde **Continuar viendo → Ver todo** puedes buscar en el historial y filtrar por avance. Descubrir reconoce más variantes de títulos y las fichas reutilizan los temas ya cargados.
+- En **Ajustes → Perfiles** puedes separar bibliotecas y [sincronizar el avance entre equipos](docs/profiles.md). Guarda el código de vinculación en privado.
+- Abre [Watch Party](docs/watch-party.md) para ver episodios en grupo. Puedes [añadir amigos e invitarlos](docs/community.md) desde una biblioteca sincronizada. El acceso mediante proveedores externos sigue en pruebas.
+- La actividad de Discord es opcional. Puedes usar las salas sin publicar lo que estás viendo.
+
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.10 | Cómo usarla |
+| Sistema | Descarga de la versión 0.1.13 | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-0.1.10-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-0.1.13-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.10/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&
@@ -35,7 +42,9 @@ Abre **サメeri** desde el menú de aplicaciones para usar tu perfil de Sameeri
 
 ## Fuentes y privacidad
 
-Las extensiones determinan qué títulos y episodios están disponibles. Puedes usar el reproductor integrado, VLC o mpv. **Descargas** permite ver episodios sin conexión cuando la fuente lo autoriza. Para probarlo, elige **Animación libre** y descarga un corto de Caminandes.
+[Política de privacidad](https://skcontreras.github.io/eri/privacidad/) · [Condiciones del servicio](https://skcontreras.github.io/eri/condiciones/)
+
+Las extensiones determinan qué títulos y episodios están disponibles. Puedes usar el reproductor integrado, VLC o mpv. **Descargas** permite ver episodios sin conexión cuando la fuente lo autoriza.
 
 En **Descubrir**, abre el engrane para decidir si quieres consultar AniList. Al activar esta opción, Sameeri envía títulos para completar fechas y géneros. Los permisos para recomendaciones, avances y música se gestionan por separado.
 

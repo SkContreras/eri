@@ -187,33 +187,130 @@ class EpisodeProgressStore {
     while(all.length>400){all.remove(all.keys.first);}
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
   });
-  static Future<void> remove(String package,String url)=>_serial(()async{
-    final all=_read()..remove(titleKey(package,url));
-    for(final title in all.entries.toList(growable:false)){
-      if(title.key is! String||title.value is! Map<Object?,Object?>)continue;
-      try{
-        final identity=jsonDecode(title.key as String);
-        if(identity is! List||identity.length!=2||identity[0]!='canonical-release'||identity[1] is! int)continue;
-        final original=title.value as Map<Object?,Object?>;
-        Map<Object?,Object?>? remaining;
-        for(final episode in original.entries){
-          final progress=EpisodeProgress.decode(episode.value);
-          if(progress?.scope==null)continue;
-          try{
-            final scope=jsonDecode(progress!.scope!);
-            if(scope is List&&scope.length==8&&scope[0]==package&&scope[2]==url&&
-                scope[3]==identity[1]&&episode.key is String&&
-                scope[4]==int.tryParse(episode.key as String)){
-              (remaining??=Map<Object?,Object?>.of(original)).remove(episode.key);
-            }
-          }catch(_){/* Unverified scopes belong to no demonstrable source. */}
-        }
-        if(remaining==null)continue;
-        if(remaining.isEmpty){all.remove(title.key);}
-        else{all[title.key]=remaining;}
-      }catch(_){/* Preserve malformed or non-canonical title entries. */}
+  // A regular playback scope has five fields, a reviewed timeline has eight.
+  // Never infer ownership from the release ID alone.
+  static bool _belongsTo(EpisodeProgress progress, String package, String url,
+      int release, String number) {
+    try {
+      final scope = jsonDecode(progress.scope!);
+      if (scope is! List || (scope.length != 5 && scope.length != 8) ||
+          scope[0] != package || scope[2] != url) return false;
+      if (scope.length == 5) {
+        return scope[1] is String && scope[3] is int && scope[4] is String;
+      }
+      return scope[3] == release && scope[4] == int.tryParse(number);
+    } catch (_) {
+      return false;
     }
-    await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
+  }
+
+  static void _editCanonical(Map<Object?, Object?> all, String package, String url,
+      EpisodeProgress? Function(EpisodeProgress) edit) {
+    for (final title in all.entries.toList(growable: false)) {
+      final key = title.key, original = title.value;
+      if (key is! String || original is! Map<Object?, Object?>) continue;
+      Object? identity;
+      try {
+        identity = jsonDecode(key);
+      } catch (_) {
+        continue;
+      }
+      if (identity is! List || identity.length != 2 ||
+          identity[0] != 'canonical-release' || identity[1] is! int) continue;
+      Map<Object?, Object?>? changed;
+      for (final row in original.entries) {
+        final progress = EpisodeProgress.decode(row.value);
+        final number = row.key;
+        if (progress == null || progress.scope == null || number is! String ||
+            !_belongsTo(progress, package, url, identity[1] as int, number)) continue;
+        final updated = edit(progress);
+        if (identical(progress, updated)) continue;
+        changed ??= Map<Object?, Object?>.of(original);
+        if (updated == null) {
+          changed.remove(number);
+        } else {
+          changed[number] = updated.toMap();
+        }
+      }
+      if (changed == null) continue;
+      if (changed.isEmpty) {
+        all.remove(key);
+      } else {
+        all[key] = changed;
+      }
+    }
+  }
+
+  /// Complete only the saved locator, in the same queue as player writes.
+  /// Legacy rows without a local locator are handled by the Isar history.
+  static Future<void> completeHistory({
+    required History history,
+    required String? episodeUrl,
+    required EpisodeTimelineBinding? timeline,
+    required int savedAt,
+  }) => _serial(() async {
+    final all = _read();
+    final package = history.package, url = history.url;
+    final at = history.date.millisecondsSinceEpoch;
+    EpisodeProgress finish(EpisodeProgress old) => EpisodeProgress(
+      old.duration, old.duration, completed: true, savedAt: savedAt,
+      edition: old.edition, scope: old.scope,
+    );
+    if (timeline != null) {
+      final old = canonical(timeline.key, all);
+      if (old == null || old.scope != timeline.scope || old.savedAt != at ||
+          !timeline.matches(package, timeline.version, url)) {
+        throw StateError('Saved interval changed');
+      }
+      _putCanonical(all, timeline.key, finish(old));
+    } else {
+      if (episodeUrl == null) return;
+      final title = titleKey(package, url);
+      final original = all[title];
+      if (original is! Map<Object?, Object?>) throw StateError('Missing playback');
+      final group = history.episodeGroupId;
+      // The cached title may have been renamed since the last playback.
+      EpisodeProgress? previous;
+      String? previousKey;
+      for (final entry in original.entries) {
+        final key = entry.key;
+        if (key is! String) continue;
+        Object? locator;
+        try {
+          locator = jsonDecode(key);
+        } catch (_) {
+          continue;
+        }
+        if (locator is! List || locator.length != 3 ||
+            locator[0] != group || locator[2] != episodeUrl) continue;
+        final candidate = EpisodeProgress.decode(entry.value);
+        if (candidate != null && (previous == null || candidate.savedAt > previous.savedAt)) {
+          previous = candidate;
+          previousKey = key;
+        }
+      }
+      final old = previous;
+      if (old == null || old.savedAt > at ||
+          old.duration != _legacySeconds(history.totalProgress)) {
+        throw StateError('Saved episode changed');
+      }
+      final rows = Map<Object?, Object?>.of(original)..remove(previousKey);
+      rows[episodeKey(group, history.episodeTitle, episodeUrl)] = finish(old).toMap();
+      all[title] = rows;
+      if (old.scope != null) {
+        _editCanonical(all, package, url, (progress) =>
+            progress.scope == old.scope && progress.duration == old.duration &&
+            progress.position == old.position && progress.savedAt <= savedAt
+                ? finish(progress) : progress);
+      }
+    }
+    await JiruHubStorage.setSetting(SettingKey.episodeProgress, all);
+  });
+
+  static Future<void> remove(String package, String url) => _serial(() async {
+    final all = _read()..remove(titleKey(package, url));
+    _editCanonical(all, package, url, (_) => null);
+    await JiruHubStorage.setSetting(SettingKey.episodeProgress, all);
   });
   /// Sync shares the same writer queue as live player progress.
   static Future<void> applySynced(bool Function(Map<Object?,Object?>) update)=>_serial(()async{
