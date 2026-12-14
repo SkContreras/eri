@@ -8,6 +8,7 @@ import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'merge.dart';
+import 'devices.dart';
 import 'profile_book.dart';
 import 'replica.dart';
 import 'vault.dart';
@@ -16,15 +17,52 @@ import 'vault.dart';
 /// The checkpoint contains ciphertext only. It is also the opt-in marker.
 class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
   ProfileSync({
+    this.managedByDefault = false,
     this.remote = const SupabaseVault(),
     this.secrets = const FlutterSecureStorage(),
   });
-  static final shared = ProfileSync();
+  static final shared = ProfileSync(managedByDefault: true);
+  final bool managedByDefault;
+  ManagedVault? _managed;
+  String? _enrollment;
+  VaultRemote get _transport => _managed ?? remote;
+  String? get vaultId => managed ? _key?.id : null;
+  bool get managed => _managed != null && enabled;
+  List<Json> devices = const [];
+  Future<Json> social(String action, [Json args = const {}]) async {
+    if (!managed || _key == null) throw const SyncFailure('inactive');
+    return _managed!.send(_key!.access, action, args);
+  }
+
+  Future<void> refreshDevices({String? revoke, String? rename}) => _run(
+    () async {
+      final reply = await social(
+        revoke != null
+            ? 'revoke'
+            : rename != null
+            ? 'rename'
+            : 'devices',
+        {if (revoke != null) 'id': revoke, if (rename != null) 'label': rename},
+      );
+      devices = (reply['devices'] as List).cast<Json>().toList();
+    },
+  );
+
+  Future<String?> pairCode() async {
+    String? result;
+    await _run(() async {
+      if (enabled && _key != null) {
+        result = managed ? await _managed!.pair(_key!) : _key!.code;
+      }
+    });
+    return result;
+  }
+
   final VaultRemote remote;
   final FlutterSecureStorage secrets;
   ProfileBook get book => JiruHubDirectory.profiles!;
   String get _slot => 'eri-profile-v1-${book.activeId}';
-  SyncEngine get _engine => SyncEngine(remote, EriReplica(book));
+  SyncEngine get _engine => SyncEngine(_transport, EriReplica(book));
   Box<dynamic>? _box;
   ProfileKey? _key;
   Checkpoint? _base;
@@ -104,7 +142,14 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
         !_visible ||
         !enabled ||
         busy ||
-        const {'missing', 'secure', 'corrupt', 'size'}.contains(problem)) {
+        const {
+          'revoked',
+          'expired',
+          'missing',
+          'secure',
+          'corrupt',
+          'size',
+        }.contains(problem)) {
       return;
     }
     final wait = problem != null
@@ -141,9 +186,14 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
       });
 
   Future<void> _bind(ProfileKey key) async {
+    final stored = [
+      key.code,
+      if (_managed != null) _managed!.proof,
+      if (_enrollment != null) _enrollment,
+    ].join('|');
     try {
-      await secrets.write(key: _slot, value: key.code);
-      if (await secrets.read(key: _slot) != key.code) {
+      await secrets.write(key: _slot, value: stored);
+      if (await secrets.read(key: _slot) != stored) {
         throw const SyncFailure('secure');
       }
     } catch (_) {
@@ -158,7 +208,21 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> connect({String? existing}) => _run(() async {
     if (enabled || !ready) return;
-    final key = await ProfileKey.parse(existing ?? ProfileKey.generate());
+    final pairing = existing?.trim().startsWith('ERI-P2.') == true
+        ? await ManagedVault.parse(existing!)
+        : null;
+    final key =
+        pairing?.key ??
+        await ProfileKey.parse(existing ?? ProfileKey.generate());
+    _managed = pairing != null || (existing == null && managedByDefault)
+        ? ManagedVault(ManagedVault.random())
+        : null;
+    _enrollment = pairing?.ticket;
+    if (pairing != null) {
+      await _bind(key);
+      await _sync();
+      return;
+    }
     if (existing != null) {
       final view = await remote.exchange('read', key.access, 0);
       if (view.sealed == null || view.revision < 1) {
@@ -195,9 +259,10 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
     final data = _box!.get('vault') as List;
     if (_key == null) {
       try {
-        final key = await ProfileKey.parse(
-          (await secrets.read(key: _slot)) ?? '',
-        );
+        final stored = ((await secrets.read(key: _slot)) ?? '').split('|');
+        final key = await ProfileKey.parse(stored.first);
+        if (stored.length > 1) _managed = ManagedVault(stored[1]);
+        if (stored.length > 2) _enrollment = stored[2];
         if (data.first != key.id) throw const SyncFailure('secure');
         _key = key;
       } catch (_) {
@@ -226,6 +291,26 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _sync() async {
     await _restore();
+    if (_enrollment != null) {
+      try {
+        await _managed!.enroll(_key!, _enrollment!);
+      } on SyncFailure catch (e) {
+        if (const {
+          'expired',
+          'devices_full',
+          'invalid',
+          'missing',
+        }.contains(e.reason)) {
+          await _forget();
+        }
+        rethrow;
+      }
+      await secrets.write(
+        key: _slot,
+        value: '${_key!.code}|${_managed!.proof}',
+      );
+      _enrollment = null;
+    }
     final changed = _dirty;
     _dirty = false;
     final previous = _base;
@@ -246,6 +331,9 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _forget() async {
     await _box!.delete('vault');
+    _managed = null;
+    devices = const [];
+    _enrollment = null;
     _key = null;
     _base = null;
     lastSync = null;
@@ -265,7 +353,13 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
     if (!enabled) return;
     if (erase) {
       if (!canErase) throw const SyncFailure('conflict');
-      await remote.exchange('erase', _key!.access, _base!.revision);
+      await _transport.exchange('erase', _key!.access, _base!.revision);
+    } else if (managed) {
+      try {
+        await social('unlink');
+      } on SyncFailure catch (e) {
+        if (e.reason != 'revoked' && e.reason != 'missing') rethrow;
+      }
     }
     await _forget();
   });

@@ -341,6 +341,7 @@ class SettingKey {
   static const readingMode = 'ReadingMode';
   static const aniListToken = 'AniListToken';
   static const aniListUserId = 'AniListUserId';
+  static const discordPresence = 'discord.presence.v1';
   static const autoTracking = 'AutoTracking';
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
   static const homeTmdbArtwork = 'SameeriHomeTmdbArtwork';

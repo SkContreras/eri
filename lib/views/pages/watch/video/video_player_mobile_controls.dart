@@ -6,6 +6,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'video_player_subtitles.dart';
+import 'watch_party_dialog.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/layout.dart';
@@ -226,11 +227,13 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                   setState(() {});
                 },
                 onLongPressStart: (details) {
+                  if (!_c.allowPartyControl()) return;
                   _isLongPress = true;
                   _c.player.setRate(3.0);
                   setState(() {});
                 },
                 onLongPressEnd: (details) {
+                  if (!_isLongPress) return;
                   _c.player.setRate(_c.currentSpeed.value);
                   _isLongPress = false;
                   setState(() {});
@@ -477,6 +480,8 @@ class _Header extends StatelessWidget {
               );
             }),
           ),
+          if (controller.partySupported)
+            WatchPartyButton(session: controller.watchParty),
           // DLNA
           IconButton(
             icon: const Icon(Icons.cast),
@@ -548,7 +553,7 @@ class _Footer extends StatelessWidget {
                   icon: const Icon(Icons.skip_previous),
                   onPressed: !controller.segmented && controller.index.value > 0
                       ? () {
-                          controller.index.value--;
+                          controller.chooseEpisode(controller.index.value - 1);
                         }
                       : null,
                 ),
@@ -577,7 +582,7 @@ class _Footer extends StatelessWidget {
                   onPressed:
                       !controller.segmented && controller.playList.length - 1 > controller.index.value
                           ? () {
-                              controller.index.value++;
+                              controller.chooseEpisode(controller.index.value + 1);
                             }
                           : null,
                 ),
@@ -637,7 +642,7 @@ class _Footer extends StatelessWidget {
                 () => PopupMenuButton<double>(
                   initialValue: controller.currentSpeed.value,
                   onSelected: (value) {
-                    controller.currentSpeed.value = value;
+                    controller.chooseSpeed(value);
                   },
                   itemBuilder: (context) {
                     return [

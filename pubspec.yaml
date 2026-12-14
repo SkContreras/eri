@@ -8,6 +8,8 @@ environment:
   flutter: ">=3.35.0"
 
 dependencies:
+  # Last release compatible with the project's win32 5.x dependency.
+  dart_discord_presence: 1.2.1
   desktop_multi_window: ^0.2.0
   dio: ^5.3.2
   dio_cookie_manager: ^3.1.0+1

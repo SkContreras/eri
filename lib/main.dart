@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:jiruhub/services/profiles/profile_sync.dart';
+import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'package:jiruhub/diagnostics/episode_web_probe.dart';
 import 'dart:io';
@@ -160,6 +161,7 @@ void main(List<String> args) async {
     await WidgetsBinding.instance.endOfFrame;
     AnimeThemesSync.shared.start();
     unawaited(ProfileSync.shared.start());
+    unawaited(Community.shared.start());
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
     unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
@@ -282,6 +284,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    Community.shared.stop();
     ProfileSync.shared.stop();
     _resources.dispose();
     _logLifecycle.dispose();

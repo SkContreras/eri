@@ -5,7 +5,7 @@ import 'package:jiruhub/services/profiles/profile_book.dart';
 import 'package:jiruhub/services/profiles/profile_sync.dart';
 import 'package:jiruhub/views/widgets/settings/settings_category_layout.dart';
 
-const _colors = [
+const profileColors = [
   Color(0xff6344be),
   Color(0xff166381),
   Color(0xff167056),
@@ -16,7 +16,7 @@ const _colors = [
 
 Widget _avatar(LocalProfile profile, {double radius = 23}) => CircleAvatar(
   radius: radius,
-  backgroundColor: _colors[profile.color],
+  backgroundColor: profileColors[profile.color],
   child: Text(
     profile.name.characters.first.toUpperCase(),
     style: TextStyle(
@@ -36,7 +36,7 @@ Future<String> chooseEriProfile(List<LocalProfile> choices) {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: _colors[0],
+          seedColor: profileColors[0],
           brightness: Brightness.dark,
         ),
         scaffoldBackgroundColor: const Color(0xff101322),
@@ -140,7 +140,9 @@ class ProfileSettings extends StatelessWidget {
   );
   Future<void> _edit(BuildContext context, {required bool add}) async {
     final current = sync.book.active;
-    var color = add ? (current.color + 1) % _colors.length : current.color;
+    var color = add
+        ? (current.color + 1) % profileColors.length
+        : current.color;
     var name = add ? '' : current.name;
     final save = await showDialog<bool>(
       context: context,
@@ -166,13 +168,13 @@ class ProfileSettings extends StatelessWidget {
               const SizedBox(height: 8),
               Wrap(
                 children: [
-                  for (var i = 0; i < _colors.length; i++)
+                  for (var i = 0; i < profileColors.length; i++)
                     IconButton(
                       tooltip: 'Color ${i + 1}',
                       onPressed: () => update(() => color = i),
                       icon: CircleAvatar(
                         radius: 16,
-                        backgroundColor: _colors[i],
+                        backgroundColor: profileColors[i],
                         child: color == i
                             ? const Icon(
                                 Icons.check,
@@ -273,8 +275,8 @@ class ProfileSettings extends StatelessWidget {
   }
 
   Future<void> _showCode(BuildContext context) async {
-    final code = sync.code;
-    if (code == null) return;
+    final code = await sync.pairCode();
+    if (code == null || !context.mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -285,6 +287,13 @@ class ProfileSettings extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(_warning),
+            if (sync.managed)
+              Text(
+                t(
+                  'De un solo uso. Generar otro código invalida el anterior.',
+                  'Single use. Generating a new code replaces the previous one.',
+                ),
+              ),
             const SizedBox(height: 16),
             SelectableText(
               code,
@@ -322,8 +331,8 @@ class ProfileSettings extends StatelessWidget {
         content: Text(
           erase
               ? t(
-                  'La copia se borrará para todos los dispositivos. El código dejará de funcionar. Cada dispositivo conservará su biblioteca local.',
-                  'This deletes the cloud copy for all devices and invalidates the code. Each device keeps its local library.',
+                  'La copia y los contactos asociados a la biblioteca se borrarán para todos los dispositivos. El código dejará de funcionar. Cada dispositivo conservará su biblioteca local.',
+                  'This deletes the cloud copy and associated contacts for all devices and invalidates the code. Each device keeps its local library.',
                 )
               : t(
                   'Guarda el código antes de continuar. Este dispositivo lo olvidará y conservará su biblioteca. La copia en la nube seguirá disponible con el código.',
@@ -348,7 +357,71 @@ class ProfileSettings extends StatelessWidget {
     if (ok == true) await sync.disconnect(erase: erase);
   }
 
+  Future<void> _manage(BuildContext context, Map<String, dynamic> d) async {
+    final mine = d['mine'] == true;
+    String value = d['label'] as String;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: Text(
+            mine
+                ? t('Nombre del dispositivo', 'Device name')
+                : t('Revocar acceso', 'Revoke access'),
+          ),
+          content: mine
+              ? TextFormField(
+                  initialValue: value,
+                  maxLength: 40,
+                  onChanged: (v) => update(() => value = v.trim()),
+                )
+              : Text(
+                  t(
+                    '«$value» perderá el acceso a la biblioteca compartida y al perfil social asociado. Se conservarán sus archivos locales. También se invalidará el código pendiente.',
+                    '“$value” will lose access to the shared library and associated contacts. Local files remain. Any pending code will expire.',
+                  ),
+                ),
+          actions: [
+            _cancel(dialog),
+            FilledButton(
+              onPressed: value.isEmpty
+                  ? null
+                  : () => Navigator.pop(dialog, true),
+              child: Text(mine ? t('Guardar', 'Save') : t('Revocar', 'Revoke')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true)
+      await sync.refreshDevices(
+        rename: mine ? value : null,
+        revoke: mine ? null : d['id'] as String,
+      );
+  }
+
   String _error(String reason) => switch (reason) {
+    'backup' => t(
+      'Genera y guarda un código antes de desvincular el último dispositivo.',
+      'Generate and save a code before unlinking your last device.',
+    ),
+    'revoked' => t(
+      'Acceso revocado. Desvincula este dispositivo para conectarlo de nuevo.',
+      'Access revoked. Unlink this device before reconnecting.',
+    ),
+    'expired' => t(
+      'El código ya se usó o fue reemplazado. Genera otro en un dispositivo conectado.',
+      'Code already used or replaced. Generate a new one on a linked device.',
+    ),
+    'devices_full' => t(
+      'Máximo de 12 dispositivos. Desvincula uno para continuar.',
+      'Limit of 12 devices. Unlink one first.',
+    ),
+    'missing_device' => t(
+      'El dispositivo ya no está vinculado. Actualiza la lista.',
+      'Device already unlinked. Refresh the list.',
+    ),
     'secure' => t(
       'Desbloquea el almacén seguro del dispositivo y reintenta.',
       'Unlock the device keychain and retry.',
@@ -473,8 +546,8 @@ class ProfileSettings extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       t(
-                        'Usa «Ver código» para guardarlo en privado. En tu otro dispositivo elige «Vincular con código».',
-                        'Choose “Show code” to save it privately. On your other device, select “Link with code”.',
+                        'Usa «Ver código» para vincular otro dispositivo. Cada código nuevo sustituye al anterior.',
+                        'Use “Show code” to link another device. Each new code replaces the previous one.',
                       ),
                     ),
                   ),
@@ -545,6 +618,53 @@ class ProfileSettings extends StatelessWidget {
               ],
             ),
           ),
+          if (sync.managed) ...[
+            const SizedBox(height: 12),
+            SettingsSection(
+              icon: Icons.devices_outlined,
+              title: t('Dispositivos', 'Devices'),
+              subTitle: t(
+                'Conexiones a esta biblioteca. Revocar acceso conserva los archivos descargados en ese equipo.',
+                'Devices linked to this library. Revoking access keeps files downloaded on that device.',
+              ),
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: sync.busy ? null : () => sync.refreshDevices(),
+                    icon: const Icon(Icons.refresh),
+                    label: Text(t('Ver dispositivos', 'Show devices')),
+                  ),
+                  for (final d in sync.devices)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        (d['label'] as String) +
+                            (d['mine'] == true
+                                ? t(' · Este equipo', ' · This device')
+                                : ''),
+                      ),
+                      subtitle: Text(
+                        DateTime.parse(
+                          d['seen'] as String,
+                        ).toLocal().toString().split('.').first,
+                      ),
+                      trailing: IconButton(
+                        tooltip: d['mine'] == true
+                            ? t('Renombrar', 'Rename')
+                            : t('Revocar acceso', 'Revoke access'),
+                        onPressed: sync.busy ? null : () => _manage(context, d),
+                        icon: Icon(
+                          d['mine'] == true
+                              ? Icons.edit_outlined
+                              : Icons.link_off,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
       );
     },

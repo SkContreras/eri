@@ -1,0 +1,125 @@
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:jiruhub/services/discord/discord_episode.dart';
+
+import 'settings_input_tile.dart';
+import 'settings_switch_tile.dart';
+import 'settings_tile.dart';
+
+class DiscordSettings extends StatelessWidget {
+  const DiscordSettings({
+    super.key,
+    required this.options,
+    required this.es,
+    required this.save,
+    required this.openPortal,
+  });
+
+  final DiscordOptions options;
+  final bool es;
+  final Future<void> Function(DiscordOptions) save;
+  final Future<void> Function() openPortal;
+
+  String _t(String spanish, String english) => es ? spanish : english;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = options.applicationId;
+    final configured = DiscordOptions.validId(id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsSwitchTile(
+          title: _t('Mostrar actividad en Discord', 'Show activity on Discord'),
+          buildSubtitle: () => !configured
+              ? _t(
+                  'Añade un Application ID para activar esta opción.',
+                  'Add an Application ID to turn this on.',
+                )
+              : _t(
+                  'Comparte lo que ves con la aplicación de escritorio de Discord. '
+                      'Al desactivarlo se borra la actividad.',
+                  'Share playback with the Discord desktop app. '
+                      'Turning this off clears the activity.',
+                ),
+          enabled: configured,
+          buildValue: () => options.active,
+          onChanged: (value) => save(options.copyWith(enabled: value)),
+        ),
+        SettingsIntpuTile(
+          title: 'Discord Application ID',
+          buildSubtitle: () => configured
+              ? _t(
+                  '$id · Deja el campo vacío para restablecer el ID de ERI.',
+                  '$id · Leave blank to restore the ERI ID.',
+                )
+              : _t(
+                  'Introduce solo el ID público de la aplicación de ERI.',
+                  'Enter only the public application ID for ERI.',
+                ),
+          buildText: () => id,
+          validator: (input) =>
+              input.trim().isEmpty || DiscordOptions.validId(input.trim())
+              ? null
+              : _t(
+                  'El ID debe contener entre 17 y 20 dígitos.',
+                  'The ID must contain 17 to 20 digits.',
+                ),
+          onChanged: (input) => save(
+            options.copyWith(
+              applicationId: input.trim().isEmpty
+                  ? DiscordOptions.buildId
+                  : input.trim(),
+            ),
+          ),
+        ),
+        if (!configured)
+          SettingsTile(
+            title: _t(
+              'Abrir el portal de Discord',
+              'Open Discord Developer Portal',
+            ),
+            buildSubtitle: () => _t(
+              'En General Information, copia el Application ID.',
+              'Copy the Application ID from General Information.',
+            ),
+            trailing: const Icon(FluentIcons.open_in_new_tab),
+            onTap: openPortal,
+          ),
+        SettingsSwitchTile(
+          title: _t(
+            'Mostrar título, episodio y progreso',
+            'Show title, episode and progress',
+          ),
+          buildSubtitle: () => _t(
+            'Si lo desactivas, solo se muestra si reproduces o pausas.',
+            'Turn off to show only playing or paused.',
+          ),
+          buildValue: () => options.details,
+          onChanged: (value) => save(options.copyWith(details: value)),
+        ),
+        if (options.details)
+          SettingsSwitchTile(
+            title: _t('Mostrar portada', 'Show cover'),
+            buildSubtitle: () => _t(
+              'Discord recibe la dirección de la portada pública si está disponible.',
+              'Discord receives the public cover address when available.',
+            ),
+            buildValue: () => options.artwork,
+            onChanged: (value) => save(options.copyWith(artwork: value)),
+          ),
+        SettingsSwitchTile(
+          title: _t(
+            'Incluir episodios descargados',
+            'Include downloaded episodes',
+          ),
+          buildSubtitle: () => _t(
+            'Permite compartir también la reproducción de descargas.',
+            'Allow activity sharing for downloaded episodes too.',
+          ),
+          buildValue: () => options.downloads,
+          onChanged: (value) => save(options.copyWith(downloads: value)),
+        ),
+      ],
+    );
+  }
+}

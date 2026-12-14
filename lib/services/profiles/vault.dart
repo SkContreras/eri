@@ -9,11 +9,11 @@ import 'package:cryptography/cryptography.dart';
 import 'package:crypto/crypto.dart' as hashes;
 
 /// Only the publishable app key belongs here. Never use a server credential.
-const _project = String.fromEnvironment(
+const profileProject = String.fromEnvironment(
   'ERI_SYNC_PROJECT',
   defaultValue: 'dowlhrdalbgfyjymtbmn',
 );
-const _anon = String.fromEnvironment(
+const profilePublicKey = String.fromEnvironment(
   'ERI_SYNC_PUBLIC_KEY',
   defaultValue: 'sb_publishable_NwGy-AvRCXQPomXd6j3yrw_5oAo5Owb',
 );
@@ -141,58 +141,69 @@ class SupabaseVault implements VaultRemote {
     int revision, [
     String? sealed,
   ]) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      return await _post(
-        client,
-        action,
-        access,
-        revision,
-        sealed,
-      ).timeout(const Duration(seconds: 18));
-    } on SyncFailure {
-      rethrow;
-    } catch (_) {
-      throw const SyncFailure('offline');
-    } finally {
-      client.close(force: true);
-    }
+    final reply = await postProfile('profiles', {
+      'action': action,
+      'revision': revision,
+      'token': access,
+      if (sealed != null) 'sealed': sealed,
+    });
+    return VaultVersion(reply['revision'] as int, reply['sealed'] as String?);
   }
+}
 
-  Future<VaultVersion> _post(
-    HttpClient client,
-    String action,
-    String access,
-    int revision,
-    String? sealed,
-  ) async {
-    final url = Uri.https('$_project.supabase.co', '/functions/v1/profiles');
-    final req = await client.postUrl(url);
-    req.followRedirects = false;
-    req.headers.set('apikey', _anon);
-    req.headers.contentType = ContentType.json;
-    final data = utf8.encode(
-      jsonEncode({
-        'action': action,
-        'revision': revision,
-        'token': access,
-        if (sealed != null) 'sealed': sealed,
-      }),
-    );
-    req.contentLength = data.length;
-    req.add(data);
-    final response = await req.close();
+Future<Json> postProfile(String function, Json data, {String? bearer}) async {
+  final result = await apiJson('functions/v1/$function', data, bearer: bearer);
+  if (result['status'] != 'ok') {
+    throw SyncFailure(result['status'] as String? ?? 'offline');
+  }
+  return result;
+}
+
+Future<Json> apiJson(
+  String path,
+  Json? body, {
+  String? bearer,
+  Map<String, String>? query,
+}) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  Future<Json> send() async {
+    final url = Uri.https('$profileProject.supabase.co', path, query);
+    final request = await client.openUrl(body == null ? 'GET' : 'POST', url);
+    request.followRedirects = false;
+    request.headers.set('apikey', profilePublicKey);
+    if (bearer != null) request.headers.set('Authorization', 'Bearer $bearer');
+    if (body != null) {
+      request.headers.contentType = ContentType.json;
+      final data = utf8.encode(jsonEncode(body));
+      request.contentLength = data.length;
+      request.add(data);
+    }
+    final response = await request.close();
     if (response.statusCode == 413) throw const SyncFailure('size');
+    if (response.statusCode >= 400 &&
+        response.statusCode < 500 &&
+        path.startsWith('auth/')) {
+      throw const SyncFailure('login');
+    }
+    if (response.statusCode == 204) return {};
     if (response.statusCode != 200) throw const SyncFailure('offline');
-    final buffer = BytesBuilder(copy: false);
-    await for (final block in response) {
-      if (buffer.length + block.length > _maxText + 1024) {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response) {
+      if (bytes.length + chunk.length > _maxText + 4096) {
         throw const SyncFailure('size');
       }
-      buffer.add(block);
+      bytes.add(chunk);
     }
-    final reply = jsonDecode(utf8.decode(buffer.takeBytes())) as Json;
-    if (reply['status'] != 'ok') throw SyncFailure(reply['status'] as String);
-    return VaultVersion(reply['revision'] as int, reply['sealed'] as String?);
+    return jsonDecode(utf8.decode(bytes.takeBytes())) as Json;
+  }
+
+  try {
+    return await send().timeout(const Duration(seconds: 18));
+  } on SyncFailure {
+    rethrow;
+  } catch (_) {
+    throw const SyncFailure('offline');
+  } finally {
+    client.close(force: true);
   }
 }
