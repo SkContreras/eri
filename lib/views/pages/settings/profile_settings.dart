@@ -331,8 +331,8 @@ class ProfileSettings extends StatelessWidget {
         content: Text(
           erase
               ? t(
-                  'La copia y los contactos asociados a la biblioteca se borrarán para todos los dispositivos. El código dejará de funcionar. Cada dispositivo conservará su biblioteca local.',
-                  'This deletes the cloud copy and associated contacts for all devices and invalidates the code. Each device keeps its local library.',
+                  'Se borrarán la copia y el perfil social asociado, con sus contactos, imágenes y mensajes, en todos los dispositivos. El código dejará de funcionar. Cada dispositivo conservará su biblioteca local.',
+                  'This deletes the cloud copy and its linked social profile, contacts, pictures and messages on all devices and invalidates the code. Each device keeps its local library.',
                 )
               : t(
                   'Guarda el código antes de continuar. Este dispositivo lo olvidará y conservará su biblioteca. La copia en la nube seguirá disponible con el código.',

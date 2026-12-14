@@ -25,7 +25,7 @@ Future<T> withDiscordSockets<T>(String root, Future<T> Function() handshake) {
     handshake,
     socketConnect:
         (host, port, {sourceAddress, int sourcePort = 0, timeout}) async {
-          Future<Socket> connect(Object address) => parent.run(
+          Future<Socket> connect(Object? address) => parent.run(
             () => Socket.connect(
               address,
               port,
@@ -40,8 +40,9 @@ Future<T> withDiscordSockets<T>(String root, Future<T> Function() handshake) {
             if (host is! InternetAddress ||
                 host.type != InternetAddressType.unix ||
                 port != 0 ||
-                !host.address.startsWith('$root/'))
+                !host.address.startsWith('$root/')) {
               rethrow;
+            }
             final name = host.address.substring(root.length + 1);
             if (!pattern.hasMatch(name)) rethrow;
             for (final folder in const [

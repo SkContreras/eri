@@ -58,6 +58,54 @@ class _Holding extends _Hosting {
 
 void main() {
   testWidgets(
+    'a desktop invitation offers confirmation without displaying or copying a secret',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 650);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final invite = PartyInvite.internet(newPartyKey());
+      final session = PartySession(
+        PartyPlayer(
+          read: () => null,
+          select: (_) => false,
+          play: () async {},
+          pause: () async {},
+          seek: (_) async {},
+          rate: (_) async {},
+        ),
+        browse: (_) async {},
+      );
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WatchPartyDialog(
+            session: session,
+            es: true,
+            startJoining: true,
+            invitation: invite.code,
+          ),
+        ),
+      );
+      expect(find.text('Invitación a una sala privada'), findsOneWidget);
+      expect(find.text(invite.endpoint.host), findsOneWidget);
+      expect(find.textContaining(invite.room), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Unirme a la sala'), findsOneWidget);
+      expect(session.active, isFalse);
+      await tester.ensureVisible(find.text('Usar otra invitación'));
+      await tester.tap(find.text('Usar otra invitación'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(session.active, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'the room explains compatibility and updates an open source warning',
     (tester) async {
       final issue = DesktopRoom.shared.issue;

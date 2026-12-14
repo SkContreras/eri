@@ -150,6 +150,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   InternetAddress? chosen;
   String? warning;
   bool copied = false, reveal = false, shareProfile = false;
+  bool _fromInvitation = false;
   String t(String es, String en) => widget.es ? es : en;
 
   @override
@@ -162,7 +163,10 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   void initState() {
     super.initState();
     if (widget.startJoining) mode = _Mode.join;
-    if (widget.invitation != null) input.text = widget.invitation!;
+    if (widget.invitation != null) {
+      input.text = widget.invitation!;
+      _fromInvitation = PartyInvite.parse(input.text)?.online == true;
+    }
   }
 
   Future<void> _join(String invitation) async {
@@ -455,6 +459,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                             setState(() {
                               mode = _Mode.join;
                               input.text = 'ERI2.${p["room"]}';
+                              _fromInvitation = true;
                               warning = null;
                             });
                             return;
@@ -484,14 +489,41 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
 
   List<Widget> setup() {
     final invite = PartyInvite.parse(input.text);
+    final direct =
+        _fromInvitation && mode == _Mode.join && invite?.online == true;
     return [
-      Text(
-        t(
-          'Cada persona abre la misma serie en Eri. El anfitrión controla la pausa, los saltos y el episodio.',
-          'Each person opens the same series in Eri. The host controls playback, seeking and episode changes.',
+      if (direct) ...[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(
+            Icons.lock_outline_rounded,
+            color: Color(0xff78e6d5),
+          ),
+          title: Text(
+            t('Invitación a una sala privada', 'Private room invitation'),
+          ),
+          subtitle: Text(invite!.endpoint.host),
         ),
-      ),
-      if (partyOnline) friends(),
+        Text(
+          t(
+            'Al confirmar, seguirás al anfitrión cuando abra una serie o cambie de episodio. La reproducción espera a que todos estén listos.',
+            'Once you confirm, you will follow the host across shows and episodes. Playback waits until everyone is ready.',
+          ),
+        ),
+      ] else ...[
+        Text(
+          room.navigates
+              ? t(
+                  'El anfitrión elige la serie y los episodios. La reproducción espera a que todos estén listos.',
+                  'The host chooses shows and episodes. Playback waits until everyone is ready.',
+                )
+              : t(
+                  'Abre la misma serie que el anfitrión. Él controla la pausa, los saltos y el episodio.',
+                  'Open the same series as the host. The host controls playback, seeking and episode changes.',
+                ),
+        ),
+        if (partyOnline) friends(),
+      ],
       if (JiruHubDirectory.profiles?.active case final p?)
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
@@ -501,117 +533,137 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
             t('Mostrar mi perfil en la sala', 'Show my profile in the room'),
           ),
           subtitle: Text(
-            '${p.name} · ${t("Nombre y color", "Name and color")}',
+            '${Community.shared.name ?? p.name} · ${t("Nombre y color", "Name and color")}',
           ),
         ),
-      const SizedBox(height: 14),
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          for (final m in _Mode.values.where(
-            (m) => partyOnline || m != _Mode.internet,
-          ))
-            ChoiceChip(
-              selected: m == mode,
-              showCheckmark: false,
-              label: Text(switch (m) {
-                _Mode.internet => 'Internet',
-                _Mode.local => t('Red local', 'Local network'),
-                _Mode.join => t('Unirme', 'Join'),
-                _Mode.remote => t('Servidor WSS', 'WSS server'),
-              }),
-              onSelected: (selected) {
-                if (!selected) return;
-                setState(() {
-                  mode = m;
-                  warning = null;
-                  input.clear();
-                  networks = null;
-                  chosen = null;
-                });
-              },
-            ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      if (mode == _Mode.internet) ...[
-        Text(
-          t(
-            'Crea la sala aquí y abre un anime. Hasta diez invitados podrán seguirte con el enlace privado.',
-            'Create the room here, then open an anime. Up to ten guests can follow you with a private link.',
-          ),
-        ),
-      ] else if (mode == _Mode.local) ...[
-        Text(
-          t(
-            'Solo para redes de confianza. El código incluye tu IP local y la conexión local no va cifrada.',
-            'Trusted networks only. The code includes your local IP. Local connections are unencrypted.',
-          ),
-        ),
-        if ((networks?.length ?? 0) > 1)
-          DropdownButton<InternetAddress>(
-            value: chosen,
-            isExpanded: true,
-            items: [
-              for (final ip in networks!)
-                DropdownMenuItem(value: ip, child: Text(ip.address)),
-            ],
-            onChanged: (ip) => setState(() => chosen = ip),
-          ),
-      ] else ...[
-        TextField(
-          key: ValueKey(mode),
-          controller: input,
-          autocorrect: false,
-          enableSuggestions: false,
-          maxLength: mode == _Mode.join ? PartyInvite.maxMessageLength : 300,
-          onChanged: (_) => setState(() => warning = null),
-          onSubmitted: (_) => submit(),
-          decoration: InputDecoration(
-            labelText: mode == _Mode.join
-                ? t('Código de invitación', 'Invitation code')
-                : t('Servidor propio', 'Your relay'),
-            hintText: mode == _Mode.join
-                ? t('Enlace o código de Eri', 'Eri link or code')
-                : 'wss://…/party',
-            border: const OutlineInputBorder(),
-            suffixIcon: mode == _Mode.join
-                ? IconButton(
-                    tooltip: t('Pegar invitación', 'Paste invitation'),
-                    onPressed: pasteInvite,
-                    icon: const Icon(Icons.content_paste_rounded),
-                  )
-                : null,
-            counterText: '',
-          ),
-        ),
+      if (direct) ...[
         const SizedBox(height: 10),
-        if (mode == _Mode.join && invite != null)
-          Text(
-            '${t("Destino", "Destination")} · ${invite.endpoint}',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
         Text(
-          mode == _Mode.join
-              ? t(
-                  'Al unirte, Eri abrirá en tu equipo las fichas y episodios que elija el anfitrión. Usa solo invitaciones de confianza.',
-                  'Eri will open the shows and episodes your host selects. Only join trusted invitations.',
-                )
-              : t(
-                  'Para redes distintas necesitas un servidor de Watch Party de confianza con conexión WSS.',
-                  'Different networks require a trusted Watch Party relay with WSS.',
-                ),
+          t(
+            'Usa invitaciones de confianza. Cada equipo necesita Eri 0.1.14 o posterior y la misma fuente activa.',
+            'Only join trusted invitations. Everyone needs Eri 0.1.14 or later and the same source enabled.',
+          ),
+          style: const TextStyle(fontSize: 13, color: Colors.white70),
+        ),
+        TextButton.icon(
+          onPressed: () => setState(() {
+            input.clear();
+            warning = null;
+            _fromInvitation = false;
+          }),
+          icon: const Icon(Icons.swap_horiz_rounded),
+          label: Text(t('Usar otra invitación', 'Use another invitation')),
+        ),
+      ] else ...[
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final m in _Mode.values.where(
+              (m) => partyOnline || m != _Mode.internet,
+            ))
+              ChoiceChip(
+                selected: m == mode,
+                showCheckmark: false,
+                label: Text(switch (m) {
+                  _Mode.internet => 'Internet',
+                  _Mode.local => t('Red local', 'Local network'),
+                  _Mode.join => t('Unirme', 'Join'),
+                  _Mode.remote => t('Servidor WSS', 'WSS server'),
+                }),
+                onSelected: (selected) {
+                  if (!selected) return;
+                  setState(() {
+                    mode = m;
+                    warning = null;
+                    input.clear();
+                    networks = null;
+                    chosen = null;
+                  });
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (mode == _Mode.internet) ...[
+          Text(
+            t(
+              'Crea la sala aquí y abre un anime. Hasta diez invitados podrán seguirte con el enlace privado.',
+              'Create the room here, then open an anime. Up to ten guests can follow you with a private link.',
+            ),
+          ),
+        ] else if (mode == _Mode.local) ...[
+          Text(
+            t(
+              'Solo para redes de confianza. El código incluye tu IP local y la conexión local no va cifrada.',
+              'Trusted networks only. The code includes your local IP. Local connections are unencrypted.',
+            ),
+          ),
+          if ((networks?.length ?? 0) > 1)
+            DropdownButton<InternetAddress>(
+              value: chosen,
+              isExpanded: true,
+              items: [
+                for (final ip in networks!)
+                  DropdownMenuItem(value: ip, child: Text(ip.address)),
+              ],
+              onChanged: (ip) => setState(() => chosen = ip),
+            ),
+        ] else ...[
+          TextField(
+            key: ValueKey(mode),
+            controller: input,
+            autocorrect: false,
+            enableSuggestions: false,
+            maxLength: mode == _Mode.join ? PartyInvite.maxMessageLength : 300,
+            onChanged: (_) => setState(() => warning = null),
+            onSubmitted: (_) => submit(),
+            decoration: InputDecoration(
+              labelText: mode == _Mode.join
+                  ? t('Código de invitación', 'Invitation code')
+                  : t('Servidor propio', 'Your relay'),
+              hintText: mode == _Mode.join
+                  ? t('Enlace o código de Eri', 'Eri link or code')
+                  : 'wss://…/party',
+              border: const OutlineInputBorder(),
+              suffixIcon: mode == _Mode.join
+                  ? IconButton(
+                      tooltip: t('Pegar invitación', 'Paste invitation'),
+                      onPressed: pasteInvite,
+                      icon: const Icon(Icons.content_paste_rounded),
+                    )
+                  : null,
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (mode == _Mode.join && invite != null)
+            Text(
+              '${t("Destino", "Destination")} · ${invite.endpoint}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          Text(
+            mode == _Mode.join
+                ? t(
+                    'Al unirte, Eri abrirá en tu equipo las fichas y episodios que elija el anfitrión. Usa solo invitaciones de confianza.',
+                    'Eri will open the shows and episodes your host selects. Only join trusted invitations.',
+                  )
+                : t(
+                    'Para redes distintas necesitas un servidor de Watch Party de confianza con conexión WSS.',
+                    'Different networks require a trusted Watch Party relay with WSS.',
+                  ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Text(
+          t(
+            'La sala comparte la ficha y el episodio, la posición y los controles. El vídeo se reproduce desde tu propia fuente.',
+            'The room shares the show, episode, time and playback controls. Video comes from your own source.',
+          ),
+          style: const TextStyle(fontSize: 13, color: Colors.white70),
         ),
       ],
-      const SizedBox(height: 12),
-      Text(
-        t(
-          'La sala comparte la ficha y el episodio, la posición y los controles. El vídeo se reproduce desde tu propia fuente.',
-          'The room shares the show, episode, time and playback controls. Video comes from your own source.',
-        ),
-        style: const TextStyle(fontSize: 13, color: Colors.white70),
-      ),
     ];
   }
 

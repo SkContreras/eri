@@ -103,8 +103,8 @@ class CommunitySettings extends StatelessWidget {
             children: [
               Text(
                 t(
-                  'El destinatario verá tu nombre y color de perfil.',
-                  'The recipient will see your name and profile color.',
+                  'El destinatario podrá consultar tu perfil social.',
+                  'The recipient will be able to view your social profile.',
                 ),
               ),
               TextField(
@@ -144,8 +144,8 @@ class CommunitySettings extends StatelessWidget {
           context,
           t('Eliminar amistad', 'Remove friend'),
           t(
-            'También se retirarán las invitaciones entre ambos.',
-            'Invitations between you will also be removed.',
+            'Se borrarán la conversación y las invitaciones entre ambos.',
+            'Your conversation and invitations will be removed for both of you.',
           ),
         ))
       return;
@@ -396,8 +396,8 @@ class CommunitySettings extends StatelessWidget {
                               'Delete social profile',
                             ),
                             t(
-                              'Se eliminarán los amigos, solicitudes e invitaciones. Tu biblioteca se conservará.',
-                              'Deletes friends, requests and invitations. Your library will be retained.',
+                              'Se borrarán tus fotos de perfil, amistades, solicitudes, invitaciones y conversaciones. Tu biblioteca se conservará.',
+                              'Deletes your profile photos, friends, requests, invitations and conversations. Your library will be retained.',
                             ),
                           ))
                             await c.act('delete_card');
