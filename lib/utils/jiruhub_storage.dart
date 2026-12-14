@@ -17,6 +17,9 @@ import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:path/path.dart' as p;
 
 class JiruHubStorage {
+  static const extensionRepository =
+      'https://raw.githubusercontent.com/SkContreras/eri/main';
+
   static late final Isar database;
   static late final Box<dynamic> settings;
   static final progress = ProgressSnapshot(
@@ -202,12 +205,14 @@ class JiruHubStorage {
       if (!settings.containsKey(key)) pending[key] = value;
     }
 
-    const correctRepoUrl = "https://raw.githubusercontent.com/jephersonRD/JiruHub/main";
     final savedUrl = settings.get(SettingKey.jiruhubRepoUrl);
-    if (savedUrl != null && savedUrl.toString().contains("jephersonrd.github.io")) {
-      pending[SettingKey.jiruhubRepoUrl] = correctRepoUrl;
+    final previous = savedUrl is String ? Uri.tryParse(savedUrl.trim()) : null;
+    if (previous?.host == 'jephersonrd.github.io' ||
+        (previous?.host == 'raw.githubusercontent.com' &&
+          previous!.path.replaceFirst(RegExp(r'/+$'), '').toLowerCase() == '/jephersonrd/jiruhub/main')) {
+      pending[SettingKey.jiruhubRepoUrl] = extensionRepository;
     }
-    _initSetting(SettingKey.jiruhubRepoUrl, correctRepoUrl);
+    _initSetting(SettingKey.jiruhubRepoUrl, extensionRepository);
     _initSetting(SettingKey.tmdbKey, "");
     _initSetting(SettingKey.autoCheckUpdate, true);
     _initSetting(SettingKey.language, Platform.localeName.startsWith('es') ? 'es' : 'en');

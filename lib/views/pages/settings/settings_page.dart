@@ -434,7 +434,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (!Platform.isAndroid) {
                   return 'settings.repo-url-subtitle'.i18n;
                 }
-                return _setting(SettingKey.jiruhubRepoUrl,'https://raw.githubusercontent.com/jephersonRD/JiruHub/main');
+                return _setting(SettingKey.jiruhubRepoUrl,JiruHubStorage.extensionRepository);
               },
               validator:(value)=>SettingsValidation.repository(value)==null?'settings.invalid-repository'.i18n:null,
               onChanged: (value) async {
@@ -446,7 +446,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 }
               },
               buildText: () {
-                return _setting(SettingKey.jiruhubRepoUrl,'https://raw.githubusercontent.com/jephersonRD/JiruHub/main');
+                return _setting(SettingKey.jiruhubRepoUrl,JiruHubStorage.extensionRepository);
               },
             ),
             const SizedBox(height: 8),

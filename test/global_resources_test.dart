@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
@@ -71,6 +73,25 @@ void main() {
     timer.show(true);
     expect(timer.active, isFalse);
     expect(calls, 2);
+  });
+
+  test('shared report contains only anonymous, bounded diagnostic fields', () {
+    final input = ExtensionNetworkLog(
+      extension: source, url: 'https://secret.invalid/private?id=secret',
+      method: 'SECRET', failure: 'secret', requestBody: 'secret', responseBody: 'secret',
+      requestHeaders: {'Cookie': 'secret'}, responseHeaders: {'Custom': 'secret'},
+      statusCode: 403, durationUs: 87,
+    );
+    final output = ExtensionDiagnostics.report(List.filled(90, input));
+    expect(output.toLowerCase(), isNot(contains('secret')));
+    expect(output, isNot(contains(source.package)));
+    final rows = jsonDecode(output)['requests'] as List;
+    expect(rows, hasLength(ExtensionDiagnostics.maxRequests));
+    expect(rows.first['source'], 1);
+    expect(rows.first['method'], 'OTHER');
+    expect(rows.first['status'], 403);
+    expect(rows.first['failed'], isTrue);
+    expect(rows.first['durationUs'], 87);
   });
 
   test('the inspector retains bounded copies and preserves the source response', () {

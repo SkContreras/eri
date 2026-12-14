@@ -121,13 +121,15 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
             orElse: () => ExtensionType.bangumi,
           );
           return ExtensionCard(
-              key: ValueKey(e['package']),
+              key: ValueKey((e['package'], e['version'], e['url'], e['sha256'], c.bundled)),
               name: e['name'] ?? '',
               icon: e['icon'],
               version: e['version'] ?? '',
               package: e['package'] ?? '',
               lang: e['lang'] ?? 'all',
               url: e['url'],
+              digest: e['sha256'],
+              bundled: c.bundled,
               webSite: e['webSite'],
               license: e['license'],
               description: e['description'],
@@ -155,7 +157,7 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
       return Center(child: Text('extension-repo.empty'.i18n));
     }
 
-    return PlatformBuildWidget(
+    final grid = PlatformBuildWidget(
       androidBuilder: (context) => ListView(
         children: extensionCards,
       ),
@@ -171,6 +173,14 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
         },
       ),
     );
+    if (!c.bundled) return grid;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        child: Text('extension-repo.bundled'.i18n),
+      ),
+      Expanded(child: grid),
+    ]);
   }
 
   Widget _buildAndroid(BuildContext context) {

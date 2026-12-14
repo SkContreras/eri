@@ -899,12 +899,23 @@ class AnimeDiscovery {
     }
     if (token.isCancelled || !discoverMetadataEnabled) return [];
     if (data == null) throw StateError('Invalid Discover metadata response');
-    final pages = data;
+    return decodeDiscoverBatch(data, queries);
+  }
+
+  static List<Map<dynamic, dynamic>> decodeDiscoverBatch(
+    Map<dynamic, dynamic> pages, List<String> queries,
+  ) {
     final rows = discoverPages(pages, queries.length);
     final completed = <String>{};
     for (var i = 0; i < queries.length; i++) {
       final page = pages['t$i'];
-      if (page is Map && page['media'] is List) completed.add(queries[i]);
+      final media = page is Map ? page['media'] : null;
+      // GraphQL can return null entries alongside usable results. A valid
+      // empty page is complete, but a damaged page must remain retryable.
+      if (media is List && media.every((row) =>
+          row is Map && row['id'] is int && (row['id'] as int) > 0 && row['isAdult'] is bool)) {
+        completed.add(queries[i]);
+      }
     }
     if (completed.length < queries.length) throw PartialDiscoverMetadata(rows, completed);
     return rows;

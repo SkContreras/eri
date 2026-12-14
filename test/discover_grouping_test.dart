@@ -99,6 +99,27 @@ void main() {
     expect(groups.first.verifiedReleases, isEmpty);
   });
 
+  test('a second provider alias does not fragment four identical sequel labels', () {
+    const name = 'Mushoku Tensei II: Isekai Ittara Honki Dasu';
+    const alias = 'Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season';
+    final providers = [
+      for (final id in ['tioanime', 'animeav1.com', 'animeyt.cc', 'animefenix.vip'])
+        source(id, [row(name, url: '/$id'), if (id == 'animefenix.vip') row(alias, url: '/alias')]),
+    ];
+    for (final input in [providers, providers.reversed.toList()]) {
+      final catalog = CatalogResults(input, 'mushoku', cachedMedia: [
+        {...anime(146065), 'title': {'romaji': name}, 'synonyms': [alias]},
+      ]);
+      final groups = project(catalog).groups;
+      expect(groups, hasLength(2));
+      final sequel = groups.singleWhere((g) => g.matches.length == 4);
+      expect(sequel.matches.every((m) => m.item.url == '/${m.source.package}'), isTrue);
+      expect(sequel.possible, isTrue);
+      expect(sequel.verifiedReleases, isEmpty);
+      expect(groups.singleWhere((g) => g.matches.length == 1).matches.single.item.url, '/alias');
+    }
+  });
+
   test('unique bilingual aliases suggest one card without inventing IDs', () {
     final catalog = CatalogResults([
       source('a',[row('Hoshi')]), source('b',[row('Star')]),

@@ -178,6 +178,7 @@ class UnifiedEpisodeCatalog {
         claim(key,valid);
     }
     for(final release in structure.releases){
+      if (release.upcoming) continue;
       final count=(release.airing?release.knownCount:(release.count??0)).clamp(0,2000).toInt();
       for(var n=1;n<=count;n++)insertRegular(release,n);
     }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart';
@@ -122,7 +123,12 @@ class _ExtensionDebugWindowState extends State<ExtensionDebugWindow> {
         },
       ),
       NetworkView(
-        logs: _history.requests,
+        logs: {
+          for (final entry in _history.requests.entries)
+            if (_selectedExtension == null ||
+                entry.value.extension.package == _selectedExtension?.package)
+              entry.key: entry.value,
+        },
         onClear: () {
           setState(() {
             _history.requests.clear();
@@ -348,6 +354,17 @@ class NetworkView extends StatefulWidget {
 }
 
 class _NetworkViewState extends State<NetworkView> {
+  String? _result;
+  Future<void> _copyReport(bool es) async {
+    try {
+      final data = ExtensionDiagnostics.report(widget.logs.values);
+      await Clipboard.setData(ClipboardData(text: data));
+      if (mounted) setState(() => _result = es ? 'Informe copiado' : 'Report copied');
+    } catch (_) {
+      if (mounted) setState(() => _result = es ? 'Error al copiar' : 'Copy failed');
+    }
+  }
+
   String _selectLogKey = "";
   ExtensionNetworkLog? get _selectLog => widget.logs[_selectLogKey];
 
@@ -358,18 +375,27 @@ class _NetworkViewState extends State<NetworkView> {
         child: Text("No log"),
       );
     }
+    final es = WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'es';
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (_result != null) Text(_result!),
+              Tooltip(
+                message: es ? 'Solo estados y tiempos, sin datos personales' : 'Status and timings only, no personal data',
+                child: Button(
+                  onPressed: () => _copyReport(es),
+                  child: Text(es ? 'Copiar informe anónimo' : 'Copy anonymous report'),
+                ),
+              ),
               Button(
                 onPressed: widget.onClear,
-                child: const Text("Clear"),
+                child: Text(es ? 'Limpiar' : 'Clear'),
               ),
-            ],
+            ]),
           ),
         ),
         const SizedBox(height: 10),

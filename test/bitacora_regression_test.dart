@@ -18,6 +18,18 @@ void main() {
     expect(retainedRecommendations([item], [item], visible), isEmpty);
   });
 
+  test('retry incomplete rows without repeating valid or empty AniList pages', () {
+    expect(() => AnimeDiscovery.decodeDiscoverBatch({
+      't0': {'media': [{'id': 7, 'isAdult': false}, {'id': 8, 'isAdult': true}]},
+      't1': {'media': [null, {'id': 9, 'isAdult': false}]},
+      't2': {'media': <Object?>[]},
+      't3': {'media': [{'id': 10}]},
+    }, ['ok', 'partial', 'empty', 'invalid']),
+      throwsA(isA<PartialDiscoverMetadata>()
+          .having((e) => e.completed, 'completed', {'ok', 'empty'})
+          .having((e) => e.rows.map((row) => row['id']), 'usable results', [7, 9])));
+  });
+
   test('a malformed sibling page preserves safe AniList rows', () {
     final data = {'t0': null, 't1': {'media': [
       {'id': 7, 'isAdult': false}, {'id': 8, 'isAdult': true},

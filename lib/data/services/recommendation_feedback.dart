@@ -47,6 +47,21 @@ class RecommendationFeedback {
     }
   }
 
+  static void rate(Map<dynamic, dynamic> updated, String title, int choice, DateTime now) {
+    final key = AnimeDiscovery.normalize(title);
+    if (key.isEmpty || choice < -1 || choice > 10) return;
+    if (choice == 0) {
+      updated.remove(key);
+    } else {
+      updated[key] = {
+        'title': title,
+        if (choice > 0) 'score': choice,
+        'dropped': choice == -1,
+        'at': now.millisecondsSinceEpoch,
+      };
+    }
+  }
+
   static void replace(
     Map<dynamic, dynamic> feedback,
     Featured item,

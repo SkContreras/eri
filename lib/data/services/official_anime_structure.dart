@@ -10,7 +10,7 @@ class OfficialInstallment {
   OfficialInstallment({required this.id,required this.title,required List<String> aliases,
     required this.format,required this.count,required this.date,required this.finished,
     required this.prequels,required this.sequels,required this.related,
-    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false,this.anidbId,
+    this.relationsKnown=true,this.upcoming=false,this.malId,this.airedCount,this.airing=false,this.anidbId,
     this.cover,this.backdrop,this.description,this.durationSeconds})
     :aliases=List.unmodifiable(aliases);
   final int id;
@@ -22,7 +22,7 @@ class OfficialInstallment {
   /// Artwork belongs to this release, rather than to the series root.
   final String? cover,backdrop,description;
   final int? durationSeconds;
-  final bool finished,relationsKnown;
+  final bool finished,relationsKnown,upcoming;
   final List<String> aliases;
   final Set<int> prequels,sequels,related;
   bool get regular=>const {'TV','TV_SHORT','ONA'}.contains(format);
@@ -149,7 +149,7 @@ class OfficialInstallment {
       ?(nextNumber-1).clamp(0,count is int&&count>0?count:20000).toInt():null;
     return OfficialInstallment(id:id,title:names.first,aliases:List.unmodifiable(names),
       format:format,count:count is int&&count>0?count:null,malId:mal is int&&mal>0?mal:null,
-      airing:airing,airedCount:aired,
+      airing:airing,airedCount:aired,upcoming:value['status']=='NOT_YET_RELEASED',
       anidbId:value['sameeriAniDbId'] is int?value['sameeriAniDbId'] as int:null,
       cover:artwork is Map<Object?,Object?>?text(artwork['extraLarge']??artwork['large']):null,
       backdrop:text(value['bannerImage']),description:text(value['description']),
@@ -202,6 +202,14 @@ class OfficialAnimeStructure {
     var total = 0;
     for (var i = 0; i < releases.length; i++) {
       final row = releases[i];
+      // A newly announced sequel must not erase the mapping for a complete
+      // run of aired seasons. Unknown, airing or interrupted runs stay ambiguous.
+      if (row.upcoming) {
+        if (ends.length < 2 || !releases.skip(i).every((r) => r.upcoming)) {
+          return const [];
+        }
+        break;
+      }
       final count = row.count;
       if (row.format != 'TV' || !row.finished || count == null ||
           count <= 0 || count > 2000 || !row.relationsKnown ||
@@ -270,6 +278,9 @@ class OfficialAnimeStructure {
   bool corroborates(ExtensionDetail detail){
     if(!sourceTitleMatches(seed,detail.title))return false;
     final counts=<int>{if(seed.finished&&seed.count!=null)seed.count!,if(seed.airing&&seed.knownCount>0)seed.knownCount};
+    if (seed.id == root.id && absoluteSeasonEnds.isNotEmpty) {
+      counts.add(absoluteSeasonEnds.last);
+    }
     if(seed.id==root.id&&complete&&releases.every((r)=>r.finished&&r.count!=null)){
       counts.add(releases.fold<int>(0,(sum,r)=>sum+r.count!));
     }

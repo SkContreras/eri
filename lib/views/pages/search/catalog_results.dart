@@ -364,9 +364,27 @@ class CatalogProjection {
       for (final name in names) { (buckets[name] ??= []).add(title); }
     }
 
+    // A provider may publish a second page under a translated alias.
+    // Only split a colliding alias into exact spellings for presentation.
+    // Never choose between two same-named destinations from one provider.
+    Iterable<List<CatalogTitle>> candidatesFor(String key, List<CatalogTitle> rows) sync* {
+      final seen = <String>{};
+      if (!key.startsWith('alias:') ||
+          !rows.expand((r) => r.matches).any((m) => !seen.add(m.source.package))) {
+        yield rows;
+        return;
+      }
+      final spellings = <String, List<CatalogTitle>>{};
+      for (final row in rows) {
+        final labels = row.matches.map((m) => _titleKey(m.item.title)).toSet();
+        if (labels.length != 1) return;
+        (spellings[labels.single] ??= []).add(row);
+      }
+      yield* spellings.values;
+    }
+
     final associations = <CatalogTitle, _VisualAssociation>{};
-    for (final entry in buckets.entries) {
-      final titles = entry.value;
+    for (final titles in buckets.entries.expand((e) => candidatesFor(e.key, e.value))) {
       if (titles.length < 2 || titles.any((title) =>
           title.identityConflict || namesByTitle[title]!.length != 1)) continue;
       final matches = titles.expand((title) => title.matches).toList();

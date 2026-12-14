@@ -382,16 +382,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     );
     if (choice == null || !mounted) return;
     final updated = _settingMap(SettingKey.homePersonalRatings);
-    if (choice == 0) {
-      updated.remove(key);
-    } else {
-      updated[key] = {
-        'title': history.title,
-        if (choice > 0) 'score': choice,
-        'dropped': choice == -1,
-        'at': DateTime.now().millisecondsSinceEpoch,
-      };
-    }
+    RecommendationFeedback.rate(updated, history.title, choice, DateTime.now());
     await JiruHubStorage.setSetting(SettingKey.homePersonalRatings, updated);
   }
 
@@ -676,9 +667,9 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
           ? retainedHero
           : retainedItems.take(_count).toList(growable: false);
       final prior = compatible ? _warmPlan : null;
-      _warmPlan = retainedItems.isEmpty ? null : (
+      _warmPlan = retainedItems.isEmpty && prior == null ? null : (
         items: retainedItems,
-        sequels: Future.value(const <VerifiedHomeFeature>[]),
+        sequels: prior?.sequels ?? Future.value(const <VerifiedHomeFeature>[]),
         localSources: prior?.localSources ?? const <String, HomeAnimeSource>{},
         notice: null,
       );
@@ -699,7 +690,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       ++_generation;
       plan = (
         items: _warmPlan?.items ?? const <Featured>[],
-        sequels: Future.value(const <VerifiedHomeFeature>[]),
+        sequels: _warmPlan?.sequels ?? Future.value(const <VerifiedHomeFeature>[]),
         localSources: _warmPlan?.localSources ?? const <String, HomeAnimeSource>{},
         notice: 'No se pudieron cargar las recomendaciones. Inténtalo de nuevo.',
       );
@@ -890,19 +881,11 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
                   TextButton(onPressed: _loadingRecommendations ? null : _renewRecommendations,
                     child: const Text('Reintentar')),
                 ])),
-              FutureBuilder<List<VerifiedHomeFeature>>(
-                key: ValueKey(ready.sequels),
-                future: ready.sequels,
-                builder: (context, verification) {
-                  final entries = verification.data ?? const <VerifiedHomeFeature>[];
-                  return AnimeCatalogRail(
-                    title: 'Siguiente temporada',
-                    subtitle: 'Continúa las series que terminaste',
-                    items: [for (final entry in entries) entry.item],
-                    onOpen: (item) => _openRecommended(item,
-                      local: entries.firstWhere((e) => e.item == item).source),
-                  );
-                },
+              HomeSequelRail(
+                key: ValueKey(presentationKey),
+                sequels: ready.sequels,
+                visible: _showInCatalog,
+                onOpen: (entry) => _openRecommended(entry.item, local: entry.source),
               ),
               AnimeCatalogRail(
                 title: 'Para ti',
@@ -987,6 +970,32 @@ class _HomeViewport extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 30),
           child: child,
         ),
+      );
+    },
+  );
+}
+
+
+/// Retain the last verified cards during a ranking refresh. Changing the
+/// presentation key discards both their artwork and their source links.
+class HomeSequelRail extends StatelessWidget {
+  const HomeSequelRail({super.key, required this.sequels, required this.visible,
+    required this.onOpen});
+
+  final Future<List<VerifiedHomeFeature>> sequels;
+  final bool Function(Featured) visible;
+  final ValueChanged<VerifiedHomeFeature> onOpen;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<VerifiedHomeFeature>>(
+    future: sequels,
+    builder: (context, verification) {
+      final entries = verification.data ?? const <VerifiedHomeFeature>[];
+      return AnimeCatalogRail(
+        title: 'Siguiente temporada',
+        subtitle: 'Continúa las series que terminaste',
+        items: [for (final entry in entries) if (visible(entry.item)) entry.item],
+        onOpen: (item) => onOpen(entries.firstWhere((e) => e.item == item)),
       );
     },
   );

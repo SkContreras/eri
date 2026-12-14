@@ -1,5 +1,5 @@
 import 'package:jiruhub/utils/extension.dart';
-import 'dart:convert';
+import 'package:jiruhub/services/extension_repository.dart';
 import 'package:dio/dio.dart';
 import 'package:jiruhub/utils/settings_validation.dart';
 
@@ -11,6 +11,7 @@ import 'package:jiruhub/utils/request.dart';
 class ExtensionRepoPageController extends GetxController {
   List<Map<String, String>> extensions = [];
 
+  bool bundled = false;
   final isLoading = false.obs;
   CancelToken? _request;
   int _generation=0;
@@ -41,13 +42,12 @@ class ExtensionRepoPageController extends GetxController {
       final raw=JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl);
       final base=raw is String?SettingsValidation.repository(raw):null;
       if(base==null)throw const FormatException('Invalid repository URL');
-      final res=await dio.get<String>('$base/index.json',cancelToken:token);
-      if(!current())return;
-      final Object? index = jsonDecode(res.data!);
-      if (index is! List<Object?>) throw const FormatException('Invalid extension repository index');
+      final repository = await ExtensionRepository.load(dio, base, token);
+      if (!current()) return;
+      bundled = repository.bundled;
       final allowAdult = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
       extensions = [
-        for (final row in index.whereType<Map<String, Object?>>())
+        for (final row in repository.entries)
           if (!ExtensionUtils.internalPackage(row['package']?.toString() ?? '') &&
               (allowAdult || (row['nsfw'] != true && row['nsfw'] != 'true')))
             {

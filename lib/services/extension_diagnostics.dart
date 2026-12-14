@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:jiruhub/models/extension.dart';
 
@@ -26,9 +27,15 @@ class ExtensionDiagnostics {
       remaining -= key.length;
       if (remaining < 32) break;
       final sensitive = const {
-        'authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key',
+        'authorization',
+        'proxy-authorization',
+        'cookie',
+        'set-cookie',
+        'x-api-key',
       }.contains(key.toLowerCase());
-      final value = sensitive ? '[redacted]' : preview('${entry.value}', remaining);
+      final value = sensitive
+          ? '[redacted]'
+          : preview('${entry.value}', remaining);
       result[key] = value;
       remaining -= value.length;
     }
@@ -53,6 +60,42 @@ class ExtensionDiagnostics {
         decodeUs: log.decodeUs,
         failure: log.failure == null ? null : preview(log.failure!),
       );
+
+  /// Never serialize the inspector snapshot for sharing. Even the path,
+  /// method, error text, and custom package name can contain private data.
+  static String report(Iterable<ExtensionNetworkLog> rows) {
+    final sources = <String, int>{};
+    return const JsonEncoder.withIndent('  ').convert({
+      'format': 'sameeri-network-v1',
+      'requests': [
+        for (final row in rows.take(maxRequests))
+          {
+            'source': sources.putIfAbsent(
+              row.extension.package,
+              () => sources.length + 1,
+            ),
+            'method':
+                const {
+                  'GET',
+                  'POST',
+                  'HEAD',
+                  'PUT',
+                  'PATCH',
+                  'OPTIONS',
+                  'DELETE',
+                }.contains(row.method.toUpperCase())
+                ? row.method.toUpperCase()
+                : 'OTHER',
+            'status': row.statusCode,
+            'failed': row.failure != null || (row.statusCode ?? 0) >= 400,
+            'queueUs': row.queueUs,
+            'httpUs': row.httpUs,
+            'decodeUs': row.decodeUs,
+            'durationUs': row.durationUs,
+          },
+      ],
+    });
+  }
 
   void add(ExtensionLog log) {
     if (logs.length >= maxLogs) logs.removeAt(0);
