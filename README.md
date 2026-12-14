@@ -15,6 +15,15 @@
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
 
+## Cambios en 0.1.15
+
+- **Inicio** conserva las tarjetas de continuaciones al votar o calificar una serie. Al ocultar una sugerencia, se retira de la fila aunque el servicio tarde en responder.
+- **Descubrir** conserva las fichas válidas y permite reintentar solo las consultas incompletas de AniList. Las coincidencias de distintas fuentes conservan sus enlaces. Una temporada anunciada ya no altera la numeración de las temporadas completas.
+- **Repositorio de extensiones** comprueba la huella SHA-256 de cada archivo del índice oficial. Si el índice no responde o aún carece de huellas, muestra las copias incluidas en la aplicación. Los repositorios personalizados se conservan.
+- **Salas** espera a que todos los participantes estén listos y recupera la sincronización al reconectar. **Comunidad** mantiene los borradores al visitar un perfil y evita duplicar un mensaje al reintentar.
+
+Para probar los paquetes antes de su publicación, abre [las compilaciones de escritorio](https://github.com/SkContreras/eri/actions/workflows/build-desktop-test.yml), elige una ejecución correcta y comprueba la versión en `build-info.json`. GitHub requiere iniciar sesión para descargar artefactos. Las descargas de la tabla enlazan a la versión estable publicada.
+
 ## Novedades de la versión 0.1.14
 
 - Entra con Google desde la bienvenida o elige **Explorar sin cuenta**. En la barra de arriba, abre tu [perfil](docs/community.md), las notificaciones, los mensajes y las solicitudes de amistad.
@@ -76,6 +85,14 @@ powershell -NoProfile -File scripts/build-windows.ps1
 [Diagnóstico de vídeo en Linux](docs/media-kit-linux.md) · [Avances integrados](docs/webview-core.md) · [Proveedores de descargas](docs/episode-download-provider-contract.md)
 
 </details>
+
+## Diagnosticar una fuente en escritorio
+
+1. En **Ajustes → Diagnóstico**, activa **Ventana de depuración**.
+2. Selecciona la extensión y reproduce el fallo. En **Network**, pulsa **Copiar informe anónimo**.
+3. Revisa el texto y adjúntalo a tu informe junto con el nombre de la fuente y la versión de Sameeri. La copia contiene estados HTTP, métodos y tiempos. Excluye direcciones, cabeceras, mensajes de error, cookies y contenido de las respuestas.
+
+La [comprobación semanal de fuentes](.github/workflows/extension-health.yml) consulta novedades, una búsqueda y una ficha por extensión del índice oficial. La tabla del resumen de GitHub Actions separa los fallos de conexión, las respuestas HTTP y los datos incompletos. Si el sitio devuelve 401, 403 o 429, se omiten las consultas siguientes a esa fuente. Una restricción de red en el servidor de pruebas puede afectar solo a ese entorno.
 
 ## Comunidad y licencia
 

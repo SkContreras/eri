@@ -59,6 +59,51 @@ void main() {
     },
   );
   test(
+    'raw URL imports verify official bytes and reject altered downloads',
+    () async {
+      final repo = await ExtensionRepository.fromAssets();
+      final row = repo.entries.first;
+      final url = row['url'] as String;
+      final script = await ExtensionRepository.readScript(row);
+      final index = jsonEncode(repo.entries);
+      var data = utf8.encode(script);
+      final client = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              if (options.path.endsWith('index.json')) {
+                handler.resolve(
+                  Response<String>(requestOptions: options, data: index),
+                );
+              } else {
+                handler.resolve(
+                  Response<List<int>>(requestOptions: options, data: data),
+                );
+              }
+            },
+          ),
+        );
+      addTearDown(() => client.close(force: true));
+      expect(await ExtensionRepository.importUrl(client, url), script);
+      data = utf8.encode('$script ');
+      await expectLater(
+        ExtensionRepository.importUrl(client, url),
+        throwsFormatException,
+      );
+      await expectLater(
+        ExtensionRepository.importUrl(client, '$base/extensions/unknown.js'),
+        throwsFormatException,
+      );
+      final installer = await File('install.sh').readAsString();
+      final packages = RegExp(
+        r'^active_extensions=\(([^)]+)\)',
+        multiLine: true,
+      ).firstMatch(installer)!.group(1)!.split(' ');
+      expect(packages, unorderedEquals(repo.entries.map((e) => e['package'])));
+    },
+  );
+
+  test(
     'an old official index uses only checked-in assets, cancellation never falls back',
     () async {
       final dio = Dio()

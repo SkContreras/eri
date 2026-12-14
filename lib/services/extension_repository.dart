@@ -59,19 +59,73 @@ class ExtensionRepository {
     try {
       final res = await client.get<String>(
         '$base/index.json',
-        options: Options(responseType: ResponseType.plain),
+        options: Options(
+          responseType: ResponseType.plain,
+          receiveTimeout: const Duration(seconds: 12),
+        ),
         cancelToken: token,
       );
       return parse(res.data!, base);
     } catch (_) {
       if (token.isCancelled || !isOfficial(base)) rethrow;
       // Also covers older installations while the published index still lacks checksums.
-      return parse(
-        await rootBundle.loadString('index.json'),
-        official,
-        bundled: true,
-      );
+      return fromAssets();
     }
+  }
+
+  static Future<ExtensionRepository> fromAssets() async =>
+      parse(await rootBundle.loadString('index.json'), official, bundled: true);
+
+  /// Without an HTTP client read the packaged script, never a remote copy.
+  static Future<String> readScript(
+    Map<String, Object?> row, {
+    Dio? client,
+  }) async {
+    final package = row['package'] as String;
+    final List<int> bytes;
+    if (client == null) {
+      final data = await rootBundle.load('extensions/$package.js');
+      bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    } else {
+      final response = await client.get<List<int>>(
+        row['url'] as String,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 15),
+        ),
+      );
+      bytes = response.data!;
+    }
+    return verifiedScript(
+      package: package,
+      version: row['version'] as String,
+      digest: row['sha256'] as String,
+      bytes: bytes,
+      adult: row['nsfw'].toString() == 'true',
+    );
+  }
+
+  /// Pasting the repository's raw URL must use the same verification and
+  /// offline fallback as the install button.
+  static Future<String> importUrl(Dio client, String url) async {
+    final source = url.trim();
+    if (source.toLowerCase().startsWith(
+      '$official/extensions/'.toLowerCase(),
+    )) {
+      final repo = await load(client, official, CancelToken());
+      final row = repo.entries
+          .where(
+            (e) => (e['url'] as String).toLowerCase() == source.toLowerCase(),
+          )
+          .firstOrNull;
+      if (row == null) {
+        throw const FormatException('Unknown official extension');
+      }
+      return readScript(row, client: repo.bundled ? null : client);
+    }
+    final response = await client.get<String>(source);
+    if (response.data == null) throw const FormatException('Empty extension');
+    return response.data!;
   }
 
   static String verifiedScript({

@@ -1,0 +1,47 @@
+name: Comprobar fuentes de Sameeri
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 12 * * 2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-health
+  cancel-in-progress: false
+
+jobs:
+  catalogues:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter
+        run: |
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Preparar QuickJS
+        run: |
+          flutter pub get
+          tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs"
+          echo "LIBQUICKJSC_TEST_PATH=$RUNNER_TEMP/quickjs/libquickjs_c_bridge_plugin.so" >> "$GITHUB_ENV"
+      - name: Consultar novedades, búsqueda y una ficha de cada fuente
+        env:
+          SAMEERI_CHECK_SOURCES: '1'
+        run: flutter test --no-pub --reporter expanded tools/extensions/health_test.dart
+      - name: Mostrar resultados por fuente
+        if: always()
+        run: |
+          if test -s build/extension-health.md; then
+            cat build/extension-health.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'La comprobación no produjo un informe.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

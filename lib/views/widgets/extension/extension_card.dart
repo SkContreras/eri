@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:jiruhub/services/extension_repository.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -76,31 +75,22 @@ class _ExtensionCardState extends State<ExtensionCard> {
       final url =
           card.url ??
           '${JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl)}/repo/${card.package}.js';
-      final List<int> bytes;
-      if (card.bundled) {
-        final asset = await rootBundle.load('extensions/${card.package}.js');
-        bytes = asset.buffer.asUint8List(
-          asset.offsetInBytes,
-          asset.lengthInBytes,
-        );
-      } else {
-        final response = await dio.get<List<int>>(
-          url,
-          options: Options(responseType: ResponseType.bytes),
-        );
-        bytes = response.data!;
-      }
-      if (!mounted) return;
       final digest = card.digest;
       var script = digest == null
-          ? utf8.decode(bytes)
-          : ExtensionRepository.verifiedScript(
-              package: card.package,
-              version: card.version,
-              digest: digest,
-              bytes: bytes,
-              adult: card.nsfw,
-            );
+          ? utf8.decode(
+              (await dio.get<List<int>>(
+                url,
+                options: Options(responseType: ResponseType.bytes),
+              )).data!,
+            )
+          : await ExtensionRepository.readScript({
+              'package': card.package,
+              'version': card.version,
+              'sha256': digest,
+              'url': url,
+              'nsfw': card.nsfw,
+            }, client: card.bundled ? null : dio);
+      if (!mounted) return;
       // Inject metadata header if missing (e.g. CDN cache serving old file)
       if (digest == null &&
           !script.contains('==JiruHubExtension==') &&
@@ -237,17 +227,22 @@ class _ExtensionCardState extends State<ExtensionCard> {
               widget.name,
               widget.icon,
               webSite: widget.webSite,
-              size: 64,
+              size: 56,
             ),
           ),
           const SizedBox(height: 8),
-          Text(widget.name, style: const TextStyle(fontSize: 17)),
+          Text(
+            widget.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 17),
+          ),
           DefaultTextStyle(
             style: TextStyle(
               fontSize: 12,
               color: fluent.FluentTheme.of(context).inactiveColor,
             ),
-            child: Row(
+            child: Wrap(
               children: [
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -268,7 +263,9 @@ class _ExtensionCardState extends State<ExtensionCard> {
               ],
             ),
           ),
-          Row(
+          Wrap(
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -277,7 +274,6 @@ class _ExtensionCardState extends State<ExtensionCard> {
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
-              const Spacer(),
               if (isLoading)
                 const SizedBox(width: 25, height: 25, child: ProgressRing())
               else if (isInstall) ...[

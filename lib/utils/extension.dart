@@ -11,7 +11,7 @@ import 'package:crypto/crypto.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:jiruhub/services/extension_repository.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
@@ -88,14 +88,12 @@ class ExtensionUtils {
   static Future<void> _seedPackagedExtensions() async {
     const key = 'sameeri.windows.packagedExtensionsInstalled';
     if (JiruHubStorage.getSetting(key) == true) return;
-    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-    for (final asset in manifest.listAssets()) {
-      if (!asset.startsWith('extensions/') || !asset.endsWith('.js') ||
-          asset == 'extensions/animeyt.cc.js' ||
-          asset == 'extensions/eriopenanimation.js') continue;
-      final file = File(path.join(extensionsDir, path.basename(asset)));
+    final repo = await ExtensionRepository.fromAssets();
+    for (final row in repo.entries) {
+      final file = File(path.join(extensionsDir, '${row['package']}.js'));
       if (await file.exists()) continue;
-      await file.writeAsString(await rootBundle.loadString(asset), flush: true);
+      final script = await ExtensionRepository.readScript(row);
+      await file.writeAsString(script, flush: true);
     }
     await JiruHubStorage.setSetting(key, true);
   }
@@ -177,11 +175,9 @@ class ExtensionUtils {
 
   static Future<void> install(String url, BuildContext context) async {
     try {
-      final res = await dio.get<String>(url);
-      if (res.data == null) {
-        throw Exception("Does not seem to be an extension");
-      }
-      final ext = ExtensionUtils.parseExtension(res.data!);
+      final script = await ExtensionRepository.importUrl(dio, url);
+      if (!context.mounted) return;
+      final ext = ExtensionUtils.parseExtension(script);
       if (internalPackage(ext.package)) return;
       final savePath = path.join(extensionsDir, '${ext.package}.js');
       // Guard before writing so the file watcher skips this package
@@ -189,8 +185,8 @@ class ExtensionUtils {
         throw StateError('The extension is being updated.');
       }
       try {
-        await File(savePath).writeAsString(res.data!);
-        await _loadInstalled(ext, script: res.data!);
+        await File(savePath).writeAsString(script);
+        await _loadInstalled(ext, script: script);
       } finally {
         _loading.remove(ext.package);
       }

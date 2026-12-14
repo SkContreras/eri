@@ -20,6 +20,12 @@ binary=sameeri
 [[ -f "$bundle/$binary" && -d "$bundle/lib" && -d "$bundle/data" ]] || { echo "Incomplete application bundle" >&2; exit 1; }
 for extension in "${active_extensions[@]}"; do
   [[ -f extensions/$extension.js ]] || { echo "Missing extension: $extension" >&2; exit 1; }
+  # Recent builds include the checked catalogue. Refuse a mixed update kit
+  # before changing the installed app or touching an existing profile.
+  if [[ -f "$bundle/data/flutter_assets/index.json" ]]; then
+    cmp -s -- "extensions/$extension.js" "$bundle/data/flutter_assets/extensions/$extension.js" ||
+      { echo "Extension differs from the application bundle: $extension" >&2; exit 1; }
+  fi
 done
 for dir in "$appdir" "$profile"; do
   [[ ! -L "$dir" ]] || { echo "Refusing symlink: $dir" >&2; exit 1; }
