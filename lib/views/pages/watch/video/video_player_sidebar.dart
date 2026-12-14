@@ -42,7 +42,7 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
       list: _c.playList.map((e) => e.name).toList(),
       selectIndex: _c.index.value,
       onChange: (value) {
-        if(!_c.segmented)_c.index.value = value;
+        _c.chooseEpisode(value);
         _c.showSidebar.value = false;
       },
     ),

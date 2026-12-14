@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:jiruhub/services/profiles/profile_sync.dart';
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'package:jiruhub/diagnostics/episode_web_probe.dart';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse, AppExitType;
@@ -91,7 +94,11 @@ void main(List<String> args) async {
     int? linuxMiB;
     Future<void> openProfile() async {
       stderr.writeln('サメeri: initializing directories');
-      await JiruHubDirectory.ensureInitialized();
+      await JiruHubDirectory.ensureInitialized(choose: (choices) async {
+        final id = await chooseEriProfile(choices);
+        runApp(const _StartupScreen());
+        return id;
+      });
       stderr.writeln('サメeri: initializing storage');
       await JiruHubStorage.ensureInitialized();
       MiruLog.enableFileLogging();
@@ -153,6 +160,8 @@ void main(List<String> args) async {
     // Let the interactive shell build before starting optional maintenance.
     await WidgetsBinding.instance.endOfFrame;
     AnimeThemesSync.shared.start();
+    unawaited(ProfileSync.shared.start());
+    unawaited(Community.shared.start());
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
     unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
@@ -275,6 +284,8 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    Community.shared.stop();
+    ProfileSync.shared.stop();
     _resources.dispose();
     _logLifecycle.dispose();
     _flushPending();

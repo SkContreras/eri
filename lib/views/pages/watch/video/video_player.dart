@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
@@ -19,6 +20,7 @@ class VideoPlayer extends StatefulWidget {
     required this.playerIndex,
     required this.title,
     this.cover,
+    this.discordEpisodeFor,
     required this.detailUrl,
     required this.anilistID,
     this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,this.recoverableKeys=const {},
@@ -26,6 +28,7 @@ class VideoPlayer extends StatefulWidget {
 
   final String title;
   final String? cover;
+  final DiscordEpisode Function(int)? discordEpisodeFor;
   final List<ExtensionEpisode> playList;
   final String detailUrl;
   final int playerIndex;
@@ -82,6 +85,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
       }
       _c = Get.put(
         VideoPlayerController(
+          discordEpisodeFor: widget.discordEpisodeFor,
           title: widget.title,
           cover: widget.cover,
           playList: widget.playList,

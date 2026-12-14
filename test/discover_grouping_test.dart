@@ -27,6 +27,89 @@ CatalogProjection project(CatalogResults catalog) =>
     CatalogProjection(catalog.titles, allTitles: catalog.titles);
 
 void main() {
+  test('missing punctuation is a visual suggestion only, in either order', () {
+    for (final name in ['Haikyuu', 'Durarara', 'Example']) {
+      final sources = [source('a',[row('$name！！')]), source('b',[row(name)])];
+      for (final input in [sources, sources.reversed.toList()]) {
+        final catalog = CatalogResults(input, '');
+        expect(catalog.titles, hasLength(2));
+        final card = project(catalog).groups.single;
+        expect(card.possible, isTrue);
+        expect(card.sourceCount, 2);
+        expect(card.verifiedReleases, isEmpty);
+      }
+    }
+  });
+
+  test('a bare title cannot bridge ! and !! even after filtering', () {
+    final catalog = CatalogResults([
+      source('a',[row('K-On!', tags:['Music'])]),
+      source('b',[row('K-On', tags:['Music'])]),
+      source('c',[row('K-On！！ (2010)', tags:['Comedy'])]),
+    ],'');
+    expect(project(catalog).groups, hasLength(3));
+    final shown = catalog.select(tag:'Music');
+    expect(CatalogProjection(shown, allTitles:catalog.titles).groups, hasLength(2));
+  });
+
+  test('a matching date cannot override explicit punctuation in metadata', () {
+    final catalog = CatalogResults([
+      source('a',[row('K-On!!', date:'2024')]),
+    ],'', cachedMedia:[{...anime(1), 'title':{'romaji':'K-On!'}, 'synonyms':<String>[]}]);
+    expect(catalog.titles.single.anilistId, isNull);
+    expect(catalog.titles.single.identityConflict, isTrue);
+  });
+
+  test('incompatible release dates still veto a punctuation fallback', () {
+    final catalog = CatalogResults([
+      source('a',[row('Example!!', date:'2001')]),
+      source('b',[row('Example', date:'2024')]),
+    ],'');
+    expect(project(catalog).groups, hasLength(2));
+  });
+
+  test('different release formats and conflicting season aliases cannot link to TV', () {
+    final aliases = ['Star Movie','Star OVA','Star Special','Star Season 3'];
+    final catalog = CatalogResults([
+      for (final name in aliases) source(name,[row(name,date:'2024')]),
+    ],'',cachedMedia:[{...anime(1),'format':'TV',
+      'title':{'english':'Star Season 2'},'synonyms':aliases}]);
+    expect(catalog.titles.every((t) => t.anilistId == null), isTrue);
+    expect(project(catalog).groups,hasLength(4));
+  });
+
+  test('visual folding keeps sequel punctuation and parts distinct', () {
+    final catalog = CatalogResults([
+      source('a',[row('K-On!')]), source('b',[row('K-On!!')]),
+      source('c',[row('Star Season 2 Part 1')]), source('d',[row('Star S02 Part 2')]),
+    ],'');
+    expect(project(catalog).groups,hasLength(4));
+  });
+
+  test('Mushoku punctuation variants share a card but not the sequel', () {
+    final catalog = CatalogResults([
+      source('a',[row('Mushoku Tensei: Isekai Ittara Honki Dasu')]),
+      source('b',[row('Mushoku Tensei Isekai Ittara Honki Dasu')]),
+      source('c',[row('Mushoku Tensei II: Isekai Ittara Honki Dasu')]),
+    ],'mushoku');
+    final groups = project(catalog).groups;
+    expect(groups, hasLength(2));
+    expect(groups.first.sourceCount, 2);
+    expect(groups.first.possible, isTrue);
+    expect(groups.first.verifiedReleases, isEmpty);
+  });
+
+  test('unique bilingual aliases suggest one card without inventing IDs', () {
+    final catalog = CatalogResults([
+      source('a',[row('Hoshi')]), source('b',[row('Star')]),
+    ],'',cachedMedia:[anime(1)]);
+    expect(catalog.titles, hasLength(2));
+    final group = project(catalog).groups.single;
+    expect(group.possible, isTrue);
+    expect(group.sourceCount, 2);
+    expect(group.verifiedReleases, isEmpty);
+  });
+
   test('manga ID prioritizes the related result without confirming an anime identity', () {
     final catalog = CatalogResults([
       source('comics', [

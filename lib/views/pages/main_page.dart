@@ -88,7 +88,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
                     // Always subscribe before selecting the route-derived value.
                     final fallback = c.selectedTab.value;
                     final routeIndex = desktopTabs.indexOf(widget.state.uri.path);
-                    return _SideRail(
+                    return DesktopSideRail(
                       selected: routeIndex >= 0 ? routeIndex : fallback,
                       onSelect: _go,
                     );
@@ -168,8 +168,8 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   }
 }
 
-class _SideRail extends StatelessWidget {
-  const _SideRail({required this.selected, required this.onSelect});
+class DesktopSideRail extends StatelessWidget {
+  const DesktopSideRail({super.key, required this.selected, required this.onSelect});
 
   final int selected;
   final ValueChanged<int> onSelect;
@@ -200,35 +200,43 @@ class _SideRail extends StatelessWidget {
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final compact = constraints.maxHeight < 485;
-                  return Column(
+                  final destinations = Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(height: compact ? 4 : 10),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          primary: false,
-                          child: Column(
-                            children: [
-                              item(Icons.home_outlined, 0, 'common.home'.i18n),
-                              item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
-                              item(Icons.library_music_outlined, 8, 'music.library'.i18n),
-                              item(Icons.search_rounded, 1, 'search.discover'.i18n),
-                              item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
-                              item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
-                              item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Container(
-                        height: 1,
-                        width: 28,
-                        color: Colors.white.withValues(alpha: .12),
-                      ),
+                      item(Icons.home_outlined, 0, 'common.home'.i18n),
+                      item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
+                      item(Icons.library_music_outlined, 8, 'music.library'.i18n),
+                      item(Icons.search_rounded, 1, 'search.discover'.i18n),
+                      item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
+                      item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
+                    ],
+                  );
+                  final tools = Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(height: 1, width: 28,
+                          color: Colors.white.withValues(alpha: .12)),
                       const SizedBox(height: 8),
+                      item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
                       item(Icons.inventory_2_outlined, 3, 'common.extension-repo'.i18n),
                       item(Icons.settings_outlined, 4, 'common.settings'.i18n),
                       const SizedBox(height: 10),
+                    ],
+                  );
+                  // Keep every option reachable in short floating windows.
+                  if (constraints.maxHeight < 240) {
+                    return SingleChildScrollView(
+                      primary: false,
+                      child: Column(children: [destinations, tools]),
+                    );
+                  }
+                  return Column(
+                    children: [
+                      SizedBox(height: constraints.maxHeight < 485 ? 4 : 10),
+                      Expanded(child: SingleChildScrollView(
+                        primary: false, child: destinations,
+                      )),
+                      tools,
                     ],
                   );
                 },

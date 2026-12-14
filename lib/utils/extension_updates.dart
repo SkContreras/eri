@@ -36,6 +36,7 @@ const _previous = <String, Set<String>>{
     '71bd689ae30d9bfea47b915f607bbc9f92dcc80f4dbe1d684a8199b4dd892876', // v0.0.3
   },
   'tioanime': {
+    'b723523035d8ece19ece1b37a410058add81d2ab5d8385d2c7b8f1b0d0626184', // v0.2.3
     '543660c15abc4f0f4ebd70d1df33d94de0d29b0599f8a49313a0f2668e413480', // v0.2.2
     '99b4942f45d8cea9fd7102faaaf6b8263d1c397d00b38f37f197b7506265ab1d', // v0.2.1
   },

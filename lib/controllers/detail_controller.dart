@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/data/services/discover_media_memory.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 // ignore_for_file: use_build_context_synchronously
 
@@ -158,7 +160,7 @@ class DetailPageController extends GetxController {
   bool _historyPlaybackTaken = false;
 
   bool historyPlaybackPending(HistoryPlaybackIntent intent) {
-    if (!intent.opens(package, url) || !_sourceAvailable ||
+    if (type != ExtensionType.bangumi || !intent.opens(package, url) || !_sourceAvailable ||
         error.value.isNotEmpty) return false;
     // The original verified source is sufficient; do not wait for probes of
     // other extensions or optional artwork before resuming that destination.
@@ -180,7 +182,11 @@ class DetailPageController extends GetxController {
   ) {
     final selected = detail;
     if (!_sourceAvailable || error.value.isNotEmpty || selected == null ||
-        type != ExtensionType.bangumi) return null;
+        type != intent.type) return null;
+    if (type != ExtensionType.bangumi) {
+      final chapter = intent.episodeFor(selected, package: package, url: url);
+      return chapter == null ? null : HistoryPlaybackSelection(chapter.group, chapter.index);
+    }
     return intent.resolve(selected, package: package, url: url,
         version: extension!.version, catalog: unifiedCatalog.value);
   }
@@ -413,8 +419,12 @@ class DetailPageController extends GetxController {
       if (!validListing && !independentlyBound) return;
       final hint = validListing ? listing : null;
       final localEvidence = independentlyBound ? null : hint;
+      Iterable<CatalogMedia> candidates() sync* {
+        yield* AnimeDiscovery.cachedCatalogMedia;
+        if (AnimeDiscovery.discoverMetadataEnabled) yield* DiscoverMediaMemory.shared.rows;
+      }
       final hinted = permitted ? hint?.lookupId ??
-          hint?.resolveCandidates(AnimeDiscovery.cachedCatalogMedia) : null;
+          hint?.resolveCandidates(candidates()) : null;
       final homeId=permitted?DetailMetadataIdentity.homeId(
         HomeAnimeIdentityStore.cached((package:package,url:url)),selected,
         linkedId:linked,verifiedId:verified):null;
@@ -451,6 +461,12 @@ class DetailPageController extends GetxController {
         raw=await byTitle();
         if(!current()||!AnimeDiscovery.metadataEnabled)return;
         resolved=OfficialInstallment.decode(raw);
+      }
+      if (permitted && resolved == null && AnimeDiscovery.discoverMetadataEnabled) {
+        raw = DiscoverMediaMemory.shared.recover(selected.title, id: known,
+          artworkId: artworkId ?? hint?.reportedId ?? hint?.artworkId,
+          counts: counts, date: hint?.releaseDate, count: hint?.reportedCount);
+        resolved = OfficialInstallment.decode(raw);
       }
       final seed=resolved;
       if(seed==null){
@@ -491,7 +507,7 @@ class DetailPageController extends GetxController {
       }
       final searchConfirmed=listingAgrees&&hint!=null&&(known==null||known==seed.id)&&
         hint.corroborates(seed,selected,structure:structure,candidates:[
-          ...AnimeDiscovery.cachedCatalogMedia,
+          ...candidates(),
           if(raw!=null)raw,
         ])&&
         (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id);
@@ -1123,6 +1139,20 @@ class DetailPageController extends GetxController {
     final targetUrl=destination?.source.url??url;
     final targetDetail=destination?.source.detail??detail!;
     final targetRuntime=ExtensionUtils.runtimes[targetPackage];
+    final catalog = unifiedCatalog.value;
+    DiscordEpisode discordEpisodeFor(int i) {
+      final groups = targetDetail.episodes;
+      return DiscordEpisode.online(
+        title: targetDetail.title,
+        cover: targetDetail.cover,
+        source: urls[i],
+        group: groups != null && selectEpGroup >= 0 && selectEpGroup < groups.length
+            ? groups[selectEpGroup] : null,
+        catalog: catalog,
+        key: canonicalKeys[i],
+        window: playbackWindow,
+      );
+    }
     bool targetAvailable()=>_sourceAvailable&&targetRuntime!=null&&
       identical(ExtensionUtils.runtimes[targetPackage],targetRuntime)&&
       SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
@@ -1208,6 +1238,7 @@ class DetailPageController extends GetxController {
               ),
             ),
             child: WatchPage(
+              discordEpisodeFor: discordEpisodeFor,
               cover: targetDetail.cover,
               playList: urls,
               package: targetPackage,

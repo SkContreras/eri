@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/services/media/episode_buffer_policy.dart';
 import 'package:jiruhub/services/media/episode_subtitles.dart';
+import 'package:jiruhub/services/media/episode_stream_startup.dart';
 import 'package:media_kit/media_kit.dart';
 
 class _Properties extends Fake implements NativePlayer {
@@ -33,7 +34,63 @@ class _Properties extends Fake implements NativePlayer {
   }
 }
 
+class _Streams extends PlatformPlayer {
+  _Streams() : super(configuration: const PlayerConfiguration());
+}
+
+class _SwitchPlayer extends Fake implements Player {
+  final events = _Streams();
+  Duration length = const Duration(minutes: 24);
+  final calls = <Object>[];
+
+  @override
+  PlayerStream get stream => events.stream;
+
+  @override
+  PlayerState get state => PlayerState(
+    duration: length,
+    videoParams: const VideoParams(w: 1280, h: 720, dw: 1280, dh: 720),
+  );
+
+  @override
+  Future<void> open(Object media, {bool play = true}) async {
+    calls.add(play ? 'opened playing' : 'opened paused');
+  }
+
+  @override
+  Future<void> seek(Duration position) async { calls.add(position); }
+
+  @override
+  Future<void> play() async { calls.add('play'); }
+
+  @override
+  Future<void> stop() async { calls.add('stop'); }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('server changes seek exactly before playing, preserve pause or request rollback', () async {
+    final player = _SwitchPlayer();
+    addTearDown(() => player.events.dispose());
+    const original = Duration(minutes: 24);
+    const position = Duration(minutes: 7, seconds: 12, milliseconds: 345);
+    Future<bool> change(bool resume) => reopenEpisodeStream(
+      player, 'https://fixture.example/episode.m3u8', null,
+      position: position, originalDuration: original, resume: resume,
+      onSeek: () => player.calls.add('seek'), active: () => true,
+    );
+    expect(await change(true), isTrue);
+    expect(player.calls, ['opened paused', 'seek', position, 'play']);
+    player.calls.clear();
+    player.length = original + const Duration(seconds: 2);
+    expect(await change(false), isTrue);
+    expect(player.calls, ['opened paused', 'seek', position]);
+    player.calls.clear();
+    player.length = original + const Duration(seconds: 3);
+    expect(await change(true), isFalse);
+    expect(player.calls, ['opened paused', 'stop']);
+  });
+
   test('two fast samples trim memory, a stall grows it, origin changes reset it', () async {
     final native = _Properties();
     final buffer = EpisodeBufferSession(native, SourceMode.auto);

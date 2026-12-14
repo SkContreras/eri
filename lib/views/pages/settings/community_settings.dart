@@ -1,0 +1,400 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/vault.dart';
+import 'package:jiruhub/views/widgets/settings/settings_category_layout.dart';
+import 'profile_settings.dart' show profileColors;
+
+String contactProblem(String? key, bool es) {
+  String t(String a, String b) => es ? a : b;
+  return switch (key) {
+    'unknown' => t('Revisa el código de tu amigo.', 'Check the friend code.'),
+    'not_friends' => t(
+      'Solo puedes invitar a amistades confirmadas.',
+      'Invite accepted friends only.',
+    ),
+    'capacity' => t(
+      'Se alcanzó el límite de contactos.',
+      'Contact limit reached.',
+    ),
+    'provider' => t(
+      'Este proveedor aún no está habilitado en Eri.',
+      'This provider is not yet enabled in Eri.',
+    ),
+    'inactive' => t(
+      'Activa tu perfil social para continuar.',
+      'Enable your social profile to continue.',
+    ),
+    'login' => t(
+      'La sesión ha caducado. Inicia sesión de nuevo.',
+      'Session expired. Sign in again.',
+    ),
+    'revoked' => t(
+      'Se revocó el acceso desde otro dispositivo.',
+      'Access was revoked on another device.',
+    ),
+    'ended' => t('La sala ya terminó.', 'This room has ended.'),
+    'browser' => t(
+      'No se pudo abrir el navegador.',
+      'Could not open the browser.',
+    ),
+    _ => t(
+      'No se pudo completar la solicitud. Vuelve a intentarlo.',
+      'Could not complete the request. Try again.',
+    ),
+  };
+}
+
+class CommunitySettings extends StatelessWidget {
+  const CommunitySettings({super.key, required this.es});
+  final bool es;
+  Community get c => Community.shared;
+  String t(String a, String b) => es ? a : b;
+  Future<bool> confirm(
+    BuildContext context,
+    String title,
+    String details,
+  ) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          scrollable: true,
+          title: Text(title),
+          content: Text(details),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: Text(t('Cancelar', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: Text(t('Confirmar', 'Confirm')),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+  Future<void> request(BuildContext context) async {
+    var code = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: Text(t('Añadir amigo', 'Add friend')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                t(
+                  'El destinatario verá tu nombre y color de perfil.',
+                  'The recipient will see your name and profile color.',
+                ),
+              ),
+              TextField(
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                maxLength: 12,
+                decoration: InputDecoration(
+                  labelText: t('Código de amistad', 'Friend code'),
+                ),
+                onChanged: (v) => update(() => code = v.trim().toUpperCase()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: Text(t('Cancelar', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed:
+                  RegExp(r'^[A-F0-9]{12}$').hasMatch(code) && code != c.code
+                  ? () => Navigator.pop(d, true)
+                  : null,
+              child: Text(t('Enviar solicitud', 'Send request')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await c.act('request', {'target': code});
+  }
+
+  Future<void> remove(BuildContext context, Json person) async {
+    if (person['kind'] == 'friend' &&
+        !await confirm(
+          context,
+          t('Eliminar amistad', 'Remove friend'),
+          t(
+            'También se retirarán las invitaciones entre ambos.',
+            'Invitations between you will also be removed.',
+          ),
+        ))
+      return;
+    await c.act('remove', {'target': person['code']});
+  }
+
+  Widget row(BuildContext context, Json person) {
+    final kind = person['kind'];
+    final state = kind == 'sent'
+        ? t('Solicitud enviada', 'Request sent')
+        : kind == 'received'
+        ? t('Quiere ser tu amigo', 'Wants to be friends')
+        : switch (person['online']) {
+            true => t('En línea', 'Online'),
+            false => t('Sin conexión', 'Offline'),
+            _ => t('Amigo', 'Friend'),
+          };
+    final name = person['name'] as String;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: profileColors[person['color'] as int],
+                child: Text(
+                  name.characters.first.toUpperCase(),
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    Text(
+                      state,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: person['online'] == true
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (kind == 'received')
+                IconButton(
+                  tooltip: t('Aceptar', 'Accept'),
+                  onPressed: c.busy
+                      ? null
+                      : () => c.act('accept', {'target': person['code']}),
+                  icon: const Icon(Icons.check_circle_outline),
+                ),
+              IconButton(
+                tooltip: kind == 'friend'
+                    ? t('Eliminar amistad', 'Remove friend')
+                    : kind == 'sent'
+                    ? t('Cancelar', 'Cancel')
+                    : t('Rechazar', 'Decline'),
+                onPressed: c.busy ? null : () => remove(context, person),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          if (person['room'] != null) ...[
+            Text(
+              t(
+                'Invitación a Watch Party. Abre el mismo episodio y elige la invitación en el reproductor.',
+                'Watch Party invitation. Open the same episode and select this invitation in the player.',
+              ),
+            ),
+            TextButton(
+              onPressed: c.busy
+                  ? null
+                  : () => c.act('dismiss', {'target': person['code']}),
+              child: Text(t('Descartar', 'Dismiss')),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: c,
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsSection(
+          icon: Icons.account_circle_outlined,
+          title: t('Cuenta social', 'Social account'),
+          subTitle: c.provider == null
+              ? t(
+                  'Usa un perfil sincronizado o inicia sesión con un proveedor. Cada cuenta mantiene sus propios amigos. La biblioteca cifrada se vincula por separado.',
+                  'Use a synced profile or sign in with a provider. Each account has its own friends. Link the encrypted library separately.',
+                )
+              : t(
+                  'Sesión con ${c.provider}. La actividad de Discord se configura por separado.',
+                  'Signed in with ${c.provider}. Discord activity has its own settings.',
+                ),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (c.busy) const LinearProgressIndicator(),
+              if (c.problem != null)
+                Text(
+                  contactProblem(c.problem, es),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (c.signingIn)
+                    TextButton(
+                      onPressed: c.cancel,
+                      child: Text(
+                        t('Cancelar inicio de sesión', 'Cancel sign-in'),
+                      ),
+                    )
+                  else if (c.provider == null) ...[
+                    for (final p in ['Google', 'Discord'])
+                      OutlinedButton(
+                        onPressed: c.busy
+                            ? null
+                            : () => c.login(p.toLowerCase()),
+                        child: Text(t('Entrar con $p', 'Sign in with $p')),
+                      ),
+                  ] else
+                    TextButton(
+                      onPressed: c.busy ? null : c.logout,
+                      child: Text(t('Cerrar sesión', 'Sign out')),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SettingsSection(
+          icon: Icons.people_outline,
+          title: t('Amigos', 'Friends'),
+          subTitle: !c.available
+              ? t(
+                  'Activa la sincronización en Perfiles o inicia sesión para conectar con amigos.',
+                  'Enable sync under Profiles or sign in to connect with friends.',
+                )
+              : c.linked
+              ? t(
+                  'Comparte solo tu código de amistad. El código de sincronización da acceso a tu biblioteca.',
+                  'Share only your friend code. Your pairing code gives access to your library.',
+                )
+              : t(
+                  'Al activar tu perfil social se guardan tu nombre y color en Supabase. Solo tus contactos aceptados pueden invitarte a una sala.',
+                  'Enabling your social profile saves your name and color in Supabase. Only accepted friends can invite you to a room.',
+                ),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!c.available)
+                Text(
+                  t(
+                    'La visibilidad está desactivada por defecto.',
+                    'Visibility is off by default.',
+                  ),
+                )
+              else if (!c.linked)
+                FilledButton(
+                  onPressed: c.busy ? null : c.enable,
+                  child: Text(
+                    t('Activar perfil social', 'Enable social profile'),
+                  ),
+                )
+              else ...[
+                Text(c.name!, style: Theme.of(context).textTheme.titleMedium),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SelectableText(
+                      c.code!,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 18,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: t(
+                        'Copiar código de amistad',
+                        'Copy friend code',
+                      ),
+                      onPressed: () =>
+                          Clipboard.setData(ClipboardData(text: c.code!)),
+                      icon: const Icon(Icons.copy_outlined),
+                    ),
+                    IconButton(
+                      tooltip: t('Actualizar', 'Refresh'),
+                      onPressed: c.busy ? null : c.refresh,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: c.visible,
+                  onChanged: c.busy
+                      ? null
+                      : (v) => c.act('visible', {'show': v}),
+                  title: Text(t('Mostrarme en línea', 'Show me online')),
+                  subtitle: Text(
+                    t(
+                      'Solo para amigos. El estado caduca al dejar de usar Eri.',
+                      'Friends only. Your status expires when you stop using Eri.',
+                    ),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: c.busy ? null : () => request(context),
+                  icon: const Icon(Icons.person_add_alt),
+                  label: Text(t('Añadir amigo', 'Add friend')),
+                ),
+                for (final item in c.contacts) row(context, item),
+                const Divider(),
+                TextButton(
+                  onPressed: c.busy ? null : c.enable,
+                  child: Text(
+                    t('Actualizar nombre y color', 'Update name and color'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: c.busy
+                      ? null
+                      : () async {
+                          if (await confirm(
+                            context,
+                            t(
+                              'Eliminar perfil social',
+                              'Delete social profile',
+                            ),
+                            t(
+                              'Se eliminarán los amigos, solicitudes e invitaciones. Tu biblioteca se conservará.',
+                              'Deletes friends, requests and invitations. Your library will be retained.',
+                            ),
+                          ))
+                            await c.act('delete_card');
+                        },
+                  child: Text(
+                    t('Eliminar perfil social', 'Delete social profile'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}

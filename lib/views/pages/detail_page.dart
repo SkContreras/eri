@@ -297,6 +297,22 @@ class _DetailPageState extends State<DetailPage> {
         !c.sourceAvailable ||
         !(ModalRoute.of(context)?.isCurrent ?? true))
       return;
+    if (!refresh) {
+      final hit = AnimeThemesProvider.shared.cached(id, allowNsfw: _musicAllowNsfw);
+      if (hit != null) {
+        _musicRequest?.cancel('Using cached themes');
+        _musicRequest = null;
+        if (!identical(_musicThemes, hit.themes)) _music.setQueue(hit.themes);
+        if (_musicLoading || _musicError || !identical(_musicThemes, hit.themes)) {
+          setState(() {
+            _musicThemes = hit.themes;
+            _musicLoading = false;
+            _musicError = false;
+          });
+        }
+        return;
+      }
+    }
     _musicRequest?.cancel('Music reloaded');
     final token = CancelToken();
     final epoch = AnimeThemesProvider.permissionEpoch;

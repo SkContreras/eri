@@ -1,8 +1,13 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/services/discord/discord_playback.dart';
 // ignore_for_file: use_build_context_synchronously
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiruhub/services/watch_party/playlist.dart';
+import 'package:jiruhub/services/watch_party/protocol.dart';
+import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:dio/dio.dart' show CancelToken;
 
 import 'package:auto_orientation/auto_orientation.dart';
@@ -62,6 +67,18 @@ import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 class VideoPlayerController extends GetxController {
   final String title;
   final String? cover;
+  final DiscordEpisode Function(int)? discordEpisodeFor;
+  final _discord = DiscordPlayback();
+
+  void _attachDiscord() {
+    final i = index.value;
+    if (!_hasLocalVideo || !playbackLease.isActive || _nativePlayer == null ||
+        i < 0 || i >= playList.length || runtime.extension.nsfw) return;
+    _discord.attach(player, () => discordEpisodeFor?.call(i) ?? DiscordEpisode.online(
+      title: title, cover: cover, source: playList[i],
+      key: canonicalKeys[i], window: playbackWindow,
+    ));
+  }
   final List<ExtensionEpisode> playList;
   final String detailUrl;
   final int playIndex;
@@ -83,6 +100,7 @@ class VideoPlayerController extends GetxController {
     final window=playbackWindow;
     if(window==null||!_windowReady||_closing||_recovering||_segmentFinishing||_progressEpisode!=playIndex)return;
     _segmentFinishing=true;
+    unawaited(_discord.close());
     try{
       await player.pause();
       await EpisodeProgressStore.recordWindow(window,window.segment.end,completed:true);
@@ -205,6 +223,7 @@ class VideoPlayerController extends GetxController {
   VideoPlayerController({
     required this.title,
     this.cover,
+    this.discordEpisodeFor,
     required this.playList,
     required this.detailUrl,
     required this.playIndex,
@@ -277,6 +296,7 @@ class VideoPlayerController extends GetxController {
       {bool canRetry = false}) async {
     await _finishQuality();
     if (_closing || generation != _progressLoadGeneration || !playbackLease.isActive) return;
+    unawaited(_party?.leave());
     _canRetryNative = canRetry;
     // Reclaim the whole surface when leaving the native server selector.
     showSidebar.value = false;
@@ -300,6 +320,108 @@ class VideoPlayerController extends GetxController {
   final isFullScreen = false.obs;
   late final index = playIndex.obs;
 
+  PartySession? _party;
+  PartyPlaylist? _partyList;
+  final _partySaveClock=Stopwatch();
+  int? _lastPartySecond;
+  void _checkpointParty({bool pause=false}){
+    final session=_party;
+    if(_closing || session==null || (session.phase!=PartyPhase.hosting &&
+        session.phase!=PartyPhase.synced) || _progressEpisode!=index.value ||
+        !_hasLocalVideo || _recovering || _nativePlayer==null ||
+        player.state.completed || player.state.buffering || isGettingWatchData.value) return;
+    final second=player.state.position.inSeconds;
+    if(second<=0 || second==_lastPartySecond ||
+        (!pause && !player.state.playing) || _partySaveClock.isRunning &&
+        _partySaveClock.elapsedMilliseconds<(pause?2000:30000)) return;
+    _lastPartySecond=second;
+    _partySaveClock..reset()..start();
+    unawaited(_recordEpisodeProgress());
+  }
+
+  final _partySignals=<StreamSubscription<dynamic>>[];
+  bool get _following=>_party?.following??false;
+  bool get partySupported=>!segmented && dlnaDevice.value==null &&
+      watchData?.type!=ExtensionWatchBangumiType.torrent && browserPlaybackUrl.value==null;
+
+  PartyPlaylist get _partyEpisodes=>_partyList??=PartyPlaylist(
+    package:runtime.extension.package,detail:detailUrl,group:episodeGroupId,
+    episodes:playList,canonical:canonicalKeys,
+  );
+
+  PartyFrame? _partyFrame(){
+    if(!_hasLocalVideo||!partySupported||!playbackLease.isActive||_nativePlayer==null)return null;
+    final state=player.state;
+    final total=state.duration.inMilliseconds;
+    if(total<=0||total>86400000)return null;
+    final key=_partyEpisodes.at(index.value);
+    if(key==null)return null;
+    return PartyFrame(key,state.position.inMilliseconds.clamp(0,total).toInt(),total,
+      state.playing&&(_following||!state.buffering)&&!state.completed,state.rate);
+  }
+
+  PartySession get watchParty=>_party??=_makeParty();
+
+  PartySession _makeParty(){
+    final session=PartySession(PartyPlayer(
+      read:_partyFrame,
+      select:(key){
+        final i=_partyEpisodes.resolve(key);
+        if(i==null||!_following||!_hasLocalVideo||!partySupported||!playbackLease.isActive)return false;
+        index.value=i;
+        return true;
+      },
+      seek:(ms)async{
+        if(!_following||!_hasLocalVideo)return;
+        _noteQualitySeek();
+        await player.seek(Duration(milliseconds:ms));
+      },
+      play:()async{if(_following&&_hasLocalVideo)await player.play();},
+      pause:()async{if(_following&&_hasLocalVideo)await player.pause();},
+      temporaryRate:(rate){
+        if(_closing||!_hasLocalVideo||!playbackLease.isActive)return;
+        // Correct only the decoder clock. Preserve currentSpeed and user preferences.
+        if(rate==null||_following)player.setRate(rate??currentSpeed.value).ignore();
+      },
+      rate:(rate)async{
+        if(!_following||!_hasLocalVideo)return;
+        if(currentSpeed.value==rate){await player.setRate(rate);}
+        else{currentSpeed.value=rate;}
+      },
+    ));
+    _playerSubscriptions.add(session.changes.listen((_){
+      if(_closing)return;
+      if(session.phase==PartyPhase.hosting&&_partySignals.isEmpty){
+        _partySignals.addAll([
+          player.stream.buffering.listen((_)=>session.changed()),
+          player.stream.rate.listen((_)=>session.changed()),
+        ]);
+      }else if(!session.active){
+        for(final sub in _partySignals){unawaited(sub.cancel());}
+        _partySignals.clear();
+        _partyList=null;
+        _lastPartySecond=null;
+        _partySaveClock.stop();
+      }
+    }));
+    return session;
+  }
+
+  bool allowPartyControl(){
+    if(!_following)return true;
+    final es=JiruHubStorage.getSetting(SettingKey.language)=='es';
+    sendMessage(Message(Text(es?'El anfitrión controla la reproducción.':'The host controls playback.')));
+    return false;
+  }
+
+  void chooseEpisode(int next){
+    if(!segmented&&next>=0&&next<playList.length&&allowPartyControl())index.value=next;
+  }
+
+  void chooseSpeed(double speed){
+    if(allowPartyControl())currentSpeed.value=speed;
+  }
+
   // 快捷键
   late final keyboardShortcuts = <KeyboardKey, VoidCallback>{
     LogicalKeyboardKey.escape: () {
@@ -309,11 +431,11 @@ class VideoPlayerController extends GetxController {
       RouterUtils.pop();
     },
     LogicalKeyboardKey.keyF: () => toggleFullscreen(),
-    LogicalKeyboardKey.mediaPlay: () {if(!_closing&&(!segmented||_windowReady&&!_segmentFinishing))player.play();},
-    LogicalKeyboardKey.mediaPause: () {if(!_closing)player.pause();},
+    LogicalKeyboardKey.mediaPlay: () {if(!_closing&&allowPartyControl()&&(!segmented||_windowReady&&!_segmentFinishing))player.play();},
+    LogicalKeyboardKey.mediaPause: () {if(!_closing&&allowPartyControl())player.pause();},
     LogicalKeyboardKey.mediaPlayPause: () => playOrPause(),
-    LogicalKeyboardKey.mediaTrackNext: () {if(!_closing&&!segmented)player.next();},
-    LogicalKeyboardKey.mediaTrackPrevious: () {if(!_closing&&!segmented)player.previous();},
+    LogicalKeyboardKey.mediaTrackNext: () {if(!_closing&&!segmented&&allowPartyControl())player.next();},
+    LogicalKeyboardKey.mediaTrackPrevious: () {if(!_closing&&!segmented&&allowPartyControl())player.previous();},
     LogicalKeyboardKey.space: () => playOrPause(),
     LogicalKeyboardKey.keyJ: () {
       final rate = position.value +
@@ -718,7 +840,7 @@ class VideoPlayerController extends GetxController {
         _recordEpisodeProgress(completed:true);
         if(playMode.value!=PlaylistMode.loop)unawaited(_finishQuality());
       }
-      if (!event || playMode.value == PlaylistMode.single) {
+      if (_following || !event || playMode.value == PlaylistMode.single) {
         return;
       }
       if (playMode.value == PlaylistMode.loop) {
@@ -745,7 +867,7 @@ class VideoPlayerController extends GetxController {
     _playerSubscriptions.add(player.stream.duration.listen((event) async {
       if (_closing) return;
       if (dlnaDevice.value == null) duration.value = displayDuration(event);
-      if (segmented || _isAutoSeekPosition || event.inSeconds == 0) {
+      if (_following || segmented || _isAutoSeekPosition || event.inSeconds == 0) {
         return;
       }
 
@@ -753,7 +875,7 @@ class VideoPlayerController extends GetxController {
       if(requested<0||requested>=playList.length)return;
       final episode=playList[requested];
       final history=await DatabaseService.getHistoryByPackageAndUrl(runtime.extension.package,detailUrl);
-      if(_closing||_isAutoSeekPosition||generation!=_progressLoadGeneration||requested!=index.value)return;
+      if(_closing||_following||_isAutoSeekPosition||generation!=_progressLoadGeneration||requested!=index.value)return;
       final saved=EpisodeProgressStore.read(runtime.extension.package,detailUrl)[
         EpisodeProgressStore.episodeKey(episodeGroupId,episode.name,episode.url)];
       final legacy=history!=null&&history.episodeId==requested&&
@@ -770,7 +892,8 @@ class VideoPlayerController extends GetxController {
       _isAutoSeekPosition=true;
       if(seconds!=null&&seconds>0&&seconds<event.inSeconds){
         _noteQualitySeek();
-        player.seek(Duration(seconds:seconds));
+        await player.seek(Duration(seconds:seconds));
+        if(!_closing&&generation==_progressLoadGeneration)_party?.changed();
         sendMessage(Message(Text('video.resume-last-playback'.i18n)));
       }
     }));
@@ -784,6 +907,8 @@ class VideoPlayerController extends GetxController {
     _playerSubscriptions.add(player.stream.playing.listen((event) {
       if (_closing) return;
       _syncSamplingTimers(event);
+      if(!event)_checkpointParty(pause:true);
+      if(!_following)_party?.changed();
       if (dlnaDevice.value != null) {
         return;
       }
@@ -796,6 +921,9 @@ class VideoPlayerController extends GetxController {
         return;
       }
       position.value = displayPosition(event);
+      if(_party?.active==true && (!_partySaveClock.isRunning || _partySaveClock.elapsedMilliseconds>=30000)){
+        _checkpointParty();
+      }
       if(segmented&&_windowReady&&!_segmentFinishing){
         _lastPhysical=event.inSeconds;
         if(event.inMilliseconds>=playbackWindow!.segment.end*1000)unawaited(_finishWindow());
@@ -835,7 +963,9 @@ class VideoPlayerController extends GetxController {
 
   Future<void> retryEpisode(EpisodeEngine? requested, {String? server}) async {
     if (_closing || _recovering || !playbackLease.isActive) return;
+    unawaited(_discord.close());
     final progressGeneration = ++_progressLoadGeneration;
+    _party?.changed();
     _buffer?.cancel();
     _awaitingSubtitle = false;
     _startupMs = null;
@@ -923,6 +1053,7 @@ class VideoPlayerController extends GetxController {
       await _ensureNative();
       if (!current()) return;
       if (watchData!.type == ExtensionWatchBangumiType.torrent) {
+        unawaited(_party?.leave());
         try {
           if (!await getTorrentMediaFile()) return;
         } catch (e) {
@@ -981,7 +1112,9 @@ class VideoPlayerController extends GetxController {
       }
       isGettingWatchData.value = false;
       _refreshResolution();
+      _party?.changed();
       if (current() && dlnaDevice.value == null) {
+        _attachDiscord();
         _loadEpisodeSubtitles();
       }
     } on StartServerException catch (_) {
@@ -1239,6 +1372,7 @@ class VideoPlayerController extends GetxController {
       !availableServers.containsKey(name)||!SearchSourceAccess.canOpen(runtime.extension.package))return;
     _recoveryTimer?.cancel();
     _qualityChanging=true;
+    unawaited(_discord.close());
     final generation=_progressLoadGeneration;
     serverFailedMessage.value='';
     isGettingWatchData.value=true;
@@ -1295,8 +1429,12 @@ class VideoPlayerController extends GetxController {
       }
     }finally{
       _qualityChanging=false;
-      if(!_closing&&generation==_progressLoadGeneration)isGettingWatchData.value=false;
+      if (!_closing && generation == _progressLoadGeneration) {
+        isGettingWatchData.value = false;
+        _attachDiscord();
+      }
       _refreshResolution();
+      _party?.changed();
     }
   }
 
@@ -1437,6 +1575,7 @@ class VideoPlayerController extends GetxController {
     if (uri == (previous ?? manifest.master)) return;
     _recoveryTimer?.cancel();
     _qualityChanging = true;
+    unawaited(_discord.close());
     final generation = _progressLoadGeneration, position = player.state.position;
     final total = player.state.duration, resume = player.state.playing;
     final server = _qualityServer;
@@ -1477,7 +1616,9 @@ class VideoPlayerController extends GetxController {
       }
     } finally {
       _qualityChanging = false;
+      if (current()) _attachDiscord();
       _refreshResolution();
+      _party?.changed();
     }
   }
 
@@ -1631,9 +1772,11 @@ class VideoPlayerController extends GetxController {
       sendMessage(Message(Text('等待视频加载'.i18n)));
       return;
     }
+    unawaited(_party?.leave());
     final url = watchData!.url;
     final generation = ++_dlnaGeneration;
     _dlnaPoller.stop();
+    unawaited(_discord.close());
     dlnaDevice.value = device;
     _syncSamplingTimers(false);
     bool current() => !_closing && generation == _dlnaGeneration &&
@@ -1734,7 +1877,12 @@ class VideoPlayerController extends GetxController {
     final window = playbackWindow;
     if (window == null) {
       final clock = Stopwatch()..start();
-      final opened = await startEpisodeStream(player, url, headers, active: active);
+      // Hold a guest's new episode until its identity and duration match.
+      final opened = _following
+          ? await reopenEpisodeStream(player, url, headers,
+              position: Duration.zero, originalDuration: Duration.zero,
+              resume: false, onSeek: _noteQualitySeek, active: active)
+          : await startEpisodeStream(player, url, headers, active: active);
       if (opened && active()) _startupMs = clock.elapsedMilliseconds;
       return opened;
     }
@@ -1798,6 +1946,7 @@ class VideoPlayerController extends GetxController {
 
   // 播放器相关操作
   Future<void> playOrPause() async {
+    if(!allowPartyControl())return;
     if (_closing||segmented&&(!_windowReady||_segmentFinishing)) return;
     if (dlnaDevice.value == null) {
       player.playOrPause();
@@ -1811,11 +1960,12 @@ class VideoPlayerController extends GetxController {
   }
 
   Future<void> seek(Duration duration) async {
-    if (_closing) return;
+    if (_closing||!allowPartyControl()) return;
     _noteQualitySeek();
     if (dlnaDevice.value == null) {
       if(segmented){if(_windowReady&&!_segmentFinishing)await player.seek(playbackWindow!.physical(duration));}
       else await player.seek(duration);
+      _party?.changed();
       return;
     }
     final device = dlnaDevice.value!;
@@ -1833,6 +1983,7 @@ class VideoPlayerController extends GetxController {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
+    final stopDiscord = _discord.close();
     final stopWeb = web.stop();
     _buffer?.cancel();
     _samplingTimers.dispose();
@@ -1842,6 +1993,8 @@ class VideoPlayerController extends GetxController {
     _settingWorkers.clear();
     final cancellations = [
       for (final subscription in _playerSubscriptions) subscription.cancel(),
+      for (final subscription in _partySignals) subscription.cancel(),
+      if (_party != null) _party!.dispose(),
       if (_tastePermission != null) _tastePermission!.cancel(),
     ];
     _playerSubscriptions.clear();
@@ -1859,6 +2012,7 @@ class VideoPlayerController extends GetxController {
     try {
     await Future.wait<void>([
       ...cancellations,
+      stopDiscord,
       if (cancelSubtitles != null) cancelSubtitles,
       if (stopRenderer != null) stopRenderer,
       saveProgress,

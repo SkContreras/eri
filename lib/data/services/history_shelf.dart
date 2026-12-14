@@ -1,0 +1,167 @@
+import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
+import 'package:jiruhub/data/services/history_playback.dart';
+import 'package:jiruhub/data/services/home_playback_history.dart';
+import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/history.dart';
+
+enum HistoryFilter { pending, finished, halfway, short }
+
+/// A snapshot shared by filtering, sorting, the card and its actions.
+/// Video positions are seconds. Both readers persist zero-based indices.
+class HistoryEntry {
+  HistoryEntry(this.history)
+      : position = _value(history, history.progress),
+        total = _value(history, history.totalProgress),
+        sources = {(package: history.package, url: history.url)};
+
+  final History history;
+  final Set<CatalogSourceKey> sources;
+  final int? position, total;
+  bool get video => history.type == ExtensionType.bangumi;
+  bool get hasTotal => (total ?? 0) > 0;
+  int? get remaining => !hasTotal || position == null
+      ? null
+      : (total! - position! - (video ? 0 : 1)).clamp(0, total!).toInt();
+  bool get finished => remaining == 0;
+  late final double? fraction =
+      remaining == null ? null : (total! - remaining!) / total!;
+  late final String _search =
+      '${history.title} ${history.episodeTitle}'.toLowerCase();
+
+  static int? _value(History h, String text) {
+    final value = h.type == ExtensionType.bangumi
+        ? parseHistorySeconds(text)
+        : int.tryParse(text);
+    return value == null || value < 0 ? null : value;
+  }
+
+  static List<HistoryEntry> group(Iterable<History> rows, {
+    int? Function(History)? rootFor,
+  }) {
+    final index = rootFor == null ? UnifiedCatalogStore.destinationIndex() : null;
+    final groups = <Object, HistoryEntry>{};
+    for (final h in rows) {
+      final source = (package: h.package, url: h.url);
+      final root = h.type != ExtensionType.bangumi
+          ? null
+          : rootFor == null ? index![source]?.root : rootFor(h);
+      final Object key = root != null && root > 0 ? root : (h.type, source);
+      final previous = groups[key];
+      if (previous == null || h.date.isAfter(previous.history.date)) {
+        groups[key] = HistoryEntry(h)..sources.addAll(previous?.sources ?? const <CatalogSourceKey>{});
+      } else {
+        previous.sources.add(source);
+      }
+    }
+    return groups.values.toList()..sort(_recent);
+  }
+
+  static int _recent(HistoryEntry a, HistoryEntry b) =>
+      b.history.date.compareTo(a.history.date);
+
+  static List<HistoryEntry> select(List<HistoryEntry> entries, {
+    ExtensionType? type,
+    HistoryFilter? filter,
+    String query = '',
+    bool byProgress = false,
+  }) {
+    final search = query.trim().toLowerCase();
+    final matches = entries.where((entry) {
+      if (type != null && entry.history.type != type) return false;
+      if (search.isNotEmpty && !entry._search.contains(search)) return false;
+      return switch (filter) {
+        null => true,
+        HistoryFilter.finished => entry.finished,
+        HistoryFilter.pending => !entry.finished,
+        HistoryFilter.halfway => (entry.fraction ?? 0) > .5,
+        HistoryFilter.short => entry.video && !entry.finished &&
+            (entry.remaining ?? 600) < 600,
+      };
+    }).toList();
+    if (byProgress) {
+      matches.sort((a, b) {
+        final order = (b.fraction ?? -1).compareTo(a.fraction ?? -1);
+        return order == 0 ? _recent(a, b) : order;
+      });
+    }
+    return matches;
+  }
+
+  /// Never derive a season from an audio group or a provider's list index.
+  static final _season = RegExp(
+    r'\b(?:season|temporada|s)\s*(\d{1,3})\b|\b(\d{1,3})(?:st|nd|rd|th)\s+season\b',
+    caseSensitive: false,
+  );
+
+  String episodeLabel(bool es) {
+    final h = history;
+    final timeline = h is RestoredPlaybackHistory ? h.timeline : null;
+    final number = timeline == null
+        ? null
+        : EpisodeOrdinal.fromKey(timeline.key.number)?.label;
+    var label = number ?? h.episodeTitle;
+    if (num.tryParse(label) != null) {
+      final prefix = video
+          ? (es ? 'Episodio' : 'Episode')
+          : (es ? 'Capítulo' : 'Chapter');
+      label = '$prefix $label';
+    }
+    if (!video || _season.hasMatch(label)) return label;
+    final match = _season.firstMatch(h.title);
+    if (match == null) return label;
+    return '${es ? "T" : "S"}${match[1] ?? match[2]} · $label';
+  }
+
+  String progressLabel(bool es) {
+    final left = remaining;
+    if (left == null) return es ? 'Progreso no disponible' : 'Progress unavailable';
+    if (left == 0) return es ? 'Completado' : 'Completed';
+    final percent = (fraction! * 100).floor();
+    if (!video) {
+      final unit = history.type == ExtensionType.manga
+          ? (es ? 'Pág.' : 'Page')
+          : (es ? 'Posición' : 'Position');
+      return '$percent% · $unit ${position! + 1}/$total';
+    }
+    final minutes = left < 60 ? '< 1' : (left / 60).ceil().toString();
+    final suffix = es ? (left <= 60 ? 'restante' : 'restantes') : 'left';
+    return '$percent% · $minutes min $suffix';
+  }
+
+  Future<void> remove() async {
+    for (final source in sources) {
+      await DatabaseService.deleteHistoryByPackageAndUrl(source.package, source.url);
+    }
+  }
+
+  Future<void> complete() async {
+    if (!hasTotal || finished) return;
+    final h = history;
+    final now = DateTime.now();
+    if (video) {
+      final locator = HistoryPlaybackIntent.fromHistory(h);
+      if (locator.ambiguous) throw StateError('Ambiguous saved episode');
+      await EpisodeProgressStore.completeHistory(
+        history: h, episodeUrl: locator.episodeUrl, timeline: locator.timeline,
+        savedAt: now.millisecondsSinceEpoch,
+      );
+      // A reviewed interval is never a physical episode position.
+      if (locator.timeline != null) return;
+    }
+    await DatabaseService.putHistory(History()
+      ..package = h.package
+      ..url = h.url
+      ..type = h.type
+      ..title = h.title
+      ..cover = h.cover
+      ..episodeGroupId = h.episodeGroupId
+      ..episodeId = h.episodeId
+      ..episodeTitle = h.episodeTitle
+      ..progress = (total! - (video ? 0 : 1)).toString()
+      ..totalProgress = total.toString()
+      ..date = now);
+  }
+}

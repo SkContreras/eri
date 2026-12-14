@@ -1,4 +1,9 @@
+import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/services/discord/discord_playback.dart';
+import 'package:jiruhub/views/widgets/settings/discord_settings.dart';
 import 'dart:async';
+import 'package:jiruhub/views/pages/settings/community_settings.dart';
+import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
@@ -581,6 +586,18 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       );
+  Widget _discordSection() => SettingsSection(
+    icon: Icons.sports_esports_outlined,
+    title: 'Discord Rich Presence',
+    subTitle: _t('Actividad del reproductor integrado', 'Built-in player activity'),
+    content: DiscordSettings(
+      es: _spanish,
+      options: DiscordOptions.read(JiruHubStorage.getSetting(SettingKey.discordPresence)),
+      save: (next) => JiruHubStorage.setSetting(SettingKey.discordPresence, next.toMap()),
+      openPortal: () => _openLink(Uri.parse('https://discord.com/developers/applications')),
+    ),
+  );
+
   Widget _trackingSection()=>SettingsSection(
         icon: fluent.FluentIcons.sync,
         androidIcon: Icons.sync,
@@ -1040,12 +1057,17 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<SettingsCategory> _categories()=>[
     SettingsCategory('general','settings.general'.i18n,Icons.settings_outlined,()=>[_generalSection(),_updateSection()]),
+    SettingsCategory('profiles',_t('Perfiles','Profiles'),Icons.people_outline,()=>[ProfileSettings(es:_spanish)]),
+    SettingsCategory('community',_t('Comunidad','Community'),Icons.group_add_outlined,()=>[CommunitySettings(es:_spanish)]),
     if(!Platform.isAndroid)SettingsCategory('home','common.home'.i18n,Icons.home_outlined,()=>[_homeSection(),_previewSection()]),
     SettingsCategory('catalog','settings.catalog-category'.i18n,Icons.layers_outlined,()=>[_catalogPermissions(),_sourceQualitySettings(),_credentialsSection()]),
     SettingsCategory('playback','settings.playback-category'.i18n,Icons.play_circle_outline,()=>[_videoSection(),_readerSection()]),
     SettingsCategory('storage','settings.storage-category'.i18n,Icons.folder_open_outlined,()=>[_downloadSection(),_offlineIdentitySettings(),_episodeCrosswalkSettings()]),
     SettingsCategory('network','settings.network-category'.i18n,Icons.language,()=>[_extensionsSection(),_networkSection()]),
-    SettingsCategory('account','settings.tracking'.i18n,Icons.account_circle_outlined,()=>[_trackingSection()]),
+    SettingsCategory('account','settings.tracking'.i18n,Icons.account_circle_outlined,()=>[
+      _trackingSection(),
+      if (DiscordPlayback.supported) _discordSection(),
+    ]),
     SettingsCategory('diagnostics','settings.diagnostics-category'.i18n,Icons.bug_report_outlined,()=>[_recommendationDiagnosticsSection(),_logsSection(),if(Platform.isLinux||Platform.isWindows)_debugSection()]),
     SettingsCategory('about','settings.about'.i18n,Icons.info_outline,()=>[_aboutSection()]),
   ];

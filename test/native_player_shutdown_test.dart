@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'watch_party_native.dart';
+
 /// A local PCM fixture keeps this test independent of servers, codecs, audio
 /// devices and ffmpeg executables. Thirty seconds leaves playback active when
 /// the test requests disposal; the test waits for a position event, not a delay.
@@ -141,4 +143,5 @@ void main() {
         Platform.environment['ERI_NATIVE_SHUTDOWN_TEST'] != '1',
     timeout: const Timeout(Duration(minutes: 1)),
   );
+  registerNativePartyTest();
 }

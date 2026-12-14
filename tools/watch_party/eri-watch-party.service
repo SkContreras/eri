@@ -1,0 +1,18 @@
+[Unit]
+Description=Eri Watch Party
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/eri-watch-party 8787
+DynamicUser=yes
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

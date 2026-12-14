@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'video_player_subtitles.dart';
+import 'watch_party_dialog.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -198,6 +199,7 @@ class _VideoPlayerDesktopControlsState
                     Opacity(
                       opacity: _showControls ? 1 : 0,
                       child: _Header(
+                        controller: _c,
                         title: _c.title,
                         episode: _c.playList[_c.index.value].name,
                         onClose: () {
@@ -277,7 +279,9 @@ class _VideoPlayerDesktopControlsState
 }
 
 class _Header extends StatefulWidget {
+  final VideoPlayerController controller;
   const _Header({
+    required this.controller,
     required this.title,
     required this.episode,
     required this.onClose,
@@ -342,6 +346,8 @@ class _HeaderState extends State<_Header> {
                 ),
               ),
             ),
+            if (widget.controller.partySupported)
+              WatchPartyButton(session: widget.controller.watchParty),
             // 置顶
             IconButton(
               icon: Icon(
@@ -476,7 +482,7 @@ class _Footer extends StatelessWidget {
                           () => IconButton(
                             onPressed: !controller.segmented && controller.index.value > 0
                                 ? () {
-                                    controller.index.value--;
+                                    controller.chooseEpisode(controller.index.value - 1);
                                   }
                                 : null,
                             icon: const Icon(
@@ -491,7 +497,7 @@ class _Footer extends StatelessWidget {
                             if (snapshot.hasData && snapshot.data! ||
                                 controller.player.state.playing) {
                               return IconButton(
-                                onPressed: controller.player.pause,
+                                onPressed: controller.playOrPause,
                                 icon: const Icon(
                                   FluentIcons.pause,
                                   size: 30,
@@ -499,7 +505,7 @@ class _Footer extends StatelessWidget {
                               );
                             }
                             return IconButton(
-                              onPressed: controller.player.play,
+                              onPressed: controller.playOrPause,
                               icon: const Icon(
                                 FluentIcons.play,
                                 size: 30,
@@ -514,7 +520,7 @@ class _Footer extends StatelessWidget {
                             onPressed: !controller.segmented && controller.playList.length - 1 >
                                     controller.index.value
                                 ? () {
-                                    controller.index.value++;
+                                    controller.chooseEpisode(controller.index.value + 1);
                                   }
                                 : null,
                             icon: const Icon(
@@ -766,7 +772,7 @@ class _EpisodeState extends State<_Episode> {
                             .toList(),
                         selectIndex: widget.controller.index.value,
                         onChange: (value) {
-                          if(!widget.controller.segmented)widget.controller.index.value = value;
+                          widget.controller.chooseEpisode(value);
                           router.pop();
                         },
                       ),
@@ -1128,8 +1134,7 @@ class _SpeedState extends State<_Speed> {
                             selected:
                                 widget.controller.currentSpeed.value == speed,
                             onPressed: () {
-                              widget.controller.player.setRate(speed);
-                              widget.controller.currentSpeed.value = speed;
+                              widget.controller.chooseSpeed(speed);
                               router.pop();
                             },
                           ),

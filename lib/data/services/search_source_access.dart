@@ -12,7 +12,7 @@ class SearchSourceAccess {
   }
 
   static bool allows(Extension? extension, {required bool adultAllowed}) =>
-      extension != null && (!extension.nsfw || adultAllowed);
+      extension != null && !ExtensionUtils.internalPackage(extension.package) && (!extension.nsfw || adultAllowed);
 
   static bool canOpen(String package, {bool requireAvailable = false}) {
     final runtime = ExtensionUtils.runtimes[package];

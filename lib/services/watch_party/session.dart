@@ -1,0 +1,551 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'cloud.dart';
+import 'protocol.dart';
+import 'relay.dart';
+import 'tempo.dart';
+
+enum PartyPhase {
+  idle,
+  connecting,
+  hosting,
+  waiting,
+  synced,
+  mismatch,
+  reconnecting,
+  ended,
+  unavailable,
+  full,
+  capacity,
+  failed,
+}
+
+/// All media access remains in the local player. Only a key already present in
+/// the local playlist may be selected by an incoming playback event.
+class PartyPlayer {
+  const PartyPlayer({
+    required this.read,
+    required this.select,
+    required this.seek,
+    required this.play,
+    required this.pause,
+    required this.rate,
+    this.temporaryRate,
+  });
+  final PartyFrame? Function() read;
+  final bool Function(String) select;
+  final Future<void> Function(int) seek;
+  final Future<void> Function() play, pause;
+  final Future<void> Function(double) rate;
+  final void Function(double?)? temporaryRate;
+}
+
+class PartySession {
+  PartySession(this.player, {this.cloudRequest, this.cloudListen});
+  final PartyRequest? cloudRequest;
+  final PartyListen? cloudListen;
+  PartyCloud? _cloud;
+  String? _cloudToken;
+  bool get online => _invite?.online ?? false;
+  bool get realtimeConnected => _cloud?.live ?? false;
+  bool get recovering => _cloud?.recovering ?? false;
+  bool get localNetwork => _invite?.endpoint.scheme == 'ws';
+  int get attempt => _failures;
+  bool _liveSample = false;
+  bool _wasConnected = false;
+  late final PartyTempo? _tempo = player.temporaryRate == null
+      ? null
+      : PartyTempo(player.temporaryRate!);
+  final PartyPlayer player;
+  final _events = StreamController<void>.broadcast();
+  Stream<void> get changes => _events.stream;
+  PartyPhase _phase = PartyPhase.idle;
+  PartyPhase get phase => _phase;
+  PartyBadge? badge;
+  List<PartyBadge?> _badges = const [];
+  List<PartyBadge?> get badges => _badges;
+  int _people = 0;
+  int get people => _people;
+  bool get active =>
+      !_disposed && (_invite != null || _phase == PartyPhase.connecting);
+  bool get following => active && _owner == null;
+  String? get invitation => _owner != null && _connected ? _invite?.code : null;
+  bool get canStart => !_disposed && !active && player.read() != null;
+
+  WebSocket? _socket;
+  PartyRelay? _relay;
+  PartyInvite? _invite;
+  String? _owner;
+  int _version = 0, _failures = 0, _delay = 0;
+  bool _connected = false, _disposed = false;
+  Timer? _pulse, _timeout, _publish, _retry;
+  final _roundTrip = Stopwatch();
+  final _age = Stopwatch();
+  PartyFrame? _latest;
+  bool _haveSample = false, _applying = false, _pending = false;
+
+  void _set(PartyPhase next) {
+    if (_disposed || _phase == next) return;
+    _phase = next;
+    _events.add(null);
+  }
+
+  /// List interfaces only on explicit request. Never bind all interfaces.
+  static Future<List<InternetAddress>> networks() async {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+    );
+    return interfaces
+        .expand((i) => i.addresses)
+        .where((ip) => !ip.isLoopback && localAddress(ip))
+        .toSet()
+        .toList();
+  }
+
+  Future<void> hostOnline() async {
+    if (!canStart) return;
+    final key = _owner = newPartyKey();
+    _invite = PartyInvite.internet(partyDigest(key));
+    _set(PartyPhase.connecting);
+    await _connect();
+  }
+
+  Future<void> host({InternetAddress? address, Uri? relay}) async {
+    if (!canStart) return;
+    final version = ++_version;
+    final key = _owner = newPartyKey();
+    _set(PartyPhase.connecting);
+    try {
+      if (relay == null) {
+        if (address == null || !localAddress(address)) {
+          throw const FormatException();
+        }
+        final server = await PartyRelay.bind(
+          address,
+          localOwner: key,
+          limit: 1,
+        );
+        if (version != _version) {
+          await server.close();
+          return;
+        }
+        _relay = server;
+        relay = Uri(
+          scheme: 'ws',
+          host: address.address,
+          port: server.port,
+          path: '/party',
+        );
+      }
+      if (PartyInvite.server(relay.toString()) != relay) {
+        throw const FormatException();
+      }
+      _invite = PartyInvite(relay, partyDigest(key));
+      await _connect();
+    } catch (_) {
+      if (version == _version) await leave(PartyPhase.failed);
+    }
+  }
+
+  Future<void> join(String code) async {
+    if (!canStart) return;
+    final invite = PartyInvite.parse(code);
+    if (invite == null) {
+      _set(PartyPhase.failed);
+      return;
+    }
+    _invite = invite;
+    _set(PartyPhase.connecting);
+    await _connect();
+  }
+
+  Future<void> _connect() async {
+    final invite = _invite;
+    if (invite == null || _disposed) return;
+    final version = ++_version;
+    void lost() => _lost(version);
+    _timeout = Timer(const Duration(seconds: 8), lost);
+    if (invite.online) {
+      final cloud = _cloud = PartyCloud(
+        invite: invite,
+        badge: badge,
+        token: _cloudToken ??= _owner ?? newPartyKey(),
+        host: !following,
+        resumeHost: _wasConnected && !following,
+        read: player.read,
+        lost: lost,
+        request: cloudRequest,
+        listen: cloudListen,
+        receive: (packet) {
+          if (version == _version) _receive(packet);
+        },
+      );
+      await cloud.start();
+      return;
+    }
+    try {
+      final socket = await WebSocket.connect(
+        invite.endpoint.toString(),
+        compression: CompressionOptions.compressionOff,
+      );
+      if (version != _version) {
+        socket.close().ignore();
+        return;
+      }
+      _socket = socket;
+      socket.pingInterval = const Duration(seconds: 10);
+      socket.listen(
+        (data) {
+          if (version != _version) return;
+          final m = readPartyMessage(data);
+          if (m == null) {
+            lost();
+            return;
+          }
+          _receive(m);
+        },
+        onDone: lost,
+        onError: (Object _) => lost(),
+        cancelOnError: true,
+      );
+      _send({
+        't': following ? 'join' : 'host',
+        'key': _owner ?? invite.room,
+        'badge': badge?.encode(),
+      });
+    } catch (_) {
+      lost();
+    }
+  }
+
+  void _send(Map<String, Object?> message) {
+    final s = _socket;
+    if (s == null || s.readyState != WebSocket.open) return;
+    try {
+      s.add(jsonEncode(message));
+    } catch (_) {
+      _lost(_version);
+    }
+  }
+
+  void _receive(Map<String, dynamic> m) {
+    switch (m['t']) {
+      case 'transport':
+        _events.add(null);
+      case 'ready':
+        if (_connected) return;
+        _timeout?.cancel();
+        _connected = true;
+        _wasConnected = true;
+        _failures = 0;
+        _set(following ? PartyPhase.waiting : PartyPhase.hosting);
+        if (following && !online) _probe();
+      case 'count':
+        final n = m['n'];
+        if (n is int && n > 0 && n <= 11) {
+          final entries = m['badges'];
+          if (entries is List && entries.length == n) {
+            final incoming = entries
+                .map(PartyBadge.parse)
+                .toList(growable: false);
+            if (n == _people &&
+                incoming.indexed.every(
+                  (e) =>
+                      e.$1 < _badges.length &&
+                      e.$2?.name == _badges[e.$1]?.name &&
+                      e.$2?.color == _badges[e.$1]?.color,
+                ))
+              return;
+            _badges = List.unmodifiable(incoming);
+          } else if (n == _people) {
+            return;
+          } else {
+            _badges = const [];
+          }
+          _people = n;
+          _events.add(null);
+        }
+      case 'sync':
+        if (_connected && !following && m['id'] is int) _sample(m['id'] as int);
+      case 'state':
+        if (!_connected || !following) return;
+        final frame = PartyFrame.parse(m['frame']);
+        if (frame == null && m['frame'] != null) return;
+        if (online) {
+          _liveSample = m['live'] == true;
+          _delay = m['elapsed'] as int;
+          _pulse?.cancel();
+          if (frame?.playing == true) {
+            _pulse = Timer.periodic(const Duration(seconds: 3), (_) {
+              if (_connected && following && _haveSample) _apply();
+            });
+          }
+        }
+        final answered = m['reply'] == true && _roundTrip.isRunning;
+        if (answered) {
+          _roundTrip.stop();
+          _delay = (_roundTrip.elapsedMilliseconds ~/ 2).clamp(0, 1500).toInt();
+          _timeout?.cancel();
+        }
+        // A play broadcast can arrive just after a paused probe. Switch the
+        // cadence immediately, without deferring it on every position update.
+        if (!online &&
+            !_roundTrip.isRunning &&
+            (answered || !_haveSample || _latest?.playing != frame?.playing)) {
+          _pulse?.cancel();
+          _pulse = Timer(
+            Duration(
+              seconds: frame == null
+                  ? 1
+                  : frame.playing
+                  ? 3
+                  : 10,
+            ),
+            _probe,
+          );
+        }
+        _latest = frame;
+        _haveSample = true;
+        _age
+          ..reset()
+          ..start();
+        _apply();
+      case 'end':
+        unawaited(leave(PartyPhase.ended));
+      case 'capacity':
+        unawaited(leave(PartyPhase.capacity));
+      case 'full':
+        unawaited(leave(PartyPhase.full));
+      case 'missing':
+        if (_phase == PartyPhase.reconnecting && !online) {
+          _lost(_version);
+        } else {
+          unawaited(leave(PartyPhase.unavailable));
+        }
+      case 'retry':
+        _lost(_version);
+    }
+  }
+
+  void _probe() {
+    if (!_connected || !following || _roundTrip.isRunning) return;
+    _pulse?.cancel();
+    final version = _version;
+    _roundTrip
+      ..reset()
+      ..start();
+    _timeout = Timer(const Duration(seconds: 7), () => _lost(version));
+    _send({'t': 'sync'});
+  }
+
+  void _sample([int? id]) {
+    _send({
+      't': 'state',
+      'frame': player.read()?.toMap(),
+      if (id != null) 'id': id,
+    });
+  }
+
+  /// Called only for discrete state changes, never for position ticks.
+  void changed() {
+    if (!_connected) return;
+    if (following) {
+      if (_haveSample) _apply();
+    } else if (_cloud != null) {
+      _cloud!.publish();
+    } else if (_people > 1 && _publish == null) {
+      _publish = Timer(const Duration(milliseconds: 85), () {
+        _publish = null;
+        if (_connected && !following && _people > 1) _sample();
+      });
+    }
+  }
+
+  void resync() {
+    if (!_connected || !following) return;
+    if (_cloud != null) {
+      if (_haveSample) _apply();
+      _cloud!.sync();
+    } else {
+      _probe();
+    }
+  }
+
+  // Serialise player commands. A burst during an asynchronous seek replaces
+  // the pending sample instead of queuing now obsolete seeks.
+  void _apply() {
+    _pending = true;
+    if (!_applying) unawaited(_drain());
+  }
+
+  Future<void> _drain() async {
+    _applying = true;
+    try {
+      while (_pending && _connected && following) {
+        _pending = false;
+        final version = _version;
+        final remote = _latest;
+        bool current() =>
+            version == _version && !_pending && following && _connected;
+        try {
+          final local = player.read();
+          if (!_liveSample ||
+              remote == null ||
+              !remote.playing ||
+              local == null ||
+              !local.playing ||
+              !remote.matches(local)) {
+            _tempo?.clear();
+          }
+          if (local == null) {
+            _set(PartyPhase.waiting);
+            continue;
+          }
+          if (remote == null || !remote.matches(local)) {
+            if (local.playing) await player.pause();
+            if (!current()) continue;
+            if (remote == null) {
+              _set(PartyPhase.waiting);
+              continue;
+            }
+            if (local.episode != remote.episode &&
+                player.select(remote.episode)) {
+              _set(PartyPhase.waiting);
+              continue;
+            }
+            _set(PartyPhase.mismatch);
+            continue;
+          }
+          if (!remote.playing && local.playing) await player.pause();
+          if (!current()) continue;
+          if ((remote.rate - (_tempo?.base ?? local.rate)).abs() > .01) {
+            _tempo?.clear();
+            await player.rate(remote.rate);
+          }
+          if (!current()) continue;
+          final now = player.read();
+          if (now == null || !remote.matches(now)) continue;
+          final seek = remote.correction(
+            now,
+            _age.elapsedMilliseconds + _delay,
+          );
+          if (seek != null) {
+            _tempo?.clear();
+            await player.seek(seek);
+          } else if (_liveSample && remote.playing && now.playing) {
+            _tempo?.adjust(
+              remote.target(_age.elapsedMilliseconds + _delay) - now.position,
+              remote.rate,
+            );
+          }
+          if (!current()) continue;
+          final next = player.read();
+          if (next == null || !remote.matches(next)) continue;
+          if (remote.playing && !next.playing) {
+            await player.play();
+            // Measure once the decoder actually starts. Seeking for network-sized
+            // errors can take longer than the whole offset, especially on HTTP.
+            if (current() && _liveSample && _tempo != null) {
+              final started = player.read();
+              if (started != null &&
+                  started.playing &&
+                  remote.matches(started)) {
+                _tempo.adjust(
+                  remote.target(_age.elapsedMilliseconds + _delay) -
+                      started.position,
+                  remote.rate,
+                );
+              }
+            }
+          }
+          if (current()) _set(PartyPhase.synced);
+        } catch (_) {
+          if (current()) _set(PartyPhase.waiting);
+        }
+      }
+    } finally {
+      _applying = false;
+    }
+  }
+
+  void _detach({bool leaving = false}) {
+    _tempo?.clear();
+    _cloud?.close(leave: leaving);
+    _cloud = null;
+    ++_version;
+    _connected = false;
+    _timeout?.cancel();
+    _retry?.cancel();
+    _publish?.cancel();
+    _publish = null;
+    _pulse?.cancel();
+    _roundTrip.stop();
+    _age.stop();
+    _pending = false;
+    _haveSample = false;
+    _latest = null;
+    _delay = 0;
+    _liveSample = false;
+    _people = 0;
+    _badges = const [];
+    _socket?.close().ignore();
+    _socket = null;
+  }
+
+  void _lost(int version) {
+    if (version != _version || _invite == null) return;
+    final shouldPause = following && _connected;
+    _detach();
+    if (shouldPause) player.pause().ignore();
+    if (++_failures > (online && _wasConnected ? 7 : 5)) {
+      unawaited(leave(PartyPhase.failed));
+      return;
+    }
+    if (_phase == PartyPhase.reconnecting) {
+      _events.add(null);
+    } else {
+      _set(PartyPhase.reconnecting);
+    }
+    _retry = Timer(Duration(seconds: 1 << (_failures - 1).clamp(0, 3)), () {
+      if (_phase == PartyPhase.reconnecting && !_disposed) {
+        unawaited(_connect());
+        _events.add(null);
+      }
+    });
+  }
+
+  // Only shorten a scheduled backoff. Never start a second connection
+  // while an existing attempt is still awaiting a response.
+  bool get canRetry =>
+      _phase == PartyPhase.reconnecting && _retry?.isActive == true;
+  void retryNow() {
+    if (!canRetry) return;
+    _retry!.cancel();
+    unawaited(_connect());
+    _events.add(null);
+  }
+
+  Future<void> leave([PartyPhase result = PartyPhase.idle]) async {
+    if (_connected && !online) _send({'t': 'leave'});
+    _detach(leaving: result == PartyPhase.idle);
+    _cloudToken = null;
+    badge = null;
+    _wasConnected = false;
+    _failures = 0;
+    _owner = null;
+    _invite = null;
+    final relay = _relay;
+    _relay = null;
+    _set(result);
+    if (relay != null) await relay.close();
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    await leave();
+    await _events.close();
+  }
+}

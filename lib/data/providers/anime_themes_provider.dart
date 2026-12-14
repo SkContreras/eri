@@ -35,6 +35,18 @@ typedef AnimeThemesCacheWrite =
       bool Function() allowed,
     );
 
+// Each route owns its cancellation token. The shared request can stop only
+// after all callers have left, or immediately when permission is revoked.
+class _ThemeRequest {
+  final token = CancelToken();
+  final listeners = <CancelToken?>[];
+  bool refresh = false;
+  late final Future<AnimeThemesResult> result;
+
+  bool get active => !token.isCancelled &&
+      listeners.any((listener) => listener?.isCancelled != true);
+}
+
 /// Opt-in, per-release metadata. Selecting a season makes one request for that
 /// AniList ID; no speculative bulk lookup of the viewer's other seasons occurs.
 class AnimeThemesProvider {
@@ -183,10 +195,8 @@ class AnimeThemesProvider {
   final Future<void> Function() _clearCache;
   final DateTime Function() _clock;
   final TrailerProviderBackoff _backoff;
-  final _memory = <String, Map<String, Object?>>{};
-  final _tokens = <CancelToken>{};
-  final _flights =
-      CacheSingleFlight<(String, int, int?, CancelToken?), AnimeThemesResult>();
+  final _memory = <String, ({int at, AnimeThemesResult result})>{};
+  final _flights = <(String, int, int?), _ThemeRequest>{};
   Future<void> _cacheTail = Future<void>.value();
   int _epoch = 0;
   int? _lastGlobalEpoch;
@@ -195,10 +205,10 @@ class AnimeThemesProvider {
   Future<void> invalidate({bool clearDisk = true}) {
     _epoch++;
     _memory.clear();
-    for (final token in _tokens.toList(growable: false)) {
-      token.cancel('AnimeThemes permission or context changed');
+    for (final request in _flights.values.toList(growable: false)) {
+      request.token.cancel('AnimeThemes permission or context changed');
     }
-    _tokens.clear();
+    _flights.clear();
     final cleanup = clearDisk
         ? _serialCache(() async {
             try {
@@ -221,6 +231,28 @@ class AnimeThemesProvider {
   static String cacheKey(int aniListId, {required bool allowNsfw}) =>
       'sameeri.anime-themes.v4.$aniListId.${allowNsfw ? 'adult' : 'safe'}';
 
+  void _remember(String key, int at, AnimeThemesResult result) {
+    _memory.remove(key);
+    _memory[key] = (at: at, result: result);
+    if (_memory.length > 96) _memory.remove(_memory.keys.first);
+  }
+
+  /// Returning to a season can reuse its immutable list before the next frame.
+  AnimeThemesResult? cached(int aniListId, {required bool allowNsfw}) {
+    if (!_allowed() || aniListId <= 0 ||
+        (_usesGlobalPermission && permissionEpoch != _lastGlobalEpoch)) {
+      return null;
+    }
+    final key = cacheKey(aniListId, allowNsfw: allowNsfw);
+    final entry = _memory.remove(key);
+    if (entry == null) return null;
+    final age = _clock().millisecondsSinceEpoch - entry.at;
+    final ttl = entry.result.themes.isEmpty ? negativeTtl : positiveTtl;
+    if (age < 0 || age >= ttl.inMilliseconds) return null;
+    _memory[key] = entry;
+    return entry.result;
+  }
+
   Future<AnimeThemesResult> load(
     int aniListId, {
     required bool allowNsfw,
@@ -233,110 +265,122 @@ class AnimeThemesProvider {
       _lastGlobalEpoch = globalEpoch;
       _memory.clear();
     }
-    bool active() =>
-        _allowed() &&
-        epoch == _epoch &&
-        (globalEpoch == null || permissionEpoch == globalEpoch) &&
-        cancelToken?.isCancelled != true;
-    AnimeThemesResult disabled() => AnimeThemesResult(
-      aniListId: aniListId,
-      status: AnimeThemesStatus.disabled,
+    bool permitted() => _allowed() && epoch == _epoch &&
+        (globalEpoch == null || permissionEpoch == globalEpoch);
+    final disabled = AnimeThemesResult(
+      aniListId: aniListId, status: AnimeThemesStatus.disabled,
     );
-    if (!active()) return disabled();
+    if (!permitted() || cancelToken?.isCancelled == true) return disabled;
     if (aniListId <= 0) {
-      return AnimeThemesResult(
-        aniListId: aniListId,
-        status: AnimeThemesStatus.empty,
-      );
+      return AnimeThemesResult(aniListId: aniListId, status: AnimeThemesStatus.empty);
+    }
+    if (!refresh) {
+      final hit = cached(aniListId, allowNsfw: allowNsfw);
+      if (hit != null) return hit;
     }
     final key = cacheKey(aniListId, allowNsfw: allowNsfw);
-    // Await pending revocation cleanup before looking up a newly enabled cache.
+    final scope = (key, epoch, globalEpoch);
+    final pending = _flights[scope];
+    final request = pending != null && pending.active ? pending : _ThemeRequest();
+    request.listeners.add(cancelToken);
+    if (refresh) request.refresh = true;
+    if (!identical(request, pending)) {
+      pending?.token.cancel('Previous music listeners left');
+      _flights[scope] = request;
+      request.result = _loadShared(
+        request, key, aniListId, allowNsfw, permitted, disabled,
+      ).whenComplete(() {
+        if (identical(_flights[scope], request)) _flights.remove(scope);
+      });
+    }
+    try {
+      final result = cancelToken == null
+          ? await request.result
+          : await Future.any<AnimeThemesResult>([
+              request.result,
+              cancelToken.whenCancel.then((_) => disabled),
+            ]);
+      return permitted() && cancelToken?.isCancelled != true ? result : disabled;
+    } finally {
+      request.listeners.remove(cancelToken);
+      if (!request.active && identical(_flights[scope], request)) {
+        _flights.remove(scope);
+        request.token.cancel('No remaining music listeners');
+      }
+    }
+  }
+
+  Future<AnimeThemesResult> _loadShared(
+    _ThemeRequest request,
+    String key,
+    int aniListId,
+    bool allowNsfw,
+    bool Function() permitted,
+    AnimeThemesResult disabled,
+  ) async {
+    bool active() => request.active && permitted();
+    // Await pending revocation cleanup before reading a newly enabled cache.
     if (_usesGlobalPermission && !identical(this, shared)) {
       await shared._cacheTail;
     }
     await _cacheTail;
-    if (!active()) return disabled();
-    if (!refresh) {
-      Map<Object?, Object?>? cached = _memory[key];
-      if (cached == null) {
-        try {
-          cached = await _readCache(key, _clock());
-        } catch (_) {}
-      }
-      if (!active()) return disabled();
-      final result = _cached(cached, aniListId, allowNsfw);
-      if (result != null) return result;
-    }
-    return _flights.run((key, epoch, globalEpoch, cancelToken), () async {
-      if (!active()) return disabled();
-      final token = CancelToken();
-      _tokens.add(token);
-      if (cancelToken != null) {
-        unawaited(
-          cancelToken.whenCancel.then((_) {
-            if (!token.isCancelled) token.cancel('Music selection changed');
-          }),
-        );
-      }
+    if (!active()) return disabled;
+    if (!request.refresh) {
+      Map<Object?, Object?>? saved;
       try {
-        final payload = await _backoff.request<Object?>(
-          PreviewDiagnosticProvider.animeThemes,
-          () => _requestThemes(aniListId, token),
-        );
-        if (!active() || token.isCancelled) return disabled();
-        final themes = parseResponse(
-          payload,
-          aniListId: aniListId,
-          allowNsfw: allowNsfw,
-        );
-        final now = _clock();
-        final saved = <String, Object?>{
-          'at': now.millisecondsSinceEpoch,
-          'data': {
-            'version': 1,
-            'aniListId': aniListId,
-            'allowNsfw': allowNsfw,
-            'themes': themes.map((theme) => theme.toJson()).toList(),
-          },
-        };
-        if (!active()) return disabled();
-        _memory.remove(key);
-        _memory[key] = saved;
-        while (_memory.length > 96) {
-          _memory.remove(_memory.keys.first);
-        }
-        await _serialCache(() async {
-          if (!active()) return;
-          try {
-            await _writeCache(
-              key,
-              saved,
-              themes.isEmpty ? negativeTtl : positiveTtl,
-              active,
-            );
-          } catch (_) {
-            /* Music remains available when optional storage fails. */
-          }
-        });
-        if (!active()) return disabled();
-        return AnimeThemesResult(
-          aniListId: aniListId,
-          status: themes.isEmpty
-              ? AnimeThemesStatus.empty
-              : AnimeThemesStatus.ready,
-          themes: themes,
-        );
+        saved = await _readCache(key, _clock());
       } catch (_) {
-        return active()
-            ? AnimeThemesResult(
-                aniListId: aniListId,
-                status: AnimeThemesStatus.unavailable,
-              )
-            : disabled();
-      } finally {
-        _tokens.remove(token);
+        // A broken disk cache must not prevent a network lookup.
       }
-    });
+      if (!active()) return disabled;
+      if (!request.refresh && saved != null) {
+        final hit = _cached(saved, aniListId, allowNsfw);
+        if (hit != null) {
+          _remember(key, saved['at'] as int, hit);
+          return hit;
+        }
+      }
+    }
+    try {
+      final payload = await _backoff.request<Object?>(
+        PreviewDiagnosticProvider.animeThemes,
+        () => _requestThemes(aniListId, request.token),
+      );
+      if (!active()) return disabled;
+      final themes = parseResponse(
+        payload, aniListId: aniListId, allowNsfw: allowNsfw,
+      );
+      final at = _clock().millisecondsSinceEpoch;
+      final saved = <String, Object?>{
+        'at': at,
+        'data': {
+          'version': 1,
+          'aniListId': aniListId,
+          'allowNsfw': allowNsfw,
+          'themes': themes.map((theme) => theme.toJson()).toList(),
+        },
+      };
+      final status = themes.isEmpty ? AnimeThemesStatus.empty : AnimeThemesStatus.ready;
+      await _serialCache(() async {
+        if (!active()) return;
+        try {
+          await _writeCache(
+            key, saved, themes.isEmpty ? negativeTtl : positiveTtl, active,
+          );
+        } catch (_) {
+          // The optional disk cache may be unavailable.
+        }
+      });
+      if (!active()) return disabled;
+      _remember(key, at, AnimeThemesResult(
+        aniListId: aniListId, status: status, themes: themes, fromCache: true,
+      ));
+      return AnimeThemesResult(aniListId: aniListId, status: status, themes: themes);
+    } catch (_) {
+      return active()
+          ? AnimeThemesResult(aniListId: aniListId, status: AnimeThemesStatus.unavailable)
+          : disabled;
+    }
   }
 
   Future<Object?> _requestThemes(int id, CancelToken token) async {
