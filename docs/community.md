@@ -35,18 +35,22 @@ Para mostrar lo que ves, abre Discord de escritorio y activa **Compartir activid
 
 1. En Supabase aplica una sola vez el [esquema de perfiles](../tools/profiles/schema.sql), el [esquema de salas](../tools/watch_party/supabase/schema.sql) y la [lista de participantes](../tools/watch_party/supabase/roster.sql). Omite lo que ya esté instalado.
 2. Aplica [devices.sql](../tools/community/devices.sql) y después [social.sql](../tools/community/social.sql). Este último incluye la limpieza periódica de invitaciones. Las bibliotecas nuevas usan una credencial por equipo y un identificador distinto del formato anterior.
-3. Aplica en orden las migraciones de [perfiles y mensajes](../supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql) y [navegación de salas](../supabase/migrations/20261214042125_eri_shared_navigation.sql). Se conservan las operaciones anteriores para los clientes antiguos. Las nuevas tablas están en esquemas privados.
+3. Aplica en orden las migraciones de [perfiles y mensajes](../supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql) y [navegación de salas](../supabase/migrations/20261214042125_eri_shared_navigation.sql). Continúa con [consistencia de Comunidad](../supabase/migrations/20261214090000_community_consistency.sql) y [espera de participantes](../supabase/migrations/20261214090100_party_readiness.sql). En una instalación con las dos primeras migraciones solo se aplican las dos últimas.
 4. Mantén las funciones `profiles` y `party` descritas en sus respectivas guías. Despliega [hub.ts](../tools/community/hub.ts) como `hub` sin verificación JWT en la puerta de enlace. La función valida la clave publicable del proyecto y comprueba la identidad en Supabase Auth o la credencial de dispositivo en la operación SQL. El acceso social por OAuth no autoriza operaciones de biblioteca. Usa los valores de servidor integrados de Supabase. No empaquetes secretos en el cliente.
 5. En cada proveedor web, registra la URL de retorno que aparece en Supabase Auth, con la forma `https://<proyecto>.supabase.co/auth/v1/callback`. Guarda el ID y el secreto solo en la configuración de ese proveedor en Supabase. Añade `http://127.0.0.1:49327/eri/auth` a las redirecciones permitidas en Supabase. El cliente usa PKCE y escucha en la interfaz local mientras espera el retorno. La sesión se guarda por perfil en el almacén seguro del sistema. El acceso de Discord es independiente de Rich Presence.
 6. Para una instalación propia, configura las variables de compilación de [perfiles](profiles.md) y [salas](watch-party.md) con el mismo proyecto de Supabase.
 
+Actualiza las funciones `hub` y `party` tras las migraciones y antes de distribuir el cliente. Las versiones previas necesitan actualizarse para editar un perfil, eliminar un contacto o descartar una invitación. Estas operaciones requieren ahora la revisión del perfil, el estado del vínculo o la sala concreta. Los mensajes de versiones anteriores se aceptan sin garantía de deduplicación. Solo los clientes nuevos confirman la lectura de los mensajes que llegaron a pantalla.
+
+Las descargas anteriores que carecen de clasificación de origen quedan excluidas de la actividad de Discord, incluso si se habilitó compartir descargas.
+
 ## Pruebas
 
 ```sh
-flutter test test/community_integration_test.dart test/community_links_test.dart test/community_ui_test.dart
+flutter test test/community_integration_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_chat_test.dart
 flutter test test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
 node --test test/watch_party_postgres.test.cjs
-node --test tools/community/test_hub.mjs tools/watch_party/test*.mjs tools/profiles/profiles_test.mjs
+node --test tools/community/test_hub.mjs tools/watch_party/test_invite.mjs tools/watch_party/test_party_api.mjs tools/profiles/profiles_test.mjs
 flutter test --no-pub --reporter expanded tools/community/measure.dart
 ```
 

@@ -1,4 +1,4 @@
-import { catalogue, genres, sections, validId, selectionFor } from './catalog.js';
+import { hasOwn, catalogue, genres, sections, validId, selectionFor } from './catalog.js';
 import { animeLink, roomCode } from './links.js';
 
 const $ = (id) => document.getElementById(id);
@@ -67,7 +67,7 @@ let page = 1,
   filter = 'CURRENT';
 let pending, toastTimer, detail;
 const lists = { saved: 'Guardados', public: 'Listas de AniList' };
-const isList = () => Object.hasOwn(lists, section);
+const isList = () => hasOwn(lists, section);
 const results = $('results');
 const dialog = $('details');
 
@@ -214,7 +214,7 @@ function view() {
   }
   const available = isList() ? lists : term ? {} : sections;
   $('views').hidden = !!term;
-  if (!Object.hasOwn(available, $('views').firstElementChild?.dataset.category)) {
+  if (!hasOwn(available, $('views').firstElementChild?.dataset.category)) {
     $('views').replaceChildren();
     for (const [value, label] of Object.entries(available)) {
       const btn = make('button', 'tab', label);
@@ -322,12 +322,12 @@ function route() {
   const url = new URL(location.href);
   const showLists = url.pathname === '/listas';
   const selected = history.state?.section;
-  section = Object.hasOwn(showLists ? lists : sections, selected)
+  section = hasOwn(showLists ? lists : sections, selected)
     ? selected : showLists ? 'saved' : 'trending';
   term = showLists ? '' : (url.searchParams.get('q') || '').trim().slice(0, 90);
   $('q').value = term;
   const genre = history.state?.genre;
-  $('genre').value = !showLists && Object.hasOwn(genres, genre) ? genre : '';
+  $('genre').value = !showLists && hasOwn(genres, genre) ? genre : '';
   load();
 }
 function navigate(href) {

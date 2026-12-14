@@ -101,8 +101,11 @@ export async function input(value:unknown,user?:string){
     args.slot=slot;args.version=version;
   }
   if(action==='send'){
-    if(typeof clientId!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(clientId))return null;
-    args.clientId=clientId;
+    // Older builds omitted the retry key. New clients reuse it until delivery.
+    if(clientId!==undefined){
+      if(typeof clientId!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(clientId))return null;
+      args.clientId=clientId;
+    }
     if(!description(message,1000)||!message.trim())return null;
     args.message=message.trim();
   }

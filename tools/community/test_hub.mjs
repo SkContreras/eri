@@ -45,6 +45,8 @@ test('aliases work for lookup and invitations, never as a message identity',asyn
   assert.equal((await input(action)).body.p_args.target,action.target);
   assert.equal(await input({...action,action:'send',message:'hi'}),null);
   const direct={...action,clientId:'t'.repeat(32),action:'send',target:'A'.repeat(12)};
+  assert.equal((await input({...direct,clientId:undefined,message:'Hola'})).body.p_args.message,'Hola');
+  assert.equal(await input({...direct,clientId:'invalid',message:'Hola'}),null);
   for(const message of [' ','\u0000','a'.repeat(1001)])assert.equal(await input({...direct,message}),null);
   assert.deepEqual((await input({...direct,message:' Hola! '})).body.p_args,{target:direct.target,clientId:direct.clientId,message:'Hola!'});
 });

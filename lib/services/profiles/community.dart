@@ -215,13 +215,17 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   Future<Json> _call(String action, Json args) async {
     args = {...args, 'v': 2};
     if (provider == null) return _sync.social(action, args);
+    final account = _account.id;
     try {
       return await postProfile('hub', {
         'action': action,
         ...args,
       }, bearer: await _account.access());
     } on SyncFailure catch (e) {
-      if (e.reason == 'login' && _started) {
+      if (e.reason == 'login' &&
+          _started &&
+          _current == account &&
+          (_account.id == null || _account.id == account)) {
         _account.invalidate();
         problem = 'login';
         _switch();
@@ -304,8 +308,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
       try {
         await _account.logout();
       } finally {
-        await JiruHubStorage.settings.delete(_providerFlag);
         _switch();
+        await JiruHubStorage.settings.delete(_providerFlag);
       }
       if (available && JiruHubStorage.settings.get(_flag) == true) {
         await _action('list', {});

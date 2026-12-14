@@ -227,11 +227,11 @@ class PartySession {
       if (id != _revision || m['waiting'] is! int) return;
       final waiting = m['waiting'] as int;
       if (waiting < 0 || waiting > 10) return;
-      if (waiting > 0) _holdForGuest();
       if (_waiting != waiting) {
         _waiting = waiting;
         _events.add(null);
       }
+      if (waiting > 0) _holdForGuest();
       _releaseIfReady();
       return;
     }

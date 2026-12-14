@@ -1,3 +1,5 @@
+export const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
 export const genres = Object.freeze({
   Action: 'Acción',
   Adventure: 'Aventura',
@@ -84,9 +86,9 @@ export function record(raw) {
     search: romaji || english,
     year: Number.isInteger(raw.seasonYear) ? raw.seasonYear : null,
     score: Number.isInteger(score) && score > 0 && score <= 100 ? (score / 10).toFixed(1) : null,
-    format: Object.hasOwn(labels, raw.format) ? labels[raw.format] : 'Anime',
+    format: hasOwn(labels, raw.format) ? labels[raw.format] : 'Anime',
     episodes: Number.isInteger(raw.episodes) && raw.episodes > 0 ? raw.episodes : null,
-    genres: Array.isArray(raw.genres) ? raw.genres.filter((g) => Object.hasOwn(genres, g)) : [],
+    genres: Array.isArray(raw.genres) ? raw.genres.filter((g) => hasOwn(genres, g)) : [],
     cover: posterUrl(raw.coverImage?.extraLarge) ?? posterUrl(raw.coverImage?.large),
     banner: posterUrl(raw.bannerImage),
     summary:
@@ -265,7 +267,7 @@ export async function catalogue(
     variables.sort = [
       term ? 'SEARCH_MATCH' : section === 'trending' ? 'TRENDING_DESC' : 'POPULARITY_DESC',
     ];
-    if (genre && Object.hasOwn(genres, genre)) variables.genre = genre;
+    if (genre && hasOwn(genres, genre)) variables.genre = genre;
     if (term) variables.search = term.slice(0, 90);
     if (section === 'movies') variables.format = 'MOVIE';
     if (section === 'airing') variables.status = 'RELEASING';

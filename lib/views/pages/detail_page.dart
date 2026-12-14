@@ -588,7 +588,7 @@ class _DetailPageState extends State<DetailPage> {
     ),
   );
 
-  Worker? _roomReady;
+  Worker? _roomReady, _roomCatalog;
   void _updateRoom(){
     if(!DesktopRoom.shared.enabled)return;
     WidgetsBinding.instance.addPostFrameCallback((_){
@@ -931,6 +931,13 @@ class _DetailPageState extends State<DetailPage> {
     }
     if(DesktopRoom.shared.enabled){
       _roomReady=ever<bool>(c.isLoading,(_)=>_updateRoom());
+      // Identical source labels may need the canonical keys fetched later.
+      _roomCatalog=ever<UnifiedEpisodeCatalog?>(c.unifiedCatalog,(catalog){
+        final room=DesktopRoom.shared.session;
+        if(catalog!=null && room.following && room.destination?.watching==true){
+          _updateRoom();
+        }
+      });
     }
     if (widget.scenePlayback != null || widget.historyPlayback != null) {
       _scenePlaybackReady = ever<bool>(
@@ -987,6 +994,7 @@ class _DetailPageState extends State<DetailPage> {
       worker.dispose();
     }
     _roomReady?.dispose();
+    _roomCatalog?.dispose();
     DesktopRoom.shared.hideDetail(this);
     _musicSettings.removeListener(_syncMusicSettings);
     _musicRequest?.cancel('Detail closed');

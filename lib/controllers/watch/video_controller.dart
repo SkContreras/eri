@@ -388,6 +388,7 @@ class VideoPlayerController extends GetxController {
       state.playing&&(_following||!state.buffering)&&!state.completed,state.rate);
   }
 
+  Stream<void>? get partyChanges=>_party?.changes;
   PartySession get watchParty=>_party??=_makeParty();
 
   PartySession _makeParty(){

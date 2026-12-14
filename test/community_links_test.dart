@@ -123,6 +123,33 @@ StartupWMClass=sameeri
     skip: !Platform.isLinux && !Platform.isWindows,
   );
   test(
+    'two simultaneous starts deliver both invitations to one receiver',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('eri-pair-');
+      final clients = [DesktopLinks(), DesktopLinks()];
+      try {
+        final results = await Future.wait([
+          clients.first.start(['sameeri://u/mika_7'], directory: dir),
+          clients.last.start(['sameeri://u/luna_88'], directory: dir),
+        ]);
+        expect(results, unorderedEquals([true, false]));
+        final receiver = clients[results.indexOf(false)];
+        final links = await receiver.links
+            .take(2)
+            .toList()
+            .timeout(const Duration(seconds: 4));
+        expect(
+          links.map((l) => l.value),
+          unorderedEquals(['@mika_7', '@luna_88']),
+        );
+      } finally {
+        await Future.wait(clients.map((c) => c.close()));
+        await dir.delete(recursive: true);
+      }
+    },
+    skip: !Platform.isLinux && !Platform.isWindows,
+  );
+  test(
     'OAuth screen contains no account tokens, third party scripts or redirects',
     () {
       final page = AccountLogin.returnPage(true, artwork: 'YWJj');

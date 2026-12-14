@@ -1155,7 +1155,7 @@ class _SeekBarState extends State<_SeekBar> {
     super.initState();
     position = widget.controller.displayPosition(widget.controller.player.state.position);
     duration = widget.controller.displayDuration(widget.controller.player.state.duration);
-    partySubscription=widget.controller.watchParty.changes.listen((_){
+    partySubscription=widget.controller.partyChanges?.listen((_){
       if(!mounted)return;
       setState((){
         if(!widget.controller.canControlPlayback){

@@ -30,6 +30,8 @@ node tools/watch_party/serve_web.mjs
 
 La vista local está en `http://127.0.0.1:4318`. Para la comprobación de extremo a extremo, instala `playwright-core` en el entorno de pruebas y establece `ERI_CHROMIUM` con el ejecutable de Chromium antes de ejecutar `node tools/watch_party/verify_web.mjs` en otra terminal. Para verificar la web publicada, define `ERI_WEB_URL=https://eri-watch-party.vercel.app`. La prueba usa una lista pública simulada y un código aleatorio sin una sala asociada.
 
+Con el mismo servidor local, ejecuta `node tools/watch_party/test_catalog_browser.mjs` para comprobar los guardados simultáneos en dos pestañas, la paginación, el historial y la recuperación tras un error. Esta prueba usa un contexto de navegador temporal y respuestas simuladas de AniList.
+
 Publica **solo el contenido de** `build/eri-web` como raíz del proyecto de Vercel sin plantilla de framework. Incluye los recursos optimizados, rutas, cabeceras y la función de vista previa de perfil. Prueba primero las rutas de la tabla y una ruta de alias en una vista previa. En un dominio distinto, ajusta `origin` en [links.js](../tools/watch_party/invite/links.js), las URLs de las etiquetas sociales de [index.html](../tools/watch_party/invite/index.html) y `ERI_PARTY_SITE` en la compilación de escritorio. El sitio no necesita credenciales de Supabase.
 
 ## Recursos

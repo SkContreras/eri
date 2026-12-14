@@ -264,7 +264,9 @@ class PartyCloud {
       }
       final trip = data['trip'];
       final moved = trip is Map && trip['id'] != _tripId;
-      if (navigation != null && trip is Map) {
+      if (navigation != null &&
+          trip is Map &&
+          (!host || _memberRevision == membersAtSend)) {
         _tripId = trip['id'] as String?;
         _awaiting =
             host && data['waiting'] is int && (data['waiting'] as int) > 0;
@@ -422,7 +424,7 @@ class PartyCloud {
                 _people = body['n'] as int;
                 receive({'t': 'count', 'n': _people});
                 // Retrieve aliases via the authenticated room endpoint only.
-                if (_hasRoster) sync();
+                if (_hasRoster || host && navigation != null) sync();
               }
               if (host) _sendFrame();
             case 'trip':

@@ -22,7 +22,15 @@ class DesktopLinks {
   static String _mac(String key, String body) =>
       Hmac(sha256, ascii.encode(key)).convert(utf8.encode(body)).toString();
 
-  Future<bool> start(List<String> args, {Directory? directory}) async {
+  // Unix file locks serialize processes. Serialize callers in this isolate too.
+  static Future<void> _launch = Future.value();
+  Future<bool> start(List<String> args, {Directory? directory}) {
+    final started = _launch.then((_) => _start(args, directory));
+    _launch = started.then<void>((_) {}, onError: (Object _) {});
+    return started;
+  }
+
+  Future<bool> _start(List<String> args, Directory? directory) async {
     if (!Platform.isLinux && !Platform.isWindows) return false;
     final raw = args.where((s) => s.startsWith('sameeri://')).firstOrNull;
     final intent = raw == null ? null : EriLink.parse(raw);
