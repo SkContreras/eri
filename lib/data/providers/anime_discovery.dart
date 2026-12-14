@@ -910,7 +910,7 @@ class AnimeDiscovery {
     return rows;
   }
 
-  static List<Map<dynamic, dynamic>> discoverPages(Map data, int count) {
+  static List<Map<dynamic, dynamic>> discoverPages(Map<dynamic, dynamic> data, int count) {
     final result = <int, Map<dynamic, dynamic>>{};
     var validPages = 0;
     for (var i = 0; i < count; i++) {

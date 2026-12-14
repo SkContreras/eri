@@ -25,6 +25,6 @@ void main() {
     ]}};
     expect(AnimeDiscovery.discoverPages(data, 2).single['id'], 7);
     expect(() => AnimeDiscovery.discoverPages({'t0': null}, 1), throwsStateError);
-    expect(AnimeDiscovery.discoverPages({'t0': {'media': []}}, 1), isEmpty);
+    expect(AnimeDiscovery.discoverPages({'t0': {'media': <Object?>[]}}, 1), isEmpty);
   });
 }

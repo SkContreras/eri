@@ -179,7 +179,7 @@ void main() {
     await arrived.future;
     token.cancel();
     final next = service.load(1, allowNsfw: false);
-    delayed.complete(response({'anime': []}));
+    delayed.complete(response({'anime': <Object?>[]}));
     expect((await first).status, AnimeThemesStatus.disabled);
     expect((await next).status, AnimeThemesStatus.ready);
     expect(requests, 2);

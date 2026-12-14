@@ -55,7 +55,7 @@ void main() {
   test('a matching date cannot override explicit punctuation in metadata', () {
     final catalog = CatalogResults([
       source('a',[row('K-On!!', date:'2024')]),
-    ],'', cachedMedia:[{...anime(1), 'title':{'romaji':'K-On!'}, 'synonyms':[]}]);
+    ],'', cachedMedia:[{...anime(1), 'title':{'romaji':'K-On!'}, 'synonyms':<String>[]}]);
     expect(catalog.titles.single.anilistId, isNull);
     expect(catalog.titles.single.identityConflict, isTrue);
   });
