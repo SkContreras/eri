@@ -83,8 +83,10 @@ class _ViewerPanelState extends State<ViewerPanel> {
   static const mint = Color(0xff80ebd2);
   static const secondary = Color(0xffb8bac9);
 
-  Future<void> save(DiscordOptions value) async {
-    if (busy) return;
+  Future<void> save(DiscordOptions Function(DiscordOptions) apply) async {
+    final current = discord;
+    if (busy || current == null) return;
+    final value = apply(current);
     setState(() {
       busy = true;
       saveFailed = false;
@@ -162,7 +164,9 @@ class _ViewerPanelState extends State<ViewerPanel> {
         toggle(
           t('Compartir actividad en Discord', 'Share activity on Discord'),
           options.active,
-          configured ? (v) => save(options.copyWith(enabled: v)) : null,
+          configured
+              ? (v) => save((current) => current.copyWith(enabled: v))
+              : null,
         ),
         if (!configured)
           Text(
@@ -257,7 +261,7 @@ class _ViewerPanelState extends State<ViewerPanel> {
           toggle(
             t('Título, episodio y progreso', 'Title, episode and progress'),
             options.details,
-            (v) => save(options.copyWith(details: v)),
+            (v) => save((current) => current.copyWith(details: v)),
           ),
           if (options.details)
             toggle(
@@ -266,7 +270,7 @@ class _ViewerPanelState extends State<ViewerPanel> {
                 'Public cover when available',
               ),
               options.artwork,
-              (v) => save(options.copyWith(artwork: v)),
+              (v) => save((current) => current.copyWith(artwork: v)),
             ),
         ],
         if (saveFailed)

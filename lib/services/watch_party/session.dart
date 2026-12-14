@@ -448,7 +448,9 @@ class PartySession {
     }
   }
 
-  Future<void> join(String code) async {
+  void Function(String)? _onJoined;
+
+  Future<void> join(String code, {void Function(String)? onJoined}) async {
     if (!canStart) return;
     final invite = PartyInvite.parse(code);
     if (invite == null) {
@@ -456,6 +458,7 @@ class PartySession {
       return;
     }
     _invite = invite;
+    _onJoined = invite.online ? onJoined : null;
     _set(PartyPhase.connecting);
     await _connect();
   }
@@ -542,6 +545,12 @@ class PartySession {
         _wasConnected = true;
         _failures = 0;
         _set(following ? PartyPhase.waiting : PartyPhase.hosting);
+        // The initial HTTP attempt can fail. Consume the invitation only
+        // after a confirmed join, once, even if a retry made it through.
+        final arrived = joinedRoom;
+        final onJoined = _onJoined;
+        _onJoined = null;
+        if (arrived != null) onJoined?.call(arrived);
         if (following && !online) _probe();
         if (!following && !online && navigates) _sample();
         if (following && !online && _receipt != null) {
@@ -855,6 +864,12 @@ class PartySession {
   }
 
   void _detach({bool leaving = false}) {
+    // The decoder may stall during backoff. Rejoin as pending until a fresh
+    // host snapshot confirms the current episode and local readiness.
+    if (following && _destination?.watching == true) {
+      _receipt = null;
+      _waitingForPlayback = true;
+    }
     _tempo?.clear();
     _checkReady?.cancel();
     _afterSeek?.cancel();
@@ -943,6 +958,7 @@ class PartySession {
     _detach(leaving: result == PartyPhase.idle);
     _clearNavigation();
     _cloudToken = null;
+    _onJoined = null;
     badge = null;
     _wasConnected = false;
     _failures = 0;

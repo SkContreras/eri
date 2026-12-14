@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:jiruhub/services/discord/discord_episode.dart';
 
 import 'settings_input_tile.dart';
@@ -30,11 +31,23 @@ class _DiscordSettingsState extends State<DiscordSettings> {
   Future<void> _tail = Future.value();
   int _pending = 0;
 
+  @override
+  void didUpdateWidget(covariant DiscordSettings oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A completed write can precede the frame with the new options. An
+    // unrelated rebuild with the old options must not roll it back.
+    if (_pending == 0 &&
+        !mapEquals(oldWidget.options.toMap(), options.toMap())) {
+      _last = options;
+    }
+  }
+
   // Apply each switch to the last successful write even when two callbacks
   // came from the same build. A failed write cannot poison the queue.
   Future<void> _edit(DiscordOptions Function(DiscordOptions) apply) {
     final save = widget.save;
-    if (_pending++ == 0) _last = options;
+    _pending++;
+    _last ??= options;
     final op = _tail.then((_) async {
       final next = apply(_last!);
       await save(next);

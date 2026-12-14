@@ -173,6 +173,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(community.loginProvider, 'google');
         expect(find.text('Crear perfil social'), findsOneWidget);
+        // A two-code-point grapheme occupies two positions in the service.
+        await tester.enterText(find.byType(TextField), '👍🏽' * 17);
+        await tester.pump();
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          '👍🏽' * 16,
+        );
+        expect(find.text('32 / 32'), findsOneWidget);
         await tester.enterText(find.byType(TextField), 'Mi nombre');
         expect(find.text('Mi nombre'), findsOneWidget);
         expect(tester.takeException(), isNull);

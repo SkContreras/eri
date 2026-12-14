@@ -47,7 +47,7 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
       invitations.length +
       accepted.where((v) => !_seen.contains(_event(v))).length;
   void markSeen(Iterable<Json> visible) {
-    if (!linked) return;
+    if (!linked || !_foreground) return;
     final events = visible.map(_event).toSet();
     if (events.every(_seen.contains)) return;
     _seen = _seen.intersection(accepted.map(_event).toSet())..addAll(events);
@@ -112,7 +112,35 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
 
   int _readVersion = 0;
   final _reads = <String, ({int version, int count})>{};
-  Future<void> acknowledge(String target, List<int> ids) async {
+  final _readQueue = <String, Future<void>>{};
+  Future<void> acknowledge(String target, List<int> ids) {
+    // Reopening a thread can start a second receipt before the previous
+    // response has arrived. Preserve their order per contact, not globally.
+    final previous = _readQueue[target];
+    final owner = _identity;
+    final cardCode = code;
+    Future<void> send() async {
+      if (previous != null) {
+        try {
+          await previous;
+        } catch (_) {
+          // The new batch can still be acknowledged independently.
+        }
+      }
+      if (owner != _identity || cardCode != code) {
+        throw const SyncFailure('inactive');
+      }
+      await _acknowledge(target, ids);
+    }
+
+    late final Future<void> next;
+    next = send().whenComplete(() {
+      if (identical(_readQueue[target], next)) _readQueue.remove(target);
+    });
+    return _readQueue[target] = next;
+  }
+
+  Future<void> _acknowledge(String target, List<int> ids) async {
     final result = await _query('seen', {'target': target, 'ids': ids});
     final count = result['unread'] as int;
     _reads[target] = (version: ++_readVersion, count: count);
@@ -135,6 +163,7 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     _photos.clear();
     _fetching.clear();
     _reads.clear();
+    _readQueue.clear();
     _joinedRooms.clear();
     visible = false;
     name = null;
@@ -361,6 +390,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
       _run(() => _action(action, args));
   final _joinedRooms = <String>{};
   Future<void> consumeInvitations(String room) async {
+    // A deep link may arrive before the initial roster has been restored.
+    if (code == null && _started) await _startup;
     if (busy) {
       _joinedRooms.add(room);
       return;

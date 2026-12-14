@@ -16,6 +16,81 @@ Future<void> _wait(bool Function() ok) async {
 
 void main() {
   test(
+    'an older all-ready reply cannot release a guest who withdrew',
+    () async {
+      final local = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final connected = Completer<WebSocket>();
+      local.transform(WebSocketTransformer()).listen((ws) {
+        connected.complete(ws);
+        ws.listen((data) {
+          final packet = jsonDecode(data as String) as Map;
+          if (packet['event'] != 'phx_join') return;
+          ws.add(
+            jsonEncode({
+              'event': 'phx_reply',
+              'topic': packet['topic'],
+              'ref': packet['ref'],
+              'payload': {'status': 'ok'},
+            }),
+          );
+        });
+      });
+      final topic = 'b' * 64;
+      final trip = {'id': newPartyKey(), 'box': 'x' * 60};
+      PartyData reply(int n) => {
+        'status': 'ok',
+        'topic': topic,
+        'n': 2,
+        'age': 0,
+        'trip': trip,
+        'waiting': n,
+      };
+      final blocked = Completer<PartyData>();
+      var calls = 0;
+      final waiting = <int>[];
+      final cloud = PartyCloud(
+        host: true,
+        token: newPartyKey(),
+        invite: PartyInvite.internet(newPartyKey()),
+        navigation: () => {'v': 2, 'trip': trip},
+        read: () => null,
+        receive: (event) {
+          if (event['t'] == 'navigation') waiting.add(event['waiting'] as int);
+        },
+        lost: () => fail('lost local connection'),
+        openSocket: () => WebSocket.connect('ws://127.0.0.1:${local.port}'),
+        request: (body) async {
+          calls++;
+          if (calls == 2) return blocked.future;
+          return reply(1);
+        },
+      );
+      addTearDown(() async {
+        if (!blocked.isCompleted) blocked.complete(reply(1));
+        cloud.close(leave: false);
+        if (connected.isCompleted) await (await connected.future).close();
+        await local.close(force: true);
+      });
+      await cloud.start();
+      await _wait(() => cloud.live);
+      cloud.sync();
+      await _wait(() => calls == 2);
+      final peer = await connected.future;
+      peer.add(
+        jsonEncode({
+          'event': 'broadcast',
+          'topic': 'realtime:eri-live:$topic',
+          'payload': {'event': 'seats', 'payload': <String, dynamic>{}},
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      blocked.complete(reply(0));
+      await _wait(() => calls >= 3 && waiting.length >= 2);
+      expect(waiting, [1, 1]);
+    },
+  );
+
+  test(
     'a stale snapshot, transient HTTP failure and dropped socket keep one guest lease',
     () async {
       final local = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

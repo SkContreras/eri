@@ -108,12 +108,13 @@ class _ConversationState extends State<Conversation>
   }
 
   Future<void> _load({String? send}) async {
-    if (sending || send != null && send.trim().isEmpty) return;
+    if (sending ||
+        send != null && (send.trim().isEmpty || send.runes.length > 1000))
+      return;
     _timer?.cancel();
     final version = ++_epoch;
     final draft = widget.draft;
     if (send != null) {
-      if (send.runes.length > 1000) return;
       if (draft.body != send) {
         draft.body = send;
         draft.attempt = newPartyKey();

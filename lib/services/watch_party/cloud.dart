@@ -53,6 +53,7 @@ class PartyCloud {
   String? _channel;
   Timer? _liveSend, _repeat, _snapshotGuard, _settle;
   int _socketFailures = 0, _memberRevision = 0, _liveRevision = 0;
+  int _readinessRevision = 0;
   int _lastSent = -1000;
   bool? _sentPlaying;
   bool _retryHttp = false, _forceSnapshot = false;
@@ -217,6 +218,7 @@ class PartyCloud {
       });
     }
     final membersAtSend = _memberRevision;
+    final readinessAtSend = _readinessRevision;
     final liveAtSend = _liveRevision;
     final force = _forceSnapshot;
     _forceSnapshot = false;
@@ -266,7 +268,9 @@ class PartyCloud {
       final moved = trip is Map && trip['id'] != _tripId;
       if (navigation != null &&
           trip is Map &&
-          (!host || _memberRevision == membersAtSend)) {
+          (!host ||
+              (_memberRevision == membersAtSend &&
+                  _readinessRevision == readinessAtSend))) {
         _tripId = trip['id'] as String?;
         _awaiting =
             host && data['waiting'] is int && (data['waiting'] as int) > 0;
@@ -433,7 +437,12 @@ class PartyCloud {
                 sync();
               }
             case 'seats':
-              if (host && navigation != null) sync();
+              if (host && navigation != null) {
+                // A withdrawal does not change membership. A snapshot already
+                // in flight may still report zero pending guests.
+                _readinessRevision++;
+                sync();
+              }
             case 'refresh':
               // A host on HTTPS fallback still signals a snapshot. Do not
               // ignore its changes just because a previous live frame is fresh.

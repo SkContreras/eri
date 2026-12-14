@@ -7,6 +7,36 @@ import 'package:jiruhub/views/widgets/settings/settings_input_tile.dart';
 import 'package:jiruhub/views/widgets/settings/settings_switch_tile.dart';
 
 void main() {
+  testWidgets('a completed save still wins before the next widget build', (
+    tester,
+  ) async {
+    var options = const DiscordOptions(enabled: true);
+    await tester.pumpWidget(
+      fluent.FluentApp(
+        home: SingleChildScrollView(
+          child: DiscordSettings(
+            options: options,
+            es: true,
+            openPortal: () async {},
+            save: (next) async {
+              options = next;
+            },
+          ),
+        ),
+      ),
+    );
+    final tiles = tester
+        .widgetList<SettingsSwitchTile>(find.byType(SettingsSwitchTile))
+        .toList();
+    await tiles.first.onChanged(false);
+    await tester.idle();
+    expect(options.active, isFalse);
+    await tiles[2].onChanged(false);
+    await tester.idle();
+    expect(options.artwork, isFalse);
+    expect(options.active, isFalse);
+  });
+
   testWidgets(
     'public ID is required, privacy stays editable and changing ID revokes sharing',
     (tester) async {
