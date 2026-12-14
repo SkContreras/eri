@@ -1,6 +1,6 @@
 # Política de Privacidad de Eri
 
-> **Publicado el 12 de diciembre de 2026**
+> **Actualizado el 13 de diciembre de 2026**
 >
 > Algunas funciones descritas están en desarrollo.
 
@@ -26,6 +26,30 @@ Al conectarse a Internet, cada proveedor puede recibir tu dirección IP, la fech
 | Actualizaciones | Para comprobar versiones o descargar una actualización, una extensión o el catálogo sin conexión, Eri puede consultar GitHub y los repositorios configurados. |
 
 La consulta de recomendaciones y la sincronización de tu cuenta son funciones independientes. Por ejemplo, desactivar las recomendaciones en línea no desconecta tu cuenta de AniList.
+
+## Perfiles y sincronización entre dispositivos
+
+El perfil original conserva su biblioteca. Los nuevos perfiles separan los favoritos, el historial, los ajustes y el avance en este equipo. Cualquier persona con acceso a la misma sesión del sistema puede seleccionar un perfil local. Las extensiones instaladas se comparten.
+
+La sincronización se activa por perfil en **Ajustes → Perfiles**. Al confirmarla, Eri cifra en el dispositivo el nombre y el color, los favoritos, el historial, las posiciones y los identificadores necesarios para reconocer series y episodios. La copia puede incluir direcciones de fichas, episodios y portadas. Se excluyen los vídeos descargados, los archivos de captura, las cookies y las credenciales de otras integraciones.
+
+Supabase conserva la copia cifrada, su versión, fechas, identificadores derivados y, en la versión con gestión de dispositivos, el nombre de cada equipo y su última conexión. El almacén seguro del sistema guarda el material de acceso local. Eri conserva la copia compartida hasta que se elimine. Al vincular un perfil se combinan los datos y las eliminaciones pueden propagarse a los demás dispositivos.
+
+Quien reciba un **código de sincronización** válido puede vincular un dispositivo, leer, cambiar o borrar la copia. Los códigos nuevos de tipo ERI-P2 se usan una vez y se sustituyen al generar otro. Los códigos anteriores de tipo ERI-P1 siguen siendo reutilizables. Si copias un código, el sistema puede conservarlo en el portapapeles. Revocar un dispositivo corta sus futuras conexiones a esa biblioteca y deja intactos sus datos locales. Desvincular mantiene la copia remota. **Borrar copia de la nube** la elimina junto con los dispositivos y los contactos vinculados directamente a ella.
+
+## Cuenta social, amigos e invitaciones
+
+Cuando están disponibles, **Entrar con Google** y **Entrar con Discord** abren el navegador para autorizar el acceso. El proveedor y Supabase Auth procesan los datos de identidad autorizados, que pueden incluir identificador, nombre, foto y correo electrónico. Eri usa el identificador de cuenta para recuperar el perfil social y conserva los datos de sesión en el almacén seguro. El proveedor no recibe la clave para descifrar la biblioteca. La conexión social es independiente de Discord Rich Presence.
+
+En **Ajustes → Comunidad** puedes activar un perfil social asociado a tu cuenta o a tu biblioteca sincronizada. Supabase almacena por separado el nombre y color que eliges compartir, un código de amistad, solicitudes, amistades y, si lo autorizas, la hora de actividad para indicar si estás en línea. Quien reciba una solicitud verá tu nombre, color y código de amistad. El estado de conexión se comparte solo con amistades aceptadas y se oculta de inicio. Caduca tras unos 100 segundos sin actualizarse.
+
+Las invitaciones entre amigos contienen el acceso de invitado a una sala, se muestran hasta diez minutos o hasta el cierre de la sala y se retiran mediante una limpieza periódica. El código de amistad es distinto del código de sincronización. **Eliminar perfil social** borra la tarjeta, las solicitudes, amistades e invitaciones de esa identidad. **Cerrar sesión** desconecta la cuenta en ese dispositivo. Para solicitar la eliminación del registro de autenticación en Supabase, utiliza el contacto de esta página. Nunca envíes contraseñas ni códigos privados por correo.
+
+## Salas de Watch Party
+
+Cada participante obtiene el vídeo desde su propia fuente. La sala intercambia un identificador de episodio, el estado del reproductor, la posición, la duración, la velocidad y datos técnicos para mantener la sincronía. El progreso individual se guarda en el perfil de cada participante. Si eliges mostrar tu perfil, los participantes de la sala verán tu nombre y color. Cualquier persona con la invitación válida puede entrar mientras haya cupo.
+
+En salas por Internet, Supabase mantiene temporalmente la pertenencia a la sala y su último estado. La sala caduca tras unos 70 segundos sin actividad del anfitrión o al alcanzar seis horas y se limpia periódicamente. Vercel aloja la página de invitación. Al abrirla, recibe la solicitud web y su dirección IP. El código va en el fragmento del enlace. En red local, los participantes se conectan al dispositivo anfitrión. Si usas un servidor propio, su operador gestiona la conexión. Si compartes un enlace por Discord u otra aplicación, ese servicio y los destinatarios tendrán acceso al mensaje.
 
 ## Qué comparte Discord Rich Presence
 
