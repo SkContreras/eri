@@ -63,6 +63,7 @@ test('Watch Party membership, capacity, expiry and service-only API in PostgreSQ
       'tools/community/devices.sql','tools/community/social.sql',
       'supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql','supabase/migrations/20261214042125_eri_shared_navigation.sql',
       'supabase/migrations/20261214090000_community_consistency.sql',
+      'supabase/migrations/20261214090100_party_readiness.sql',
     ]) sql(migration(path));
     for(const suite of ['test.sql','test_v2.sql']){
       console.log(sql("begin; set local role service_role; "+migration('tools/community/'+suite)+" rollback;"));

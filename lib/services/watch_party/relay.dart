@@ -83,10 +83,14 @@ class PartyRelay {
             _rooms.length >= limit) {
           return false;
         }
-        peer.room = _rooms[id] = _Room(id, peer);
+        peer.room = _rooms[id] = _Room(id, peer, m['v'] == 2);
       } else if (kind == 'join') {
         final room = _rooms[key];
         if (room == null) {
+          peer.send({'t': 'missing'});
+          return false;
+        }
+        if (room.navigation && m['v'] != 2) {
           peer.send({'t': 'missing'});
           return false;
         }
@@ -110,6 +114,13 @@ class PartyRelay {
       return true;
     }
     if (current.host != peer) {
+      if (kind == 'pending' && validKey(m['pending'])) {
+        if (peer.ready == m['pending'] && current.trip?['id'] == peer.ready) {
+          peer.ready = null;
+          current.receipts();
+        }
+        return true;
+      }
       if (kind == 'ready' && validKey(m['ready'])) {
         if (m['ready'] == current.trip?['id'] && peer.ready != m['ready']) {
           peer.ready = m['ready'] as String;
@@ -181,7 +192,8 @@ class PartyRelay {
 }
 
 class _Room {
-  _Room(this.id, this.host);
+  _Room(this.id, this.host, this.navigation);
+  final bool navigation;
   final String id;
   final _Peer host;
   final guests = <int, _Peer>{};

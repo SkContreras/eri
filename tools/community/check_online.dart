@@ -70,6 +70,7 @@ Future<void> main() async {
       }
     }
     final updated = await sa('edit', {
+      'revision': (await sa('list'))['revision'],
       'name': 'Test A',
       'alias': alias,
       'bio': 'Testing',
@@ -96,7 +97,11 @@ Future<void> main() async {
     }
     await denied(
       'not_friends',
-      () => sa('send', {'target': cb, 'message': 'test'}),
+      () => sa('send', {
+        'clientId': newPartyKey(),
+        'target': cb,
+        'message': 'test',
+      }),
     );
     await sa('request', {'target': cb});
     await denied(
@@ -104,11 +109,19 @@ Future<void> main() async {
       () => a.send(x.access, 'invite', {'target': cb, 'room': room}),
     );
     await c.send(y.access, 'accept', {'target': ca});
-    await sa('send', {'target': cb, 'message': 'test'});
+    await sa('send', {
+      'clientId': newPartyKey(),
+      'target': cb,
+      'message': 'test',
+    });
     if ((await sb('list'))['contacts'][0]['unread'] != 1)
       throw StateError('unread');
-    if ((await sb('chat', {'target': ca}))['messages'][0]['text'] != 'test')
-      throw StateError('chat');
+    final thread = await sb('chat', {'target': ca});
+    if (thread['messages'][0]['text'] != 'test') throw StateError('chat');
+    await sb('seen', {
+      'target': ca,
+      'ids': [thread['messages'][0]['id']],
+    });
     if ((await sb('list'))['contacts'][0]['unread'] != 0)
       throw StateError('read');
     stdout.writeln(
@@ -126,7 +139,7 @@ Future<void> main() async {
     if (sent['contacts'][0]['online'] != true) throw StateError('online');
     final received = await c.send(y.access, 'list');
     if (received['contacts'][0]['room'] != room) throw StateError('invitation');
-    await c.send(y.access, 'remove', {'target': ca});
+    await c.send(y.access, 'remove', {'target': ca, 'kind': 'friend'});
     if (((await a.send(x.access, 'list'))['contacts'] as List).isNotEmpty)
       throw StateError('remove');
     stdout.writeln(

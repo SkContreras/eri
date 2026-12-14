@@ -92,8 +92,8 @@ void main() {
       expect(find.textContaining('Ep. 3'), findsOneWidget);
       await press('Restablecer imagen y controles');
       expect(viewer.toMap(), const ViewerOptions().toMap());
-      expect(font, 46);
-      expect(opacity, .5);
+      expect(font, 38);
+      expect(opacity, .7);
       expect(options.active, isTrue);
       await press('Compartir actividad en Discord');
       expect(options.active, isFalse);

@@ -850,7 +850,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing) return;
       await p.play();
       if (closing) return;
-      if (!failed && lease.isActive) {
+      if (!failed && lease.isActive && widget.entry.allowPresence) {
         final entry = widget.entry;
         _discord.attach(p, () => DiscordEpisode.download(
           entry.title, entry.episode, entry.group,

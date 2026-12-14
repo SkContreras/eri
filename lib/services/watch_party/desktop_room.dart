@@ -20,6 +20,7 @@ class DesktopRoom {
   Object? _pageOwner;
   bool _detailReady = false;
   bool Function(PartyDestination)? _play;
+  Future<void> Function()? _reload;
   Route<dynamic>? videoRoute;
   final issue = ValueNotifier<String?>(null);
   int _navigation = 0;
@@ -53,12 +54,14 @@ class DesktopRoom {
     bool Function(PartyDestination) play, {
     required bool ready,
     bool failed = false,
+    Future<void> Function()? reload,
   }) {
     if (!enabled) return;
     _pageOwner = owner;
     _page = detail;
     _detailReady = ready;
     _play = play;
+    _reload = failed ? reload : null;
     if (!session.active) return;
     if (!session.following) {
       if (_player == null && videoRoute == null) {
@@ -78,6 +81,7 @@ class DesktopRoom {
   void hideDetail(Object owner) {
     if (!identical(owner, _pageOwner)) return;
     _play = null;
+    _reload = null;
     _detailReady = false;
     _pageOwner = null;
     // A pushed detail may be popped without changing the shell's URI.
@@ -94,6 +98,7 @@ class DesktopRoom {
     if (!session.following) issue.value = null;
     _pageOwner = null;
     _play = null;
+    _reload = null;
     if (session.active && !session.following) unawaited(session.move(_page!));
   }
 
@@ -204,7 +209,12 @@ class DesktopRoom {
     final target = session.destination;
     if (session.following && target != null) {
       try {
-        await _browse(target);
+        final reload = _reload;
+        if (target.samePage(_page) && !_detailReady && reload != null) {
+          await reload();
+        } else {
+          await _browse(target);
+        }
       } catch (_) {}
       session.confirmDetail();
     }

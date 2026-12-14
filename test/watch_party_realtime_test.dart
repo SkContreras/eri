@@ -105,6 +105,21 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(events.lastWhere((e) => e['t'] == 'count')['n'], 3);
       expect(events.lastWhere((e) => e['t'] == 'state')['frame']['p'], 20000);
+      cloud.sync(force: true);
+      await _wait(
+        () => events.lastWhere((e) => e['t'] == 'state')['frame']['p'] == 10000,
+      );
+      broadcast('frame', {
+        'frame': {...raw, 'p': 21000},
+        'rtt': 60,
+      });
+      await _wait(
+        () => events.lastWhere((e) => e['t'] == 'state')['frame']['p'] == 21000,
+      );
+      broadcast('refresh', {});
+      await _wait(
+        () => events.lastWhere((e) => e['t'] == 'state')['frame']['p'] == 10000,
+      );
       interrupt = true;
       cloud.sync();
       await _wait(() => cloud.recovering);

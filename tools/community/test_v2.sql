@@ -61,6 +61,7 @@ begin
   perform public.eri_community(b,null,'delete_card','{}');
   perform public.eri_community(c,null,'delete_card','{}');
   assert public.eri_party_flow(room,a,'host',null,0,null,trip,null)->>'waiting'='0';
+  assert public.eri_party_exchange('join',room,c,null,0)->>'status'='missing';
   assert public.eri_party_flow(room,b,'join',null,0,null,null,null)->>'waiting'='1';
   assert public.eri_party_flow(room,c,'join',null,0,null,null,null)->>'waiting'='2';
   res:=public.eri_party_flow(room,a,'sync',frame,0,null,trip,null);
@@ -68,6 +69,8 @@ begin
   assert public.eri_party_flow(room,b,'sync',null,0,null,null,left(a,32))->>'waiting'='1';
   assert public.eri_party_flow(room,b,'sync',null,0,null,null,left(a,32))->>'waiting'='1';
   assert public.eri_party_flow(room,c,'sync',null,0,null,null,left(a,32))->>'waiting'='0';
+  assert public.eri_party_flow(room,b,'sync',null,0,null,null,'!'||left(a,32))->>'waiting'='1';
+  assert public.eri_party_flow(room,b,'sync',null,0,null,null,left(a,32))->>'waiting'='0';
   trip:=trip||jsonb_build_object('id',left(b,32));
   assert public.eri_party_flow(room,a,'sync',frame,0,null,trip,null)->>'waiting'='2';
   assert public.eri_party_flow(room,c,'sync',null,0,null,null,left(a,32))->>'waiting'='2';

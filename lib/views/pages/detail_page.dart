@@ -604,11 +604,24 @@ class _DetailPageState extends State<DetailPage> {
         }
         final playlist=PartyPlaylist(package:widget.package,detail:widget.url,group:group,
           episodes:groups[group].urls,canonical:const {});
-        final index=playlist.resolve(target.sourceKey!);
+        var index=playlist.resolve(target.sourceKey!);
+        final catalog=c.unifiedCatalog.value;
+        if(index==null && catalog!=null && target.sourceKey==target.episode){
+          final origin=catalog.episodes.expand((e)=>e.destinations).where((d)=>
+            d.source.package==widget.package && d.source.url==widget.url &&
+            d.group==group && d.timeline==null).firstOrNull;
+          if(origin!=null){
+            final keys=catalog.playlistKeys(origin);
+            index=PartyPlaylist(package:widget.package,detail:widget.url,group:group,
+              episodes:groups[group].urls,canonical:keys).resolve(target.episode!);
+            if(index!=null && !keys.containsKey(index))index=null;
+          }
+        }
         if(index==null){desktop.issue.value='episode';return false;}
         unawaited(_playEpisode(group,index,expected:target));
         return true;
       }, ready: !c.isLoading.value && c.detail!=null && c.sourceAvailable,
+          reload: ()=>c.onRefresh(),
           failed: !c.isLoading.value && (c.detail==null || !c.sourceAvailable));
     });
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -645,7 +658,12 @@ class _DetailPageState extends State<DetailPage> {
       if (mounted && _active && c.sourceAvailable &&
           (expected==null||DesktopRoom.shared.session.following&&DesktopRoom.shared.session.destination==expected) &&
           identical(groups, c.detail?.episodes)) {
-        await c.goWatch(context, groups[group].urls, index, group);
+        final catalog=c.unifiedCatalog.value;
+        final origin=expected==null?null:catalog?.episodes.expand((e)=>e.destinations).where((d)=>
+          d.source.package==widget.package && d.source.url==widget.url && d.group==group &&
+          d.index==index && d.timeline==null && d.episode.url==groups[group].urls[index].url).firstOrNull;
+        await c.goWatch(context, groups[group].urls, index, group,
+          canonicalKeys:origin==null?const {}:catalog!.playlistKeys(origin));
       }
     } finally {
       _openingEpisode = false;

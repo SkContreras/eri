@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/watch_party/cloud.dart';
@@ -243,6 +244,52 @@ void main() {
       expect(server.requests.where((r) => r['action'] == 'host'), hasLength(1));
     },
   );
+
+  test(
+    'an established room can be ended while the transport reconnects',
+    () async {
+      final server = _Server();
+      final host = _Device(server);
+      addTearDown(host.session.dispose);
+      await host.session.hostOnline();
+      final link = host.session.invitation!;
+      expect(host.session.matchesInvitation(link), isTrue);
+      server.offline = true;
+      host.session.changed();
+      await waitFor(() => host.session.canRetry);
+      server.offline = false;
+      await host.session.leave();
+      expect(server.ended, isTrue);
+      expect(server.requests.last['action'], 'leave');
+    },
+  );
+
+  test('leave goes out before a blocked snapshot completes', () async {
+    final gate = Completer<PartyData>();
+    final actions = <String>[];
+    final cloud = PartyCloud(
+      invite: PartyInvite.internet(newPartyKey()),
+      token: newPartyKey(),
+      host: true,
+      read: () => null,
+      receive: (_) {},
+      lost: () {},
+      listen: (_, _) async {},
+      request: (body) async {
+        final action = body['action'] as String;
+        actions.add(action);
+        if (action == 'sync') return gate.future;
+        return {'status': 'ok', 'topic': 'a' * 64, 'n': 1};
+      },
+    );
+    await cloud.start();
+    cloud.sync();
+    await waitFor(() => actions.contains('sync'));
+    cloud.close(leave: true);
+    await cloud.done.timeout(const Duration(seconds: 1));
+    expect(actions, ['host', 'sync', 'leave']);
+    gate.complete({'status': 'end'});
+  });
 
   test('leave during backoff prevents a scheduled rejoin', () {
     fakeAsync((time) {

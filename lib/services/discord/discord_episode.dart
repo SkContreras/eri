@@ -205,7 +205,11 @@ class DiscordEpisode {
           'Ep. $name'
         else
           name,
-      if (time.playing)
+      if (time.waiting)
+        (es ? 'Esperando a la sala' : 'Waiting for the room')
+      else if (time.buffering)
+        (es ? 'Cargando' : 'Buffering')
+      else if (time.playing)
         (es ? 'Reproduciendo' : 'Playing')
       else
         (es ? 'En pausa' : 'Paused'),
@@ -235,6 +239,8 @@ class DiscordEpisode {
 class PresenceTime {
   PresenceTime({
     required this.playing,
+    this.buffering = false,
+    this.waiting = false,
     required int seconds,
     required int duration,
     required double speed,
@@ -244,13 +250,16 @@ class PresenceTime {
     position = seconds.clamp(0, total > 0 ? total : 604800).toInt();
     start = now - (position / rate).round();
   }
-  final bool playing;
+  final bool playing, buffering, waiting;
   final int total;
   final double rate;
   late final int position, start;
 
   bool sameDisplay(PresenceTime other, {required bool details}) {
-    if (playing != other.playing) return false;
+    if (playing != other.playing ||
+        buffering != other.buffering ||
+        waiting != other.waiting)
+      return false;
     if (!details) return true;
     if (total != other.total || rate != other.rate) return false;
     return playing

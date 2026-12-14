@@ -194,6 +194,10 @@ class _ViewerPanelState extends State<ViewerPanel> {
                   'Connecting to Discord…',
                 ),
                 DiscordLink.sent => t('Enviado a Discord', 'Sent to Discord'),
+                DiscordLink.rejected => t(
+                  'Discord rechazó la actividad. Revisa el ID de la aplicación en Ajustes.',
+                  'Discord rejected the activity. Check the application ID in Settings.',
+                ),
                 DiscordLink.unavailable => t(
                   'Abre Discord de escritorio. Eri volverá a intentarlo.',
                   'Open Discord on desktop. Eri will retry.',
@@ -414,10 +418,6 @@ class _ViewerPanelState extends State<ViewerPanel> {
                           ),
                           onPressed: () {
                             widget.apply(const ViewerOptions());
-                            if (!widget.styled) {
-                              widget.onSize(46);
-                              widget.onOpacity(.5);
-                            }
                           },
                         ),
                       ),

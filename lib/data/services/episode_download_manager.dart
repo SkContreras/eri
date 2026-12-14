@@ -53,7 +53,7 @@ class EpisodeDownloadRequest {
   EpisodeDownloadRequest({required List<Object?> identity, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
     List<Object?>? seriesIdentity, Iterable<List<Object?>> aliasIdentities = const [],
-    this.canonical = false, this.lowData = false})
+    this.canonical = false, this.lowData = false, this.allowPresence=false})
     : id = hashIdentity(identity),
       seriesKey = hashIdentity(seriesIdentity ?? identity),
       aliases = Set.unmodifiable(aliasIdentities.take(64).map(hashIdentity)),
@@ -61,12 +61,12 @@ class EpisodeDownloadRequest {
   EpisodeDownloadRequest.restore({required this.id, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
     required this.seriesKey, Set<String> aliases = const {}, this.canonical = false,
-    this.lowData = false}) : candidates = List.unmodifiable(candidates),
+    this.lowData = false,this.allowPresence=false}) : candidates = List.unmodifiable(candidates),
     aliases = Set.unmodifiable(aliases);
   final String id, title, group, episode, seriesKey;
   final Set<String> aliases;
   final List<DownloadCandidate> candidates;
-  final bool canonical, lowData;
+  final bool canonical, lowData, allowPresence;
   static String hashIdentity(List<Object?> identity) =>
     sha256.convert(utf8.encode(jsonEncode(identity))).toString();
   static bool validHash(Object? value) => value is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
@@ -74,12 +74,14 @@ class EpisodeDownloadRequest {
 
 class DownloadEntry {
   DownloadEntry({required this.id, required this.title, required this.group,
-    required this.episode, String? seriesKey, this.canonicalId,
+    required this.episode, this.allowPresence=false, String? seriesKey, this.canonicalId,
     Iterable<String> aliases = const []})
     : seriesKey = seriesKey ?? id, aliases = aliases.toSet();
   final String id;
   String title, group, episode, seriesKey;
   String? canonicalId;
+  // Older journals cannot establish whether a source was marked adult.
+  bool allowPresence;
   final Set<String> aliases;
   DownloadState state = DownloadState.queued;
   int received = 0;
@@ -100,7 +102,7 @@ class DownloadEntry {
     (received / total!).clamp(0.0, 1.0).toDouble();
 
   Map<String, Object?> toJson() => {
-    'version': 1, 'id': id, 'title': title, 'group': group, 'episode': episode,
+    'version': 1, 'id': id, 'allowPresence':allowPresence, 'title': title, 'group': group, 'episode': episode,
     'seriesKey': seriesKey, 'canonicalId': canonicalId, 'aliases': aliases.toList(),
     'state': state.name, 'received': received, 'total': total, 'error': error,
     'entry': entry, 'audio': audio, 'position': position, 'created': created.toIso8601String(),
@@ -112,7 +114,7 @@ class DownloadEntry {
   static DownloadEntry fromJson(Map<String, dynamic> json, String id) {
     if (json['version'] != 1 || json['id'] != id) throw const FormatException();
     final key = json['seriesKey'], canonical = json['canonicalId'], aliases = json['aliases'];
-    final value = DownloadEntry(id: id, title: json['title'] as String,
+    final value = DownloadEntry(id: id, allowPresence:json['allowPresence']==true, title: json['title'] as String,
       group: json['group'] as String, episode: json['episode'] as String,
       seriesKey: EpisodeDownloadRequest.validHash(key) ? key as String : id,
       canonicalId: EpisodeDownloadRequest.validHash(canonical) ? canonical as String : null,
@@ -246,6 +248,10 @@ class EpisodeDownloadManager extends ChangeNotifier {
 
   bool _adopt(DownloadEntry entry, EpisodeDownloadRequest request) {
     var changed = false;
+    if (entry.allowPresence && !request.allowPresence) {
+      entry.allowPresence=false;
+      changed=true;
+    }
     if (request.canonical && entry.canonicalId == null) {
       entry.canonicalId = request.id;
       entry.seriesKey = request.seriesKey;
@@ -435,7 +441,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
             final candidates = rows.take(12).map(DownloadCandidate.fromRetryJson)
               .whereType<DownloadCandidate>().toList();
             if (candidates.isNotEmpty) {
-              _requests[id] = EpisodeDownloadRequest.restore(id: id, title: value.title,
+              _requests[id] = EpisodeDownloadRequest.restore(id: id, title: value.title,allowPresence:value.allowPresence,
                 group: value.group, episode: value.episode, candidates: candidates,
                 seriesKey: value.seriesKey, aliases: value.aliases,
                 canonical: value.canonicalId == id, lowData: data['lowData'] == true);
@@ -526,7 +532,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       reconcile(request);
       return;
     }
-    final e = prior ?? DownloadEntry(id: request.id, title: request.title,
+    final e = prior ?? DownloadEntry(id: request.id, title: request.title,allowPresence:request.allowPresence,
       group: request.group, episode: request.episode, seriesKey: request.seriesKey,
       canonicalId: request.canonical ? request.id : null, aliases: request.aliases);
     _adopt(e, request);

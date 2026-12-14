@@ -32,6 +32,14 @@ Future<void> until(bool Function() check) async {
 }
 
 void main() {
+  test('offline presence requires a recorded non-adult source',(){
+    final json=DownloadEntry(id:'example',title:'Test',group:'1',episode:'1',allowPresence:true).toJson();
+    expect(DownloadEntry.fromJson(json,'example').allowPresence,isTrue);
+    json.remove('allowPresence');
+    expect(DownloadEntry.fromJson(json,'example').allowPresence,isFalse);
+    json['allowPresence']=false;
+    expect(DownloadEntry.fromJson(json,'example').allowPresence,isFalse);
+  });
   late Directory temp;
   late HttpServer server;
   late Uri base;

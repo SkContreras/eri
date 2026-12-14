@@ -46,12 +46,12 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
       requests.length +
       invitations.length +
       accepted.where((v) => !_seen.contains(_event(v))).length;
-  void markSeen() {
+  void markSeen(Iterable<Json> visible) {
     if (!linked) return;
-    final events = accepted.map(_event).toSet();
+    final events = visible.map(_event).toSet();
     if (events.every(_seen.contains)) return;
-    _seen = events;
-    JiruHubStorage.settings.put(_seenKey, events.toList()).ignore();
+    _seen = _seen.intersection(accepted.map(_event).toSet())..addAll(events);
+    JiruHubStorage.settings.put(_seenKey, _seen.toList()).ignore();
     notifyListeners();
   }
 
@@ -135,6 +135,7 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     _photos.clear();
     _fetching.clear();
     _reads.clear();
+    _joinedRooms.clear();
     visible = false;
     name = null;
     code = null;
@@ -270,6 +271,11 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
       notifyListeners();
+      if (!busy && _joinedRooms.isNotEmpty) {
+        final next = _joinedRooms.first;
+        _joinedRooms.remove(next);
+        unawaited(consumeInvitations(next));
+      }
     }
     return false;
   }
@@ -349,7 +355,12 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> act(String action, [Json args = const {}]) =>
       _run(() => _action(action, args));
+  final _joinedRooms = <String>{};
   Future<void> consumeInvitations(String room) async {
+    if (busy) {
+      _joinedRooms.add(room);
+      return;
+    }
     final owner = code;
     if (owner == null) return;
     for (final invite in invitations.where((e) => e['room'] == room).toList()) {

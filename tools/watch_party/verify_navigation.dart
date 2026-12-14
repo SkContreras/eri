@@ -139,6 +139,18 @@ Future<void> verifyNavigation({
     );
     await host.go(ep(1));
     await checkWait(0);
+    if (b.room.phase == PartyPhase.synced)
+      throw StateError('Slow decoder announced sync');
+    a.ready = false;
+    a.room.confirmPlayback();
+    await until(() => host.room.waitingFor == 2, 'guest withdrew readiness');
+    b.ready = true;
+    b.room.changed();
+    await until(() => host.room.waitingFor == 1, 'another guest ready');
+    if (host.playing)
+      throw StateError('Playback resumed with a stalled decoder');
+    a.ready = true;
+    a.room.confirmPlayback();
     b.ready = true;
     b.room.changed();
     await until(

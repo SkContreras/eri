@@ -10,7 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'desktop_ipc.dart';
 import 'discord_episode.dart';
 
-enum DiscordLink { idle, connecting, sent, unavailable }
+enum DiscordLink { idle, connecting, sent, unavailable, rejected }
 
 /// A local receipt for the last IPC write. Never keep the source media,
 /// account data, error payloads or a previously disabled title here.
@@ -84,7 +84,10 @@ class DiscordSender {
         ).timeout(const Duration(seconds: 4));
         if (_closed || !identical(_rpc, rpc)) return;
         _errors = rpc.onError.listen((_) {
-          if (identical(_rpc, rpc)) _lost();
+          if (identical(_rpc, rpc)) {
+            notify?.call(const DiscordActivity(DiscordLink.rejected));
+            unawaited(close());
+          }
         });
         _disconnect = rpc.onDisconnected.listen((_) {
           if (identical(_rpc, rpc)) _lost();
@@ -182,6 +185,8 @@ class DiscordPlayback {
     DiscordEpisode Function() metadata, {
     bool download = false,
     double Function()? playbackSpeed,
+    bool Function()? waiting,
+    Stream<void>? roomChanges,
   }) {
     if (!supported) return;
     final previous = _owner;
@@ -200,7 +205,15 @@ class DiscordPlayback {
         );
         if (!options.active || (download && !options.downloads)) return;
         final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
-        _listen(player, metadata(), options, es, playbackSpeed);
+        _listen(
+          player,
+          metadata(),
+          options,
+          es,
+          playbackSpeed,
+          waiting,
+          roomChanges,
+        );
       } catch (_) {
         unawaited(_stop());
       }
@@ -225,6 +238,8 @@ class DiscordPlayback {
     DiscordOptions options,
     bool es,
     double Function()? playbackSpeed,
+    bool Function()? waiting,
+    Stream<void>? roomChanges,
   ) {
     final revision = ++_revision;
     int? lastSecond;
@@ -250,9 +265,12 @@ class DiscordPlayback {
           if (revision == _revision && _sender != null) activity.value = update;
         },
       );
+      final held = waiting?.call() == true;
       sender.update(
         PresenceTime(
-          playing: state.playing && !state.buffering,
+          playing: state.playing && !state.buffering && !held,
+          buffering: state.buffering && !held,
+          waiting: held,
           seconds: episode.seconds(state.position),
           duration: episode.duration(state.duration),
           // Temporary room drift corrections do not change viewing speed.
@@ -262,6 +280,7 @@ class DiscordPlayback {
       );
     }
 
+    if (roomChanges != null) _events.add(roomChanges.listen((_) => publish()));
     final events = player.stream;
     for (final stream in <Stream<dynamic>>[
       events.playing,

@@ -104,6 +104,34 @@ class _Player extends PlatformPlayer {
 }
 
 void main() {
+  test('waiting and buffering do not report a user pause', () {
+    final loading = PresenceTime(
+      playing: false,
+      buffering: true,
+      seconds: 4,
+      duration: 30,
+      speed: 1,
+      now: 100,
+    );
+    final waiting = PresenceTime(
+      playing: false,
+      waiting: true,
+      seconds: 4,
+      duration: 30,
+      speed: 1,
+      now: 100,
+    );
+    expect(
+      first.render(options, loading, es: true).state,
+      contains('Cargando'),
+    );
+    expect(
+      first.render(options, waiting, es: true).state,
+      contains('Esperando'),
+    );
+    expect(loading.sameDisplay(waiting, details: false), isFalse);
+    expect(first.render(options, waiting, es: true).timestamps, isNull);
+  });
   final settings = _Settings();
   setUpAll(() => JiruHubStorage.settings = settings);
   tearDownAll(() => settings.changes.close());
@@ -318,7 +346,7 @@ void main() {
     timeout: const Timeout(Duration(seconds: 25)),
   );
 
-  testWidgets('Discord IPC rejection clears the preview and waits to retry', (
+  testWidgets('Discord IPC rejection stops retries for this activity', (
     tester,
   ) async {
     final rpc = _Rpc();
@@ -337,11 +365,12 @@ void main() {
       const DiscordErrorEvent(errorCode: 4000, message: 'Bad activity'),
     );
     await tester.pump();
-    expect(events.last.link, DiscordLink.unavailable);
+    expect(events.last.link, DiscordLink.rejected);
     expect(events.last.title, isNull);
-    await sender.close();
+    sender.update(time(109));
     await tester.pump(const Duration(minutes: 1));
     expect(rpc.connections, 1);
+    await sender.close();
   });
 
   test(

@@ -184,7 +184,11 @@ class PartyCloud {
     _queue(true);
   }
 
-  void sync() => _queue(false);
+  void sync({bool force = false}) {
+    _forceSnapshot |= force;
+    _queue(false);
+  }
+
   void _queue(bool publish) {
     if (_closed) return;
     _pending = true;
@@ -431,7 +435,7 @@ class PartyCloud {
             case 'refresh':
               // A host on HTTPS fallback still signals a snapshot. Do not
               // ignore its changes just because a previous live frame is fresh.
-              if (!host && _time.elapsedMilliseconds - _lastLive > 2000) {
+              if (!host) {
                 _forceSnapshot = true;
                 sync();
               }
@@ -508,13 +512,16 @@ class PartyCloud {
     _retry?.cancel();
     _heartbeat?.cancel();
     _socket?.close().ignore();
-    if (!_busy) unawaited(_finish());
+    unawaited(_finish());
   }
 
+  bool _finishing = false;
   Future<void> _finish() async {
+    if (_finishing) return;
+    _finishing = true;
     if (_leave) {
       try {
-        await _post(_body('leave')).timeout(const Duration(seconds: 10));
+        await _post(_body('leave')).timeout(const Duration(milliseconds: 2700));
       } catch (_) {
         // The server also expires disconnected participants.
       }

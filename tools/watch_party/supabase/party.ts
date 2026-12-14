@@ -23,7 +23,7 @@ export async function partyInput(value: unknown) {
         p > d || typeof a !== 'boolean' || typeof r !== 'number' || !Number.isFinite(r) ||
         r < 0.25 || r > 3) return null;
   }
-  const {badge,v,trip=null,ready=null} = value as Record<string,unknown>;
+  const {badge,v,trip=null,ready=null,pending=null} = value as Record<string,unknown>;
   if(badge!=null && (!Array.isArray(badge)||badge.length!==2||typeof badge[0]!=='string'||
     !badge[0].trim()||Array.from(badge[0]).length>32||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(badge[0])||
     !Number.isInteger(badge[1])||badge[1]<0||badge[1]>5))return null;
@@ -34,7 +34,8 @@ export async function partyInput(value: unknown) {
     if(!valid(id)||typeof box!=='string'||!/^[A-Za-z0-9_-]{40,1024}$/.test(box))return null;
   }
   if(ready!==null&&(room===derived||!valid(ready)))return null;
-  const flow=v===2?{p_badge:badge??null,p_trip:trip,p_ready:ready}:badge!==undefined?{p_badge:badge}:{};
+  if(pending!==null&&(v!==2||room===derived||ready!==null||!valid(pending)))return null;
+  const flow=v===2?{p_badge:badge??null,p_trip:trip,p_ready:pending===null?ready:'!'+pending}:badge!==undefined?{p_badge:badge}:{};
   return {...flow,p_action:action,p_room:hex(await hash(room)),p_member:hex(member),p_frame:frame,p_delay:delay};
 }
 

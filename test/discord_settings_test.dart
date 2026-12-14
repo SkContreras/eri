@@ -42,6 +42,16 @@ void main() {
       await tester.tap(find.byType(fluent.ToggleSwitch).first);
       await tester.pumpAndSettle();
       expect(options.active, isTrue);
+      final switches = tester
+          .widgetList<SettingsSwitchTile>(find.byType(SettingsSwitchTile))
+          .toList();
+      final disable = switches.first.onChanged(false);
+      final changeArtwork = switches[2].onChanged(false);
+      await disable;
+      await changeArtwork;
+      await tester.pumpAndSettle();
+      expect(options.active, isFalse);
+      expect(options.artwork, isFalse);
       await tester.tap(find.text('Mostrar título, episodio y progreso'));
       await tester.pumpAndSettle();
       expect(options.details, isFalse);

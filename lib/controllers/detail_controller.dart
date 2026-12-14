@@ -745,6 +745,7 @@ class DetailPageController extends GetxController {
     }
     final ids = _sourceDownloadIds(package,url,group,index,g,ep);
     return EpisodeDownloadRequest(
+      allowPresence: !rt.extension.nsfw,
       identity: ids.first, aliasIdentities: ids.skip(1),
       seriesIdentity: ['source-series',package,url],
       title: selected.title, group: g.title, episode: ep.name,
@@ -790,6 +791,7 @@ class DetailPageController extends GetxController {
       }
     }
     return EpisodeDownloadRequest(
+      allowPresence: compatible.every((d)=>ExtensionUtils.runtimes[d.source.package]?.extension.nsfw==false),
       identity: ['canonical-v2',episode.key.releaseId,episode.key.number,first.audio.name,
         if(first.audio==CatalogAudio.other||first.audio==CatalogAudio.unknown)first.audioLabel.trim().toLowerCase(),
         first.edition.name,if(unknown)[first.source.package,first.source.url,first.group,first.episode.url]],

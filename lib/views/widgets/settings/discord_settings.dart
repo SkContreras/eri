@@ -5,7 +5,7 @@ import 'settings_input_tile.dart';
 import 'settings_switch_tile.dart';
 import 'settings_tile.dart';
 
-class DiscordSettings extends StatelessWidget {
+class DiscordSettings extends StatefulWidget {
   const DiscordSettings({
     super.key,
     required this.options,
@@ -19,7 +19,32 @@ class DiscordSettings extends StatelessWidget {
   final Future<void> Function(DiscordOptions) save;
   final Future<void> Function() openPortal;
 
-  String _t(String spanish, String english) => es ? spanish : english;
+  @override
+  State<DiscordSettings> createState() => _DiscordSettingsState();
+}
+
+class _DiscordSettingsState extends State<DiscordSettings> {
+  String _t(String spanish, String english) => widget.es ? spanish : english;
+  DiscordOptions get options => widget.options;
+  DiscordOptions? _last;
+  Future<void> _tail = Future.value();
+  int _pending = 0;
+
+  // Apply each switch to the last successful write even when two callbacks
+  // came from the same build. A failed write cannot poison the queue.
+  Future<void> _edit(DiscordOptions Function(DiscordOptions) apply) {
+    final save = widget.save;
+    if (_pending++ == 0) _last = options;
+    final op = _tail.then((_) async {
+      final next = apply(_last!);
+      await save(next);
+      _last = next;
+    });
+    _tail = op.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      _pending--;
+    });
+    return op;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +68,8 @@ class DiscordSettings extends StatelessWidget {
                 ),
           enabled: configured,
           buildValue: () => options.active,
-          onChanged: (value) => save(options.copyWith(enabled: value)),
+          onChanged: (value) =>
+              _edit((current) => current.copyWith(enabled: value)),
         ),
         SettingsIntpuTile(
           title: 'Discord Application ID',
@@ -64,8 +90,8 @@ class DiscordSettings extends StatelessWidget {
                   'El ID debe contener entre 17 y 20 dígitos.',
                   'The ID must contain 17 to 20 digits.',
                 ),
-          onChanged: (input) => save(
-            options.copyWith(
+          onChanged: (input) => _edit(
+            (current) => current.copyWith(
               applicationId: input.trim().isEmpty
                   ? DiscordOptions.buildId
                   : input.trim(),
@@ -83,7 +109,7 @@ class DiscordSettings extends StatelessWidget {
               'Copy the Application ID from General Information.',
             ),
             trailing: const Icon(FluentIcons.open_in_new_tab),
-            onTap: openPortal,
+            onTap: widget.openPortal,
           ),
         SettingsSwitchTile(
           title: _t(
@@ -95,7 +121,8 @@ class DiscordSettings extends StatelessWidget {
             'Turn off to show only playing or paused.',
           ),
           buildValue: () => options.details,
-          onChanged: (value) => save(options.copyWith(details: value)),
+          onChanged: (value) =>
+              _edit((current) => current.copyWith(details: value)),
         ),
         if (options.details)
           SettingsSwitchTile(
@@ -105,7 +132,8 @@ class DiscordSettings extends StatelessWidget {
               'Discord receives the public cover address when available.',
             ),
             buildValue: () => options.artwork,
-            onChanged: (value) => save(options.copyWith(artwork: value)),
+            onChanged: (value) =>
+                _edit((current) => current.copyWith(artwork: value)),
           ),
         SettingsSwitchTile(
           title: _t(
@@ -117,7 +145,8 @@ class DiscordSettings extends StatelessWidget {
             'Allow activity sharing for downloaded episodes too.',
           ),
           buildValue: () => options.downloads,
-          onChanged: (value) => save(options.copyWith(downloads: value)),
+          onChanged: (value) =>
+              _edit((current) => current.copyWith(downloads: value)),
         ),
       ],
     );
