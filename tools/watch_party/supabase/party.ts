@@ -23,11 +23,19 @@ export async function partyInput(value: unknown) {
         p > d || typeof a !== 'boolean' || typeof r !== 'number' || !Number.isFinite(r) ||
         r < 0.25 || r > 3) return null;
   }
-  const {badge} = value as Record<string,unknown>;
+  const {badge,v,trip=null,ready=null} = value as Record<string,unknown>;
   if(badge!=null && (!Array.isArray(badge)||badge.length!==2||typeof badge[0]!=='string'||
     !badge[0].trim()||Array.from(badge[0]).length>32||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(badge[0])||
     !Number.isInteger(badge[1])||badge[1]<0||badge[1]>5))return null;
-  return {...(badge!==undefined?{p_badge:badge}:{}),p_action:action,p_room:hex(await hash(room)),p_member:hex(member),p_frame:frame,p_delay:delay};
+  if((trip!==null||ready!==null)&&v!==2)return null;
+  if(trip!==null){
+    if(room!==derived||typeof trip!=='object'||Object.keys(trip).length!==2)return null;
+    const {id,box}=trip as Record<string,unknown>;
+    if(!valid(id)||typeof box!=='string'||!/^[A-Za-z0-9_-]{40,1024}$/.test(box))return null;
+  }
+  if(ready!==null&&(room===derived||!valid(ready)))return null;
+  const flow=v===2?{p_badge:badge??null,p_trip:trip,p_ready:ready}:badge!==undefined?{p_badge:badge}:{};
+  return {...flow,p_action:action,p_room:hex(await hash(room)),p_member:hex(member),p_frame:frame,p_delay:delay};
 }
 
 function answer(status: string, code: number) {
@@ -36,13 +44,13 @@ function answer(status: string, code: number) {
 
 export async function handle(request: Request) {
   if (request.method !== 'POST') return answer('invalid',405);
-  if (!request.body || Number(request.headers.get('content-length')) > 1024) return answer('invalid',400);
+  if (!request.body || Number(request.headers.get('content-length')) > 2048) return answer('invalid',400);
   try {
     const allowed = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}');
     const key = request.headers.get('apikey');
     if (!key || !Object.values(allowed).includes(key)) return answer('denied',401);
     const reader = request.body.getReader();
-    const buffer = new Uint8Array(1024);
+    const buffer = new Uint8Array(2048);
     let size = 0;
     while (true) {
       const {value,done} = await reader.read();
@@ -63,7 +71,7 @@ export async function handle(request: Request) {
     if (!data) return answer('invalid',400);
     const secret = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
     if (!secret) return answer('unavailable',503);
-    const response = await fetch(Deno.env.get('SUPABASE_URL') + ('p_badge' in data ? '/rest/v1/rpc/eri_party_roster':'/rest/v1/rpc/eri_party_exchange'), {
+    const response = await fetch(Deno.env.get('SUPABASE_URL') + ('p_trip' in data ? '/rest/v1/rpc/eri_party_flow' : 'p_badge' in data ? '/rest/v1/rpc/eri_party_roster':'/rest/v1/rpc/eri_party_exchange'), {
       method: 'POST', headers:{'Content-Type':'application/json','apikey':secret},
       body: JSON.stringify(data), signal: AbortSignal.timeout(4500), redirect: 'error',
     });

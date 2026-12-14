@@ -38,6 +38,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  // System.exitApplication posts WM_QUIT directly when a second instance
+  // hands an invitation to the first. Run OnDestroy while COM, the derived
+  // window and its plugin registrars are still available on this path too.
+  window.Destroy();
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

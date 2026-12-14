@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/views/community/profile_art.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:jiruhub/services/profiles/community.dart';
@@ -46,6 +48,7 @@ class WatchPartyButton extends StatelessWidget {
           ),
           onPressed: () => showDialog<void>(
             context: context,
+            routeSettings: const RouteSettings(name: 'eri/video-room'),
             builder: (_) => WatchPartyDialog(
               session: session,
               es: JiruHubStorage.getSetting(SettingKey.language) == 'es',
@@ -57,10 +60,82 @@ class WatchPartyButton extends StatelessWidget {
   );
 }
 
+/// Remains visible when the normal player controls fade away. The host can
+/// always inspect the room or leave if a guest cannot resolve this episode.
+class WaitingForRoom extends StatelessWidget {
+  const WaitingForRoom({super.key, required this.session});
+  final PartySession session;
+  @override
+  Widget build(BuildContext context) => StreamBuilder<void>(
+    stream: session.changes,
+    builder: (context, _) {
+      if (!session.active || !session.holding) return const SizedBox.shrink();
+      final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
+      final count = session.waitingFor;
+      final text = count == 0
+          ? (es ? 'Preparando tu episodio…' : 'Preparing your episode…')
+          : es
+          ? 'Esperando a $count ${count == 1 ? "invitado" : "invitados"}…'
+          : 'Waiting for $count ${count == 1 ? "guest" : "guests"}…';
+      return Material(
+        color: const Color(0xe91c2030),
+        borderRadius: BorderRadius.circular(24),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: () => showDialog<void>(
+            context: context,
+            routeSettings: const RouteSettings(name: 'eri/video-room'),
+            builder: (_) => WatchPartyDialog(session: session, es: es),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Color(0xff74e4ce),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    text,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.groups_rounded,
+                  color: Color(0xff74e4ce),
+                  size: 20,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 enum _Mode { internet, local, join, remote }
 
 class WatchPartyDialog extends StatefulWidget {
-  const WatchPartyDialog({super.key, required this.session, required this.es});
+  const WatchPartyDialog({
+    super.key,
+    required this.session,
+    required this.es,
+    this.startJoining = false,
+    this.invitation,
+  });
+  final bool startJoining;
+  final String? invitation;
   final PartySession session;
   final bool es;
   @override
@@ -75,12 +150,36 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   InternetAddress? chosen;
   String? warning;
   bool copied = false, reveal = false, shareProfile = false;
+  bool _fromInvitation = false;
   String t(String es, String en) => widget.es ? es : en;
 
   @override
   void dispose() {
     input.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startJoining) mode = _Mode.join;
+    if (widget.invitation != null) {
+      input.text = widget.invitation!;
+      _fromInvitation = PartyInvite.parse(input.text)?.online == true;
+    }
+  }
+
+  Future<void> _join(String invitation) async {
+    await room.join(invitation);
+    if (!mounted || !room.following || !room.navigates) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive && route is PopupRoute) {
+      if (route.isCurrent) {
+        Navigator.pop(context);
+      } else {
+        route.navigator?.removeRoute(route);
+      }
+    }
   }
 
   Future<void> createLocal() async {
@@ -133,7 +232,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     }
     final profile = JiruHubDirectory.profiles?.active;
     room.badge = shareProfile && profile != null
-        ? PartyBadge(profile.name, profile.color)
+        ? PartyBadge(Community.shared.name ?? profile.name, profile.color)
         : null;
     switch (mode) {
       case _Mode.internet:
@@ -160,7 +259,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
           );
           return;
         }
-        unawaited(room.join(input.text));
+        unawaited(_join(input.text));
       case _Mode.remote:
         final uri = PartyInvite.server(input.text.trim());
         if (uri == null || uri.scheme != 'wss') {
@@ -179,10 +278,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   String status() => switch (room.phase) {
     PartyPhase.hosting => t('Eres el anfitrión', 'You are the host'),
     PartyPhase.connecting => t('Conectando…', 'Connecting…'),
-    PartyPhase.waiting => t(
-      'Esperando al reproductor…',
-      'Waiting for playback…',
-    ),
+    PartyPhase.waiting => t('Siguiendo al anfitrión…', 'Following the host…'),
     PartyPhase.synced => t(
       'En sincronía con el anfitrión',
       'In sync with the host',
@@ -211,10 +307,16 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       'La sala no existe o ha terminado.',
       'The room was not found or has ended.',
     ),
-    PartyPhase.mismatch => t(
-      'No se encontró una versión compatible. Sal de la sala, abre el mismo episodio y vuelve a unirte.',
-      'No compatible episode found. Leave, open the same episode and rejoin.',
-    ),
+    PartyPhase.mismatch =>
+      room.navigates
+          ? t(
+              'Aún no estás en sincronía. El grupo está esperando.',
+              'You are not in sync yet. The group is waiting.',
+            )
+          : t(
+              'No se encontró una versión compatible. Sal de la sala, abre el mismo episodio y vuelve a unirte.',
+              'No compatible episode found. Leave, open the same episode and rejoin.',
+            ),
     PartyPhase.idle => '',
   };
 
@@ -330,8 +432,8 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
               Text(
                 inviting
                     ? t(
-                        'Añade amigos en Comunidad.',
-                        'Add friends under Community.',
+                        'Usa el botón Amigos de la barra superior.',
+                        'Use Friends in the top bar.',
                       )
                     : t(
                         'No hay invitaciones activas.',
@@ -341,13 +443,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
             for (final p in contacts)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: CircleAvatar(
-                  backgroundColor: profileColors[p['color'] as int],
-                  child: Text(
-                    (p['name'] as String).characters.first.toUpperCase(),
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
+                leading: ProfileArt(p),
                 title: Text(
                   p['name'] as String,
                   overflow: TextOverflow.ellipsis,
@@ -363,6 +459,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                             setState(() {
                               mode = _Mode.join;
                               input.text = 'ERI2.${p["room"]}';
+                              _fromInvitation = true;
                               warning = null;
                             });
                             return;
@@ -371,8 +468,9 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                             'target': p['code'],
                             'room': roomCode,
                           });
-                          if (ok && mounted)
+                          if (ok && mounted) {
                             setState(() => _sent = p['code'] as String);
+                          }
                         },
                   child: Text(
                     !inviting
@@ -391,14 +489,41 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
 
   List<Widget> setup() {
     final invite = PartyInvite.parse(input.text);
+    final direct =
+        _fromInvitation && mode == _Mode.join && invite?.online == true;
     return [
-      Text(
-        t(
-          'Cada persona abre la misma serie en Eri. El anfitrión controla la pausa, los saltos y el episodio.',
-          'Each person opens the same series in Eri. The host controls playback, seeking and episode changes.',
+      if (direct) ...[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(
+            Icons.lock_outline_rounded,
+            color: Color(0xff78e6d5),
+          ),
+          title: Text(
+            t('Invitación a una sala privada', 'Private room invitation'),
+          ),
+          subtitle: Text(invite!.endpoint.host),
         ),
-      ),
-      if (partyOnline) friends(),
+        Text(
+          t(
+            'Al confirmar, seguirás al anfitrión cuando abra una serie o cambie de episodio. La reproducción espera a que todos estén listos.',
+            'Once you confirm, you will follow the host across shows and episodes. Playback waits until everyone is ready.',
+          ),
+        ),
+      ] else ...[
+        Text(
+          room.navigates
+              ? t(
+                  'El anfitrión elige la serie y los episodios. La reproducción espera a que todos estén listos.',
+                  'The host chooses shows and episodes. Playback waits until everyone is ready.',
+                )
+              : t(
+                  'Abre la misma serie que el anfitrión. Él controla la pausa, los saltos y el episodio.',
+                  'Open the same series as the host. The host controls playback, seeking and episode changes.',
+                ),
+        ),
+        if (partyOnline) friends(),
+      ],
       if (JiruHubDirectory.profiles?.active case final p?)
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
@@ -408,117 +533,137 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
             t('Mostrar mi perfil en la sala', 'Show my profile in the room'),
           ),
           subtitle: Text(
-            '${p.name} · ${t("Nombre y color", "Name and color")}',
+            '${Community.shared.name ?? p.name} · ${t("Nombre y color", "Name and color")}',
           ),
         ),
-      const SizedBox(height: 14),
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          for (final m in _Mode.values.where(
-            (m) => partyOnline || m != _Mode.internet,
-          ))
-            ChoiceChip(
-              selected: m == mode,
-              showCheckmark: false,
-              label: Text(switch (m) {
-                _Mode.internet => 'Internet',
-                _Mode.local => t('Red local', 'Local network'),
-                _Mode.join => t('Unirme', 'Join'),
-                _Mode.remote => t('Servidor WSS', 'WSS server'),
-              }),
-              onSelected: (selected) {
-                if (!selected) return;
-                setState(() {
-                  mode = m;
-                  warning = null;
-                  input.clear();
-                  networks = null;
-                  chosen = null;
-                });
-              },
-            ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      if (mode == _Mode.internet) ...[
-        Text(
-          t(
-            'Invita hasta 10 personas con un enlace privado. Cada una abre el mismo episodio en Eri, sin registro.',
-            'Invite up to 10 guests with a private link. Each guest opens the same episode in Eri, without signing up.',
-          ),
-        ),
-      ] else if (mode == _Mode.local) ...[
-        Text(
-          t(
-            'Solo para redes de confianza. El código incluye tu IP local y la conexión local no va cifrada.',
-            'Trusted networks only. The code includes your local IP. Local connections are unencrypted.',
-          ),
-        ),
-        if ((networks?.length ?? 0) > 1)
-          DropdownButton<InternetAddress>(
-            value: chosen,
-            isExpanded: true,
-            items: [
-              for (final ip in networks!)
-                DropdownMenuItem(value: ip, child: Text(ip.address)),
-            ],
-            onChanged: (ip) => setState(() => chosen = ip),
-          ),
-      ] else ...[
-        TextField(
-          key: ValueKey(mode),
-          controller: input,
-          autocorrect: false,
-          enableSuggestions: false,
-          maxLength: mode == _Mode.join ? PartyInvite.maxMessageLength : 300,
-          onChanged: (_) => setState(() => warning = null),
-          onSubmitted: (_) => submit(),
-          decoration: InputDecoration(
-            labelText: mode == _Mode.join
-                ? t('Código de invitación', 'Invitation code')
-                : t('Servidor propio', 'Your relay'),
-            hintText: mode == _Mode.join
-                ? t('Enlace o código de Eri', 'Eri link or code')
-                : 'wss://…/party',
-            border: const OutlineInputBorder(),
-            suffixIcon: mode == _Mode.join
-                ? IconButton(
-                    tooltip: t('Pegar invitación', 'Paste invitation'),
-                    onPressed: pasteInvite,
-                    icon: const Icon(Icons.content_paste_rounded),
-                  )
-                : null,
-            counterText: '',
-          ),
-        ),
+      if (direct) ...[
         const SizedBox(height: 10),
-        if (mode == _Mode.join && invite != null)
-          Text(
-            '${t("Destino", "Destination")} · ${invite.endpoint}',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
         Text(
-          mode == _Mode.join
-              ? t(
-                  'Únete solo con invitaciones de confianza. El anfitrión podrá cambiar el episodio dentro de tu lista.',
-                  'Only join trusted invitations. The host can change episodes in your playlist.',
-                )
-              : t(
-                  'Para redes distintas necesitas un servidor de Watch Party de confianza con conexión WSS.',
-                  'Different networks require a trusted Watch Party relay with WSS.',
-                ),
+          t(
+            'Usa invitaciones de confianza. Cada equipo necesita Eri 0.1.14 o posterior y la misma fuente activa.',
+            'Only join trusted invitations. Everyone needs Eri 0.1.14 or later and the same source enabled.',
+          ),
+          style: const TextStyle(fontSize: 13, color: Colors.white70),
+        ),
+        TextButton.icon(
+          onPressed: () => setState(() {
+            input.clear();
+            warning = null;
+            _fromInvitation = false;
+          }),
+          icon: const Icon(Icons.swap_horiz_rounded),
+          label: Text(t('Usar otra invitación', 'Use another invitation')),
+        ),
+      ] else ...[
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final m in _Mode.values.where(
+              (m) => partyOnline || m != _Mode.internet,
+            ))
+              ChoiceChip(
+                selected: m == mode,
+                showCheckmark: false,
+                label: Text(switch (m) {
+                  _Mode.internet => 'Internet',
+                  _Mode.local => t('Red local', 'Local network'),
+                  _Mode.join => t('Unirme', 'Join'),
+                  _Mode.remote => t('Servidor WSS', 'WSS server'),
+                }),
+                onSelected: (selected) {
+                  if (!selected) return;
+                  setState(() {
+                    mode = m;
+                    warning = null;
+                    input.clear();
+                    networks = null;
+                    chosen = null;
+                  });
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (mode == _Mode.internet) ...[
+          Text(
+            t(
+              'Crea la sala aquí y abre un anime. Hasta diez invitados podrán seguirte con el enlace privado.',
+              'Create the room here, then open an anime. Up to ten guests can follow you with a private link.',
+            ),
+          ),
+        ] else if (mode == _Mode.local) ...[
+          Text(
+            t(
+              'Solo para redes de confianza. El código incluye tu IP local y la conexión local no va cifrada.',
+              'Trusted networks only. The code includes your local IP. Local connections are unencrypted.',
+            ),
+          ),
+          if ((networks?.length ?? 0) > 1)
+            DropdownButton<InternetAddress>(
+              value: chosen,
+              isExpanded: true,
+              items: [
+                for (final ip in networks!)
+                  DropdownMenuItem(value: ip, child: Text(ip.address)),
+              ],
+              onChanged: (ip) => setState(() => chosen = ip),
+            ),
+        ] else ...[
+          TextField(
+            key: ValueKey(mode),
+            controller: input,
+            autocorrect: false,
+            enableSuggestions: false,
+            maxLength: mode == _Mode.join ? PartyInvite.maxMessageLength : 300,
+            onChanged: (_) => setState(() => warning = null),
+            onSubmitted: (_) => submit(),
+            decoration: InputDecoration(
+              labelText: mode == _Mode.join
+                  ? t('Código de invitación', 'Invitation code')
+                  : t('Servidor propio', 'Your relay'),
+              hintText: mode == _Mode.join
+                  ? t('Enlace o código de Eri', 'Eri link or code')
+                  : 'wss://…/party',
+              border: const OutlineInputBorder(),
+              suffixIcon: mode == _Mode.join
+                  ? IconButton(
+                      tooltip: t('Pegar invitación', 'Paste invitation'),
+                      onPressed: pasteInvite,
+                      icon: const Icon(Icons.content_paste_rounded),
+                    )
+                  : null,
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (mode == _Mode.join && invite != null)
+            Text(
+              '${t("Destino", "Destination")} · ${invite.endpoint}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          Text(
+            mode == _Mode.join
+                ? t(
+                    'Al unirte, Eri abrirá en tu equipo las fichas y episodios que elija el anfitrión. Usa solo invitaciones de confianza.',
+                    'Eri will open the shows and episodes your host selects. Only join trusted invitations.',
+                  )
+                : t(
+                    'Para redes distintas necesitas un servidor de Watch Party de confianza con conexión WSS.',
+                    'Different networks require a trusted Watch Party relay with WSS.',
+                  ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Text(
+          t(
+            'La sala comparte la ficha y el episodio, la posición y los controles. El vídeo se reproduce desde tu propia fuente.',
+            'The room shares the show, episode, time and playback controls. Video comes from your own source.',
+          ),
+          style: const TextStyle(fontSize: 13, color: Colors.white70),
         ),
       ],
-      const SizedBox(height: 12),
-      Text(
-        t(
-          'Se comparten el identificador del episodio, tiempo, duración, velocidad y estado. El vídeo se reproduce en tu dispositivo.',
-          'Only the episode identifier, time, duration, speed and playback state are shared. Video plays on your device.',
-        ),
-        style: const TextStyle(fontSize: 13, color: Colors.white70),
-      ),
     ];
   }
 
@@ -767,6 +912,66 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                 ),
                 const SizedBox(height: 10),
               ],
+              if (room.active && room.holding) ...[
+                const LinearProgressIndicator(),
+                const SizedBox(height: 8),
+                Text(
+                  t(
+                    room.waitingFor == 0
+                        ? (room.destination?.watching == true
+                              ? 'Preparando tu episodio…'
+                              : 'Cargando la ficha…')
+                        : 'Esperando a que todos estén listos. Faltan ${room.waitingFor}.',
+                    room.waitingFor == 0
+                        ? (room.destination?.watching == true
+                              ? 'Preparing your episode…'
+                              : 'Loading show details…')
+                        : 'Waiting for ${room.waitingFor} more to be ready.',
+                  ),
+                ),
+              ],
+              if (room.active && room.navigates)
+                ValueListenableBuilder<String?>(
+                  valueListenable: DesktopRoom.shared.issue,
+                  builder: (context, issue, _) {
+                    if (issue == null && room.phase != PartyPhase.mismatch) {
+                      if (!room.holding || room.waitingFor == 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return Text(
+                        t(
+                          'Todos necesitan Eri 0.1.14 o posterior y la misma fuente activa.',
+                          'Everyone needs Eri 0.1.14 or later and the same source enabled.',
+                        ),
+                      );
+                    }
+                    final message = switch (issue) {
+                      'unsupported' => t(
+                        'Esta reproducción no se puede compartir. Elige un episodio completo en el reproductor nativo.',
+                        'This playback mode cannot be shared. Choose a full episode in the native player.',
+                      ),
+                      'source' => t(
+                        'No se pudo abrir la ficha. Revisa que todos tengan la misma extensión activa y compatible.',
+                        'Cannot open this show. Make sure everyone has the same compatible source enabled.',
+                      ),
+                      _ => t(
+                        'No se pudo confirmar el episodio. Revisa que todos tengan la misma edición y duración.',
+                        'Cannot confirm this episode. Check that everyone has the same edition and duration.',
+                      ),
+                    };
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(message),
+                        if (room.following)
+                          TextButton(
+                            onPressed: DesktopRoom.shared.retry,
+                            child: Text(t('Volver a intentar', 'Try again')),
+                          ),
+                      ],
+                    );
+                  },
+                ),
               if (room.active) ...connected() else ...setup(),
               if (warning != null)
                 Padding(

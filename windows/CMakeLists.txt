@@ -57,6 +57,12 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Release desktop_multi_window 0.2.1's main channel before engine teardown.
+get_target_property(MULTI_WINDOW_DIR desktop_multi_window_plugin SOURCE_DIR)
+target_sources(desktop_multi_window_plugin PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/runner/detach_main_window.cpp")
+target_include_directories(desktop_multi_window_plugin PRIVATE "${MULTI_WINDOW_DIR}")
+
 # Share the single, pinned and hash-verified WebView2 SDK of webview_core.
 get_target_property(EPISODE_WEB_INCLUDES webview_core_plugin INCLUDE_DIRECTORIES)
 get_target_property(EPISODE_WEB_LINKS webview_core_plugin LINK_LIBRARIES)

@@ -19,6 +19,7 @@ DisableDirPage=yes
 DisableFinishedPage=yes
 ShowLanguageDialog=no
 PrivilegesRequired=lowest
+ChangesAssociations=yes
 MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -37,6 +38,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Files]
 Source: "build\windows\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 Source: "build\windows\installer-input\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\sameeri"; ValueType: string; ValueName: ""; ValueData: "URL:Sameeri"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\sameeri"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\sameeri\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\sameeri.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\sameeri\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\sameeri.exe"" ""%1"""
 
 [Icons]
 Name: "{group}\Sameeri"; Filename: "{app}\sameeri.exe"; WorkingDir: "{app}"

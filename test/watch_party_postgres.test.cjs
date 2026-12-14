@@ -11,12 +11,12 @@ test('Watch Party membership, capacity, expiry and service-only API in PostgreSQ
   if (process.platform !== 'linux' || process.getuid() === 0) return t.skip('needs non-root Linux');
   let bin;
   try {
-    bin = execFileSync('pg_config', ['--bindir'], {encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+    bin = process.env.ERI_TEST_PG_BIN || execFileSync('pg_config', ['--bindir'], {encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
   } catch { return t.skip('PostgreSQL not installed'); }
   if (!existsSync(join(bin, 'initdb'))) return t.skip('PostgreSQL server tools not installed');
   const root = mkdtempSync(join(tmpdir(),'eri-db-'));
   const dir = join(root,'data');
-  const run = (cmd, args, input) => execFileSync(join(bin,cmd),args,{
+  const run = (cmd, args, input) => execFileSync(cmd==='psql'?'psql':join(bin,cmd),args,{
     env: {PATH:process.env.PATH, LANG:'C'}, cwd:root, encoding:'utf8',
     input,timeout:30000,stdio:['pipe','pipe','pipe'],
   });
@@ -57,6 +57,15 @@ test('Watch Party membership, capacity, expiry and service-only API in PostgreSQ
     assert.equal(exchange('host',1,77).n,1);
     sql("update eri_party.rooms set expires_at=now()-interval '1 minute'");
     assert.equal(exchange('join',2,77).status,'missing');
+    const migration = name => readFileSync(join(__dirname,'..',name),'utf8').split('select cron.schedule')[0];
+    for (const path of [
+      'tools/watch_party/supabase/roster.sql','tools/profiles/schema.sql',
+      'tools/community/devices.sql','tools/community/social.sql',
+      'supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql','supabase/migrations/20261214042125_eri_shared_navigation.sql',
+    ]) sql(migration(path));
+    for(const suite of ['test.sql','test_v2.sql']){
+      console.log(sql("begin; set local role service_role; "+migration('tools/community/'+suite)+" rollback;"));
+    }
     console.log('ERI_PARTY_POSTGRES capacity=10 reconnect=ok host_only=ok expiry=ok');
   } catch(error) {
     throw new Error(error.stderr || error.message);

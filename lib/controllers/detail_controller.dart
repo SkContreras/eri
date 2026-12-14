@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/data/services/discover_media_memory.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
@@ -1160,7 +1161,7 @@ class DetailPageController extends GetxController {
     if (type == ExtensionType.bangumi) {
       final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
-      if (player != 'built-in'&&playbackWindow==null) {
+      if (player != 'built-in'&&playbackWindow==null&&!DesktopRoom.shared.session.active) {
         showPlatformSnackbar(
           context: currentContext,
           content: FlutterI18n.translate(

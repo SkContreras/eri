@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/community/social_bar.dart';
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
@@ -44,6 +46,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
 
   @override
   void initState() {
+    DesktopRoom.shared.enabled=true;
     c = Get.put(MainController());
     if (JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
       ApplicationUtils.checkUpdate(context);
@@ -54,6 +57,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
 
   @override
   void dispose() {
+    DesktopRoom.shared.enabled=false;
     windowManager.removeListener(this);
     _geometry.dispose();
     super.dispose();
@@ -126,6 +130,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
               ),
             ),
             Obx(() => Row(children: [...c.actions])),
+            const SocialBar(),
             const SizedBox(
               width: 138,
               height: 56,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'cloud.dart';
+import 'destination.dart';
 import 'protocol.dart';
 import 'relay.dart';
 import 'tempo.dart';
@@ -43,7 +44,239 @@ class PartyPlayer {
 }
 
 class PartySession {
-  PartySession(this.player, {this.cloudRequest, this.cloudListen});
+  PartySession(
+    this.player, {
+    this.cloudRequest,
+    this.cloudListen,
+    this.location,
+    this.browse,
+    this.prepared,
+    this.detailPrepared,
+  });
+
+  /// Standalone players can still use the original protocol. The desktop
+  /// shell supplies these callbacks and owns the room across player routes.
+  final PartyDestination? Function()? location;
+  final Future<void> Function(PartyDestination?)? browse;
+  final bool Function()? prepared;
+  final bool Function(PartyDestination)? detailPrepared;
+  bool get navigates => browse != null;
+  PartyDestination? _destination;
+  PartyDestination? get destination => _destination;
+  String? _revision, _receipt;
+  Map<String, String>? _trip;
+  bool _holding = false, _opening = false;
+  int? _waiting;
+  bool get holding => _holding;
+  int get waitingFor => _waiting ?? (_people - 1).clamp(0, 10);
+  bool get preparing => _opening;
+  Timer? _checkReady, _afterSeek;
+  void _clearNavigation() {
+    _destination = null;
+    _revision = _receipt = null;
+    _trip = null;
+    _holding = _opening = false;
+    _waiting = null;
+    _checkReady?.cancel();
+  }
+
+  PartyData _navigationFields() => {
+    'v': 2,
+    if (!following && _trip != null) 'trip': _trip,
+    if (following && _receipt != null) 'ready': _receipt,
+  };
+  PartyFrame? _read() {
+    final frame = player.read();
+    if (!navigates || following) return frame;
+    if (_destination?.episode != frame?.episode && _destination != null) {
+      return null;
+    }
+    if (_holding && frame != null) {
+      return PartyFrame(
+        frame.episode,
+        frame.position,
+        frame.duration,
+        false,
+        frame.rate,
+      );
+    }
+    return frame;
+  }
+
+  Future<void> move(PartyDestination target, {bool autoplay = false}) async {
+    if (_invite == null ||
+        !active ||
+        following ||
+        !navigates ||
+        target.sameEpisode(_destination)) {
+      return;
+    }
+    _afterSeek?.cancel();
+    final id = _revision = newPartyKey();
+    _destination = target;
+    _holding = target.watching
+        ? autoplay
+        : !target.home && detailPrepared != null;
+    _waiting = null;
+    _trip = null;
+    if (_holding && player.read()?.playing == true) player.pause().ignore();
+    _events.add(null);
+    final trip = await target.seal(_invite!.room, id);
+    if (_revision != id || _disposed || !active || following) return;
+    _trip = trip;
+    if (_connected) {
+      if (online) {
+        _cloud!.publish();
+      } else {
+        _sample();
+      }
+    }
+  }
+
+  void _releaseIfReady() {
+    final target = _destination;
+    if (!_holding ||
+        !_connected ||
+        following ||
+        _waiting != 0 ||
+        _trip == null ||
+        target == null) {
+      return;
+    }
+    if (!target.watching) {
+      if (detailPrepared?.call(target) == false) return;
+      _holding = false;
+      _events.add(null);
+      return;
+    }
+    if (target.episode != player.read()?.episode || prepared?.call() == false) {
+      return;
+    }
+    _holding = false;
+    _events.add(null);
+    final current = _revision;
+    player.play().then((_) {
+      if (_connected && current == _revision && !following) changed();
+    }).ignore();
+  }
+
+  void _confirm() {
+    if (!_connected ||
+        !following ||
+        _opening ||
+        _revision == null ||
+        _receipt == _revision ||
+        _destination == null) {
+      return;
+    }
+    _receipt = _revision;
+    if (online) {
+      _cloud?.sync();
+    } else {
+      _send({'t': 'ready', 'ready': _receipt});
+    }
+  }
+
+  void _navigation(Map<String, dynamic> m) {
+    if (!navigates || !active) return;
+    final trip = m['trip'];
+    if (trip is! Map || !PartyDestination.validEnvelope(trip)) return;
+    final id = trip['id'] as String;
+    if (!following) {
+      if (id != _revision || m['waiting'] is! int) return;
+      final waiting = m['waiting'] as int;
+      if (waiting < 0 || waiting > 10) return;
+      if (_waiting != waiting) {
+        _waiting = waiting;
+        _events.add(null);
+      }
+      _releaseIfReady();
+      return;
+    }
+    if (id == _revision) {
+      if (!online && _receipt == id && m['reply'] == true) {
+        _send({'t': 'ready', 'ready': id});
+      }
+      return;
+    }
+    _opening = true;
+    _revision = id;
+    _destination = null;
+    _receipt = null;
+    _latest = null;
+    _haveSample = false;
+    _checkReady?.cancel();
+    _tempo?.clear();
+    _set(PartyPhase.waiting);
+    _events.add(null);
+    unawaited(_follow(id, trip));
+  }
+
+  Future<void> _follow(String id, Map<dynamic, dynamic> trip) async {
+    bool current() => active && following && _revision == id;
+    try {
+      final target = await PartyDestination.open(_invite!.room, trip);
+      if (!current()) return;
+      if (target == null) throw const FormatException();
+      _destination = target;
+      if (player.read()?.playing == true) await player.pause();
+      if (!current()) return;
+      await browse!(target);
+      if (!current()) return;
+      _opening = false;
+      if (!target.watching) {
+        confirmDetail();
+      } else if (_haveSample) {
+        _apply();
+      }
+      _events.add(null);
+    } catch (_) {
+      if (current()) {
+        _opening = false;
+        _set(PartyPhase.mismatch);
+      }
+    }
+  }
+
+  // A route change alone does not prove that the destination was loaded.
+  // A delayed detail response can only acknowledge its matching page.
+  void confirmDetail() {
+    final target = _destination;
+    if (target == null || target.watching || _opening || !_connected) return;
+    if (!following) {
+      _releaseIfReady();
+    } else if (target.home || detailPrepared?.call(target) != false) {
+      _confirm();
+    }
+  }
+
+  void confirmPlayback() {
+    if (!navigates ||
+        _receipt == _revision ||
+        _destination?.watching != true ||
+        !following ||
+        !_connected ||
+        _opening) {
+      return;
+    }
+    final local = player.read(), remote = _latest;
+    if (local == null ||
+        remote == null ||
+        !remote.matches(local) ||
+        local.episode != _destination?.episode) {
+      return;
+    }
+    if (prepared?.call() == false ||
+        remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
+      _checkReady?.cancel();
+      _checkReady = Timer(const Duration(milliseconds: 240), () {
+        if (_connected && following && _haveSample) _apply();
+      });
+      return;
+    }
+    _confirm();
+  }
+
   final PartyRequest? cloudRequest;
   final PartyListen? cloudListen;
   PartyCloud? _cloud;
@@ -72,7 +305,8 @@ class PartySession {
       !_disposed && (_invite != null || _phase == PartyPhase.connecting);
   bool get following => active && _owner == null;
   String? get invitation => _owner != null && _connected ? _invite?.code : null;
-  bool get canStart => !_disposed && !active && player.read() != null;
+  bool get canStart =>
+      !_disposed && !active && (navigates || player.read() != null);
 
   WebSocket? _socket;
   PartyRelay? _relay;
@@ -109,7 +343,8 @@ class PartySession {
     final key = _owner = newPartyKey();
     _invite = PartyInvite.internet(partyDigest(key));
     _set(PartyPhase.connecting);
-    await _connect();
+    if (location?.call() case final destination?) await move(destination);
+    if (_owner == key) await _connect();
   }
 
   Future<void> host({InternetAddress? address, Uri? relay}) async {
@@ -143,7 +378,8 @@ class PartySession {
         throw const FormatException();
       }
       _invite = PartyInvite(relay, partyDigest(key));
-      await _connect();
+      if (location?.call() case final destination?) await move(destination);
+      if (version == _version) await _connect();
     } catch (_) {
       if (version == _version) await leave(PartyPhase.failed);
     }
@@ -174,7 +410,8 @@ class PartySession {
         token: _cloudToken ??= _owner ?? newPartyKey(),
         host: !following,
         resumeHost: _wasConnected && !following,
-        read: player.read,
+        read: _read,
+        navigation: navigates ? _navigationFields : null,
         lost: lost,
         request: cloudRequest,
         listen: cloudListen,
@@ -214,6 +451,7 @@ class PartySession {
         't': following ? 'join' : 'host',
         'key': _owner ?? invite.room,
         'badge': badge?.encode(),
+        if (navigates) 'v': 2,
       });
     } catch (_) {
       lost();
@@ -242,6 +480,12 @@ class PartySession {
         _failures = 0;
         _set(following ? PartyPhase.waiting : PartyPhase.hosting);
         if (following && !online) _probe();
+        if (!following && !online && navigates) _sample();
+        if (following && !online && _receipt != null) {
+          _send({'t': 'ready', 'ready': _receipt});
+        }
+      case 'navigation':
+        _navigation(m);
       case 'count':
         final n = m['n'];
         if (n is int && n > 0 && n <= 11) {
@@ -256,8 +500,9 @@ class PartySession {
                       e.$1 < _badges.length &&
                       e.$2?.name == _badges[e.$1]?.name &&
                       e.$2?.color == _badges[e.$1]?.color,
-                ))
+                )) {
               return;
+            }
             _badges = List.unmodifiable(incoming);
           } else if (n == _people) {
             return;
@@ -271,6 +516,11 @@ class PartySession {
         if (_connected && !following && m['id'] is int) _sample(m['id'] as int);
       case 'state':
         if (!_connected || !following) return;
+        if (m['trip'] != null) _navigation(m);
+        if (m['revision'] != null && m['revision'] != _revision && navigates) {
+          _cloud?.sync();
+          return;
+        }
         final frame = PartyFrame.parse(m['frame']);
         if (frame == null && m['frame'] != null) return;
         if (online) {
@@ -343,14 +593,44 @@ class PartySession {
   void _sample([int? id]) {
     _send({
       't': 'state',
-      'frame': player.read()?.toMap(),
+      'frame': _read()?.toMap(),
+      if (navigates && _trip != null) 'trip': _trip,
       if (id != null) 'id': id,
     });
+  }
+
+  /// Native seek() acknowledges a command before the new position is
+  /// necessarily visible. In particular a paused decoder might then emit
+  /// no other events until the next heartbeat. Only publish the last seek
+  /// in a burst once the clock catches up, with a bounded keyframe fallback.
+  void hostSeeked(int targetMs) {
+    _afterSeek?.cancel();
+    if (!_connected || following) return;
+    final before = player.read();
+    if (before == null) return;
+    final target = targetMs.clamp(0, before.duration);
+    final revision = _revision;
+    const delays = [32, 48, 80, 120, 240, 480, 800];
+    var step = 0;
+    void confirm() {
+      _afterSeek = null;
+      if (!_connected || following || revision != _revision) return;
+      final frame = player.read();
+      if (frame == null || frame.episode != before.episode) return;
+      if ((frame.position - target).abs() <= 120 || step == delays.length) {
+        changed();
+      } else {
+        _afterSeek = Timer(Duration(milliseconds: delays[step++]), confirm);
+      }
+    }
+
+    confirm();
   }
 
   /// Called only for discrete state changes, never for position ticks.
   void changed() {
     if (!_connected) return;
+    if (!following) _releaseIfReady();
     if (following) {
       if (_haveSample) _apply();
     } else if (_cloud != null) {
@@ -376,6 +656,7 @@ class PartySession {
   // Serialise player commands. A burst during an asynchronous seek replaces
   // the pending sample instead of queuing now obsolete seeks.
   void _apply() {
+    if (_opening) return;
     _pending = true;
     if (!_applying) unawaited(_drain());
   }
@@ -387,10 +668,21 @@ class PartySession {
         _pending = false;
         final version = _version;
         final remote = _latest;
+        final revision = _revision;
         bool current() =>
-            version == _version && !_pending && following && _connected;
+            version == _version &&
+            revision == _revision &&
+            !_opening &&
+            !_pending &&
+            following &&
+            _connected;
         try {
           final local = player.read();
+          if (_revision != null &&
+              remote != null &&
+              remote.episode != _destination?.episode) {
+            continue;
+          }
           if (!_liveSample ||
               remote == null ||
               !remote.playing ||
@@ -460,7 +752,10 @@ class PartySession {
               }
             }
           }
-          if (current()) _set(PartyPhase.synced);
+          if (current()) {
+            _set(PartyPhase.synced);
+            confirmPlayback();
+          }
         } catch (_) {
           if (current()) _set(PartyPhase.waiting);
         }
@@ -472,6 +767,9 @@ class PartySession {
 
   void _detach({bool leaving = false}) {
     _tempo?.clear();
+    _checkReady?.cancel();
+    _afterSeek?.cancel();
+    _waiting = null;
     _cloud?.close(leave: leaving);
     _cloud = null;
     ++_version;
@@ -528,8 +826,15 @@ class PartySession {
   }
 
   Future<void> leave([PartyPhase result = PartyPhase.idle]) async {
+    final returnHome =
+        following &&
+        navigates &&
+        _wasConnected &&
+        (result == PartyPhase.ended || result == PartyPhase.unavailable);
     if (_connected && !online) _send({'t': 'leave'});
+    final closing = result == PartyPhase.idle ? _cloud : null;
     _detach(leaving: result == PartyPhase.idle);
+    _clearNavigation();
     _cloudToken = null;
     badge = null;
     _wasConnected = false;
@@ -539,7 +844,12 @@ class PartySession {
     final relay = _relay;
     _relay = null;
     _set(result);
+    if (returnHome) browse!(null).ignore();
     if (relay != null) await relay.close();
+    if (closing != null) {
+      // Give the final lease write a chance to arrive before desktop shutdown.
+      await closing.done.timeout(const Duration(seconds: 3), onTimeout: () {});
+    }
   }
 
   Future<void> dispose() async {

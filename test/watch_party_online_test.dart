@@ -98,6 +98,43 @@ Future<void> waitFor(bool Function() ready) async {
 }
 
 void main() {
+  test(
+    'a paused seek waits for the decoder clock, coalesces and cancels on leave',
+    () async {
+      final server = _Server(), host = _Device(server)..position = 84000;
+      final guest = _Device(server);
+      addTearDown(guest.session.dispose);
+      addTearDown(host.session.dispose);
+      await host.session.hostOnline();
+      await guest.session.join(host.session.invitation!);
+      await waitFor(() => guest.position == 84000 && host.session.people == 2);
+      server.requests.clear();
+      host.session.hostSeeked(40000);
+      host.session.hostSeeked(5000);
+      await Future<void>.delayed(const Duration(milliseconds: 160));
+      expect(server.requests.where((r) => r['action'] == 'state'), isEmpty);
+      host.position = 5000;
+      await waitFor(() => guest.position == 5000);
+      expect(guest.playing, isFalse);
+      expect(
+        server.requests.where((r) => r['action'] == 'state'),
+        hasLength(1),
+      );
+      host.session.hostSeeked(22000);
+      await host.session.leave();
+      // The guest still needs one sync to receive the end of the room.
+      await waitFor(() => guest.session.phase == PartyPhase.ended);
+      expect(
+        server.requests.where((r) => r['action'] == 'state'),
+        hasLength(1),
+      );
+      final count = server.requests.length;
+      host.position = 22000;
+      await Future<void>.delayed(const Duration(milliseconds: 230));
+      expect(server.requests.length, count);
+    },
+  );
+
   test('small startup drift never triggers a costly seek', () {
     final paused = PartyFrame(partyDigest('x'), 5000, 10000, false, 1);
     final active = PartyFrame(paused.episode, 5000, 10000, true, 1);
@@ -227,7 +264,7 @@ void main() {
 
   test('only the configured invitation origin is accepted', () {
     final invite = PartyInvite.internet(newPartyKey());
-    expect(invite.shareable, '$partySite/#${invite.code}');
+    expect(invite.shareable, '$partySite/sala#${invite.code}');
     for (final s in [invite.code, invite.message, invite.shareable]) {
       expect(PartyInvite.parse(s)?.room, invite.room);
     }

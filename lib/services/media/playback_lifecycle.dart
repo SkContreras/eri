@@ -7,7 +7,13 @@ import 'package:flutter/foundation.dart';
 class PlaybackControlsVisibility extends ChangeNotifier {
   PlaybackControlsVisibility({this.delay = const Duration(seconds: 3)});
 
-  final Duration delay;
+  Duration delay;
+  void setDelay(Duration next) {
+    if (_disposed || next == delay) return;
+    delay = next;
+    if (_visible) show();
+  }
+
   Timer? _timer;
   bool _visible = true;
   bool _disposed = false;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'protocol.dart';
+import 'destination.dart';
 
 /// In-memory rendezvous for both the embedded LAN listener and a standalone
 /// relay behind TLS. Guests only request fresh samples. Never forward raw data.
@@ -109,6 +110,13 @@ class PartyRelay {
       return true;
     }
     if (current.host != peer) {
+      if (kind == 'ready' && validKey(m['ready'])) {
+        if (m['ready'] == current.trip?['id'] && peer.ready != m['ready']) {
+          peer.ready = m['ready'] as String;
+          current.receipts();
+        }
+        return true;
+      }
       if (kind != 'sync') return false;
       current.host.send({'t': 'sync', 'id': peer.id});
       return true;
@@ -116,11 +124,20 @@ class PartyRelay {
     if (kind != 'state') return false;
     final frame = PartyFrame.parse(m['frame']);
     if (frame == null && m['frame'] != null) return false;
+    final trip = m['trip'];
+    if (trip != null) {
+      if (!PartyDestination.validEnvelope(trip)) return false;
+      if (current.trip?['id'] != (trip as Map)['id']) {
+        current.trip = Map<String, dynamic>.from(trip);
+        current.receipts();
+      }
+    }
     final target = m['id'];
     final packet = {
       't': 'state',
       'frame': frame?.toMap(),
       'reply': target != null,
+      if (current.trip != null) 'trip': current.trip,
     };
     if (target == null) {
       for (final guest in current.guests.values) {
@@ -168,7 +185,18 @@ class _Room {
   final String id;
   final _Peer host;
   final guests = <int, _Peer>{};
+  Map<String, dynamic>? trip;
+  void receipts() {
+    if (trip == null) return;
+    host.send({
+      't': 'navigation',
+      'trip': trip,
+      'waiting': guests.values.where((v) => v.ready != trip!['id']).length,
+    });
+  }
+
   void count() {
+    receipts();
     final event = {
       't': 'count',
       'n': guests.length + 1,
@@ -189,6 +217,7 @@ class _Peer {
   final WebSocket socket;
   final int id;
   PartyBadge? badge;
+  String? ready;
   _Room? room;
   Timer? deadline;
   int _messages = 0;

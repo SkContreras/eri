@@ -1,3 +1,6 @@
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/services/community/desktop_links.dart';
+import 'package:jiruhub/services/community/linux_links.dart';
 import 'dart:async';
 import 'package:jiruhub/services/profiles/profile_sync.dart';
 import 'package:jiruhub/services/profiles/community.dart';
@@ -86,8 +89,14 @@ void main(List<String> args) async {
       return;
     }
 
+    if (await DesktopLinks.shared.start(args)) {
+      await ServicesBinding.instance.exitApplication(AppExitType.required);
+      return;
+    }
+
     // Paint a real first frame before potentially slow initialization.
     runApp(const _StartupScreen());
+    unawaited(LinuxLinks.migrate());
     try {
     // Metadata, the window channel and profile files are independent.
     // Keep the settings and DB migrations ordered within the profile task.
@@ -237,6 +246,7 @@ class _MainAppState extends State<MainApp> {
       // shutdown() closes playback admission synchronously, before any await.
       await Future.wait<void>([
         PlaybackShutdown.shared.shutdown(),
+        if(DesktopRoom.shared.enabled)DesktopRoom.shared.session.leave(),
         episodeDownloads.pauseForExit(),
       ]);
       // Player.dispose returns before upstream's scheduled mpv destruction.
@@ -254,6 +264,7 @@ class _MainAppState extends State<MainApp> {
       // The framework otherwise catches observer errors and still permits exit.
       return AppExitResponse.cancel;
     }
+    await DesktopLinks.shared.close();
     await MiruRequest.flushCookies();
     logger.info('Application exit: playback cleanup completed');
     try {

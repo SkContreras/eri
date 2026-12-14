@@ -5,6 +5,8 @@ import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/services/watch_party/destination.dart';
 import 'package:jiruhub/services/watch_party/playlist.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
@@ -42,6 +44,7 @@ import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/services/media/episode_stream_startup.dart';
 import 'package:jiruhub/services/media/episode_subtitles.dart';
+import 'package:jiruhub/services/media/viewer_options.dart';
 import 'package:jiruhub/services/media/episode_buffer_policy.dart';
 import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/services/media/episode_web_session.dart';
@@ -69,6 +72,7 @@ class VideoPlayerController extends GetxController {
   final String? cover;
   final DiscordEpisode Function(int)? discordEpisodeFor;
   final _discord = DiscordPlayback();
+  ValueNotifier<DiscordActivity> get discordActivity=>_discord.activity;
 
   void _attachDiscord() {
     final i = index.value;
@@ -77,7 +81,7 @@ class VideoPlayerController extends GetxController {
     _discord.attach(player, () => discordEpisodeFor?.call(i) ?? DiscordEpisode.online(
       title: title, cover: cover, source: playList[i],
       key: canonicalKeys[i], window: playbackWindow,
-    ));
+    ),playbackSpeed:()=>currentSpeed.value);
   }
   final List<ExtensionEpisode> playList;
   final String detailUrl;
@@ -322,6 +326,18 @@ class VideoPlayerController extends GetxController {
 
   PartySession? _party;
   PartyPlaylist? _partyList;
+  PartyPlayer? _boundPlayer;
+  late final _sourceKeys=PartyPlaylist(
+    package:runtime.extension.package,detail:detailUrl,group:episodeGroupId,
+    episodes:playList,canonical:const {},
+  );
+  PartyDestination? _roomEpisode(){
+    final current=index.value;
+    final sourceKey=_sourceKeys.at(current), key=_partyEpisodes.at(current);
+    if(key==null||sourceKey==null||segmented)return null;
+    return PartyDestination.catalog(runtime.extension.package,detailUrl,
+      group:episodeGroupId,sourceKey:sourceKey,episode:key);
+  }
   final _partySaveClock=Stopwatch();
   int? _lastPartySecond;
   void _checkpointParty({bool pause=false}){
@@ -339,7 +355,6 @@ class VideoPlayerController extends GetxController {
     unawaited(_recordEpisodeProgress());
   }
 
-  final _partySignals=<StreamSubscription<dynamic>>[];
   bool get _following=>_party?.following??false;
   bool get partySupported=>!segmented && dlnaDevice.value==null &&
       watchData?.type!=ExtensionWatchBangumiType.torrent && browserPlaybackUrl.value==null;
@@ -354,7 +369,12 @@ class VideoPlayerController extends GetxController {
     final state=player.state;
     final total=state.duration.inMilliseconds;
     if(total<=0||total>86400000)return null;
-    final key=_partyEpisodes.at(index.value);
+    // A guest may have loaded the exact source without the host's optional
+    // catalogue mapping. Confirm the source episode before using its key.
+    final target=_following?_party?.destination:null;
+    final key=target?.watching==true&&target!.samePage(_roomEpisode())&&
+        target.group==episodeGroupId&&target.sourceKey==_sourceKeys.at(index.value)
+        ?target.episode:_partyEpisodes.at(index.value);
     if(key==null)return null;
     return PartyFrame(key,state.position.inMilliseconds.clamp(0,total).toInt(),total,
       state.playing&&(_following||!state.buffering)&&!state.completed,state.rate);
@@ -363,11 +383,14 @@ class VideoPlayerController extends GetxController {
   PartySession get watchParty=>_party??=_makeParty();
 
   PartySession _makeParty(){
-    final session=PartySession(PartyPlayer(
+    final bridge=PartyPlayer(
       read:_partyFrame,
       select:(key){
-        final i=_partyEpisodes.resolve(key);
-        if(i==null||!_following||!_hasLocalVideo||!partySupported||!playbackLease.isActive)return false;
+        final target=_party?.destination;
+        final i=target!=null&&target.episode==key&&target.sourceKey!=null&&
+          target.package==runtime.extension.package&&target.detail==detailUrl&&target.group==episodeGroupId
+          ?_sourceKeys.resolve(target.sourceKey!):_partyEpisodes.resolve(key);
+        if(i==null||!_following||_closing||!partySupported||!playbackLease.isActive)return false;
         index.value=i;
         return true;
       },
@@ -376,8 +399,8 @@ class VideoPlayerController extends GetxController {
         _noteQualitySeek();
         await player.seek(Duration(milliseconds:ms));
       },
-      play:()async{if(_following&&_hasLocalVideo)await player.play();},
-      pause:()async{if(_following&&_hasLocalVideo)await player.pause();},
+      play:()async{if(_party?.active==true&&_hasLocalVideo)await player.play();},
+      pause:()async{if((_following||_party?.holding==true)&&_hasLocalVideo)await player.pause();},
       temporaryRate:(rate){
         if(_closing||!_hasLocalVideo||!playbackLease.isActive)return;
         // Correct only the decoder clock. Preserve currentSpeed and user preferences.
@@ -388,17 +411,17 @@ class VideoPlayerController extends GetxController {
         if(currentSpeed.value==rate){await player.setRate(rate);}
         else{currentSpeed.value=rate;}
       },
-    ));
+    );
+    final desktop=DesktopRoom.shared;
+    final session=desktop.enabled?desktop.session:PartySession(bridge);
+    if(desktop.enabled){
+      _boundPlayer=bridge;
+      desktop.bind(bridge,()=>_hasLocalVideo&&_nativePlayer!=null&&
+        !player.state.buffering&&!player.state.completed&&_progressEpisode==index.value);
+    }
     _playerSubscriptions.add(session.changes.listen((_){
       if(_closing)return;
-      if(session.phase==PartyPhase.hosting&&_partySignals.isEmpty){
-        _partySignals.addAll([
-          player.stream.buffering.listen((_)=>session.changed()),
-          player.stream.rate.listen((_)=>session.changed()),
-        ]);
-      }else if(!session.active){
-        for(final sub in _partySignals){unawaited(sub.cancel());}
-        _partySignals.clear();
+      if(!session.active){
         _partyList=null;
         _lastPartySecond=null;
         _partySaveClock.stop();
@@ -408,6 +431,11 @@ class VideoPlayerController extends GetxController {
   }
 
   bool allowPartyControl(){
+    if(_party?.holding==true){
+      final es=JiruHubStorage.getSetting(SettingKey.language)=='es';
+      sendMessage(Message(Text(es?'Esperando a que todos estén listos.':'Waiting for everyone to be ready.')));
+      return false;
+    }
     if(!_following)return true;
     final es=JiruHubStorage.getSetting(SettingKey.language)=='es';
     sendMessage(Message(Text(es?'El anfitrión controla la reproducción.':'The host controls playback.')));
@@ -569,6 +597,7 @@ class VideoPlayerController extends GetxController {
 
 
   // 字幕配置
+  final viewer = Rx<ViewerOptions>(const ViewerOptions());
   final subtitleFontSize = 46.0.obs;
   final subtitleFontWeight = FontWeight.normal.obs;
   final subtitleTextAlign = TextAlign.center.obs;
@@ -699,6 +728,7 @@ class VideoPlayerController extends GetxController {
     }
     if (_closing || !playbackLease.isActive) return;
     _initSettings();
+    if(DesktopRoom.shared.enabled&&!segmented)_party??=_makeParty();
     _tasteClock.start();
     _initPlayer();
     _tastePermission = JiruHubStorage.settings.watch(key: SettingKey.homeOnlineDiscovery).listen((_) {
@@ -755,6 +785,10 @@ class VideoPlayerController extends GetxController {
   }
 
   void _initSettings() {
+    viewer.value=ViewerOptions.read(JiruHubStorage.getSetting(SettingKey.viewerOptions));
+    _settingWorkers.add(ever(viewer,(options) {
+      JiruHubStorage.setSetting(SettingKey.viewerOptions,options.toMap());
+    }));
     subtitleFontSize.value =
         (JiruHubStorage.getSetting(SettingKey.subtitleFontSize) as num?)?.toDouble() ?? 46.0;
     subtitleFontColor.value = Color(
@@ -825,6 +859,12 @@ class VideoPlayerController extends GetxController {
   }
 
   void _listenToPlayer() {
+    _playerSubscriptions.addAll([
+      player.stream.buffering.listen((_){
+        if(_following){_party?.confirmPlayback();}else{_party?.changed();}
+      }),
+      player.stream.rate.listen((_){if(!_following)_party?.changed();}),
+    ]);
     // 自动切换下一集
     _playerSubscriptions.add(player.stream.completed.listen((event) {
       if (_closing || _qualityChanging || isGettingWatchData.value) return;
@@ -893,7 +933,7 @@ class VideoPlayerController extends GetxController {
       if(seconds!=null&&seconds>0&&seconds<event.inSeconds){
         _noteQualitySeek();
         await player.seek(Duration(seconds:seconds));
-        if(!_closing&&generation==_progressLoadGeneration)_party?.changed();
+        if(!_closing&&generation==_progressLoadGeneration)_party?.hostSeeked(seconds*1000);
         sendMessage(Message(Text('video.resume-last-playback'.i18n)));
       }
     }));
@@ -965,6 +1005,12 @@ class VideoPlayerController extends GetxController {
     if (_closing || _recovering || !playbackLease.isActive) return;
     unawaited(_discord.close());
     final progressGeneration = ++_progressLoadGeneration;
+    if(_boundPlayer!=null){
+      DesktopRoom.shared.opening(_roomEpisode());
+      if((_following||_party?.holding==true)&&_nativePlayer?.state.playing==true){
+        _nativePlayer!.pause().ignore();
+      }
+    }
     _party?.changed();
     _buffer?.cancel();
     _awaitingSubtitle = false;
@@ -1038,13 +1084,20 @@ class VideoPlayerController extends GetxController {
         throw StateError('Reviewed intervals require a directly seekable stream');
       }
       final webOnly = watchData!.type == ExtensionWatchBangumiType.browser;
+      if (_following && (webOnly || watchData!.type == ExtensionWatchBangumiType.torrent || dlnaDevice.value != null)) {
+        DesktopRoom.shared.issue.value='unsupported';
+        final es=JiruHubStorage.getSetting(SettingKey.language)=='es';
+        error.value=es?'Este episodio necesita un servidor compatible con el reproductor de Eri.':'Choose a server supported by the Eri player for this episode.';
+        isGettingWatchData.value=false;
+        return;
+      }
       final page = pageFallback;
       final validPage = episodePage(page);
       final delivery = EpisodePlaybackOptions.delivery(watchData!);
       final direct = delivery == EpisodeDelivery.direct || delivery == EpisodeDelivery.alternatives;
       final engine = engines.choose(direct: direct, webPage: validPage != null,
           segmented: segmented, last: engines.recent(validPage, currentServerName.value),
-          override: requested);
+          override: _party?.active==true&&direct?EpisodeEngine.native:requested);
       if (!segmented && page != null && EpisodePlaybackOptions.web(page) &&
           (webOnly || (direct && engine != EpisodeEngine.native))) {
         await _showPage(page, engine, progressGeneration, canRetry: direct);
@@ -1878,7 +1931,7 @@ class VideoPlayerController extends GetxController {
     if (window == null) {
       final clock = Stopwatch()..start();
       // Hold a guest's new episode until its identity and duration match.
-      final opened = _following
+      final opened = _following||_party?.holding==true
           ? await reopenEpisodeStream(player, url, headers,
               position: Duration.zero, originalDuration: Duration.zero,
               resume: false, onSeek: _noteQualitySeek, active: active)
@@ -1964,8 +2017,13 @@ class VideoPlayerController extends GetxController {
     _noteQualitySeek();
     if (dlnaDevice.value == null) {
       if(segmented){if(_windowReady&&!_segmentFinishing)await player.seek(playbackWindow!.physical(duration));}
-      else await player.seek(duration);
-      _party?.changed();
+      else {
+        final generation = _progressLoadGeneration;
+        await player.seek(duration);
+        if (!_closing && generation == _progressLoadGeneration) {
+          _party?.hostSeeked(duration.inMilliseconds);
+        }
+      }
       return;
     }
     final device = dlnaDevice.value!;
@@ -1980,6 +2038,8 @@ class VideoPlayerController extends GetxController {
   Future<void> close() => _shutdownRegistration.close();
 
   Future<void> _close() async {
+    if(_boundPlayer!=null)DesktopRoom.shared.detach(_boundPlayer!);
+    if(_boundPlayer!=null)_party=null;
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
@@ -1993,8 +2053,7 @@ class VideoPlayerController extends GetxController {
     _settingWorkers.clear();
     final cancellations = [
       for (final subscription in _playerSubscriptions) subscription.cancel(),
-      for (final subscription in _partySignals) subscription.cancel(),
-      if (_party != null) _party!.dispose(),
+      if (_party != null && _boundPlayer==null) _party!.dispose(),
       if (_tastePermission != null) _tastePermission!.cancel(),
     ];
     _playerSubscriptions.clear();

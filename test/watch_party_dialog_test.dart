@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
@@ -9,7 +10,11 @@ class _Hosting extends Fake implements PartySession {
   @override
   bool get active => true;
   @override
-  List<PartyBadge?> get badges=>const [];
+  bool get holding => false;
+  @override
+  bool get navigates => false;
+  @override
+  List<PartyBadge?> get badges => const [];
   _Hosting({
     this.online = false,
     this.people = 1,
@@ -40,7 +45,89 @@ class _Hosting extends Fake implements PartySession {
         ).code;
 }
 
+class _Holding extends _Hosting {
+  _Holding() : super(online: true, people: 2);
+
+  @override
+  bool get holding => true;
+  @override
+  bool get navigates => true;
+  @override
+  int get waitingFor => 1;
+}
+
 void main() {
+  testWidgets(
+    'a desktop invitation offers confirmation without displaying or copying a secret',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 650);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final invite = PartyInvite.internet(newPartyKey());
+      final session = PartySession(
+        PartyPlayer(
+          read: () => null,
+          select: (_) => false,
+          play: () async {},
+          pause: () async {},
+          seek: (_) async {},
+          rate: (_) async {},
+        ),
+        browse: (_) async {},
+      );
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WatchPartyDialog(
+            session: session,
+            es: true,
+            startJoining: true,
+            invitation: invite.code,
+          ),
+        ),
+      );
+      expect(find.text('Invitación a una sala privada'), findsOneWidget);
+      expect(find.text(invite.endpoint.host), findsOneWidget);
+      expect(find.textContaining(invite.room), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Unirme a la sala'), findsOneWidget);
+      expect(session.active, isFalse);
+      await tester.ensureVisible(find.text('Usar otra invitación'));
+      await tester.tap(find.text('Usar otra invitación'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(session.active, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'the room explains compatibility and updates an open source warning',
+    (tester) async {
+      final issue = DesktopRoom.shared.issue;
+      addTearDown(() => issue.value = null);
+      await tester.pumpWidget(
+        MaterialApp(home: WatchPartyDialog(session: _Holding(), es: true)),
+      );
+      expect(find.textContaining('Faltan 1'), findsOneWidget);
+      expect(find.textContaining('0.1.14'), findsOneWidget);
+      issue.value = 'source';
+      await tester.pump();
+      expect(find.textContaining('extensión activa'), findsOneWidget);
+      issue.value = 'episode';
+      await tester.pump();
+      expect(find.textContaining('misma edición'), findsOneWidget);
+      expect(find.textContaining('extensión activa'), findsNothing);
+      issue.value = 'unsupported';
+      await tester.pump();
+      expect(find.textContaining('episodio completo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('private invite, occupancy and fallback on a narrow screen', (
     tester,
   ) async {

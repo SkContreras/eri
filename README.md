@@ -2,7 +2,7 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="#instalación">Instalación</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://eri-watch-party.vercel.app/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
@@ -15,22 +15,25 @@
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
 
-## Novedades de la versión 0.1.13
+## Novedades de la versión 0.1.14
 
-- Desde **Continuar viendo → Ver todo** puedes buscar en el historial y filtrar por avance. Descubrir reconoce más variantes de títulos y las fichas reutilizan los temas ya cargados.
-- En **Ajustes → Perfiles** puedes separar bibliotecas y [sincronizar el avance entre equipos](docs/profiles.md). Guarda el código de vinculación en privado.
-- Abre [Watch Party](docs/watch-party.md) para ver episodios en grupo. Puedes [añadir amigos e invitarlos](docs/community.md) desde una biblioteca sincronizada. El acceso mediante proveedores externos sigue en pruebas.
-- La actividad de Discord es opcional. Puedes usar las salas sin publicar lo que estás viendo.
+- Entra con Google desde la bienvenida o elige **Explorar sin cuenta**. En la barra de arriba, abre tu [perfil](docs/community.md), las notificaciones, los mensajes y las solicitudes de amistad.
+- Elige avatar, portada, biografía y hasta ocho animes favoritos. Con **Copiar enlace** puedes compartir tu alias sin revelar el código privado de [sincronización de la biblioteca](docs/profiles.md).
+- Pulsa **Unirse a sala** desde Inicio. [Watch Party](docs/watch-party.md) sigue la ficha y el episodio del anfitrión y espera a que el grupo esté listo. Usen la misma fuente compatible y actualicen todos a 0.1.14 o posterior.
+- En el reproductor nativo, ajusta el encuadre, la iluminación, los controles y los subtítulos. Puedes activar Discord Rich Presence y revisar qué actividad has enviado.
+- En la [web de Eri](https://eri-watch-party.vercel.app/) puedes buscar anime, guardar títulos en el navegador, consultar listas públicas de AniList y abrir invitaciones en la aplicación instalada.
+
+![Bienvenida ilustrada de Eri](assets/community/welcome.webp)
 
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.13 | Cómo usarla |
+| Sistema | Descarga de la versión 0.1.14 | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-0.1.13-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-0.1.14-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.13/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&

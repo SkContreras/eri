@@ -70,7 +70,8 @@ cat > "$desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=サメeri
-Exec=$(desktop_exec "$appdir/launch-sameeri")
+Exec=$(desktop_exec "$appdir/launch-sameeri") %u
+MimeType=x-scheme-handler/sameeri;
 Icon=$(desktop_string "$appdir/icon.png")
 Terminal=false
 Categories=AudioVideo;Player;Network;
@@ -78,6 +79,12 @@ StartupWMClass=sameeri
 DESKTOP
 # Remove the previous shortcut only after writing the replacement.
 rm -f -- "$legacy_desktop"
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database "$share/applications" || true
+fi
+if command -v xdg-mime >/dev/null && [[ -z "$(xdg-mime query default x-scheme-handler/sameeri 2>/dev/null)" ]]; then
+  xdg-mime default com.skcontreras.sameeri.desktop x-scheme-handler/sameeri || true
+fi
 echo "Installed サメeri in $appdir"
 echo "Original JiruHub paths were not modified."
 echo "Uninstall: $appdir/uninstall.sh"

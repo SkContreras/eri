@@ -1,3 +1,6 @@
+import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/services/watch_party/destination.dart';
+import 'package:jiruhub/services/watch_party/playlist.dart';
 import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
@@ -585,7 +588,47 @@ class _DetailPageState extends State<DetailPage> {
     ),
   );
 
-  Future<void> _playEpisode(int group, int index) async {
+  Worker? _roomReady;
+  void _updateRoom(){
+    if(!DesktopRoom.shared.enabled)return;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||!_active)return;
+      final desktop=DesktopRoom.shared;
+      desktop.showDetail(this,PartyDestination.catalog(widget.package,widget.url),(target){
+        if(!mounted||!_active||_openingEpisode||c.isLoading.value||target.sourceKey==null)return false;
+        final groups=c.detail?.episodes;
+        final group=target.group;
+        if(group==null||groups==null||group>=groups.length||!c.sourceAvailable){
+          desktop.issue.value='episode';
+          return false;
+        }
+        final playlist=PartyPlaylist(package:widget.package,detail:widget.url,group:group,
+          episodes:groups[group].urls,canonical:const {});
+        final index=playlist.resolve(target.sourceKey!);
+        if(index==null){desktop.issue.value='episode';return false;}
+        unawaited(_playEpisode(group,index,expected:target));
+        return true;
+      }, ready: !c.isLoading.value && c.detail!=null && c.sourceAvailable,
+          failed: !c.isLoading.value && (c.detail==null || !c.sourceAvailable));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  bool _allowManualPlay() {
+    final desktop = DesktopRoom.shared;
+    if (!desktop.manualPlayBlocked) return true;
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    showPlatformSnackbar(
+      context: context,
+      content: desktop.session.following
+          ? (es ? 'El anfitrión elige el episodio.' : 'The host chooses the episode.')
+          : (es ? 'Esperando a que todos abran la ficha.' : 'Waiting for everyone to open this show.'),
+    );
+    return false;
+  }
+
+  Future<void> _playEpisode(int group, int index,{PartyDestination? expected}) async {
+    if (expected == null && !_allowManualPlay()) return;
     final groups = c.detail?.episodes;
     if (_openingEpisode ||
         !c.sourceAvailable ||
@@ -600,11 +643,18 @@ class _DetailPageState extends State<DetailPage> {
     try {
       await _music.stop();
       if (mounted && _active && c.sourceAvailable &&
+          (expected==null||DesktopRoom.shared.session.following&&DesktopRoom.shared.session.destination==expected) &&
           identical(groups, c.detail?.episodes)) {
         await c.goWatch(context, groups[group].urls, index, group);
       }
     } finally {
       _openingEpisode = false;
+      // The host can replace a selection during a local audio shutdown.
+      // Honor only the newest destination once this request unwinds.
+      if(mounted && expected!=null && DesktopRoom.shared.session.following &&
+          DesktopRoom.shared.session.destination!=expected) {
+        _updateRoom();
+      }
     }
   }
 
@@ -613,7 +663,7 @@ class _DetailPageState extends State<DetailPage> {
     SourcePreference preference, {
     EpisodeDestination? resumeDestination,
   }) async {
-    if (_openingEpisode || !c.sourceAvailable) return;
+    if (_openingEpisode || !c.sourceAvailable || !_allowManualPlay()) return;
     _trailer?.cancel('Episode selected');
     setState(() => _openingEpisode = true);
     try {
@@ -861,6 +911,9 @@ class _DetailPageState extends State<DetailPage> {
         ever<String>(c.aniListID, (_) => syncIdentity()),
       ]);
     }
+    if(DesktopRoom.shared.enabled){
+      _roomReady=ever<bool>(c.isLoading,(_)=>_updateRoom());
+    }
     if (widget.scenePlayback != null || widget.historyPlayback != null) {
       _scenePlaybackReady = ever<bool>(
         c.isLoading,
@@ -888,6 +941,7 @@ class _DetailPageState extends State<DetailPage> {
     if (_active != active) {
       _active = active;
       if (active) {
+        _updateRoom();
         _shell?.showDetailActions(this, c.desktopActions());
       } else {
         _shell?.clearDetailActions(this);
@@ -914,6 +968,8 @@ class _DetailPageState extends State<DetailPage> {
     for (final worker in _mobileMusicIdentityWorkers) {
       worker.dispose();
     }
+    _roomReady?.dispose();
+    DesktopRoom.shared.hideDetail(this);
     _musicSettings.removeListener(_syncMusicSettings);
     _musicRequest?.cancel('Detail closed');
     _music.dispose();

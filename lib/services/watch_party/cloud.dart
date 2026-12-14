@@ -20,6 +20,7 @@ class PartyCloud {
     required this.host,
     this.resumeHost = false,
     this.badge,
+    this.navigation,
     required this.read,
     required this.receive,
     required this.lost,
@@ -32,6 +33,9 @@ class PartyCloud {
   final PartyInvite invite;
   final String token;
   final PartyBadge? badge;
+  final PartyData Function()? navigation;
+  String? _tripId;
+  bool _awaiting = false;
   final bool host, resumeHost;
   final PartyFrame? Function() read;
   final void Function(PartyData) receive;
@@ -61,7 +65,16 @@ class PartyCloud {
   void _scheduleRenewal() {
     _renew?.cancel();
     if (!_closed) {
-      _renew = Timer(Duration(seconds: _subscribed ? 30 : 4), sync);
+      _renew = Timer(
+        Duration(
+          seconds: _awaiting
+              ? 2
+              : _subscribed
+              ? 30
+              : 4,
+        ),
+        sync,
+      );
     }
   }
 
@@ -110,7 +123,12 @@ class PartyCloud {
       }
       _sentPlaying = state?.playing;
       _lastSent = _time.elapsedMilliseconds;
-      _broadcast('frame', {'frame': state?.toMap(), 'rtt': _socketDelay});
+      final trip = navigation?.call()['trip'];
+      _broadcast('frame', {
+        'frame': state?.toMap(),
+        'rtt': _socketDelay,
+        if (trip is Map) 'revision': trip['id'],
+      });
     }
   }
 
@@ -131,7 +149,7 @@ class PartyCloud {
       throw const HttpException('Watch Party unavailable');
     }
     final raw = await response.transform(utf8.decoder).join();
-    if (raw.length > 2048) throw const FormatException('Oversized snapshot');
+    if (raw.length > 6144) throw const FormatException('Oversized snapshot');
     return jsonDecode(raw) as PartyData;
   }
 
@@ -140,6 +158,8 @@ class PartyCloud {
     'room': invite.room,
     'token': token,
     'badge': badge?.encode(),
+    if (navigation != null && action != 'leave') ...navigation!(),
+    if (navigation != null && action == 'leave') 'v': 2,
     if (host && action != 'leave') 'frame': read()?.toMap(),
     if (host && action != 'leave') 'delay': (_rtt ~/ 2).clamp(0, 1200),
   };
@@ -238,7 +258,16 @@ class PartyCloud {
         _people = count;
         receive({'t': 'count', 'n': count, 'badges': data['badges']});
       }
-      if (!host && liveAtSend == _liveRevision && (force || !_recent)) {
+      final trip = data['trip'];
+      final moved = trip is Map && trip['id'] != _tripId;
+      if (navigation != null && trip is Map) {
+        _tripId = trip['id'] as String?;
+        _awaiting =
+            host && data['waiting'] is int && (data['waiting'] as int) > 0;
+        receive({'t': 'navigation', 'trip': trip, 'waiting': data['waiting']});
+      }
+      if (!host &&
+          (moved || liveAtSend == _liveRevision && (force || !_recent))) {
         final frame = PartyFrame.parse(data['frame']);
         if (frame == null && data['frame'] != null) {
           throw const FormatException('Invalid frame');
@@ -251,6 +280,7 @@ class PartyCloud {
           't': 'state',
           'frame': frame?.toMap(),
           'elapsed': age + _rtt ~/ 2,
+          if (trip is Map) 'revision': trip['id'],
         });
       }
       // Heartbeats refresh the lease. If Realtime is temporarily unavailable,
@@ -391,6 +421,13 @@ class PartyCloud {
                 if (_hasRoster) sync();
               }
               if (host) _sendFrame();
+            case 'trip':
+              if (!host && navigation != null) {
+                _forceSnapshot = true;
+                sync();
+              }
+            case 'seats':
+              if (host && navigation != null) sync();
             case 'refresh':
               // A host on HTTPS fallback still signals a snapshot. Do not
               // ignore its changes just because a previous live frame is fresh.
@@ -404,6 +441,13 @@ class PartyCloud {
               }
               final frame = PartyFrame.parse(body['frame']);
               if (frame == null && body['frame'] != null) continue;
+              if (navigation != null &&
+                  body['revision'] != null &&
+                  body['revision'] != _tripId) {
+                _forceSnapshot = true;
+                sync();
+                continue;
+              }
               _liveRevision++;
               _forceSnapshot = false;
               _lastLive = _time.elapsedMilliseconds;
@@ -416,6 +460,7 @@ class PartyCloud {
                 'frame': frame?.toMap(),
                 'elapsed': (uplink + _socketDelay) ~/ 2,
                 'live': true,
+                if (body['revision'] != null) 'revision': body['revision'],
               });
           }
         } else if (event == 'phx_error' || event == 'phx_close') {
@@ -446,6 +491,9 @@ class PartyCloud {
   }
 
   bool _leave = false;
+  final _done = Completer<void>();
+  Future<void> get done => _done.future;
+
   void close({required bool leave}) {
     if (_closed) return;
     if (leave && host) _broadcast('end', {});
@@ -472,5 +520,6 @@ class PartyCloud {
       }
     }
     _client.close(force: true);
+    if (!_done.isCompleted) _done.complete();
   }
 }

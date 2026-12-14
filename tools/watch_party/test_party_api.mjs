@@ -54,3 +54,12 @@ test('Edge passes only the approved fields to the room function',async()=>{
     delete globalThis.Deno;
   }
 });
+
+test('only hosts publish encrypted destinations and only guests acknowledge them',async()=>{
+  const trip={id:'W'.repeat(32),box:'A'.repeat(96)};
+  assert.deepEqual((await partyInput({...host,v:2,trip})).p_trip,trip);
+  assert.equal((await partyInput({...guest,v:2,ready:trip.id})).p_ready,trip.id);
+  for(const item of [{...guest,v:2,trip},{...host,v:2,ready:trip.id},{...host,trip},
+    {...host,v:2,trip:{...trip,video:'url'}},{...host,v:2,trip:{...trip,box:'https://example.org'}}])
+    assert.equal(await partyInput(item),null);
+});

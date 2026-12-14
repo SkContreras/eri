@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:jiruhub/services/profiles/devices.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
@@ -55,12 +56,64 @@ Future<void> main() async {
       'name': 'Test B',
       'color': 4,
     }))['code'];
-    await a.send(x.access, 'request', {'target': cb});
+    Future<Json> sa(String cmd, [Json args = const {}]) =>
+        a.send(x.access, cmd, {'v': 2, ...args});
+    Future<Json> sb(String cmd, [Json args = const {}]) =>
+        c.send(y.access, cmd, {'v': 2, ...args});
+    final alias = 'eri_${x.id.substring(0, 14)}';
+    final samples = Platform.environment['ERI_TEST_SCREENSHOTS'];
+    final png = <String, String>{};
+    if (samples != null) {
+      for (final slot in ['avatar', 'cover']) {
+        final data = await File('$samples/eri-test-$slot.png').readAsBytes();
+        png[slot] = 'png:${base64Encode(data)}';
+      }
+    }
+    final updated = await sa('edit', {
+      'name': 'Test A',
+      'alias': alias,
+      'bio': 'Testing',
+      'discoverable': false,
+      'favorites': ['Caminandes'],
+      'avatar': 'a3',
+      'cover': 'c2',
+      ...png,
+    });
+    if (updated['alias'] != alias || updated['code'] != ca)
+      throw StateError('alias');
+    final card = await sb('profile', {'target': '@$alias'});
+    if (card['profile']['code'] != ca) throw StateError('profile');
+    if (png.isNotEmpty) {
+      for (final slot in png.keys) {
+        final result = await sb('picture', {
+          'target': ca,
+          'slot': slot,
+          'version': card['profile'][slot],
+        });
+        if ('png:${result["png"]}' != png[slot]) throw StateError('picture');
+      }
+      stdout.writeln('normalised avatar and cover PNG round trips passed');
+    }
+    await denied(
+      'not_friends',
+      () => sa('send', {'target': cb, 'message': 'test'}),
+    );
+    await sa('request', {'target': cb});
     await denied(
       'not_friends',
       () => a.send(x.access, 'invite', {'target': cb, 'room': room}),
     );
     await c.send(y.access, 'accept', {'target': ca});
+    await sa('send', {'target': cb, 'message': 'test'});
+    if ((await sb('list'))['contacts'][0]['unread'] != 1)
+      throw StateError('unread');
+    if ((await sb('chat', {'target': ca}))['messages'][0]['text'] != 'test')
+      throw StateError('chat');
+    if ((await sb('list'))['contacts'][0]['unread'] != 0)
+      throw StateError('read');
+    stdout.writeln(
+      'social alias, lookup, friendship-only chat and read receipts passed',
+    );
     final before = await a.send(x.access, 'list');
     if (before['contacts'][0]['online'] != null) throw StateError('private');
     await c.send(y.access, 'visible', {'show': true});

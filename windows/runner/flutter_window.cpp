@@ -11,6 +11,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+extern "C" __declspec(dllimport) void SameeriDetachMainWindow();
 std::shared_ptr<EpisodeWeb> RegisterEpisodeWeb(flutter::BinaryMessenger*, HWND);
 
 namespace {
@@ -277,6 +278,8 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   if (flutter_controller_) {
+    DesktopMultiWindowSetWindowCreatedCallback(nullptr);
+    SameeriDetachMainWindow();
     episode_web_.reset();
     clipboard_channel_.reset();
     flutter_controller_ = nullptr;

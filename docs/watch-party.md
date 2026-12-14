@@ -4,19 +4,27 @@ Dos o más personas pueden ver juntas una serie desde el reproductor nativo. Cad
 
 ## Internet con Vercel y Supabase
 
-En esta versión, entra en **Watch Party → Internet → Crear sala**. Comparte la invitación en privado. En el otro dispositivo abre el mismo episodio y pega el enlace completo, el mensaje de Discord o el código que empieza por `ERI2.` en **Unirme**. El enlace muestra una guía de acceso y un botón para copiar el código.
+En Windows y Linux, actualicen todos a **0.1.14 o posterior** y cuenten con la misma fuente compatible. Pueden entrar desde Inicio. La reproducción la realiza cada equipo.
+
+1. En la barra de arriba, pulsa **Unirse a sala** y elige **Internet → Crear sala**. También puedes hacerlo en el reproductor nativo. Comparte **Copiar invitación** en privado o invita a una amistad desde el panel.
+2. El invitado abre el enlace en el navegador, elige abrir Eri y confirma **Unirme a la sala**. Las invitaciones de amigos también aparecen en la campana. Si usas la edición portátil sin registro de enlaces, pega la invitación completa en la barra de Eri. Se admiten los enlaces antiguos y los códigos que empiezan por `ERI2.`.
+3. Abre un anime en el escritorio del anfitrión. Los invitados pasan a la misma ficha desde Inicio. Cuando todos la tengan lista, elige el episodio. Al cambiar de episodio, la reproducción queda en pausa hasta que los reproductores hayan confirmado la edición, la duración y la posición. Los avisos de una selección anterior se descartan.
+4. Si aparece **Revisar sala**, comprueba la extensión en los dos equipos, la edición y el episodio. Tras corregir el problema pulsa **Volver a intentar**. El anfitrión ve cuántos invitados faltan. Si alguien no puede cargar la serie puede salir de la sala para que los demás sigan. Los clientes antiguos pueden carecer de la confirmación de carga.
+5. Puedes cerrar el vídeo para elegir otra serie sin perder la sala del anfitrión. **Finalizar sala** desconecta a los invitados y los devuelve a Inicio. Si el anfitrión pierde la conexión, el servicio espera a que se recupere o expire la sesión.
 
 El panel indica cuántas personas hay de 11 plazas y muestra el tipo de conexión. El código está oculto al abrir el panel. **Mostrar código** permite revisarlo. En **Unirme**, usa **Pegar invitación** para leer el portapapeles y comprueba el destino antes de pulsar **Unirme a la sala**.
 
-La página estática lee el código en el fragmento del enlace y lo elimina de la barra de direcciones. El código no forma parte de la petición HTTP a Vercel. El destinatario y la aplicación de mensajería elegida sí reciben el enlace. Cualquier persona que conozca ese código puede solicitar acceso mientras haya plazas.
+La [página de invitación](https://eri-watch-party.vercel.app/sala) lee el código en el fragmento del enlace y lo elimina de la barra de direcciones. El código no forma parte de la petición HTTP a Vercel. El destinatario y la aplicación de mensajería elegida sí reciben el enlace. Cualquier persona que conozca ese código puede solicitar acceso mientras haya plazas.
 
 Los clientes usan identificadores aleatorios por sesión. **Mostrar mi perfil en la sala** permite compartir el nombre y el color del avatar con los demás participantes. De forma predeterminada entras sin mostrar el perfil. En una sala de Internet, puedes [invitar a tus amigos](community.md) desde el reproductor.
 
 Durante la sesión, Eri registra el avance de cada persona en su propio perfil al pausar y a intervalos de unos 30 segundos mientras avanza la reproducción. Si ese perfil tiene activada la sincronización, los cambios se incorporan a su biblioteca cifrada.
 
-La función de Supabase valida el código de sala y la credencial temporal de cada participante. El servidor almacena sus huellas, el último estado, el identificador derivado del episodio y el tiempo de vigencia. Supabase recibe las direcciones de red al procesar las conexiones. La página de Vercel no recibe estados de reproducción.
+El destino de navegación incluye el identificador de la fuente, la ficha y, al reproducir, las claves de grupo y episodio. El cliente lo cifra con AES-GCM y una clave derivada del secreto de sala. Se valida cada destino contra las rutas de catálogo admitidas y la extensión instalada. El cliente resuelve el vídeo localmente y rechaza rutas de archivos, direcciones arbitrarias y fuentes para adultos.
 
-El anfitrión publica la posición y los cambios de reproducción directamente en un canal privado de Supabase Realtime. Los invitados escuchan. Eri confirma el acceso al entrar, conserva una copia del estado para la reconexión y comprueba el desfase localmente. Renueva la sesión aproximadamente cada 30 segundos si el canal está conectado y, si hay invitados, transmite una referencia cada 10 segundos. Si se interrumpe Realtime, durante la reconexión consulta el estado cada cuatro segundos. Las salas expiran tras 70 segundos sin contacto del anfitrión o al alcanzar seis horas. La limpieza se ejecuta cada minuto. El servicio gestionado limita las salas activas a 16 con un máximo de diez invitados por sala. El servidor propio tiene límites independientes.
+La función de Supabase valida el código de sala y la credencial temporal de cada participante. El servidor almacena sus huellas, el último estado, el identificador derivado del episodio, la última selección cifrada, las confirmaciones de carga y el tiempo de vigencia. Supabase recibe las direcciones de red al procesar las conexiones. La página de Vercel no recibe estados de reproducción.
+
+Mientras se esperan confirmaciones, la sesión consulta el estado aproximadamente cada dos segundos. El anfitrión publica la posición y los cambios de reproducción directamente en un canal privado de Supabase Realtime. Los invitados escuchan. Eri confirma el acceso al entrar, conserva una copia del estado para la reconexión y comprueba el desfase localmente. Renueva la sesión aproximadamente cada 30 segundos si el canal está conectado y, si hay invitados, transmite una referencia cada 10 segundos. Si se interrumpe Realtime, durante la reconexión consulta el estado cada cuatro segundos. Las salas expiran tras 70 segundos sin contacto del anfitrión o al alcanzar seis horas. La limpieza se ejecuta cada minuto. El servicio gestionado limita las salas activas a 16 con un máximo de diez invitados por sala. El servidor propio tiene límites independientes.
 
 ### Estabilidad de la reproducción
 
@@ -28,14 +36,16 @@ Si falla una petición HTTP con el canal activo, Eri reintenta la petición ante
 
 ### Configurar otra instalación
 
-1. En un proyecto Supabase dedicado aplica una vez [el esquema](../tools/watch_party/supabase/schema.sql), incluida la tarea de limpieza. Aplica después [roster.sql](../tools/watch_party/supabase/roster.sql) para habilitar los nombres y colores opcionales. La función SQL solo concede ejecución al rol del servidor. Las tablas están en un esquema privado.
+1. En un proyecto Supabase dedicado aplica una vez [el esquema](../tools/watch_party/supabase/schema.sql), incluida la tarea de limpieza. Aplica después [roster.sql](../tools/watch_party/supabase/roster.sql) para habilitar los nombres y colores opcionales y [la migración de navegación](../supabase/migrations/20261214042125_eri_shared_navigation.sql) para guardar la selección y las confirmaciones. La función SQL solo concede ejecución al rol del servidor. Las tablas están en un esquema privado.
 2. Despliega [la función de salas](../tools/watch_party/supabase/party.ts) como `party` con verificación JWT del gateway desactivada. La función valida la clave publicable mediante la cabecera `apikey` y las credenciales temporales en cada solicitud. Usa las variables que inyecta Supabase en el entorno del servidor. No incluyas credenciales de servidor en Eri ni en la web.
-3. Publica solo [el directorio de invitaciones](../tools/watch_party/invite) en Vercel como sitio estático. Usa una dirección estable HTTPS sin barra final.
+3. Prepara el [sitio complementario](web.md) y publica el contenido generado en `build/eri-web` en Vercel. Usa una dirección estable HTTPS sin barra final.
 4. Las opciones de compilación `ERI_PARTY_PROJECT`, `ERI_PARTY_PUBLIC_KEY` y `ERI_PARTY_SITE` reciben respectivamente la referencia de proyecto, la clave publicable y el origen HTTPS de las invitaciones. Admite `--dart-define`. En compilaciones sin configuración la opción de Internet permanece oculta. Las demás modalidades siguen disponibles.
 
 ### Comprobación por Internet
 
 La [página de invitaciones](https://eri-watch-party.vercel.app/) funciona sin registro. Para comprobar el servicio desde el repositorio, tras resolver las dependencias de Flutter ejecuta `dart run tools/watch_party/verify_online.dart`. La prueba crea una sala real y dos reproductores simulados, espera la conexión privada, confirma las órdenes antes y después de la renovación y cierra la sala. No envía invitaciones a terceros.
+
+Para probar el recorrido de tres clientes desde Inicio, el cambio de anime, las selecciones sucesivas, la espera de un reproductor lento y el cierre, ejecuta `dart run tools/watch_party/verify_navigation.dart`. Para una prueba en bucle local usa `flutter test test/room_navigation_test.dart`.
 
 Para medir el desfase con dos relojes simulados, ejecuta `dart run tools/watch_party/measure_online.dart`. Se introduce un retraso de 180 ms al arrancar el invitado en tres pasadas y se toman 80 muestras por pasada a intervalos de 100 ms. El tiempo de entrega de cada orden se registra por separado. La prueba usa Supabase real y omite la decodificación y la presentación en pantalla.
 
@@ -43,25 +53,25 @@ El ensayo opcional `dart run tools/watch_party/verify_online.dart --rooms=16` oc
 
 ## Probar en la misma red
 
-1. Abre el mismo episodio en dos dispositivos con esta versión de Eri. Espera a que el vídeo cargue y aparezca su duración.
-2. En los controles del primer reproductor, pulsa el icono de grupo **Watch Party** y elige **Red local** y **Crear sala**. Si hay varias interfaces, selecciona la IP que los demás puedan alcanzar y vuelve a pulsar **Crear sala**.
-3. Pulsa **Copiar invitación** y comparte el código completo en privado. En el otro reproductor, elige **Unirme**, pega el código, comprueba el destino y pulsa **Unirme a la sala**.
+1. Abre Eri en dos equipos de confianza. Pueden empezar en Inicio.
+2. En el primer equipo, pulsa **Unirse a sala** o el icono de grupo **Watch Party** y elige **Red local** y **Crear sala**. Si hay varias interfaces, selecciona la IP que los demás puedan alcanzar y vuelve a pulsar **Crear sala**.
+3. Pulsa **Copiar invitación** y comparte el código completo en privado. En el otro equipo, elige **Unirse a sala**, pega el código, comprueba el destino y pulsa **Unirme a la sala**.
 4. El anfitrión controla la reproducción, las pausas, la posición, la velocidad y los cambios de episodio. Cada persona puede ajustar el volumen y los subtítulos localmente. **Sincronizar ahora** solicita una nueva muestra de tiempo.
-5. **Cerrar** oculta el diálogo. **Salir de la sala** devuelve el control al invitado. **Finalizar sala** desconecta a los invitados. Cerrar el reproductor del anfitrión también cierra la sala.
+5. **Cerrar** oculta el diálogo. **Salir de la sala** devuelve el control al invitado. **Finalizar sala** desconecta a los invitados. El anfitrión puede volver a la ficha sin cerrar la sala.
 
 La conexión local usa WebSocket sin cifrar en una dirección IPv4 privada. El código incluye la dirección y el puerto del anfitrión. Úsalo solo en redes de confianza donde los equipos puedan comunicarse entre sí. Las redes de invitados con aislamiento entre dispositivos pueden impedir la conexión. Comparte el código únicamente con quienes quieras invitar.
 
 ## Invitar por Discord
 
-En una sala que hayas creado, pulsa **Invitar por Discord**. En Android, elige Discord en el menú de compartir y selecciona el chat privado. En escritorio, Eri copia el mensaje y abre los mensajes directos de Discord en el navegador. Pégalo en el chat y confirma el envío. La persona invitada puede pegar el mensaje completo o solo el código en **Unirme**.
+En una sala que hayas creado, pulsa **Invitar por Discord**. En Android, elige Discord en el menú de compartir y selecciona el chat privado. En escritorio, Eri copia el mensaje y abre los mensajes directos de Discord en el navegador. Pégalo en el chat y confirma el envío. En salas de Internet la persona invitada puede pulsar el enlace. También puede pegar el mensaje completo o el código en **Unirme**.
 
 La invitación contiene el código de acceso y, en red local, la IP del anfitrión. Compártela solo con las personas que quieras invitar. Eri no publica el código en tu perfil ni lo añade a la URL de Discord. Esta opción funciona independientemente de Rich Presence.
 
 ## Coincidencia de episodios
 
-Eri busca la misma edición y número de episodio en la lista local de cada persona. Si falta esa identificación, requiere la misma fuente, ficha, grupo y etiqueta de episodio. Las posiciones en las listas pueden ser distintas. El anfitrión solo puede seleccionar episodios ya presentes en la lista de cada invitado.
+Eri busca la misma edición y número de episodio en la lista local de cada persona. Si falta esa identificación, requiere la misma fuente, ficha, grupo y etiqueta de episodio. Las posiciones en las listas pueden ser distintas. Para el seguimiento automático de fichas, el invitado necesita tener disponible la misma extensión. El protocolo anterior de reproducción manual sigue comprobando las listas locales.
 
-Los identificadores ambiguos y las diferencias de duración superiores a cuatro segundos impiden la sincronización. Si aparece el aviso de incompatibilidad, sal de la sala, abre el mismo episodio y edición y vuelve a unirte. Dos montajes distintos con duración parecida pueden requerir seleccionar la misma fuente manualmente.
+Los identificadores ambiguos y las diferencias de duración superiores a cuatro segundos impiden la sincronización. Si aparece el aviso de incompatibilidad, elige la misma edición en ambos dispositivos y reintenta la sincronización. Dos montajes distintos con duración parecida pueden requerir seleccionar la misma fuente manualmente.
 
 Esta versión se limita a episodios completos del reproductor nativo. Quedan fuera la reproducción web, DLNA, torrents, archivos descargados y los episodios delimitados dentro de un vídeo más largo. Mantén Eri en primer plano durante la sesión.
 
@@ -76,7 +86,7 @@ dart run tools/watch_party/relay.dart 8787
 
 El proceso escucha en `127.0.0.1:8787/party`. Publica esa ruta detrás de un proxy compatible con WebSocket y TLS con certificado válido. En el reproductor del anfitrión, escribe la dirección completa con el formato `wss://tu-dominio.example/party`. Los invitados reciben el destino en el código y pueden revisarlo antes de conectarse. Usa un servidor privado o con acceso restringido. El proceso permite crear salas a cualquiera que pueda conectarse, hasta 32 salas simultáneas.
 
-El servidor mantiene las salas en memoria. Recibe identificadores de sala, la clave del anfitrión, el identificador derivado del episodio, la duración, la posición, la velocidad y el estado de reproducción. El operador puede ver estos datos y la dirección de red de los participantes. WSS cifra el transporte hasta el servidor. El protocolo de la sala no envía el archivo de vídeo, su URL, el título, las cookies ni las cabeceras del proveedor.
+Utiliza la versión actual del servidor para que retransmita la selección cifrada y las confirmaciones de carga. El servidor mantiene las salas en memoria. Recibe identificadores de sala, la clave del anfitrión, el identificador derivado del episodio, la duración, la posición, la velocidad y el estado de reproducción. El operador puede ver estos datos y la dirección de red de los participantes. WSS cifra el transporte hasta el servidor. El protocolo de la sala no envía el archivo de vídeo, su URL, el título, las cookies ni las cabeceras del proveedor.
 
 ### Instalar sin Flutter en el servidor
 
@@ -89,7 +99,7 @@ flutter test test/watch_party_test.dart test/watch_party_dialog_test.dart test/w
 node --test tools/watch_party/test_*.mjs test/watch_party_postgres.test.cjs
 ```
 
-En Linux con libmpv instalado, ejecuta también `ERI_NATIVE_SHUTDOWN_TEST=1 flutter test test/native_player_shutdown_test.dart`. Esta prueba adicional abre dos vídeos locales distintos en dos instancias de libmpv sin pantalla ni altavoces. El registro `ERI_PARTY_NATIVE` muestra la diferencia observada en tres instantes, sin medir la entrega de fotogramas a dos pantallas físicas.
+En Linux, `ERI_NATIVE_OFFLINE_TEST=1 flutter test test/desktop_room_flow_test.dart` comprueba con dos reproductores libmpv las rutas, la recuperación ante una fuente ausente, la espera antes de ambos episodios y la salida a Inicio. Puedes indicar la ruta a libmpv en `ERI_TEST_LIBMPV`. Ejecuta también `ERI_NATIVE_SHUTDOWN_TEST=1 flutter test test/native_player_shutdown_test.dart`. Esta prueba adicional abre dos vídeos locales distintos en dos instancias de libmpv sin pantalla ni altavoces. El registro `ERI_PARTY_NATIVE` muestra la diferencia observada en tres instantes, sin medir la entrega de fotogramas a dos pantallas físicas.
 
 Las pruebas de sesión utilizan conexiones WebSocket reales en la misma máquina y reproductores simulados. También comprueban el diálogo en horizontal y vertical. En LAN y servidor WSS, las muestras periódicas se solicitan cada tres segundos durante la reproducción, diez en pausa y uno si el anfitrión está cargando. Las acciones consecutivas se agrupan en ventanas de 85 ms. El invitado estima el retardo con la mitad del tiempo de ida y vuelta y corrige diferencias mayores de 450 ms en reproducción o 120 ms en pausa. Estos valores son umbrales de corrección, no garantías de precisión.
 

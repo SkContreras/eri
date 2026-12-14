@@ -37,6 +37,7 @@ class VideoPlayerConten extends StatelessWidget {
       }
       return Video(
         controller: c.videoController,
+        fit: c.viewer.value.fit,
         subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
         controls: (_) => Platform.isAndroid
             ? VideoPlayerMobileControls(controller: c)

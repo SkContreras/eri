@@ -1,0 +1,371 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/profile_book.dart';
+import 'package:jiruhub/views/pages/settings/community_settings.dart';
+import 'profile_art.dart';
+
+class ProfileEditor extends StatefulWidget {
+  const ProfileEditor({
+    super.key,
+    required this.es,
+    required this.onSaved,
+    required this.community,
+  });
+  final bool es;
+  final Community community;
+  final VoidCallback onSaved;
+  @override
+  State<ProfileEditor> createState() => _ProfileEditorState();
+}
+
+class _ProfileEditorState extends State<ProfileEditor> {
+  Community get c => widget.community;
+  String t(String es, String en) => widget.es ? es : en;
+  late final owner = c.code;
+  late final name = TextEditingController(text: c.name);
+  late final bio = TextEditingController(text: c.card['bio'] as String?);
+  late final alias = TextEditingController(
+    text: c.alias ?? _suggest(c.name ?? ''),
+  );
+  late final favorites = List<String>.from(
+    c.card['favorites'] as List? ?? const [],
+  );
+  late bool discoverable = c.card['discoverable'] == true;
+  final title = TextEditingController();
+  final presets = <String, String>{};
+  final photos = <String, Uint8List>{};
+  String? issue;
+  bool reading = false;
+  List<String> library = const [];
+  String _suggest(String value) {
+    final candidate = value
+        .toLowerCase()
+        .replaceAll(RegExp('[^a-z0-9_]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return EriLink.validAlias(candidate) ? candidate : '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _library();
+  }
+
+  Future<void> _library() async {
+    try {
+      final list = await DatabaseService.getFavoritesByType(
+        type: ExtensionType.bangumi,
+        limit: 80,
+      );
+      if (mounted) {
+        setState(
+          () => library = list
+              .map((f) => f.title.trim())
+              .where((s) => s.isNotEmpty && s.runes.length <= 90)
+              .toSet()
+              .toList(),
+        );
+      }
+    } catch (_) {
+      /* Manual entry works with an empty or unavailable library. */
+    }
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    bio.dispose();
+    title.dispose();
+    alias.dispose();
+    super.dispose();
+  }
+
+  Future<void> _select(String slot) async {
+    if (reading) return;
+    setState(() {
+      reading = true;
+      issue = null;
+    });
+    try {
+      final bytes = await pickProfilePicture(slot == 'avatar');
+      if (bytes != null && mounted) {
+        setState(() {
+          photos[slot] = bytes;
+          presets.remove(slot);
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => issue = t(
+            'Elige una imagen JPG, PNG o WebP de hasta 12 MB.',
+            'Choose a JPG, PNG or WebP up to 12 MB.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => reading = false);
+    }
+  }
+
+  void _add(String item) {
+    item = item.trim();
+    if (item.isEmpty || item.runes.length > 90 || favorites.length >= 8) return;
+    setState(() {
+      if (!favorites.any((v) => v.toLowerCase() == item.toLowerCase())) {
+        favorites.add(item);
+      }
+      title.clear();
+    });
+  }
+
+  Future<void> _save() async {
+    if (c.code != owner || c.busy || reading) return;
+    final slug = alias.text.trim().toLowerCase();
+    if (!LocalProfile.validName(name.text) || !EriLink.validAlias(slug)) {
+      setState(
+        () => issue = t(
+          'Revisa tu nombre y el alias del enlace.',
+          'Check your name and link alias.',
+        ),
+      );
+      return;
+    }
+    setState(() => issue = null);
+    final saved = await c.act('edit', {
+      'name': name.text.trim(),
+      'bio': bio.text.trim(),
+      'alias': slug,
+      'favorites': favorites,
+      'discoverable': discoverable,
+      ...presets,
+      for (final entry in photos.entries)
+        entry.key: 'png:${base64Encode(entry.value)}',
+    });
+    if (mounted && saved && owner == c.code) widget.onSaved();
+  }
+
+  Widget _choices(String slot) {
+    final avatar = slot == 'avatar';
+    final length = avatar ? 6 : 3;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                avatar ? t('Avatar', 'Avatar') : t('Portada', 'Cover'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            TextButton.icon(
+              onPressed: reading ? null : () => _select(slot),
+              icon: const Icon(Icons.file_upload_outlined, size: 18),
+              label: Text(t('Subir foto', 'Upload photo')),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            for (int n = 0; n < length; n++)
+              Expanded(
+                child: Builder(
+                  builder: (context) {
+                    final key = avatar ? 'a$n' : 'c$n';
+                    final selected =
+                        !photos.containsKey(slot) &&
+                        (presets[slot] ?? c.card[slot]) == key;
+                    return Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Semantics(
+                        selected: selected,
+                        button: true,
+                        label: avatar
+                            ? t('Avatar ${n + 1}', 'Avatar ${n + 1}')
+                            : t('Portada ${n + 1}', 'Cover ${n + 1}'),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(avatar ? 56 : 12),
+                          onTap: () => setState(() {
+                            presets[slot] = key;
+                            photos.remove(slot);
+                          }),
+                          child: AspectRatio(
+                            aspectRatio: avatar ? 1 : 2.4,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  avatar ? 56 : 12,
+                                ),
+                                border: Border.all(
+                                  color: selected
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Colors.transparent,
+                                  width: 2,
+                                ),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  avatar ? 56 : 8,
+                                ),
+                                child: ProfileArt({slot: key}, cover: !avatar),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slug = alias.text.trim().toLowerCase();
+    final valid = EriLink.validAlias(slug);
+    final possible = library.where((item) => !favorites.contains(item)).take(8);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      children: [
+        ProfileHeader(
+          {...c.card, ...presets},
+          avatar: photos['avatar'],
+          cover: photos['cover'],
+        ),
+        _choices('avatar'),
+        _choices('cover'),
+        if (reading) const LinearProgressIndicator(),
+        const SizedBox(height: 16),
+        TextField(
+          controller: name,
+          maxLength: 32,
+          decoration: InputDecoration(
+            labelText: t('Nombre visible', 'Display name'),
+          ),
+        ),
+        TextField(
+          controller: alias,
+          maxLength: 24,
+          onChanged: (_) => setState(() {}),
+          autocorrect: false,
+          decoration: InputDecoration(
+            prefixText: '@',
+            labelText: t('Alias para compartir', 'Shareable alias'),
+            helperMaxLines: 2,
+            helperText: valid
+                ? EriLink.friendUrl(slug, owner!)
+                : t(
+                    'Usa de 3 a 24 letras sin acentos, números o guion bajo.',
+                    'Use 3–24 letters, numbers or underscores. Start with a letter or number.',
+                  ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: bio,
+          maxLength: 200,
+          minLines: 2,
+          maxLines: 4,
+          decoration: InputDecoration(
+            labelText: t('Biografía', 'Bio'),
+            hintText: t(
+              '¿Qué serie recomiendas siempre?',
+              'What show do you always recommend?',
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          t(
+            'Animes favoritos · ${favorites.length}/8',
+            'Favorite anime · ${favorites.length}/8',
+          ),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final item in favorites)
+              InputChip(
+                label: Text(item, overflow: TextOverflow.ellipsis),
+                onDeleted: () => setState(() => favorites.remove(item)),
+              ),
+          ],
+        ),
+        if (favorites.length < 8) ...[
+          TextField(
+            controller: title,
+            maxLength: 90,
+            onSubmitted: _add,
+            decoration: InputDecoration(
+              hintText: t('Añadir título', 'Add a title'),
+              suffixIcon: IconButton(
+                tooltip: t('Añadir', 'Add'),
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: () => _add(title.text),
+              ),
+            ),
+          ),
+          if (possible.isNotEmpty) ...[
+            Text(
+              t('De tu biblioteca', 'From your library'),
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final item in possible)
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 14),
+                    label: Text(item, overflow: TextOverflow.ellipsis),
+                    onPressed: () => _add(item),
+                  ),
+              ],
+            ),
+          ],
+        ],
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          value: discoverable,
+          onChanged: (v) => setState(() => discoverable = v),
+          title: Text(t('Mostrar mi red de amigos', 'Show my friends')),
+          subtitle: Text(
+            t(
+              'Solo aparecen amistades que también activaron esta opción.',
+              'Only friends who also enabled this option are shown.',
+            ),
+          ),
+        ),
+        Text(
+          t(
+            'Quien tenga tu enlace en Eri podrá ver tu perfil y los títulos que elegiste.',
+            'Anyone with your link in Eri can see your profile and selected titles.',
+          ),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        if (issue != null || c.problem != null)
+          Text(
+            issue ?? contactProblem(c.problem, widget.es),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        const SizedBox(height: 18),
+        FilledButton.icon(
+          onPressed: reading || c.busy ? null : _save,
+          icon: const Icon(Icons.check_rounded),
+          label: Text(t('Guardar perfil', 'Save profile')),
+        ),
+      ],
+    );
+  }
+}
