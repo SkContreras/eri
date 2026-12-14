@@ -297,8 +297,11 @@ jobs:
                 # process should hand off to the installed app and terminate.
                 $launcher = Start-Process -FilePath (Join-Path $directory 'sameeri.exe') -WorkingDirectory $env:TEMP -ArgumentList 'sameeri://amigos/' -PassThru
                 try {
-                  if (!$launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0) {
-                    throw 'La invitación no llegó a la ventana de Sameeri en ejecución.'
+                  if (!$launcher.WaitForExit(30000)) {
+                    throw 'La segunda instancia no terminó tras entregar la invitación.'
+                  }
+                  if ($launcher.ExitCode -ne 0) {
+                    throw ('El proceso de la invitación terminó con código {0} (0x{0:X8}).' -f $launcher.ExitCode)
                   }
                   $process.Refresh()
                   if ($process.HasExited) { throw 'La ventana inicial se cerró al abrir el enlace.' }
