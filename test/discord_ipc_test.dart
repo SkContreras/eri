@@ -4,12 +4,68 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/services/discord/desktop_ipc.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 
 /// Exercise the actual Dart client against an isolated, local Discord peer.
 /// The socket override prevents contact with any installed desktop client.
 void main() {
+  for (final folder in ['app/com.discordapp.Discord', 'snap.discord']) {
+    test('uses $folder only for the selected Discord socket', () async {
+      final dir = await Directory.systemTemp.createTemp('eri_ipc_');
+      final root = dir.path;
+      await Directory('$root/$folder').create(recursive: true);
+      InternetAddress unix(String path) =>
+          InternetAddress(path, type: InternetAddressType.unix);
+      final name = '$root/discord-ipc-2';
+      final packaged = await ServerSocket.bind(
+        unix('$root/$folder/discord-ipc-2'),
+        0,
+      );
+      final events = <String>[];
+      final subscription = packaged.listen((client) {
+        events.add('packaged');
+        client.destroy();
+      });
+      try {
+        Future<void> request(String path) async {
+          final client = await withDiscordSockets(
+            root,
+            () => Socket.connect(unix(path), 0),
+          );
+          await client.drain<void>().timeout(const Duration(seconds: 2));
+          client.destroy();
+        }
+
+        await expectLater(
+          request('$root/discord-ipc-12'),
+          throwsA(isA<SocketException>()),
+        );
+        await expectLater(
+          request('$root/other'),
+          throwsA(isA<SocketException>()),
+        );
+        await request(name);
+        final native = await ServerSocket.bind(unix(name), 0);
+        final listener = native.listen((client) {
+          events.add('native');
+          client.destroy();
+        });
+        try {
+          await request(name);
+          expect(events, ['packaged', 'native']);
+        } finally {
+          await listener.cancel();
+          await native.close();
+        }
+      } finally {
+        await subscription.cancel();
+        await packaged.close();
+        await dir.delete(recursive: true);
+      }
+    }, skip: !Platform.isLinux);
+  }
   test(
     'IPC handshake, Watching payload and removal over a real Unix socket',
     () async {
@@ -34,9 +90,9 @@ void main() {
             );
             final length = header.getUint32(4, Endian.little);
             if (bytes.length < 8 + length) return;
-            final body = jsonDecode(
-              utf8.decode(bytes.sublist(8, 8 + length)),
-            ) as Map<String, dynamic>;
+            final body =
+                jsonDecode(utf8.decode(bytes.sublist(8, 8 + length)))
+                    as Map<String, dynamic>;
             bytes.removeRange(0, 8 + length);
             commands.add(body);
             if (header.getUint32(0, Endian.little) == 0) {
@@ -88,13 +144,9 @@ void main() {
             await sender.close();
             await cleared.future.timeout(const Duration(seconds: 3));
           },
-          socketConnect: (
-            host,
-            port, {
-            sourceAddress,
-            int sourcePort = 0,
-            timeout,
-          }) => outer.run(() => Socket.connect(address, 0)),
+          socketConnect:
+              (host, port, {sourceAddress, int sourcePort = 0, timeout}) =>
+                  outer.run(() => Socket.connect(address, 0)),
         );
         expect(commands.first, {'v': 1, 'client_id': options.applicationId});
         final updates = commands

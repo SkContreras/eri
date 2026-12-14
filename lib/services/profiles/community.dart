@@ -77,11 +77,13 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<Json> _query(String action, Json args) async {
     final current = _identity;
-    if (!linked || current == null || !_started)
+    if (!linked || current == null || !_started) {
       throw const SyncFailure('inactive');
+    }
     final result = await _call(action, args);
-    if (current != _identity || !_started || !linked)
+    if (current != _identity || !_started || !linked) {
       throw const SyncFailure('inactive');
+    }
     return result;
   }
 

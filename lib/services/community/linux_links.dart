@@ -47,8 +47,9 @@ class LinuxLinks {
             FileSystemEntityType.directory ||
         await FileSystemEntity.type(file.path, followLinks: false) !=
             FileSystemEntityType.file ||
-        await file.length() > 8192)
+        await file.length() > 8192) {
       return false;
+    }
     final contents = await file.readAsString();
     if (contents.contains('MimeType=') ||
         !contents.startsWith(
@@ -56,8 +57,9 @@ class LinuxLinks {
         ) ||
         !contents.endsWith(
           'Terminal=false\nCategories=AudioVideo;Player;Network;\nStartupWMClass=sameeri\n',
-        ))
+        )) {
       return false;
+    }
     final path = p.join(app, 'launch-sameeri');
     final quoted = path
         .replaceAllMapped(RegExp(r'[\\\"$`]'), (m) => '\\${m[0]}')
@@ -66,8 +68,9 @@ class LinuxLinks {
     final command = 'Exec="$quoted"\n';
     final icon = p.join(app, 'icon.png').replaceAll('\\', '\\\\');
     if (!contents.contains('\n${command}Icon=$icon\n') ||
-        contents.split('\n').length != 9)
+        contents.split('\n').length != 9) {
       return false;
+    }
     final updated = contents.replaceFirst(
       command,
       'Exec="$quoted" %u\nMimeType=$_handler;\n',

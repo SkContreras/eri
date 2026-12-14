@@ -614,7 +614,21 @@ class _DetailPageState extends State<DetailPage> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  bool _allowManualPlay() {
+    final desktop = DesktopRoom.shared;
+    if (!desktop.manualPlayBlocked) return true;
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    showPlatformSnackbar(
+      context: context,
+      content: desktop.session.following
+          ? (es ? 'El anfitrión elige el episodio.' : 'The host chooses the episode.')
+          : (es ? 'Esperando a que todos abran la ficha.' : 'Waiting for everyone to open this show.'),
+    );
+    return false;
+  }
+
   Future<void> _playEpisode(int group, int index,{PartyDestination? expected}) async {
+    if (expected == null && !_allowManualPlay()) return;
     final groups = c.detail?.episodes;
     if (_openingEpisode ||
         !c.sourceAvailable ||
@@ -649,7 +663,7 @@ class _DetailPageState extends State<DetailPage> {
     SourcePreference preference, {
     EpisodeDestination? resumeDestination,
   }) async {
-    if (_openingEpisode || !c.sourceAvailable) return;
+    if (_openingEpisode || !c.sourceAvailable || !_allowManualPlay()) return;
     _trailer?.cancel('Episode selected');
     setState(() => _openingEpisode = true);
     try {

@@ -94,8 +94,9 @@ Future<void> verifyNavigation({
       'wait for the slow decoder, align position',
     );
     await Future<void>.delayed(const Duration(milliseconds: 380));
-    if (all.any((v) => v.playing || v.starts != previous))
+    if (all.any((v) => v.playing || v.starts != previous)) {
       throw StateError('Early playback');
+    }
   }
 
   try {
@@ -111,11 +112,12 @@ Future<void> verifyNavigation({
       () => all.every((v) => v.room.people == 3) && host.room.waitingFor == 0,
       'two guests joined from home',
     );
-    if (online)
+    if (online) {
       await until(
         () => all.every((v) => v.room.realtimeConnected),
         'Realtime connected',
       );
+    }
     final detailPage = detail('eri-test');
     b.catalogReady = false;
     await host.go(detailPage);
@@ -158,8 +160,9 @@ Future<void> verifyNavigation({
     b.ready = true;
     b.room.changed();
     await until(() => host.room.waitingFor == 0, 'host still loading');
-    if (!host.room.holding || all.any((v) => v.playing))
+    if (!host.room.holding || all.any((v) => v.playing)) {
       throw StateError('Host skipped its own decoder');
+    }
     host.ready = true;
     host.room.changed();
     await until(
@@ -192,7 +195,8 @@ Future<void> verifyNavigation({
 }
 
 Future<void> main(List<String> args) async {
-  if (args.isNotEmpty && (args.length != 1 || args.first != '--local'))
+  if (args.isNotEmpty && (args.length != 1 || args.first != '--local')) {
     throw ArgumentError('Expected no arguments or --local');
+  }
   await verifyNavigation(online: args.isEmpty, log: stdout.writeln);
 }

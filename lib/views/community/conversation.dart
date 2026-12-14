@@ -74,18 +74,20 @@ class _ConversationState extends State<Conversation>
         });
       }
     } catch (e) {
-      if (mounted && version == _epoch)
+      if (mounted && version == _epoch) {
         setState(
           () => issue = contactProblem(
             e is SyncFailure ? e.reason : null,
             widget.es,
           ),
         );
+      }
     } finally {
       if (mounted && version == _epoch) {
         if (sending) setState(() => sending = false);
-        if (_visible)
+        if (_visible) {
           _timer = Timer(Duration(seconds: issue == null ? 4 : 15), _load);
+        }
       }
     }
   }

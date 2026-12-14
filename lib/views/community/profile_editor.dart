@@ -62,7 +62,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
         type: ExtensionType.bangumi,
         limit: 80,
       );
-      if (mounted)
+      if (mounted) {
         setState(
           () => library = list
               .map((f) => f.title.trim())
@@ -70,6 +70,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
               .toSet()
               .toList(),
         );
+      }
     } catch (_) {
       /* Manual entry works with an empty or unavailable library. */
     }
@@ -92,19 +93,21 @@ class _ProfileEditorState extends State<ProfileEditor> {
     });
     try {
       final bytes = await pickProfilePicture(slot == 'avatar');
-      if (bytes != null && mounted)
+      if (bytes != null && mounted) {
         setState(() {
           photos[slot] = bytes;
           presets.remove(slot);
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => issue = t(
             'Elige una imagen JPG, PNG o WebP de hasta 12 MB.',
             'Choose a JPG, PNG or WebP up to 12 MB.',
           ),
         );
+      }
     } finally {
       if (mounted) setState(() => reading = false);
     }
@@ -114,8 +117,9 @@ class _ProfileEditorState extends State<ProfileEditor> {
     item = item.trim();
     if (item.isEmpty || item.runes.length > 90 || favorites.length >= 8) return;
     setState(() {
-      if (!favorites.any((v) => v.toLowerCase() == item.toLowerCase()))
+      if (!favorites.any((v) => v.toLowerCase() == item.toLowerCase())) {
         favorites.add(item);
+      }
       title.clear();
     });
   }

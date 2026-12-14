@@ -45,8 +45,9 @@ class DesktopLinks {
       _endpoint = file;
       final pending = File('${file.path}.$pid.tmp');
       await pending.writeAsString(_ticket!, flush: true);
-      if (Platform.isLinux)
+      if (Platform.isLinux) {
         await Process.run('/usr/bin/chmod', ['600', pending.path]);
+      }
       await pending.rename(file.path);
     } catch (_) {
       // A read-only cache must not prevent a cold launch.
@@ -76,8 +77,9 @@ class DesktopLinks {
             .timeout(_limit),
       );
       if (!await lines.moveNext() ||
-          lines.current != _mac(parts.last, challenge))
+          lines.current != _mac(parts.last, challenge)) {
         return false;
+      }
       if (raw == null) return true;
       peer.writeln('${_mac(parts.last, '$challenge/$raw')} $raw');
       return await lines.moveNext() && lines.current == 'ok';
@@ -106,8 +108,9 @@ class DesktopLinks {
       if (!await lines.moveNext()) return;
       final parts = lines.current.split(' ');
       if (parts.length != 2 ||
-          parts.first != _mac(key, '$challenge/${parts.last}'))
+          parts.first != _mac(key, '$challenge/${parts.last}')) {
         return;
+      }
       final link = EriLink.parse(parts.last);
       if (link == null || _links.isClosed) return;
       _links.add(link);

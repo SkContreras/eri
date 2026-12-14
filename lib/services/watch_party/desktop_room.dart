@@ -41,6 +41,12 @@ class DesktopRoom {
         _detailReady && _pageOwner != null && target.samePage(_page),
   );
 
+  // The guest receives explicit selections through the session only. Let a
+  // host browse away to recover, but do not skip a pending detail barrier
+  // by launching a player from the episode list or the resume button.
+  bool get manualPlayBlocked =>
+      enabled && session.active && (session.following || session.holding);
+
   void showDetail(
     Object owner,
     PartyDestination? detail,
@@ -128,8 +134,9 @@ class DesktopRoom {
         !target.samePage(_page) ||
         !_detailReady ||
         _player != null ||
-        videoRoute != null)
+        videoRoute != null) {
       return;
+    }
     if (_play?.call(target) == true) issue.value = null;
   }
 
@@ -138,7 +145,7 @@ class DesktopRoom {
     return runtime != null &&
         runtime.extension.type == ExtensionType.bangumi &&
         !runtime.extension.nsfw &&
-        SearchSourceAccess.canOpen(target.package);
+        SearchSourceAccess.canOpen(target.package, requireAvailable: true);
   }
 
   Future<void> _browse(PartyDestination? target) async {
@@ -148,8 +155,9 @@ class DesktopRoom {
         target.watching &&
         target.samePage(_watching) &&
         target.group == _watching?.group &&
-        _player?.select(target.episode!) == true)
+        _player?.select(target.episode!) == true) {
       return;
+    }
 
     final route = videoRoute;
     if (route != null && route.isActive) {

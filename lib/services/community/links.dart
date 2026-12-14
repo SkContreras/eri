@@ -34,13 +34,15 @@ class EriLink {
   }
 
   static EriLink? parse(String input) {
-    if (input.length > 620 || RegExp(r'[\x00-\x20\\]').hasMatch(input))
+    if (input.length > 620 || RegExp(r'[\x00-\x20\\]').hasMatch(input)) {
       return null;
+    }
     if (input.startsWith('sameeri://sala/') ||
         input.startsWith('$partySite/')) {
       final room = PartyInvite.parse(input);
-      if (room != null && room.online)
+      if (room != null && room.online) {
         return EriLink(EriDestination.room, room.code);
+      }
     }
     if (input.startsWith('sameeri://u/') || input.startsWith('$partySite/u/')) {
       final target = friendTarget(input);

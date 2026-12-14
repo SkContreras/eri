@@ -69,8 +69,9 @@ class _EriWelcomeState extends State<EriWelcome> {
 
   Future<void> _activate() async {
     if (!LocalProfile.validName(_name.text)) return;
-    if (await c.enable(displayName: _name.text.trim()) && mounted && c.linked)
+    if (await c.enable(displayName: _name.text.trim()) && mounted && c.linked) {
       Navigator.pop(context, true);
+    }
   }
 
   @override

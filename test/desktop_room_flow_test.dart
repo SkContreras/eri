@@ -62,8 +62,9 @@ class _Decoder {
   late final bridge = PartyPlayer(
     read: () {
       final index = selected, state = player.state;
-      if (index == null || !loaded || state.duration <= Duration.zero)
+      if (index == null || !loaded || state.duration <= Duration.zero) {
         return null;
+      }
       return PartyFrame(
         _keys.at(index)!,
         state.position.inMilliseconds,
@@ -172,6 +173,8 @@ void main() {
           'Missing source was ignored',
         );
         expect(host.session.holding, isTrue);
+        expect(host.shell.manualPlayBlocked, isTrue);
+        expect(guest.shell.manualPlayBlocked, isTrue);
         ExtensionUtils.runtimes[_package] = ExtensionService()
           ..extension = Extension(
             package: _package,
@@ -183,7 +186,11 @@ void main() {
             webSite: '',
             name: 'Test only',
           )
-          ..isinit = true;
+          ..isinit = false;
+        await guest.shell.retry();
+        expect(guest.shell.issue.value, 'source');
+        expect(host.session.holding, isTrue);
+        ExtensionUtils.runtimes[_package]!.isinit = true;
         await guest.shell.retry();
         await _wait(
           () => router.routeInformationProvider.value.uri.path == '/detail',
@@ -199,6 +206,8 @@ void main() {
           () => !host.session.holding,
           'Catalogue never became ready',
         );
+        expect(host.shell.manualPlayBlocked, isFalse);
+        expect(guest.shell.manualPlayBlocked, isTrue);
         for (final index in [0, 1]) {
           guest.block = true;
           await host.open(index);

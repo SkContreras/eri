@@ -45,15 +45,17 @@ class PartyDestination {
     String? sourceKey,
     String? episode,
   }) {
-    if (detail.length > 320 || _paths[package]?.hasMatch(detail) != true)
+    if (detail.length > 320 || _paths[package]?.hasMatch(detail) != true) {
       return null;
+    }
     if (group != null || episode != null || sourceKey != null) {
       if (group == null ||
           group < 0 ||
           group > 2048 ||
           !validKey(sourceKey) ||
-          !validKey(episode))
+          !validKey(episode)) {
         return null;
+      }
     }
     return PartyDestination._(package, detail, group, sourceKey, episode);
   }
@@ -108,8 +110,9 @@ class PartyDestination {
       );
       final row = jsonDecode(utf8.decode(data)) as List<dynamic>;
       if (row.length != 5) return null;
-      if (row[0] == '' && row[1] == '' && row.skip(2).every((v) => v == null))
+      if (row[0] == '' && row[1] == '' && row.skip(2).every((v) => v == null)) {
         return const PartyDestination.home();
+      }
       return catalog(
         row[0] as String,
         row[1] as String,

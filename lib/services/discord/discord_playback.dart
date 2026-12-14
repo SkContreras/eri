@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'desktop_ipc.dart';
 import 'discord_episode.dart';
 
 enum DiscordLink { idle, connecting, sent, unavailable }
@@ -77,9 +78,10 @@ class DiscordSender {
       final rpc = _rpc ??= _create();
       if (!rpc.isConnected) {
         notify?.call(const DiscordActivity(DiscordLink.connecting));
-        await rpc
-            .initialize(options.applicationId)
-            .timeout(const Duration(seconds: 4));
+        await connectDiscord(
+          rpc,
+          options.applicationId,
+        ).timeout(const Duration(seconds: 4));
         if (_closed || !identical(_rpc, rpc)) return;
         _errors = rpc.onError.listen((_) {
           if (identical(_rpc, rpc)) _lost();

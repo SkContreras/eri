@@ -303,10 +303,16 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       'La sala no existe o ha terminado.',
       'The room was not found or has ended.',
     ),
-    PartyPhase.mismatch => t(
-      'No se encontró una versión compatible. Sal de la sala, abre el mismo episodio y vuelve a unirte.',
-      'No compatible episode found. Leave, open the same episode and rejoin.',
-    ),
+    PartyPhase.mismatch =>
+      room.navigates
+          ? t(
+              'Aún no estás en sincronía. El grupo está esperando.',
+              'You are not in sync yet. The group is waiting.',
+            )
+          : t(
+              'No se encontró una versión compatible. Sal de la sala, abre el mismo episodio y vuelve a unirte.',
+              'No compatible episode found. Leave, open the same episode and rejoin.',
+            ),
     PartyPhase.idle => '',
   };
 
@@ -457,8 +463,9 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                             'target': p['code'],
                             'room': roomCode,
                           });
-                          if (ok && mounted)
+                          if (ok && mounted) {
                             setState(() => _sent = p['code'] as String);
+                          }
                         },
                   child: Text(
                     !inviting
@@ -859,29 +866,60 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                 Text(
                   t(
                     room.waitingFor == 0
-                        ? 'Preparando tu episodio…'
+                        ? (room.destination?.watching == true
+                              ? 'Preparando tu episodio…'
+                              : 'Cargando la ficha…')
                         : 'Esperando a que todos estén listos. Faltan ${room.waitingFor}.',
                     room.waitingFor == 0
-                        ? 'Preparing your episode…'
+                        ? (room.destination?.watching == true
+                              ? 'Preparing your episode…'
+                              : 'Loading show details…')
                         : 'Waiting for ${room.waitingFor} more to be ready.',
                   ),
                 ),
               ],
-              if (room.active &&
-                  room.navigates &&
-                  DesktopRoom.shared.issue.value != null) ...[
-                Text(
-                  t(
-                    'No se pudo confirmar la fuente o el episodio. Revisa que ambos tengan la misma extensión activa y la misma edición.',
-                    'Cannot confirm this episode. Check that both devices have the same source enabled and the same edition.',
-                  ),
+              if (room.active && room.navigates)
+                ValueListenableBuilder<String?>(
+                  valueListenable: DesktopRoom.shared.issue,
+                  builder: (context, issue, _) {
+                    if (issue == null && room.phase != PartyPhase.mismatch) {
+                      if (!room.holding || room.waitingFor == 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return Text(
+                        t(
+                          'Todos necesitan Eri 0.1.14 o posterior y la misma fuente activa.',
+                          'Everyone needs Eri 0.1.14 or later and the same source enabled.',
+                        ),
+                      );
+                    }
+                    final message = switch (issue) {
+                      'unsupported' => t(
+                        'Esta reproducción no se puede compartir. Elige un episodio completo en el reproductor nativo.',
+                        'This playback mode cannot be shared. Choose a full episode in the native player.',
+                      ),
+                      'source' => t(
+                        'No se pudo abrir la ficha. Revisa que todos tengan la misma extensión activa y compatible.',
+                        'Cannot open this show. Make sure everyone has the same compatible source enabled.',
+                      ),
+                      _ => t(
+                        'No se pudo confirmar el episodio. Revisa que todos tengan la misma edición y duración.',
+                        'Cannot confirm this episode. Check that everyone has the same edition and duration.',
+                      ),
+                    };
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(message),
+                        if (room.following)
+                          TextButton(
+                            onPressed: DesktopRoom.shared.retry,
+                            child: Text(t('Volver a intentar', 'Try again')),
+                          ),
+                      ],
+                    );
+                  },
                 ),
-                if (room.following)
-                  TextButton(
-                    onPressed: DesktopRoom.shared.retry,
-                    child: Text(t('Volver a intentar', 'Try again')),
-                  ),
-              ],
               if (room.active) ...connected() else ...setup(),
               if (warning != null)
                 Padding(

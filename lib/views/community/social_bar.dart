@@ -50,11 +50,14 @@ class _SocialBarState extends State<SocialBar> {
         _showing ||
         _pending != null ||
         router.routeInformationProvider.value.uri.path != '/' ||
-        JiruHubStorage.settings.get(_welcomed) == true)
+        JiruHubStorage.settings.get(_welcomed) == true) {
       return;
+    }
     // Existing linked identities may need to finish their secure-store read.
-    if (c.available || JiruHubStorage.settings.get('eri-oauth-enabled') == true)
+    if (c.available ||
+        JiruHubStorage.settings.get('eri-oauth-enabled') == true) {
       return;
+    }
     _showing = true;
     try {
       final joined = await welcome(context, es: es, first: true);

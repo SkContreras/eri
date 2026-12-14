@@ -88,9 +88,10 @@ class PartySession {
   PartyFrame? _read() {
     final frame = player.read();
     if (!navigates || following) return frame;
-    if (_destination?.episode != frame?.episode && _destination != null)
+    if (_destination?.episode != frame?.episode && _destination != null) {
       return null;
-    if (_holding && frame != null)
+    }
+    if (_holding && frame != null) {
       return PartyFrame(
         frame.episode,
         frame.position,
@@ -98,6 +99,7 @@ class PartySession {
         false,
         frame.rate,
       );
+    }
     return frame;
   }
 
@@ -106,8 +108,9 @@ class PartySession {
         !active ||
         following ||
         !navigates ||
-        target.sameEpisode(_destination))
+        target.sameEpisode(_destination)) {
       return;
+    }
     final id = _revision = newPartyKey();
     _destination = target;
     _holding = target.watching
@@ -136,16 +139,18 @@ class PartySession {
         following ||
         _waiting != 0 ||
         _trip == null ||
-        target == null)
+        target == null) {
       return;
+    }
     if (!target.watching) {
       if (detailPrepared?.call(target) == false) return;
       _holding = false;
       _events.add(null);
       return;
     }
-    if (target.episode != player.read()?.episode || prepared?.call() == false)
+    if (target.episode != player.read()?.episode || prepared?.call() == false) {
       return;
+    }
     _holding = false;
     _events.add(null);
     final current = _revision;
@@ -160,8 +165,9 @@ class PartySession {
         _opening ||
         _revision == null ||
         _receipt == _revision ||
-        _destination == null)
+        _destination == null) {
       return;
+    }
     _receipt = _revision;
     if (online) {
       _cloud?.sync();
@@ -187,8 +193,9 @@ class PartySession {
       return;
     }
     if (id == _revision) {
-      if (!online && _receipt == id && m['reply'] == true)
+      if (!online && _receipt == id && m['reply'] == true) {
         _send({'t': 'ready', 'ready': id});
+      }
       return;
     }
     _opening = true;
@@ -248,14 +255,16 @@ class PartySession {
         _destination?.watching != true ||
         !following ||
         !_connected ||
-        _opening)
+        _opening) {
       return;
+    }
     final local = player.read(), remote = _latest;
     if (local == null ||
         remote == null ||
         !remote.matches(local) ||
-        local.episode != _destination?.episode)
+        local.episode != _destination?.episode) {
       return;
+    }
     if (prepared?.call() == false ||
         remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
       _checkReady?.cancel();
@@ -471,8 +480,9 @@ class PartySession {
         _set(following ? PartyPhase.waiting : PartyPhase.hosting);
         if (following && !online) _probe();
         if (!following && !online && navigates) _sample();
-        if (following && !online && _receipt != null)
+        if (following && !online && _receipt != null) {
           _send({'t': 'ready', 'ready': _receipt});
+        }
       case 'navigation':
         _navigation(m);
       case 'count':
@@ -489,8 +499,9 @@ class PartySession {
                       e.$1 < _badges.length &&
                       e.$2?.name == _badges[e.$1]?.name &&
                       e.$2?.color == _badges[e.$1]?.color,
-                ))
+                )) {
               return;
+            }
             _badges = List.unmodifiable(incoming);
           } else if (n == _people) {
             return;
@@ -640,8 +651,9 @@ class PartySession {
           final local = player.read();
           if (_revision != null &&
               remote != null &&
-              remote.episode != _destination?.episode)
+              remote.episode != _destination?.episode) {
             continue;
+          }
           if (!_liveSample ||
               remote == null ||
               !remote.playing ||

@@ -279,6 +279,24 @@ void main() {
       expect(c.requests.length, 1);
     },
   );
+  testWidgets(
+    'Linux accepts the bundled image chooser and handles cancellation',
+    (tester) async {
+      const channel = MethodChannel('sameeri/anime_scene_clipboard');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? selection;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'pickImage');
+        return selection;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      expect(await pickProfilePicture(true), isNull);
+      selection = File('assets/community/a2.webp').absolute.path;
+      final result = await tester.runAsync(() => pickProfilePicture(true));
+      expect(ByteData.sublistView(result!).getUint32(16), 240);
+    },
+    skip: !Platform.isLinux,
+  );
   test(
     'profile pictures normalize both crops and reject oversized uploads',
     () async {

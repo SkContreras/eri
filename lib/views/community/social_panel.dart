@@ -107,7 +107,7 @@ class _SocialPanelState extends State<SocialPanel> {
       final result = await c.profile(target);
       if (mounted && version == _version) _push(SocialPage.person, result);
     } catch (e) {
-      if (mounted && version == _version)
+      if (mounted && version == _version) {
         setState(() {
           _loading = false;
           _notice = contactProblem(
@@ -115,6 +115,7 @@ class _SocialPanelState extends State<SocialPanel> {
             widget.es,
           );
         });
+      }
     }
   }
 
@@ -125,11 +126,12 @@ class _SocialPanelState extends State<SocialPanel> {
     }
     try {
       await Clipboard.setData(ClipboardData(text: c.shareUrl!));
-      if (mounted)
+      if (mounted) {
         setState(
           () =>
               _notice = t('Enlace de perfil copiado.', 'Profile link copied.'),
         );
+      }
     } catch (_) {
       if (mounted) setState(() => _notice = c.shareUrl);
     }
@@ -146,8 +148,9 @@ class _SocialPanelState extends State<SocialPanel> {
             'La conversación y las invitaciones entre ambos se eliminarán.',
             'The conversation and invitations between you will be deleted.',
           ),
-        ))
+        )) {
       return;
+    }
     if (!mounted || _owner != c.code) return;
     setState(() => _notice = null);
     if (await c.act(action, {'target': target['code']}) && mounted) {
@@ -305,11 +308,12 @@ class _SocialPanelState extends State<SocialPanel> {
     final alerts = page == SocialPage.alerts;
     final sent = c.contacts.where((e) => e['kind'] == 'sent');
     final friends = c.friends.toList();
-    if (inbox)
+    if (inbox) {
       friends.sort(
         (a, b) =>
             (b['unread'] as int? ?? 0).compareTo(a['unread'] as int? ?? 0),
       );
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
       children: [
@@ -590,13 +594,14 @@ class _SocialPanelState extends State<SocialPanel> {
       child: ListenableBuilder(
         listenable: c,
         builder: (context, _) {
-          if (c.code != _owner || !c.linked)
+          if (c.code != _owner || !c.linked) {
             return Center(
               child: TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text(t('Volver a entrar', 'Sign in again')),
               ),
             );
+          }
           final error = c.problem;
           return Column(
             children: [
