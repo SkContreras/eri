@@ -109,7 +109,9 @@ StartupWMClass=sameeri
         );
         await completer.future.timeout(const Duration(seconds: 4));
         expect(events.map((v) => v.value), ['@mika_7', invite.code]);
-        final cache = dir.listSync().whereType<File>().single;
+        expect(await DesktopLinks().start([], directory: dir), isTrue);
+        expect(EriLink.friendTarget('@abc123def456'), 'ABC123DEF456');
+        final cache = File('${dir.path}/sameeri-links-v1');
         expect(cache.readAsStringSync(), isNot(contains(invite.room)));
         if (Platform.isLinux) expect(cache.statSync().mode & 63, 0);
         await sub.cancel();

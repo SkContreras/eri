@@ -32,6 +32,7 @@ typedef _Location = ({SocialPage page, Json? data});
 class _SocialPanelState extends State<SocialPanel> {
   Community get c => widget.community;
   late final _owner = c.code;
+  final _drafts = <String, ChatDraft>{};
   final _lookup = TextEditingController();
   late final List<_Location> _history = [(page: widget.initial, data: null)];
   SocialPage get page => _history.last.page;
@@ -49,7 +50,6 @@ class _SocialPanelState extends State<SocialPanel> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (page == SocialPage.alerts) c.markSeen();
       if (!c.busy) unawaited(c.refresh());
     });
   }
@@ -65,6 +65,12 @@ class _SocialPanelState extends State<SocialPanel> {
       _notice = null;
       _version++;
       _loading = false;
+      if (page == SocialPage.person &&
+          next == page &&
+          person['code'] == data?['code']) {
+        _history.last = (page: next, data: data);
+        return;
+      }
       if (_history.length >= 12) _history.removeAt(1);
       _history.add((page: next, data: data));
     });
@@ -84,6 +90,8 @@ class _SocialPanelState extends State<SocialPanel> {
   }
 
   Future<void> _profile(String input) async {
+    final version = ++_version;
+    _loading = false;
     final target = EriLink.friendTarget(input);
     if (target == null) {
       setState(
@@ -98,7 +106,6 @@ class _SocialPanelState extends State<SocialPanel> {
       _push(SocialPage.me);
       return;
     }
-    final version = ++_version;
     setState(() {
       _loading = true;
       _notice = null;
@@ -153,7 +160,12 @@ class _SocialPanelState extends State<SocialPanel> {
     }
     if (!mounted || _owner != c.code) return;
     setState(() => _notice = null);
-    if (await c.act(action, {'target': target['code']}) && mounted) {
+    if (await c.act(action, {
+          'target': target['code'],
+          if (action == 'remove') 'kind': target['kind'],
+          if (action == 'dismiss') 'room': target['room'],
+        }) &&
+        mounted) {
       setState(
         () => _notice = switch (action) {
           'request' => t('Solicitud enviada.', 'Request sent.'),
@@ -306,6 +318,17 @@ class _SocialPanelState extends State<SocialPanel> {
   Widget _people() {
     final inbox = page == SocialPage.inbox;
     final alerts = page == SocialPage.alerts;
+    if (alerts && !c.busy && c.problem == null) {
+      final displayed = c.contacts;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            page == SocialPage.alerts &&
+            c.code == _owner &&
+            identical(displayed, c.contacts) &&
+            ModalRoute.of(context)?.isCurrent == true)
+          c.markSeen();
+      });
+    }
     final sent = c.contacts.where((e) => e['kind'] == 'sent');
     final friends = c.friends.toList();
     if (inbox) {
@@ -670,7 +693,13 @@ class _SocialPanelState extends State<SocialPanel> {
                           ? Conversation(
                               community: c,
                               es: widget.es,
-                              target: person,
+                              target: c.friends.firstWhere(
+                                (e) => e['code'] == person['code'],
+                              ),
+                              draft: _drafts.putIfAbsent(
+                                person['code'] as String,
+                                ChatDraft.new,
+                              ),
                               openProfile: () =>
                                   _profile(person['code'] as String),
                             )

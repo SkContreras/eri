@@ -27,11 +27,15 @@ class DesktopLinks {
     final raw = args.where((s) => s.startsWith('sameeri://')).firstOrNull;
     final intent = raw == null ? null : EriLink.parse(raw);
     if (raw != null && intent == null) return true;
+    RandomAccessFile? lock;
     try {
       final dir = directory ?? await getApplicationCacheDirectory();
       await dir.create(recursive: true);
       final file = File(p.join(dir.path, 'sameeri-links-v1'));
-      if (await _forward(file, raw)) return raw != null;
+      // Keep the lock file across launches so waiters always lock the same inode.
+      lock = await File('${file.path}.lock').open(mode: FileMode.append);
+      await lock.lock(FileLock.blockingExclusive);
+      if (await _forward(file, raw)) return true;
       final key = newPartyKey();
       final server = _listener = await ServerSocket.bind(
         InternetAddress.loopbackIPv4,
@@ -51,6 +55,8 @@ class DesktopLinks {
       await pending.rename(file.path);
     } catch (_) {
       // A read-only cache must not prevent a cold launch.
+    } finally {
+      await lock?.close();
     }
     if (intent != null) _links.add(intent);
     return false;

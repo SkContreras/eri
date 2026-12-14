@@ -8,6 +8,7 @@ import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/profile_book.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
+import 'text_limit.dart';
 
 class ProfileEditor extends StatefulWidget {
   const ProfileEditor({
@@ -40,7 +41,8 @@ class _ProfileEditorState extends State<ProfileEditor> {
   final presets = <String, String>{};
   final photos = <String, Uint8List>{};
   String? issue;
-  bool reading = false;
+  bool reading = false, saving = false;
+  late final int revision;
   List<String> library = const [];
   String _suggest(String value) {
     final candidate = value
@@ -53,6 +55,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   @override
   void initState() {
     super.initState();
+    revision = c.card['revision'] as int? ?? 0;
     _library();
   }
 
@@ -99,33 +102,62 @@ class _ProfileEditorState extends State<ProfileEditor> {
           presets.remove(slot);
         });
       }
-    } catch (_) {
-      if (mounted) {
+    } catch (e) {
+      if (mounted)
         setState(
-          () => issue = t(
-            'Elige una imagen JPG, PNG o WebP de hasta 12 MB.',
-            'Choose a JPG, PNG or WebP up to 12 MB.',
-          ),
+          () => issue = switch (e is FormatException ? e.message : null) {
+            'pixels' => t(
+              'Reduce la resolución a 40 megapíxeles o menos.',
+              'Resize the image to 40 megapixels or less.',
+            ),
+            'aspect' => t(
+              'Recorta la foto. Un lado supera los 4096 píxeles al ajustarla.',
+              'Crop the image. A side exceeds 4096 pixels after resizing.',
+            ),
+            'output' => t(
+              'El PNG resultante es demasiado grande. Prueba otra foto.',
+              'The resulting PNG is too large. Try another picture.',
+            ),
+            'size' => t(
+              'El archivo supera los 12 MB.',
+              'The file exceeds 12 MB.',
+            ),
+            _ => t(
+              'No se pudo leer la imagen. Elige un JPG, PNG o WebP válido.',
+              'Cannot read this image. Choose a valid JPG, PNG or WebP.',
+            ),
+          },
         );
-      }
     } finally {
       if (mounted) setState(() => reading = false);
     }
   }
 
-  void _add(String item) {
+  bool _add(String item, {bool suggestion = false}) {
     item = item.trim();
-    if (item.isEmpty || item.runes.length > 90 || favorites.length >= 8) return;
+    if (saving || item.isEmpty) return false;
+    if (item.runes.length > 90 ||
+        favorites.length >= 8 ||
+        favorites.any((v) => v.toLowerCase() == item.toLowerCase())) {
+      setState(
+        () => issue = t(
+          'Revisa el título. Se admiten 8 favoritos distintos de hasta 90 caracteres.',
+          'Check the title. Add up to 8 different favorites of 90 characters each.',
+        ),
+      );
+      return false;
+    }
     setState(() {
-      if (!favorites.any((v) => v.toLowerCase() == item.toLowerCase())) {
-        favorites.add(item);
-      }
-      title.clear();
+      issue = null;
+      favorites.add(item);
+      if (!suggestion) title.clear();
     });
+    return true;
   }
 
   Future<void> _save() async {
-    if (c.code != owner || c.busy || reading) return;
+    if (c.code != owner || c.busy || reading || saving) return;
+    if (title.text.trim().isNotEmpty && !_add(title.text)) return;
     final slug = alias.text.trim().toLowerCase();
     if (!LocalProfile.validName(name.text) || !EriLink.validAlias(slug)) {
       setState(
@@ -136,17 +168,23 @@ class _ProfileEditorState extends State<ProfileEditor> {
       );
       return;
     }
-    setState(() => issue = null);
+    FocusScope.of(context).unfocus();
+    setState(() {
+      issue = null;
+      saving = true;
+    });
     final saved = await c.act('edit', {
       'name': name.text.trim(),
       'bio': bio.text.trim(),
       'alias': slug,
-      'favorites': favorites,
+      'favorites': List.of(favorites),
+      'revision': revision,
       'discoverable': discoverable,
       ...presets,
       for (final entry in photos.entries)
         entry.key: 'png:${base64Encode(entry.value)}',
     });
+    if (mounted) setState(() => saving = false);
     if (mounted && saved && owner == c.code) widget.onSaved();
   }
 
@@ -235,137 +273,153 @@ class _ProfileEditorState extends State<ProfileEditor> {
     final slug = alias.text.trim().toLowerCase();
     final valid = EriLink.validAlias(slug);
     final possible = library.where((item) => !favorites.contains(item)).take(8);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-      children: [
-        ProfileHeader(
-          {...c.card, ...presets},
-          avatar: photos['avatar'],
-          cover: photos['cover'],
-        ),
-        _choices('avatar'),
-        _choices('cover'),
-        if (reading) const LinearProgressIndicator(),
-        const SizedBox(height: 16),
-        TextField(
-          controller: name,
-          maxLength: 32,
-          decoration: InputDecoration(
-            labelText: t('Nombre visible', 'Display name'),
-          ),
-        ),
-        TextField(
-          controller: alias,
-          maxLength: 24,
-          onChanged: (_) => setState(() {}),
-          autocorrect: false,
-          decoration: InputDecoration(
-            prefixText: '@',
-            labelText: t('Alias para compartir', 'Shareable alias'),
-            helperMaxLines: 2,
-            helperText: valid
-                ? EriLink.friendUrl(slug, owner!)
-                : t(
-                    'Usa de 3 a 24 letras sin acentos, números o guion bajo.',
-                    'Use 3–24 letters, numbers or underscores. Start with a letter or number.',
-                  ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: bio,
-          maxLength: 200,
-          minLines: 2,
-          maxLines: 4,
-          decoration: InputDecoration(
-            labelText: t('Biografía', 'Bio'),
-            hintText: t(
-              '¿Qué serie recomiendas siempre?',
-              'What show do you always recommend?',
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          t(
-            'Animes favoritos · ${favorites.length}/8',
-            'Favorite anime · ${favorites.length}/8',
-          ),
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        Wrap(
-          spacing: 6,
+    return ExcludeFocus(
+      excluding: saving,
+      child: AbsorbPointer(
+        absorbing: saving,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           children: [
-            for (final item in favorites)
-              InputChip(
-                label: Text(item, overflow: TextOverflow.ellipsis),
-                onDeleted: () => setState(() => favorites.remove(item)),
-              ),
-          ],
-        ),
-        if (favorites.length < 8) ...[
-          TextField(
-            controller: title,
-            maxLength: 90,
-            onSubmitted: _add,
-            decoration: InputDecoration(
-              hintText: t('Añadir título', 'Add a title'),
-              suffixIcon: IconButton(
-                tooltip: t('Añadir', 'Add'),
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: () => _add(title.text),
+            ProfileHeader(
+              {...c.card, ...presets},
+              avatar: photos['avatar'],
+              cover: photos['cover'],
+            ),
+            _choices('avatar'),
+            _choices('cover'),
+            if (reading) const LinearProgressIndicator(),
+            const SizedBox(height: 16),
+            TextField(
+              controller: name,
+              maxLength: 32,
+              enabled: !saving,
+              inputFormatters: const [CodePointLimit(32)],
+              buildCounter: codePointCounter(name),
+              decoration: InputDecoration(
+                labelText: t('Nombre visible', 'Display name'),
               ),
             ),
-          ),
-          if (possible.isNotEmpty) ...[
+            TextField(
+              controller: alias,
+              enabled: !saving,
+              maxLength: 24,
+              onChanged: (_) => setState(() {}),
+              autocorrect: false,
+              decoration: InputDecoration(
+                prefixText: '@',
+                labelText: t('Alias para compartir', 'Shareable alias'),
+                helperMaxLines: 2,
+                helperText: valid
+                    ? EriLink.friendUrl(slug, owner!)
+                    : t(
+                        'Usa de 3 a 24 letras sin acentos, números o guion bajo.',
+                        'Use 3–24 letters, numbers or underscores. Start with a letter or number.',
+                      ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: bio,
+              maxLength: 200,
+              enabled: !saving,
+              inputFormatters: const [CodePointLimit(200)],
+              buildCounter: codePointCounter(bio),
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(
+                labelText: t('Biografía', 'Bio'),
+                hintText: t(
+                  '¿Qué serie recomiendas siempre?',
+                  'What show do you always recommend?',
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             Text(
-              t('De tu biblioteca', 'From your library'),
-              style: Theme.of(context).textTheme.labelLarge,
+              t(
+                'Animes favoritos · ${favorites.length}/8',
+                'Favorite anime · ${favorites.length}/8',
+              ),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             Wrap(
               spacing: 6,
               children: [
-                for (final item in possible)
-                  ActionChip(
-                    avatar: const Icon(Icons.add, size: 14),
+                for (final item in favorites)
+                  InputChip(
                     label: Text(item, overflow: TextOverflow.ellipsis),
-                    onPressed: () => _add(item),
+                    onDeleted: () => setState(() => favorites.remove(item)),
                   ),
               ],
             ),
-          ],
-        ],
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          value: discoverable,
-          onChanged: (v) => setState(() => discoverable = v),
-          title: Text(t('Mostrar mi red de amigos', 'Show my friends')),
-          subtitle: Text(
-            t(
-              'Solo aparecen amistades que también activaron esta opción.',
-              'Only friends who also enabled this option are shown.',
+            if (favorites.length < 8 || title.text.isNotEmpty) ...[
+              TextField(
+                controller: title,
+                maxLength: 90,
+                enabled: !saving,
+                inputFormatters: const [CodePointLimit(90)],
+                buildCounter: codePointCounter(title),
+                onSubmitted: _add,
+                decoration: InputDecoration(
+                  hintText: t('Añadir título', 'Add a title'),
+                  suffixIcon: IconButton(
+                    tooltip: t('Añadir', 'Add'),
+                    icon: const Icon(Icons.add_circle_outline),
+                    onPressed: () => _add(title.text),
+                  ),
+                ),
+              ),
+              if (possible.isNotEmpty && favorites.length < 8) ...[
+                Text(
+                  t('De tu biblioteca', 'From your library'),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final item in possible)
+                      ActionChip(
+                        avatar: const Icon(Icons.add, size: 14),
+                        label: Text(item, overflow: TextOverflow.ellipsis),
+                        onPressed: () => _add(item, suggestion: true),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              value: discoverable,
+              onChanged: (v) => setState(() => discoverable = v),
+              title: Text(t('Mostrar mi red de amigos', 'Show my friends')),
+              subtitle: Text(
+                t(
+                  'Solo aparecen amistades que también activaron esta opción.',
+                  'Only friends who also enabled this option are shown.',
+                ),
+              ),
             ),
-          ),
+            Text(
+              t(
+                'Quien tenga tu enlace en Eri podrá ver tu perfil y los títulos que elegiste.',
+                'Anyone with your link in Eri can see your profile and selected titles.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (issue != null || c.problem != null)
+              Text(
+                issue ?? contactProblem(c.problem, widget.es),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: reading || c.busy ? null : _save,
+              icon: const Icon(Icons.check_rounded),
+              label: Text(t('Guardar perfil', 'Save profile')),
+            ),
+          ],
         ),
-        Text(
-          t(
-            'Quien tenga tu enlace en Eri podrá ver tu perfil y los títulos que elegiste.',
-            'Anyone with your link in Eri can see your profile and selected titles.',
-          ),
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        if (issue != null || c.problem != null)
-          Text(
-            issue ?? contactProblem(c.problem, widget.es),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        const SizedBox(height: 18),
-        FilledButton.icon(
-          onPressed: reading || c.busy ? null : _save,
-          icon: const Icon(Icons.check_rounded),
-          label: Text(t('Guardar perfil', 'Save profile')),
-        ),
-      ],
+      ),
     );
   }
 }

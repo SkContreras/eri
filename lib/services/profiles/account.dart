@@ -20,7 +20,13 @@ class AccountLogin {
   String? get provider => _session?['provider'] as String?;
   String? get id => _session?['uid'] as String?;
   Completer<String>? _callback;
+  bool _cancelled = false;
+  void _check() {
+    if (_cancelled) throw const SyncFailure('cancelled');
+  }
+
   void cancel() {
+    _cancelled = true;
     final callback = _callback;
     if (callback != null && !callback.isCompleted) callback.complete('');
   }
@@ -78,8 +84,19 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
   }
 
   Future<void> login(String provider) async {
-    if (_callback != null) return;
+    if (_callback != null) throw const SyncFailure('busy');
+    _cancelled = false;
+    final received = _callback = Completer<String>();
+    try {
+      await _login(provider, received);
+    } finally {
+      _callback = null;
+    }
+  }
+
+  Future<void> _login(String provider, Completer<String> received) async {
     final info = await apiJson('auth/v1/settings', null);
+    _check();
     if (info['external']?[provider] != true) {
       throw const SyncFailure('provider');
     }
@@ -87,6 +104,7 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
     final auth = authorize(provider, verifier);
     final endpoint = Uri.parse(redirect);
     final image = await rootBundle.load('assets/community/welcome.webp');
+    _check();
     final art = base64Encode(
       image.buffer.asUint8List(image.offsetInBytes, image.lengthInBytes),
     );
@@ -94,8 +112,8 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
       InternetAddress.loopbackIPv4,
       endpoint.port,
     );
-    final received = _callback = Completer<String>();
     try {
+      _check();
       server.listen((req) async {
         try {
           final allowed =
@@ -132,9 +150,14 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
           req.response.close().ignore();
         }
       }, onError: (Object _) => cancel());
-      if (!await ExternalBrowserService.open(auth)) {
-        throw const SyncFailure('browser');
-      }
+      // Some Linux launchers stay alive for the entire browser session.
+      unawaited(
+        ExternalBrowserService.open(auth).then((opened) {
+          if (!opened && !received.isCompleted) {
+            received.completeError(const SyncFailure('browser'));
+          }
+        }),
+      );
       final code = await received.future.timeout(
         const Duration(minutes: 4),
         onTimeout: () => '',
@@ -145,9 +168,9 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
         {'auth_code': code, 'code_verifier': verifier},
         query: {'grant_type': 'pkce'},
       );
-      await _save(response, provider);
+      _check();
+      await _save(response, provider, signingIn: true);
     } finally {
-      _callback = null;
       await server.close(force: true);
     }
   }
@@ -158,7 +181,11 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
     _session = jsonDecode(value) as Json;
   }
 
-  Future<void> _save(Json data, String provider) async {
+  Future<void> _save(
+    Json data,
+    String provider, {
+    bool signingIn = false,
+  }) async {
     final uid = data['user']?['id'];
     if (data['access_token'] is! String ||
         data['refresh_token'] is! String ||
@@ -176,6 +203,14 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
           (data['expires_in'] as int) * 1000,
     };
     await storage.write(key: slot, value: jsonEncode(session));
+    if (signingIn && _cancelled) {
+      if (_session == null) {
+        await storage.delete(key: slot);
+      } else {
+        await storage.write(key: slot, value: jsonEncode(_session));
+      }
+      _check();
+    }
     _session = session;
   }
 
@@ -189,15 +224,22 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
     if (_session == null) throw const SyncFailure('login');
     if ((_session!['until'] as int) <
         DateTime.now().millisecondsSinceEpoch + 90000) {
-      final updated = await apiJson(
-        'auth/v1/token',
-        {'refresh_token': _session!['refresh']},
-        query: {'grant_type': 'refresh_token'},
-      );
-      await _save(updated, provider!);
+      try {
+        final updated = await apiJson(
+          'auth/v1/token',
+          {'refresh_token': _session!['refresh']},
+          query: {'grant_type': 'refresh_token'},
+        );
+        await _save(updated, provider!);
+      } on SyncFailure catch (e) {
+        if (e.reason == 'login') _session = null;
+        rethrow;
+      }
     }
     return _session!['access'] as String;
   }
+
+  void invalidate() => _session = null;
 
   Future<void> logout() async {
     try {
@@ -210,8 +252,8 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
         );
       }
     } finally {
-      await storage.delete(key: slot);
       _session = null;
+      await storage.delete(key: slot);
     }
   }
 }

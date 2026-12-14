@@ -27,7 +27,7 @@ test('allow-list excludes email, local IP invitations and invalid colors',async(
 });
 
 test('private cards accept only display data, alias and resized image bytes',async()=>{
-  const edit={action:'edit',v:2,name:'Luna ひ',alias:'luna_88',bio:'Una serie más',favorites:['A','B'],avatar:'a2',cover:'c1',discoverable:false};
+  const edit={action:'edit',revision:0,v:2,name:'Luna ひ',alias:'luna_88',bio:'Una serie más',favorites:['A','B'],avatar:'a2',cover:'c1',discoverable:false};
   const valid=await input({...edit,email:'x',actor:'x'},'demo');
   assert.equal(valid.rpc,'eri_community');
   assert.equal(valid.body.p_args.name,'Luna ひ');
@@ -44,7 +44,7 @@ test('aliases work for lookup and invitations, never as a message identity',asyn
   const action={v:2,action:'request',target:'@luna_88',device,token};
   assert.equal((await input(action)).body.p_args.target,action.target);
   assert.equal(await input({...action,action:'send',message:'hi'}),null);
-  const direct={...action,action:'send',target:'A'.repeat(12)};
+  const direct={...action,clientId:'t'.repeat(32),action:'send',target:'A'.repeat(12)};
   for(const message of [' ','\u0000','a'.repeat(1001)])assert.equal(await input({...direct,message}),null);
-  assert.deepEqual((await input({...direct,message:' Hola! '})).body.p_args,{target:direct.target,message:'Hola!'});
+  assert.deepEqual((await input({...direct,message:' Hola! '})).body.p_args,{target:direct.target,clientId:direct.clientId,message:'Hola!'});
 });

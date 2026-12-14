@@ -271,7 +271,7 @@ export async function catalogue(
     if (section === 'airing') variables.status = 'RELEASING';
     if (saved) {
       variables.page = 1;
-      variables.ids = ids.filter(validId).slice((page - 1) * perPage, page * perPage);
+      variables.ids = ids.slice((page - 1) * perPage, page * perPage).filter(validId);
       if (!variables.ids.length) return { items: [], more: false };
     }
   }
@@ -296,6 +296,9 @@ export async function catalogue(
   const rows = list ? data?.mediaList : data?.media;
   if (!Array.isArray(rows)) throw new Error(list ? 'user' : 'unavailable');
   const items = rows.map((row) => record(list ? row?.media : row)).filter(Boolean);
-  if (saved) items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  if (saved) {
+    const rank = new Map(variables.ids.map((id, index) => [id, index]));
+    items.sort((a, b) => rank.get(a.id) - rank.get(b.id));
+  }
   return { items, more: saved ? ids.length > page * perPage : data.pageInfo?.hasNextPage === true };
 }

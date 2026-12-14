@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
+import 'package:get/get.dart' show Get, Inst, Obx;
+import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -27,7 +30,7 @@ class _SocialBarState extends State<SocialBar> {
   PartySession get room => desktop.session;
   StreamSubscription<EriLink>? _links;
   bool _showing = false;
-  EriLink? _pending;
+  final _pending = Queue<EriLink>();
   bool get es => JiruHubStorage.getSetting(SettingKey.language) == 'es';
   String t(String spanish, String english) => es ? spanish : english;
   static const _welcomed = 'eri-welcome-v2';
@@ -36,7 +39,7 @@ class _SocialBarState extends State<SocialBar> {
   void initState() {
     super.initState();
     _links = DesktopLinks.shared.links.listen((link) {
-      _pending = link;
+      _pending.add(link);
       if (mounted) unawaited(_handlePending());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -48,7 +51,7 @@ class _SocialBarState extends State<SocialBar> {
     await c.start();
     if (!mounted ||
         _showing ||
-        _pending != null ||
+        _pending.isNotEmpty ||
         router.routeInformationProvider.value.uri.path != '/' ||
         JiruHubStorage.settings.get(_welcomed) == true) {
       return;
@@ -62,7 +65,7 @@ class _SocialBarState extends State<SocialBar> {
     try {
       final joined = await welcome(context, es: es, first: true);
       await JiruHubStorage.settings.put(_welcomed, true);
-      if (mounted && joined && _pending == null) {
+      if (mounted && joined && _pending.isEmpty) {
         await _panel(c.alias == null ? SocialPage.edit : SocialPage.me);
       }
     } finally {
@@ -72,9 +75,8 @@ class _SocialBarState extends State<SocialBar> {
   }
 
   Future<void> _handlePending() async {
-    if (_showing || _pending == null || !mounted) return;
-    final link = _pending!;
-    _pending = null;
+    if (_showing || _pending.isEmpty || !mounted) return;
+    final link = _pending.removeFirst();
     _showing = true;
     try {
       try {
@@ -116,14 +118,26 @@ class _SocialBarState extends State<SocialBar> {
     if (!mounted || !c.linked) return;
     final result = await showDialog<EriLink>(
       context: context,
-      builder: (_) =>
-          SocialPanel(community: c, es: es, initial: page, target: target),
+      builder: (dialog) {
+        final panel = SocialPanel(
+          community: c,
+          es: es,
+          initial: page,
+          target: target,
+        );
+        if (!Get.isRegistered<PaletteController>()) return panel;
+        final palette = Get.find<PaletteController>();
+        final base = Theme.of(dialog);
+        return Obx(
+          () => Theme(data: palette.chrome.materialTheme(base), child: panel),
+        );
+      },
     );
-    if (result != null) _pending = result;
-    if (mounted && page == SocialPage.alerts) c.markSeen();
+    if (result != null) _pending.add(result);
   }
 
   Future<void> _room([String? invitation]) async {
+    if (invitation != null && room.matchesInvitation(invitation)) return;
     if (invitation != null && room.active) {
       final change = await showDialog<bool>(
         context: context,

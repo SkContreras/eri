@@ -2,7 +2,7 @@
 // as plaintext. This endpoint accepts only public app keys and authenticates
 // each operation using a device proof or a Supabase-verified social account.
 const max=2097152;
-const social=new Set(['enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send']);
+const social=new Set(['enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send','seen']);
 const managed=new Set(['create','read','write','erase','ticket','enroll','revoke','rename','unlink','devices']);
 const proof=(x:unknown):x is string=>typeof x==='string' && /^[A-Za-z0-9_-]{43}$/.test(x);
 function label(x:unknown,len:number):x is string{
@@ -37,7 +37,7 @@ function description(x:unknown,maxLength:number):x is string{
 
 export async function input(value:unknown,user?:string){
   if(!value || typeof value!=='object' || Array.isArray(value))return null;
-  const {v,alias:handle,bio,avatar,cover,discoverable,favorites,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
+  const {kind,clientId,ids,stamp,v,alias:handle,bio,avatar,cover,discoverable,favorites,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
   if(typeof action!=='string'||(!social.has(action)&&!managed.has(action)))return null;
   if(user && !social.has(action))return null;
   if(!user && (!proof(token)||!proof(device))) return null;
@@ -72,9 +72,23 @@ export async function input(value:unknown,user?:string){
     if(typeof show!=='boolean')return null;
     args.show=show;
   }
-  const extended=['profile','picture','edit','chat','send'].includes(action);
+  const extended=['profile','picture','edit','chat','send','seen'].includes(action);
   if(extended && v!==2)return null;
+  if(action==='remove'){
+    if(kind!=='sent' && kind!=='received' && kind!=='friend')return null;
+    args.kind=kind;
+  }
+  if(action==='seen'){
+    if(!Array.isArray(ids)||!ids.length||ids.length>100||!ids.every(x=>Number.isSafeInteger(x)&&x>0))return null;
+    args.ids=ids;
+  }
+  if(action==='chat' && stamp!==undefined){
+    if(typeof stamp!=='string'||!/^\d{1,3}(-\d{1,19}){0,2}$/.test(stamp))return null;
+    args.stamp=stamp;
+  }
   if(action==='edit'){
+    if(typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<0)return null;
+    args.revision=revision;
     if(!label(name,32)||!alias(handle)||!description(bio,200)||typeof discoverable!=='boolean'||
       !Array.isArray(favorites)||favorites.length>8||!favorites.every(s=>label(s,90)))return null;
     if(avatar!==undefined){if(!artwork(avatar,true))return null;args.avatar=avatar;}
@@ -87,15 +101,17 @@ export async function input(value:unknown,user?:string){
     args.slot=slot;args.version=version;
   }
   if(action==='send'){
+    if(typeof clientId!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(clientId))return null;
+    args.clientId=clientId;
     if(!description(message,1000)||!message.trim())return null;
     args.message=message.trim();
   }
-  if(['request','accept','remove','invite','dismiss','profile','picture','chat','send'].includes(action)){
+  if(['request','accept','remove','invite','dismiss','profile','picture','chat','send','seen'].includes(action)){
     if(typeof target!=='string'||(!/^[A-F0-9]{12}$/.test(target)&&
        !(v===2 && ['request','profile'].includes(action) && target.startsWith('@') && alias(target.slice(1)))))return null;
     args.target=target;
   }
-  if(action==='invite'){
+  if(action==='invite'||action==='dismiss'){
     if(typeof room!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(room))return null;
     args.room=room;
   }
@@ -124,7 +140,8 @@ export async function handle(req:Request){
     let user;
     if(auth){
       const checked=await fetch(url+'/auth/v1/user',{headers:{apikey:pub,Authorization:auth},redirect:'error',signal:AbortSignal.timeout(5000)});
-      if(!checked.ok)return reply('login');
+      if(checked.status===429)return reply('slow');
+      if(!checked.ok)return reply(checked.status>=500?'offline':'login');
       const account=await checked.json();
       if(!account.id||account.is_anonymous||!account.identities?.some((x:{provider:string})=>['google','discord'].includes(x.provider)))return reply('login');
       user=account.id;

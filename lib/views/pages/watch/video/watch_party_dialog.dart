@@ -171,6 +171,10 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
 
   Future<void> _join(String invitation) async {
     await room.join(invitation);
+    final joined = room.joinedRoom;
+    if (joined != null && room.matchesInvitation(invitation)) {
+      unawaited(Community.shared.consumeInvitations(joined));
+    }
     if (!mounted || !room.following || !room.navigates) return;
     final route = ModalRoute.of(context);
     if (route != null && route.isActive && route is PopupRoute) {

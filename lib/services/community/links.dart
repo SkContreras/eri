@@ -27,8 +27,8 @@ class EriLink {
         break;
       }
     }
-    if (_code.hasMatch(text)) return text.toUpperCase();
     if (text.startsWith('@')) text = text.substring(1);
+    if (_code.hasMatch(text)) return text.toUpperCase();
     text = text.toLowerCase();
     return validAlias(text) ? '@$text' : null;
   }

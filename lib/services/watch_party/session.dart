@@ -304,6 +304,12 @@ class PartySession {
   bool get active =>
       !_disposed && (_invite != null || _phase == PartyPhase.connecting);
   bool get following => active && _owner == null;
+  bool matchesInvitation(String code) =>
+      active &&
+      _invite?.code == PartyInvite.parse(code)?.code &&
+      _invite != null;
+  String? get joinedRoom =>
+      _connected && following && online ? _invite?.room : null;
   String? get invitation => _owner != null && _connected ? _invite?.code : null;
   bool get canStart =>
       !_disposed && !active && (navigates || player.read() != null);

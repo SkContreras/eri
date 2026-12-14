@@ -231,7 +231,16 @@ class _EriWelcomeState extends State<EriWelcome> {
                 style: bodyStyle,
               ),
               const SizedBox(height: 24),
-              if (connected) ...[
+              if (connected &&
+                  !c.linked &&
+                  const {'offline', 'slow', 'local'}.contains(c.problem))
+                FilledButton(
+                  onPressed: c.busy ? null : c.refresh,
+                  child: Text(
+                    t('Volver a consultar el perfil', 'Retry profile lookup'),
+                  ),
+                )
+              else if (connected) ...[
                 if (!c.linked)
                   TextField(
                     controller: _name,

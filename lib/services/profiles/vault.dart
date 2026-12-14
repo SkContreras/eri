@@ -180,8 +180,8 @@ Future<Json> apiJson(
     }
     final response = await request.close();
     if (response.statusCode == 413) throw const SyncFailure('size');
-    if (response.statusCode >= 400 &&
-        response.statusCode < 500 &&
+    if (response.statusCode == 429) throw const SyncFailure('slow');
+    if (const {400, 401, 403}.contains(response.statusCode) &&
         path.startsWith('auth/')) {
       throw const SyncFailure('login');
     }

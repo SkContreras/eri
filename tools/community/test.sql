@@ -32,7 +32,7 @@ begin
  output:=public.eri_social_action(a,d,'invite',jsonb_build_object('target',second_card->>'code','room',room));
  assert output#>>'{contacts,0,online}'='true';
  assert public.eri_social_action(b,d,'list','{}')#>>'{contacts,0,room}'=room;
- perform public.eri_social_action(a,d,'remove',jsonb_build_object('target',second_card->>'code'));
+ perform public.eri_social_action(a,d,'remove',jsonb_build_object('kind','friend','target',second_card->>'code'));
  assert public.eri_social_action(b,d,'list','{}')->'contacts'='[]'::jsonb;
  perform public.eri_devices(a,d,'erase','{"revision":1}');
  assert not exists(select from eri_social.cards where actor=a);

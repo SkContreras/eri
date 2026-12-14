@@ -13,13 +13,13 @@ Future<Uint8List> normalizeProfilePicture(
   Uint8List bytes, {
   required bool avatar,
 }) async {
-  if (bytes.length > 12 * 1024 * 1024) throw const FormatException();
+  if (bytes.length > 12 * 1024 * 1024) throw const FormatException('size');
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
       if (descriptor.width * descriptor.height > 40000000) {
-        throw const FormatException();
+        throw const FormatException('pixels');
       }
       final w = avatar ? 240 : 864, h = avatar ? 240 : 288;
       final scale =
@@ -28,7 +28,7 @@ Future<Uint8List> normalizeProfilePicture(
                   : h / descriptor.height)
               .clamp(0.0, 1.0);
       if (descriptor.width * scale > 4096 || descriptor.height * scale > 4096) {
-        throw const FormatException();
+        throw const FormatException('aspect');
       }
       final codec = await descriptor.instantiateCodec(
         targetWidth: (descriptor.width * scale).ceil(),
@@ -55,7 +55,7 @@ Future<Uint8List> normalizeProfilePicture(
               );
               if (result == null ||
                   result.lengthInBytes > (avatar ? 270000 : 960000)) {
-                throw const FormatException();
+                throw const FormatException('output');
               }
               return result.buffer.asUint8List(
                 result.offsetInBytes,
@@ -97,7 +97,7 @@ Future<Uint8List?> pickProfilePicture(bool avatar) async {
   );
   if (selected == null) return null;
   final item = selected.files.single;
-  if (item.size > 12 * 1024 * 1024) throw const FormatException();
+  if (item.size > 12 * 1024 * 1024) throw const FormatException('size');
   final bytes = item.bytes;
   if (bytes != null) return normalizeProfilePicture(bytes, avatar: avatar);
   return _readPicture(item.path!, avatar);
@@ -108,7 +108,7 @@ Future<Uint8List> _readPicture(String path, bool avatar) async {
   final file = File(path);
   if (await FileSystemEntity.type(path) != FileSystemEntityType.file ||
       await file.length() > limit) {
-    throw const FormatException();
+    throw const FormatException('size');
   }
   final handle = await file.open();
   try {
