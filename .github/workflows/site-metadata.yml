@@ -1,0 +1,17 @@
+name: Revisar iconos y fuentes de noticias
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/discover-sources-news]
+    paths: ['tools/extensions/site_metadata.mjs', '.github/workflows/site-metadata.yml']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node tools/extensions/site_metadata.mjs
