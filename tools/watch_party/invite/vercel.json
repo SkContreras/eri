@@ -1,6 +1,18 @@
 {
   "rewrites": [
     {
+      "source": "/anime/:id/:episode",
+      "destination": "/api/share?route=anime/:id/:episode"
+    },
+    {
+      "source": "/anime/:id",
+      "destination": "/api/share?route=anime/:id"
+    },
+    {
+      "source": "/post/:id",
+      "destination": "/api/share?route=post/:id"
+    },
+    {
       "source": "/sala",
       "destination": "/sala.html"
     },

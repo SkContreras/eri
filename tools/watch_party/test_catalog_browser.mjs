@@ -76,7 +76,15 @@ try {
   await ready();
   assert.equal(queries.at(-1).status,'RELEASING');
   assert.equal(await page.locator('.card').count(),2);
-  console.log('PASS: parallel tabs, saved pagination, public lists, history and retry');
+  for (const route of ['post/3', 'anime/42?q=Eri', 'anime/42/7?q=Eri']) {
+    const response = await page.goto(origin + '/' + route);
+    assert.equal(response.status(), 200);
+    assert.equal(await response.headerValue('referrer-policy'), 'no-referrer');
+    assert.equal(await page.locator('.launch').getAttribute('href'), 'sameeri://' + route);
+    assert.equal(await page.locator('script').count(), 0);
+    assert.equal(await page.evaluate(() => document.body.scrollWidth), 1280);
+  }
+  console.log('PASS · parallel tabs, pagination, history, retry and shared links');
 } finally {
   await browser.close();
 }

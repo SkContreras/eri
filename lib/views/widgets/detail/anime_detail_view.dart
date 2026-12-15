@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/views/community/forum.dart';
 import 'dart:ui' as ui;
 import 'package:jiruhub/views/pages/search/discover_lighting.dart';
 import 'dart:math' as math;
@@ -1252,6 +1254,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             widget.trailerBusy ? null : widget.onTrailer,
           ),
         if (widget.trailerControl != null && width >= 1160) widget.trailerControl!,
+        if (EriLink.title(presentation.aniListId, presentation.title) case final EriLink link)
+          _action(Icons.forum_outlined,
+              Localizations.localeOf(context).languageCode == 'es' ? 'Comunidad' : 'Community',
+              () => showForum(context, link: link)),
         if (widget.tracking != null) widget.tracking!,
       ],
     );
@@ -1840,6 +1846,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       current: current,
       listMode: widget.listMode,
       localArtwork: local,
+      discussion: releaseNumber == null && (n == null || numberCounts[n] != 1 || widget.structure != null)
+          ? null : EriLink.title(_presentation.aniListId, _presentation.title, releaseNumber ?? n),
       download: widget.episodeDownload?.call(group, index),
       onTap: () => widget.onPlay(group, index),
     );
@@ -2615,6 +2623,7 @@ class _EpisodeCard extends StatefulWidget {
     this.progress,
     this.localArtwork,
     this.download,
+    this.discussion,
     required this.current,
     required this.listMode,
     required this.onTap,
@@ -2629,6 +2638,7 @@ class _EpisodeCard extends StatefulWidget {
   final bool current, listMode;
   final VoidCallback? onTap;
   final Widget? download;
+  final EriLink? discussion;
   @override
   State<_EpisodeCard> createState() => _EpisodeCardState();
 }
@@ -2824,6 +2834,21 @@ class _EpisodeCardState extends State<_EpisodeCard> {
               backgroundColor: const Color(0x27FFFFFF),
             ),
           ),
+          if (w.discussion != null)
+            Positioned(
+              bottom: 5, left: 4,
+              child: EpisodeDownloadVisibility(
+                visible: active || Platform.isAndroid || Platform.isIOS,
+                child: IconButton.filledTonal(
+                  tooltip: Localizations.localeOf(context).languageCode == 'es'
+                      ? 'Comentar o compartir episodio' : 'Comment or share episode',
+                  iconSize: 17,
+                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                  icon: const Icon(Icons.forum_outlined),
+                  onPressed: () => showForum(context, link: w.discussion),
+                ),
+              ),
+            ),
           if (w.download != null)
             Positioned(
               top: 3,
@@ -3560,6 +3585,8 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
         progress: progress,
         current: false,
         listMode: widget.listMode,
+        discussion: episode.irregular ? null
+            : EriLink.title(episode.release.id, episode.release.title, episode.number),
         download: best == null
             ? null
             : widget.download?.call(episode, _preference),

@@ -5,21 +5,30 @@ import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 
 /// Opt-in. Generates synthetic accounts and a transient room. No user data.
-Future<void> main() async {
+Future<void> main() => checkCommunity(postProfile);
+
+Future<void> checkCommunity(Future<Json> Function(String, Json) post) async {
+  Future<Json> hub(Json body) => post('hub', body);
   final x = await ProfileKey.parse(ProfileKey.generate()),
       y = await ProfileKey.parse(ProfileKey.generate());
-  final a = ManagedVault(ManagedVault.random()),
-      b = ManagedVault(ManagedVault.random()),
-      c = ManagedVault(ManagedVault.random());
+  final a = ManagedVault(ManagedVault.random(), call: hub),
+      b = ManagedVault(ManagedVault.random(), call: hub),
+      c = ManagedVault(ManagedVault.random(), call: hub);
   final host = newPartyKey(), guest = newPartyKey(), room = partyDigest(host);
   final created = <ProfileKey, ManagedVault>{};
-  Future<Json> party(String action, String key, String name) =>
-      postProfile('party', {
-        'action': action,
-        'room': room,
-        'token': key,
-        'badge': [name, 2],
-      });
+  Future<Json> party(
+    String action,
+    String key,
+    String name, [
+    Json args = const {},
+  ]) => post('party', {
+    'v': 2,
+    ...args,
+    'action': action,
+    'room': room,
+    'token': key,
+    'badge': [name, 2],
+  });
   Future<void> denied(String reason, Future<dynamic> Function() run) async {
     try {
       await run();
@@ -49,10 +58,12 @@ Future<void> main() async {
     await denied('revoked', () => b.exchange('read', x.access, 0));
     stdout.writeln('device link, single use, decryption and revocation passed');
     final ca = (await a.send(x.access, 'enable', {
+      'v': 2,
       'name': 'Test A',
       'color': 1,
     }))['code'];
     final cb = (await c.send(y.access, 'enable', {
+      'v': 2,
       'name': 'Test B',
       'color': 4,
     }))['code'];
@@ -69,8 +80,11 @@ Future<void> main() async {
         png[slot] = 'png:${base64Encode(data)}';
       }
     }
-    final updated = await sa('edit', {
-      'revision': (await sa('list'))['revision'],
+    final revision = (await sa('list'))['revision'];
+    if (revision is! int)
+      throw StateError('Update hub and apply community_consistency');
+    final edit = <String, dynamic>{
+      'revision': revision,
       'name': 'Test A',
       'alias': alias,
       'bio': 'Testing',
@@ -79,7 +93,16 @@ Future<void> main() async {
       'avatar': 'a3',
       'cover': 'c2',
       ...png,
-    });
+    };
+    final updated = await sa('edit', edit);
+    if (updated['revision'] != revision + 1)
+      throw StateError('profile revision');
+    await denied('conflict', () => sa('edit', edit));
+    // Exercise the public surface without publishing test content.
+    final feed = await sa('discuss', {'topic': 'feed'});
+    if (feed['entries'] is! List || (await sa('rankings'))['trending'] is! List)
+      throw StateError('forum');
+
     if (updated['alias'] != alias || updated['code'] != ca)
       throw StateError('alias');
     final card = await sb('profile', {'target': '@$alias'});
@@ -106,14 +129,17 @@ Future<void> main() async {
     await sa('request', {'target': cb});
     await denied(
       'not_friends',
-      () => a.send(x.access, 'invite', {'target': cb, 'room': room}),
+      () => sa('invite', {'target': cb, 'room': room}),
     );
-    await c.send(y.access, 'accept', {'target': ca});
-    await sa('send', {
+    await sb('accept', {'target': ca});
+    await denied('changed', () => sa('remove', {'target': cb, 'kind': 'sent'}));
+    final message = {
       'clientId': newPartyKey(),
       'target': cb,
       'message': 'test',
-    });
+    };
+    await sa('send', message);
+    await sa('send', message);
     if ((await sb('list'))['contacts'][0]['unread'] != 1)
       throw StateError('unread');
     final thread = await sb('chat', {'target': ca});
@@ -127,20 +153,40 @@ Future<void> main() async {
     stdout.writeln(
       'social alias, lookup, friendship-only chat and read receipts passed',
     );
-    final before = await a.send(x.access, 'list');
+    final before = await sa('list');
     if (before['contacts'][0]['online'] != null) throw StateError('private');
-    await c.send(y.access, 'visible', {'show': true});
+    await sb('visible', {'show': true});
     await party('host', host, 'Host');
     open = true;
     final join = await party('join', guest, 'Guest');
     if (join['badges'][0][0] != 'Host' || join['badges'][1][0] != 'Guest')
       throw StateError('badges');
-    final sent = await a.send(x.access, 'invite', {'target': cb, 'room': room});
+    final sent = await sa('invite', {'target': cb, 'room': room});
     if (sent['contacts'][0]['online'] != true) throw StateError('online');
-    final received = await c.send(y.access, 'list');
+    final received = await sb('list');
     if (received['contacts'][0]['room'] != room) throw StateError('invitation');
-    await c.send(y.access, 'remove', {'target': ca, 'kind': 'friend'});
-    if (((await a.send(x.access, 'list'))['contacts'] as List).isNotEmpty)
+    await denied(
+      'changed',
+      () => sb('dismiss', {'target': ca, 'room': newPartyKey()}),
+    );
+    if ((await sb('list'))['contacts'][0]['room'] != room)
+      throw StateError('stale invitation');
+    await sb('dismiss', {'target': ca, 'room': room});
+    if ((await sb('list'))['contacts'][0]['room'] != null)
+      throw StateError('dismiss');
+    final trip = newPartyKey();
+    final navigation = await party('sync', host, 'Host', {
+      'trip': {'id': trip, 'box': newPartyKey() + newPartyKey()},
+    });
+    if (navigation['waiting'] != 1)
+      throw StateError('Update party and apply party_readiness');
+    for (final state in ['ready', 'pending', 'ready']) {
+      final result = await party('sync', guest, 'Guest', {state: trip});
+      if (result['waiting'] != (state == 'ready' ? 0 : 1))
+        throw StateError('readiness');
+    }
+    await sb('remove', {'target': ca, 'kind': 'friend'});
+    if (((await sa('list'))['contacts'] as List).isNotEmpty)
       throw StateError('remove');
     stdout.writeln(
       'private requests, presence, aliases, room invitation and removal passed',
@@ -148,11 +194,14 @@ Future<void> main() async {
   } on SyncFailure catch (e) {
     throw StateError('Service: ${e.reason}');
   } finally {
-    if (open)
-      await denied(
-        'end',
-        () => party('leave', host, 'Host'),
-      ).catchError((Object _) {});
+    var cleanupFailed = false;
+    if (open) {
+      try {
+        await denied('end', () => party('leave', host, 'Host'));
+      } catch (_) {
+        cleanupFailed = true;
+      }
+    }
     for (final e in created.entries) {
       for (var i = 0; i < 3; i++) {
         try {
@@ -160,10 +209,15 @@ Future<void> main() async {
           break;
         } on SyncFailure catch (err) {
           if (err.reason == 'missing') break;
-          if (i == 2) rethrow;
+          if (i == 2) cleanupFailed = true;
         }
       }
     }
-    stdout.writeln('test libraries erased');
+    if (cleanupFailed) {
+      throw StateError(
+        'Could not verify cleanup of the test room or libraries',
+      );
+    }
+    if (created.isNotEmpty) stdout.writeln('test libraries erased');
   }
 }

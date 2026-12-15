@@ -65,10 +65,13 @@ test('Watch Party membership, capacity, expiry and service-only API in PostgreSQ
       'supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql','supabase/migrations/20261214042125_eri_shared_navigation.sql',
       'supabase/migrations/20261214090000_community_consistency.sql',
       'supabase/migrations/20261214090100_party_readiness.sql',
+      'supabase/migrations/20261215010000_community_forum.sql',
     ]) sql(migration(path));
     for(const suite of ['test.sql','test_v2.sql']){
       console.log(sql("begin; set local role service_role; "+migration('tools/community/'+suite)+" rollback;"));
     }
+    const {checkForum} = await import('../tools/community/forum_check.mjs');
+    await checkForum(sql);
     // Hold each transaction briefly after the request so the other session
     // can contend for the same final slot before the first transaction commits.
     sql(`insert into eri_social.cards(actor,code,nickname,color)
