@@ -168,4 +168,16 @@ void main() {
     expect(c.calls[1]['topic'], 'a/42/7');
     expect(tester.takeException(), isNull);
   });
+  testWidgets('episode spoilers are opt-in, and use the episode topic', (tester) async {
+    final c = _Forum();
+    await pump(tester, c, link: EriLink.title(42, 'Primavera', 7));
+    await tap(tester, 'Comentar');
+    await tester.enterText(find.byType(TextField), 'Final');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Contiene spoilers');
+    await tap(tester, 'Publicar');
+    expect(c.calls[1]['text'], '[spoiler] Final');
+    expect(c.calls[1]['topic'], 'a/42/7');
+    expect(tester.takeException(), isNull);
+  });
 }

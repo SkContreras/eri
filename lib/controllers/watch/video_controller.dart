@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 // ignore_for_file: use_build_context_synchronously
@@ -331,6 +332,30 @@ class VideoPlayerController extends GetxController {
   final isOpenSidebar = false.obs;
   final isFullScreen = false.obs;
   late final index = playIndex.obs;
+  final showComments = false.obs;
+
+  EriLink? get episodeDiscussion {
+    if (runtime.extension.nsfw) return null;
+    final pos = index.value;
+    final key = canonicalKeys[pos];
+    if (key != null) return EriLink.title(key.releaseId, title, key.number);
+    if (canonicalKeys.isNotEmpty || segmented ||
+        pos < 0 || pos >= playList.length) return null;
+    final id = int.tryParse(anilistID);
+    if (id == null) return null;
+    int? number(ExtensionEpisode ep) {
+      if (ep.episodeOrdinal != null) return null;
+      if (ep.episodeNumber != null) return ep.episodeNumber;
+      final match = RegExp(
+        r'^(?:(?:episodio|episode|ep\.?|cap[ií]tulo)\s*)?(\d{1,5})$',
+        caseSensitive: false,
+      ).firstMatch(ep.name.trim());
+      return int.tryParse(match?.group(1) ?? '');
+    }
+    final n = number(playList[pos]);
+    if (n == null || playList.where((ep) => number(ep) == n).take(2).length != 1) return null;
+    return EriLink.title(id, title, n);
+  }
 
   PartySession? _party;
   PartyPlaylist? _partyList;

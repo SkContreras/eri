@@ -1,0 +1,25 @@
+[
+  {
+    "name": "SomosKudasai",
+    "home": "https://somoskudasai.com/",
+    "icon": "/assets/img/favicon180x180.png",
+    "article": "article",
+    "headline": "h2 a[href], h3 a[href]",
+    "imageHosts": [
+      "cdn.somoskudasai.com"
+    ],
+    "batch": 12
+  },
+  {
+    "name": "Okami Sama TV",
+    "home": "https://okamisamatv.com/category/noticias-anime/",
+    "icon": "/wp-content/uploads/2026/02/cropped-logo-okami-Post-para-Instagram-Cuadrado-1-2-180x180.png",
+    "article": "article.latest-posts-list",
+    "headline": "h3 a[href]",
+    "imageHosts": [
+      "blogger.googleusercontent.com"
+    ],
+    "next": "a.next[href], a[rel=next][href], a.page-numbers[href]",
+    "batch": 10
+  }
+]

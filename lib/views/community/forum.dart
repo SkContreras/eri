@@ -37,16 +37,30 @@ enum _Section { discussion, rankings, reports }
 
 typedef _View = ({EriLink? link, int? parent, _Section section});
 
+class CommunityPage extends StatelessWidget {
+  const CommunityPage({super.key});
+  @override
+  Widget build(BuildContext context) => CommunityForum(
+    community: Community.shared,
+    es: Localizations.localeOf(context).languageCode == 'es',
+    embedded: true,
+  );
+}
+
 class CommunityForum extends StatefulWidget {
   const CommunityForum({
     super.key,
     required this.community,
     required this.es,
     this.link,
+    this.embedded = false,
+    this.onClose,
   });
   final Community community;
   final bool es;
   final EriLink? link;
+  final bool embedded;
+  final VoidCallback? onClose;
   @override
   State<CommunityForum> createState() => _CommunityForumState();
 }
@@ -68,6 +82,68 @@ class _CommunityForumState extends State<CommunityForum> {
   String? error, owner;
   int generation = 0;
   final scroll = ScrollController();
+  bool popular = false;
+  bool composing = false;
+  int? thread;
+  final revealed = <int>{};
+  List<Json> replies = [];
+  bool loadingReplies = false, moreReplies = false;
+  String? replyError;
+  int replyGeneration = 0;
+
+  Future<void> _expand(int id, {bool more = false, bool reload = false}) async {
+    final token = ++replyGeneration;
+    final collapse = thread == id && !more && !reload;
+    setState(() {
+      thread = collapse ? null : id;
+      loadingReplies = !collapse;
+      replyError = null;
+      if (!more) {
+        replies = [];
+        moreReplies = false;
+      }
+    });
+    if (collapse) return;
+    try {
+      final result = await c.forum('discuss', {
+        'topic': topic, 'parent': id,
+        if (more) 'before': replies.last['id'],
+      });
+      if (!mounted || replyGeneration != token) return;
+      setState(() {
+        replies = [...replies, ...(result['entries'] as List).cast<Json>()];
+        moreReplies = result['more'] == true;
+      });
+    } catch (e) {
+      if (mounted && replyGeneration == token) setState(() => replyError = forumError(e, widget.es));
+    } finally {
+      if (mounted && replyGeneration == token) setState(() => loadingReplies = false);
+    }
+  }
+
+  List<Json> get ordered {
+    if (!popular || reports || rankings) return rows;
+    return [...rows]..sort((a, b) {
+      final order = ((b['replies'] as int?) ?? 0).compareTo((a['replies'] as int?) ?? 0);
+      return order != 0 ? order : (b['id'] as int).compareTo(a['id'] as int);
+    });
+  }
+
+  Widget _composer() {
+    final destination = topic;
+    final parent = view.parent;
+    final account = owner;
+    return ForumComposer(
+      key: ValueKey((account, destination, parent)),
+      community: c, es: widget.es, topic: destination, parent: parent,
+      onCancel: () => setState(() => composing = false),
+      onSent: () {
+        if (mounted && owner == account && destination == topic && parent == view.parent) {
+          _load();
+        }
+      },
+    );
+  }
 
   @override
   void initState() {
@@ -108,6 +184,7 @@ class _CommunityForumState extends State<CommunityForum> {
 
   void _back() {
     if (history.length == 1) {
+      if (widget.embedded) { _load(); return; }
       Navigator.pop(context);
       return;
     }
@@ -118,6 +195,13 @@ class _CommunityForumState extends State<CommunityForum> {
   Future<void> _load({bool more = false}) async {
     final token = ++generation;
     if (!more && scroll.hasClients) scroll.jumpTo(0);
+    if (!more) {
+      ++replyGeneration;
+      composing = false;
+      thread = null;
+      replies = [];
+      revealed.clear();
+    }
     setState(() {
       if (!more) {
         data = null;
@@ -255,7 +339,13 @@ class _CommunityForumState extends State<CommunityForum> {
       );
       if (!mounted || !current()) return;
       if (target != null) {
-        Navigator.pop(context, target);
+        if (widget.embedded) {
+          await DetailPage.open(context, package: target.package, url: target.url,
+            scene: target.intent.episode == null ? null : target.intent);
+          if (mounted && token == generation) setState(() => busy = false);
+        } else {
+          Navigator.pop(context, target);
+        }
         return;
       }
     } catch (_) {
@@ -348,7 +438,7 @@ class _CommunityForumState extends State<CommunityForum> {
     );
   }
 
-  Widget _entry(Json row, {bool heading = false}) {
+  Widget _entry(Json row, {bool heading = false, bool nested = false}) {
     final id = row['id'] as int;
     final post = row['topic'] == 'feed'
         ? EriLink(EriDestination.post, '$id')
@@ -359,8 +449,16 @@ class _CommunityForumState extends State<CommunityForum> {
     final date = DateTime.tryParse(row['created'] as String? ?? '')?.toLocal();
     final material = MaterialLocalizations.of(context);
     final picture = row['image'] as String?;
-    final embedded = EriLink.parse(row['text'] as String);
+    final text = row['text'] as String? ?? '';
+    final spoiler = text.startsWith('[spoiler] ');
+    final hidden = spoiler && !revealed.contains(id);
+    final body = spoiler ? text.substring(10) : text;
+    final embedded = hidden || removed ? null : EriLink.parse(body);
+    final colors = Theme.of(context).colorScheme;
     return Card(
+      key: ValueKey(('comment', id)),
+      elevation: 0,
+      color: nested ? Colors.transparent : colors.surfaceContainerLow,
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
@@ -369,6 +467,12 @@ class _CommunityForumState extends State<CommunityForum> {
           children: [
             Row(
               children: [
+                if (!removed) ...[
+                  CircleAvatar(radius: 15, backgroundColor: colors.primaryContainer,
+                    child: Text((row['name'] as String).characters.take(1).toString().toUpperCase(),
+                      style: TextStyle(fontSize: 13, color: colors.onPrimaryContainer))),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: Text(
                     removed
@@ -408,14 +512,24 @@ class _CommunityForumState extends State<CommunityForum> {
                   ),
               ],
             ),
-            if (!removed) SelectableText(row['text'] as String),
+            if (spoiler && !removed)
+              Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                onPressed: () => setState(() {
+                  if (hidden) { revealed.add(id); } else { revealed.remove(id); }
+                }),
+                icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                label: Text(hidden ? t('Mostrar spoiler', 'Reveal spoiler') : t('Ocultar spoiler', 'Hide spoiler')),
+              )),
+            if (!removed && !hidden)
+              Padding(padding: const EdgeInsets.symmetric(vertical: 6),
+                child: SelectableText(body, style: const TextStyle(height: 1.45))),
             if (embedded != null && embedded.content)
               TextButton.icon(
                 onPressed: () => _go(link: embedded),
                 icon: const Icon(Icons.link),
                 label: Text(t('Abrir enlace', 'Open link')),
               ),
-            if (picture != null)
+            if (picture != null && !hidden && !removed)
               Image.memory(
                 base64Decode(picture),
                 height: 256,
@@ -440,7 +554,9 @@ class _CommunityForumState extends State<CommunityForum> {
                           ? null
                           : () => post != null
                                 ? _go(link: post)
-                                : _go(link: link, parent: id),
+                                : !nested && (row['replies'] as int? ?? 0) > 0
+                                    ? _expand(id)
+                                    : _go(link: link, parent: id),
                       label: Text(
                         post != null
                             ? t(
@@ -453,6 +569,15 @@ class _CommunityForumState extends State<CommunityForum> {
                               ),
                       ),
                     ),
+                  if (post == null && !reports && !removed)
+                    TextButton.icon(
+                      onPressed: busy ? null : () {
+                        _go(link: link, parent: id);
+                        setState(() => composing = true);
+                      },
+                      icon: const Icon(Icons.reply, size: 17),
+                      label: Text(t('Responder', 'Reply')),
+                    ),
                   if (post != null)
                     IconButton(
                       tooltip: t('Compartir publicación', 'Share post'),
@@ -461,6 +586,21 @@ class _CommunityForumState extends State<CommunityForum> {
                           shareCommunityLink(context, c, post, widget.es),
                     ),
                 ],
+              ),
+            if (!nested && thread == id)
+              Container(
+                padding: const EdgeInsets.only(left: 10),
+                decoration: BoxDecoration(border: Border(left: BorderSide(
+                  color: colors.primary.withValues(alpha: .45), width: 2))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (final reply in replies) _entry(reply, nested: true),
+                  if (loadingReplies) const LinearProgressIndicator(),
+                  if (replyError != null) Text(replyError!),
+                  if (!loadingReplies && (replyError != null || moreReplies))
+                    TextButton(onPressed: () => _expand(id, more: replies.isNotEmpty, reload: true),
+                        child: Text(t('Cargar respuestas', 'Load replies'))),
+                  TextButton(onPressed: () => _expand(id), child: Text(t('Ocultar respuestas', 'Hide replies'))),
+                ]),
               ),
           ],
         ),
@@ -477,20 +617,15 @@ class _CommunityForumState extends State<CommunityForum> {
         : feed
         ? t('Comunidad', 'Community')
         : title
-        ? link!.value
+        ? link!.episode == null ? link!.value
+            : t('Episodio ${link!.episode}', 'Episode ${link!.episode}') + ' · ' + link!.value
         : t('Publicación', 'Post');
     final canWrite =
         data != null &&
         !reports &&
         !rankings &&
         (view.parent == null || data!['parent']?['name'] != null);
-    return Dialog(
-      insetPadding: const EdgeInsets.all(12),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 640,
-        height: 720,
-        child: Column(
+    final panel = Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
@@ -518,7 +653,8 @@ class _CommunityForumState extends State<CommunityForum> {
                       onPressed: busy ? null : () => _load(),
                       icon: const Icon(Icons.refresh),
                     ),
-                  CloseButton(onPressed: () => Navigator.pop(context)),
+                  if (widget.onClose != null) CloseButton(onPressed: widget.onClose),
+                  if (!widget.embedded) CloseButton(onPressed: () => Navigator.pop(context)),
                 ],
               ),
             ),
@@ -531,7 +667,7 @@ class _CommunityForumState extends State<CommunityForum> {
                 controller: scroll,
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (title && view.parent == null) ...[
+                  if (title && view.parent == null && widget.onClose == null) ...[
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -557,7 +693,7 @@ class _CommunityForumState extends State<CommunityForum> {
                               ? null
                               : () {
                                   final anime = link!;
-                                  Navigator.pop(context);
+                                  if (!widget.embedded) Navigator.pop(context);
                                   SearchPage.openWork(
                                     anime.value,
                                     type: ExtensionType.bangumi,
@@ -631,6 +767,27 @@ class _CommunityForumState extends State<CommunityForum> {
                       if (data?['parent'] case final Json parent)
                         _entry(parent, heading: true),
                       const SizedBox(height: 12),
+                      if (!reports) ...[
+                        Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                          Text((feed ? t('Debates', 'Discussions') : t('Comentarios', 'Comments')) +
+                              ' · ' + rows.length.toString() + (data?['more'] == true ? '+' : ''),
+                              style: Theme.of(context).textTheme.titleMedium),
+                          ChoiceChip(label: Text(t('Recientes', 'Recent')), selected: !popular,
+                              onSelected: (_) => setState(() => popular = false)),
+                          Tooltip(message: t('Entre los mensajes cargados', 'Among loaded messages'),
+                            child: ChoiceChip(label: Text(t('Más respuestas', 'Most replies')),
+                              selected: popular, onSelected: (_) => setState(() => popular = true))),
+                        ]),
+                        const SizedBox(height: 10),
+                        if (canWrite && !feed)
+                          if (composing) _composer() else
+                            OutlinedButton.icon(
+                              onPressed: () => setState(() => composing = true),
+                              icon: const Icon(Icons.edit_outlined),
+                              label: Text(view.parent == null ? t('Comentar', 'Comment') : t('Responder', 'Reply')),
+                            ),
+                        const SizedBox(height: 10),
+                      ],
                       if (rows.isEmpty)
                         Center(
                           child: Text(
@@ -650,7 +807,7 @@ class _CommunityForumState extends State<CommunityForum> {
                                   ),
                           ),
                         ),
-                      for (final row in rows) _entry(row),
+                      for (final row in ordered) _entry(row),
                       if (data?['more'] == true)
                         TextButton(
                           onPressed: busy ? null : () => _load(more: true),
@@ -661,7 +818,7 @@ class _CommunityForumState extends State<CommunityForum> {
                 ],
               ),
             ),
-            if (canWrite)
+            if (canWrite && feed)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                 child: SizedBox(
@@ -680,8 +837,13 @@ class _CommunityForumState extends State<CommunityForum> {
                 ),
               ),
           ],
-        ),
-      ),
-    );
+        );
+    if (widget.embedded) {
+      return Material(type: MaterialType.transparency, child: Center(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 880), child: panel),
+      ));
+    }
+    return Dialog(insetPadding: const EdgeInsets.all(12), clipBehavior: Clip.antiAlias,
+      child: SizedBox(width: 700, height: 760, child: panel));
   }
 }

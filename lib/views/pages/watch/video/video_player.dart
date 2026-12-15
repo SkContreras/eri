@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/views/community/forum.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:flutter/material.dart';
@@ -159,17 +161,22 @@ class _VideoPlayerState extends State<VideoPlayer> {
       ]));
     }
     return Obx(() {
-      final maxWidth = MediaQuery.of(context).size.width;
-      return Row(
+      final screen = MediaQuery.sizeOf(context);
+      final discussion = _c.showComments.value && !_c.showSidebar.value
+          ? _c.episodeDiscussion : null;
+      final beside = screen.width >= 1230;
+      final panelWidth = beside && discussion != null ? 392.0 : 0.0;
+      final maxWidth = screen.width - panelWidth;
+      final video = Row(
         children: [
           AnimatedContainer(
             onEnd: () {
               _c.isOpenSidebar.value = _c.showSidebar.value;
             },
             width: _c.showSidebar.value
-                ? MediaQuery.of(context).size.width - 300
+                ? (maxWidth - 300).clamp(0.0, maxWidth).toDouble()
                 : maxWidth,
-            duration: const Duration(milliseconds: 120),
+            duration: discussion != null ? Duration.zero : const Duration(milliseconds: 120),
             child: Stack(
               children: [
                 VideoPlayerConten(tag: widget.title),
@@ -208,6 +215,29 @@ class _VideoPlayerState extends State<VideoPlayer> {
                 controller: _c,
               ),
             )
+        ],
+      );
+      return Flex(
+        direction: beside ? Axis.horizontal : Axis.vertical,
+        children: [
+          Expanded(child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(size: Size(maxWidth, screen.height)),
+            child: video,
+          )),
+          if (discussion != null)
+            SizedBox(
+              width: beside ? panelWidth : double.infinity,
+              height: beside ? null : screen.height * .48,
+              child: ColoredBox(color: Theme.of(context).colorScheme.surface,
+                child: CommunityForum(
+                  key: ValueKey(discussion.topic),
+                  embedded: true,
+                  onClose: () => _c.showComments.value = false,
+                  es: Localizations.localeOf(context).languageCode == 'es',
+                  community: Community.shared, link: discussion,
+                ),
+              ),
+            ),
         ],
       );
     });

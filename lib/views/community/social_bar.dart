@@ -244,16 +244,6 @@ class _SocialBarState extends State<SocialBar> {
             warning: attention,
             label: label,
             open: _open,
-            openForum: () async {
-              if (_showing) return;
-              _showing = true;
-              try {
-                await showForum(context, spanish: es);
-              } finally {
-                _showing = false;
-                unawaited(_handlePending());
-              }
-            },
           );
         },
       ),

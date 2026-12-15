@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' as material;
 import 'dart:async';
 import 'package:jiruhub/services/media/episode_engines.dart';
 
@@ -375,6 +376,16 @@ class _HeaderState extends State<_Header> {
                 ),
               ),
             ),
+            if (widget.controller.episodeDiscussion != null)
+              material.IconButton(
+                tooltip: Localizations.localeOf(context).languageCode == 'es'
+                    ? 'Comentarios del episodio' : 'Episode comments',
+                icon: const Icon(material.Icons.chat_bubble_outline_rounded, size: 19),
+                onPressed: () {
+                  widget.controller.showSidebar.value = false;
+                  widget.controller.showComments.toggle();
+                },
+              ),
             ViewerButton(controller: widget.controller),
             if (widget.controller.partySupported)
               WatchPartyButton(session: widget.controller.watchParty),

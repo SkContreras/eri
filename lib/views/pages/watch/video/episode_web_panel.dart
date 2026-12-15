@@ -53,6 +53,10 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
               if (width >= 640 && active)
                 TextButton(onPressed: web.refresh, child: Text(size ??
                     (loading ? (es ? 'Iniciando…' : 'Starting…') : (es ? 'Calidad no disponible' : 'Unknown quality')))),
+              if (c.episodeDiscussion != null)
+                IconButton(tooltip: es ? 'Comentarios del episodio' : 'Episode comments',
+                  icon: const Icon(Icons.chat_bubble_outline_rounded),
+                  onPressed: () => c.showComments.toggle()),
               if (servers.isNotEmpty)
                 IconButton(tooltip: es ? 'Servidor' : 'Server', icon: const Icon(Icons.dns_outlined),
                     onPressed: () => setState(() => _servers = !_servers)),

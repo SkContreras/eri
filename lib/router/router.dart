@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/pages/news_page.dart';
+import 'package:jiruhub/views/community/forum.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
@@ -59,6 +61,14 @@ final router = GoRouter(
         GoRoute(
           path: '/identify',
           pageBuilder: (context, state) => desktopTabPage(state, const IdentifyAnimePage()),
+        ),
+        GoRoute(
+          path: '/news',
+          pageBuilder: (context, state) => desktopTabPage(state, const NewsPage()),
+        ),
+        GoRoute(
+          path: '/community',
+          pageBuilder: (context, state) => desktopTabPage(state, const CommunityPage()),
         ),
         GoRoute(
           path: '/downloads',

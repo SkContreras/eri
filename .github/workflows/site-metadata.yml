@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/discover-sources-news]
-    paths: ['tools/extensions/site_metadata.mjs', '.github/workflows/site-metadata.yml']
+    paths: ['tools/extensions/site_metadata.mjs', '.github/workflows/site-metadata.yml', 'extensions/news.json', 'lib/data/services/news_extension.dart', 'lib/views/pages/news_page.dart', 'lib/views/community/forum*.dart', 'lib/services/media/server_choices.dart', 'test/news_extension_test.dart', 'test/server_choices_test.dart']
 permissions:
   contents: read
 jobs:
@@ -15,3 +15,30 @@ jobs:
         with:
           persist-credentials: false
       - run: node tools/extensions/site_metadata.mjs
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter
+        run: |
+          sdk=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Probar noticias y páginas públicas
+        env:
+          ERI_CHECK_NEWS: '1'
+        run: flutter test --no-pub --reporter expanded test/news_extension_test.dart
+      - name: Probar navegación y comentarios
+        if: success() || failure()
+        run: |
+          suites=(test/community_forum_test.dart test/desktop_side_rail_test.dart)
+          if [[ -f test/server_choices_test.dart ]]; then suites+=(test/server_choices_test.dart); fi
+          flutter test --no-pub --reporter expanded "${suites[@]}"
+      - name: Analizar las vistas
+        if: success() || failure()
+        run: |
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/news_extension.dart lib/views/pages/news_page.dart lib/views/community/forum*.dart lib/views/pages/watch/video/video_player*.dart lib/controllers/watch/video_controller.dart lib/views/pages/main_page.dart lib/views/pages/extension/extension_settings_page.dart

@@ -88,7 +88,7 @@ class _RetainedTabsState extends State<RetainedTabs> with WidgetsBindingObserver
 /// The list order is the MainController desktop index, not the rail order.
 const desktopTabs = [
   '/', '/search', '/extension', '/extension_repo', '/settings',
-  '/downloads', '/identify', '/favorites', '/music',
+  '/downloads', '/identify', '/favorites', '/music', '/news', '/community',
 ];
 
 Page<void> desktopTabPage(GoRouterState state, Widget child) {
@@ -100,6 +100,6 @@ Page<void> desktopTabPage(GoRouterState state, Widget child) {
   }
   return NoTransitionPage<void>(
     key: const ValueKey('desktop-tabs'),
-    child: RetainedTabs(index: index, retain: const {0, 1, 7}, child: child),
+    child: RetainedTabs(index: index, retain: const {0, 1, 7, 9}, child: child),
   );
 }
