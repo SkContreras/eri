@@ -160,13 +160,15 @@ class _VideoPlayerState extends State<VideoPlayer> {
         ],
       ]));
     }
-    return Obx(() {
-      final screen = MediaQuery.sizeOf(context);
+    return LayoutBuilder(builder: (context, viewport) => Obx(() {
+      final screen = viewport.biggest;
       final discussion = _c.showComments.value && !_c.showSidebar.value
           ? _c.episodeDiscussion : null;
       final beside = screen.width >= 1230;
       final panelWidth = beside && discussion != null ? 392.0 : 0.0;
       final maxWidth = screen.width - panelWidth;
+      final below = !beside && discussion != null;
+      final commentsHeight = below ? screen.height * .48 : 0.0;
       final video = Row(
         children: [
           AnimatedContainer(
@@ -221,13 +223,13 @@ class _VideoPlayerState extends State<VideoPlayer> {
         direction: beside ? Axis.horizontal : Axis.vertical,
         children: [
           Expanded(child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(size: Size(maxWidth, screen.height)),
+            data: MediaQuery.of(context).copyWith(size: Size(maxWidth, screen.height - commentsHeight)),
             child: video,
           )),
           if (discussion != null)
             SizedBox(
               width: beside ? panelWidth : double.infinity,
-              height: beside ? null : screen.height * .48,
+              height: beside ? null : commentsHeight,
               child: ColoredBox(color: Theme.of(context).colorScheme.surface,
                 child: CommunityForum(
                   key: ValueKey(discussion.topic),
@@ -240,7 +242,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
             ),
         ],
       );
-    });
+    }));
   }
 
   @override

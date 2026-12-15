@@ -13,7 +13,7 @@ class _Forum extends Community {
   }
   final calls = <Json>[];
   bool retry = false;
-  bool thread = false;
+  bool hasRepliesFixture = false;
   int? stars;
   @override
   Future<Json> forum(String action, Json args) async {
@@ -36,7 +36,7 @@ class _Forum extends Community {
       'text': '¡Buen episodio!',
       'name': 'Ana',
       'topic': args['topic'],
-      'replies': thread ? 1 : 0,
+      'replies': hasRepliesFixture ? 1 : 0,
     };
     if (action == 'rankings')
       return {
@@ -54,9 +54,9 @@ class _Forum extends Community {
         if (args['topic'] == 'feed')
           post
         else if (args['parent'] == null) ...[
-          if (thread) {...comment, 'id': 5, 'text': 'Nuevo', 'replies': 0},
+          if (hasRepliesFixture) {...comment, 'id': 5, 'text': 'Nuevo', 'replies': 0},
           comment,
-        ] else if (thread)
+        ] else if (hasRepliesFixture)
           {...comment, 'id': 3, 'text': '[spoiler] Final', 'replies': 0},
       ],
     };
@@ -175,7 +175,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets('reply sorting, nested spoilers and collapse stay on this episode', (tester) async {
-    final c = _Forum()..thread = true;
+    final c = _Forum()..hasRepliesFixture = true;
     await pump(tester, c, link: EriLink.title(42, 'Primavera', 7));
     await tap(tester, 'Más respuestas');
     expect(tester.getTopLeft(find.text('Respuestas · 1')).dy,

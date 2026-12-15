@@ -70,11 +70,12 @@ class EpisodeEngines {
   }
 
   String get profile => path.join(JiruHubDirectory.getDirectory, 'episode-web', key);
+  static bool get canPin => supported || Platform.isAndroid;
   String get _pinKey => 'episode-favorite-$key';
   String fingerprint(String name) => hash(jsonEncode([key, name]));
 
   String? get favorite {
-    if (!supported) return null;
+    if (!canPin) return null;
     try {
       final raw = JiruHubStorage.settings.get(_pinKey);
       return raw is String && raw.length == 64 ? raw : null;
@@ -87,7 +88,7 @@ class EpisodeEngines {
   }
 
   Future<void> pin(String? name) async {
-    if (!supported) return;
+    if (!canPin) return;
     if (name == null) {
       await JiruHubStorage.settings.delete(_pinKey);
     } else {

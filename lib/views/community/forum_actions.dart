@@ -142,8 +142,7 @@ class _ForumComposerState extends State<ForumComposer> {
               Text(t(
                 'Tu texto y tu apodo serán visibles para toda la comunidad.',
                 'Your text and display name will be visible to everyone in Community.',
-              ),
-            ),
+              )),
             if (widget.onSent == null) const SizedBox(height: 16),
             TextField(
               controller: text,

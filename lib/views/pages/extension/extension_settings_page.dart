@@ -59,7 +59,18 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
 
   List<Widget> settingsContent() {
     final es = Localizations.localeOf(context).languageCode == 'es';
+    final ext = c.extension.value;
+    final mobile = Platform.isAndroid && ext != null
+        ? EpisodeEngines.load(widget.package, ext.webSite) : null;
     final list = <Widget>[
+      if (mobile != null && mobile.favorite != null)
+        SettingsTile(isCard: true,
+          title: es ? 'Olvidar servidor favorito' : 'Forget favorite server',
+          buildSubtitle: () => es ? 'Usar el servidor que elija la extensión.' : 'Use the extension’s default server.',
+          onTap: () async {
+            await mobile.pin(null);
+            if (mounted) setState(() {});
+          }),
       SettingsSwitchTile(
         isCard: true,
         title: es ? 'Usar icono local' : 'Use local icon',
@@ -238,7 +249,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                     child: OutlinedButton(
                       onPressed: () async {
                         await ExtensionUtils.uninstall(extension.package);
-                        Get.back();
+                        Get.back<void>();
                       },
                       child: Text('common.uninstall'.i18n),
                     ),
@@ -247,7 +258,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                   Expanded(
                     child: FilledButton(
                       onPressed: () {
-                        Get.to(CodeEditPage(extension: extension));
+                        Get.to<void>(CodeEditPage(extension: extension));
                       },
                       child: Text('extension.edit-code'.i18n),
                     ),

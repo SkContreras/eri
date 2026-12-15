@@ -61,21 +61,47 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
               if (servers.isNotEmpty)
                 IconButton(tooltip: es ? 'Servidor' : 'Server', icon: const Icon(Icons.dns_outlined),
                     onPressed: () => setState(() => _servers = !_servers)),
-              IconButton(tooltip: es ? 'Anterior' : 'Previous', icon: const Icon(Icons.skip_previous),
-                  onPressed: index == 0 ? null : () => c.index.value--),
-              IconButton(tooltip: es ? 'Siguiente' : 'Next', icon: const Icon(Icons.skip_next),
-                  onPressed: index+1 >= c.playList.length ? null : () => c.index.value++),
-              if (c.canTryNative)
-                TextButton(onPressed: () => c.retryEpisode(EpisodeEngine.native), child: const Text('MPV')),
-              if (c.canTryWeb)
-                IconButton(tooltip: es ? 'Recargar' : 'Reload', icon: const Icon(Icons.refresh),
-                    onPressed: c.startWeb),
-              IconButton(tooltip: es ? 'Abrir en navegador' : 'Open in browser',
-                  icon: const Icon(Icons.open_in_new), onPressed: c.openBrowserPlayback),
-              if (EpisodeEngines.supported)
-                IconButton(tooltip: es ? 'Pantalla completa' : 'Full screen',
-                    icon: Icon(c.isFullScreen.value ? Icons.fullscreen_exit : Icons.fullscreen),
-                    onPressed: c.toggleFullscreen),
+              if (width < 580)
+                PopupMenuButton<String>(
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'back': c.index.value--;
+                      case 'next': c.index.value++;
+                      case 'native': unawaited(c.retryEpisode(EpisodeEngine.native));
+                      case 'reload': unawaited(c.startWeb());
+                      case 'external': unawaited(c.openBrowserPlayback());
+                      case 'full': c.toggleFullscreen();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: 'back', enabled: index > 0,
+                        child: Text(es ? 'Anterior' : 'Previous')),
+                    PopupMenuItem(value: 'next', enabled: index + 1 < c.playList.length,
+                        child: Text(es ? 'Siguiente' : 'Next')),
+                    if (c.canTryNative) const PopupMenuItem(value: 'native', child: Text('MPV')),
+                    if (c.canTryWeb) PopupMenuItem(value: 'reload', child: Text(es ? 'Recargar' : 'Reload')),
+                    PopupMenuItem(value: 'external', child: Text(es ? 'Abrir en navegador' : 'Open in browser')),
+                    if (EpisodeEngines.supported)
+                      PopupMenuItem(value: 'full', child: Text(es ? 'Pantalla completa' : 'Full screen')),
+                  ],
+                )
+              else ...[
+                IconButton(tooltip: es ? 'Anterior' : 'Previous', icon: const Icon(Icons.skip_previous),
+                    onPressed: index == 0 ? null : () => c.index.value--),
+                IconButton(tooltip: es ? 'Siguiente' : 'Next', icon: const Icon(Icons.skip_next),
+                    onPressed: index+1 >= c.playList.length ? null : () => c.index.value++),
+                if (c.canTryNative)
+                  TextButton(onPressed: () => c.retryEpisode(EpisodeEngine.native), child: const Text('MPV')),
+                if (c.canTryWeb)
+                  IconButton(tooltip: es ? 'Recargar' : 'Reload', icon: const Icon(Icons.refresh),
+                      onPressed: c.startWeb),
+                IconButton(tooltip: es ? 'Abrir en navegador' : 'Open in browser',
+                    icon: const Icon(Icons.open_in_new), onPressed: c.openBrowserPlayback),
+                if (EpisodeEngines.supported)
+                  IconButton(tooltip: es ? 'Pantalla completa' : 'Full screen',
+                      icon: Icon(c.isFullScreen.value ? Icons.fullscreen_exit : Icons.fullscreen),
+                      onPressed: c.toggleFullscreen),
+              ],
             ])),
             if (_servers && servers.isNotEmpty)
               ConstrainedBox(

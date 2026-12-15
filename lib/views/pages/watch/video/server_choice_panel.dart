@@ -48,7 +48,7 @@ class _ServerChoicePanelState extends State<ServerChoicePanel> {
           Expanded(child: Text(widget.source, style: theme.textTheme.titleMedium,
               overflow: TextOverflow.ellipsis)),
         ]),
-        if (EpisodeEngines.supported)
+        if (EpisodeEngines.canPin)
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(
               es ? 'Usar el favorito cuando esté disponible en esta fuente.'
                  : 'Use the favorite when available on this source.',
@@ -70,7 +70,7 @@ class _ServerChoicePanelState extends State<ServerChoicePanel> {
                 deleteButtonTooltipMessage: key == favorite
                     ? (es ? 'Quitar favorito' : 'Unpin server')
                     : (es ? 'Marcar como favorito' : 'Pin server'),
-                onDeleted: !EpisodeEngines.supported || saving ? null
+                onDeleted: !EpisodeEngines.canPin || saving ? null
                     : () => pin(key == favorite ? null : key),
               ),
           ]),

@@ -555,7 +555,7 @@ class _Footer extends StatelessWidget {
 
                           // selector de servidor
                           Obx(() {
-                            if (controller.availableServers.isEmpty) {
+                            if (controller.availableServers.isEmpty || controller.segmented) {
                               return const SizedBox.shrink();
                             }
                             return Padding(
