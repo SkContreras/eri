@@ -3,6 +3,7 @@
 // each operation using a device proof or a Supabase-verified social account.
 const max=2097152;
 const social=new Set(['enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send','seen']);
+const forum=new Set(['discuss','publish','withdraw','report','resolve','reports','rankings','rate']);
 const managed=new Set(['create','read','write','erase','ticket','enroll','revoke','rename','unlink','devices']);
 const proof=(x:unknown):x is string=>typeof x==='string' && /^[A-Za-z0-9_-]{43}$/.test(x);
 function label(x:unknown,len:number):x is string{
@@ -16,18 +17,18 @@ const aliasPattern=/^[a-z0-9][a-z0-9_]{2,23}$/;
 function alias(x:unknown):x is string{
   return typeof x==='string' && aliasPattern.test(x) && !/^[a-f0-9]{12}$/.test(x);
 }
-function artwork(x:unknown,avatar:boolean){
+function artwork(x:unknown,avatar:boolean,meme=false){
   if(typeof x!=='string')return false;
   if((avatar?/^a[0-5]$/:/^c[0-2]$/).test(x))return true;
   // The desktop decoder resizes and re-encodes a single frame as PNG.
   // Accept only that format and cap pixel count as well as bytes.
-  if(x.length>(avatar?360004:1280004)||!/^png:[a-zA-Z0-9+/]+={0,2}$/.test(x))return false;
+  if(x.length>(meme?960004:avatar?360004:1280004)||!/^png:[a-zA-Z0-9+/]+={0,2}$/.test(x))return false;
   try{
     const head=Uint8Array.from(atob(x.slice(4,48)),c=>c.charCodeAt(0));
     if(head.length!==33||![137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((v,i)=>head[i]===v))return false;
     const meta=new DataView(head.buffer),width=meta.getUint32(16),height=meta.getUint32(20);
-    return (x.length-4)%4===0 && width>0 && height>0 && width<=(avatar?256:960) &&
-      height<=(avatar?256:320) && head[24]===8 && [2,6].includes(head[25]) &&
+    return (x.length-4)%4===0 && width>0 && height>0 && width<=(meme?480:avatar?256:960) &&
+      height<=(meme?480:avatar?256:320) && head[24]===8 && [2,6].includes(head[25]) &&
       x.length>64 && atob(x.slice(-16)).endsWith('IEND\xaeB\x60\x82');
   }catch{return false;}
 }
@@ -35,12 +36,62 @@ function description(x:unknown,maxLength:number):x is string{
   return typeof x==='string'&&Array.from(x).length<=maxLength&&!/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(x);
 }
 
+function positive(x:unknown):x is number {
+  return typeof x==='number' && Number.isInteger(x) && x>0 && x<=2147483647;
+}
+
+// Copy only the fields specific to this action. Ownership, role and author
+// are established in PostgreSQL from the verified identity.
+function forumArgs(action:string, data:Record<string,unknown>) {
+  const {topic,parent,before,text,image,id,clientId,stars,anime,title}=data;
+  const args:Record<string,unknown>={};
+  if (action==='publish'||action==='discuss') {
+    if(typeof topic!=='string'||!(/^(feed|a\/[1-9]\d{0,7}(\/[1-9]\d{0,4})?|p\/[1-9]\d{0,9})$/.test(topic)) ||
+        (topic.startsWith('p/')&&!positive(Number(topic.slice(2))))) return null;
+    args.topic=topic;
+    if(parent!==undefined){
+      if(topic==='feed'||!positive(parent))return null;
+      args.parent=parent;
+    }
+  }
+  if((action==='discuss'||action==='reports') && before!==undefined){
+    if(!positive(before))return null;
+    args.before=before;
+  }
+  if(action==='publish'){
+    if(typeof text!=='string'||!description(text,1500)||!text.trim()||
+       typeof clientId!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(clientId))return null;
+    args.text=text.trim();args.clientId=clientId;
+    if(image!==undefined){
+      if(topic!=='feed'||typeof image!=='string'||!image.startsWith('png:')||!artwork(image,false,true))return null;
+      args.image=image.slice(4);
+    }
+  }
+  if(['report','withdraw','resolve'].includes(action)){
+    if(!positive(id))return null;
+    args.id=id;
+  }
+  if(action==='rate'){
+    if(!positive(anime)||anime>99999999||!label(title,130)||title.includes('://')||
+       typeof stars!=='number'||!Number.isInteger(stars)||stars<0||stars>5)return null;
+    args.anime=anime;args.title=title.trim();args.stars=stars;
+  }
+  return args;
+}
+
 export async function input(value:unknown,user?:string){
   if(!value || typeof value!=='object' || Array.isArray(value))return null;
   const {kind,clientId,ids,stamp,v,alias:handle,bio,avatar,cover,discoverable,favorites,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
-  if(typeof action!=='string'||(!social.has(action)&&!managed.has(action)))return null;
-  if(user && !social.has(action))return null;
+  if(typeof action!=='string'||(!social.has(action)&&!managed.has(action)&&!forum.has(action)))return null;
+  if(user && !social.has(action)&&!forum.has(action))return null;
   if(!user && (!proof(token)||!proof(device))) return null;
+  if(forum.has(action)){
+    if(v!==2)return null;
+    const params=forumArgs(action,value as Record<string,unknown>);
+    if(!params)return null;
+    return {rpc:'eri_forum',body:{p_action:action,p_handle:await digest(user?'oauth:'+user:'vault-v2:'+token),
+      p_device:user?null:await digest('device:'+device),p_args:params}};
+  }
   const args:Record<string,unknown>={};
   if(['create','read','write','erase'].includes(action)){
     if(typeof revision!=='number'|| !Number.isSafeInteger(revision)||revision<0||

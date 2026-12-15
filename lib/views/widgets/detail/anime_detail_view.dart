@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/views/community/forum.dart';
 import 'dart:ui' as ui;
 import 'package:jiruhub/views/pages/search/discover_lighting.dart';
 import 'dart:math' as math;
@@ -461,6 +463,7 @@ class AnimeDetailView extends StatefulWidget {
     this.preview,
     this.onRelated,
     this.onBind,
+    this.onBindAnime,this.matches,
     this.tracking,
     this.onPerson,
     this.onWork,
@@ -522,7 +525,8 @@ class AnimeDetailView extends StatefulWidget {
   final Widget? trailerControl;
   final Widget? Function(DetailReleasePresentation)? preview;
   final VoidCallback onFavorite;
-  final VoidCallback? onTrailer, onBind;
+  final VoidCallback? onTrailer, onBind,onBindAnime;
+  final Widget? matches;
   final ValueChanged<ExtensionListItem>? onRelated;
   final ValueChanged<TMDBCast>? onPerson;
   final Future<void> Function(DetailWork)? onWork;
@@ -1149,6 +1153,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             widget.progress,
             history,
           );
+    final official=widget.structure?.releases.where((r)=>r.id==presentation.aniListId).firstOrNull
+        ??widget.structure?.seed;
     final meta = <String>[
       if (presentation.episodeCount != null)
         '${presentation.episodeCount} ${'video.episodes'.i18n.toLowerCase()}'
@@ -1159,7 +1165,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       if (DetailEpisodeLayout.audioLabel(_selected) != null)
         DetailEpisodeLayout.audioLabel(_selected)!,
       if (widget.tmdb?.genres.isNotEmpty == true)
-        widget.tmdb!.genres.join(', '),
+        widget.tmdb!.genres.join(', ')
+      else if(official!=null&&official.genres.isNotEmpty)official.genres.join(', '),
+      if(official!=null&&official.studios.isNotEmpty)official.studios.join(', '),
+      if(official?.averageScore case final score?)'AniList $score/100',
     ];
     final actions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -1252,6 +1261,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             widget.trailerBusy ? null : widget.onTrailer,
           ),
         if (widget.trailerControl != null && width >= 1160) widget.trailerControl!,
+        if (EriLink.title(presentation.aniListId, presentation.title) case final EriLink link)
+          _action(Icons.forum_outlined,
+              Localizations.localeOf(context).languageCode == 'es' ? 'Comunidad' : 'Community',
+              () => showForum(context, link: link)),
         if (widget.tracking != null) widget.tracking!,
       ],
     );
@@ -1297,6 +1310,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               height: 1.4, fontWeight: FontWeight.w600,
             ),
           ),
+        if(widget.matches!=null)widget.matches!,
         if (_overview.isNotEmpty) ...[
           const SizedBox(height: 13),
           _Synopsis(key: ValueKey((presentation.aniListId, _overview)),
@@ -1840,6 +1854,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       current: current,
       listMode: widget.listMode,
       localArtwork: local,
+      discussion: releaseNumber == null && (n == null || numberCounts[n] != 1 || widget.structure != null)
+          ? null : EriLink.title(_presentation.aniListId, _presentation.title, releaseNumber ?? n),
       download: widget.episodeDownload?.call(group, index),
       onTap: () => widget.onPlay(group, index),
     );
@@ -2195,6 +2211,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                       child: Text('${pair.$1.i18n}: ${pair.$2}'),
                     ),
               ],
+              if(widget.onBindAnime!=null)
+                TextButton(onPressed:widget.onBindAnime,child:Text('detail.modify-anilist-binding'.i18n)),
               if (widget.onBind != null)
                 TextButton(
                   onPressed: widget.onBind,
@@ -2615,6 +2633,7 @@ class _EpisodeCard extends StatefulWidget {
     this.progress,
     this.localArtwork,
     this.download,
+    this.discussion,
     required this.current,
     required this.listMode,
     required this.onTap,
@@ -2629,6 +2648,7 @@ class _EpisodeCard extends StatefulWidget {
   final bool current, listMode;
   final VoidCallback? onTap;
   final Widget? download;
+  final EriLink? discussion;
   @override
   State<_EpisodeCard> createState() => _EpisodeCardState();
 }
@@ -2824,6 +2844,21 @@ class _EpisodeCardState extends State<_EpisodeCard> {
               backgroundColor: const Color(0x27FFFFFF),
             ),
           ),
+          if (w.discussion != null)
+            Positioned(
+              bottom: 5, left: 4,
+              child: EpisodeDownloadVisibility(
+                visible: active || Platform.isAndroid || Platform.isIOS,
+                child: IconButton.filledTonal(
+                  tooltip: Localizations.localeOf(context).languageCode == 'es'
+                      ? 'Comentar o compartir episodio' : 'Comment or share episode',
+                  iconSize: 17,
+                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                  icon: const Icon(Icons.forum_outlined),
+                  onPressed: () => showForum(context, link: w.discussion),
+                ),
+              ),
+            ),
           if (w.download != null)
             Positioned(
               top: 3,
@@ -3560,6 +3595,8 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
         progress: progress,
         current: false,
         listMode: widget.listMode,
+        discussion: episode.irregular ? null
+            : EriLink.title(episode.release.id, episode.release.title, episode.number),
         download: best == null
             ? null
             : widget.download?.call(episode, _preference),

@@ -14,6 +14,7 @@ import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
 import 'package:window_manager/window_manager.dart';
+import 'forum.dart';
 import 'profile_art.dart';
 import 'social_panel.dart';
 import 'welcome.dart';
@@ -87,7 +88,13 @@ class _SocialBarState extends State<SocialBar> {
       switch (link.kind) {
         case EriDestination.room:
           await _room(link.value);
+        case EriDestination.post:
+          await showForum(context, link: link, spanish: es);
         case EriDestination.anime:
+          if (link.animeId != null) {
+            await showForum(context, link: link, spanish: es);
+            break;
+          }
           router.go(
             DiscoverNavigation.searchLocation(
               link.value,
@@ -237,6 +244,16 @@ class _SocialBarState extends State<SocialBar> {
             warning: attention,
             label: label,
             open: _open,
+            openForum: () async {
+              if (_showing) return;
+              _showing = true;
+              try {
+                await showForum(context, spanish: es);
+              } finally {
+                _showing = false;
+                unawaited(_handlePending());
+              }
+            },
           );
         },
       ),
@@ -257,12 +274,14 @@ class CommunityActions extends StatelessWidget {
     required this.warning,
     required this.label,
     required this.open,
+    this.openForum,
   });
   final bool es, compact, active, warning;
   final int activity, messages, requests;
   final String label;
   final Map<String, dynamic> card;
   final void Function([SocialPage?]) open;
+  final VoidCallback? openForum;
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +337,12 @@ class CommunityActions extends StatelessWidget {
             ),
           ),
         if (!compact) const SizedBox(width: 10),
+        if (openForum != null)
+          IconButton(
+            tooltip: es ? 'Comunidad' : 'Community',
+            icon: const Icon(Icons.forum_outlined, size: 21),
+            onPressed: openForum,
+          ),
         action(
           SocialPage.friends,
           Icons.people_outline_rounded,

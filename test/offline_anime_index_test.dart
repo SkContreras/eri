@@ -79,6 +79,13 @@ void main(){
     expect((await index.resolve('Original'))?.confidence,IdentityConfidence.probable);
     expect((await index.resolve('Original',verifiedId:1))?.confidence,IdentityConfidence.confirmed);
   });
+  test('alias and ID lookup reuse a decoded row only within one index generation',()async{
+    final initial=await index.byId('anilist',1);
+    expect(initial,isNotNull);
+    expect((await index.resolve('Original'))?.identity,same(initial));
+    final next=OfflineAnimeIndex(index.directory);
+    expect(await next.byId('anilist',1),isNot(same(initial)));
+  });
   test('provider URLs are parsed strictly',(){
     expect(OfflineAnimeIdentity.providerKey('https://anilist.co.evil.com/anime/1'),isNull);
     expect(OfflineAnimeIdentity.providerKey('https://anilist.co/anime/0'),isNull);

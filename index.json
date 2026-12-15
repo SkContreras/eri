@@ -29,7 +29,7 @@
   {
     "name": "AnimeX",
     "package": "animex.one",
-    "version": "v0.1.1",
+    "version": "v0.1.2",
     "author": "サメeri",
     "lang": "en",
     "type": "bangumi",
@@ -37,7 +37,7 @@
     "webSite": "https://animex.one",
     "icon": "https://animex.one/icons/ios/180.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animex.one.js",
-    "sha256": "26f90e3e0a6317dced77958ddc3f787a8d767f994ca319a9431d891fc78ea97f"
+    "sha256": "aed6196b2eb8482df253c7570af48d36d6ac61089d1a03c41cad2aab1c1c0c9d"
   },
   {
     "name": "HentaiLA",
@@ -55,7 +55,7 @@
   },
   {
     "name": "JiruHub Latino",
-    "version": "v0.3.8",
+    "version": "v0.3.9",
     "author": "jephMD",
     "lang": "es",
     "license": "MIT",
@@ -66,7 +66,7 @@
     "nsfw": "false",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jiruhublatino.js",
     "discoverFilters": true,
-    "sha256": "8acce04e410ca236914600d66c67e6820d10055554c0e28bd79d8fec2cd4a6a5"
+    "sha256": "81712429cc33525109092295202510d077e71c30228652d6191f2507c6fcc086"
   },
   {
     "name": "JKAnime",
@@ -110,7 +110,7 @@
   },
   {
     "name": "TioAnime",
-    "version": "v0.2.4",
+    "version": "v0.2.5",
     "author": "JiruHub",
     "lang": "es",
     "license": "MIT",
@@ -120,7 +120,7 @@
     "webSite": "https://tioanime.com",
     "description": "Anime en español Latino vía TioAnime (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js",
-    "sha256": "3ed04f92963bf62e8baf8f55bb628243bfed80039bbfb512b77f9aa72ad83e7c"
+    "sha256": "0635202c27bd62239ef95589437e6fa0905af6b6559ee441814aacbb52a60fa5"
   },
   {
     "name": "TioHentai",

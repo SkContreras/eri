@@ -213,6 +213,23 @@ void main() {
     expect(settings.writes,writes);
   });
 
+  test('upgrade keeps matching source URLs for background checks only until revalidated',()async{
+    final saved=jsonEncode(['target','/show']);
+    ExtensionUtils.runtimes['target']=_source('target','2');
+    settings.stored[UnifiedCatalogStore.bindingsKey]={
+      saved:{'root':7,'release':8,'version':'1','title':'Series','sourceTitle':'Series II'},
+    };
+    expect(UnifiedCatalogStore.knownSources(7,'target'),isEmpty);
+    expect(UnifiedCatalogStore.knownSourcesByPackage(7,['target'],recheck:true)['target'],
+      [(url:'/show',release:8)]);
+    await UnifiedCatalogStore.revalidate('target','/show',ExtensionDetail(title:'Other'));
+    expect(UnifiedCatalogStore.destinationIndex(),isEmpty);
+    await UnifiedCatalogStore.revalidate('target','/show',ExtensionDetail(title:'Series II (TV)'));
+    expect(UnifiedCatalogStore.releaseFor('target','/show'),8);
+    expect(UnifiedCatalogStore.releaseFor('target','/other'),isNull);
+    expect(UnifiedCatalogStore.destinationIndex().values.single.root,7);
+  });
+
   test('known sources preserve missing-runtime behavior and reject stale installed versions', () {
     settings.stored[UnifiedCatalogStore.bindingsKey] = {
       jsonEncode(['missing', '/saved']): {

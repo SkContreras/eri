@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { join, extname } from 'node:path';
 import { GET } from './invite/api/profile.js';
+import { GET as share } from './invite/api/share.js';
 
 const out = fileURLToPath(new URL('../../build/eri-web/', import.meta.url));
 const config = JSON.parse(await readFile(join(out, 'vercel.json')));
@@ -27,8 +28,9 @@ createServer(async (req, res) => {
       res.writeHead(405).end();
       return;
     }
-    if (path.startsWith('/u/') || path === '/api/profile') {
-      const page = GET(new Request(url));
+    const content = path.startsWith('/post/') || path.startsWith('/anime/') || path === '/api/share';
+    if (content || path.startsWith('/u/') || path === '/api/profile') {
+      const page = (content ? share : GET)(new Request(url));
       page.headers.forEach((value, key) => res.setHeader(key, value));
       res.writeHead(page.status).end(await page.text());
       return;

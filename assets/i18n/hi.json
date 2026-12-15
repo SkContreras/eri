@@ -93,6 +93,7 @@
     "cast": "कास्ट",
     "additional-info": "अतिरिक्त जानकारी",
     "get-lastest-data-error": "नवीनतम डेटा प्राप्त करने में विफल",
+    "modify-anilist-binding": "AniList बाइंडिंग बदलें",
     "modify-tmdb-binding": "TMDB बाइंडिंग बदलें",
     "no-tmdb-data": "कोई TMDB डेटा मेल नहीं रहा है, कृपया खुद डेटा बाइंड करें",
     "tmdb-key-missing": "TMDB API कुंजी गायब है, कृपया सेटिंग्स में दर्ज करें"

@@ -1,0 +1,275 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/vault.dart';
+import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
+import 'profile_art.dart';
+import 'text_limit.dart';
+
+String forumError(Object error, bool es) {
+  final reason = error is SyncFailure ? error.reason : '';
+  return switch (reason) {
+    'missing' =>
+      es
+          ? 'Este contenido ya no está disponible.'
+          : 'This content is unavailable.',
+    'denied' =>
+      es ? 'No tienes permiso para esa acción.' : 'Permission denied.',
+    'slow' =>
+      es ? 'Espera un minuto antes de continuar.' : 'Try again in a minute.',
+    'invalid' =>
+      es
+          ? 'Revisa los datos o la versión del servicio de Comunidad.'
+          : 'Check the input and Community service version.',
+    'login' || 'inactive' || 'revoked' =>
+      es ? 'Vuelve a entrar en Comunidad.' : 'Sign in to Community again.',
+    _ =>
+      es
+          ? 'No se pudo conectar. Vuelve a intentarlo.'
+          : 'Unable to connect. Try again.',
+  };
+}
+
+/// Ownership and retry keys stay with the draft until the server confirms it.
+class ForumComposer extends StatefulWidget {
+  const ForumComposer({
+    super.key,
+    required this.community,
+    required this.es,
+    required this.topic,
+    this.parent,
+  });
+  final Community community;
+  final bool es;
+  final String topic;
+  final int? parent;
+  @override
+  State<ForumComposer> createState() => _ForumComposerState();
+}
+
+class _ForumComposerState extends State<ForumComposer> {
+  final text = TextEditingController();
+  late final String? owner;
+  String? attempt, issue;
+  Uint8List? picture;
+  bool busy = false;
+  String t(String es, String en) => widget.es ? es : en;
+  bool get feed => widget.topic == 'feed';
+  @override
+  void initState() {
+    super.initState();
+    owner = widget.community.code;
+  }
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    setState(() {
+      busy = true;
+      issue = null;
+    });
+    try {
+      final data = await pickProfilePicture(false, meme: true);
+      if (data != null && mounted)
+        setState(() {
+          picture = data;
+          attempt = null;
+        });
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => issue = t(
+            'Elige una imagen JPG, PNG o WebP de hasta 12 MB.',
+            'Choose a JPG, PNG or WebP up to 12 MB.',
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _send() async {
+    final body = text.text.trim();
+    if (body.isEmpty || busy) return;
+    setState(() {
+      busy = true;
+      issue = null;
+    });
+    try {
+      if (owner == null || owner != widget.community.code)
+        throw const SyncFailure('inactive');
+      await widget.community.forum('publish', {
+        'topic': widget.topic,
+        if (widget.parent != null) 'parent': widget.parent,
+        'text': body,
+        'clientId': attempt ??= newPartyKey(),
+        if (picture != null) 'image': 'png:${base64Encode(picture!)}',
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          issue = forumError(e, widget.es);
+          busy = false;
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: AlertDialog(
+      scrollable: true,
+      title: Text(
+        feed
+            ? t('Nueva publicación', 'New post')
+            : widget.parent == null
+            ? t('Comentar', 'Comment')
+            : t('Responder', 'Reply'),
+      ),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              t(
+                'Tu texto y tu apodo serán visibles para toda la comunidad.',
+                'Your text and display name will be visible to everyone in Community.',
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: text,
+              enabled: !busy,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 7,
+              inputFormatters: const [CodePointLimit(1500)],
+              maxLength: 1500,
+              buildCounter: codePointCounter(text),
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              onChanged: (_) => setState(() => attempt = null),
+              decoration: InputDecoration(
+                border: const OutlineInputBorder(),
+                hintText: t('Escribe aquí…', 'Write here…'),
+              ),
+            ),
+            if (feed && picture == null)
+              TextButton.icon(
+                onPressed: busy ? null : _pick,
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(
+                  t('Adjuntar imagen o meme', 'Add an image or meme'),
+                ),
+              ),
+            if (picture != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Image.memory(
+                      picture!,
+                      fit: BoxFit.contain,
+                      height: 132,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            picture = null;
+                            attempt = null;
+                          }),
+                    icon: const Icon(Icons.delete_outline),
+                    tooltip: t('Quitar imagen', 'Remove image'),
+                  ),
+                ],
+              ),
+            if (issue != null)
+              Text(
+                issue!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            if (busy) const LinearProgressIndicator(),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(context),
+          child: Text(t('Cancelar', 'Cancel')),
+        ),
+        FilledButton(
+          onPressed: busy || text.text.trim().isEmpty ? null : _send,
+          child: Text(t('Publicar', 'Publish')),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> shareCommunityLink(
+  BuildContext context,
+  Community c,
+  EriLink link,
+  bool es,
+) async {
+  final owner = c.code;
+  final url = link.shareUrl;
+  String t(String a, String b) => es ? a : b;
+  final target = await showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(t('Compartir', 'Share')),
+      children: [
+        ListTile(
+          leading: const Icon(Icons.link_rounded),
+          title: Text(t('Copiar enlace', 'Copy link')),
+          onTap: () => Navigator.pop(ctx, ''),
+        ),
+        if (c.friends.isNotEmpty) ...[
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+            child: Text(t('Enviar por chat', 'Send in chat')),
+          ),
+          for (final person in c.friends)
+            ListTile(
+              leading: ProfileArt(person),
+              title: Text(person['name'] as String),
+              subtitle: person['alias'] == null
+                  ? null
+                  : Text('@${person['alias']}'),
+              trailing: const Icon(Icons.send_outlined),
+              onTap: () => Navigator.pop(ctx, person['code']),
+            ),
+        ],
+      ],
+    ),
+  );
+  if (target == null || !context.mounted) return;
+  String notice;
+  try {
+    if (target.isEmpty) {
+      await Clipboard.setData(ClipboardData(text: url));
+      notice = t('Enlace copiado', 'Link copied');
+    } else {
+      if (c.code != owner) throw const SyncFailure('inactive');
+      await c.thread(target, send: url, clientId: newPartyKey());
+      notice = t('Enlace enviado', 'Link sent');
+    }
+  } catch (e) {
+    notice = forumError(e, es);
+  }
+  if (context.mounted)
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(notice)));
+}

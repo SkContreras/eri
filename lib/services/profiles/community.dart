@@ -96,6 +96,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
+  Future<Json> forum(String action, Json args) => _query(action,args);
+
   Future<Json> profile(String target) async =>
       (await _query('profile', {'target': target}))['profile'] as Json;
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
+import 'package:jiruhub/services/community/links.dart';
 import 'profile_art.dart';
 import 'text_limit.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
@@ -232,6 +233,7 @@ class _ConversationState extends State<Conversation>
                     itemBuilder: (context, i) {
                       final row = rows![rows!.length - 1 - i];
                       final mine = row['mine'] == true;
+                      final link = EriLink.parse(row['text'] as String);
                       final time = DateTime.tryParse(
                         row['at'] as String,
                       )?.toLocal();
@@ -278,6 +280,18 @@ class _ConversationState extends State<Conversation>
                                       height: 1.35,
                                     ),
                                   ),
+                                  if (link != null && link.content)
+                                    TextButton.icon(
+                                      onPressed: () =>
+                                          Navigator.pop(context, link),
+                                      icon: const Icon(
+                                        Icons.open_in_new,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        t('Abrir en Eri', 'Open in Eri'),
+                                      ),
+                                    ),
                                   if (time != null)
                                     Text(
                                       TimeOfDay.fromDateTime(

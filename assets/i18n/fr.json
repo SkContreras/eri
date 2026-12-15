@@ -118,6 +118,7 @@
     "cast": "Cast",
     "additional-info": "Informations additionnelles",
     "get-lastest-data-error": "Échec de l'obtention des dernières données",
+    "modify-anilist-binding": "Modifier la liaison AniList",
     "modify-tmdb-binding": "Modifier la liaison BDMT",
     "no-tmdb-data": "Aucune donnée TMDB ne correspond, veuillez lier les données vous-même.",
     "tmdb-key-missing": "Clé API TMDB manquante, veuillez compléter les paramètres"

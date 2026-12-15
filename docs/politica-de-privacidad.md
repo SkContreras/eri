@@ -49,7 +49,13 @@ Solo las amistades aceptadas pueden intercambiar mensajes directos. Supabase pro
 
 Las invitaciones entre amigos contienen el acceso de invitado a una sala. Se muestran hasta diez minutos o hasta el cierre de la sala y se retiran periódicamente. El código de amistad es distinto del código privado de sincronización. **Eliminar perfil social** borra la ficha, sus imágenes, solicitudes, amistades, invitaciones y mensajes. **Cerrar sesión** desconecta la cuenta en ese dispositivo. Para solicitar la eliminación del registro de autenticación en Supabase, utiliza el contacto de esta página. Nunca envíes contraseñas ni códigos privados por correo.
 
+Al publicar en Comunidad, las demás personas con perfil social pueden leer tu texto y apodo y ver la imagen que adjuntes. Supabase guarda la autoría, el contenido, el hilo, la fecha y los reportes. Las publicaciones y los comentarios se conservan hasta su retirada. Al eliminarlos o borrar tu perfil se quitan la autoría, el texto y la imagen de tus aportaciones. Puede quedar un marcador que mantiene juntas las respuestas ajenas. Los reportes vinculan a quien informa con el contenido para ocultarlo y permitir su revisión.
+
+Cada valoración se vincula al perfil y al título para que puedas cambiarla o retirarla. La comunidad ve la media, el número de votos, las tendencias y las recomendaciones generales. Tu voto se borra si lo retiras o eliminas el perfil.
+
 ## Catálogo web y enlaces
+
+Los enlaces a títulos y episodios exponen el nombre y el identificador del anime y, cuando corresponde, el número del capítulo. Los enlaces a publicaciones contienen el número de la publicación. La página de enlace no descarga el debate. El contenido se consulta al abrir Eri con un perfil social.
 
 Vercel aloja la web de Eri y recibe los datos de conexión y la ruta solicitada, incluido el alias o código de amistad en las páginas de perfil. Los servicios donde compartas el enlace pueden leer esa dirección y generar una vista previa. La página de perfil prepara la vista previa con el alias y una ilustración de Eri. La aplicación de escritorio consulta la ficha tras identificarte.
 

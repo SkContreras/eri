@@ -138,6 +138,7 @@
     "cast": "Obsada",
     "additional-info": "Dodatkowe inforamcje",
     "get-lastest-data-error": "Błąd aktualizacji danych",
+    "modify-anilist-binding": "Zmień powiązanie dla AniList",
     "modify-tmdb-binding": "Zmień powiązanie dla TMDB",
     "no-tmdb-data": "Nie znaleziono odpowiadającego tytułu na TMDB, powiąż tytuł samodzielnie",
     "tmdb-key-missing": "Brak klucza API dla TMDB. Dodaj go w ustawieniach aplikacji."

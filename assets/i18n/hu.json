@@ -161,6 +161,7 @@
         "cast": "Szereplők",
         "additional-info": "További információ",
         "get-lastest-data-error": "Nem sikerült lekérni a legfrissebb adatokat",
+        "modify-anilist-binding": "AniList Bind modosítása",
         "modify-tmdb-binding": "TMDB Bind modosítása",
         "no-tmdb-data": "Egyetlen TMDB adat sem egyezik, kérlek manuálisan bindold be",
         "tmdb-key-missing": "TMDB API kulcs hiányzik, kérlek, add meg a beállításokban",

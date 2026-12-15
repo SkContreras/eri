@@ -407,6 +407,7 @@
     "cast": "Cast",
     "additional-info": "Additional Info",
     "get-lastest-data-error": "Failed to get latest data",
+    "modify-anilist-binding": "Modify AniList Binding",
     "modify-tmdb-binding": "Modify TMDB Binding",
     "no-tmdb-data": "No TMDB data matched, please bind the data yourself",
     "tmdb-key-missing": "TMDB API Key missing, please fill in the settings",

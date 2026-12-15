@@ -8,7 +8,9 @@ import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/views/widgets/detail/episode_download_button.dart';
 import 'dart:async';
-import 'dart:convert';
+import 'package:jiruhub/views/dialogs/episode_equivalences.dart';
+import 'package:jiruhub/views/pages/identify_anime_page.dart';
+import 'package:jiruhub/views/widgets/detail/detail_matches.dart';
 import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/data/services/official_anime_structure.dart';
@@ -755,121 +757,34 @@ class _DetailPageState extends State<DetailPage> {
                 count: e.value.count,
               ),
           ];
-    final input = TextEditingController(
-      text: const JsonEncoder.withIndent(
-        '  ',
-      ).convert(initial.map((e) => e.toJson()).toList()),
-    );
-    final es = Localizations.localeOf(context).languageCode == 'es';
-    String? error;
-    bool saving = false;
-    try {
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialog) => StatefulBuilder(
-          builder: (dialog, setDialogState) => AlertDialog(
-            title: Text(es ? 'Equivalencias verificadas' : 'Verified mappings'),
-            content: SizedBox(
-              width: 580,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      es
-                          ? 'Corrige o pega una lista JSON verificada. firstEpisode es el primer episodio de la entrega dentro de la temporada TMDB. [] restablece el cálculo automático.'
-                          : 'Edit or paste a reviewed JSON array. firstEpisode is the first episode of the release in its TMDB season. [] restores automatic mapping.',
-                    ),
-                    const SizedBox(height: 8),
-                    Text('TMDB: ${tmdb.id} · ${tmdb.title}'),
-                    for (final r in graph.releases)
-                      Text('AniList ${r.id} · ${r.title} (${r.count ?? "?"})'),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: input,
-                      minLines: 5,
-                      maxLines: 12,
-                      enabled: !saving,
-                      decoration: InputDecoration(
-                        border: const OutlineInputBorder(),
-                        errorText: error,
-                        hintText:
-                            '[{"anilistId":1,"tmdbId":${tmdb.id},"season":1,"firstEpisode":1,"count":12}]',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: saving ? null : () => Navigator.of(dialog).pop(),
-                child: Text('detail.close'.i18n),
-              ),
-              FilledButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        List<OfficialEpisodeEquivalence> rows;
-                        try {
-                          if (input.text.length > 65536)
-                            throw const FormatException();
-                          final raw = jsonDecode(input.text);
-                          if (raw is! List<Object?>)
-                            throw const FormatException();
-                          rows = raw
-                              .map(OfficialEpisodeEquivalence.decode)
-                              .whereType<OfficialEpisodeEquivalence>()
-                              .toList();
-                          if (rows.length != raw.length ||
-                              !UnifiedCatalogStore.validEquivalences(
-                                graph,
-                                tmdb,
-                                rows,
-                              ))
-                            throw const FormatException();
-                        } catch (_) {
-                          setDialogState(
-                            () => error = es
-                                ? 'JSON inválido, IDs incorrectos o episodios superpuestos.'
-                                : 'Invalid JSON, wrong IDs or overlapping episodes.',
-                          );
-                          return;
-                        }
-                        setDialogState(() => saving = true);
-                        final ok = await UnifiedCatalogStore.saveEquivalences(
-                          graph,
-                          tmdb,
-                          rows,
-                        );
-                        if (!dialog.mounted) return;
-                        if (!ok) {
-                          setDialogState(() {
-                            saving = false;
-                            error = es
-                                ? 'No se pudieron guardar los cambios.'
-                                : 'Could not save changes.';
-                          });
-                          return;
-                        }
-                        if (mounted &&
-                            identical(c.officialStructure.value, graph) &&
-                            c.tmdbDetail?.id == tmdb.id)
-                          c.refreshCatalogEquivalences();
-                        Navigator.of(dialog).pop();
-                      },
-                child: Text(es ? 'Guardar' : 'Save'),
-              ),
-            ],
-          ),
-        ),
-      );
-    } finally {
-      input.dispose();
+    final ok=await showDialog<bool>(
+      context:context,builder:(_)=>EpisodeEquivalences(graph:graph,tmdb:tmdb,initial:initial,
+        save:(rows)async{
+          if(!mounted||!c.sourceAvailable||!AnimeDiscovery.metadataEnabled||
+            !identical(c.officialStructure.value,graph)||!identical(c.tmdbDetail,tmdb))return false;
+          return UnifiedCatalogStore.saveEquivalences(graph,tmdb,rows);
+        }));
+    if(mounted&&ok==true&&identical(c.officialStructure.value,graph)&&identical(c.tmdbDetail,tmdb)){
+      c.refreshCatalogEquivalences();
     }
   }
+
+  Future<void> _identifyScene()async{
+    final detail=c.detail;
+    final es=Localizations.localeOf(context).languageCode=='es';
+    final id=await showDialog<int>(context:context,builder:(dialog)=>Dialog.fullscreen(
+      child:Scaffold(appBar:AppBar(title:Text(es?'Elige una captura del episodio 1':'Choose a frame from episode 1')),
+        body:const IdentifyAnimePage(binding:true))));
+    if(id!=null&&mounted&&identical(c.detail,detail)&&c.sourceAvailable)await c.chooseAniList(id);
+  }
+
+  Widget _matches()=>Obx((){
+    final anime=c.animeChoices.toList(),tmdb=c.tmdbChoices.toList();
+    final missing=c.officialStructure.value==null&&!c.structureLoading.value&&c.extension?.nsfw!=true;
+    return DetailMatches(anime:anime,tmdb:tmdb,
+      selectAnime:c.chooseAniList,selectTmdb:c.chooseTmdb,
+      scene:missing?_identifyScene:null);
+  });
 
   Future<void> _favorite() async {
     if (_savingFavorite || !c.sourceAvailable) return;
@@ -1102,13 +1017,15 @@ class _DetailPageState extends State<DetailPage> {
                         ),
                         PopupMenuButton<String>(
                           icon: const Icon(Icons.more_vert),
-                          onSelected: (_) {
+                          onSelected: (value) {
                             if (mounted && c.sourceAvailable) {
-                              unawaited(c.modifyTMDBBinding());
+                              unawaited(value=='anilist'?c.modifyAniListBinding():c.modifyTMDBBinding());
                             }
                           },
                           itemBuilder: (context) {
                             return [
+                              if(c.detail!=null&&c.type==ExtensionType.bangumi)
+                                PopupMenuItem<String>(value:'anilist',child:Text('detail.modify-anilist-binding'.i18n)),
                               if (c.detail != null)
                                 PopupMenuItem<String>(
                                   value: 'tmdb',
@@ -1120,6 +1037,8 @@ class _DetailPageState extends State<DetailPage> {
                       ],
                       expandedHeight: 400,
                     ),
+                    if(c.type==ExtensionType.bangumi)
+                      SliverToBoxAdapter(child:_matches()),
                   ];
                 },
             body: Padding(
@@ -1393,6 +1312,8 @@ class _DetailPageState extends State<DetailPage> {
             onTrailer: AnimeDiscovery.metadataEnabled ? _openTrailer : null,
             trailerBusy: _trailer != null,
             onBind: c.modifyTMDBBinding,
+            onBindAnime:c.modifyAniListBinding,
+            matches:_matches(),
             tracking: DetailTrackingButton(tag: _controllerTag),
             loadSeason:
                 (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty

@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart';
@@ -83,14 +84,41 @@ abstract final class UnifiedCatalogStore {
     while(all.length>200){all.remove(all.keys.first);}
     try{await JiruHubStorage.settings.put(equivalencesKey,all);changes.bump();return true;}catch(_){return false;}
   }
-  static Map<Object?,Object?>? _binding(String package,String url){
-    return _bindingValue(package,_readMap(bindingsKey)[destination(package,url)]);
-  }
-  static Map<Object?,Object?>? _bindingValue(String package,Object? raw){
+  static Map<Object?,Object?>? _binding(String package,String url,{String? title}){
+    final raw=_readMap(bindingsKey)[destination(package,url)];
     if(raw is! Map<Object?,Object?>||raw['conflict']==true)return null;
-    final installed=ExtensionUtils.runtimes[package];
-    if(installed!=null&&raw['version']!=installed.extension.version)return null;
+    final version=ExtensionUtils.runtimes[package]?.extension.version;
+    if(version!=null&&raw['version']!=version&&!matchesFreshTitle(raw,title))return null;
     return raw;
+  }
+
+  static bool matchesFreshTitle(Map<Object?,Object?> raw,String? title){
+    final saved=raw['sourceTitle']??raw['title'];
+    if(saved is! String||title==null||title.trim().isEmpty)return false;
+    return AnimeTitleEvidence.variant(saved).isNotEmpty&&
+      AnimeTitleEvidence.variant(saved)==AnimeTitleEvidence.variant(title)&&
+      AnimeTitleEvidence.emphasis(saved)==AnimeTitleEvidence.emphasis(title);
+  }
+
+  /// A stale URL is a revalidation target, never an automatic redirect.
+  /// Publish the new version only after a fresh extraction at the same URL.
+  static Future<void> revalidate(String package,String url,ExtensionDetail detail){
+    final version=ExtensionUtils.runtimes[package]?.extension.version;
+    final key=destination(package,url);
+    final pending=_readMap(bindingsKey)[key];
+    if(version==null||pending is! Map||pending['conflict']==true||
+       pending['version']==version)return Future.value();
+    final next=_rememberTail.then((_)async{
+      if(ExtensionUtils.runtimes[package]?.extension.version!=version)return;
+      final all=_map(bindingsKey),row=all[key];
+      if(row is! Map||row['version']!=pending['version']||row['release']!=pending['release']||
+          row['conflict']==true)return;
+      if(!matchesFreshTitle(row,detail.title)||
+        detail.anilistId!=null&&detail.anilistId!=row['release'])return;
+      all[key]={...row,'version':version,'sourceTitle':detail.title};
+      await JiruHubStorage.settings.put(bindingsKey,all);changes.bump();
+    });
+    return _rememberTail=next.catchError((Object _){});
   }
   static int? rootFor(String package,String url){
     final raw=_binding(package,url);
@@ -98,8 +126,8 @@ abstract final class UnifiedCatalogStore {
     final id=raw['root'];
     return id is int&&id>0?id:null;
   }
-  static int? releaseFor(String package,String url){
-    final raw=_binding(package,url);
+  static int? releaseFor(String package,String url,{String? title}){
+    final raw=_binding(package,url,title:title);
     if(raw==null)return null;
     final id=raw['release'];
     return id is int&&id>0?id:null;
@@ -186,9 +214,9 @@ abstract final class UnifiedCatalogStore {
       knownSourcesByPackage(root,[package])[package]??const [];
 
   /// One scan for all requested packages, retaining the original per-source
-  /// order, version checks and twelve-result limit.
+  /// order and twelve-result limit. Recheck old versions at extraction.
   static Map<String,List<({String url,int release})>> knownSourcesByPackage(
-      int root,Iterable<String> packages){
+      int root,Iterable<String> packages,{bool recheck=false}){
     final requested=packages.toSet();
     final result=<String,List<({String url,int release})>>{};
     if(requested.isEmpty)return result;
@@ -201,8 +229,11 @@ abstract final class UnifiedCatalogStore {
         if(!requested.contains(package))continue;
         final rows=result.putIfAbsent(package,()=>[]);
         if(rows.length>=12)continue;
-        final raw=_bindingValue(package,bindings[destination(package,url)]);
-        if(raw!=null&&raw['root']==root&&raw['release'] is int){
+        final raw=bindings[destination(package,url)];
+        if(raw is Map&&raw['conflict']!=true&&raw['root']==root&&raw['release'] is int){
+          final version=ExtensionUtils.runtimes[package]?.extension.version;
+          if(version!=null&&raw['version']!=version&&
+            (!recheck||(raw['sourceTitle']??raw['title']) is! String))continue;
           rows.add((url:url,release:raw['release'] as int));
           if(rows.length==12)requested.remove(package);
           if(requested.isEmpty)break;
@@ -232,7 +263,7 @@ abstract final class UnifiedCatalogStore {
         final conflict=old is Map<Object?,Object?>&&(old['conflict']==true||
           old['version']==d.source.version&&(old['root']!=catalog.structure.root.id||old['release']!=release.id));
         final next=conflict?{'conflict':true}:{'root':catalog.structure.root.id,'release':release.id,
-          'version':d.source.version,'title':catalog.structure.root.title};
+          'version':d.source.version,'title':catalog.structure.root.title,'sourceTitle':d.source.detail.title};
         if(old is Map&&old.length==next.length&&next.entries.every((e)=>old[e.key]==e.value))continue;
         all.remove(key);
         all[key]=next;

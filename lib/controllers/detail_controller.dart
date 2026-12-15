@@ -1,3 +1,6 @@
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
+import 'package:jiruhub/data/services/detail_crosswalk.dart';
+import 'package:jiruhub/views/dialogs/anilist_binding_dialog.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/data/services/discover_media_memory.dart';
@@ -74,6 +77,8 @@ class DetailPageController extends GetxController {
   final RxInt selectEpGroup = 0.obs;
   final RxString aniListID = ''.obs;
   final Rx<TMDBDetail?> tmdb = Rx(null);
+  final animeChoices=<OfficialInstallment>[].obs;
+  final tmdbChoices=<TmdbChoice>[].obs;
   final Rx<OfficialAnimeStructure?> officialStructure = Rx(null);
   final RxBool structureLoading = false.obs;
   int _structureEpoch=0;
@@ -91,7 +96,7 @@ class DetailPageController extends GetxController {
   }
   Future<void> _refreshCrosswalks()async{
     final graph=officialStructure.value;
-    if(graph==null||_localCatalogOnly||!AnimeDiscovery.metadataEnabled)return;
+    if(!_usesUnifiedCatalog||graph==null||_localCatalogOnly||!AnimeDiscovery.metadataEnabled)return;
     final version=AnimeListsStore.status.value.digest;
     final result=<int,AnimeListsMapping>{};
     for(final release in graph.releases){
@@ -120,7 +125,7 @@ class DetailPageController extends GetxController {
     _offlineVersion=version;
     if(detail==null||_refreshing)return;
     ++_structureEpoch;officialStructure.value=null;_resetCatalog();
-    unawaited(_loadOfficialStructure());
+    unawaited(_refreshMetadata());
   }
   final Rx<ExtensionService?> runtime = Rx(null);
   ExtensionType get type =>
@@ -221,7 +226,7 @@ class DetailPageController extends GetxController {
     _structurePermission=JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
       ++_structureEpoch;officialStructure.value=null;
       _resetCatalog();
-      unawaited(_loadOfficialStructure());
+      unawaited(_refreshMetadata());
     });
     _aniListLibraryChanges = JiruHubStorage.settings.watch().listen((change) {
       if (change.key == AniListLibrarySync.libraryKey ||
@@ -258,6 +263,14 @@ class DetailPageController extends GetxController {
                     child: fluent.Column(
                   mainAxisSize: fluent.MainAxisSize.min,
                   children: [
+                    if (detail != null && type==ExtensionType.bangumi)
+                      fluent.ListTile(
+                        title:Text('detail.modify-anilist-binding'.i18n),
+                        onPressed:(){
+                          Navigator.of(context).pop();
+                          unawaited(modifyAniListBinding());
+                        },
+                      ),
                     if (detail != null)
                       fluent.ListTile(
                         title: Text(
@@ -281,6 +294,7 @@ class DetailPageController extends GetxController {
     if (_closed || _refreshing) return;
     _refreshing = true;
     ++_tmdbEpoch;
+    animeChoices.clear();tmdbChoices.clear();
     ++_structureEpoch;officialStructure.value=null;
     _resetCatalog();
     error.value = '';
@@ -301,8 +315,7 @@ class DetailPageController extends GetxController {
       if (!_sourceAvailable) return;
       // Optional metadata/history failures must not block playable details.
       // TMDB enrichment is not a prerequisite for opening the detail.
-      getTMDBDetail().catchError((Object _) {});
-      unawaited(_loadOfficialStructure());
+      unawaited(_refreshMetadata());
       if (!_sourceAvailable) return;
       // These local queries started before remote detail extraction. Commit
       // their results before user interaction, so late history cannot change
@@ -319,6 +332,35 @@ class DetailPageController extends GetxController {
         localPreview.value = null;
       }
     }
+  }
+
+  Future<void> modifyAniListBinding()async{
+    final selected=detail;
+    if(selected==null||!_sourceAvailable||type!=ExtensionType.bangumi)return;
+    final dialog=AnilistBindingDialog(title:AnimeTitleEvidence.withoutYear(selected.title),type:AnilistType.anime);
+    final result=Platform.isAndroid?await Get.to<Object?>(()=>dialog):
+      await fluent.showDialog<Object?>(context:currentContext,builder:(_)=>dialog);
+    if(result is! Map||!identical(detail,selected))return;
+    final id=int.tryParse(result['id'].toString());
+    if(id!=null)await chooseAniList(id);
+  }
+
+  Future<void> chooseAniList(int id)async{
+    if(id<=0||detail==null||!_sourceAvailable)return;
+    final previous=aniListID.value;
+    aniListID.value=id.toString();
+    try{await saveAniListIds();}
+    catch(_){
+      if(!_sourceAvailable||aniListID.value!=id.toString())return;
+      aniListID.value=previous;
+      showPlatformSnackbar(context:currentContext,content:'settings.save-failed'.i18n);
+    }
+  }
+
+  Future<void> chooseTmdb(TmdbChoice choice)async{
+    if(!tmdbChoices.contains(choice)||!_sourceAvailable)return;
+    try{await getRemoteTMDBDetail(id:choice.id,mediaType:choice.type);}
+    catch(_){if(_sourceAvailable)showPlatformSnackbar(context:currentContext,content:'search.detail-load-failed'.i18n);}
   }
 
   // 修改 tmdb 绑定
@@ -385,6 +427,7 @@ class DetailPageController extends GetxController {
         ?? await source.detail(url);
     if (!_sourceAvailable) return;
     detail = result;
+    if(type==ExtensionType.bangumi)unawaited(UnifiedCatalogStore.revalidate(package,url,result));
     // Local storage failure must not discard a usable remote detail.
     try {
       await DatabaseService.putJiruHubDetail(package, url, result,
@@ -392,10 +435,37 @@ class DetailPageController extends GetxController {
     } catch (_) {}
   }
 
+  // A saved local TMDB binding is the only anime request that can run in
+  // parallel with AniList. A later manual choice supersedes the entire lookup.
+  Future<void> _refreshMetadata()async{
+    final selected=detail, epoch=++_tmdbEpoch;
+    animeChoices.clear();tmdbChoices.clear();
+    if(selected==null||!_sourceAvailable)return;
+    try {
+      if(type!=ExtensionType.bangumi||extension?.nsfw==true){
+        if(type!=ExtensionType.bangumi||_tmdbID>0)await getTMDBDetail(epoch);
+        return;
+      }
+      await DetailMetadataIdentity.enrich(
+        saved:_tmdbID>0,
+        official:_loadOfficialStructure,
+        stored:()=>getTMDBDetail(epoch),
+        current:()=>_sourceAvailable&&identical(detail,selected)&&epoch==_tmdbEpoch&&
+          _tmdbID<=0&&animeChoices.isEmpty&&!_localCatalogOnly,
+        search:()=>getRemoteTMDBDetail(requestEpoch:epoch),
+      );
+    } catch (_) {
+      // Provider failures cannot prevent playing the original source.
+    }
+  }
+
+  bool get _usesUnifiedCatalog=>DetailMetadataIdentity.usesUnifiedCatalog(android:Platform.isAndroid);
+
   Future<void> _loadOfficialStructure() async {
     final selected=detail, epoch=++_structureEpoch;
     final linked=int.tryParse(aniListID.value);
-    final verified=UnifiedCatalogStore.releaseFor(package,url);
+    final cachedRelease=UnifiedCatalogStore.releaseFor(package,url,title:selected?.title);
+    final verified=selected?.anilistId==null||selected?.anilistId==cachedRelease?cachedRelease:null;
     bool current()=>_sourceAvailable && identical(detail,selected) &&
       epoch==_structureEpoch &&
       (int.tryParse(aniListID.value)==linked);
@@ -417,7 +487,7 @@ class DetailPageController extends GetxController {
             selected, linkedId: linked, verifiedId: verified);
       final validListing = listing == null ||
           listing.applies(extension, url, selected, knownIds: [linked, verified]);
-      if (!validListing && !independentlyBound) return;
+      if (!validListing && !independentlyBound && linked==null) return;
       final hint = validListing ? listing : null;
       final localEvidence = independentlyBound ? null : hint;
       Iterable<CatalogMedia> candidates() sync* {
@@ -429,22 +499,29 @@ class DetailPageController extends GetxController {
       final homeId=permitted?DetailMetadataIdentity.homeId(
         HomeAnimeIdentityStore.cached((package:package,url:url)),selected,
         linkedId:linked,verifiedId:verified):null;
-      final localFuture=OfflineAnimeDatabase.resolve(selected.title,
-        year:localEvidence==null?null:DiscoverIdentityIndex.itemYear(localEvidence.item),
-        count:localEvidence?.reportedCount??(counts.length==1?counts.single:null),verifiedId:existing);
+      final localFuture=OfflineAnimeDatabase.resolve(AnimeTitleEvidence.clean(selected.title),
+        year:ExtensionDetail.readYear(selected.premiere)??(localEvidence==null?null:DiscoverIdentityIndex.itemYear(localEvidence.item)),
+        count:selected.episodeCount??localEvidence?.reportedCount??(counts.length==1?counts.single:null),
+        verifiedId:existing,hint:selected.anilistId,type:selected.format?.toUpperCase(),
+        altTitles:selected.altTitles.map(AnimeTitleEvidence.clean),malId:selected.malId);
       // Existing IDs do not depend on the optional local index lookup.
       final remoteFuture=permitted&&existing!=null&&existing>0
         ?AnimeDiscovery.seriesInstallmentById(existing):null;
       final local=await localFuture;
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
-      final known=existing??(local?.strong==true?local!.identity.anilist:null);
-      final target=known??hinted??homeId;
+      final known=existing??(local?.strong==true&&
+          (artworkId==null||artworkId==local!.identity.anilist)?local!.identity.anilist:null);
+      final mal=selected.malId;
+      final malIdentity=known==null&&mal!=null?await OfflineAnimeDatabase.byId('mal',mal):null;
+      if(!current())return;
+      final target=known??artworkId??hinted??homeId??malIdentity?.anilist;
       Future<Map<Object?,Object?>?> byTitle() => AnimeDiscovery.seriesInstallmentByTitle(
         selected.title,
         detailCounts: counts,
-        artworkId: artworkId ?? hint?.reportedId ?? hint?.artworkId,
-        date: hint?.releaseDate,
-        count: hint?.reportedCount,
+        artworkId: artworkId ?? hint?.artworkId, reportedId:hint?.reportedId,
+        date: selected.premiere??hint?.releaseDate,
+        count: selected.episodeCount??hint?.reportedCount,detail:selected,current:current,
+        onConflict:(rows){if(current())animeChoices.assignAll(rows);},
       );
       Map<Object?,Object?>? raw;
       if(permitted){
@@ -456,18 +533,29 @@ class DetailPageController extends GetxController {
       var resolved=OfficialInstallment.decode(raw);
       // Revalidate the hint using the official metadata and fresh detail.
       // If it is stale, revert to normal title resolution without binding IDs.
-      if(permitted&&known==null&&(hinted!=null||homeId!=null)&&
-          (resolved==null||!resolved.exactTitle(selected.title)||
+      if(permitted&&known==null&&target!=null&&
+          (resolved==null||!resolved.exactTitle(selected.title)&&!selected.altTitles.any(resolved.exactTitle)||
+            !resolved.agreesWithDate(selected.premiere)||!resolved.agreesWithCount(selected.episodeCount)||
+            selected.malId!=null&&resolved.malId!=null&&selected.malId!=resolved.malId||
+            selected.anilistId!=null&&selected.anilistId!=resolved.id||
+            target==malIdentity?.anilist&&artworkId==null&&hinted==null&&homeId==null||
             hinted!=null&&hint!=null&&!hint.confirms(resolved,selected))){
         raw=await byTitle();
         if(!current()||!AnimeDiscovery.metadataEnabled)return;
         resolved=OfficialInstallment.decode(raw);
       }
+      if(animeChoices.isNotEmpty)return;
       if (permitted && resolved == null && AnimeDiscovery.discoverMetadataEnabled) {
         raw = DiscoverMediaMemory.shared.recover(selected.title, id: known,
           artworkId: artworkId ?? hint?.reportedId ?? hint?.artworkId,
           counts: counts, date: hint?.releaseDate, count: hint?.reportedCount);
         resolved = OfficialInstallment.decode(raw);
+      }
+      // A confirmed manual choice or a high-confidence alternate title is
+      // scoped to this detail. Never add a source alias to the shared cache.
+      if(resolved!=null&&raw!=null&&!resolved.exactTitle(selected.title)&&
+          (linked==resolved.id||selected.altTitles.any(resolved.exactTitle)||target==null)){
+        resolved=OfficialInstallment.decode({...raw,'synonyms':[...resolved.aliases,selected.title]});
       }
       final seed=resolved;
       if(seed==null){
@@ -486,6 +574,7 @@ class DetailPageController extends GetxController {
             !graph.corroborates(selected) || !current()) {
           return;
         }
+        if(!_usesUnifiedCatalog){_localCatalogOnly=true;officialStructure.value=graph;return;}
         final origin=_origin(selected,release.id);
         if(origin==null)return;
         _resetCatalog();
@@ -495,15 +584,21 @@ class DetailPageController extends GetxController {
         _publishCatalog(localOnly:true);
         return;
       }
-      if(!seed.regular)return;
-      final structure=await OfficialSeriesLoader.load(seed,(id)async=>
+      if(!seed.regular){
+        if(seed.format=='MOVIE'&&(linked==seed.id||seed.exactTitle(selected.title))) {
+          officialStructure.value=OfficialAnimeStructure.build(seed,[seed]);
+        }
+        return;
+      }
+      final structure=!_usesUnifiedCatalog&&(JiruHubStorage.getSetting(SettingKey.tmdbKey)??'')==''
+        ?OfficialAnimeStructure.build(seed,[seed]):await OfficialSeriesLoader.load(seed,(id)async=>
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
       final listingAgrees = hint == null || hint.allowsStructure(structure, selected);
       if (!current() || !AnimeDiscovery.metadataEnabled ||
-          !structure.sourceTitleMatches(seed, selected.title) ||
+          (linked!=seed.id&&(!structure.sourceTitleMatches(seed, selected.title) ||
           (artworkId != null && artworkId != seed.id) ||
-          (!listingAgrees && (!independentlyBound || seed.id != existing))) {
+          (!listingAgrees && (!independentlyBound || seed.id != existing))))) {
         return;
       }
       final searchConfirmed=listingAgrees&&hint!=null&&(known==null||known==seed.id)&&
@@ -512,40 +607,30 @@ class DetailPageController extends GetxController {
           if(raw!=null)raw,
         ])&&
         (hint.rootId==null||!structure.complete||hint.rootId==structure.root.id);
-      var corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id||searchConfirmed;
-      if(!corroborated){
-        var meta=tmdbDetail;
-        if(meta==null){
-          try{meta=await TmdbApi.getAnimeSeriesDetail(structure.root.title,aliases:structure.root.aliases);}catch(_){}
-        }
-        if(!current())return;
-        final origin=_origin(selected,seed.id);
-        if(origin!=null&&meta!=null&&UnifiedEpisodeCatalog.build(structure,meta,[origin]).playable){
-          corroborated=true;
-          tmdbDetail ??= meta;
-        }
-      }
-      if(!corroborated||!current())return;
+      final corroborated=structure.corroborates(selected)||linked==seed.id||verified==seed.id||searchConfirmed;
+      if(!current())return;
       officialStructure.value=structure;
-      unawaited(refreshFavorite().catchError((Object _) {}));
-      unawaited(_startCatalog(structure,selected));
-      // Only resolve by the verified root if no cached/user TMDB binding.
-      // No tracking ID is changed during metadata enrichment.
-      if(tmdbDetail==null && _tmdbID<=0 && current()) {
-        final remote=await TmdbApi.getAnimeSeriesDetail(structure.root.title,aliases:structure.root.aliases);
-        if(remote==null||!current()||tmdbDetail!=null||_tmdbID>0)return;
-        if(structure.placements(remote).isEmpty)return;
-        tmdbDetail=remote;
-        final stored=await DatabaseService.putTMDBDetail(remote.id,remote,remote.mediaType);
-        if(!current()||!identical(tmdbDetail,remote))return;
-        _tmdbID=stored;
-        await DatabaseService.putJiruHubDetail(package,url,selected,
-          tmdbID:stored,anilistID:aniListID.value);
+      if(!_usesUnifiedCatalog)return;
+      if(corroborated){
+        unawaited(refreshFavorite().catchError((Object _) {}));
+        unawaited(_startCatalog(structure,selected));
+      }else{
+        _tryTmdbCatalog();
       }
     } catch (_) {
       // Metadata is optional. Existing source playback remains available.
     } finally {
       if (!_closed && epoch == _structureEpoch) structureLoading.value = false;
+    }
+  }
+
+  void _tryTmdbCatalog(){
+    final selected=detail,graph=officialStructure.value,meta=tmdbDetail;
+    if(!_usesUnifiedCatalog||selected==null||graph==null||!graph.seed.regular||
+        meta==null||_localCatalogOnly||_catalogSources.isNotEmpty||!AnimeDiscovery.metadataEnabled)return;
+    final source=_origin(selected,graph.seedId);
+    if(source!=null&&UnifiedEpisodeCatalog.build(graph,meta,[source]).playable){
+      unawaited(_startCatalog(graph,selected));
     }
   }
 
@@ -619,6 +704,7 @@ class DetailPageController extends GetxController {
     if(catalog.playable&&!localOnly)unawaited(_migrateCatalogProgress(catalog));
   }
   Future<void> _startCatalog(OfficialAnimeStructure structure,ExtensionDetail selected)async{
+    if(!_usesUnifiedCatalog)return;
     _resetCatalog();
     final origin=_origin(selected,structure.seedId,verifiedRelease:true);
     if(origin==null)return;
@@ -642,6 +728,7 @@ class DetailPageController extends GetxController {
 
   Future<void> _discoverCatalog(OfficialAnimeStructure structure,CatalogSourceDetail origin,
       {int? releaseId})async{
+    if(!_usesUnifiedCatalog)return;
     _catalogCancellation?.cancel('Catalog search superseded');
     final token=DiscoverCancellation();
     _catalogCancellation=token;
@@ -923,16 +1010,16 @@ class DetailPageController extends GetxController {
     return null;
   }
 
-  Future<void> getTMDBDetail() async {
-    final epoch=++_tmdbEpoch,selected=detail;
+  Future<void> getTMDBDetail(int epoch) async {
+    final selected=detail;
     final stored = await DatabaseService.getTMDBDetail(_tmdbID);
     if (!_sourceAvailable || epoch!=_tmdbEpoch || !identical(selected,detail)) return;
     // A late empty database read must not erase enrichment already supplied
     // by the verified release graph while this request was pending.
-    if(tmdbDetail==null&&stored!=null)tmdbDetail = stored;
+    if(stored!=null){tmdbDetail=stored;_tryTmdbCatalog();}
     if (selected == null) return;
     if (tmdbDetail == null) {
-      await getRemoteTMDBDetail(requestEpoch:epoch);
+      if(type!=ExtensionType.bangumi)await getRemoteTMDBDetail(requestEpoch:epoch);
       return;
     }
     await getRemoteTMDBDetail(id: tmdbDetail!.id, mediaType: tmdbDetail!.mediaType,requestEpoch:epoch);
@@ -944,14 +1031,29 @@ class DetailPageController extends GetxController {
     final epoch=requestEpoch??++_tmdbEpoch;
     bool current()=>_sourceAvailable&&epoch==_tmdbEpoch&&identical(detail,selected);
     if(!current())return;
+    final graph=officialStructure.value;
+    final root=graph?.root;
+    int? mapped;
+    if(id==null&&root!=null&&AnimeDiscovery.metadataEnabled){
+      final cross=await DetailCrosswalk.lookup(root);
+      final anidb=root.anidbId??cross?.anidb;
+      final xml=anidb!=null&&root.regular?await AnimeListsStore.lookup(anidb):null;
+      mapped=xml?.tmdbId??cross?.tmdb;
+    }
+    if(!current())return;
     final remote = id != null && mediaType != null
         ? await TmdbApi.getDetail(id, mediaType)
         : type == ExtensionType.bangumi
-          ? await TmdbApi.getAnimeSeriesDetail(selected.title)
+          ? await TmdbApi.getAnimeSeriesDetail(root?.title??selected.title,
+              aliases:root?.aliases??selected.altTitles,date:root?.date??selected.premiere,
+              format:root?.format??selected.format,count:root?.count??selected.episodeCount,
+              current:current,mappedId:mapped,onConflict:(rows){if(current())tmdbChoices.assignAll(rows);})
           : await TmdbApi.getDetailBySearch(selected.title);
     if (remote == null || !current()) return;
     if(id==null&&tmdbDetail!=null)return;
+    tmdbChoices.clear();
     tmdbDetail = remote;
+    _tryTmdbCatalog();
     final storedId = await DatabaseService.putTMDBDetail(remote.id, remote, remote.mediaType);
     if (!current()) return;
     _tmdbID = storedId;
@@ -961,6 +1063,8 @@ class DetailPageController extends GetxController {
 
   Future<void> saveAniListIds() async {
     final requested = aniListID.value;
+    ++_tmdbEpoch;
+    ++_structureEpoch;
     await DatabaseService.putJiruHubDetail(
       package,
       url,
@@ -971,7 +1075,7 @@ class DetailPageController extends GetxController {
     if (!_sourceAvailable || requested != aniListID.value) return;
     officialStructure.value=null;
     _resetCatalog();
-    unawaited(_loadOfficialStructure());
+    unawaited(_refreshMetadata());
     final id = _libraryAniListId;
     if (id != null && AniListLibrarySync.connected && await _isLocalFavorite()) {
       unawaited(_syncAniListFavorite(id));

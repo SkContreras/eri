@@ -141,6 +141,15 @@ class ExtensionDetail {
     this.headers,
     this.backdrop,
     this.related = const [],
+    this.releaseDate,
+    this.year,
+    this.altTitles = const [],
+    this.format,
+    this.status,
+    this.anilistId,
+    this.malId,
+    this.episodeCount,
+
   });
 
   final String title;
@@ -151,6 +160,30 @@ class ExtensionDetail {
   final String? backdrop;
   @JsonKey(fromJson: readRelated)
   final List<ExtensionListItem> related;
+
+  /// Source hints are evidence, never authenticated user bindings.
+  @JsonKey(fromJson: ExtensionListItem.readReleaseDate)
+  final String? releaseDate;
+  @JsonKey(fromJson: readYear)
+  final int? year;
+  @JsonKey(fromJson: ExtensionListItem.readTags)
+  final List<String> altTitles;
+  @JsonKey(fromJson: readOptionalText)
+  final String? format;
+  @JsonKey(fromJson: readOptionalText)
+  final String? status;
+  @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
+  final int? anilistId;
+  @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
+  final int? malId;
+  @JsonKey(fromJson: ExtensionListItem.readPositiveInt)
+  final int? episodeCount;
+
+  static int? readYear(Object? value) {
+    final date = ExtensionListItem.readReleaseDate(value);
+    return date == null ? null : int.parse(date.substring(0,4));
+  }
+  String? get premiere => releaseDate ?? year?.toString();
 
   static String? readOptionalText(Object? value) =>
       value is String && value.trim().isNotEmpty ? value.trim() : null;

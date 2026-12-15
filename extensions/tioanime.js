@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version      v0.2.4
+// @version      v0.2.5
 // @author       JiruHub
 // @lang         es
 // @license      MIT
@@ -281,7 +281,8 @@ export default class extends Extension {
         }]
       : [];
 
-    return { title, cover, desc: description, episodes: episodeGroups };
+    return { title, cover, desc: description, episodes: episodeGroups,
+      status: /finalizado/i.test(status) ? "FINISHED" : /en emisi[oó]n/i.test(status) ? "RELEASING" : status };
   }
 
   // ---------- reproducción ----------
