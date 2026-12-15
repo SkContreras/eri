@@ -73,7 +73,14 @@ class NewsExtension {
           resolve(pic?['src'], image: true);
       final date = DateTime.tryParse(
           card.querySelector('time')?.attributes['datetime'] ?? '');
-      stories.putIfAbsent(url, () => NewsStory(this, label, url, image, date));
+      String snippet(String selector, int limit) {
+        final value = card.querySelector(selector)?.text.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+        return value.runes.length > limit ? String.fromCharCodes(value.runes.take(limit)) + '…' : value;
+      }
+      final excerpt = snippet('p, .excerpt, .entry-summary', 260);
+      final category = snippet('a[rel~=category], .cat-links a, .category a, a[href*="/category/"]', 42);
+      stories.putIfAbsent(url, () => NewsStory(this, label, url, image, date,
+          summary: excerpt == label ? '' : excerpt, category: category));
     }
     if (stories.isEmpty) throw const FormatException('No news cards');
     final more = next != null && number < 100 &&
@@ -83,7 +90,31 @@ class NewsExtension {
   }
 
   Future<NewsBatch> fetch(Dio client, int number, CancelToken token) async {
-    final response = await client.getUri<ResponseBody>(page(number),
+    return parse(await _html(client, page(number), token), number);
+  }
+
+  Future<List<String>> read(Dio client, Uri url, CancelToken token) async {
+    if (resolve(url.toString()) != url || url.path == home.path) {
+      throw const FormatException('Invalid article');
+    }
+    return paragraphs(await _html(client, url, token));
+  }
+
+  static List<String> paragraphs(String markup) {
+    final doc = html.parse(markup);
+    final body = doc.querySelector('[itemprop="articleBody"], .entry-content, .post-content, .article-content, .content-post')
+        ?? doc.querySelector('article');
+    if (body == null) return const [];
+    for (final element in body.querySelectorAll('script, style, iframe, form, nav, aside, footer, .related, .comments, .advertisement')) {
+      element.remove();
+    }
+    return body.querySelectorAll('p, h2, h3, blockquote > p, li')
+        .map((e) => e.text.replaceAll(RegExp(r'\s+'), ' ').trim())
+        .where((s) => s.isNotEmpty && s.length <= 5000).take(150).toList();
+  }
+
+  Future<String> _html(Dio client, Uri url, CancelToken token) async {
+    final response = await client.getUri<ResponseBody>(url,
       cancelToken: token, options: Options(
         responseType: ResponseType.stream,
         followRedirects: false,
@@ -97,12 +128,13 @@ class NewsExtension {
       }
       bytes.add(part);
     }
-    return parse(utf8.decode(bytes.takeBytes(), allowMalformed: true), number);
+    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
   }
 }
 
 class NewsStory {
-  const NewsStory(this.source, this.title, this.url, this.image, this.date);
+  const NewsStory(this.source, this.title, this.url, this.image, this.date, {this.summary = '', this.category = ''});
+  final String summary, category;
   final NewsExtension source;
   final String title;
   final Uri url;

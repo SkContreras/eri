@@ -23,14 +23,11 @@ void main() {
     double y(Finder icon) => tester.getCenter(icon).dy;
     expect(y(extensions), greaterThan(y(downloads)));
     final news = find.byIcon(Icons.newspaper_outlined);
-    final forum = find.byIcon(Icons.forum_outlined);
-    expect(y(news), lessThan(y(forum)));
-    expect(y(forum), lessThan(y(downloads)));
-    for (final icon in [news, forum]) {
-      await tester.tap(icon);
-      await tester.pumpAndSettle();
-    }
-    expect(taps, [9, 10]);
+    expect(find.byIcon(Icons.forum_outlined), findsNothing);
+    expect(y(news), lessThan(y(downloads)));
+    await tester.tap(news);
+    await tester.pumpAndSettle();
+    expect(taps, [9]);
     taps.clear();
     expect(y(repo) - y(extensions), 50);
     expect(y(settings) - y(repo), 50);
