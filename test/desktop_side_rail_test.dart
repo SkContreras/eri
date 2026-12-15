@@ -21,7 +21,14 @@ void main() {
     final repo = find.byIcon(Icons.inventory_2_outlined);
     final settings = find.byIcon(Icons.settings_outlined);
     double y(Finder icon) => tester.getCenter(icon).dy;
-    expect(y(extensions) - y(downloads), greaterThan(100));
+    expect(y(extensions), greaterThan(y(downloads)));
+    final news = find.byIcon(Icons.newspaper_outlined);
+    expect(find.byIcon(Icons.forum_outlined), findsNothing);
+    expect(y(news), lessThan(y(downloads)));
+    await tester.tap(news);
+    await tester.pumpAndSettle();
+    expect(taps, [9]);
+    taps.clear();
     expect(y(repo) - y(extensions), 50);
     expect(y(settings) - y(repo), 50);
     for (final icon in [extensions, repo, settings]) {

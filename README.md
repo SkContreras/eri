@@ -15,6 +15,13 @@
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
 
+## Cambios en 0.1.16
+
+- **Comunidad y noticias** reúne en la barra izquierda las publicaciones y las noticias de SomosKudasai y Okami Sama TV. Busca, guarda y lee artículos dentro de Eri. Los guardados y seguimientos son locales. Los filtros de amigos y seguidos requieren que el servicio de Comunidad tenga la actualización del muro.
+- **Comentarios** abre la conversación del episodio identificado, con respuestas desplegables y opción de ocultar spoilers.
+- **Extensiones** permite elegir iconos locales y recordar un servidor por fuente. El selector separa el audio cuando el sitio lo identifica. [Consulta los medios y las fuentes compatibles](docs/fuentes-comentarios-noticias.md).
+- **Ajustes → Cuentas vinculadas** reúne AniList, el acceso social con Google o Discord y TMDB opcional. «Pegar y vincular» facilita el acceso a AniList en escritorio. Las credenciales personales utilizan el llavero del sistema. El catálogo básico funciona sin clave de TMDB. [Detalle de acceso y disponibilidad](docs/cuentas-vinculadas.md).
+
 ## Cambios en 0.1.15
 
 - **Inicio** conserva las tarjetas de continuaciones al votar o calificar una serie. Al ocultar una sugerencia, se retira de la fila aunque el servicio tarde en responder.
@@ -36,13 +43,15 @@ Para probar los paquetes antes de su publicación, abre [las compilaciones de es
 
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.14 | Cómo usarla |
+| Sistema | Descarga de la versión 0.1.16 | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-0.1.14-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-0.1.16-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.14/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+También puedes descargar el [paquete completo de Linux x86-64](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-x86_64.tar.gz). Cada paquete incluye su archivo de comprobación por separado en [Releases](https://github.com/SkContreras/eri/releases/tag/v0.1.16).
+
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&

@@ -744,7 +744,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     valueListenable: _viewSettings,
     builder: (context, box, _) => Obx(() {
     final online = AnimeDiscovery.enabled;
-    final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
+    final artwork = box.get(SettingKey.homeTmdbArtwork) == true && (JiruHubStorage.getSetting(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
     final metadata = AnimeDiscovery.metadataEnabled;
     final autoplay = AnimeDiscovery.autoplay;
     final youtubeAllowed = box.get(SettingKey.homeYouTubePreview) == true;

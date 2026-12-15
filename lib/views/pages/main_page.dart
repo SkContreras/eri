@@ -212,6 +212,7 @@ class DesktopSideRail extends StatelessWidget {
                       item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
                       item(Icons.library_music_outlined, 8, 'music.library'.i18n),
                       item(Icons.search_rounded, 1, 'search.discover'.i18n),
+                      item(Icons.newspaper_outlined, 9, sceneText(context, 'Comunidad y noticias', 'Community and news')),
                       item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
                       item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
                     ],

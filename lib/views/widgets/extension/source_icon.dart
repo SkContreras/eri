@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
 
 class SourceIcon extends StatelessWidget {
@@ -6,13 +7,26 @@ class SourceIcon extends StatelessWidget {
     super.key,
     required this.size,
     this.webSite,
+    this.package,
     this.enabled = true,
   });
 
   final String name;
   final String? url;
   final double size;
-  final String? webSite;
+  final String? webSite, package;
+
+  static final _revision = ValueNotifier<int>(0);
+  static bool local(String package) {
+    try {
+      return JiruHubStorage.settings.get('local-icon-$package') == true;
+    } catch (_) { return false; }
+  }
+
+  static Future<void> setLocal(String package, bool value) async {
+    await JiruHubStorage.settings.put('local-icon-$package', value);
+    _revision.value++;
+  }
   final bool enabled;
 
   // Local, source-specific symbols for missing favicons, unsupported image
@@ -29,7 +43,7 @@ class SourceIcon extends StatelessWidget {
       'animeflv' || 'animeflv.at' => (Icons.play_circle_rounded, const Color(0xffe3750e)),
       'tiohentai' || 'tiohentai.com' => (Icons.visibility_off_rounded, const Color(0xff495265)),
       'animex' || 'animex.one' => (Icons.interests_rounded, const Color(0xff23344c)),
-      'mangadex' || 'api.mangadex.org' => (Icons.menu_book_rounded, const Color(0xffd35320)),
+      'mangadex' || 'mangadex.org' || 'api.mangadex.org' => (Icons.menu_book_rounded, const Color(0xffd35320)),
       'tioanime' || 'tioanime.com' => (Icons.live_tv_rounded, const Color(0xff99710d)),
       'animeav1' || 'animeav1.com' => (Icons.change_history_rounded, const Color(0xff008574)),
       'katanime' || 'katanime.net' => (Icons.auto_awesome_rounded, const Color(0xff24608d)),
@@ -63,10 +77,13 @@ class SourceIcon extends StatelessWidget {
         (uri.scheme == 'https' || uri.scheme == 'http');
     return SizedBox.square(
       dimension: size,
-      child: remote
-          ? CacheNetWorkImagePic(uri.toString(), fit: BoxFit.contain,
-              fallback: badge, placeholder: badge)
-          : badge,
+      child: !remote ? badge : ValueListenableBuilder<int>(
+        valueListenable: _revision,
+        builder: (_, _, _) => package != null && local(package!)
+            ? badge
+            : CacheNetWorkImagePic(uri.toString(), fit: BoxFit.contain,
+                fallback: badge, placeholder: badge),
+      ),
     );
   }
 }

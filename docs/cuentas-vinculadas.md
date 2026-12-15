@@ -1,0 +1,39 @@
+# Cuentas vinculadas en Eri
+
+Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas basta con los permisos de catálogo y las fuentes disponibles. AniList y Jikan pueden aportar metadatos públicos sin que el usuario solicite claves.
+
+| Opción | Qué hace | Cómo se desactiva |
+| --- | --- | --- |
+| AniList | Autoriza el acceso a la lista y al progreso. Antes de guardar el acceso, Eri comprueba la cuenta con la consulta Viewer. | Desvincular cierra el acceso local. Para revocarlo en el proveedor, revisa las aplicaciones autorizadas de AniList. |
+| Google o Discord | Permite entrar con una identidad de Comunidad a la vez. Las amistades pertenecen a esa identidad. | Cerrar sesión. La biblioteca cifrada y la actividad de Discord se configuran aparte. |
+| TMDB mediante Eri | Cuando el servicio está disponible, **Usar Eri** comprueba la conexión y la activa. Eri y TMDB reciben los títulos buscados, los identificadores, el idioma y los filtros. | Desactivar. Los permisos de catálogo e imágenes se mantienen independientes. |
+| TMDB personal | En **Avanzado**, guarda una clave v3 o un token de lectura v4 para conectar directamente con TMDB. | Desactivar antes de cambiar al servicio compartido. |
+
+## Almacenamiento por perfil
+
+La aplicación guarda las credenciales de AniList y TMDB personal en el llavero del sistema. Al iniciar, intenta migrar las entradas antiguas. Verifica la escritura antes de sustituir el valor por una referencia aleatoria. Si falla la migración, el valor anterior sigue en su ubicación original hasta que se complete. Si falla el llavero, una cuenta nueva puede usarse durante la sesión. Si ya hay una credencial guardada en el llavero, Eri conserva la referencia original hasta que se pueda verificar el reemplazo o el usuario elija olvidarla. La sección de cuentas muestra un aviso y permite olvidar la entrada. Desvincular elimina la referencia e intenta borrar la entrada del llavero. Si estaba bloqueado, la entrada huérfana puede requerir limpieza en el sistema.
+
+## Preparar la autorización de AniList en escritorio
+
+1. Registra un cliente público en [AniList](https://anilist.co/settings/developer) con la dirección exacta `http://127.0.0.1:49328/eri/anilist`. Mantén el cliente móvil separado.
+2. Compila para Linux o Windows con `--dart-define=SAMEERI_ANILIST_DESKTOP_CLIENT_ID=ID_PUBLICO`. El cliente abre el navegador. Un receptor temporal local valida el origen y el valor aleatorio de `state`. La página limpia el fragmento y lo devuelve en el cuerpo de una petición local.
+3. Comprueba que el servicio acepta la dirección y devuelve el mismo estado. Verifica cancelación, puerto ocupado y expiración. Si el proveedor no devuelve el estado, utiliza el acceso manual. **Pegar y vincular** lee el portapapeles únicamente al pulsarlo.
+4. Sin el identificador adicional sigue disponible el flujo anterior. Android conserva la ventana de autorización integrada. [AniList](https://docs.anilist.co/guide/auth/) requiere volver a autorizar cuando caduca la sesión.
+
+## Preparar TMDB en el servidor
+
+El inicio de sesión de una persona en TMDB sirve para acceder a datos de su cuenta. Las consultas de metadatos requieren [autenticación de la aplicación](https://developer.themoviedb.org/docs/authentication-application).
+
+1. Antes de habilitar el servicio compartido, confirma con TMDB que la licencia de la aplicación admite el uso propuesto. Incluye un [logotipo aprobado y el aviso de atribución](https://developer.themoviedb.org/docs/faq) en los créditos. El aviso de texto ya está en Ajustes. Verifica también las condiciones de conservación de datos.
+2. Despliega la carpeta `tools/watch_party/invite` en el proyecto web de Eri. Configura `TMDB_READ_TOKEN` como secreto del servidor. Mantén `ERI_TMDB_ENABLED` sin definir hasta terminar las comprobaciones. No incluyas el token en el cliente, la URL, el historial de comandos ni los registros.
+3. Limita el tráfico de `/api/tmdb` en el perímetro del proyecto y controla el presupuesto global. La función solo aplica un límite local por instancia. El endpoint permite peticiones de lectura concretas y rechaza otras rutas, parámetros, redirecciones y credenciales del cliente. No utiliza caché compartida.
+4. Prueba primero con `ERI_TMDB_ENABLED=1` en un entorno de prueba. Verifica configuración, búsqueda, temporadas, imágenes, tráileres, pérdida de conexión y respuesta 429. Activa producción únicamente tras completar las verificaciones. Para apagarlo, retira la variable de activación y vuelve a desplegar.
+
+## Pruebas sin credenciales reales
+
+```sh
+flutter test test/accounts_link_test.dart test/tmdb_format_test.dart test/tracking_data_lifecycle_test.dart
+node --test test/tmdb_service.test.mjs
+```
+
+MyAnimeList, Trakt y Simkl no tienen conectores de cuenta en esta versión. Jikan consulta información pública y no autoriza cambios en una cuenta de MyAnimeList.

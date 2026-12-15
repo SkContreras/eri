@@ -1,10 +1,10 @@
 // ==JiruHubExtension==
 // @name         AnimeFenix
-// @version      v0.2.2
+// @version      v0.2.4
 // @author       JiruHub
 // @lang         es
 // @license      MIT
-// @icon         https://ww1.animefenix.vip/assets/img/icon-32x32.png
+// @icon         https://ww1.animefenix.vip/cdn/img/favicon.ico
 // @package      animefenix.vip
 // @type         bangumi
 // @webSite      https://ww1.animefenix.vip
@@ -91,7 +91,10 @@ export default class extends Extension {
   async latest(page) {
     const base = await this._base();
     const p = Number(page) > 0 ? Number(page) : 1;
-    const html = await this._get(base + "/animes?pag=" + p, base + "/animes");
+    // Use the catalogue's canonical first page. The redundant ?pag=1
+    // intermittently times out even when the main catalogue is available.
+    const catalogue = base + "/animes";
+    const html = await this._get(p === 1 ? catalogue : catalogue + "?pag=" + p, base + "/");
     return this._parseList(html, base);
   }
 
@@ -154,6 +157,8 @@ export default class extends Extension {
     const rows = JSON.parse(value(/\bvar eps\s*=\s*(\[[^;]*\])\s*;/) || "[]");
     const urls = rows.slice().reverse().map(([number, code]) => ({
       name: "Episodio " + number,
+      ...(/^[1-9]\d*$/.test(String(number)) && Number.isSafeInteger(+number)
+        ? { episodeNumber: +number } : {}),
       url: base + "/ver/" + slug + "-" + number + (code ? "-" + code : "")
     }));
     return {title, cover, desc, episodes: [{title: "Episodios", urls}]};
@@ -256,7 +261,10 @@ export default class extends Extension {
     while ((m = pattern.exec(html))) {
       const url = m[1].replace(/../g, pair => String.fromCharCode(parseInt(pair, 16)));
       if (/^https:\/\//.test(url) && !out.some(server => server.url === url)) {
-        out.push({name: this._clean(m[2]), url});
+        const label = this._clean(m[2]);
+        let name = label, n = 1;
+        while (out.some(row => row.name === name)) name = label + " " + (++n);
+        out.push({name, url});
       }
     }
     return out;

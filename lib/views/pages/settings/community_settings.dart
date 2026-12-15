@@ -74,7 +74,8 @@ String contactProblem(String? key, bool es) {
 }
 
 class CommunitySettings extends StatelessWidget {
-  const CommunitySettings({super.key, required this.es});
+  const CommunitySettings({super.key, required this.es, this.accountOnly = false});
+  final bool accountOnly;
   final bool es;
   Community get c => Community.shared;
   String t(String a, String b) => es ? a : b;
@@ -253,13 +254,7 @@ class CommunitySettings extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: c,
-    builder: (context, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsSection(
+  Widget _account(BuildContext context) => SettingsSection(
           icon: Icons.account_circle_outlined,
           title: t('Cuenta social', 'Social account'),
           subTitle: c.provider == null
@@ -308,7 +303,15 @@ class CommunitySettings extends StatelessWidget {
               ),
             ],
           ),
-        ),
+        );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: c,
+    builder: (context, _) => accountOnly ? _account(context) : Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _account(context),
         const SizedBox(height: 12),
         SettingsSection(
           icon: Icons.people_outline,

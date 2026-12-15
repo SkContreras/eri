@@ -296,6 +296,8 @@ class ExtensionBangumiWatch {
   String? browserFallbackUrl;
   @JsonKey(includeFromJson: false, includeToJson: false)
   List<ExtensionBangumiWatch> publicStreams = const [];
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  Map<String, String> serverChoices = const {};
 
   factory ExtensionBangumiWatch.fromJson(Map<String, dynamic> json) {
     final result = _$ExtensionBangumiWatchFromJson(json);

@@ -41,11 +41,14 @@ class ForumComposer extends StatefulWidget {
     required this.es,
     required this.topic,
     this.parent,
+    this.onSent,
+    this.onCancel,
   });
   final Community community;
   final bool es;
   final String topic;
   final int? parent;
+  final VoidCallback? onSent, onCancel;
   @override
   State<ForumComposer> createState() => _ForumComposerState();
 }
@@ -56,6 +59,9 @@ class _ForumComposerState extends State<ForumComposer> {
   String? attempt, issue;
   Uint8List? picture;
   bool busy = false;
+  bool spoiler = false;
+  int get limit => spoiler ? 1490 : 1500;
+
   String t(String es, String en) => widget.es ? es : en;
   bool get feed => widget.topic == 'feed';
   @override
@@ -97,7 +103,7 @@ class _ForumComposerState extends State<ForumComposer> {
 
   Future<void> _send() async {
     final body = text.text.trim();
-    if (body.isEmpty || busy) return;
+    if (body.isEmpty || body.runes.length > limit || busy) return;
     setState(() {
       busy = true;
       issue = null;
@@ -108,11 +114,16 @@ class _ForumComposerState extends State<ForumComposer> {
       await widget.community.forum('publish', {
         'topic': widget.topic,
         if (widget.parent != null) 'parent': widget.parent,
-        'text': body,
+        'text': spoiler ? '[spoiler] $body' : body,
         'clientId': attempt ??= newPartyKey(),
         if (picture != null) 'image': 'png:${base64Encode(picture!)}',
       });
-      if (mounted) Navigator.pop(context, true);
+      if (!mounted) return;
+      if (widget.onSent != null) {
+        widget.onSent!();
+      } else {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       if (mounted)
         setState(() {
@@ -123,45 +134,44 @@ class _ForumComposerState extends State<ForumComposer> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: AlertDialog(
-      scrollable: true,
-      title: Text(
-        feed
-            ? t('Nueva publicación', 'New post')
-            : widget.parent == null
-            ? t('Comentar', 'Comment')
-            : t('Responder', 'Reply'),
-      ),
-      content: SizedBox(
-        width: 460,
-        child: Column(
+  Widget build(BuildContext context) {
+    final form = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              t(
+            if (widget.onSent == null)
+              Text(t(
                 'Tu texto y tu apodo serán visibles para toda la comunidad.',
                 'Your text and display name will be visible to everyone in Community.',
-              ),
-            ),
-            const SizedBox(height: 16),
+              )),
+            if (widget.onSent == null) const SizedBox(height: 16),
             TextField(
               controller: text,
               enabled: !busy,
               autofocus: true,
-              minLines: 3,
+              minLines: widget.onSent == null ? 3 : 2,
               maxLines: 7,
-              inputFormatters: const [CodePointLimit(1500)],
-              maxLength: 1500,
+              inputFormatters: [CodePointLimit(limit)],
+              maxLength: limit,
               buildCounter: codePointCounter(text),
               maxLengthEnforcement: MaxLengthEnforcement.none,
               onChanged: (_) => setState(() => attempt = null),
               decoration: InputDecoration(
                 border: const OutlineInputBorder(),
+                isDense: widget.onSent != null,
                 hintText: t('Escribe aquí…', 'Write here…'),
+                helperText: widget.onSent == null ? null : t('Comentario público', 'Public comment'),
               ),
             ),
+            if (!feed)
+              FilterChip(
+                avatar: const Icon(Icons.visibility_off_outlined, size: 16),
+                label: Text(t('Contiene spoilers', 'Contains spoilers')),
+                selected: spoiler,
+                onSelected: busy ? null : (value) => setState(() {
+                  spoiler = value;
+                  attempt = null;
+                }),
+              ),
             if (feed && picture == null)
               TextButton.icon(
                 onPressed: busy ? null : _pick,
@@ -192,27 +202,48 @@ class _ForumComposerState extends State<ForumComposer> {
                   ),
                 ],
               ),
-            if (issue != null)
+            if (issue != null && widget.onSent == null)
               Text(
                 issue!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             if (busy) const LinearProgressIndicator(),
           ],
-        ),
+        );
+    final actions = [
+      TextButton(
+        onPressed: busy ? null : widget.onCancel ?? () => Navigator.pop(context),
+        child: Text(t('Cancelar', 'Cancel')),
       ),
-      actions: [
-        TextButton(
-          onPressed: busy ? null : () => Navigator.pop(context),
-          child: Text(t('Cancelar', 'Cancel')),
-        ),
-        FilledButton(
-          onPressed: busy || text.text.trim().isEmpty ? null : _send,
-          child: Text(t('Publicar', 'Publish')),
-        ),
-      ],
-    ),
-  );
+      FilledButton(
+        onPressed: busy || text.text.trim().isEmpty ||
+            text.text.trim().runes.length > limit ? null : _send,
+        child: Text(t('Publicar', 'Publish')),
+      ),
+    ];
+    if (widget.onSent != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          form,
+          Wrap(alignment: WrapAlignment.end, children: actions),
+          if (issue != null)
+            Semantics(liveRegion: true, child: Text(issue!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+        ]),
+      );
+    }
+    return PopScope(
+      canPop: !busy,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(feed ? t('Nueva publicación', 'New post')
+            : widget.parent == null ? t('Comentar', 'Comment') : t('Responder', 'Reply')),
+        content: SizedBox(width: 460, child: form),
+        actions: actions,
+      ),
+    );
+  }
 }
 
 Future<void> shareCommunityLink(

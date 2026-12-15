@@ -75,26 +75,22 @@ class TrackingPageController extends GetxController {
 
   Future<void> updateAniListToken(String accessToken, {String? userId}) async {
     final changed = accessToken != AniListProvider.anilistToken;
-    await JiruHubStorage.settings.putAll({
-      SettingKey.aniListToken: accessToken,
-      if (changed || userId != null) SettingKey.aniListUserId: userId ?? '',
-    });
+    await JiruHubStorage.saveAniListSession(accessToken,
+        userId:changed || userId != null ? userId ?? '' : null);
     anilistIsLogin.value = true;
   }
 
   Future<void> logoutAniList() async {
     _loginAttempt++;
     anilistIsLogin.value = false;
-    await JiruHubStorage.settings.putAll({
-      SettingKey.aniListToken: '',
-      SettingKey.aniListUserId: '',
-    });
+    await JiruHubStorage.saveAniListSession('',userId:'');
+    anilistUserData.clear();
   }
 
   @override
   void onInit() {
     final token = JiruHubStorage.getSetting(SettingKey.aniListToken);
-    if (token != "") {
+    if (token is String && token.isNotEmpty) {
       anilistIsLogin.value = true;
     }
     super.onInit();

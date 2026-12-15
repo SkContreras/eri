@@ -1255,7 +1255,7 @@ class _DetailPageState extends State<DetailPage> {
             restoreVisit: widget.historyPlayback == null && widget.scenePlayback == null,
             hideSpoilers: box.get(SettingKey.detailSpoilers) == true,
             onHideSpoilers: (value) => JiruHubStorage.setSetting(SettingKey.detailSpoilers, value),
-            onCompany: (box.get(SettingKey.tmdbKey) as String? ?? '').isEmpty ? null : _company,
+            onCompany: (JiruHubStorage.getSetting(SettingKey.tmdbKey) as String? ?? '').isEmpty ? null : _company,
             tmdb: tmdb,
             history: history,
             group: group,
@@ -1316,7 +1316,7 @@ class _DetailPageState extends State<DetailPage> {
             matches:_matches(),
             tracking: DetailTrackingButton(tag: _controllerTag),
             loadSeason:
-                (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty
+                (JiruHubStorage.getSetting(SettingKey.tmdbKey) as String? ?? '').isNotEmpty
                 ? (id, season) {
                     if (!c.sourceAvailable || c.tmdbDetail?.id != id)
                       return Future.value(<int, TmdbEpisodeArtwork>{});
@@ -1353,7 +1353,7 @@ class _DetailPageState extends State<DetailPage> {
             loadExtras: () async {
               final loadTmdb =
                   tmdb != null &&
-                  (box.get(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
+                  (JiruHubStorage.getSetting(SettingKey.tmdbKey) as String? ?? '').isNotEmpty;
               _extraRequest?.cancel('Details changed');
               final token = _extraRequest = CancelToken();
               final tmdbData = loadTmdb

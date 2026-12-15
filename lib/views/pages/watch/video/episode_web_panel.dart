@@ -1,3 +1,4 @@
+import 'server_choice_panel.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' show Obx;
@@ -53,35 +54,68 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
               if (width >= 640 && active)
                 TextButton(onPressed: web.refresh, child: Text(size ??
                     (loading ? (es ? 'Iniciando…' : 'Starting…') : (es ? 'Calidad no disponible' : 'Unknown quality')))),
+              if (c.episodeDiscussion != null)
+                IconButton(tooltip: es ? 'Comentarios del episodio' : 'Episode comments',
+                  icon: const Icon(Icons.chat_bubble_outline_rounded),
+                  onPressed: () => c.showComments.value = !c.showComments.value),
               if (servers.isNotEmpty)
                 IconButton(tooltip: es ? 'Servidor' : 'Server', icon: const Icon(Icons.dns_outlined),
                     onPressed: () => setState(() => _servers = !_servers)),
-              IconButton(tooltip: es ? 'Anterior' : 'Previous', icon: const Icon(Icons.skip_previous),
-                  onPressed: index == 0 ? null : () => c.index.value--),
-              IconButton(tooltip: es ? 'Siguiente' : 'Next', icon: const Icon(Icons.skip_next),
-                  onPressed: index+1 >= c.playList.length ? null : () => c.index.value++),
-              if (c.canTryNative)
-                TextButton(onPressed: () => c.retryEpisode(EpisodeEngine.native), child: const Text('MPV')),
-              if (c.canTryWeb)
-                IconButton(tooltip: es ? 'Recargar' : 'Reload', icon: const Icon(Icons.refresh),
-                    onPressed: c.startWeb),
-              IconButton(tooltip: es ? 'Abrir en navegador' : 'Open in browser',
-                  icon: const Icon(Icons.open_in_new), onPressed: c.openBrowserPlayback),
-              if (EpisodeEngines.supported)
-                IconButton(tooltip: es ? 'Pantalla completa' : 'Full screen',
-                    icon: Icon(c.isFullScreen.value ? Icons.fullscreen_exit : Icons.fullscreen),
-                    onPressed: c.toggleFullscreen),
+              if (width < 580)
+                PopupMenuButton<String>(
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'back': c.index.value--;
+                      case 'next': c.index.value++;
+                      case 'native': unawaited(c.retryEpisode(EpisodeEngine.native));
+                      case 'reload': unawaited(c.startWeb());
+                      case 'external': unawaited(c.openBrowserPlayback());
+                      case 'full': c.toggleFullscreen();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: 'back', enabled: index > 0,
+                        child: Text(es ? 'Anterior' : 'Previous')),
+                    PopupMenuItem(value: 'next', enabled: index + 1 < c.playList.length,
+                        child: Text(es ? 'Siguiente' : 'Next')),
+                    if (c.canTryNative) const PopupMenuItem(value: 'native', child: Text('MPV')),
+                    if (c.canTryWeb) PopupMenuItem(value: 'reload', child: Text(es ? 'Recargar' : 'Reload')),
+                    PopupMenuItem(value: 'external', child: Text(es ? 'Abrir en navegador' : 'Open in browser')),
+                    if (EpisodeEngines.supported)
+                      PopupMenuItem(value: 'full', child: Text(es ? 'Pantalla completa' : 'Full screen')),
+                  ],
+                )
+              else ...[
+                IconButton(tooltip: es ? 'Anterior' : 'Previous', icon: const Icon(Icons.skip_previous),
+                    onPressed: index == 0 ? null : () => c.index.value--),
+                IconButton(tooltip: es ? 'Siguiente' : 'Next', icon: const Icon(Icons.skip_next),
+                    onPressed: index+1 >= c.playList.length ? null : () => c.index.value++),
+                if (c.canTryNative)
+                  TextButton(onPressed: () => c.retryEpisode(EpisodeEngine.native), child: const Text('MPV')),
+                if (c.canTryWeb)
+                  IconButton(tooltip: es ? 'Recargar' : 'Reload', icon: const Icon(Icons.refresh),
+                      onPressed: c.startWeb),
+                IconButton(tooltip: es ? 'Abrir en navegador' : 'Open in browser',
+                    icon: const Icon(Icons.open_in_new), onPressed: c.openBrowserPlayback),
+                if (EpisodeEngines.supported)
+                  IconButton(tooltip: es ? 'Pantalla completa' : 'Full screen',
+                      icon: Icon(c.isFullScreen.value ? Icons.fullscreen_exit : Icons.fullscreen),
+                      onPressed: c.toggleFullscreen),
+              ],
             ])),
             if (_servers && servers.isNotEmpty)
-              SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, children: [
-                for (final server in servers)
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(
-                    label: Text(server), selected: server == name, onSelected: (_) {
-                      setState(() => _servers = false);
-                      unawaited(c.retryEpisode(null, server: server));
-                    },
-                  )),
-              ])),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .33),
+                child: ServerChoicePanel(
+                  names: servers, current: name,
+                  source: c.runtime.extension.name, package: c.runtime.extension.package, site: c.runtime.extension.webSite,
+                  icon: c.runtime.extension.icon, engines: c.engines, quality: c.serverQualityLabel,
+                  select: (server) {
+                    setState(() => _servers = false);
+                    unawaited(c.retryEpisode(null, server: server));
+                  },
+                ),
+              ),
             if (loading) const LinearProgressIndicator(minHeight: 2),
             if (web.state == EpisodeWebState.ready) WebPlaybackBar(session: web),
             Expanded(child: WebSurface(session: web, child: active

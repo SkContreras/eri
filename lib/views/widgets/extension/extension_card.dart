@@ -151,6 +151,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
         child: SourceIcon(
           widget.name,
           widget.icon,
+          package: widget.package,
           webSite: widget.webSite,
           size: 35,
         ),
@@ -226,6 +227,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
             child: SourceIcon(
               widget.name,
               widget.icon,
+              package: widget.package,
               webSite: widget.webSite,
               size: 56,
             ),

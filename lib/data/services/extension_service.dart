@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/media/server_choices.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:quickjs_engine/extensions/fetch.dart';
@@ -866,7 +867,7 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
-            ? '${className}Instance.watch("$url")'
+            ? '${className}Instance.watch(${jsonEncode(url)})'
             : forDownload && extension.type == ExtensionType.bangumi
               ? 'stringify(()=>typeof ${className}Instance.downloadEpisode === "function"'
                 '? ${className}Instance.downloadEpisode(${jsonEncode(url)})'
@@ -902,6 +903,7 @@ async function stringify(callback) {
               alternative.headers ??= Map.of(defaults);
             }
           } else {
+            result.serverChoices = ServerChoices.read(data['serverChoices']);
             EpisodePlaybackOptions.attachAlternatives(result, data['playbackAlternatives']);
             result.headers ??= await _defaultHeaders;
           }

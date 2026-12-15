@@ -70,6 +70,32 @@ class EpisodeEngines {
   }
 
   String get profile => path.join(JiruHubDirectory.getDirectory, 'episode-web', key);
+  static bool get canPin => supported || Platform.isAndroid;
+  String get _pinKey => 'episode-favorite-$key';
+  String fingerprint(String name) => hash(jsonEncode([key, name]));
+
+  String? get favorite {
+    if (!canPin) return null;
+    try {
+      final raw = JiruHubStorage.settings.get(_pinKey);
+      return raw is String && raw.length == 64 ? raw : null;
+    } catch (_) { return null; }
+  }
+
+  String? matchFavorite(Iterable<String> names) {
+    final saved = favorite;
+    return saved == null ? null : names.where((n) => fingerprint(n) == saved).firstOrNull;
+  }
+
+  Future<void> pin(String? name) async {
+    if (!canPin) return;
+    if (name == null) {
+      await JiruHubStorage.settings.delete(_pinKey);
+    } else {
+      await JiruHubStorage.settings.put(_pinKey, fingerprint(name));
+    }
+  }
+
   String get _historyKey => 'episode-server-$key';
 
   Future<void> save() async {
@@ -80,6 +106,7 @@ class EpisodeEngines {
   }
 
   Future<void> clear() async {
+    await pin(null);
     await JiruHubStorage.settings.delete(_historyKey);
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(key)) throw StateError('Invalid profile');
     final folder = Directory(profile);

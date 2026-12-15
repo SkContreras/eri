@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:jiruhub/services/accounts/credentials.dart';
+import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:isolate';
@@ -78,6 +80,12 @@ class JiruHubStorage {
       await activity.migrate(settings);
       homeActivity = activity;
       await initializeDefaults();
+      final vault = AccountCredentials(settings,JiruHubDirectory.profileId);
+      _credentials = vault;
+      await Future.wait([
+        vault.restore(SettingKey.aniListToken),
+        vault.restore(SettingKey.tmdbKey, publicOption: TmdbCredential.managed),
+      ]);
       try {
         await progress.sweep();
       } on FormatException {
@@ -290,7 +298,19 @@ class JiruHubStorage {
     SettingKey.homeConsentAnswered: true,
   };
 
+  static AccountCredentials? _credentials;
+  static bool credentialPending(String key) => _credentials?.pending.contains(key) ?? false;
+  static Future<void> saveAniListSession(String token, {String? userId}) {
+    final extra = {if (userId != null) SettingKey.aniListUserId:userId};
+    return _credentials?.save(SettingKey.aniListToken,token,extra:extra) ??
+        settings.putAll({...extra, SettingKey.aniListToken:token});
+  }
+
   static Future<void> setSetting(String key, dynamic value) async {
+    if (key == SettingKey.aniListToken) return saveAniListSession(value as String);
+    if (key == SettingKey.tmdbKey && _credentials != null) {
+      return _credentials!.save(key,value as String,publicOption:TmdbCredential.managed);
+    }
     if (key == SettingKey.episodeProgress && value is Map<Object?, Object?>) {
       return progress.write(value);
     }
@@ -298,6 +318,9 @@ class JiruHubStorage {
   }
 
   static dynamic getSetting(String key) {
+    if (_credentials != null && (key == SettingKey.aniListToken || key == SettingKey.tmdbKey)) {
+      return _credentials!.value(key);
+    }
     if (key == SettingKey.episodeProgress) {
       try {
         return progress.read();

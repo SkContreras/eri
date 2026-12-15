@@ -58,7 +58,37 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
   }
 
   List<Widget> settingsContent() {
-    final list = <Widget>[];
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    final ext = c.extension.value;
+    final mobile = Platform.isAndroid && ext != null
+        ? EpisodeEngines.load(widget.package, ext.webSite) : null;
+    final list = <Widget>[
+      if (mobile != null && mobile.favorite != null)
+        SettingsTile(isCard: true,
+          title: es ? 'Olvidar servidor favorito' : 'Forget favorite server',
+          buildSubtitle: () => es ? 'Usar el servidor que elija la extensión.' : 'Use the extension’s default server.',
+          onTap: () async {
+            await mobile.pin(null);
+            if (mounted) setState(() {});
+          }),
+      SettingsSwitchTile(
+        isCard: true,
+        title: es ? 'Usar icono local' : 'Use local icon',
+        buildSubtitle: () => es
+            ? 'Mostrar el símbolo de esta extensión sin solicitar el icono al sitio.'
+            : 'Show the built-in symbol without requesting this site’s icon.',
+        buildValue: () => SourceIcon.local(widget.package),
+        onChanged: (value) async {
+          try {
+            await SourceIcon.setLocal(widget.package, value);
+          } catch (_) {
+            if (mounted) showPlatformSnackbar(context: context,
+              content: es ? 'No se guardó la preferencia.' : 'Could not save preference.');
+          }
+          if (mounted) setState(() {});
+        },
+      ),
+    ];
 
     for (final setting in c.settings) {
       if (setting.type == ExtensionSettingType.input) {
@@ -162,6 +192,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                 child: SourceIcon(
                   extension.name,
                   extension.icon,
+                  package: extension.package,
                   webSite: extension.webSite,
                   enabled: ExtensionUtils.isEnabled(extension.package),
                   size: 100,
@@ -218,7 +249,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                     child: OutlinedButton(
                       onPressed: () async {
                         await ExtensionUtils.uninstall(extension.package);
-                        Get.back();
+                        Get.back<void>();
                       },
                       child: Text('common.uninstall'.i18n),
                     ),
@@ -227,7 +258,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                   Expanded(
                     child: FilledButton(
                       onPressed: () {
-                        Get.to(CodeEditPage(extension: extension));
+                        Get.to<void>(CodeEditPage(extension: extension));
                       },
                       child: Text('extension.edit-code'.i18n),
                     ),
@@ -331,6 +362,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                           child: SourceIcon(
                             extension.name,
                             extension.icon,
+                            package: extension.package,
                             webSite: extension.webSite,
                             enabled: ExtensionUtils.isEnabled(extension.package),
                             size: 100,
@@ -508,6 +540,14 @@ class _EpisodeSettingsState extends State<_EpisodeSettings> {
             : 'Applies to compatible episodes when using the Sameeri player.',
         applyValue: (value) async { prefs.preferred = value; await _save(); },
       ),
+      if (prefs.favorite != null)
+        SettingsTile(isCard: true,
+          title: es ? 'Olvidar servidor favorito' : 'Forget favorite server',
+          buildSubtitle: () => es ? 'Volver a la selección de esta extensión.' : 'Use the extension’s default choice.',
+          onTap: () async {
+            await prefs.pin(null);
+            if (mounted) setState(() {});
+          }),
       SettingsRadiosTile<EpisodeSessionMode>(
         isCard: true,
         title: es ? 'Cookies y sesión web' : 'Web cookies and session',

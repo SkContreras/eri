@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/media/server_choices.dart';
+import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 // ignore_for_file: use_build_context_synchronously
@@ -331,6 +333,30 @@ class VideoPlayerController extends GetxController {
   final isOpenSidebar = false.obs;
   final isFullScreen = false.obs;
   late final index = playIndex.obs;
+  final showComments = false.obs;
+
+  EriLink? get episodeDiscussion {
+    if (runtime.extension.nsfw) return null;
+    final pos = index.value;
+    final key = canonicalKeys[pos];
+    if (key != null) return EriLink.title(key.releaseId, title, key.number);
+    if (canonicalKeys.isNotEmpty || segmented ||
+        pos < 0 || pos >= playList.length) return null;
+    final id = int.tryParse(anilistID);
+    if (id == null) return null;
+    int? number(ExtensionEpisode ep) {
+      if (ep.episodeOrdinal != null) return null;
+      if (ep.episodeNumber != null) return ep.episodeNumber;
+      final match = RegExp(
+        r'^(?:(?:episodio|episode|ep\.?|cap[ií]tulo)\s*)?(\d{1,5})$',
+        caseSensitive: false,
+      ).firstMatch(ep.name.trim());
+      return int.tryParse(match?.group(1) ?? '');
+    }
+    final n = number(playList[pos]);
+    if (n == null || playList.where((ep) => number(ep) == n).take(2).length != 1) return null;
+    return EriLink.title(id, title, n);
+  }
 
   PartySession? _party;
   PartyPlaylist? _partyList;
@@ -1359,7 +1385,7 @@ class VideoPlayerController extends GetxController {
     double score(String server) => SourceScore.evaluate(UnifiedCatalogStore.observation(
       runtime.extension.package, runtime.extension.version, server: server,
     )).value(sourceMode);
-    final names = availableServers.keys.toList()
+    final names = ServerChoices.alternatives(availableServers.keys, firstName).toList()
       ..sort((a, b) => score(b).compareTo(score(a)));
     for (final name in names.take(8)) {
       if (!active() || budget.elapsed >= const Duration(seconds: 35)) break;
@@ -1385,7 +1411,8 @@ class VideoPlayerController extends GetxController {
     if (active() && _episodeBrowserFallback == null && !segmented) {
       _episodeBrowserFallback = serverPage;
       if (serverPage != null) return false;
-      if(!inTime())return false;
+      // The generic episode page cannot guarantee the selected audio track.
+      if(!inTime() || ServerChoices.group(firstName).isNotEmpty) return false;
       final opened = await PublicVideoResolver.resolve(episodeUrl, isActive: inTime)
           .timeout(remaining(),onTimeout:()=>null);
       if (!active()) return false;
@@ -1453,12 +1480,43 @@ class VideoPlayerController extends GetxController {
     serverReferers.addAll(EpisodePlaybackOptions.serverMap(headers?['X-Server-Referers']));
     currentServerName.value = headers?['X-Primary-Server'] ??
         (availableServers.isNotEmpty ? availableServers.keys.first : '');
+    for (final item in data.serverChoices.entries) {
+      availableServers.putIfAbsent(item.key, () => item.value);
+    }
     if (_nativeStream(data) && (data.browserFallbackUrl != null || data.publicStreams.isNotEmpty)) {
       _addPublicServers([data, ...data.publicStreams]);
       if (currentServerName.value.isEmpty) {
         currentServerName.value = availableServers.entries
             .firstWhere((entry) => entry.value == data.url).key;
       }
+    }
+    if (segmented || data.type == ExtensionWatchBangumiType.torrent ||
+        data.type == ExtensionWatchBangumiType.browser) return;
+    final pin = engines.matchFavorite(availableServers.keys);
+    if (pin == null || pin == currentServerName.value) return;
+    bool active() => !_closing && generation == _progressLoadGeneration &&
+        requestedIndex == index.value && playbackLease.isActive &&
+        identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) &&
+        SearchSourceAccess.canOpen(runtime.extension.package);
+    try {
+      final preferred = await _resolveServer(pin, active: active)
+          .timeout(const Duration(seconds: 8));
+      if (!active()) return;
+      if (EpisodePlaybackOptions.delivery(preferred) == EpisodeDelivery.direct) {
+        watchData = preferred;
+        currentServerName.value = pin;
+        _episodeBrowserFallback = preferred.browserFallbackUrl ?? _episodeBrowserFallback;
+        return;
+      }
+    } catch (_) { /* Keep the primary if its language is compatible. */ }
+    if (active() && ServerChoices.group(pin) != ServerChoices.group(currentServerName.value)) {
+      // Let the existing bounded recovery loop try the remaining same-audio mirrors.
+      watchData = ExtensionBangumiWatch(type: ExtensionWatchBangumiType.hls,
+          url: 'error://preferred-server', headers: {'X-Servers': jsonEncode({
+            for (final n in ServerChoices.alternatives(availableServers.keys, pin))
+              n: availableServers[n],
+          })});
+      currentServerName.value = pin;
     }
   }
 

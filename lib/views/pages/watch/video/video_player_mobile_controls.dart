@@ -6,6 +6,8 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'video_player_subtitles.dart';
+import 'server_choice_panel.dart';
+import 'package:jiruhub/views/community/forum.dart';
 import 'watch_party_dialog.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -480,6 +482,48 @@ class _Header extends StatelessWidget {
               );
             }),
           ),
+          Obx(() {
+            final link = controller.episodeDiscussion;
+            final servers = controller.availableServers.isNotEmpty && !controller.segmented;
+            if (link == null && !servers) return const SizedBox.shrink();
+            final es = Localizations.localeOf(context).languageCode == 'es';
+            return PopupMenuButton<String>(
+              tooltip: es ? 'Opciones del episodio' : 'Episode options',
+              icon: const Icon(Icons.more_vert),
+              itemBuilder: (_) => [
+                if (servers) PopupMenuItem(value: 'servers',
+                    child: Text(es ? 'Audio y servidor' : 'Audio and server')),
+                if (link != null) PopupMenuItem(value: 'comments',
+                    child: Text(es ? 'Comentarios del episodio' : 'Episode comments')),
+              ],
+              onSelected: (choice) {
+                if (choice == 'comments') {
+                  final target = controller.episodeDiscussion;
+                  if (target != null) unawaited(showForum(context, link: target, spanish: es));
+                  return;
+                }
+                final ext = controller.runtime.extension;
+                showModalBottomSheet<void>(context: context, useSafeArea: true,
+                  isScrollControlled: true, showDragHandle: true,
+                  builder: (sheet) => ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .72),
+                    child: Obx(() => ServerChoicePanel(
+                      source: ext.name, icon: ext.icon, package: ext.package, site: ext.webSite,
+                      names: controller.availableServers.keys.toList(),
+                      current: controller.currentServerName.value, engines: controller.engines,
+                      quality: controller.serverQualityLabel,
+                      select: (name) {
+                        Navigator.of(sheet).pop();
+                        if (controller.currentServerName.value != name) {
+                          unawaited(controller.switchServer(name));
+                        }
+                      },
+                    )),
+                  ),
+                );
+              },
+            );
+          }),
           if (controller.partySupported)
             WatchPartyButton(session: controller.watchParty),
           // DLNA

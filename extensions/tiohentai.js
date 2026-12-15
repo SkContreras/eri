@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioHentai
-// @version      v0.2.2
+// @version      v0.2.3
 // @author       JiruHub
 // @lang         es
 // @license      MIT
@@ -348,6 +348,12 @@ export default class extends Extension {
 
   _parseServers(html) {
     const out = [];
+    const add = (label, url) => {
+      if (!label || !url || out.some(row => row.url === url)) return;
+      let name = label, n = 1;
+      while (out.some(row => row.name === name)) name = label + " " + (++n);
+      out.push({ name, url });
+    };
     const arr = (html.match(/var\s+videos\s*=\s*(\[[\s\S]*?\])\s*;/i) || [])[1];
     if (!arr) return out;
 
@@ -367,8 +373,7 @@ export default class extends Extension {
           if (!Array.isArray(row)) continue;
           const name = this._clean(row[0]);
           const url = cleanUrl(row[1]);
-          if (!name || !url || out.some((s) => s.name === name)) continue;
-          out.push({ name, url });
+          add(name, url);
         }
         return out;
       }
@@ -380,8 +385,7 @@ export default class extends Extension {
     while ((m = rowRe.exec(arr)) !== null) {
       const name = this._clean(m[1]);
       const url = cleanUrl(m[2]);
-      if (!name || !url || out.some((s) => s.name === name)) continue;
-      out.push({ name, url });
+      add(name, url);
     }
     return out;
   }
