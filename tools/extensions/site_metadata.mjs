@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 const sources = JSON.parse(await readFile('index.json','utf8'));
 const pages = [
   ...sources.map(s => s.package === 'mangadex.org' ? 'https://mangadex.org/' : s.webSite),
-  'https://animeyt.cc/', 'https://somoskudasai.com/page/2/', 'https://okamisamatv.com/category/noticias-anime/page/2/',
+  'https://animeyt.cc/', 'https://okamisamatv.com/category/noticias-anime/page/2/',
   'https://somoskudasai.com/', 'https://okamisamatv.com/category/noticias-anime/',
   'https://somoskudasai.com/feed/', 'https://okamisamatv.com/category/noticias-anime/feed/'
 ];
@@ -15,7 +15,12 @@ async function inspect(page) {
   const label = url.hostname + url.pathname;
   const signal = AbortSignal.timeout(14000);
   try {
-    const res = await fetch(url,{redirect:'manual',signal,headers:{'User-Agent':'Sameeri/1.0 (+https://github.com/SkContreras/eri)'}});
+    let res = await fetch(url,{redirect:'manual',signal,headers:{'User-Agent':'Sameeri/1.0 (+https://github.com/SkContreras/eri)'}});
+    if (res.status === 301 || res.status === 302) {
+      const next = new URL(res.headers.get('location'),url);
+      if (next.origin === url.origin && !next.username && !next.password)
+        res = await fetch(next,{redirect:'manual',signal});
+    }
     if (!res.ok) {
       const redirect=res.headers.get('location');
       console.log(label,res.status,redirect ? new URL(redirect,url).hostname : '');
@@ -28,6 +33,16 @@ async function inspect(page) {
       if(html.length>1500000) break;
     }
     if (['somoskudasai.com','okamisamatv.com'].includes(url.hostname)) {
+      const tags = [...html.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/gi)].map(m=>m[0]);
+      const groups = tags.map(x => [
+        x.match(/<h([1-6])/i)?.[1],
+        x.match(/<h[1-6][^>]*>\s*<a/i)?'inner':'outer',
+        [...x.matchAll(/<a\s[^>]*?href=["']([^"']+)["']/gi)].map(m=>new URL(m[1],url).pathname.split('/').filter(Boolean).length).join(':'),
+        x.match(/<img[^>]*?src=["']([^"']+)["']/i)?.[1]?.split('/')[2]?.slice(0,50)
+      ].join('|'));
+      const navigation = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>new URL(m[1],url)).filter(y=>y.hostname===url.hostname&&/^\/[a-z-]{2,24}\/?$/.test(y.pathname)).map(y=>y.pathname);
+      console.log(label,JSON.stringify({groups:[...new Set(groups)].slice(0,8),sections:[...new Set(navigation)].slice(0,18)}));
+
       const sample = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/i)?.[0] || '';
       const structure = [...sample.matchAll(/<(article|div|h[1-5]|time|a|span|img|figure)\b([^>]+)>/gi)]
         .slice(0,18).map(m=>m[1]+'.'+(m[2].match(/class=["']([a-zA-Z0-9 _-]+)["']/i)?.[1]||'').slice(0,35));
