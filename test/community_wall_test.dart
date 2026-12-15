@@ -19,7 +19,41 @@ class _Community extends Community {
   };
 }
 
+class _Contacts extends Community {
+  _Contacts() { code='ABCDEF123456'; }
+  int reads = 0;
+  void changed(bool accepted) {
+    contacts = accepted ? [{'kind':'friend','code':'000000000001'}] : [];
+    notifyListeners();
+  }
+  @override
+  Future<Json> forum(String action,Json args) async {
+    reads++;
+    return {'feedVersion':2,'entries':[{...friend.row,'isFriend':friends.isNotEmpty}]};
+  }
+}
+
 void main() {
+  testWidgets('friends update while the wall stays open without polling on unrelated changes', (tester) async {
+    final community = _Contacts();
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:NewsPage(
+      community:community,sources:const [],
+    ))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Friends'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo #Anime'),findsNothing);
+    community.changed(true);
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo #Anime'),findsOneWidget);
+    community.changed(true);
+    await tester.pumpAndSettle();
+    expect(community.reads,2);
+    community.changed(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo #Anime'),findsNothing);
+    expect(community.reads,3);
+  });
   test('friends and follows do not depend on display names or network order', () {
     final source = NewsExtension.fromJson({
       'name':'Kudasai', 'home':'https://somoskudasai.com/', 'article':'article',

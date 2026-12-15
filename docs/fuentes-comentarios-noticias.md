@@ -1,6 +1,6 @@
 # Fuentes, comentarios y noticias de Eri
 
-Revisión del 15 de diciembre de 2026. Estas mejoras se prepararon después de la versión 0.1.15. Para probarlas se necesita la aplicación de esta rama y sus extensiones actualizadas.
+Revisión del 15 de diciembre de 2026. Estas mejoras corresponden a la versión 0.1.16. Actualiza también las extensiones instaladas desde su repositorio.
 
 ## Qué puede cambiar cada persona
 

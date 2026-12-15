@@ -880,6 +880,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _metadataAccount() {
     final value = _setting(SettingKey.tmdbKey,'');
     final managed = value == TmdbCredential.managed;
+    final locked = value.isEmpty && JiruHubStorage.credentialPending(SettingKey.tmdbKey);
     return SettingsSection(icon:Icons.movie_filter_outlined,
       title:_t('Metadatos opcionales','Optional metadata'),
       subTitle:_t('AniList y Jikan funcionan sin clave personal según tus permisos de catálogo.',
@@ -892,8 +893,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? _t('Conexión directa con tu credencial.','Direct connection with your credential.')
                   : _t('Al activar, Eri y TMDB reciben consultas de títulos, idioma e identificadores. No necesitas una cuenta de TMDB.',
                     'When enabled, Eri and TMDB receive title searches, language and identifiers. No TMDB account required.')),
-          trailing:Text(value.isNotEmpty ? _t('Desactivar','Disable') : _t('Usar Eri','Use Eri')),
-          onTap:_checkingTmdb ? null : _sharedTmdb,
+          trailing:locked ? const Icon(Icons.lock_outline) :
+              Text(value.isNotEmpty ? _t('Desactivar','Disable') : _t('Usar Eri','Use Eri')),
+          onTap:_checkingTmdb || locked ? null : _sharedTmdb,
         ),
         if (JiruHubStorage.credentialPending(SettingKey.tmdbKey)) _keyringNotice(SettingKey.tmdbKey),
         Material(type:MaterialType.transparency,child:ExpansionTile(
@@ -905,7 +907,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ? null : _t('Revisa la clave o el token de lectura.','Check the key or read token.'),
               buildSubtitle: () => 'settings.tmdb-key-subtitle'.i18n,
               obscureText: true,
-              onChanged: _saveTmdbCredential,enabled:!_checkingTmdb,
+              onChanged: _saveTmdbCredential,enabled:!_checkingTmdb && !locked,
               buildText: () =>
                   managed ? '' : value,
             ),

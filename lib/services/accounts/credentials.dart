@@ -90,7 +90,12 @@ class AccountCredentials {
         }
       } catch (_) {
         unawaited(_delete(slot));
-        if (migration) rethrow;
+        // Never destroy an existing keyring entry to replace it with a
+        // temporary one while the system keyring is unavailable.
+        if (migration || (old is String && old.startsWith(_prefix))) {
+          pending.add(key);
+          rethrow;
+        }
         temporary = true;
         ref = _volatile + id;
       }

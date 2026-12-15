@@ -11,7 +11,7 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 
 ## Almacenamiento por perfil
 
-La aplicación guarda las credenciales de AniList y TMDB personal en el llavero del sistema. Al iniciar, intenta migrar las entradas antiguas. Verifica la escritura antes de sustituir el valor por una referencia aleatoria. Si falla la migración, el valor anterior sigue en su ubicación original hasta que se complete. Las credenciales nuevas se mantienen en memoria si falla el llavero. La sección de cuentas muestra un aviso y permite olvidar la entrada. Desvincular elimina la referencia e intenta borrar la entrada del llavero. Si estaba bloqueado, la entrada huérfana puede requerir limpieza en el sistema.
+La aplicación guarda las credenciales de AniList y TMDB personal en el llavero del sistema. Al iniciar, intenta migrar las entradas antiguas. Verifica la escritura antes de sustituir el valor por una referencia aleatoria. Si falla la migración, el valor anterior sigue en su ubicación original hasta que se complete. Si falla el llavero, una cuenta nueva puede usarse durante la sesión. Si ya hay una credencial guardada en el llavero, Eri conserva la referencia original hasta que se pueda verificar el reemplazo o el usuario elija olvidarla. La sección de cuentas muestra un aviso y permite olvidar la entrada. Desvincular elimina la referencia e intenta borrar la entrada del llavero. Si estaba bloqueado, la entrada huérfana puede requerir limpieza en el sistema.
 
 ## Preparar la autorización de AniList en escritorio
 

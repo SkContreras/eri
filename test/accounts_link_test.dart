@@ -77,6 +77,25 @@ void main() {
     expect(box.data['tmdb'],TmdbCredential.managed);
   });
 
+  test('a locked keyring cannot lose the saved session during replacement', () async {
+    final ring = _Ring();
+    final box = _Box();
+    final session = AccountCredentials(box, 'a', storage: ring);
+    await session.save('token','saved',extra:{'user':'one'});
+    final reference = box.data['token'];
+    ring.locked = true;
+    final locked = AccountCredentials(box,'a',storage:ring);
+    await locked.restore('token');
+    expect(locked.value('token'),isEmpty);
+    await expectLater(locked.save('token','new',extra:{'user':'two'}),throwsStateError);
+    expect(box.data,{'token':reference,'user':'one'});
+    ring.locked = false;
+    final restart = AccountCredentials(box,'a',storage:ring);
+    await restart.restore('token');
+    expect(restart.value('token'),'saved');
+    expect(ring.items.length,1);
+  });
+
   test('managed TMDB never sends a client credential or query in the URL',() async {
     final dio=Dio(BaseOptions(baseUrl:TmdbCredential.baseUrl));
     late RequestOptions seen;

@@ -43,6 +43,10 @@ class _NewsPageState extends State<NewsPage> {
   int generation = 0;
   bool ready = false, reading = false, more = false, forumFailed = false;
   bool? supportsAuthors;
+  String _friends = '';
+  bool _reloadFriends = false;
+  String get _friendList => (c.friends.map((row) => row['code'])
+      .whereType<String>().toList()..sort()).join(',');
   bool get es => Localizations.localeOf(context).languageCode == 'es';
   String t(String a, String b) => es ? a : b;
   ColorScheme get colors => Theme.of(context).colorScheme;
@@ -57,7 +61,20 @@ class _NewsPageState extends State<NewsPage> {
   }
 
   void _identity() {
-    if (c.code == prefs.owner) return;
+    if (c.code == prefs.owner) {
+      final friends = _friendList;
+      if (_friends == friends) return;
+      _friends = friends;
+      if (!ready || !c.linked) return;
+      // Only membership changes require a refresh. Ignore presence, unread
+      // counts and ordering changes. Coalesce changes during an active read.
+      if (reading) {
+        _reloadFriends = true;
+      } else {
+        unawaited(_social());
+      }
+      return;
+    }
     prefs = WallPrefs(c.code);
     search.clear();
     _start();
@@ -65,6 +82,8 @@ class _NewsPageState extends State<NewsPage> {
 
   Future<void> _start() async {
     final token = ++generation;
+    _friends = _friendList;
+    _reloadFriends = false;
     for (final request in tokens.values) { request.cancel(); }
     tokens.clear();
     setState(() {
@@ -135,7 +154,13 @@ class _NewsPageState extends State<NewsPage> {
     } catch (_) {
       if (mounted && generation == token) setState(() => forumFailed = true);
     } finally {
-      if (mounted && generation == token) setState(() => reading = false);
+      if (mounted && generation == token) {
+        setState(() => reading = false);
+        if (_reloadFriends) {
+          _reloadFriends = false;
+          unawaited(_social());
+        }
+      }
     }
   }
 
