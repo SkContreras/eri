@@ -126,6 +126,15 @@ class WallPrefs {
         counts[tag] = (counts[tag] ?? 0) + 1;
       }
     }
+    // Prefer the plain category when a hashtag names the same topic.
+    // A search for Cine includes both Cine and #Cine.
+    for (final tag in counts.keys.where((s) => s.startsWith('#')).toList()) {
+      final category = counts.keys.where((s) =>
+          s.toLowerCase() == tag.substring(1).toLowerCase()).firstOrNull;
+      if (category != null) {
+        counts[category] = counts[category]! + counts.remove(tag)!;
+      }
+    }
     final ranked = counts.keys.toList()..sort((a,b) =>
         counts[a] == counts[b] ? a.compareTo(b) : counts[b]!.compareTo(counts[a]!));
     return ranked.take(6).toList();

@@ -295,7 +295,8 @@ class _NewsPageState extends State<NewsPage> {
   Widget _action(IconData icon, String label, VoidCallback run, {bool active = false}) =>
       TextButton.icon(onPressed: run,
         style: TextButton.styleFrom(foregroundColor: active ? colors.primary : colors.onSurface,
-          padding: const EdgeInsets.symmetric(horizontal: 8), textStyle: const TextStyle(fontSize: 13)),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13)),
         icon: Icon(icon, size: 17), label: Text(label));
 
   Widget _author(Widget avatar, String name, String detail, Widget? end) => Row(children: [
@@ -399,7 +400,7 @@ class _NewsPageState extends State<NewsPage> {
       for (final f in feeds)
         SwitchListTile.adaptive(
           dense: true, contentPadding: EdgeInsets.zero,
-          title: Text(f.source.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          title: Text(f.source.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           secondary: SourceIcon(f.source.name, f.source.resolve(f.source.icon, image: true)?.toString(),
               size: 24, enabled: prefs.enabled(f.source)),
           value: prefs.enabled(f.source),
@@ -465,6 +466,7 @@ class _NewsPageState extends State<NewsPage> {
       Expanded(child: TextField(controller: search, onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
           hintText: t('Buscar en el muro','Search the feed'),
+          hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
           prefixIcon: const Icon(Icons.search, size: 19),
           isDense: true, filled: true, border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -598,7 +600,7 @@ class _NewsPageState extends State<NewsPage> {
             child: wide ? Column(children: [
               _header(true),
               Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: timeline), const SizedBox(width: 18), SizedBox(width: 282, child: _rail(topics)),
+                Expanded(child: timeline), const SizedBox(width: 18), SizedBox(width: 294, child: _rail(topics)),
               ])),
             ]) : timeline);
         }))));

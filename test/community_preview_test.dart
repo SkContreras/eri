@@ -88,6 +88,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Comunidad y noticias'),findsOneWidget);
     expect(find.byType(RawImage),findsWidgets);
+    // TextButton must retain the application font when overriding size.
+    final save = find.text('Guardar').first;
+    expect(DefaultTextStyle.of(tester.element(save)).style.fontFamily,'PreviewSans');
     expect(tester.takeException(),isNull);
     final boundary=key.currentContext!.findRenderObject() as RenderRepaintBoundary;
     await tester.runAsync(() async {

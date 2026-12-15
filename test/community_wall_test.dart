@@ -43,6 +43,7 @@ void main() {
     expect(mix(WallFilter.news,'cine'),[story]);
     expect(mix(WallFilter.saved),hasLength(2));
     expect(restored.topics(mix(WallFilter.all)).first,'#Anime');
+    expect(restored.topics([story,WallPost({'text':'#cine'})]),['Cine']);
     restored.disabled.add(source.home.host);
     expect(mix(WallFilter.news),isEmpty);
     final unsafe = WallPrefs(null)..restore({'links':[
