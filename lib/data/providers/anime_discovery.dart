@@ -1,3 +1,6 @@
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/data/services/detail_ranking.dart';
+import 'package:jiruhub/data/services/detail_cover_hash.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -323,6 +326,7 @@ class AnimeDiscovery {
     id idMal isAdult format status episodes startDate{year month day} nextAiringEpisode{episode}
     title{romaji english native userPreferred} synonyms
     coverImage{large extraLarge} bannerImage description(asHtml:false) duration
+    genres averageScore studios(isMain:true){nodes{name}}
     relations{edges{relationType node{id type isAdult}}}
   ''';
 
@@ -372,7 +376,7 @@ class AnimeDiscovery {
 
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {
     if(id<=0||!metadataEnabled)return null;
-    final value=await _cached('series.installment.v2.$id',(token) async {
+    final value=await _cached('series.installment.v3.$id',(token) async {
       final result=await _query(r'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){'
         +_seriesFields+'}}',{'id':id},token,stage:'series');
       final row=result?['Media'];
@@ -381,14 +385,13 @@ class AnimeDiscovery {
     return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
   }
 
-  static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title,
-      {Set<int> detailCounts=const {},int? artworkId,String? date,int? count}) async {
+  static Future<List<Map<Object?,Object?>>?> _seriesCandidates(String title) async {
     if(title.trim().isEmpty||title.length>200||!metadataEnabled)return null;
     final query=AnimeTitleEvidence.withoutYear(title);
     if(query.isEmpty)return null;
     // Cache candidates, not a decision tied to one source's evidence.
     final key=sha256.convert(utf8.encode(query.toLowerCase()));
-    final value=await _cached('series.title.v3.$key',(token) async {
+    final value=await _cached('series.title.v4.$key',(token) async {
       final result=await _query(r'query($q:String!){Page(page:1,perPage:12){media(search:$q,type:ANIME,isAdult:false){'
         +_seriesFields+'}}}',{'q':query},token,stage:'series');
       final page=result?['Page'];
@@ -396,16 +399,44 @@ class AnimeDiscovery {
       return rows is List<Object?>?rows:null;
     },recommendation:false,ttl:const Duration(days:7));
     if(value is! List||!metadataEnabled)return null;
+    return value.whereType<Map<Object?,Object?>>().toList();
+  }
+
+  static Future<Map<Object?,Object?>?> seriesInstallmentByTitle(String title,
+      {Set<int> detailCounts=const {},int? artworkId,String? date,int? count,
+       ExtensionDetail? detail,int? reportedId,bool Function()? current,
+       void Function(List<OfficialInstallment>)? onConflict}) async {
+    final source=detail??ExtensionDetail(title:title);
+    bool active()=>metadataEnabled&&(current?.call()??true);
     final rows=<int,Map<Object?,Object?>>{};
-    final candidates=<OfficialInstallment>[];
-    for(final row in value.whereType<Map<Object?,Object?>>()){
-      final parsed=OfficialInstallment.decode(row);
-      if(parsed!=null){rows[parsed.id]=row;candidates.add(parsed);}
+    List<RankedRelease> ranked=const [];
+    final names=<String>{title,...source.altTitles}.map(AnimeTitleEvidence.withoutYear)
+      .where((name)=>name.isNotEmpty&&name.length<=200).toSet();
+    for(final name in names.take(3)){
+      if(!active())return null;
+      final values=await _seriesCandidates(name);
+      if(!active())return null;
+      for(final row in values??const <Map<Object?,Object?>>[]){
+        final parsed=OfficialInstallment.decode(row);
+        if(parsed!=null)rows[parsed.id]=row;
+      }
+      ranked=DetailRanking.rank(rows.values.map(OfficialInstallment.decode).whereType<OfficialInstallment>(),
+        source,detailCounts:detailCounts,artworkId:artworkId,date:date,count:count);
+      if(ranked.isNotEmpty)break;
     }
-    final selected=OfficialInstallment.resolveTitle(candidates,title,
-      detailCounts:detailCounts,hint:artworkId,date:date,count:count);
-    final row=rows[selected?.id];
-    return row!=null&&metadataEnabled?await _enrichSeries(row):null;
+    var chosen=DetailRanking.decide(ranked);
+    if(chosen==null&&ranked.length>=2&&ranked.length<=3&&ranked.every((r)=>r.eligible)){
+      final id=await DetailCoverHash.match(source,ranked.map((e)=>e.release).toList());
+      if(!active())return null;
+      chosen=ranked.where((e)=>e.release.id==id).firstOrNull?.release;
+    }
+    if(chosen==null||reportedId!=null&&reportedId!=chosen.id){
+      if(ranked.isNotEmpty&&active())onConflict?.call(ranked.take(3).map((e)=>e.release).toList());
+      return null;
+    }
+    final row=rows[chosen.id];
+    if(row==null||!active())return null;
+    return _enrichSeries(row);
   }
 
   static Future<Map<dynamic, dynamic>?> lookup(String title, {bool recommendation = true}) async {

@@ -94,6 +94,7 @@
     "cast": "演員",
     "additional-info": "額外資訊",
     "get-lastest-data-error": "無法獲取最新數據",
+    "modify-anilist-binding": "修改 AniList 绑定",
     "modify-tmdb-binding": "修改 TMDB 绑定",
     "no-tmdb-data": "未匹配到 TMDB 數據，请自行綁定數據",
     "tmdb-key-missing": "TMDB API Key 丢失，請前往設置填寫"

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -5,6 +6,22 @@ import 'package:jiruhub/models/extension.dart';
 /// Reuses a locally corroborated Home identity as lookup evidence. It is still
 /// revalidated against the fresh official release before publishing a graph.
 abstract final class DetailMetadataIdentity {
+  /// Loading the source itself does not wait on this enrichment. A cached
+  /// TMDB ID is independent, but an unbound request must wait for AniList.
+  static Future<void> enrich({
+    required bool saved,
+    required Future<void> Function() official,
+    required Future<void> Function() stored,
+    required Future<void> Function() search,
+    required bool Function() current,
+  }) async {
+    if (saved) unawaited(stored().catchError((Object _) {}));
+    await official();
+    if (!saved && current()) await search();
+  }
+
+  static bool usesUnifiedCatalog({required bool android}) => !android;
+
   static int? homeId(
     Object? saved,
     ExtensionDetail detail, {

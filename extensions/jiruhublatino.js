@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         JiruHub Latino
-// @version      v0.3.8
+// @version      v0.3.9
 // @discoverFilters true
 // @author       jephMD
 // @lang         es
@@ -194,7 +194,10 @@ export default class extends Extension {
         }));
       }
     }
-    return { title: anime.title, cover: anime.cover, desc: anime.description || "", episodes: episodesOut };
+    return { title: anime.title, cover: anime.cover, desc: anime.description || "", episodes: episodesOut,
+      releaseDate: anime.releaseDate || anime.year || null, altTitles: anime.altTitles || anime.synonyms || [],
+      format: anime.format, status: anime.status, anilistId: anime.anilistId, malId: anime.malId,
+      episodeCount: anime.episodeCount };
   }
 
   async _getTeraboxCreds() {

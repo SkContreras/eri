@@ -1,9 +1,25 @@
 /// Conservative title variants. No edit distance, substring matches or
 /// removal of season, part, movie or remake markers.
 abstract final class AnimeTitleEvidence {
+  // Only entire bracketed labels. Never strip numbers, years or release markers.
+  static final _noise = RegExp(
+    r'[\[(]\s*(?:(?:audio\s+)?latino|(?:sub(?:titulado)?|dub(?:bed)?)'
+    r'(?:\s+(?:espa[nñ]ol|es|eng|english|latino))?|espa[nñ]ol|audio\s+dual|dual\s+audio|'
+    r'(?:full\s*)?hd|fhd|uhd|bd(?:rip)?|blu-?ray|(?:360|480|720|1080|1440|2160)p|4k|'
+    r'uncensored|sin\s+censura|tv)\s*[\])]',caseSensitive:false);
+  static String clean(String title) => title.replaceAll(_noise,' ').replaceAll(RegExp(r'\s+'),' ').trim();
+  static const romans = ['','I','II','III','IV','V','VI','VII','VIII','IX','X',
+    'XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX'];
+  static final roman = RegExp(r'\s+(XX|X(?:IX|IV|V?I{0,3})|IX|IV|VI{0,3}|II|III)(?=\s*(?:(?:[Pp]art[e]?|[Cc]our)\s*\d{1,2})?$)');
+  static String normalizeRoman(String input) => input.replaceAllMapped(roman,(m){
+    final n=romans.indexOf(m[1]!);
+    if(n<2||RegExp(r'\b(?:part|parte|cour|movie|ova|season|temporada)$',caseSensitive:false)
+       .hasMatch(input.substring(0,m.start)))return m[0]!;
+    return ' Season $n';
+  });
   static final _year = RegExp(r'\s*[\[(](19\d{2}|20\d{2})[\])]\s*$');
-  static int? year(String title) => int.tryParse(_year.firstMatch(title)?.group(1) ?? '');
-  static String withoutYear(String title) => title.replaceFirst(_year, '').trim();
+  static int? year(String title) => int.tryParse(_year.firstMatch(clean(title))?.group(1) ?? '');
+  static String withoutYear(String title) => clean(title).replaceFirst(_year, '').trim();
 
   static final _folds = <RegExp, String>{
     RegExp('[áàâäãåā]'): 'a', RegExp('[éèêëē]'): 'e', RegExp('[íìîïī]'): 'i',
@@ -11,7 +27,8 @@ abstract final class AnimeTitleEvidence {
   };
   static final _symbols = RegExp(r'[+&]');
   static String variant(String title) {
-    var value = String.fromCharCodes(title.runes.map((c) =>
+    final cleaned=normalizeRoman(clean(title)).replaceAll('×',' x ');
+    var value = String.fromCharCodes(cleaned.runes.map((c) =>
         c >= 0xff01 && c <= 0xff5e ? c - 0xfee0 : c == 0x3000 ? 32 : c))
         .toLowerCase().trim();
     for (final entry in _folds.entries) {
@@ -77,6 +94,13 @@ abstract final class AnimeTitleEvidence {
     final known = aliases.map((alias) => _season.firstMatch(variant(withoutYear(alias)))?.group(1))
         .whereType<String>().toSet();
     return known.isEmpty || known.contains(season);
+  }
+
+  static bool samePremiere(String? a,String? b) {
+    if(a==null||b==null||a.length!=10||b.length!=10)return false;
+    final first=DateTime.tryParse('${a}T00:00:00Z'), second=DateTime.tryParse('${b}T00:00:00Z');
+    return first!=null&&second!=null&&first.toIso8601String().startsWith(a)&&
+      second.toIso8601String().startsWith(b)&&first.difference(second).inDays.abs()<=2;
   }
 
   static bool datesAgree(String a,String b) =>

@@ -29,7 +29,8 @@ class EpisodeOrdinal {
   static final _special=RegExp(r'^(?:s|special|especial|ova|oad)\s*0*(\d{1,4})$',caseSensitive:false);
   static final _single=RegExp(r'^(?:(?:episodio|episode|ep\.?|cap[ií]tulo|cap\.?)\s*)?(\d{1,5})(?:[.,](\d{1,3}))?$',caseSensitive:false);
   static EpisodeOrdinal? parse(String value,{bool specialGroup=false}){
-    final text=value.trim();
+    final text=value.trim().replaceFirst(RegExp(r'^(?:recap|resumen)\s+(?=\d+[.,]\d+$)',caseSensitive:false),'')
+        .replaceFirst(RegExp(r'(?<=\d[.,]\d)\s*(?:[-:]\s*)?\(?(?:recap|resumen)\)?$',caseSensitive:false),'');
     final special=_special.firstMatch(text);
     if(special!=null){
       final n=int.parse(special.group(1)!);

@@ -36,7 +36,8 @@ typedef ScenePlaybackResolver =
 typedef ScenePlaybackNavigation = Future<void> Function(BuildContext context, ScenePlaybackDestination destination);
 
 class IdentifyAnimePage extends StatefulWidget {
-  const IdentifyAnimePage({super.key, this.lookup, this.resolvePlayback, this.openPlayback});
+  const IdentifyAnimePage({super.key, this.lookup, this.resolvePlayback, this.openPlayback,this.binding=false});
+  final bool binding;
 
   /// Optional dependencies keep the image-input and navigation flow testable.
   /// The page owns the supplied lookup and closes it on disposal.
@@ -386,7 +387,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: Key('scene-match-$index'),
-        onTap: _busy ? null : () => _openMatch(match),
+        onTap: _busy||widget.binding ? null : () => _openMatch(match),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -483,7 +484,12 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  FilledButton.tonalIcon(
+                  if(widget.binding)FilledButton.icon(
+                    key:Key('scene-bind-$index'),
+                    onPressed:_busy?null:()=>Navigator.of(context).pop(match.anilistId),
+                    icon:const Icon(Icons.link),
+                    label:Text(_t('Usar en esta ficha','Link this title')),
+                  )else FilledButton.tonalIcon(
                     key: Key('scene-watch-$index'),
                     onPressed: _busy ? null : () => _openMatch(match),
                     icon: opening

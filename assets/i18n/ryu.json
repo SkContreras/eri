@@ -97,6 +97,7 @@
     "cast": "キャスト",
     "additional-info": "ちいかじょうほう",
     "get-lastest-data-error": "さいしんデータぬしゅとぅくんかいしっぺーさびたん",
+    "modify-anilist-binding": "AniListバインディングへいるかん",
     "modify-tmdb-binding": "TMDBバインディングへいるかん",
     "no-tmdb-data": "TMDBデーターいっちさびらん。じぶんっしデータバインドしみそーれー",
     "tmdb-key-missing": "TMDB APIキーぬあいびらん、しっていからんかいゅうりょくしみそーれー"

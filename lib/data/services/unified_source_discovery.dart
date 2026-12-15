@@ -61,7 +61,7 @@ abstract final class UnifiedSourceDiscovery {
     bool active(ExtensionService runtime)=>running()&&runtime.isAvailable&&
       identical(ExtensionUtils.runtimes[runtime.extension.package],runtime)&&!runtime.extension.nsfw;
     final cachedByPackage=UnifiedCatalogStore.knownSourcesByPackage(
-      structure.root.id,runtimes.map((r)=>r.extension.package));
+      structure.root.id,runtimes.map((r)=>r.extension.package),recheck:true);
     final seen=<CatalogSourceKey>{origin.key};
     final queue=runtimes.iterator;
     Future<void> worker()async{
@@ -133,11 +133,16 @@ abstract final class UnifiedSourceDiscovery {
             final detail=await detailFor(row.url);
             if(!active(runtime))continue;
             final artwork=DiscoverIdentityIndex.artworkAniListId(detail.cover);
-            if(artwork!=null&&artwork!=row.release)continue;
+            if(artwork!=null&&artwork!=row.release||
+                detail.anilistId!=null&&detail.anilistId!=row.release)continue;
+            if(UnifiedCatalogStore.releaseFor(key.package,key.url,title:detail.title)!=row.release)continue;
             final source=CatalogSourceDetail(package:key.package,version:runtime.extension.version,
               name:runtime.extension.name,url:key.url,detail:detail,releaseHint:row.release,verifiedRelease:true);
             final identified=UnifiedEpisodeCatalog.identify(structure,source);
             if(identified!=null&&seen.add(key)){
+              await UnifiedCatalogStore.revalidate(key.package,key.url,detail);
+              if(!active(runtime))continue;
+              acceptedReleases.add(identified.id);
               if(detailRevision==CatalogDetailCache.shared.revision)CatalogDetailCache.shared.put(runtime,row.url,detail,finished:identified.finished);
               onFound(source);
             }
