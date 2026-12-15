@@ -21,3 +21,30 @@ test('web hand-off supports titles, episodes and posts with no automatic launch'
     assert.equal(open(path).status,404);
   }
 });
+
+test('Vercel rewrites keep the public path authoritative', async () => {
+  for (const [path, destination] of [
+    ['/post/123?route=post/123&id=123', 'sameeri://post/123'],
+    ['/anime/1?q=A&route=anime/1&id=1', 'sameeri://anime/1?q=A'],
+    ['/anime/1/2?q=A&route=anime/1/2&id=1&episode=2', 'sameeri://anime/1/2?q=A'],
+    ['/post/123?route=post%2F123', 'sameeri://post/123'],
+    ['/anime/1?q=A&route=anime/1', 'sameeri://anime/1?q=A'],
+    ['/anime/1/2?route=anime/1/2&q=A', 'sameeri://anime/1/2?q=A'],
+  ]) {
+    const response = open(path);
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes('href="' + destination + '"'));
+  }
+  for (const path of [
+    '/post/123?route=post/123&id=124',
+    '/post/123?route=post/123&id=123&id=123',
+    '/post/123?route=post/123&episode=1',
+    '/anime/1/2?q=A&route=anime/1/2&id=1&episode=3',
+    '/anime/1/2?q=A&episode=2',
+    '/post/123?route=post/124',
+    '/post/123?route=post/123&route=post/123',
+    '/anime/1/2?q=A&route=anime/1',
+    '/api/share?route=post/1&route=post/2',
+    '/post/123?route=post/123&cmd=test',
+  ]) assert.equal(open(path).status, 404);
+});
