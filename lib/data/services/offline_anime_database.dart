@@ -44,10 +44,10 @@ abstract final class OfflineAnimeDatabase {
     }catch(_){}
   }
   static Future<OfflineIdentityMatch?> resolve(String title,{int? year,int? count,int? hint,
-      String? type,int? verifiedId})async{
+      String? type,int? verifiedId,Iterable<String> altTitles=const [],int? malId})async{
     await initialize();
     final index=_index;
-    final match=index==null?null:await index.resolve(title,year:year,count:count,hint:hint,type:type,verifiedId:verifiedId);
+    final match=index==null?null:await index.resolve(title,year:year,count:count,hint:hint,type:type,verifiedId:verifiedId,altTitles:altTitles,malId:malId);
     return identical(index,_index)?match:null;
   }
   static Future<OfflineAnimeIdentity?> byId(String provider,int id)async{
@@ -124,7 +124,7 @@ abstract final class OfflineAnimeDatabase {
       if(raw is! Map||raw['tag_name'] is! String||raw['assets'] is! List)throw const FormatException('Invalid release');
       final tag=raw['tag_name'] as String;
       if(!RegExp(r'^\d{4}-\d{1,2}$').hasMatch(tag))throw const FormatException('Invalid release tag');
-      final assets=(raw['assets'] as List).whereType<Map>().where((a)=>a['name']==_asset).toList();
+      final assets=(raw['assets'] as List).whereType<Map<Object?,Object?>>().where((a)=>a['name']==_asset).toList();
       if(assets.length!=1)throw const FormatException('Missing JSONL release');
       final asset=assets.single,digest=asset['digest'],size=asset['size'];
       if(digest is! String||!RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(digest)||

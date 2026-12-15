@@ -97,6 +97,7 @@
     "cast": "キャスト",
     "additional-info": "追加情報",
     "get-lastest-data-error": "最新データの取得に失敗しました",
+    "modify-anilist-binding": "AniListバインディングを変更",
     "modify-tmdb-binding": "TMDBバインディングを変更",
     "no-tmdb-data": "TMDBデータは一致していません。自分でデータをバインドしてください",
     "tmdb-key-missing": "TMDB APIキーがありません、設定から入力してください"

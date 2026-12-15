@@ -157,6 +157,8 @@
     "edit-code": "Código de edición"
   },
   "extension-repo": {
+    "verification-error": "No se pudo verificar la extensión. Actualiza el repositorio e inténtalo de nuevo.",
+    "bundled": "Mostrando las extensiones incluidas con la aplicación. Actualiza para buscar versiones nuevas.",
     "error": "¡Ha ocurrido un error!",
     "error-tips": "Por favor, verifica tu conexión de red o la dirección del repositorio",
     "empty": "El repositorio está vacío",
@@ -385,6 +387,7 @@
     "cast": "Reparto",
     "additional-info": "Información adicional",
     "get-lastest-data-error": "No se pudieron obtener los datos más recientes",
+    "modify-anilist-binding": "Modificar enlace a AniList",
     "modify-tmdb-binding": "Modificar enlace a TMDB",
     "no-tmdb-data": "No hay datos de TMDB coincidentes, por favor, enlaza los datos tu mismo/a",
     "tmdb-key-missing": "Falta la clave de la API de TMDB, por favor, rellenala en los ajustes",

@@ -14,6 +14,7 @@ En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o regi
 
 | Acceso en la barra | Cómo usarlo |
 | --- | --- |
+| Comunidad | Abre publicaciones, debates y memes. Consulta las tendencias y las recomendaciones de la comunidad. |
 | Amigos y solicitudes | Abre el enlace del perfil o escribe su alias en la búsqueda. Revisa el perfil antes de pulsar **Enviar solicitud**. También sirven los códigos de amistad anteriores. |
 | Notificaciones | Revisa solicitudes, aceptaciones, mensajes nuevos e invitaciones. Puedes aceptar o descartar cada solicitud recibida. |
 | Mensajes | Elige una amistad confirmada para conversar. Los mensajes son de texto y tienen un máximo de 1.000 caracteres. El servicio conserva los últimos 100 de cada conversación y retira a diario los de más de 30 días. |
@@ -25,6 +26,14 @@ En **Ajustes → Comunidad** puedes activar **Mostrarme en línea**. Solo tus am
 
 Las invitaciones entre amigos duran hasta diez minutos y caducan al cerrar la sala. **Eliminar amistad** retira las invitaciones mutuas y borra la conversación de ambos. **Eliminar perfil social** borra tu ficha, imágenes, solicitudes, amistades, invitaciones y conversaciones. Puedes cerrar la sesión del proveedor por separado. Tu biblioteca se conserva. Lee la [política de privacidad](https://skcontreras.github.io/eri/privacidad/) antes de compartir información personal.
 
+## Compartir, comentar y valorar en la 0.1.15
+
+- Pulsa **Comunidad → Nueva publicación**. Escribe hasta 1.500 caracteres y, si quieres, adjunta un JPG, PNG o WebP. Revisa la vista previa antes de publicar. La aplicación convierte una sola imagen en PNG de 480 × 480 y conserva su proporción. Abre el debate para ver la imagen completa.
+- En una ficha identificada en AniList, pulsa **Comunidad** para entrar al hilo del título. En una tarjeta de episodio, pulsa el icono de conversación para comentar solo ese capítulo. Los episodios sin numeración fiable se quedan fuera para evitar mezclar capítulos. Pulsa **Respuestas** para leer un hilo o contestar.
+- **Compartir** permite copiar un enlace o elegir a un amigo para enviárselo por chat. La dirección incluye el identificador y el título de AniList con el número de episodio, si corresponde, o únicamente el número de publicación. El destinatario puede abrir Eri y elegir si desea reproducir. Eri busca el capítulo en sus fuentes habilitadas y ofrece la búsqueda manual si no lo identifica.
+- Puedes votar de una a cinco estrellas por título, cambiar el voto o retirarlo. Cada perfil aporta un voto vigente. **Tendencias** cuenta los votos vigentes añadidos o modificados en siete días. **Recomendaciones** ordena los títulos por su media ponderada con cinco votos iniciales de tres estrellas y muestra los que superan tres. La media visible usa solo votos reales.
+- El menú de una publicación o comentario permite eliminar el contenido propio o reportar y ocultar el ajeno. El equipo de moderación puede revisar reportes, retirar contenido o descartar un reporte. Eliminar un comentario con respuestas deja un marcador. Al retirar una publicación se cierra el acceso a su debate.
+
 ## Personalizar la reproducción y Discord
 
 En los controles del reproductor nativo de escritorio abre el panel de ajustes. Elige **Ajustar**, **Recortar** o **Estirar**, atenúa la imagen hasta un 60 % y decide si se ocultan los controles a los 2, 3, 5 u 8 segundos. Puedes ajustar el tamaño y el fondo de los subtítulos de texto. Algunas pistas integran su propio diseño. Estos ajustes son locales.
@@ -35,22 +44,28 @@ Para mostrar lo que ves, abre Discord de escritorio y activa **Compartir activid
 
 1. En Supabase aplica una sola vez el [esquema de perfiles](../tools/profiles/schema.sql), el [esquema de salas](../tools/watch_party/supabase/schema.sql) y la [lista de participantes](../tools/watch_party/supabase/roster.sql). Omite lo que ya esté instalado.
 2. Aplica [devices.sql](../tools/community/devices.sql) y después [social.sql](../tools/community/social.sql). Este último incluye la limpieza periódica de invitaciones. Las bibliotecas nuevas usan una credencial por equipo y un identificador distinto del formato anterior.
-3. Aplica en orden las migraciones de [perfiles y mensajes](../supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql) y [navegación de salas](../supabase/migrations/20261214042125_eri_shared_navigation.sql). Se conservan las operaciones anteriores para los clientes antiguos. Las nuevas tablas están en esquemas privados.
+3. Aplica en orden las migraciones de [perfiles y mensajes](../supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql) y [navegación de salas](../supabase/migrations/20261214042125_eri_shared_navigation.sql). Continúa con [consistencia de Comunidad](../supabase/migrations/20261214090000_community_consistency.sql) y [espera de participantes](../supabase/migrations/20261214090100_party_readiness.sql). Termina con [el foro de Comunidad](../supabase/migrations/20261215010000_community_forum.sql). Comprueba los nombres y el esquema instalado antes de aplicar cada migración. Las dos actualizaciones previas pueden tener otras marcas de tiempo en el historial de Supabase.
 4. Mantén las funciones `profiles` y `party` descritas en sus respectivas guías. Despliega [hub.ts](../tools/community/hub.ts) como `hub` sin verificación JWT en la puerta de enlace. La función valida la clave publicable del proyecto y comprueba la identidad en Supabase Auth o la credencial de dispositivo en la operación SQL. El acceso social por OAuth no autoriza operaciones de biblioteca. Usa los valores de servidor integrados de Supabase. No empaquetes secretos en el cliente.
 5. En cada proveedor web, registra la URL de retorno que aparece en Supabase Auth, con la forma `https://<proyecto>.supabase.co/auth/v1/callback`. Guarda el ID y el secreto solo en la configuración de ese proveedor en Supabase. Añade `http://127.0.0.1:49327/eri/auth` a las redirecciones permitidas en Supabase. El cliente usa PKCE y escucha en la interfaz local mientras espera el retorno. La sesión se guarda por perfil en el almacén seguro del sistema. El acceso de Discord es independiente de Rich Presence.
 6. Para una instalación propia, configura las variables de compilación de [perfiles](profiles.md) y [salas](watch-party.md) con el mismo proyecto de Supabase.
 
+El administrador puede asignar moderadores verificados en la tabla privada `eri_social.moderators` mediante el código de amistad en `member`. La app no permite asignarse el rol. Para quitarlo, retira esa fila. Antes de abrir la comunidad al público, asigna a quien vaya a atender los reportes y revisa la [publicación web](web.md) de los enlaces.
+
+Actualiza las funciones `hub` y `party` tras las migraciones y antes de distribuir el cliente. Las versiones previas necesitan actualizarse para editar un perfil, eliminar un contacto o descartar una invitación. Estas operaciones requieren ahora la revisión del perfil, el estado del vínculo o la sala concreta. Los mensajes de versiones anteriores se aceptan sin garantía de deduplicación. Solo los clientes nuevos confirman la lectura de los mensajes que llegaron a pantalla.
+
+Las descargas anteriores que carecen de clasificación de origen quedan excluidas de la actividad de Discord, incluso si se habilitó compartir descargas.
+
 ## Pruebas
 
 ```sh
-flutter test test/community_integration_test.dart test/community_links_test.dart test/community_ui_test.dart
+flutter test test/community_integration_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_chat_test.dart test/community_forum_test.dart
 flutter test test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
 node --test test/watch_party_postgres.test.cjs
-node --test tools/community/test_hub.mjs tools/watch_party/test*.mjs tools/profiles/profiles_test.mjs
+node --test tools/community/test_hub.mjs tools/community/test_forum.mjs tools/watch_party/test_share.mjs tools/watch_party/test_invite.mjs tools/watch_party/test_party_api.mjs tools/profiles/profiles_test.mjs
 flutter test --no-pub --reporter expanded tools/community/measure.dart
 ```
 
-La prueba de PostgreSQL crea un clúster desechable sin escucha TCP. Usa `pg_config` o la variable `ERI_TEST_PG_BIN` para localizar los ejecutables. Incluye [test.sql](../tools/community/test.sql) y [test_v2.sql](../tools/community/test_v2.sql). Para validar un despliegue, `dart run tools/community/check_online.dart` crea dos bibliotecas de prueba, verifica el enlace de un solo uso, el descifrado, la revocación, las fotos opcionales, los alias, la privacidad, los mensajes y las invitaciones entre usuarios ficticios. Al terminar cierra la sala y elimina las bibliotecas. No contacta a usuarios reales.
+La prueba de PostgreSQL crea un clúster desechable sin escucha TCP. Usa `pg_config` o la variable `ERI_TEST_PG_BIN` para localizar los ejecutables. Incluye [test.sql](../tools/community/test.sql), [test_v2.sql](../tools/community/test_v2.sql) y [la prueba del foro](../tools/community/forum_check.mjs) con Node 24. Para validar un despliegue, `dart run tools/community/check_online.dart` crea dos bibliotecas de prueba, verifica el enlace de un solo uso, el descifrado, la revocación, las fotos opcionales, los alias, la privacidad, los reintentos de mensajes, las invitaciones y el estado de los invitados. Comprueba la lectura del foro y las tendencias sin publicar contenido de prueba. Al terminar cierra la sala y elimina las bibliotecas. No contacta a usuarios reales.
 
 ### Medición local de los servicios en Linux
 

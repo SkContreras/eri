@@ -68,13 +68,50 @@ class PartySession {
   bool _holding = false, _opening = false;
   int? _waiting;
   bool get holding => _holding;
+  bool _waitingForPlayback = false;
+  bool get waitingForPlayback => following && _waitingForPlayback;
   int get waitingFor => _waiting ?? (_people - 1).clamp(0, 10);
   bool get preparing => _opening;
   Timer? _checkReady, _afterSeek;
+  int _seekAttempts = 0;
+  int? _pausedTarget;
+  bool _resumeAfterWait = false;
+  void _resetSeeks() {
+    _pausedTarget = null;
+    _seekAttempts = 0;
+  }
+
+  void _holdForGuest() {
+    if (_holding || following || !navigates || _destination?.watching != true)
+      return;
+    _resumeAfterWait = player.read()?.playing == true;
+    _holding = true;
+    if (_resumeAfterWait) player.pause().ignore();
+    _events.add(null);
+    if (online) {
+      _cloud?.publish();
+    } else {
+      _sample();
+    }
+  }
+
+  void _withdraw() {
+    _set(PartyPhase.waiting);
+    if (_receipt == null) return;
+    _receipt = null;
+    if (online) {
+      _cloud?.sync();
+    } else {
+      _send({'t': 'pending', 'pending': _revision});
+    }
+  }
+
   void _clearNavigation() {
+    _resetSeeks();
     _destination = null;
     _revision = _receipt = null;
     _trip = null;
+    _waitingForPlayback = false;
     _holding = _opening = false;
     _waiting = null;
     _checkReady?.cancel();
@@ -84,6 +121,8 @@ class PartySession {
     'v': 2,
     if (!following && _trip != null) 'trip': _trip,
     if (following && _receipt != null) 'ready': _receipt,
+    if (following && _receipt == null && _revision != null)
+      'pending': _revision,
   };
   PartyFrame? _read() {
     final frame = player.read();
@@ -114,6 +153,7 @@ class PartySession {
     _afterSeek?.cancel();
     final id = _revision = newPartyKey();
     _destination = target;
+    _resumeAfterWait = autoplay;
     _holding = target.watching
         ? autoplay
         : !target.home && detailPrepared != null;
@@ -154,10 +194,27 @@ class PartySession {
     }
     _holding = false;
     _events.add(null);
+    if (!_resumeAfterWait) return;
     final current = _revision;
     player.play().then((_) {
       if (_connected && current == _revision && !following) changed();
     }).ignore();
+  }
+
+  // Browsing, retries and readiness share the same local WebSocket. Keep
+  // space for an immediate withdrawal and leave during a burst of changes.
+  final _guestClock = Stopwatch()..start();
+  final _guestMessages = <int>[];
+  Timer? _deferredReady, _deferredProbe;
+  Duration? _guestDelay() {
+    if (online || !following) return null;
+    final now = _guestClock.elapsedMilliseconds;
+    const windowMs = 1050;
+    _guestMessages.removeWhere((t) => now - t >= windowMs);
+    if (_guestMessages.length < PartyRelay.guestMessagesPerSecond - 2) {
+      return null;
+    }
+    return Duration(milliseconds: windowMs - (now - _guestMessages.first));
   }
 
   void _confirm() {
@@ -167,6 +224,19 @@ class PartySession {
         _revision == null ||
         _receipt == _revision ||
         _destination == null) {
+      return;
+    }
+    final delay = _guestDelay();
+    if (delay != null) {
+      _deferredReady ??= Timer(delay, () {
+        _deferredReady = null;
+        // A queued receipt cannot outlive a selection or a decoder stall.
+        if (_destination?.watching == true) {
+          confirmPlayback();
+        } else {
+          confirmDetail();
+        }
+      });
       return;
     }
     _receipt = _revision;
@@ -190,15 +260,23 @@ class PartySession {
         _waiting = waiting;
         _events.add(null);
       }
+      if (waiting > 0) _holdForGuest();
       _releaseIfReady();
       return;
     }
-    if (id == _revision) {
-      if (!online && _receipt == id && m['reply'] == true) {
-        _send({'t': 'ready', 'ready': id});
+    if (id != _revision) _waitingForPlayback = true;
+    if (m['waiting'] is int) {
+      final waiting = (m['waiting'] as int) > 0;
+      if (_waitingForPlayback != waiting) {
+        _waitingForPlayback = waiting;
+        _events.add(null);
       }
-      return;
     }
+    // A probe on an existing socket does not invalidate its receipt.
+    if (id == _revision) return;
+    _deferredReady?.cancel();
+    _deferredReady = null;
+    _resetSeeks();
     _opening = true;
     _revision = id;
     _destination = null;
@@ -252,29 +330,35 @@ class PartySession {
 
   void confirmPlayback() {
     if (!navigates ||
-        _receipt == _revision ||
         _destination?.watching != true ||
         !following ||
         !_connected ||
-        _opening) {
+        _opening)
       return;
-    }
     final local = player.read(), remote = _latest;
     if (local == null ||
         remote == null ||
         !remote.matches(local) ||
-        local.episode != _destination?.episode) {
+        local.episode != _destination?.episode ||
+        prepared?.call() == false) {
+      _withdraw();
       return;
     }
-    if (prepared?.call() == false ||
-        remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
-      _checkReady?.cancel();
+    _checkReady?.cancel();
+    if (remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
+      _withdraw();
+      if (!remote.playing && _seekAttempts >= 3) {
+        _set(PartyPhase.mismatch);
+        return;
+      }
       _checkReady = Timer(const Duration(milliseconds: 240), () {
         if (_connected && following && _haveSample) _apply();
       });
       return;
     }
+    _resetSeeks();
     _confirm();
+    _set(_receipt == _revision ? PartyPhase.synced : PartyPhase.waiting);
   }
 
   final PartyRequest? cloudRequest;
@@ -304,6 +388,12 @@ class PartySession {
   bool get active =>
       !_disposed && (_invite != null || _phase == PartyPhase.connecting);
   bool get following => active && _owner == null;
+  bool matchesInvitation(String code) =>
+      active &&
+      _invite?.code == PartyInvite.parse(code)?.code &&
+      _invite != null;
+  String? get joinedRoom =>
+      _connected && following && online ? _invite?.room : null;
   String? get invitation => _owner != null && _connected ? _invite?.code : null;
   bool get canStart =>
       !_disposed && !active && (navigates || player.read() != null);
@@ -385,7 +475,9 @@ class PartySession {
     }
   }
 
-  Future<void> join(String code) async {
+  void Function(String)? _onJoined;
+
+  Future<void> join(String code, {void Function(String)? onJoined}) async {
     if (!canStart) return;
     final invite = PartyInvite.parse(code);
     if (invite == null) {
@@ -393,6 +485,7 @@ class PartySession {
       return;
     }
     _invite = invite;
+    _onJoined = invite.online ? onJoined : null;
     _set(PartyPhase.connecting);
     await _connect();
   }
@@ -463,6 +556,7 @@ class PartySession {
     if (s == null || s.readyState != WebSocket.open) return;
     try {
       s.add(jsonEncode(message));
+      if (following) _guestMessages.add(_guestClock.elapsedMilliseconds);
     } catch (_) {
       _lost(_version);
     }
@@ -479,6 +573,12 @@ class PartySession {
         _wasConnected = true;
         _failures = 0;
         _set(following ? PartyPhase.waiting : PartyPhase.hosting);
+        // The initial HTTP attempt can fail. Consume the invitation only
+        // after a confirmed join, once, even if a retry made it through.
+        final arrived = joinedRoom;
+        final onJoined = _onJoined;
+        _onJoined = null;
+        if (arrived != null) onJoined?.call(arrived);
         if (following && !online) _probe();
         if (!following && !online && navigates) _sample();
         if (following && !online && _receipt != null) {
@@ -508,6 +608,10 @@ class PartySession {
             return;
           } else {
             _badges = const [];
+          }
+          if (online && _people > 0 && n > _people && !following) {
+            _waiting = null;
+            _holdForGuest();
           }
           _people = n;
           _events.add(null);
@@ -556,6 +660,10 @@ class PartySession {
             _probe,
           );
         }
+        if (_waitingForPlayback && frame?.playing == true) {
+          _waitingForPlayback = false;
+          _events.add(null);
+        }
         _latest = frame;
         _haveSample = true;
         _age
@@ -582,6 +690,15 @@ class PartySession {
   void _probe() {
     if (!_connected || !following || _roundTrip.isRunning) return;
     _pulse?.cancel();
+    if (_deferredProbe != null) return;
+    final delay = _guestDelay();
+    if (delay != null) {
+      _deferredProbe = Timer(delay, () {
+        _deferredProbe = null;
+        _probe();
+      });
+      return;
+    }
     final version = _version;
     _roundTrip
       ..reset()
@@ -645,9 +762,9 @@ class PartySession {
 
   void resync() {
     if (!_connected || !following) return;
+    _resetSeeks();
     if (_cloud != null) {
-      if (_haveSample) _apply();
-      _cloud!.sync();
+      _cloud!.sync(force: true);
     } else {
       _probe();
     }
@@ -677,6 +794,12 @@ class PartySession {
             following &&
             _connected;
         try {
+          // Home and detail pages have no decoder. A probe with an empty
+          // frame must not revoke the acknowledgment for a loaded page.
+          if (_destination?.watching == false) {
+            confirmDetail();
+            continue;
+          }
           final local = player.read();
           if (_revision != null &&
               remote != null &&
@@ -692,10 +815,11 @@ class PartySession {
             _tempo?.clear();
           }
           if (local == null) {
-            _set(PartyPhase.waiting);
+            _withdraw();
             continue;
           }
           if (remote == null || !remote.matches(local)) {
+            _withdraw();
             if (local.playing) await player.pause();
             if (!current()) continue;
             if (remote == null) {
@@ -724,6 +848,20 @@ class PartySession {
             _age.elapsedMilliseconds + _delay,
           );
           if (seek != null) {
+            if (!remote.playing && navigates) {
+              if (_pausedTarget != seek) {
+                _resetSeeks();
+                _pausedTarget = seek;
+              }
+              if (_seekAttempts >= 3) {
+                _withdraw();
+                _set(PartyPhase.mismatch);
+                continue;
+              }
+              _seekAttempts++;
+            } else {
+              _resetSeeks();
+            }
             _tempo?.clear();
             await player.seek(seek);
           } else if (_liveSample && remote.playing && now.playing) {
@@ -753,8 +891,11 @@ class PartySession {
             }
           }
           if (current()) {
-            _set(PartyPhase.synced);
-            confirmPlayback();
+            if (navigates && _destination?.watching == true) {
+              confirmPlayback();
+            } else {
+              _set(PartyPhase.synced);
+            }
           }
         } catch (_) {
           if (current()) _set(PartyPhase.waiting);
@@ -766,6 +907,16 @@ class PartySession {
   }
 
   void _detach({bool leaving = false}) {
+    // The decoder may stall during backoff. Rejoin as pending until a fresh
+    // host snapshot confirms the current episode and local readiness.
+    if (following && _destination?.watching == true) {
+      _receipt = null;
+      _waitingForPlayback = true;
+    }
+    _deferredReady?.cancel();
+    _deferredProbe?.cancel();
+    _deferredReady = _deferredProbe = null;
+    _guestMessages.clear();
     _tempo?.clear();
     _checkReady?.cancel();
     _afterSeek?.cancel();
@@ -832,10 +983,29 @@ class PartySession {
         _wasConnected &&
         (result == PartyPhase.ended || result == PartyPhase.unavailable);
     if (_connected && !online) _send({'t': 'leave'});
-    final closing = result == PartyPhase.idle ? _cloud : null;
+    // During backoff the transport has been detached but the lease is live.
+    PartyCloud? closing = result == PartyPhase.idle ? _cloud : null;
+    if (result == PartyPhase.idle &&
+        closing == null &&
+        online &&
+        _wasConnected &&
+        _cloudToken != null) {
+      closing = PartyCloud(
+        invite: _invite!,
+        token: _cloudToken!,
+        host: !following,
+        navigation: navigates ? _navigationFields : null,
+        read: _read,
+        receive: (_) {},
+        lost: () {},
+        request: cloudRequest,
+      );
+      closing.close(leave: true);
+    }
     _detach(leaving: result == PartyPhase.idle);
     _clearNavigation();
     _cloudToken = null;
+    _onJoined = null;
     badge = null;
     _wasConnected = false;
     _failures = 0;

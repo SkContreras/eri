@@ -178,6 +178,7 @@ class UnifiedEpisodeCatalog {
         claim(key,valid);
     }
     for(final release in structure.releases){
+      if (release.upcoming) continue;
       final count=(release.airing?release.knownCount:(release.count??0)).clamp(0,2000).toInt();
       for(var n=1;n<=count;n++)insertRegular(release,n);
     }
@@ -213,6 +214,10 @@ class UnifiedEpisodeCatalog {
       }
       final placement=mapping[release.id];
       final title=SeasonTitle.parse(AnimeTitleEvidence.withoutYear(source.detail.title),allowRoman:true);
+      final cours=release.finished&&release.count!=null&&title.part==null&&
+          (structure.releases.length==1||placement!=null||title.season!=null)
+        ?SeasonResolver.courOffsets(source.detail,release.count!,season:placement?.season??title.season)
+        :const <int,int>{};
       Map<int,List<SeasonSlice>>? resolvedSeasons;
       List<SeasonSlice> slicesFor(int group){
         var byGroup=resolvedSeasons;
@@ -276,6 +281,12 @@ class UnifiedEpisodeCatalog {
           }
         }
         if(specialGroup)continue;
+        if(cours.containsKey(g)&&seasonCompatible&&external==null){
+          for(final i in regularIndices){
+            add((releaseId:release.id,number:ordinals[i]!.key+cours[g]!),g,i);
+          }
+          continue;
+        }
         if(seasonCompatible&&directCompatible&&(label.part==null||label.part==title.part)&&
             (complete||partial&&installmentScoped)){
           for(final i in regularIndices){
@@ -299,7 +310,7 @@ class UnifiedEpisodeCatalog {
           if (ends.isEmpty || expected != null || label.part != null ||
               title.season != null || title.part != null || title.special ||
               mapping.isNotEmpty || reviewed.isNotEmpty || crosswalks.isNotEmpty ||
-              regularIndices.length != group.urls.length ||
+              ordinals.any((o)=>o==null) ||
               !_completeGroup(numbers, regularIndices.length, urls, ends.last)) continue;
           if (tmdb != null) {
             final knownSeasons = tmdb.seasonNumbers.where((s) => s > 0).toSet();

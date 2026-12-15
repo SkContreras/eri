@@ -7,6 +7,36 @@ import 'package:jiruhub/views/widgets/settings/settings_input_tile.dart';
 import 'package:jiruhub/views/widgets/settings/settings_switch_tile.dart';
 
 void main() {
+  testWidgets('a completed save still wins before the next widget build', (
+    tester,
+  ) async {
+    var options = const DiscordOptions(enabled: true);
+    await tester.pumpWidget(
+      fluent.FluentApp(
+        home: SingleChildScrollView(
+          child: DiscordSettings(
+            options: options,
+            es: true,
+            openPortal: () async {},
+            save: (next) async {
+              options = next;
+            },
+          ),
+        ),
+      ),
+    );
+    final tiles = tester
+        .widgetList<SettingsSwitchTile>(find.byType(SettingsSwitchTile))
+        .toList();
+    await tiles.first.onChanged(false);
+    await tester.idle();
+    expect(options.active, isFalse);
+    await tiles[2].onChanged(false);
+    await tester.idle();
+    expect(options.artwork, isFalse);
+    expect(options.active, isFalse);
+  });
+
   testWidgets(
     'public ID is required, privacy stays editable and changing ID revokes sharing',
     (tester) async {
@@ -42,6 +72,16 @@ void main() {
       await tester.tap(find.byType(fluent.ToggleSwitch).first);
       await tester.pumpAndSettle();
       expect(options.active, isTrue);
+      final switches = tester
+          .widgetList<SettingsSwitchTile>(find.byType(SettingsSwitchTile))
+          .toList();
+      final disable = switches.first.onChanged(false);
+      final changeArtwork = switches[2].onChanged(false);
+      await disable;
+      await changeArtwork;
+      await tester.pumpAndSettle();
+      expect(options.active, isFalse);
+      expect(options.artwork, isFalse);
       await tester.tap(find.text('Mostrar título, episodio y progreso'));
       await tester.pumpAndSettle();
       expect(options.details, isFalse);

@@ -103,6 +103,10 @@ class OfflineAnimeIndex {
   static const repository='https://github.com/manami-project/anime-offline-database';
   static const license='Open Data Commons Open Database License (ODbL) v1.0 + Database Contents License (DbCL) v1.0';
   static const maxCachedShards=6;
+  // Each index instance belongs to one immutable generation. Reuse decoded
+  // rows across both ID and alias queries, without holding an open file.
+  static const maxRecent=96;
+  final _recent=LinkedHashMap<(int,int),OfflineAnimeIdentity>();
   final _cache=LinkedHashMap<int,Map<String,List<(int,int)>>>();
   final _pending=<int,Future<Map<String,List<(int,int)>>>>{};
   static int shard(String key){
@@ -217,19 +221,30 @@ class OfflineAnimeIndex {
         }
       }
       if(offsets.isEmpty)return const [];
+      final hits=<(int,int),OfflineAnimeIdentity>{};
+      for(final location in offsets){
+        final cached=_recent.remove(location);
+        if(cached!=null){hits[location]=cached;_recent[location]=cached;}
+      }
+      final ordered=offsets.toList()..sort((a,b)=>a.$1.compareTo(b.$1));
+      if(hits.length==ordered.length)return [for(final key in ordered)hits[key]!];
       final file=await _records(directory).open();
       try{
         final length=await file.length(),result=<OfflineAnimeIdentity>[];
-        final ordered=offsets.toList()..sort((a,b)=>a.$1.compareTo(b.$1));
         var position=0;
         for(final location in ordered){
+          if(hits[location] case final row?){result.add(row);continue;}
           if(location.$1+location.$2>length)return const [];
           if(position!=location.$1)await file.setPosition(location.$1);
           final raw=await file.read(location.$2);
           if(raw.length!=location.$2)return const [];
           position=location.$1+location.$2;
           final row=OfflineAnimeIdentity.decode(jsonDecode(utf8.decode(raw)));
-          if(row!=null)result.add(row);
+          if(row!=null){
+            result.add(row);
+            if(location.$2<=32768)_recent[location]=row;
+            while(_recent.length>maxRecent){_recent.remove(_recent.keys.first);}
+          }
         }
         return result;
       }finally{await file.close();}
@@ -244,7 +259,7 @@ class OfflineAnimeIndex {
   /// Exact alias + independent date/completed count is strong. Source hints
   /// cannot disambiguate an otherwise ambiguous title.
   Future<OfflineIdentityMatch?> resolve(String title,{int? year,int? count,int? hint,
-      String? type,int? verifiedId})async{
+      String? type,int? verifiedId,Iterable<String> altTitles=const [],int? malId})async{
     final exact=OfflineAnimeIdentity.key(title);
     if(exact.isEmpty||title.length>1024)return null;
     final suffix=RegExp(r'\s*[\[(](19\d{2}|20\d{2})[\])]\s*$').firstMatch(title);
@@ -253,19 +268,31 @@ class OfflineAnimeIndex {
     year??=suffixYear;
     final keys=<String>{'title:$exact',
       if(suffix!=null)'title:'+OfflineAnimeIdentity.key(title.substring(0,suffix.start)),
-      if(verifiedId!=null)'anilist:$verifiedId'};
+      if(verifiedId!=null)'anilist:$verifiedId',
+      if(malId!=null)'mal:$malId',
+      for(final name in altTitles.take(8))
+        if(name.trim().isNotEmpty&&name.length<=240)'title:'+OfflineAnimeIdentity.key(name)};
     final rows=await lookup(keys);
     final matches=rows.where((r){
       if(r.anilist==null||r.mal==null&&r.anidb==null)return false;
       if(year!=null&&r.year!=null&&year!=r.year)return false;
-      if(count!=null&&r.episodes!=null&&count!=r.episodes)return false;
+      if(count!=null&&r.episodes!=null&&count!=r.episodes&&
+         !(r.status=='ONGOING'&&count<=r.episodes!))return false;
       if(type!=null&&r.type!=type)return false;
       if(verifiedId!=null&&r.anilist!=verifiedId)return false;
       return r.aliases.any((a)=>keys.contains('title:'+OfflineAnimeIdentity.key(a)));
     }).toList();
-    if(matches.length!=1)return null;
-    final r=matches.single;
-    if(hint!=null&&hint!=r.anilist)return null;
+    if(matches.isEmpty)return null;
+    int score(OfflineAnimeIdentity row)=>40+
+      (verifiedId!=null&&verifiedId==row.anilist?100:0)+
+      (year!=null&&year==row.year?30:0)+
+      (count!=null&&row.episodes!=null&&
+        (row.status=='FINISHED'&&count==row.episodes||row.status=='ONGOING'&&count<=row.episodes!)?25:0)+
+      (type!=null&&type==row.type?20:0);
+    matches.sort((a,b)=>score(b).compareTo(score(a)));
+    if(matches.length>1&&score(matches.first)-score(matches[1])<25)return null;
+    final r=matches.first;
+    if(hint!=null&&hint!=r.anilist||malId!=null&&r.mal!=null&&malId!=r.mal)return null;
     final confirmed=verifiedId!=null&&verifiedId==r.anilist;
     final strong=(year!=null&&year==r.year)||(count!=null&&count==r.episodes&&r.status=='FINISHED');
     return OfflineIdentityMatch(r,confirmed?IdentityConfidence.confirmed:

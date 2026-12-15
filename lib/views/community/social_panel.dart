@@ -32,6 +32,7 @@ typedef _Location = ({SocialPage page, Json? data});
 class _SocialPanelState extends State<SocialPanel> {
   Community get c => widget.community;
   late final _owner = c.code;
+  final _drafts = <String, ChatDraft>{};
   final _lookup = TextEditingController();
   late final List<_Location> _history = [(page: widget.initial, data: null)];
   SocialPage get page => _history.last.page;
@@ -49,7 +50,6 @@ class _SocialPanelState extends State<SocialPanel> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (page == SocialPage.alerts) c.markSeen();
       if (!c.busy) unawaited(c.refresh());
     });
   }
@@ -65,6 +65,12 @@ class _SocialPanelState extends State<SocialPanel> {
       _notice = null;
       _version++;
       _loading = false;
+      if (page == SocialPage.person &&
+          next == page &&
+          person['code'] == data?['code']) {
+        _history.last = (page: next, data: data);
+        return;
+      }
       if (_history.length >= 12) _history.removeAt(1);
       _history.add((page: next, data: data));
     });
@@ -84,6 +90,8 @@ class _SocialPanelState extends State<SocialPanel> {
   }
 
   Future<void> _profile(String input) async {
+    final version = ++_version;
+    _loading = false;
     final target = EriLink.friendTarget(input);
     if (target == null) {
       setState(
@@ -98,7 +106,6 @@ class _SocialPanelState extends State<SocialPanel> {
       _push(SocialPage.me);
       return;
     }
-    final version = ++_version;
     setState(() {
       _loading = true;
       _notice = null;
@@ -153,7 +160,12 @@ class _SocialPanelState extends State<SocialPanel> {
     }
     if (!mounted || _owner != c.code) return;
     setState(() => _notice = null);
-    if (await c.act(action, {'target': target['code']}) && mounted) {
+    if (await c.act(action, {
+          'target': target['code'],
+          if (action == 'remove') 'kind': target['kind'],
+          if (action == 'dismiss') 'room': target['room'],
+        }) &&
+        mounted) {
       setState(
         () => _notice = switch (action) {
           'request' => t('Solicitud enviada.', 'Request sent.'),
@@ -303,9 +315,44 @@ class _SocialPanelState extends State<SocialPanel> {
     ),
   );
 
+  final _activityKeys = <String, GlobalKey>{};
+  final _peopleKey = GlobalKey();
+  bool _scheduled = false;
+  void _markVisibleActivity() {
+    if (_scheduled || c.busy || c.problem != null || page != SocialPage.alerts)
+      return;
+    _scheduled = true;
+    final displayed = c.contacts;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted ||
+          page != SocialPage.alerts ||
+          c.code != _owner ||
+          !identical(displayed, c.contacts) ||
+          c.busy ||
+          c.problem != null ||
+          ModalRoute.of(context)?.isCurrent != true)
+        return;
+      final viewport =
+          _peopleKey.currentContext?.findRenderObject() as RenderBox?;
+      if (viewport == null || !viewport.hasSize) return;
+      c.markSeen(
+        c.accepted.where((row) {
+          final box =
+              _activityKeys[row['code']]?.currentContext?.findRenderObject()
+                  as RenderBox?;
+          if (box == null || !box.attached || !box.hasSize) return false;
+          final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+          return top < viewport.size.height && top + box.size.height > 0;
+        }),
+      );
+    });
+  }
+
   Widget _people() {
     final inbox = page == SocialPage.inbox;
     final alerts = page == SocialPage.alerts;
+    if (alerts) _markVisibleActivity();
     final sent = c.contacts.where((e) => e['kind'] == 'sent');
     final friends = c.friends.toList();
     if (inbox) {
@@ -314,142 +361,155 @@ class _SocialPanelState extends State<SocialPanel> {
             (b['unread'] as int? ?? 0).compareTo(a['unread'] as int? ?? 0),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
-      children: [
-        if (!alerts && !inbox) ...[
-          Text(
-            t('Añadir amigo', 'Add a friend'),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _lookup,
-            autocorrect: false,
-            enableSuggestions: false,
-            onSubmitted: _profile,
-            decoration: InputDecoration(
-              hintText: t(
-                '@alias o enlace de perfil',
-                '@alias or profile link',
-              ),
-              filled: true,
-              prefixIcon: const Icon(Icons.alternate_email_rounded),
-              suffixIcon: IconButton(
-                tooltip: t('Buscar perfil', 'Find profile'),
-                onPressed: _loading ? null : () => _profile(_lookup.text),
-                icon: const Icon(Icons.arrow_forward_rounded),
+    return NotificationListener<ScrollNotification>(
+      onNotification: (_) {
+        _markVisibleActivity();
+        return false;
+      },
+      child: ListView(
+        key: _peopleKey,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+        children: [
+          if (!alerts && !inbox) ...[
+            Text(
+              t('Añadir amigo', 'Add a friend'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _lookup,
+              autocorrect: false,
+              enableSuggestions: false,
+              onSubmitted: _profile,
+              decoration: InputDecoration(
+                hintText: t(
+                  '@alias o enlace de perfil',
+                  '@alias or profile link',
+                ),
+                filled: true,
+                prefixIcon: const Icon(Icons.alternate_email_rounded),
+                suffixIcon: IconButton(
+                  tooltip: t('Buscar perfil', 'Find profile'),
+                  onPressed: _loading ? null : () => _profile(_lookup.text),
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                ),
               ),
             ),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _share,
-              icon: const Icon(Icons.link),
-              label: Text(
-                c.alias == null
-                    ? t('Crear mi enlace', 'Create my link')
-                    : t('Compartir mi perfil', 'Share my profile'),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _share,
+                icon: const Icon(Icons.link),
+                label: Text(
+                  c.alias == null
+                      ? t('Crear mi enlace', 'Create my link')
+                      : t('Compartir mi perfil', 'Share my profile'),
+                ),
               ),
             ),
-          ),
-        ],
-        if (!inbox) ...[
-          if (c.invitations.isNotEmpty)
-            _heading(t('Invitaciones a salas', 'Room invitations')),
-          for (final invite in c.invitations)
-            _tile(
-              invite,
-              subtitle: t(
-                'Te invita a ver anime',
-                'Invited you to watch together',
-              ),
-              actions: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: t('Unirme', 'Join'),
-                    icon: const Icon(Icons.play_circle_fill_rounded),
-                    onPressed: () => Navigator.pop(
-                      context,
-                      EriLink(EriDestination.room, 'ERI2.${invite['room']}'),
+          ],
+          if (!inbox) ...[
+            if (c.invitations.isNotEmpty)
+              _heading(t('Invitaciones a salas', 'Room invitations')),
+            for (final invite in c.invitations)
+              _tile(
+                invite,
+                subtitle: t(
+                  'Te invita a ver anime',
+                  'Invited you to watch together',
+                ),
+                actions: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: t('Unirme', 'Join'),
+                      icon: const Icon(Icons.play_circle_fill_rounded),
+                      onPressed: () => Navigator.pop(
+                        context,
+                        EriLink(EriDestination.room, 'ERI2.${invite['room']}'),
+                      ),
                     ),
+                    IconButton(
+                      tooltip: t('Descartar', 'Dismiss'),
+                      icon: const Icon(Icons.close),
+                      onPressed: c.busy ? null : () => _act('dismiss', invite),
+                    ),
+                  ],
+                ),
+              ),
+            if (c.requests.isNotEmpty) _heading(t('Solicitudes', 'Requests')),
+            for (final item in c.requests) _request(item),
+            if (alerts) ...[
+              if (c.unread > 0) _heading(t('Mensajes nuevos', 'New messages')),
+              for (final item in friends.where(
+                (v) => (v['unread'] as int? ?? 0) > 0,
+              ))
+                _tile(item, message: true),
+              if (c.accepted.isNotEmpty) _heading(t('Actividad', 'Activity')),
+              for (final item in c.accepted)
+                KeyedSubtree(
+                  key: _activityKeys.putIfAbsent(
+                    item['code'] as String,
+                    () => GlobalKey(),
                   ),
-                  IconButton(
-                    tooltip: t('Descartar', 'Dismiss'),
+                  child: _tile(
+                    item,
+                    subtitle: t('Aceptó tu solicitud', 'Accepted your request'),
+                  ),
+                ),
+              if (c.invitations.isEmpty &&
+                  c.requests.isEmpty &&
+                  c.accepted.isEmpty &&
+                  c.unread == 0)
+                _empty(
+                  Icons.notifications_none_rounded,
+                  t(
+                    'Estás al día. Aquí verás tus invitaciones y solicitudes.',
+                    'All caught up. Invitations and requests appear here.',
+                  ),
+                ),
+            ],
+            if (!alerts && sent.isNotEmpty) ...[
+              _heading(t('Enviadas', 'Sent')),
+              for (final item in sent)
+                _tile(
+                  item,
+                  subtitle: t('Pendiente', 'Pending'),
+                  actions: IconButton(
+                    tooltip: t('Cancelar solicitud', 'Cancel request'),
                     icon: const Icon(Icons.close),
-                    onPressed: c.busy ? null : () => _act('dismiss', invite),
+                    onPressed: c.busy ? null : () => _act('remove', item),
                   ),
-                ],
-              ),
+                ),
+            ],
+          ],
+          if (!alerts) ...[
+            _heading(
+              inbox
+                  ? t('Conversaciones', 'Conversations')
+                  : t(
+                      'Mis amigos · ${friends.length}',
+                      'Friends · ${friends.length}',
+                    ),
             ),
-          if (c.requests.isNotEmpty) _heading(t('Solicitudes', 'Requests')),
-          for (final item in c.requests) _request(item),
-          if (alerts) ...[
-            if (c.unread > 0) _heading(t('Mensajes nuevos', 'New messages')),
-            for (final item in friends.where(
-              (v) => (v['unread'] as int? ?? 0) > 0,
-            ))
-              _tile(item, message: true),
-            if (c.accepted.isNotEmpty) _heading(t('Actividad', 'Activity')),
-            for (final item in c.accepted)
-              _tile(
-                item,
-                subtitle: t('Aceptó tu solicitud', 'Accepted your request'),
-              ),
-            if (c.invitations.isEmpty &&
-                c.requests.isEmpty &&
-                c.accepted.isEmpty &&
-                c.unread == 0)
+            if (friends.isEmpty) ...[
               _empty(
-                Icons.notifications_none_rounded,
+                Icons.people_outline_rounded,
                 t(
-                  'Estás al día. Aquí verás tus invitaciones y solicitudes.',
-                  'All caught up. Invitations and requests appear here.',
+                  'Añade a tu primer amigo para chatear y ver anime juntos.',
+                  'Add a friend to start a chat and watch together.',
                 ),
               ),
-          ],
-          if (!alerts && sent.isNotEmpty) ...[
-            _heading(t('Enviadas', 'Sent')),
-            for (final item in sent)
-              _tile(
-                item,
-                subtitle: t('Pendiente', 'Pending'),
-                actions: IconButton(
-                  tooltip: t('Cancelar solicitud', 'Cancel request'),
-                  icon: const Icon(Icons.close),
-                  onPressed: c.busy ? null : () => _act('remove', item),
+              if (inbox)
+                OutlinedButton(
+                  onPressed: () => _push(SocialPage.friends),
+                  child: Text(t('Añadir amigo', 'Add a friend')),
                 ),
-              ),
+            ],
+            for (final item in friends) _tile(item, message: inbox),
           ],
         ],
-        if (!alerts) ...[
-          _heading(
-            inbox
-                ? t('Conversaciones', 'Conversations')
-                : t(
-                    'Mis amigos · ${friends.length}',
-                    'Friends · ${friends.length}',
-                  ),
-          ),
-          if (friends.isEmpty) ...[
-            _empty(
-              Icons.people_outline_rounded,
-              t(
-                'Añade a tu primer amigo para chatear y ver anime juntos.',
-                'Add a friend to start a chat and watch together.',
-              ),
-            ),
-            if (inbox)
-              OutlinedButton(
-                onPressed: () => _push(SocialPage.friends),
-                child: Text(t('Añadir amigo', 'Add a friend')),
-              ),
-          ],
-          for (final item in friends) _tile(item, message: inbox),
-        ],
-      ],
+      ),
     );
   }
 
@@ -670,7 +730,13 @@ class _SocialPanelState extends State<SocialPanel> {
                           ? Conversation(
                               community: c,
                               es: widget.es,
-                              target: person,
+                              target: c.friends.firstWhere(
+                                (e) => e['code'] == person['code'],
+                              ),
+                              draft: _drafts.putIfAbsent(
+                                person['code'] as String,
+                                ChatDraft.new,
+                              ),
                               openProfile: () =>
                                   _profile(person['code'] as String),
                             )

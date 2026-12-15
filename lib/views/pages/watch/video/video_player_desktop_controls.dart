@@ -205,16 +205,14 @@ class _VideoPlayerDesktopControlsState
                 child: Column(
                   children: [
                     // header
-                    Opacity(
-                      opacity: _showControls ? 1 : 0,
+                    Visibility(
+                      visible: _showControls,
+                      maintainState: true,
                       child: _Header(
                         controller: _c,
                         title: _c.title,
                         episode: _c.playList[_c.index.value].name,
                         onClose: () {
-                          if (_c.isFullScreen.value) {
-                            WindowManager.instance.setFullScreen(false);
-                          }
                           router.pop();
                         },
                       ),
@@ -271,10 +269,7 @@ class _VideoPlayerDesktopControlsState
                       ),
                     ),
                     // footer
-                    Opacity(
-                      opacity: _showControls ? 1 : 0,
-                      child: _Footer(controller: _c),
-                    ),
+                    if (_showControls) _Footer(controller: _c),
                   ],
                 ),
               ),
@@ -308,20 +303,41 @@ class _Header extends StatefulWidget {
 }
 
 class _HeaderState extends State<_Header> {
-  bool _isAlwaysOnTop = false;
+  bool _isAlwaysOnTop=false, _settingPin=false;
+  bool? _original;
 
   @override
-  initState() {
+  void initState(){
     super.initState();
-    WindowManager.instance.isAlwaysOnTop().then((value) {
-      _isAlwaysOnTop = value;
-    });
+    WindowManager.instance.isAlwaysOnTop().then((value){
+      if(mounted)setState((){_original=_isAlwaysOnTop=value;});
+    }).ignore();
+  }
+
+  Future<void> _pin()async{
+    final original=_original;
+    if(_settingPin || original==null)return;
+    setState(()=>_settingPin=true);
+    try{
+      final next=!_isAlwaysOnTop;
+      await WindowManager.instance.setAlwaysOnTop(next);
+      if(mounted){
+        _isAlwaysOnTop=next;
+      }else if(next!=original){
+        await WindowManager.instance.setAlwaysOnTop(original);
+      }
+    }catch(_){
+      // Keep the last confirmed window state.
+    }finally{
+      if(mounted)setState(()=>_settingPin=false);
+    }
   }
 
   @override
-  void dispose() {
-    if (_isAlwaysOnTop) {
-      WindowManager.instance.setAlwaysOnTop(false);
+  void dispose(){
+    final original=_original;
+    if(original!=null && original!=_isAlwaysOnTop){
+      WindowManager.instance.setAlwaysOnTop(original).ignore();
     }
     super.dispose();
   }
@@ -367,14 +383,7 @@ class _HeaderState extends State<_Header> {
               icon: Icon(
                 _isAlwaysOnTop ? FluentIcons.pinned : FluentIcons.pin,
               ),
-              onPressed: () async {
-                WindowManager.instance.setAlwaysOnTop(
-                  !_isAlwaysOnTop,
-                );
-                setState(() {
-                  _isAlwaysOnTop = !_isAlwaysOnTop;
-                });
-              },
+              onPressed: _original==null||_settingPin?null:_pin,
             ),
             const SizedBox(width: 10),
             IconButton(
@@ -413,49 +422,7 @@ class _Footer extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
         child: Column(
           children: [
-            Row(
-              children: [
-                // 当前进度
-                StreamBuilder(
-                  stream: controller.player.stream.position,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasData) {
-                      final position = snapshot.data as Duration;
-                      return Text(
-                        '${position.inMinutes}:${(position.inSeconds % 60).toString().padLeft(2, '0')}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w300,
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: _SeekBar(controller: controller),
-                ),
-                const SizedBox(width: 20),
-                // 总时长
-                StreamBuilder(
-                  stream: controller.player.stream.duration,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasData) {
-                      final duration = snapshot.data as Duration;
-                      return Text(
-                        '${duration.inMinutes}:${(duration.inSeconds % 60).toString().padLeft(2, '0')}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w300,
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-              ],
-            ),
+            _SeekBar(controller:controller),
             const SizedBox(height: 10),
             LayoutBuilder(builder: (context, constraints) {
               return Row(
@@ -1179,6 +1146,7 @@ class _SeekBarState extends State<_SeekBar> {
   Duration position = const Duration();
   Duration duration = const Duration();
   bool _isDrag = false;
+  StreamSubscription<void>? partySubscription;
   StreamSubscription<Duration>? positionSubscription;
   StreamSubscription<Duration>? durationSubscription;
 
@@ -1187,6 +1155,15 @@ class _SeekBarState extends State<_SeekBar> {
     super.initState();
     position = widget.controller.displayPosition(widget.controller.player.state.position);
     duration = widget.controller.displayDuration(widget.controller.player.state.duration);
+    partySubscription=widget.controller.partyChanges?.listen((_){
+      if(!mounted)return;
+      setState((){
+        if(!widget.controller.canControlPlayback){
+          _isDrag=false;
+          position=widget.controller.displayPosition(widget.controller.player.state.position);
+        }
+      });
+    });
     positionSubscription =
         widget.controller.player.stream.position.listen((event) {
       final next = widget.controller.displayPosition(event);
@@ -1207,6 +1184,7 @@ class _SeekBarState extends State<_SeekBar> {
 
   @override
   void dispose() {
+    partySubscription?.cancel();
     positionSubscription?.cancel();
     durationSubscription?.cancel();
     super.dispose();
@@ -1214,28 +1192,34 @@ class _SeekBarState extends State<_SeekBar> {
 
   @override
   Widget build(BuildContext context) {
-    return Slider(
-      value: (position.inSeconds).toDouble(),
-      max: duration.inSeconds < position.inSeconds
-          ? position.inSeconds.toDouble()
-          : duration.inSeconds.toDouble(),
-      label:
-          '${position.inMinutes}:${(position.inSeconds % 60).toString().padLeft(2, '0')}',
-      onChanged: (value) {
-        _isDrag = true;
-        setState(() {
-          position = Duration(seconds: value.toInt());
-        });
-      },
-      onChangeEnd: (value) {
-        _isDrag = false;
-        widget.controller.seek(
-          Duration(
-            seconds: value.toInt(),
-          ),
-        );
-      },
-    );
+    final controller=widget.controller;
+    String time(Duration value)=>value.inMinutes.toString()+':'+(value.inSeconds%60).toString().padLeft(2,'0');
+    const style=TextStyle(fontSize:14,fontWeight:FontWeight.w300);
+    final enabled=controller.canControlPlayback && duration.inSeconds>0;
+    return Row(children:[
+      Text(time(position),style:style),
+      const SizedBox(width:20),
+      Expanded(child:Slider(
+        value:position.inSeconds.clamp(0,duration.inSeconds).toDouble(),
+        max:duration.inSeconds>0?duration.inSeconds.toDouble():1.0,
+        label:time(position),
+        onChanged:!enabled?null:(value){
+          if(!controller.canControlPlayback)return;
+          _isDrag=true;
+          setState(()=>position=Duration(seconds:value.toInt()));
+        },
+        onChangeEnd:(value){
+          _isDrag=false;
+          if(controller.canControlPlayback) {
+            unawaited(controller.seek(Duration(seconds:value.toInt())));
+          }else{
+            setState(()=>position=controller.displayPosition(controller.player.state.position));
+          }
+        },
+      )),
+      const SizedBox(width:20),
+      Text(time(duration),style:style),
+    ]);
   }
 }
 

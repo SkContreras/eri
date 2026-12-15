@@ -9,7 +9,8 @@
     "license": "MIT",
     "webSite": "https://animeav1.com",
     "icon": "https://animeav1.com/favicon.png",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js",
+    "sha256": "b35bd551ef00b0ce2909a96e3b0c0c7f87b878d1bdd93c8ccc738f6abc9ea58f"
   },
   {
     "name": "AnimeFenix",
@@ -22,19 +23,21 @@
     "type": "bangumi",
     "webSite": "https://ww1.animefenix.vip",
     "description": "Anime en español vía AnimeFenix (scraping directo)",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animefenix.vip.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animefenix.vip.js",
+    "sha256": "b0bf3a53473fd8a59c9768e6026286f3a758cd3fabd4c8272ac7353ea4cacf59"
   },
   {
     "name": "AnimeX",
     "package": "animex.one",
-    "version": "v0.1.1",
+    "version": "v0.1.2",
     "author": "サメeri",
     "lang": "en",
     "type": "bangumi",
     "license": "MIT",
     "webSite": "https://animex.one",
     "icon": "https://animex.one/icons/ios/180.png",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animex.one.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animex.one.js",
+    "sha256": "aed6196b2eb8482df253c7570af48d36d6ac61089d1a03c41cad2aab1c1c0c9d"
   },
   {
     "name": "HentaiLA",
@@ -47,11 +50,12 @@
     "license": "MIT",
     "webSite": "https://hentaila.com",
     "icon": "https://hentaila.com/favicon.ico",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/hentaila.com.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/hentaila.com.js",
+    "sha256": "57715cb6e17255676f39d672221e4b35a61e273366c51fd532922d867cfed941"
   },
   {
     "name": "JiruHub Latino",
-    "version": "v0.3.8",
+    "version": "v0.3.9",
     "author": "jephMD",
     "lang": "es",
     "license": "MIT",
@@ -61,19 +65,21 @@
     "webSite": "https://www.1024terabox.com",
     "nsfw": "false",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jiruhublatino.js",
-    "discoverFilters": true
+    "discoverFilters": true,
+    "sha256": "81712429cc33525109092295202510d077e71c30228652d6191f2507c6fcc086"
   },
   {
     "name": "JKAnime",
     "package": "jkanime.net",
-    "version": "v0.2.3",
+    "version": "v0.2.4",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
     "license": "MIT",
     "webSite": "https://jkanime.net",
     "icon": "https://jkanime.net/favicon.ico",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jkanime.net.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jkanime.net.js",
+    "sha256": "18cfd6311c54568d0bd7b0f1118f6b1fb814dcb9f44133c5ca225f2010650254"
   },
   {
     "name": "Katanime",
@@ -85,7 +91,8 @@
     "license": "MIT",
     "webSite": "https://katanime.net",
     "icon": "https://katanime.net/favicon.ico",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/katanime.net.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/katanime.net.js",
+    "sha256": "47be4910958bd72225ac6f29e28f0ecaf2e69e563035ab86fcc668d5c81c08dc"
   },
   {
     "name": "MangaDex",
@@ -98,11 +105,12 @@
     "type": "manga",
     "webSite": "https://api.mangadex.org",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/mangadex.org.js",
-    "discoverFilters": true
+    "discoverFilters": true,
+    "sha256": "30b29962fd9104d3a500d7f2a4081e5ab103a17c91c5f5297e8ade9e6675da32"
   },
   {
     "name": "TioAnime",
-    "version": "v0.2.4",
+    "version": "v0.2.5",
     "author": "JiruHub",
     "lang": "es",
     "license": "MIT",
@@ -111,7 +119,8 @@
     "type": "bangumi",
     "webSite": "https://tioanime.com",
     "description": "Anime en español Latino vía TioAnime (scraping directo)",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js",
+    "sha256": "0635202c27bd62239ef95589437e6fa0905af6b6559ee441814aacbb52a60fa5"
   },
   {
     "name": "TioHentai",
@@ -125,6 +134,7 @@
     "type": "bangumi",
     "webSite": "https://tiohentai.com",
     "description": "Catálogo y episodios de TioHentai",
-    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tiohentai.js"
+    "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tiohentai.js",
+    "sha256": "bbefca50c697d7c2a395e08e959630a0c38d777ec5847439b65d4ba139e07506"
   }
 ]

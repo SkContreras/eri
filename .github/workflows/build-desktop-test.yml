@@ -1,6 +1,9 @@
 name: Compilar y verificar Sameeri para escritorio
 
 on:
+  # Build both installable packages before merging a version bump.
+  pull_request:
+    paths: ['pubspec.yaml']
   workflow_dispatch:
     inputs:
       publish_release:

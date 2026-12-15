@@ -1,4 +1,4 @@
-import { catalogue, genres, sections, validId, selectionFor } from './catalog.js';
+import { hasOwn, catalogue, genres, sections, validId, selectionFor } from './catalog.js';
 import { animeLink, roomCode } from './links.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,17 +31,35 @@ function routeInvitation() {
   return false;
 }
 window.addEventListener('hashchange', routeInvitation);
+// Each title has an independent storage key. Tabs updating different titles
+// never overwrite one another, even before a storage event is delivered.
 const savedKey = 'eri.web.saved.v1';
+const prefix = 'eri.web.saved.v2.';
 function readSaved() {
   try {
-    const ids = JSON.parse(localStorage.getItem(savedKey) || '[]');
-    return Array.isArray(ids) ? [...new Set(ids.filter(validId))] : [];
+    const legacy = JSON.parse(localStorage.getItem(savedKey) || '[]');
+    const saved = new Map();
+    for (const id of Array.isArray(legacy) ? legacy : []) {
+      if (validId(id) && !saved.has(id)) saved.set(id, -saved.size);
+    }
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const id = Number(key.slice(prefix.length));
+      if (!validId(id)) continue;
+      const time = Number(localStorage.getItem(key));
+      if (time > 0) saved.set(id, time);
+      else saved.delete(id);
+    }
+    return [...saved.keys()].sort((a, b) => saved.get(b) - saved.get(a));
   } catch {
     return [];
   }
 }
 
 let ids = readSaved();
+let saved = new Set(ids);
+let dirty = false;
 let page = 1,
   section = 'trending',
   term = '',
@@ -49,7 +67,7 @@ let page = 1,
   filter = 'CURRENT';
 let pending, toastTimer, detail;
 const lists = { saved: 'Guardados', public: 'Listas de AniList' };
-const isList = () => Object.hasOwn(lists, section);
+const isList = () => hasOwn(lists, section);
 const results = $('results');
 const dialog = $('details');
 
@@ -62,33 +80,43 @@ function say(text) {
   }, 2700);
 }
 function stateOf(button, id, full = false) {
-  const on = ids.includes(id);
+  const on = saved.has(id);
+  if (!full && button.getAttribute('aria-pressed') === String(on)) return;
   const label = on ? 'Quitar de guardados' : 'Guardar para después';
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-pressed', String(on));
   button.title = label;
   if (full) button.replaceChildren(icon('bookmark'), on ? 'Guardado' : 'Guardar');
 }
-function refreshSaved() {
-  for (const btn of results.querySelectorAll('[data-id]')) stateOf(btn, Number(btn.dataset.id));
+function refreshSaved(next) {
+  const previous = saved;
+  ids = next;
+  saved = new Set(ids);
+  for (const btn of results.querySelectorAll('[data-id]')) {
+    const id = Number(btn.dataset.id);
+    if (previous.has(id) !== saved.has(id)) stateOf(btn, id);
+  }
   if (detail) stateOf($('save'), detail.id, true);
+  if (section === 'saved') {
+    if (dialog.open) dirty = true;
+    else load();
+  }
 }
 function toggle(id) {
   if (!validId(id)) return;
-  const remove = ids.includes(id);
-  const next = remove ? ids.filter((x) => x !== id) : [id, ...ids];
+  const remove = saved.has(id);
   try {
-    localStorage.setItem(savedKey, JSON.stringify(next));
+    // A zero overrides an ID inherited from the previous list format.
+    localStorage.setItem(prefix + id, remove ? '0' : String(Date.now()));
   } catch {
     const warning = 'Activa el almacenamiento del navegador para guardar animes.';
     if (dialog.open) $('open-note').textContent = warning;
     else say(warning);
     return;
   }
-  ids = next;
-  refreshSaved();
+  refreshSaved(readSaved());
   if (!dialog.open) say(remove ? 'Se quitó de tu lista' : 'Guardado en Mis listas');
-  if (section === 'saved' && !dialog.open) load();
+
 }
 
 function photo(img, url, fallback, alt = '') {
@@ -186,7 +214,7 @@ function view() {
   }
   const available = isList() ? lists : term ? {} : sections;
   $('views').hidden = !!term;
-  if (!Object.hasOwn(available, $('views').firstElementChild?.dataset.category)) {
+  if (!hasOwn(available, $('views').firstElementChild?.dataset.category)) {
     $('views').replaceChildren();
     for (const [value, label] of Object.entries(available)) {
       const btn = make('button', 'tab', label);
@@ -195,6 +223,8 @@ function view() {
       btn.addEventListener('click', () => {
         if (section === value) return;
         section = value;
+        user = '';
+        remember();
         load();
       });
       $('views').append(btn);
@@ -243,6 +273,7 @@ async function load(append = false) {
     }
     page = next;
     $('more').hidden = !response.more;
+    $('empty').hidden = results.childElementCount > 0;
     if (!results.childElementCount) {
       empty(
         section === 'public' ? 'No hay títulos visibles en esta lista' : 'No hay coincidencias',
@@ -264,12 +295,15 @@ async function load(append = false) {
       context(message);
       return;
     }
-    const fallback = isList() || term ? [] : selectionFor(config);
+    const fallback = isList() || term || section === 'airing' ? [] : selectionFor(config);
     if (!fallback.length) {
       empty('No pudimos cargar los títulos', message, true);
     } else {
       results.replaceChildren(...fallback.map(card));
       context(message + ' Mientras tanto, puedes explorar la selección de Eri.');
+      const retry = make('button', 'tab', 'Volver a intentar');
+      retry.addEventListener('click', () => load());
+      $('context').append(' ', retry);
     }
   } finally {
     clearTimeout(timer);
@@ -277,15 +311,23 @@ async function load(append = false) {
   }
 }
 
+function remember() {
+  history.replaceState({ section, genre: $('genre').value }, '');
+}
 function route() {
+  dirty = false;
+  user = '';
   if (routeInvitation()) return;
   if (dialog.open) dialog.close();
   const url = new URL(location.href);
   const showLists = url.pathname === '/listas';
-  section = showLists ? 'saved' : 'trending';
+  const selected = history.state?.section;
+  section = hasOwn(showLists ? lists : sections, selected)
+    ? selected : showLists ? 'saved' : 'trending';
   term = showLists ? '' : (url.searchParams.get('q') || '').trim().slice(0, 90);
   $('q').value = term;
-  $('genre').value = '';
+  const genre = history.state?.genre;
+  $('genre').value = !showLists && hasOwn(genres, genre) ? genre : '';
   load();
 }
 function navigate(href) {
@@ -313,10 +355,8 @@ for (const link of document.querySelectorAll('[data-view]')) {
 }
 window.addEventListener('popstate', route);
 window.addEventListener('storage', (event) => {
-  if (event.key === savedKey || event.key === null) {
-    ids = readSaved();
-    refreshSaved();
-    if (section === 'saved') load();
+  if (event.key === savedKey || event.key === null || event.key.startsWith(prefix)) {
+    refreshSaved(readSaved());
   }
 });
 $('search').addEventListener('submit', (event) => {
@@ -350,7 +390,17 @@ $('public-list').addEventListener('submit', (event) => {
   filter = $('status').value;
   if (user) load();
 });
-$('genre').addEventListener('change', () => load());
+function invalidateList() {
+  if (!user) return;
+  user = '';
+  if (section === 'public') load();
+}
+$('username').addEventListener('input', invalidateList);
+$('status').addEventListener('change', invalidateList);
+$('genre').addEventListener('change', () => {
+  remember();
+  load();
+});
 $('retry').addEventListener('click', () => load());
 $('more').addEventListener('click', () => load(true));
 $('close').addEventListener('click', () => dialog.close());
@@ -367,7 +417,8 @@ dialog.addEventListener('click', (event) => {
 });
 dialog.addEventListener('close', () => {
   detail = null;
-  if (section === 'saved') load();
+  if (dirty && section === 'saved') load();
+  dirty = false;
 });
 $('open-episode').addEventListener('click', () => {
   $('open-note').textContent =

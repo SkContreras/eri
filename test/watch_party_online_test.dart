@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/watch_party/cloud.dart';
 import 'package:jiruhub/services/watch_party/cloud_config.dart';
+import 'package:jiruhub/services/watch_party/destination.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/services/watch_party/tempo.dart';
@@ -243,6 +245,143 @@ void main() {
       expect(server.requests.where((r) => r['action'] == 'host'), hasLength(1));
     },
   );
+
+  test(
+    'an established room can be ended while the transport reconnects',
+    () async {
+      final server = _Server();
+      final host = _Device(server);
+      addTearDown(host.session.dispose);
+      await host.session.hostOnline();
+      final link = host.session.invitation!;
+      expect(host.session.matchesInvitation(link), isTrue);
+      server.offline = true;
+      host.session.changed();
+      await waitFor(() => host.session.canRetry);
+      server.offline = false;
+      await host.session.leave();
+      expect(server.ended, isTrue);
+      expect(server.requests.last['action'], 'leave');
+    },
+  );
+
+  test(
+    'a reconnect does not reuse an old playback receipt while loading',
+    () async {
+      final invite = PartyInvite.internet(newPartyKey());
+      final id = newPartyKey(), episode = partyDigest('late');
+      final target = PartyDestination.catalog(
+        'eriopenanimation',
+        'caminandes',
+        group: 0,
+        sourceKey: episode,
+        episode: episode,
+      )!;
+      final trip = await target.seal(invite.room, id);
+      var loading = false, offline = false;
+      final requests = <PartyData>[];
+      PartyFrame frame() => PartyFrame(episode, 0, 360000, false, 1);
+      final guest = PartySession(
+        PartyPlayer(
+          read: frame,
+          select: (_) => false,
+          play: () async {},
+          pause: () async {},
+          seek: (_) async {},
+          rate: (_) async {},
+        ),
+        cloudRequest: (body) async {
+          requests.add(body);
+          if (offline) throw StateError('offline');
+          return {
+            'status': 'ok',
+            'n': 2,
+            'topic': 'a' * 64,
+            'age': 0,
+            'trip': trip,
+            'waiting': body['ready'] == id ? 0 : 1,
+            'frame': frame().toMap(),
+          };
+        },
+        cloudListen: (_, callback) async {},
+        browse: (_) async {},
+        prepared: () => !loading,
+      );
+      addTearDown(guest.dispose);
+      await guest.join(invite.code);
+      await waitFor(() => requests.any((r) => r['ready'] == id));
+      offline = true;
+      guest.resync();
+      await waitFor(() => guest.canRetry);
+      loading = true;
+      offline = false;
+      requests.clear();
+      guest.retryNow();
+      await waitFor(
+        () => requests.isNotEmpty && guest.phase == PartyPhase.waiting,
+      );
+      expect(requests.first['action'], 'join');
+      expect(requests.first['ready'], isNull);
+      expect(requests.first['pending'], id);
+      loading = false;
+      guest.confirmPlayback();
+      await waitFor(() => requests.any((r) => r['ready'] == id));
+    },
+  );
+
+  test(
+    'joining after an initial outage consumes the invitation only once',
+    () async {
+      final server = _Server(), host = _Device(server), guest = _Device(server);
+      addTearDown(host.session.dispose);
+      addTearDown(guest.session.dispose);
+      await host.session.hostOnline();
+      final code = host.session.invitation!;
+      final joined = <String>[];
+      server.offline = true;
+      await guest.session.join(code, onJoined: joined.add);
+      expect(joined, isEmpty);
+      expect(guest.session.canRetry, isTrue);
+      server.offline = false;
+      guest.session.retryNow();
+      await waitFor(() => guest.session.phase == PartyPhase.synced);
+      expect(joined, [PartyInvite.parse(code)!.room]);
+      server.offline = true;
+      guest.session.resync();
+      await waitFor(() => guest.session.canRetry);
+      server.offline = false;
+      guest.session.retryNow();
+      await waitFor(() => guest.session.phase == PartyPhase.synced);
+      expect(joined, hasLength(1));
+    },
+  );
+
+  test('leave goes out before a blocked snapshot completes', () async {
+    final gate = Completer<PartyData>();
+    final actions = <String>[];
+    final cloud = PartyCloud(
+      invite: PartyInvite.internet(newPartyKey()),
+      token: newPartyKey(),
+      host: true,
+      read: () => null,
+      receive: (_) {},
+      lost: () {},
+      listen: (_, _) async {},
+      request: (body) async {
+        final action = body['action'] as String;
+        actions.add(action);
+        if (action == 'sync') return gate.future;
+        return {'status': 'ok', 'topic': 'a' * 64, 'n': 1};
+      },
+    );
+    await cloud.start();
+    cloud.sync();
+    await waitFor(() => actions.contains('sync'));
+    cloud.close(leave: true);
+    await cloud.done.timeout(const Duration(seconds: 1));
+    expect(actions, ['host', 'sync', 'leave']);
+    gate.complete({'status': 'end'});
+  });
 
   test('leave during backoff prevents a scheduled rejoin', () {
     fakeAsync((time) {

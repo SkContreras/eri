@@ -20,12 +20,20 @@ class ExtensionRepoPage extends StatefulWidget {
 }
 
 class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
-  late ExtensionRepoPageController c;
+  late final ExtensionRepoPageController c;
+  late final TextEditingController _query;
 
   @override
   void initState() {
-    c = Get.put(ExtensionRepoPageController());
     super.initState();
+    c = Get.put(ExtensionRepoPageController());
+    _query = TextEditingController(text: c.search.value);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
   }
 
   // 筛选 dialog
@@ -86,59 +94,73 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
     }
     if (c.isError.value) {
       return Center(
-          child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('extension-repo.error'.i18n),
-          const SizedBox(height: 8),
-          fluent.Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Text(
-              'extension-repo.error-tips'.i18n,
-              style: const TextStyle(fontSize: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('extension-repo.error'.i18n),
+            const SizedBox(height: 8),
+            fluent.Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Text(
+                'extension-repo.error-tips'.i18n,
+                style: const TextStyle(fontSize: 12),
+              ),
             ),
-          ),
-          const SizedBox(height: 13),
-          PlatformFilledButton(
-            child: Text('common.retry'.i18n),
-            onPressed: () {
-              c.onRefresh();
-            },
-          )
-        ],
-      ));
+            const SizedBox(height: 13),
+            PlatformFilledButton(
+              child: Text('common.retry'.i18n),
+              onPressed: () {
+                c.onRefresh();
+              },
+            ),
+          ],
+        ),
+      );
     }
 
     final extensionCards = c.extensions
-        .where((e) =>
-            e['package'] != null &&
-            e['name'] != null &&
-            e['version'] != null &&
-            e['lang'] != null)
+        .where(
+          (e) =>
+              e['package'] != null &&
+              e['name'] != null &&
+              e['version'] != null &&
+              e['lang'] != null,
+        )
         .map((e) {
           final type = ExtensionType.values.firstWhere(
             (element) => element.toString() == 'ExtensionType.${e['type']}',
             orElse: () => ExtensionType.bangumi,
           );
           return ExtensionCard(
-              key: ValueKey(e['package']),
-              name: e['name'] ?? '',
-              icon: e['icon'],
-              version: e['version'] ?? '',
-              package: e['package'] ?? '',
-              lang: e['lang'] ?? 'all',
-              url: e['url'],
-              webSite: e['webSite'],
-              license: e['license'],
-              description: e['description'],
-              nsfw: e['nsfw'] == 'true',
-              type: type);
+            key: ValueKey((
+              e['package'],
+              e['version'],
+              e['url'],
+              e['sha256'],
+              c.bundled,
+            )),
+            name: e['name'] ?? '',
+            icon: e['icon'],
+            version: e['version'] ?? '',
+            package: e['package'] ?? '',
+            lang: e['lang'] ?? 'all',
+            url: e['url'],
+            digest: e['sha256'],
+            bundled: c.bundled,
+            webSite: e['webSite'],
+            license: e['license'],
+            description: e['description'],
+            nsfw: e['nsfw'] == 'true',
+            type: type,
+          );
         })
         .toList();
     // 过滤
     if (c.search.value.isNotEmpty) {
-      extensionCards.removeWhere((element) =>
-          !element.name.toLowerCase().contains(c.search.value.toLowerCase()));
+      extensionCards.removeWhere(
+        (element) =>
+            !element.name.toLowerCase().contains(c.search.value.toLowerCase()),
+      );
     }
     if (c.searchType.value != null) {
       extensionCards.removeWhere(
@@ -155,15 +177,14 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
       return Center(child: Text('extension-repo.empty'.i18n));
     }
 
-    return PlatformBuildWidget(
-      androidBuilder: (context) => ListView(
-        children: extensionCards,
-      ),
+    final grid = PlatformBuildWidget(
+      androidBuilder: (context) => ListView(children: extensionCards),
       desktopBuilder: (context) => LayoutBuilder(
         builder: (context, constraints) {
-          final count = (constraints.maxWidth ~/ 220).clamp(1, 10);
+          final count = ((constraints.maxWidth + 16) ~/ 280).clamp(1, 10);
           return GridView.count(
             crossAxisCount: count,
+            mainAxisExtent: 272,
             crossAxisSpacing: 16,
             mainAxisSpacing: 16,
             children: extensionCards,
@@ -171,34 +192,38 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
         },
       ),
     );
+    if (!c.bundled) return grid;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          child: Text('extension-repo.bundled'.i18n),
+        ),
+        Expanded(child: grid),
+      ],
+    );
   }
 
   Widget _buildAndroid(BuildContext context) {
-    return Obx(
-      () => Scaffold(
-        appBar: SearchAppBar(
-          title: 'common.extension-repo'.i18n,
-          textEditingController: TextEditingController(text: c.search.value),
-          onSubmitted: (value) {
-            c.search.value = value;
-          },
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.filter_list),
-              onPressed: () {
-                _filterDialog();
-              },
-            ),
-          ],
-        ),
-        body: EasyRefresh(
-          onRefresh: c.onRefresh,
-          header: const ClassicHeader(
-            showText: false,
-            showMessage: false,
+    return Scaffold(
+      appBar: SearchAppBar(
+        title: 'common.extension-repo'.i18n,
+        textEditingController: _query,
+        onChanged: (value) => c.search.value = value.trim(),
+        onSubmitted: (value) => c.search.value = value.trim(),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.filter_list),
+            onPressed: () {
+              _filterDialog();
+            },
           ),
-          child: Obx(_content),
-        ),
+        ],
+      ),
+      body: EasyRefresh(
+        onRefresh: c.onRefresh,
+        header: const ClassicHeader(showText: false, showMessage: false),
+        child: Obx(_content),
       ),
     );
   }
@@ -208,92 +233,102 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
       padding: const EdgeInsets.only(left: 16, right: 16, top: 16),
       child: Column(
         children: [
-          Row(
-            children: [
-              Expanded(child: SectionHeading('common.extension-repo'.i18n)),
-              Obx(
-                () => fluent.ComboBox<String>(
-                  items: [
-                    fluent.ComboBoxItem(value: 'all', child: Text('common.show-all'.i18n)),
-                    const fluent.ComboBoxItem(value: 'en', child: Text('English')),
-                    const fluent.ComboBoxItem(value: 'es', child: Text('Español')),
-                    const fluent.ComboBoxItem(value: 'zh', child: Text('中文')),
-                    const fluent.ComboBoxItem(value: 'ja', child: Text('日本語')),
-                    const fluent.ComboBoxItem(value: 'ko', child: Text('한국어')),
-                    const fluent.ComboBoxItem(value: 'hi', child: Text('हिन्दी')),
-                    const fluent.ComboBoxItem(value: 'ru', child: Text('Русский')),
-                  ],
-                  value: c.searchLang.value,
-                  onChanged: (value) {
-                    c.searchLang.value = value ?? 'all';
-                  },
-                ),
-              ),
-              const SizedBox(width: 16),
-              Obx(
-                () => fluent.ComboBox<String>(
-                  items: [
-                    fluent.ComboBoxItem(
-                      value: "all",
-                      child: Text('common.show-all'.i18n),
-                    ),
-                    fluent.ComboBoxItem(
-                      value: ExtensionType.bangumi.toString(),
-                      child: Text('extension-type.video'.i18n),
-                    ),
-                    fluent.ComboBoxItem(
-                      value: ExtensionType.manga.toString(),
-                      child: Text('extension-type.comic'.i18n),
-                    ),
-                    fluent.ComboBoxItem(
-                      value: ExtensionType.fikushon.toString(),
-                      child: Text('extension-type.novel'.i18n),
-                    ),
-                  ],
-                  value: c.searchType.value?.toString() ?? "all",
-                  onChanged: (value) {
-                    if (value == "all") {
-                      c.searchType.value = null;
-                      return;
-                    }
-                    c.searchType.value = ExtensionType.values.firstWhere(
-                      (element) => element.toString() == value,
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: 16),
-              SizedBox(
-                width: 200,
-                child: Obx(
-                  () => fluent.TextBox(
-                    controller: TextEditingController(text: c.search.value),
-                    placeholder: 'common.search'.i18n,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SectionHeading('common.extension-repo'.i18n),
+                Obx(
+                  () => fluent.ComboBox<String>(
+                    items: [
+                      fluent.ComboBoxItem(
+                        value: 'all',
+                        child: Text('common.show-all'.i18n),
+                      ),
+                      const fluent.ComboBoxItem(
+                        value: 'en',
+                        child: Text('English'),
+                      ),
+                      const fluent.ComboBoxItem(
+                        value: 'es',
+                        child: Text('Español'),
+                      ),
+                      const fluent.ComboBoxItem(value: 'zh', child: Text('中文')),
+                      const fluent.ComboBoxItem(
+                        value: 'ja',
+                        child: Text('日本語'),
+                      ),
+                      const fluent.ComboBoxItem(
+                        value: 'ko',
+                        child: Text('한국어'),
+                      ),
+                      const fluent.ComboBoxItem(
+                        value: 'hi',
+                        child: Text('हिन्दी'),
+                      ),
+                      const fluent.ComboBoxItem(
+                        value: 'ru',
+                        child: Text('Русский'),
+                      ),
+                    ],
+                    value: c.searchLang.value,
                     onChanged: (value) {
-                      if (value.isEmpty) {
-                        c.onRefresh();
-                        c.search.value = '';
-                      }
-                    },
-                    onSubmitted: (value) {
-                      c.search.value = value;
+                      c.searchLang.value = value ?? 'all';
                     },
                   ),
                 ),
-              ),
-              const SizedBox(width: 16),
-              fluent.IconButton(
-                icon: const Icon(fluent.FluentIcons.refresh),
-                onPressed: () {
-                  c.onRefresh();
-                },
-              )
-            ],
+                Obx(
+                  () => fluent.ComboBox<String>(
+                    items: [
+                      fluent.ComboBoxItem(
+                        value: "all",
+                        child: Text('common.show-all'.i18n),
+                      ),
+                      fluent.ComboBoxItem(
+                        value: ExtensionType.bangumi.toString(),
+                        child: Text('extension-type.video'.i18n),
+                      ),
+                      fluent.ComboBoxItem(
+                        value: ExtensionType.manga.toString(),
+                        child: Text('extension-type.comic'.i18n),
+                      ),
+                      fluent.ComboBoxItem(
+                        value: ExtensionType.fikushon.toString(),
+                        child: Text('extension-type.novel'.i18n),
+                      ),
+                    ],
+                    value: c.searchType.value?.toString() ?? "all",
+                    onChanged: (value) {
+                      if (value == "all") {
+                        c.searchType.value = null;
+                        return;
+                      }
+                      c.searchType.value = ExtensionType.values.firstWhere(
+                        (element) => element.toString() == value,
+                      );
+                    },
+                  ),
+                ),
+                SizedBox(
+                  width: 200,
+                  child: fluent.TextBox(
+                    controller: _query,
+                    placeholder: 'common.search'.i18n,
+                    onChanged: (value) => c.search.value = value.trim(),
+                  ),
+                ),
+                fluent.IconButton(
+                  icon: const Icon(fluent.FluentIcons.refresh),
+                  onPressed: c.onRefresh,
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
-          Expanded(
-            child: Obx(_content),
-          ),
+          Expanded(child: Obx(_content)),
         ],
       ),
     );

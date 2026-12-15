@@ -1,6 +1,11 @@
+import 'dart:convert';
+import 'package:dio/dio.dart';
+import 'package:jiruhub/services/extension_repository.dart';
+import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -20,12 +25,15 @@ class ExtensionCard extends StatefulWidget {
     required this.nsfw,
     required this.type,
     this.url,
+    this.digest,
+    this.bundled = false,
     this.webSite,
     this.license,
     this.description,
   });
   final String? icon;
-  final String? url;
+  final String? url, digest;
+  final bool bundled;
   final String name;
   final String version;
   final String package;
@@ -47,31 +55,50 @@ class _ExtensionCardState extends State<ExtensionCard> {
 
   @override
   void initState() {
-    setState(() {
-      final installed = ExtensionUtils.installedExtensions[widget.package];
-      isInstall = installed != null;
-      hasUpgrade = installed != null && installed.version != widget.version;
-    });
     super.initState();
+    final installed = ExtensionUtils.installedExtensions[widget.package];
+    isInstall = installed != null;
+    hasUpgrade =
+        installed != null &&
+        (widget.bundled
+            ? ApplicationUtils.isNewerVersion(widget.version, installed.version)
+            : installed.version != widget.version);
   }
 
-  _install() async {
+  Future<void> _install() async {
+    if (isLoading) return;
+    final card = widget;
     setState(() {
       isLoading = true;
     });
     try {
-      // Use direct url from index.json if available, otherwise fallback to repo convention
-      final url = widget.url ??
-          '${JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl)}/repo/${widget.package}.js';
-      debugPrint(url);
-      final res = await dio.get<String>(url);
-      if (res.data == null) throw Exception("Does not seem to be an extension");
-
-      String script = res.data!;
+      final url =
+          card.url ??
+          '${JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl)}/repo/${card.package}.js';
+      final digest = card.digest;
+      var script = digest == null
+          ? utf8.decode(
+              (await dio.get<List<int>>(
+                url,
+                options: Options(responseType: ResponseType.bytes),
+              )).data!,
+            )
+          : await ExtensionRepository.readScript({
+              'package': card.package,
+              'version': card.version,
+              'sha256': digest,
+              'url': url,
+              'nsfw': card.nsfw,
+            }, client: card.bundled ? null : dio);
+      if (!mounted) return;
       // Inject metadata header if missing (e.g. CDN cache serving old file)
-      if (!script.contains('==JiruHubExtension==') && !script.contains('==MiruExtension==') && !script.contains('@package')) {
+      if (digest == null &&
+          !script.contains('==JiruHubExtension==') &&
+          !script.contains('==MiruExtension==') &&
+          !script.contains('@package')) {
         final typeName = widget.type.toString().split('.').last;
-        final header = '// ==MiruExtension==\n'
+        final header =
+            '// ==MiruExtension==\n'
             '// @name         ${widget.name}\n'
             '// @version      ${widget.version}\n'
             '// @author       jephersonRD\n'
@@ -85,17 +112,34 @@ class _ExtensionCardState extends State<ExtensionCard> {
             '// ==/MiruExtension==\n\n';
         script = header + script;
       }
-      await ExtensionUtils.installByScript(script, context);
-      isLoading = false;
+      if (ExtensionUtils.parseExtension(script).package != card.package ||
+          ExtensionUtils.internalPackage(card.package)) {
+        throw const FormatException('Unexpected package');
+      }
+      // Installation handles its own error dialog. Download and verification
+      // failures occur before that point and need a separate message.
+      try {
+        await ExtensionUtils.installByScript(script, context);
+      } catch (_) {
+        return;
+      }
       isInstall = true;
       hasUpgrade = false;
-    } catch (e) {
-      debugPrint(e.toString());
-      isLoading = false;
-    } finally {
+    } catch (error) {
       if (mounted) {
-        setState(() {});
+        showPlatformSnackbar(
+          context: context,
+          title: 'extension-install-error'.i18n,
+          content:
+              (error is FormatException
+                      ? 'extension-repo.verification-error'
+                      : 'extension-repo.error-tips')
+                  .i18n,
+          severity: fluent.InfoBarSeverity.error,
+        );
       }
+    } finally {
+      if (mounted) setState(() => isLoading = false);
     }
   }
 
@@ -113,53 +157,42 @@ class _ExtensionCardState extends State<ExtensionCard> {
       ),
       title: Text(widget.name),
       subtitle: DefaultTextStyle(
-          style: TextStyle(
-            fontSize: 12,
-            color: Theme.of(context).textTheme.bodySmall!.color,
-          ),
-          child: Row(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(widget.version),
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).textTheme.bodySmall!.color,
+        ),
+        child: Row(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(widget.version),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(ExtensionUtils.typeToString(widget.type)),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(widget.lang),
+            ),
+            if (widget.nsfw)
+              const Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: Text('18+', style: TextStyle(color: Colors.redAccent)),
               ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(ExtensionUtils.typeToString(widget.type)),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(widget.lang),
-              ),
-              if (widget.nsfw)
-                const Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: Text(
-                    '18+',
-                    style: TextStyle(
-                      color: Colors.redAccent,
-                    ),
-                  ),
-                ),
-            ],
-          )),
+          ],
+        ),
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (isLoading)
-            const SizedBox(
-              width: 25,
-              height: 25,
-              child: ProgressRing(),
-            )
+            const SizedBox(width: 25, height: 25, child: ProgressRing())
           else if (isInstall) ...[
             if (hasUpgrade)
               FilledButton(
                 child: Text('extension-repo.upgrade'.i18n),
-                onPressed: () async {
-                  await _install();
-                  setState(() {});
-                },
+                onPressed: _install,
               ),
             const SizedBox(width: 8),
             if (isInstall)
@@ -167,18 +200,14 @@ class _ExtensionCardState extends State<ExtensionCard> {
                 child: Text('common.uninstall'.i18n),
                 onPressed: () async {
                   await ExtensionUtils.uninstall(widget.package);
+                  if (!mounted) return;
                   setState(() {
                     isInstall = false;
                   });
                 },
-              )
+              ),
           ] else
-            TextButton(
-              onPressed: () async {
-                await _install();
-              },
-              child: Text('common.install'.i18n),
-            )
+            TextButton(onPressed: _install, child: Text('common.install'.i18n)),
         ],
       ),
     );
@@ -192,25 +221,28 @@ class _ExtensionCardState extends State<ExtensionCard> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-            ),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
             clipBehavior: Clip.antiAlias,
             child: SourceIcon(
               widget.name,
               widget.icon,
               webSite: widget.webSite,
-              size: 64,
+              size: 56,
             ),
           ),
           const SizedBox(height: 8),
-          Text(widget.name, style: const TextStyle(fontSize: 17)),
+          Text(
+            widget.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 17),
+          ),
           DefaultTextStyle(
             style: TextStyle(
               fontSize: 12,
               color: fluent.FluentTheme.of(context).inactiveColor,
             ),
-            child: Row(
+            child: Wrap(
               children: [
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -225,15 +257,15 @@ class _ExtensionCardState extends State<ExtensionCard> {
                     padding: EdgeInsets.only(right: 8),
                     child: Text(
                       '18+',
-                      style: TextStyle(
-                        color: Colors.redAccent,
-                      ),
+                      style: TextStyle(color: Colors.redAccent),
                     ),
                   ),
               ],
             ),
           ),
-          Row(
+          Wrap(
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -242,21 +274,13 @@ class _ExtensionCardState extends State<ExtensionCard> {
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
-              const Spacer(),
               if (isLoading)
-                const SizedBox(
-                  width: 25,
-                  height: 25,
-                  child: ProgressRing(),
-                )
+                const SizedBox(width: 25, height: 25, child: ProgressRing())
               else if (isInstall) ...[
                 if (hasUpgrade)
                   fluent.FilledButton(
                     child: Text('extension-repo.upgrade'.i18n),
-                    onPressed: () async {
-                      await _install();
-                      setState(() {});
-                    },
+                    onPressed: _install,
                   ),
                 const SizedBox(width: 8),
                 if (isInstall)
@@ -264,18 +288,17 @@ class _ExtensionCardState extends State<ExtensionCard> {
                     child: Text('common.uninstall'.i18n),
                     onPressed: () async {
                       await ExtensionUtils.uninstall(widget.package);
+                      if (!mounted) return;
                       setState(() {
                         isInstall = false;
                       });
                     },
-                  )
+                  ),
               ] else
                 fluent.FilledButton(
-                  onPressed: () async {
-                    await _install();
-                  },
+                  onPressed: _install,
                   child: Text('common.install'.i18n),
-                )
+                ),
             ],
           ),
         ],

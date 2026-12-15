@@ -83,8 +83,10 @@ class _ViewerPanelState extends State<ViewerPanel> {
   static const mint = Color(0xff80ebd2);
   static const secondary = Color(0xffb8bac9);
 
-  Future<void> save(DiscordOptions value) async {
-    if (busy) return;
+  Future<void> save(DiscordOptions Function(DiscordOptions) apply) async {
+    final current = discord;
+    if (busy || current == null) return;
+    final value = apply(current);
     setState(() {
       busy = true;
       saveFailed = false;
@@ -162,7 +164,9 @@ class _ViewerPanelState extends State<ViewerPanel> {
         toggle(
           t('Compartir actividad en Discord', 'Share activity on Discord'),
           options.active,
-          configured ? (v) => save(options.copyWith(enabled: v)) : null,
+          configured
+              ? (v) => save((current) => current.copyWith(enabled: v))
+              : null,
         ),
         if (!configured)
           Text(
@@ -194,6 +198,10 @@ class _ViewerPanelState extends State<ViewerPanel> {
                   'Connecting to Discord…',
                 ),
                 DiscordLink.sent => t('Enviado a Discord', 'Sent to Discord'),
+                DiscordLink.rejected => t(
+                  'Discord rechazó la actividad. Revisa el ID de la aplicación en Ajustes.',
+                  'Discord rejected the activity. Check the application ID in Settings.',
+                ),
                 DiscordLink.unavailable => t(
                   'Abre Discord de escritorio. Eri volverá a intentarlo.',
                   'Open Discord on desktop. Eri will retry.',
@@ -253,7 +261,7 @@ class _ViewerPanelState extends State<ViewerPanel> {
           toggle(
             t('Título, episodio y progreso', 'Title, episode and progress'),
             options.details,
-            (v) => save(options.copyWith(details: v)),
+            (v) => save((current) => current.copyWith(details: v)),
           ),
           if (options.details)
             toggle(
@@ -262,7 +270,7 @@ class _ViewerPanelState extends State<ViewerPanel> {
                 'Public cover when available',
               ),
               options.artwork,
-              (v) => save(options.copyWith(artwork: v)),
+              (v) => save((current) => current.copyWith(artwork: v)),
             ),
         ],
         if (saveFailed)
@@ -414,10 +422,6 @@ class _ViewerPanelState extends State<ViewerPanel> {
                           ),
                           onPressed: () {
                             widget.apply(const ViewerOptions());
-                            if (!widget.styled) {
-                              widget.onSize(46);
-                              widget.onOpacity(.5);
-                            }
                           },
                         ),
                       ),

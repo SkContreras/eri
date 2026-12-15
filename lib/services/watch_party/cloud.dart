@@ -53,6 +53,7 @@ class PartyCloud {
   String? _channel;
   Timer? _liveSend, _repeat, _snapshotGuard, _settle;
   int _socketFailures = 0, _memberRevision = 0, _liveRevision = 0;
+  int _readinessRevision = 0;
   int _lastSent = -1000;
   bool? _sentPlaying;
   bool _retryHttp = false, _forceSnapshot = false;
@@ -184,7 +185,11 @@ class PartyCloud {
     _queue(true);
   }
 
-  void sync() => _queue(false);
+  void sync({bool force = false}) {
+    _forceSnapshot |= force;
+    _queue(false);
+  }
+
   void _queue(bool publish) {
     if (_closed) return;
     _pending = true;
@@ -213,6 +218,7 @@ class PartyCloud {
       });
     }
     final membersAtSend = _memberRevision;
+    final readinessAtSend = _readinessRevision;
     final liveAtSend = _liveRevision;
     final force = _forceSnapshot;
     _forceSnapshot = false;
@@ -260,7 +266,11 @@ class PartyCloud {
       }
       final trip = data['trip'];
       final moved = trip is Map && trip['id'] != _tripId;
-      if (navigation != null && trip is Map) {
+      if (navigation != null &&
+          trip is Map &&
+          (!host ||
+              (_memberRevision == membersAtSend &&
+                  _readinessRevision == readinessAtSend))) {
         _tripId = trip['id'] as String?;
         _awaiting =
             host && data['waiting'] is int && (data['waiting'] as int) > 0;
@@ -418,7 +428,7 @@ class PartyCloud {
                 _people = body['n'] as int;
                 receive({'t': 'count', 'n': _people});
                 // Retrieve aliases via the authenticated room endpoint only.
-                if (_hasRoster) sync();
+                if (_hasRoster || host && navigation != null) sync();
               }
               if (host) _sendFrame();
             case 'trip':
@@ -427,11 +437,16 @@ class PartyCloud {
                 sync();
               }
             case 'seats':
-              if (host && navigation != null) sync();
+              if (host && navigation != null) {
+                // A withdrawal does not change membership. A snapshot already
+                // in flight may still report zero pending guests.
+                _readinessRevision++;
+                sync();
+              }
             case 'refresh':
               // A host on HTTPS fallback still signals a snapshot. Do not
               // ignore its changes just because a previous live frame is fresh.
-              if (!host && _time.elapsedMilliseconds - _lastLive > 2000) {
+              if (!host) {
                 _forceSnapshot = true;
                 sync();
               }
@@ -508,13 +523,16 @@ class PartyCloud {
     _retry?.cancel();
     _heartbeat?.cancel();
     _socket?.close().ignore();
-    if (!_busy) unawaited(_finish());
+    unawaited(_finish());
   }
 
+  bool _finishing = false;
   Future<void> _finish() async {
+    if (_finishing) return;
+    _finishing = true;
     if (_leave) {
       try {
-        await _post(_body('leave')).timeout(const Duration(seconds: 10));
+        await _post(_body('leave')).timeout(const Duration(milliseconds: 2700));
       } catch (_) {
         // The server also expires disconnected participants.
       }

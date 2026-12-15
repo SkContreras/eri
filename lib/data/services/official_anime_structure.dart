@@ -10,8 +10,9 @@ class OfficialInstallment {
   OfficialInstallment({required this.id,required this.title,required List<String> aliases,
     required this.format,required this.count,required this.date,required this.finished,
     required this.prequels,required this.sequels,required this.related,
-    this.relationsKnown=true,this.malId,this.airedCount,this.airing=false,this.anidbId,
-    this.cover,this.backdrop,this.description,this.durationSeconds})
+    this.relationsKnown=true,this.upcoming=false,this.malId,this.airedCount,this.airing=false,this.anidbId,
+    this.cover,this.backdrop,this.description,this.durationSeconds,
+    this.genres=const [],this.studios=const [],this.averageScore})
     :aliases=List.unmodifiable(aliases);
   final int id;
   final int? count,malId, airedCount, anidbId;
@@ -21,8 +22,9 @@ class OfficialInstallment {
   final String? date;
   /// Artwork belongs to this release, rather than to the series root.
   final String? cover,backdrop,description;
-  final int? durationSeconds;
-  final bool finished,relationsKnown;
+  final int? durationSeconds,averageScore;
+  final List<String> genres,studios;
+  final bool finished,relationsKnown,upcoming;
   final List<String> aliases;
   final Set<int> prequels,sequels,related;
   bool get regular=>const {'TV','TV_SHORT','ONA'}.contains(format);
@@ -45,13 +47,13 @@ class OfficialInstallment {
 
   bool agreesWithDate(String? value){
     final parsed=ExtensionListItem.readReleaseDate(value);
-    return parsed==null||date==null||AnimeTitleEvidence.datesAgree(parsed,date!);
+    return parsed==null||date==null||AnimeTitleEvidence.datesAgree(parsed,date!)||AnimeTitleEvidence.samePremiere(parsed,date);
   }
   bool agreesWithCount(int? value)=>value==null||count==null||value==count||
       airing&&value<=count!;
   bool confirmsDate(String? value){
     final parsed=ExtensionListItem.readReleaseDate(value);
-    return parsed!=null&&date!=null&&date!.startsWith(parsed);
+    return parsed!=null&&date!=null&&(date!.startsWith(parsed)||AnimeTitleEvidence.samePremiere(date,parsed));
   }
 
   /// Counts only unique sequences starting at episode one.
@@ -99,6 +101,16 @@ class OfficialInstallment {
         !(row.finished&&detailCounts.length==1&&detailCounts.contains(row.count)))return null;
       return hint==null||hint==row.id?row:null;
     }
+    // Reward independent confirmation. Missing data never adds points.
+    final scores=<int,int>{};
+    for(final row in matches.values){
+      scores[row.id]=40+(row.confirmsDate(date)?30:0)+
+        (count!=null&&row.count==count?25:0);
+    }
+    final order=scores.keys.toList()..sort((a,b)=>scores[b]!.compareTo(scores[a]!));
+    if(scores[order.first]!-scores[order[1]]!>=25){
+      return hint==null||hint==order.first?matches[order.first]:null;
+    }
     // A complete numbered playlist can distinguish finished releases with
     // different totals, but not an airing or unknown-length alternative.
     if(detailCounts.length!=1||matches.values.any((r)=>!r.finished||r.count==null))return null;
@@ -141,6 +153,9 @@ class OfficialInstallment {
       start=ExtensionListItem.readReleaseDate(parts.map((n)=>n.toString().padLeft(2,'0')).join('-'));
     }
     final count=value['episodes'],mal=value['idMal'],nextAiring=value['nextAiringEpisode'];
+    final studios=value['studios'];
+    final nodes=studios is Map?studios['nodes']:null;
+    final score=value['averageScore'];
     final artwork=value['coverImage'],duration=value['duration'];
     String? text(Object? value)=>value is String&&value.trim().isNotEmpty?value.trim():null;
     final nextNumber=nextAiring is Map<Object?,Object?>?nextAiring['episode']:null;
@@ -149,9 +164,13 @@ class OfficialInstallment {
       ?(nextNumber-1).clamp(0,count is int&&count>0?count:20000).toInt():null;
     return OfficialInstallment(id:id,title:names.first,aliases:List.unmodifiable(names),
       format:format,count:count is int&&count>0?count:null,malId:mal is int&&mal>0?mal:null,
-      airing:airing,airedCount:aired,
+      airing:airing,airedCount:aired,upcoming:value['status']=='NOT_YET_RELEASED',
       anidbId:value['sameeriAniDbId'] is int?value['sameeriAniDbId'] as int:null,
       cover:artwork is Map<Object?,Object?>?text(artwork['extraLarge']??artwork['large']):null,
+      genres:List.unmodifiable(ExtensionListItem.readTags(value['genres'])),
+      studios:List.unmodifiable(<String>{if(nodes is List)for(final node in nodes.whereType<Map<Object?,Object?>>())
+        if(text(node['name']) case final name?)name}),
+      averageScore:score is int&&score>=0&&score<=100?score:null,
       backdrop:text(value['bannerImage']),description:text(value['description']),
       durationSeconds:duration is int&&duration>0&&duration<=600?duration*60:null,
       date:start,finished:value['status']=='FINISHED',relationsKnown:edges is List<Object?>,
@@ -192,7 +211,7 @@ class OfficialAnimeStructure {
     };
   }
 
-  /// Only complete, explicitly numbered TV seasons can supply absolute
+  /// Completed numbered seasons or uniquely linked renamed runs can supply absolute
   /// episode boundaries without an external season mapping.
   late final List<int> absoluteSeasonEnds = _absoluteSeasonEnds();
 
@@ -202,10 +221,21 @@ class OfficialAnimeStructure {
     var total = 0;
     for (var i = 0; i < releases.length; i++) {
       final row = releases[i];
+      // A newly announced sequel must not erase the mapping for a complete
+      // run of aired seasons. Unknown, airing or interrupted runs stay ambiguous.
+      if (row.upcoming) {
+        if (ends.length < 2 || !releases.skip(i).every((r) => r.upcoming)) {
+          return const [];
+        }
+        break;
+      }
       final count = row.count;
-      if (row.format != 'TV' || !row.finished || count == null ||
+      final previous=i>0?releases[i-1]:null;
+      final renamed=previous!=null&&previous.bases.intersection(row.bases).isEmpty&&
+        compatible(previous,row)&&!SeasonTitle.parse(previous.title).special;
+      if ((row.format != 'TV'&&row.format!='ONA') || !row.finished || count == null ||
           count <= 0 || count > 2000 || !row.relationsKnown ||
-          (i > 0 && _wholeSeasonReleases[i + 1] != row.id)) return const [];
+          (i > 0 && !renamed && _wholeSeasonReleases[i + 1] != row.id)) return const [];
       final label = SeasonTitle.parse(AnimeTitleEvidence.withoutYear(row.title));
       if (label.special || label.part != null ||
           (label.season != null && label.season != i + 1)) return const [];
@@ -226,8 +256,18 @@ class OfficialAnimeStructure {
         _wholeSeasonReleases[title.season] == release.id && root.exactTitle(title.base);
   }
 
-  static bool compatible(OfficialInstallment a,OfficialInstallment b)=>
-    a.regular&&b.regular&&a.bases.intersection(b.bases).isNotEmpty;
+  static bool compatible(OfficialInstallment a,OfficialInstallment b){
+    if(!a.regular||!b.regular)return false;
+    if(a.bases.intersection(b.bases).isNotEmpty)return true;
+    // A renamed continuation needs a single reciprocal link, with known
+    // chronology. Never use the name of a remote seed to bridge a branch.
+    bool follows(OfficialInstallment before,OfficialInstallment after)=>
+      before.sequels.length==1&&before.sequels.contains(after.id)&&
+      after.prequels.length==1&&after.prequels.contains(before.id)&&
+      before.date!=null&&after.date!=null&&before.date!.compareTo(after.date!)<0&&
+      !SeasonTitle.parse(before.title).special&&!SeasonTitle.parse(after.title).special;
+    return follows(a,b)||follows(b,a);
+  }
   static bool chronological(OfficialInstallment a,OfficialInstallment b)=>
     a.date==null||b.date==null||a.date!.compareTo(b.date!)<=0;
 
@@ -246,13 +286,18 @@ class OfficialAnimeStructure {
     final chain=<OfficialInstallment>[seed],used=<int>{seed.id};
     var complete=seed.relationsKnown;
     for(final backwards in [true,false]){
-      while(chain.length<12){
+      while(true){
         final current=backwards?chain.first:chain.last;
         final links=backwards?current.prequels:current.sequels;
         if(!current.relationsKnown||links.any((id)=>lookup(id)==null))complete=false;
         final plausible=links.map(lookup).whereType<OfficialInstallment>()
-          .where((row)=>compatible(seed,row)).toList();
-        if(plausible.isEmpty)break;
+          .where((row)=>compatible(current,row)).toList();
+        if(plausible.isEmpty){
+          if(links.map(lookup).whereType<OfficialInstallment>().any((r)=>r.regular)){
+            complete=false;
+          }
+          break;
+        }
         if(plausible.length!=1){complete=false;break;}
         final row=plausible.single;
         final valid=backwards?row.sequels.contains(current.id)&&chronological(row,current):
@@ -260,7 +305,6 @@ class OfficialAnimeStructure {
         if(!valid||!used.add(row.id)){complete=false;break;}
         if(backwards){chain.insert(0,row);}else{chain.add(row);}
       }
-      if(chain.length>=12)complete=false;
     }
     final related=<int>{for(final row in chain)...row.related,
       for(final row in chain)...row.prequels,for(final row in chain)...row.sequels}..removeAll(used);
@@ -268,11 +312,15 @@ class OfficialAnimeStructure {
   }
 
   bool corroborates(ExtensionDetail detail){
-    if(!sourceTitleMatches(seed,detail.title))return false;
+    if(!sourceTitleMatches(seed,detail.title)&&!detail.altTitles.any((t)=>sourceTitleMatches(seed,t)))return false;
     final counts=<int>{if(seed.finished&&seed.count!=null)seed.count!,if(seed.airing&&seed.knownCount>0)seed.knownCount};
+    if (seed.id == root.id && absoluteSeasonEnds.isNotEmpty) {
+      counts.add(absoluteSeasonEnds.last);
+    }
     if(seed.id==root.id&&complete&&releases.every((r)=>r.finished&&r.count!=null)){
       counts.add(releases.fold<int>(0,(sum,r)=>sum+r.count!));
     }
+    if(seed.finished&&seed.count!=null&&SeasonResolver.courOffsets(detail,seed.count!).isNotEmpty)return true;
     return (detail.episodes??const <ExtensionEpisodeGroup>[]).any((group){
       final regular=group.urls.where((e)=>SeasonResolver.number(e)!=null).toList();
       final numbers=regular.map(SeasonResolver.number).whereType<int>().toSet();
@@ -304,12 +352,12 @@ class OfficialAnimeStructure {
     }
     final reviewed=Map<int,OfficialSeasonPlacement>.unmodifiable(result);
     if(!complete||!root.aliases.any((a)=>SeasonResolver.aliases(tmdb)
-        .any((t)=>SeasonTitle.key(t)==SeasonTitle.key(a)))||root.date==null||root.date!=tmdb.releaseDate)return result;
+        .any((t)=>SeasonTitle.key(t)==SeasonTitle.key(a)))||!AnimeTitleEvidence.samePremiere(root.date,tmdb.releaseDate))return result;
     var cursor=0;
     for(var i=0;i<seasons.length&&cursor<releases.length;i++){
       final season=seasons[i],target=counts[season];
       final date=dates[season]??(i==0?tmdb.releaseDate:null);
-      if(target==null||target<=0||date==null||releases[cursor].date!=date)break;
+      if(target==null||target<=0||date==null||!AnimeTitleEvidence.samePremiere(releases[cursor].date,date))break;
       final nextDate=i+1<seasons.length?dates[seasons[i+1]]:null;
       final pending=<int,OfficialSeasonPlacement>{};
       var count=0;
@@ -356,7 +404,7 @@ class OfficialAnimeStructure {
           date.length != 10 ||
           count == null ||
           count <= 0 ||
-          premieres.values.where((value) => value == date).length != 1 ||
+          premieres.values.where((value) => AnimeTitleEvidence.samePremiere(value,date)).length != 1 ||
           result.values.any((placement) => placement.season == season)) {
         continue;
       }
@@ -368,13 +416,13 @@ class OfficialAnimeStructure {
       final next = laterDates.firstOrNull;
       final candidates = releases.where((release) {
         final start = release.date;
-        return start != null && start.compareTo(date) >= 0 &&
-            (next == null || start.compareTo(next) < 0);
+        return start != null && (start.compareTo(date) >= 0 || AnimeTitleEvidence.samePremiere(start,date)) &&
+            (next == null || start.compareTo(next) < 0 && !AnimeTitleEvidence.samePremiere(start,next));
       }).toList();
       if (candidates.length != 1) continue;
       final release = candidates.single;
       final name = SeasonTitle.parse(release.title, allowRoman: true);
-      if (release.date != date ||
+      if (!AnimeTitleEvidence.samePremiere(release.date,date) ||
           !release.finished ||
           release.count != count ||
           result.containsKey(release.id) ||
@@ -405,21 +453,23 @@ class OfficialEpisodeEquivalence {
 
 typedef InstallmentLoader=Future<OfficialInstallment?> Function(int id);
 abstract final class OfficialSeriesLoader {
+  static const maxNodes=48;
   static Future<OfficialAnimeStructure> load(OfficialInstallment seed,InstallmentLoader fetch,
       {required bool Function() current})async{
     final nodes=<int,OfficialInstallment>{seed.id:seed},seen=<int>{seed.id};
     final queue=<OfficialInstallment>[seed],clock=Stopwatch()..start();
     // Prequel and sequel can load together. Keep discovery order and
-    // the original twelve-node and fifteen-second bounds.
+    // a bounded breadth-first window around the selected release.
     var cursor=0;
-    while(cursor<queue.length&&seen.length<12&&current()&&
+    while(cursor<queue.length&&seen.length<maxNodes&&current()&&
         clock.elapsed<const Duration(seconds:15)){
       final frontier=<int>[];
-      while(cursor<queue.length&&seen.length<12){
+      final parents=<int,OfficialInstallment>{};
+      while(cursor<queue.length&&seen.length<maxNodes){
         final row=queue[cursor++];
         for(final id in {...row.prequels,...row.sequels}){
-          if(seen.length>=12)break;
-          if(seen.add(id))frontier.add(id);
+          if(seen.length>=maxNodes)break;
+          if(seen.add(id)){frontier.add(id);parents[id]=row;}
         }
       }
       for(var i=0;i<frontier.length&&current()&&clock.elapsed<const Duration(seconds:15);i+=2){
@@ -434,7 +484,7 @@ abstract final class OfficialSeriesLoader {
         if(!current())break;
         for(final node in loaded.whereType<OfficialInstallment>()){
           nodes[node.id]=node;
-          if(OfficialAnimeStructure.compatible(seed,node))queue.add(node);
+          if(OfficialAnimeStructure.compatible(parents[node.id]!,node))queue.add(node);
         }
       }
     }

@@ -22,7 +22,7 @@ class _Community extends Community {
   @override
   Future<bool> refresh() async => true;
   @override
-  void markSeen() {}
+  void markSeen(Iterable<Json> visible) {}
   @override
   void cancel() {}
   @override
@@ -56,6 +56,7 @@ class _Community extends Community {
     code = '000000000001';
     card = {
       'code': code,
+      'revision': 7,
       'alias': 'luna_9',
       'name': name,
       'bio': 'Siempre tengo tiempo para un capítulo más.',
@@ -172,6 +173,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(community.loginProvider, 'google');
         expect(find.text('Crear perfil social'), findsOneWidget);
+        // A two-code-point grapheme occupies two positions in the service.
+        await tester.enterText(find.byType(TextField), '👍🏽' * 17);
+        await tester.pump();
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          '👍🏽' * 16,
+        );
+        expect(find.text('32 / 32'), findsOneWidget);
         await tester.enterText(find.byType(TextField), 'Mi nombre');
         expect(find.text('Mi nombre'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -203,6 +212,17 @@ void main() {
       await tester.enterText(bio, 'Películas y anime');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
+      final title = find.byWidgetPredicate(
+        (v) => v is TextField && v.decoration?.hintText == 'Añadir título',
+      );
+      await tester.scrollUntilVisible(
+        title,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(title, 'Skip and Loafer');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       final save = find.text('Guardar perfil');
       await tester.scrollUntilVisible(
         save,
@@ -214,6 +234,8 @@ void main() {
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(c.action?['operation'], 'edit');
+      expect(c.action?['revision'], 7);
+      expect(c.action?['favorites'], contains('Skip and Loafer'));
       expect(c.action?['name'], 'Luna');
       expect(c.action?['alias'], 'luna_9');
       expect(c.action?['bio'], 'Películas y anime');

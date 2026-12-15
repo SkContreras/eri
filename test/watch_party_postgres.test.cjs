@@ -1,13 +1,14 @@
 const { test } = require('node:test');
 const { strict: assert } = require('node:assert');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, execFile } = require('node:child_process');
+const runAsync = require('node:util').promisify(execFile);
 const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
 // A disposable local PostgreSQL cluster with no TCP listeners. Never uses
 // credentials, a remote database, or the developer's default PostgreSQL server.
-test('Watch Party membership, capacity, expiry and service-only API in PostgreSQL', t => {
+test('Watch Party membership, capacity, expiry and service-only API in PostgreSQL', async t => {
   if (process.platform !== 'linux' || process.getuid() === 0) return t.skip('needs non-root Linux');
   let bin;
   try {
@@ -62,10 +63,32 @@ test('Watch Party membership, capacity, expiry and service-only API in PostgreSQ
       'tools/watch_party/supabase/roster.sql','tools/profiles/schema.sql',
       'tools/community/devices.sql','tools/community/social.sql',
       'supabase/migrations/20261214042124_eri_community_profiles_and_chat.sql','supabase/migrations/20261214042125_eri_shared_navigation.sql',
+      'supabase/migrations/20261214090000_community_consistency.sql',
+      'supabase/migrations/20261214090100_party_readiness.sql',
+      'supabase/migrations/20261215010000_community_forum.sql',
     ]) sql(migration(path));
     for(const suite of ['test.sql','test_v2.sql']){
       console.log(sql("begin; set local role service_role; "+migration('tools/community/'+suite)+" rollback;"));
     }
+    const {checkForum} = await import('../tools/community/forum_check.mjs');
+    await checkForum(sql);
+    // Hold each transaction briefly after the request so the other session
+    // can contend for the same final slot before the first transaction commits.
+    sql(`insert into eri_social.cards(actor,code,nickname,color)
+          select lpad(i::text,64,'0'),lpad(i::text,12,'0'),'viewer',0 from generate_series(1,102) i;
+        insert into eri_social.links(sender,recipient)
+          select lpad(i::text,12,'0'),'000000000001' from generate_series(2,100) i;`);
+    const request = async actor => {
+      const query = "begin; set local role service_role; select public.eri_community("+
+        "lpad('"+actor+"',64,'0'),null,'request','{\"target\":\"000000000001\"}')->>'status';"+
+        "select pg_sleep(0.35); commit;";
+      const result = await runAsync('psql',['-X','-v','ON_ERROR_STOP=1','-qAt','-h',root,
+        '-U','eri_test','-d','postgres','-c',query],{timeout:10000,env:{PATH:process.env.PATH,LANG:'C'}});
+      return result.stdout.trim();
+    };
+    const statuses = await Promise.all([request(101),request(102)]);
+    assert.deepEqual(statuses.sort(),['capacity','ok']);
+    assert.equal(sql("select count(*) from eri_social.links where recipient='000000000001'"),'100');
     console.log('ERI_PARTY_POSTGRES capacity=10 reconnect=ok host_only=ok expiry=ok');
   } catch(error) {
     throw new Error(error.stderr || error.message);

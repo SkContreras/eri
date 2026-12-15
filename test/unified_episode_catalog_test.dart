@@ -44,6 +44,37 @@ void main(){
     }
   });
 
+  test('a future season does not erase the completed 12 + 13 episode run', () {
+    const title = 'Boku no Kokoro no Yabai Yatsu';
+    final first = release(153152, title, 12, '2023-04-02', next: {166216});
+    final second = release(166216, '$title 2nd Season', 13, '2024-01-07',
+        pre: {153152}, next: {209247});
+    for (final status in ['NOT_YET_RELEASED', 'RELEASING', 'HIATUS', null]) {
+      final future = OfficialInstallment.decode({
+        'id': 209247, 'title': {'romaji': '$title 3rd Season'},
+        'status': status, 'format': 'TV', 'isAdult': false, 'episodes': 12,
+        'relations': {'edges': [
+          {'relationType': 'PREQUEL', 'node': {'id': 166216, 'type': 'ANIME'}}
+        ]},
+      })!;
+      final graph = OfficialAnimeStructure.build(first, [first, second, future]);
+      final tio = source('tioanime', title, [group('Episodios',1,25)]);
+      final result = UnifiedEpisodeCatalog.build(graph,null,[tio]);
+      if (status != 'NOT_YET_RELEASED') {
+        expect(graph.absoluteSeasonEnds, isEmpty);
+        expect(result.playable, isFalse);
+        continue;
+      }
+      expect(graph.corroborates(tio.detail), isTrue);
+      expect(graph.absoluteSeasonEnds, [12,25]);
+      expect(result.forSection('release:209247'), isEmpty);
+      final key = (releaseId:166216, number:1);
+      final ep = result.episodeFor(key)!.destinations.single;
+      expect(ep.index,12);
+      expect(result.playlistKeys(ep)[12],key);
+    }
+  });
+
   test('absolute mapping uses episode numbers even in reverse order', () {
     final reversed = ExtensionEpisodeGroup(title:'Episodios',
         urls:group('Episodios',1,5).urls.reversed.toList());

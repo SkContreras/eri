@@ -92,10 +92,23 @@ void main() {
       expect(find.textContaining('Ep. 3'), findsOneWidget);
       await press('Restablecer imagen y controles');
       expect(viewer.toMap(), const ViewerOptions().toMap());
-      expect(font, 46);
-      expect(opacity, .5);
+      expect(font, 38);
+      expect(opacity, .7);
       expect(options.active, isTrue);
-      await press('Compartir actividad en Discord');
+      // Both callbacks come from the same frame, with the first write
+      // completed before the dialog has repainted.
+      SwitchListTile tile(String title) => tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, title),
+      );
+      final disable = tile('Compartir actividad en Discord').onChanged!;
+      final hideCover = tile(
+        'Portada pública cuando esté disponible',
+      ).onChanged!;
+      disable(false);
+      await tester.idle();
+      hideCover(false);
+      await tester.pumpAndSettle();
+      expect(options.artwork, isFalse);
       expect(options.active, isFalse);
       expect(find.text('Frieren'), findsNothing);
     },

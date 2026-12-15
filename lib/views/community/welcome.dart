@@ -4,6 +4,7 @@ import 'package:jiruhub/services/profiles/profile_book.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
+import 'text_limit.dart';
 
 Future<bool> welcome(
   BuildContext context, {
@@ -231,11 +232,22 @@ class _EriWelcomeState extends State<EriWelcome> {
                 style: bodyStyle,
               ),
               const SizedBox(height: 24),
-              if (connected) ...[
+              if (connected &&
+                  !c.linked &&
+                  const {'offline', 'slow', 'local'}.contains(c.problem))
+                FilledButton(
+                  onPressed: c.busy ? null : c.refresh,
+                  child: Text(
+                    t('Volver a consultar el perfil', 'Retry profile lookup'),
+                  ),
+                )
+              else if (connected) ...[
                 if (!c.linked)
                   TextField(
                     controller: _name,
                     maxLength: 32,
+                    inputFormatters: const [CodePointLimit(32)],
+                    buildCounter: codePointCounter(_name),
                     enabled: !c.busy,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _activate(),

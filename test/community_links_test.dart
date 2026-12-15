@@ -109,12 +109,41 @@ StartupWMClass=sameeri
         );
         await completer.future.timeout(const Duration(seconds: 4));
         expect(events.map((v) => v.value), ['@mika_7', invite.code]);
-        final cache = dir.listSync().whereType<File>().single;
+        expect(await DesktopLinks().start([], directory: dir), isTrue);
+        expect(EriLink.friendTarget('@abc123def456'), 'ABC123DEF456');
+        final cache = File('${dir.path}/sameeri-links-v1');
         expect(cache.readAsStringSync(), isNot(contains(invite.room)));
         if (Platform.isLinux) expect(cache.statSync().mode & 63, 0);
         await sub.cancel();
       } finally {
         await Future.wait([first.close(), second.close(), invalid.close()]);
+        await dir.delete(recursive: true);
+      }
+    },
+    skip: !Platform.isLinux && !Platform.isWindows,
+  );
+  test(
+    'two simultaneous starts deliver both invitations to one receiver',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('eri-pair-');
+      final clients = [DesktopLinks(), DesktopLinks()];
+      try {
+        final results = await Future.wait([
+          clients.first.start(['sameeri://u/mika_7'], directory: dir),
+          clients.last.start(['sameeri://u/luna_88'], directory: dir),
+        ]);
+        expect(results, unorderedEquals([true, false]));
+        final receiver = clients[results.indexOf(false)];
+        final links = await receiver.links
+            .take(2)
+            .toList()
+            .timeout(const Duration(seconds: 4));
+        expect(
+          links.map((l) => l.value),
+          unorderedEquals(['@mika_7', '@luna_88']),
+        );
+      } finally {
+        await Future.wait(clients.map((c) => c.close()));
         await dir.delete(recursive: true);
       }
     },

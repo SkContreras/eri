@@ -22,16 +22,28 @@ class DesktopLinks {
   static String _mac(String key, String body) =>
       Hmac(sha256, ascii.encode(key)).convert(utf8.encode(body)).toString();
 
-  Future<bool> start(List<String> args, {Directory? directory}) async {
+  // Unix file locks serialize processes. Serialize callers in this isolate too.
+  static Future<void> _launch = Future.value();
+  Future<bool> start(List<String> args, {Directory? directory}) {
+    final started = _launch.then((_) => _start(args, directory));
+    _launch = started.then<void>((_) {}, onError: (Object _) {});
+    return started;
+  }
+
+  Future<bool> _start(List<String> args, Directory? directory) async {
     if (!Platform.isLinux && !Platform.isWindows) return false;
     final raw = args.where((s) => s.startsWith('sameeri://')).firstOrNull;
     final intent = raw == null ? null : EriLink.parse(raw);
     if (raw != null && intent == null) return true;
+    RandomAccessFile? lock;
     try {
       final dir = directory ?? await getApplicationCacheDirectory();
       await dir.create(recursive: true);
       final file = File(p.join(dir.path, 'sameeri-links-v1'));
-      if (await _forward(file, raw)) return raw != null;
+      // Keep the lock file across launches so waiters always lock the same inode.
+      lock = await File('${file.path}.lock').open(mode: FileMode.append);
+      await lock.lock(FileLock.blockingExclusive);
+      if (await _forward(file, raw)) return true;
       final key = newPartyKey();
       final server = _listener = await ServerSocket.bind(
         InternetAddress.loopbackIPv4,
@@ -51,6 +63,8 @@ class DesktopLinks {
       await pending.rename(file.path);
     } catch (_) {
       // A read-only cache must not prevent a cold launch.
+    } finally {
+      await lock?.close();
     }
     if (intent != null) _links.add(intent);
     return false;

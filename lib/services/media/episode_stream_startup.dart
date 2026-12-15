@@ -104,6 +104,7 @@ Future<bool> reopenEpisodeStream(
   required Duration position,
   required Duration originalDuration,
   required bool resume,
+  bool Function()? canResume,
   required void Function() onSeek,
   required bool Function() active,
   Duration timeout = const Duration(seconds: 8),
@@ -129,7 +130,7 @@ Future<bool> reopenEpisodeStream(
       await player.seek(position);
     }
     if (!active() || probe.rejected) return false;
-    if (resume) await player.play();
+    if (resume && (canResume?.call() ?? true)) await player.play();
     opened = active() && !probe.rejected;
     return opened;
   } catch (_) {

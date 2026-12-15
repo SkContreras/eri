@@ -10,7 +10,7 @@ import 'package:jiruhub/services/watch_party/session.dart';
 class _Viewer {
   PartyDestination page = const PartyDestination.home();
   bool ready = false, playing = false, exited = false, catalogReady = true;
-  int position = 0, starts = 0;
+  int position = 0, starts = 0, seeks = 0, seekOffset = 0;
   late final room = PartySession(
     PartyPlayer(
       read: () => page.watching
@@ -26,7 +26,8 @@ class _Viewer {
         playing = false;
       },
       seek: (value) async {
-        position = value;
+        seeks++;
+        position = value + seekOffset;
       },
       rate: (_) async {},
     ),
@@ -118,6 +119,36 @@ Future<void> verifyNavigation({
         'Realtime connected',
       );
     }
+    if (!online) {
+      // A burst of catalogue acknowledgments and manual refreshes used to
+      // disconnect the guest, releasing the host before the player was ready.
+      var disconnected = false;
+      final subscriptions = [
+        for (final v in all)
+          v.room.changes.listen((_) {
+            if (v.room.people != 3 || v.room.phase == PartyPhase.reconnecting) {
+              disconnected = true;
+            }
+          }),
+      ];
+      try {
+        for (var i = 0; i < 9; i++) {
+          final entry = detail('eri-burst-$i');
+          await host.go(entry);
+          a.room.resync();
+          await until(
+            () =>
+                !host.room.holding &&
+                host.room.waitingFor == 0 &&
+                all.every((v) => v.page.samePage(entry)),
+            'rapid catalogue transition $i',
+          );
+        }
+        if (disconnected) throw StateError('Browsing dropped a participant');
+      } finally {
+        await Future.wait(subscriptions.map((s) => s.cancel()));
+      }
+    }
     final detailPage = detail('eri-test');
     b.catalogReady = false;
     await host.go(detailPage);
@@ -139,6 +170,18 @@ Future<void> verifyNavigation({
     );
     await host.go(ep(1));
     await checkWait(0);
+    if (b.room.phase == PartyPhase.synced)
+      throw StateError('Slow decoder announced sync');
+    a.ready = false;
+    a.room.confirmPlayback();
+    await until(() => host.room.waitingFor == 2, 'guest withdrew readiness');
+    b.ready = true;
+    b.room.changed();
+    await until(() => host.room.waitingFor == 1, 'another guest ready');
+    if (host.playing)
+      throw StateError('Playback resumed with a stalled decoder');
+    a.ready = true;
+    a.room.confirmPlayback();
     b.ready = true;
     b.room.changed();
     await until(
@@ -184,6 +227,46 @@ Future<void> verifyNavigation({
       () => host.room.people == 2 && a.playing && host.playing,
       'release after a guest leaves',
     );
+    // A late participant must pause the current episode for everyone.
+    final late = _Viewer();
+    all.add(late);
+    await late.room.join(link);
+    await until(
+      () =>
+          host.room.holding &&
+          host.room.waitingFor == 1 &&
+          late.page.sameEpisode(host.page) &&
+          !host.playing &&
+          !a.playing &&
+          !late.playing,
+      'hold the whole group for a late arrival',
+    );
+    late.ready = true;
+    late.room.changed();
+    await until(
+      () => host.playing && a.playing && late.playing && !host.room.holding,
+      'resume together after a late arrival',
+    );
+    if (!online) {
+      // Simulate a paused decoder which always lands on the wrong keyframe.
+      late.seekOffset = 850;
+      final before = late.seeks;
+      await host.go(ep(5));
+      await until(
+        () => late.room.phase == PartyPhase.mismatch,
+        'bounded seek retries',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (late.seeks - before != 3 || host.playing) {
+        throw StateError('The guest kept seeking or released the barrier');
+      }
+      late.seekOffset = 0;
+      late.room.resync();
+      await until(
+        () => late.playing && host.playing && a.playing,
+        'manual resync after imprecise seek',
+      );
+    }
     await host.room.leave();
     await until(
       () => a.exited && !a.room.active && a.page.home,

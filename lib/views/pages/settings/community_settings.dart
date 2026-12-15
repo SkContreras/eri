@@ -21,9 +21,21 @@ String contactProblem(String? key, bool es) {
       'Revisa los datos e inténtalo de nuevo.',
       'Check the information and try again.',
     ),
+    'conflict' => t(
+      'Tu perfil cambió en otro dispositivo. Vuelve a abrir el editor para revisar los cambios.',
+      'Your profile changed on another device. Reopen the editor to review changes.',
+    ),
+    'crossed' => t(
+      'Ya recibiste una solicitud de esta persona. Actualiza para aceptarla.',
+      'This person already sent a request. Refresh to accept it.',
+    ),
+    'changed' => t(
+      'El contacto o la invitación cambió. Actualiza la lista.',
+      'Contact or invitation changed. Refresh the list.',
+    ),
     'slow' => t(
-      'Espera unos segundos para enviar otro mensaje.',
-      'Wait a few seconds before sending another message.',
+      'Espera unos segundos antes de reintentar.',
+      'Wait a few seconds before trying again.',
     ),
     'not_friends' => t(
       'Solo puedes invitar a amistades confirmadas.',
@@ -149,7 +161,7 @@ class CommunitySettings extends StatelessWidget {
           ),
         ))
       return;
-    await c.act('remove', {'target': person['code']});
+    await c.act('remove', {'target': person['code'], 'kind': person['kind']});
   }
 
   Widget row(BuildContext context, Json person) {
@@ -229,7 +241,10 @@ class CommunitySettings extends StatelessWidget {
             TextButton(
               onPressed: c.busy
                   ? null
-                  : () => c.act('dismiss', {'target': person['code']}),
+                  : () => c.act('dismiss', {
+                      'target': person['code'],
+                      'room': person['room'],
+                    }),
               child: Text(t('Descartar', 'Dismiss')),
             ),
           ],

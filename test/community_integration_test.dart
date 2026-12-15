@@ -57,7 +57,7 @@ void main() {
         'name': name,
         'code': 'FA1234567890',
         'contacts': <Json>[
-          {'kind': 'friend', 'name': name},
+          {'kind': 'friend', 'name': name, 'code': 'F10000000001', 'unread': 2},
         ],
       };
       final first = community.refresh();
@@ -76,6 +76,23 @@ void main() {
       sync.requests[2].complete(sample('second'));
       await Future<void>.delayed(Duration.zero);
       expect(community.friends.single['name'], 'second');
+      // A second chat view must not race the first view's read receipt.
+      final olderList = community.refresh();
+      final readFirst = community.acknowledge('F10000000001', [1]);
+      final readSecond = community.acknowledge('F10000000001', [2]);
+      await Future<void>.delayed(Duration.zero);
+      expect(sync.requests, hasLength(5));
+      sync.requests[4].complete({'unread': 1});
+      await readFirst;
+      await Future<void>.delayed(Duration.zero);
+      expect(sync.requests, hasLength(6));
+      sync.requests[5].complete({'unread': 0});
+      await readSecond;
+      expect(community.unread, 0);
+      sync.requests[3].complete(sample('old snapshot'));
+      await olderList;
+      expect(community.unread, 0);
+
       final removed = community.refresh();
       sync.requests.last.completeError(const SyncFailure('inactive'));
       expect(await removed, isFalse);
@@ -84,7 +101,7 @@ void main() {
       expect(prefs.get('eri-contacts-v1-a'), isTrue);
       community.didChangeAppLifecycleState(AppLifecycleState.paused);
       community.didChangeAppLifecycleState(AppLifecycleState.resumed);
-      expect(sync.requests, hasLength(4));
+      expect(sync.requests, hasLength(7));
     },
   );
   test(

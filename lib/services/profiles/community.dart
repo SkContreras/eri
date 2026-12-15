@@ -37,42 +37,51 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     0,
     (sum, person) => sum + (person['unread'] as int? ?? 0),
   );
-  String get _seenKey => 'eri-alerts-v1-$_current';
-  DateTime _seen = DateTime.fromMillisecondsSinceEpoch(0);
+  String get _seenKey => 'eri-alerts-v2-$_current';
+  Set<String> _seen = {};
   Iterable<Json> get accepted =>
       friends.where((v) => v['acceptedAt'] is String);
+  String _event(Json v) => "${v['code']}/${v['acceptedAt']}";
   int get activityCount =>
       requests.length +
       invitations.length +
-      accepted
-          .where(
-            (v) =>
-                DateTime.tryParse(v['acceptedAt'] as String)?.isAfter(_seen) ==
-                true,
-          )
-          .length;
-  void markSeen() {
-    if (!linked) return;
-    _seen = DateTime.now();
-    JiruHubStorage.settings
-        .put(_seenKey, _seen.millisecondsSinceEpoch)
-        .ignore();
+      accepted.where((v) => !_seen.contains(_event(v))).length;
+  void markSeen(Iterable<Json> visible) {
+    if (!linked || !_foreground) return;
+    final events = visible.map(_event).toSet();
+    if (events.every(_seen.contains)) return;
+    _seen = _seen.intersection(accepted.map(_event).toSet())..addAll(events);
+    JiruHubStorage.settings.put(_seenKey, _seen.toList()).ignore();
     notifyListeners();
   }
 
   final _photos = <String, Future<Uint8List>>{};
+  final _fetching = <String, Future<Uint8List>>{};
   Future<Uint8List> photo(String target, String slot, String version) {
     final key = '$target/$slot/$version';
-    if (_photos.containsKey(key)) return _photos[key]!;
-    if (_photos.length >= 20) _photos.remove(_photos.keys.first);
-    final owner = _current;
-    return _photos[key] =
-        _query('picture', {'target': target, 'slot': slot, 'version': version})
-            .then((response) => base64Decode(response['png'] as String))
-            .catchError((Object e) {
-              if (owner == _current) _photos.remove(key);
-              throw e;
-            });
+    final hit = _photos.remove(key);
+    if (hit != null) return _photos[key] = hit;
+    return _fetching.putIfAbsent(key, () {
+      late final Future<Uint8List> pending;
+      pending =
+          _query('picture', {
+                'target': target,
+                'slot': slot,
+                'version': version,
+              })
+              .then((response) {
+                final bytes = base64Decode(response['png'] as String);
+                if (_fetching[key] == pending) {
+                  if (_photos.length >= 20) _photos.remove(_photos.keys.first);
+                  _photos[key] = pending;
+                }
+                return bytes;
+              })
+              .whenComplete(() {
+                if (_fetching[key] == pending) _fetching.remove(key);
+              });
+      return pending;
+    });
   }
 
   Future<Json> _query(String action, Json args) async {
@@ -87,21 +96,61 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     return result;
   }
 
+  Future<Json> forum(String action, Json args) => _query(action,args);
+
   Future<Json> profile(String target) async =>
       (await _query('profile', {'target': target}))['profile'] as Json;
 
-  Future<List<Json>> thread(String target, {String? send}) async {
-    final result = await _query(send == null ? 'chat' : 'send', {
-      'target': target,
-      if (send != null) 'message': send,
+  Future<Json> thread(
+    String target, {
+    String? send,
+    String? clientId,
+    String? stamp,
+  }) => _query(send == null ? 'chat' : 'send', {
+    'target': target,
+    if (send != null) ...{'message': send, 'clientId': clientId},
+    if (send == null && stamp != null) 'stamp': stamp,
+  });
+
+  int _readVersion = 0;
+  final _reads = <String, ({int version, int count})>{};
+  final _readQueue = <String, Future<void>>{};
+  Future<void> acknowledge(String target, List<int> ids) {
+    // Reopening a thread can start a second receipt before the previous
+    // response has arrived. Preserve their order per contact, not globally.
+    final previous = _readQueue[target];
+    final owner = _identity;
+    final cardCode = code;
+    Future<void> send() async {
+      if (previous != null) {
+        try {
+          await previous;
+        } catch (_) {
+          // The new batch can still be acknowledged independently.
+        }
+      }
+      if (owner != _identity || cardCode != code) {
+        throw const SyncFailure('inactive');
+      }
+      await _acknowledge(target, ids);
+    }
+
+    late final Future<void> next;
+    next = send().whenComplete(() {
+      if (identical(_readQueue[target], next)) _readQueue.remove(target);
     });
+    return _readQueue[target] = next;
+  }
+
+  Future<void> _acknowledge(String target, List<int> ids) async {
+    final result = await _query('seen', {'target': target, 'ids': ids});
+    final count = result['unread'] as int;
+    _reads[target] = (version: ++_readVersion, count: count);
     final friend = friends.where((v) => v['code'] == target).firstOrNull;
-    if (friend == null) throw const SyncFailure('not_friends');
-    if (friend['unread'] != 0) {
-      friend['unread'] = 0;
+    if (friend != null && friend['unread'] != count) {
+      friend['unread'] = count;
       notifyListeners();
     }
-    return (result['messages'] as List).cast<Json>();
   }
 
   Iterable<Json> get friends => contacts.where((v) => v['kind'] == 'friend');
@@ -114,6 +163,10 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     contacts = const [];
     card = const {};
     _photos.clear();
+    _fetching.clear();
+    _reads.clear();
+    _readQueue.clear();
+    _joinedRooms.clear();
     visible = false;
     name = null;
     code = null;
@@ -154,9 +207,11 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     if (!_started || _current == _identity) return;
     _clear();
     _current = _identity;
-    _seen = DateTime.fromMillisecondsSinceEpoch(
-      JiruHubStorage.settings.get(_seenKey) as int? ?? 0,
-    );
+    _seen =
+        (JiruHubStorage.settings.get(_seenKey) as List?)
+            ?.cast<String>()
+            .toSet() ??
+        {};
     _refreshPending = available && JiruHubStorage.settings.get(_flag) == true;
     notifyListeners();
     _initialRoster = _refreshPending && !busy && _foreground ? refresh() : null;
@@ -191,10 +246,24 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   Future<Json> _call(String action, Json args) async {
     args = {...args, 'v': 2};
     if (provider == null) return _sync.social(action, args);
-    return postProfile('hub', {
-      'action': action,
-      ...args,
-    }, bearer: await _account.access());
+    final account = _account.id;
+    try {
+      return await postProfile('hub', {
+        'action': action,
+        ...args,
+      }, bearer: await _account.access());
+    } on SyncFailure catch (e) {
+      if (e.reason == 'login' &&
+          _started &&
+          _current == account &&
+          (_account.id == null || _account.id == account)) {
+        _account.invalidate();
+        problem = 'login';
+        _switch();
+        await JiruHubStorage.settings.delete(_providerFlag);
+      }
+      rethrow;
+    }
   }
 
   Future<bool> _run(Future<void> Function() run) async {
@@ -237,6 +306,11 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
       notifyListeners();
+      if (!busy && _joinedRooms.isNotEmpty) {
+        final next = _joinedRooms.first;
+        _joinedRooms.remove(next);
+        unawaited(consumeInvitations(next));
+      }
     }
     return false;
   }
@@ -246,6 +320,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     _signingIn = true;
     await _run(() async {
       await _account.login(provider);
+      _signingIn = false;
+      notifyListeners();
       await JiruHubStorage.settings.put(_providerFlag, true);
       _switch();
       try {
@@ -263,8 +339,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
       try {
         await _account.logout();
       } finally {
-        await JiruHubStorage.settings.delete(_providerFlag);
         _switch();
+        await JiruHubStorage.settings.delete(_providerFlag);
       }
       if (available && JiruHubStorage.settings.get(_flag) == true) {
         await _action('list', {});
@@ -276,10 +352,12 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     final current = _identity;
     if (current == null) throw const SyncFailure('inactive');
     _refreshPending = false;
+    final version = _readVersion;
     final Json result;
     try {
       result = await _call(action, args);
     } on SyncFailure catch (e) {
+      if (e.reason == 'login') rethrow;
       if (current != _identity || !_started) return;
       if (const {'inactive', 'revoked', 'missing'}.contains(e.reason)) {
         _clear();
@@ -299,6 +377,12 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     card = {...result}..remove('contacts');
     visible = result['visible'] == true;
     contacts = (result['contacts'] as List).cast<Json>().toList();
+    for (final contact in contacts) {
+      final read = _reads[contact['code']];
+      if (read != null && read.version > version)
+        contact['unread'] = read.count;
+    }
+    _reads.clear();
     if (JiruHubStorage.settings.get(_flag) != true) {
       await JiruHubStorage.settings.put(_flag, true);
     }
@@ -306,6 +390,22 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> act(String action, [Json args = const {}]) =>
       _run(() => _action(action, args));
+  final _joinedRooms = <String>{};
+  Future<void> consumeInvitations(String room) async {
+    // A deep link may arrive before the initial roster has been restored.
+    if (code == null && _started) await _startup;
+    if (busy) {
+      _joinedRooms.add(room);
+      return;
+    }
+    final owner = code;
+    if (owner == null) return;
+    for (final invite in invitations.where((e) => e['room'] == room).toList()) {
+      if (owner != code) return;
+      await act('dismiss', {'target': invite['code'], 'room': room});
+    }
+  }
+
   Future<bool> refresh() => act('list');
   Future<bool> enable({String? displayName}) {
     final profile = _sync.book.active;

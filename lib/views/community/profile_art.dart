@@ -12,23 +12,33 @@ import 'package:jiruhub/services/profiles/vault.dart';
 Future<Uint8List> normalizeProfilePicture(
   Uint8List bytes, {
   required bool avatar,
+  bool meme = false,
 }) async {
-  if (bytes.length > 12 * 1024 * 1024) throw const FormatException();
+  if (bytes.length > 12 * 1024 * 1024) throw const FormatException('size');
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
       if (descriptor.width * descriptor.height > 40000000) {
-        throw const FormatException();
+        throw const FormatException('pixels');
       }
-      final w = avatar ? 240 : 864, h = avatar ? 240 : 288;
+      final w = meme
+              ? 480
+              : avatar
+              ? 240
+              : 864,
+          h = meme
+              ? 480
+              : avatar
+              ? 240
+              : 288;
       final scale =
           (w / descriptor.width > h / descriptor.height
                   ? w / descriptor.width
                   : h / descriptor.height)
               .clamp(0.0, 1.0);
       if (descriptor.width * scale > 4096 || descriptor.height * scale > 4096) {
-        throw const FormatException();
+        throw const FormatException('aspect');
       }
       final codec = await descriptor.instantiateCodec(
         targetWidth: (descriptor.width * scale).ceil(),
@@ -43,7 +53,7 @@ Future<Uint8List> normalizeProfilePicture(
             canvas: canvas,
             rect: Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
             image: original,
-            fit: BoxFit.cover,
+            fit: meme ? BoxFit.contain : BoxFit.cover,
             filterQuality: FilterQuality.high,
           );
           final picture = recorder.endRecording();
@@ -54,8 +64,13 @@ Future<Uint8List> normalizeProfilePicture(
                 format: ui.ImageByteFormat.png,
               );
               if (result == null ||
-                  result.lengthInBytes > (avatar ? 270000 : 960000)) {
-                throw const FormatException();
+                  result.lengthInBytes >
+                      (meme
+                          ? 720000
+                          : avatar
+                          ? 270000
+                          : 960000)) {
+                throw const FormatException('output');
               }
               return result.buffer.asUint8List(
                 result.offsetInBytes,
@@ -81,14 +96,14 @@ Future<Uint8List> normalizeProfilePicture(
   }
 }
 
-Future<Uint8List?> pickProfilePicture(bool avatar) async {
+Future<Uint8List?> pickProfilePicture(bool avatar, {bool meme = false}) async {
   // Use the GTK chooser included in the Linux runner. On minimal desktops
   // file_picker alone would require an additional executable such as zenity.
   if (Platform.isLinux) {
     const channel = MethodChannel('sameeri/anime_scene_clipboard');
     final path = await channel.invokeMethod<String>('pickImage');
     if (path == null) return null;
-    return _readPicture(path, avatar);
+    return _readPicture(path, avatar, meme);
   }
   final selected = await FilePicker.platform.pickFiles(
     type: FileType.custom,
@@ -97,24 +112,26 @@ Future<Uint8List?> pickProfilePicture(bool avatar) async {
   );
   if (selected == null) return null;
   final item = selected.files.single;
-  if (item.size > 12 * 1024 * 1024) throw const FormatException();
+  if (item.size > 12 * 1024 * 1024) throw const FormatException('size');
   final bytes = item.bytes;
-  if (bytes != null) return normalizeProfilePicture(bytes, avatar: avatar);
-  return _readPicture(item.path!, avatar);
+  if (bytes != null)
+    return normalizeProfilePicture(bytes, avatar: avatar, meme: meme);
+  return _readPicture(item.path!, avatar, meme);
 }
 
-Future<Uint8List> _readPicture(String path, bool avatar) async {
+Future<Uint8List> _readPicture(String path, bool avatar, bool meme) async {
   const limit = 12 * 1024 * 1024;
   final file = File(path);
   if (await FileSystemEntity.type(path) != FileSystemEntityType.file ||
       await file.length() > limit) {
-    throw const FormatException();
+    throw const FormatException('size');
   }
   final handle = await file.open();
   try {
     return await normalizeProfilePicture(
       await handle.read(limit + 1),
       avatar: avatar,
+      meme: meme,
     );
   } finally {
     await handle.close();

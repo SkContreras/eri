@@ -50,12 +50,21 @@ void main() {
       expect(box.saved[SettingKey.homeAutoplay], true);
       expect(
         box.saved[SettingKey.jiruhubRepoUrl],
-        contains('raw.githubusercontent.com'),
+        'https://raw.githubusercontent.com/SkContreras/eri/main',
       );
       expect(box.saved.length, greaterThanOrEqualTo(44));
       expect(box.batches, 1);
       await JiruHubStorage.initializeDefaults();
       expect(box.batches, 1);
+      const previous = 'https://raw.githubusercontent.com/jephersonRD/JiruHub/main/';
+      box.saved[SettingKey.jiruhubRepoUrl] = previous;
+      await JiruHubStorage.initializeDefaults();
+      expect(box.saved[SettingKey.jiruhubRepoUrl], JiruHubStorage.extensionRepository);
+      const custom = 'https://raw.githubusercontent.com/me/my-sources/main';
+      box.saved[SettingKey.jiruhubRepoUrl] = custom;
+      await JiruHubStorage.initializeDefaults();
+      expect(box.saved[SettingKey.jiruhubRepoUrl], custom);
+      expect(box.batches, 2);
     },
   );
 
