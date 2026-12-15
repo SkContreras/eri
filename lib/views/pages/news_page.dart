@@ -288,7 +288,9 @@ class _NewsPageState extends State<NewsPage> {
       border: Border.all(color: colors.outlineVariant.withValues(alpha: .46)),
       borderRadius: BorderRadius.circular(18),
     ),
-    padding: padding, child: child);
+    child: Material(type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child)));
 
   Widget _action(IconData icon, String label, VoidCallback run, {bool active = false}) =>
       TextButton.icon(onPressed: run,

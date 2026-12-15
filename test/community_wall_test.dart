@@ -55,6 +55,23 @@ void main() {
         '<script>bad()</script><aside><p>Ads</p></aside><div class="comments"><p>Spam</p></div></article>'),
         ['Cine','A & B']);
   });
+  testWidgets('source switches and article actions render together', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280,950));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final source = NewsExtension.fromJson({
+      'name':'Kudasai', 'home':'https://somoskudasai.com/', 'article':'article',
+      'headline':'a', 'icon':'', 'imageHosts':<String>[], 'batch':10,
+    });
+    final story = NewsStory(source, 'Estreno', source.home.resolve('/estreno/'), null, null);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: NewsPage(
+      community:Community(),sources:[source],
+      fetch:(_,_) async => NewsBatch([story],false),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Estreno'),findsOneWidget);
+    expect(find.byType(SwitchListTile),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
   for (final size in [const Size(1100,760),const Size(360,650)]) {
     testWidgets('wall can be filtered on $size',(tester) async {
       await tester.binding.setSurfaceSize(size);
