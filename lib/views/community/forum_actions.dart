@@ -138,13 +138,13 @@ class _ForumComposerState extends State<ForumComposer> {
     final form = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              t(
+            if (widget.onSent == null)
+              Text(t(
                 'Tu texto y tu apodo serán visibles para toda la comunidad.',
                 'Your text and display name will be visible to everyone in Community.',
               ),
             ),
-            const SizedBox(height: 16),
+            if (widget.onSent == null) const SizedBox(height: 16),
             TextField(
               controller: text,
               enabled: !busy,
@@ -158,7 +158,9 @@ class _ForumComposerState extends State<ForumComposer> {
               onChanged: (_) => setState(() => attempt = null),
               decoration: InputDecoration(
                 border: const OutlineInputBorder(),
+                isDense: widget.onSent != null,
                 hintText: t('Escribe aquí…', 'Write here…'),
+                helperText: widget.onSent == null ? null : t('Comentario público', 'Public comment'),
               ),
             ),
             if (!feed)
@@ -201,7 +203,7 @@ class _ForumComposerState extends State<ForumComposer> {
                   ),
                 ],
               ),
-            if (issue != null)
+            if (issue != null && widget.onSent == null)
               Text(
                 issue!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -226,6 +228,9 @@ class _ForumComposerState extends State<ForumComposer> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           form,
           Wrap(alignment: WrapAlignment.end, children: actions),
+          if (issue != null)
+            Semantics(liveRegion: true, child: Text(issue!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
         ]),
       );
     }

@@ -1,5 +1,5 @@
 // Opt-in public metadata audit. Only report same-site icon paths, feed
-// availability and counts. No cookies, images, page text or media requests.
+// availability and counts. No cookies, page text, media players or saved images.
 import {readFile} from 'node:fs/promises';
 const sources = JSON.parse(await readFile('index.json','utf8'));
 const pages = [
@@ -49,8 +49,19 @@ async function inspect(page) {
     if (configured) {
       const icon = new URL(configured, url);
       if (icon.origin === url.origin && !icon.username && !icon.password) {
-        const image = await fetch(icon,{method:'HEAD',redirect:'manual',signal});
-        iconStatus = [image.status, /^image\//i.test(image.headers.get('content-type') || '')];
+        const image = await fetch(icon,{redirect:'manual',signal});
+        // Inspect only the file signature. Some sites reject HEAD or label ICO
+        // files as application/octet-stream. Never save or render an image.
+        let signature = '';
+        if (image.body) {
+          for await (const part of image.body) {
+            signature += Buffer.from(part.subarray(0, 8)).toString('hex');
+            if (signature.length >= 16) break;
+          }
+        }
+        const type = signature.startsWith('89504e470d0a1a0a') ? 'png' :
+          signature.startsWith('00000100') ? 'ico' : 'unknown';
+        iconStatus = [image.status, type];
       }
     }
     console.log(label,res.status,JSON.stringify({iconStatus,icons:[...new Set(icons)].slice(0,5),

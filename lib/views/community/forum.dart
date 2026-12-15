@@ -772,9 +772,11 @@ class _CommunityForumState extends State<CommunityForum> {
                           Text((feed ? t('Debates', 'Discussions') : t('Comentarios', 'Comments')) +
                               ' · ' + rows.length.toString() + (data?['more'] == true ? '+' : ''),
                               style: Theme.of(context).textTheme.titleMedium),
-                          ChoiceChip(label: Text(t('Recientes', 'Recent')), selected: !popular,
+                          if (rows.length > 1)
+                            ChoiceChip(label: Text(t('Recientes', 'Recent')), selected: !popular,
                               onSelected: (_) => setState(() => popular = false)),
-                          Tooltip(message: t('Entre los mensajes cargados', 'Among loaded messages'),
+                          if (rows.length > 1)
+                            Tooltip(message: t('Entre los mensajes cargados', 'Among loaded messages'),
                             child: ChoiceChip(label: Text(t('Más respuestas', 'Most replies')),
                               selected: popular, onSelected: (_) => setState(() => popular = true))),
                         ]),

@@ -56,6 +56,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
         child: SourceIcon(
           widget.extension.name,
           widget.extension.icon,
+          package: widget.extension.package,
           webSite: widget.extension.webSite,
           enabled: enabled,
           size: 35,
@@ -141,6 +142,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
                     child: SourceIcon(
                       widget.extension.name,
                       widget.extension.icon,
+                      package: widget.extension.package,
                       webSite: widget.extension.webSite,
                       enabled: enabled,
                       size: 45,

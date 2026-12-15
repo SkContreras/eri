@@ -7,11 +7,11 @@ import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 /// choices inside a dialog. All callbacks receive the original extension key.
 class ServerChoicePanel extends StatefulWidget {
   const ServerChoicePanel({super.key, required this.names, required this.current,
-      required this.source, required this.icon, required this.site,
+      required this.source, this.package, required this.icon, required this.site,
       required this.engines, required this.quality, required this.select});
   final List<String> names;
   final String current, source, site;
-  final String? icon;
+  final String? icon, package;
   final EpisodeEngines engines;
   final String Function(String) quality;
   final ValueChanged<String> select;
@@ -43,7 +43,7 @@ class _ServerChoicePanelState extends State<ServerChoicePanel> {
     return SingleChildScrollView(padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          SourceIcon(widget.source, widget.icon, size: 22, webSite: widget.site),
+          SourceIcon(widget.source, widget.icon, size: 22, package: widget.package, webSite: widget.site),
           const SizedBox(width: 10),
           Expanded(child: Text(widget.source, style: theme.textTheme.titleMedium,
               overflow: TextOverflow.ellipsis)),

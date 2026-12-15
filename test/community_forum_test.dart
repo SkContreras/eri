@@ -13,6 +13,7 @@ class _Forum extends Community {
   }
   final calls = <Json>[];
   bool retry = false;
+  bool thread = false;
   int? stars;
   @override
   Future<Json> forum(String action, Json args) async {
@@ -35,7 +36,7 @@ class _Forum extends Community {
       'text': '¡Buen episodio!',
       'name': 'Ana',
       'topic': args['topic'],
-      'replies': 0,
+      'replies': thread ? 1 : 0,
     };
     if (action == 'rankings')
       return {
@@ -52,8 +53,11 @@ class _Forum extends Community {
       'entries': [
         if (args['topic'] == 'feed')
           post
-        else if (args['parent'] == null)
+        else if (args['parent'] == null) ...[
+          if (thread) {...comment, 'id': 5, 'text': 'Nuevo', 'replies': 0},
           comment,
+        ] else if (thread)
+          {...comment, 'id': 3, 'text': '[spoiler] Final', 'replies': 0},
       ],
     };
   }
@@ -76,6 +80,8 @@ Future<void> pump(WidgetTester tester, _Forum c, {EriLink? link}) async {
 
 Future<void> tap(WidgetTester tester, String text) async {
   await tester.ensureVisible(find.text(text).last);
+  await tester.pumpAndSettle();
+  expect(find.text(text).last.hitTestable(), findsOneWidget);
   await tester.tap(find.text(text).last);
   await tester.pumpAndSettle();
 }
@@ -166,6 +172,22 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, 'Publicar');
     expect(c.calls[1]['topic'], 'a/42/7');
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('reply sorting, nested spoilers and collapse stay on this episode', (tester) async {
+    final c = _Forum()..thread = true;
+    await pump(tester, c, link: EriLink.title(42, 'Primavera', 7));
+    await tap(tester, 'Más respuestas');
+    expect(tester.getTopLeft(find.text('Respuestas · 1')).dy,
+        lessThan(tester.getTopLeft(find.text('Respuestas · 0')).dy));
+    await tap(tester, 'Respuestas · 1');
+    expect(c.calls.last, {'action': 'discuss', 'topic': 'a/42/7', 'parent': 2});
+    expect(find.text('Final'), findsNothing);
+    await tap(tester, 'Mostrar spoiler');
+    expect(find.text('Final'), findsOneWidget);
+    await tap(tester, 'Ocultar respuestas');
+    expect(find.text('Final'), findsNothing);
+    expect(c.calls, hasLength(2));
     expect(tester.takeException(), isNull);
   });
   testWidgets('episode spoilers are opt-in, and use the episode topic', (tester) async {

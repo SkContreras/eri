@@ -82,7 +82,7 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
                 constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .33),
                 child: ServerChoicePanel(
                   names: servers, current: name,
-                  source: c.runtime.extension.name, site: c.runtime.extension.webSite,
+                  source: c.runtime.extension.name, package: c.runtime.extension.package, site: c.runtime.extension.webSite,
                   icon: c.runtime.extension.icon, engines: c.engines, quality: c.serverQualityLabel,
                   select: (server) {
                     setState(() => _servers = false);

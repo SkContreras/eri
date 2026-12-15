@@ -1255,7 +1255,7 @@ class _ServerSelector extends StatelessWidget {
             child: material.Dialog(child: SizedBox(width: 480, child: Obx(() =>
               ServerChoicePanel(
                 names: c.availableServers.keys.toList(), current: c.currentServerName.value,
-                source: ext.name, site: ext.webSite, icon: ext.icon,
+                source: ext.name, package: ext.package, site: ext.webSite, icon: ext.icon,
                 quality: c.serverQualityLabel, engines: c.engines,
                 select: (server) {
                   Navigator.of(dialog).pop();

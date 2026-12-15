@@ -58,7 +58,26 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
   }
 
   List<Widget> settingsContent() {
-    final list = <Widget>[];
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    final list = <Widget>[
+      SettingsSwitchTile(
+        isCard: true,
+        title: es ? 'Usar icono local' : 'Use local icon',
+        buildSubtitle: () => es
+            ? 'Mostrar el símbolo de esta extensión sin solicitar el icono al sitio.'
+            : 'Show the built-in symbol without requesting this site’s icon.',
+        buildValue: () => SourceIcon.local(widget.package),
+        onChanged: (value) async {
+          try {
+            await SourceIcon.setLocal(widget.package, value);
+          } catch (_) {
+            if (mounted) showPlatformSnackbar(context: context,
+              content: es ? 'No se guardó la preferencia.' : 'Could not save preference.');
+          }
+          if (mounted) setState(() {});
+        },
+      ),
+    ];
 
     for (final setting in c.settings) {
       if (setting.type == ExtensionSettingType.input) {
@@ -162,6 +181,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                 child: SourceIcon(
                   extension.name,
                   extension.icon,
+                  package: extension.package,
                   webSite: extension.webSite,
                   enabled: ExtensionUtils.isEnabled(extension.package),
                   size: 100,
@@ -331,6 +351,7 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
                           child: SourceIcon(
                             extension.name,
                             extension.icon,
+                            package: extension.package,
                             webSite: extension.webSite,
                             enabled: ExtensionUtils.isEnabled(extension.package),
                             size: 100,
