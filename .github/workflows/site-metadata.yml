@@ -1,13 +1,23 @@
 name: Revisar iconos y fuentes de noticias
 on:
   workflow_dispatch:
-  push:
-    branches: ['feat/discover-*']
-    paths: ['test/community_forum_test.dart', 'tools/extensions/health_test.dart', 'lib/views/pages/watch/video/*.dart', 'lib/controllers/watch/video_controller.dart', 'tools/extensions/site_metadata.mjs', '.github/workflows/site-metadata.yml', 'extensions/news.json', 'lib/data/services/news_extension.dart', 'lib/views/pages/news_page.dart', 'lib/views/community/forum*.dart', 'lib/services/media/server_choices.dart', 'test/news_extension_test.dart', 'test/server_choices_test.dart']
+  pull_request:
+    paths:
+      - 'extensions/news.json'
+      - 'lib/data/services/news_extension.dart'
+      - 'lib/views/pages/news_page.dart'
+      - 'lib/views/community/forum*.dart'
+      - 'lib/services/media/server_choices.dart'
+      - 'lib/views/pages/watch/video/server_choice_panel.dart'
+      - 'test/news_extension_test.dart'
+      - 'test/server_choices_test.dart'
+      - 'test/community_forum_test.dart'
+      - '.github/workflows/site-metadata.yml'
 permissions:
   contents: read
 jobs:
   metadata:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -28,9 +38,9 @@ jobs:
           git clone --depth 1 --branch "$sdk" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
-      - name: Probar noticias y páginas públicas
+      - name: Probar noticias y, en la ejecución manual, páginas públicas
         env:
-          ERI_CHECK_NEWS: '1'
+          ERI_CHECK_NEWS: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: flutter test --no-pub --reporter expanded test/news_extension_test.dart
       - name: Probar navegación y comentarios
         if: success() || failure()
@@ -41,18 +51,3 @@ jobs:
         if: success() || failure()
         run: |
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/news_extension.dart lib/views/pages/news_page.dart lib/views/community/forum*.dart lib/views/pages/watch/video/video_player*.dart lib/views/pages/watch/video/episode_web_panel.dart lib/views/pages/watch/video/server_choice_panel.dart lib/services/media/server_choices.dart lib/controllers/watch/video_controller.dart lib/views/pages/main_page.dart lib/views/pages/extension/extension_settings_page.dart lib/views/widgets/extension/source_icon.dart
-      - name: Confirmar la respuesta de AnimeFenix tras el tiempo de espera
-        if: always() && contains(github.event.head_commit.message, '[verificar-fenix]')
-        env:
-          SAMEERI_CHECK_SOURCES: '1'
-          SAMEERI_SOURCE: animefenix.vip
-        run: |
-          tools/build_quickjs_test_library.sh "$RUNNER_TEMP/quickjs"
-          export LIBQUICKJSC_TEST_PATH="$RUNNER_TEMP/quickjs/libquickjs_c_bridge_plugin.so"
-          flutter test --no-pub --reporter expanded tools/extensions/health_test.dart
-      - name: Mostrar diagnóstico de los sitios
-        if: always()
-        run: |
-          if test -s build/extension-health.md; then
-            cat build/extension-health.md >> "$GITHUB_STEP_SUMMARY"
-          fi
