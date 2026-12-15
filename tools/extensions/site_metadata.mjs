@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 const sources = JSON.parse(await readFile('index.json','utf8'));
 const pages = [
   ...sources.map(s => s.package === 'mangadex.org' ? 'https://mangadex.org/' : s.webSite),
+  'https://animeyt.cc/', 'https://somoskudasai.com/page/2/', 'https://okamisamatv.com/category/noticias-anime/page/2/',
   'https://somoskudasai.com/', 'https://okamisamatv.com/category/noticias-anime/',
   'https://somoskudasai.com/feed/', 'https://okamisamatv.com/category/noticias-anime/feed/'
 ];
@@ -15,12 +16,24 @@ async function inspect(page) {
   const signal = AbortSignal.timeout(14000);
   try {
     const res = await fetch(url,{redirect:'manual',signal,headers:{'User-Agent':'Sameeri/1.0 (+https://github.com/SkContreras/eri)'}});
-    if (!res.ok) { console.log(label,res.status); return; }
+    if (!res.ok) {
+      const redirect=res.headers.get('location');
+      console.log(label,res.status,redirect ? new URL(redirect,url).hostname : '');
+      return;
+    }
     let html = '';
     const decoder = new TextDecoder();
     for await (const part of res.body) {
       html += decoder.decode(part, {stream:true});
       if(html.length>1500000) break;
+    }
+    if (['somoskudasai.com','okamisamatv.com'].includes(url.hostname)) {
+      const sample = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/i)?.[0] || '';
+      const structure = [...sample.matchAll(/<(article|div|h[1-5]|time|a|span|img|figure)\b([^>]+)>/gi)]
+        .slice(0,18).map(m=>m[1]+'.'+(m[2].match(/class=["']([a-zA-Z0-9 _-]+)["']/i)?.[1]||'').slice(0,35));
+      const nav = [...html.matchAll(/href=["'](.*?)["']/gi)].map(m=>m[1])
+        .filter(h=>/\/(?:page|pagina)\/2\/?$|[?&]page=2$|\/noticias\/?$/.test(h)&&h.length<100);
+      console.log(label, JSON.stringify({structure,nav:[...new Set(nav)].slice(0,3),atom:/<entry\b/i.test(html),rss:/<rss\b/i.test(html)}));
     }
     const icons = [];
     for(const [tag] of html.matchAll(/<link\s[^>]{1,1000}>/gi)){
