@@ -4,15 +4,26 @@ import { animeLink, releases } from '../links.js';
 // or a remote image for a crawler, and never redirect automatically.
 export function GET(request) {
   const url = new URL(request.url);
-  const route = url.pathname === '/api/share'
-    ? '/' + url.searchParams.get('route') : url.pathname;
+  // Vercel can keep the public pathname and append the rewrite parameter.
+  // In that case it must describe exactly the same destination.
+  const rewritten = url.searchParams.get('route');
+  const route = url.pathname === '/api/share' ? '/' + rewritten : url.pathname;
   const anime = /^\/anime\/([1-9]\d{0,7})(?:\/([1-9]\d{0,4}))?$/.exec(route);
   const post = /^\/post\/([1-9]\d{0,9})$/.exec(route);
   const title = url.searchParams.get('q');
   const link = anime ? animeLink(anime[1],title) : null;
-  const valid = [...url.searchParams.keys()].every(k =>
-    (k === 'q' && anime && url.searchParams.getAll(k).length === 1) ||
-    (k === 'route' && url.pathname === '/api/share' && url.searchParams.getAll(k).length === 1));
+  // Path captures are also passed as query parameters on Vercel. Only
+  // accept them once, on a rewrite, when they match the parsed path.
+  const valid = [...url.searchParams.keys()].every(key => {
+    const values = url.searchParams.getAll(key);
+    if (values.length !== 1) return false;
+    if (key === 'q') return anime !== null;
+    if (rewritten === null || '/' + rewritten !== route) return false;
+    if (key === 'route') return true;
+    if (key === 'id') return values[0] === (anime?.[1] ?? post?.[1]);
+    if (key === 'episode') return values[0] === anime?.[2];
+    return false;
+  });
   let href = null;
   if (valid && link) {
     href = anime[2] ? link.replace('?q=', '/' + anime[2] + '?q=') : link;
