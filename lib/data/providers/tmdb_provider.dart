@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:dio/dio.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'package:jiruhub/models/tmdb.dart' as tmdb_model;
@@ -8,6 +9,7 @@ import 'package:tmdb_api/tmdb_api.dart';
 
 enum TmdbCredentialCheck { missing, invalidFormat, accepted, rejected, rateLimited, unavailable }
 
+typedef TmdbChoice=({int id,String type,String title,String? date,String? poster,int score});
 class TmdbApi {
   static final _dio = Dio(BaseOptions(
     baseUrl: TmdbCredential.baseUrl,
@@ -79,29 +81,94 @@ class TmdbApi {
     return getDetail(id,type);
   }
 
-  /// Unlike generic search, anime season binding must not trust the first hit.
-  static Future<tmdb_model.TMDBDetail?> getAnimeSeriesDetail(String title, {Iterable<String> aliases = const []}) async {
-    final candidates = <(String,int)>{};
-    final queries = <String>{title, SeasonTitle.parse(title, allowRoman:true).base,
-      ...aliases.map((a) => SeasonTitle.parse(a, allowRoman:true).base)}
-      .where((a) => a.trim().isNotEmpty && a.length <= 200).take(4).toList();
-    final names = queries.map(SeasonTitle.key).toSet();
-    for (final query in queries) {
-      final response = await search(query);
-      final rows = response['results'];
-      if (rows is! List) continue;
-      for (final row in rows.whereType<Map<dynamic, dynamic>>()) {
-        final type = row['media_type'], id = row['id'];
-        if ((type != 'tv' && type != 'movie') || id is! int || id <= 0) continue;
-        final titles = [row['name'],row['original_name'],row['title'],row['original_title']].whereType<String>();
-        if (titles.any((t) => names.contains(SeasonTitle.key(t)))) {
-          candidates.add((type as String,id));
+  static List<TmdbChoice> rankAnime(Iterable<Map<Object?,Object?>> rows,Iterable<String> aliases,
+      {String? format,String? date}){
+    final type=switch(format?.toUpperCase()){
+      'MOVIE'=>'movie','TV'||'TV_SHORT'||'ONA'=>'tv',_=>null,
+    };
+    final names=aliases.map(SeasonTitle.key).where((k)=>k.isNotEmpty).toSet();
+    final candidates=<(String,int),TmdbChoice>{};
+    for(final row in rows){
+      final media=row['media_type'],id=row['id'],genres=row['genre_ids'];
+      if((media!='tv'&&media!='movie')||type!=null&&type!=media||
+         row['adult']==true||id is! int||id<=0)continue;
+      if(genres is List&&genres.isNotEmpty&&!genres.contains(16))continue;
+      final titles=[row['name'],row['original_name'],row['title'],row['original_title']]
+        .whereType<String>().where((t)=>t.isNotEmpty);
+      if(!titles.any((t)=>names.contains(SeasonTitle.key(t))))continue;
+      final release=row[media=='tv'?'first_air_date':'release_date'];
+      final start=release is String&&release.length==10?release:null;
+      var score=40+(type==media?20:0)+(genres is List&&genres.contains(16)?25:0);
+      if(date!=null&&date.length>=4&&start!=null){
+        if(AnimeTitleEvidence.samePremiere(date,start)){score+=40;}
+        else if(start.startsWith(date.substring(0,4))){score+=30;}
+        else{continue;}
+      }
+      final poster=row['poster_path'];
+      candidates[(media as String,id)]=(id:id,type:media,title:titles.first,
+        date:start,poster:poster is String?poster:null,score:score);
+    }
+    return candidates.values.toList()..sort((a,b)=>b.score.compareTo(a.score));
+  }
+
+  static Future<tmdb_model.TMDBDetail?> getAnimeSeriesDetail(String title,
+      {Iterable<String> aliases=const [],String? format,String? date,int? count,
+       int? mappedId,void Function(List<TmdbChoice>)? onConflict,
+       bool Function()? current})async{
+    if(TmdbCredential.parse(JiruHubStorage.getSetting(SettingKey.tmdbKey))==null)return null;
+    bool active()=>current?.call()??true;
+    final names=<String>{for(final raw in [title,...aliases])...[
+      AnimeTitleEvidence.withoutYear(raw),
+      SeasonTitle.parse(AnimeTitleEvidence.withoutYear(raw),allowRoman:true).base,
+    ]}..removeWhere((n)=>n.isEmpty||n.length>200);
+    final year=date??AnimeTitleEvidence.year(title)?.toString();
+    if(mappedId!=null&&mappedId!=0&&active()){
+      try{
+        final result=await getDetail(mappedId.abs(),mappedId<0?'movie':'tv');
+        final premiere=result.releaseDate;
+        if(active()&&(year==null||AnimeTitleEvidence.datesAgree(year,premiere)||
+            year.length>=4&&premiere.startsWith(year.substring(0,4)))&&
+            SeasonResolver.aliases(result).any((a)=>names.any((n)=>SeasonTitle.key(n)==SeasonTitle.key(a))))return result;
+      }catch(_){/* An unavailable crosswalk can still use alias search. */}
+    }
+    final results=<Map<Object?,Object?>>[];
+    for(final name in names.take(4)){
+      if(!active())return null;
+      final rows=(await search(name))['results'];
+      if(rows is List)results.addAll(rows.whereType<Map<Object?,Object?>>());
+    }
+    if(!active())return null;
+    final ranked=rankAnime(results,names,format:format,date:year);
+    if(ranked.isEmpty)return null;
+    final loaded=<(String,int),tmdb_model.TMDBDetail>{};
+    bool clear()=>ranked.length==1||ranked.first.score-ranked[1].score>=25;
+    if(!clear()&&count!=null&&ranked.length<=3&&ranked.every((r)=>r.type=='tv')){
+      for(var i=0;i<ranked.length;i++){
+        final row=ranked[i];
+        if(!active())return null;
+        try{
+          final value=await getDetail(row.id,row.type);
+          loaded[(row.type,row.id)]=value;
+        }catch(_){break;}
+      }
+      if(loaded.length==ranked.length&&loaded.values.every((d)=>d.seasonEpisodeCounts[1]!=null)){
+        for(var i=0;i<ranked.length;i++){
+          final row=ranked[i];
+          if(loaded[(row.type,row.id)]!.seasonEpisodeCounts[1]==count){
+            ranked[i]=(id:row.id,type:row.type,title:row.title,date:row.date,
+              poster:row.poster,score:row.score+25);
+          }
         }
+        ranked.sort((a,b)=>b.score.compareTo(a.score));
       }
     }
-    if (candidates.length != 1) return null;
-    final candidate = candidates.single;
-    return getDetail(candidate.$2,candidate.$1);
+    if(!active())return null;
+    if(!clear()){
+      onConflict?.call(ranked.take(3).toList());
+      return null;
+    }
+    final best=ranked.first;
+    return loaded[(best.type,best.id)]??await getDetail(best.id,best.type);
   }
 
   static Future<tmdb_model.TMDBDetail> getDetail(

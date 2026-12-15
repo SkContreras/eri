@@ -99,6 +99,15 @@ ExtensionDetail _$ExtensionDetailFromJson(Map<String, dynamic> json) =>
       desc: json['desc'] as String?,
       backdrop: ExtensionDetail.readOptionalText(json['backdrop']),
       related: ExtensionDetail.readRelated(json['related']),
+      releaseDate: ExtensionListItem.readReleaseDate(json['releaseDate']),
+      year: ExtensionDetail.readYear(json['year']),
+      altTitles: ExtensionListItem.readTags(json['altTitles']),
+      format: ExtensionDetail.readOptionalText(json['format']),
+      status: ExtensionDetail.readOptionalText(json['status']),
+      anilistId: ExtensionListItem.readPositiveInt(json['anilistId']),
+      malId: ExtensionListItem.readPositiveInt(json['malId']),
+      episodeCount: ExtensionListItem.readPositiveInt(json['episodeCount']),
+
       episodes: (json['episodes'] as List<dynamic>?)
           ?.map(
               (e) => ExtensionEpisodeGroup.fromJson(e as Map<String, dynamic>))
@@ -115,6 +124,15 @@ Map<String, dynamic> _$ExtensionDetailToJson(ExtensionDetail instance) =>
       'desc': instance.desc,
       'backdrop': instance.backdrop,
       'related': instance.related.map((e) => e.toJson()).toList(),
+      'releaseDate': instance.releaseDate,
+      'year': instance.year,
+      'altTitles': instance.altTitles,
+      'format': instance.format,
+      'status': instance.status,
+      'anilistId': instance.anilistId,
+      'malId': instance.malId,
+      'episodeCount': instance.episodeCount,
+
       'episodes': instance.episodes,
       'headers': instance.headers,
     };

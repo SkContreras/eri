@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeX
 // @package      animex.one
-// @version      v0.1.1
+// @version      v0.1.2
 // @author       サメeri
 // @lang         en
 // @type         bangumi
@@ -36,7 +36,7 @@ function cards(items) {
   const results = new Map();
   for (const item of items) {
     if (!item.isAdult && item.anilistId && title(item)) {
-      results.set(item.anilistId, { title: title(item), cover: cover(item), url: base + "/anime/" + slug(item) });
+      results.set(item.anilistId, { anilistId: item.anilistId, title: title(item), cover: cover(item), url: base + "/anime/" + slug(item) });
     }
   }
   return [...results.values()];
@@ -96,12 +96,14 @@ export default class extends Extension {
     const page = base + route[1], watch = base + "/watch/" + route[2] + "-episode-";
     const rows = new Map();
     let name, image, desc;
+    const evidence = {anilistId: Number(route[2].split("-").pop())};
     function add(value, label, thumbnail) {
       if (!/^\d+(?:\.\d+)?$/.test(String(value))) return;
       const number = Number(value);
       if (!Number.isFinite(number) || rows.has(number)) return;
       const row = {name: "Episodio " + value + (label ? " · " + label : ""), url: watch + value};
-      if (Number.isInteger(number)) row.episodeNumber = number;
+      if (Number.isInteger(number) && number > 0) row.episodeNumber = number;
+      else row.episodeOrdinal = String(value);
       if (typeof thumbnail === "string" && /^https:\/\//.test(thumbnail)) row.thumbnail = thumbnail;
       rows.set(number, row);
     }
@@ -111,6 +113,13 @@ export default class extends Extension {
       const info = table && table[table[0].animeInfo];
       if (!info) throw new Error("AnimeX no devolvió la ficha del anime.");
       name = table[info.titleEnglish] || table[info.titleRomaji] || table[info.title];
+      evidence.altTitles = [table[info.titleRomaji], table[info.titleEnglish], table[info.titleNative]]
+        .filter(t => typeof t === "string" && t !== name);
+      evidence.status = table[info.status];
+      evidence.format = table[info.format];
+      evidence.year = table[info.seasonYear];
+      evidence.malId = table[info.idMal];
+      if (Number.isSafeInteger(table[info.episodes])) evidence.episodeCount = table[info.episodes];
       const images = table[info.coverImage] || {};
       image = table[images.extraLarge] || table[images.large] || "";
       desc = String(table[info.description] || "").replace(/<[^>]+>/g, " ").trim();
@@ -141,7 +150,7 @@ export default class extends Extension {
     }
     const urls = [...rows].sort((a,b) => a[0] - b[0]).map(entry => entry[1]);
     return {
-      title: name, cover: image || "", desc: desc || "",
+      title: name, cover: image || "", desc: desc || "", ...evidence,
       episodes: urls.length ? [{title: "Episodios", urls}] : [],
     };
   }

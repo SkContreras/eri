@@ -463,6 +463,7 @@ class AnimeDetailView extends StatefulWidget {
     this.preview,
     this.onRelated,
     this.onBind,
+    this.onBindAnime,this.matches,
     this.tracking,
     this.onPerson,
     this.onWork,
@@ -524,7 +525,8 @@ class AnimeDetailView extends StatefulWidget {
   final Widget? trailerControl;
   final Widget? Function(DetailReleasePresentation)? preview;
   final VoidCallback onFavorite;
-  final VoidCallback? onTrailer, onBind;
+  final VoidCallback? onTrailer, onBind,onBindAnime;
+  final Widget? matches;
   final ValueChanged<ExtensionListItem>? onRelated;
   final ValueChanged<TMDBCast>? onPerson;
   final Future<void> Function(DetailWork)? onWork;
@@ -1151,6 +1153,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             widget.progress,
             history,
           );
+    final official=widget.structure?.releases.where((r)=>r.id==presentation.aniListId).firstOrNull
+        ??widget.structure?.seed;
     final meta = <String>[
       if (presentation.episodeCount != null)
         '${presentation.episodeCount} ${'video.episodes'.i18n.toLowerCase()}'
@@ -1161,7 +1165,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       if (DetailEpisodeLayout.audioLabel(_selected) != null)
         DetailEpisodeLayout.audioLabel(_selected)!,
       if (widget.tmdb?.genres.isNotEmpty == true)
-        widget.tmdb!.genres.join(', '),
+        widget.tmdb!.genres.join(', ')
+      else if(official!=null&&official.genres.isNotEmpty)official.genres.join(', '),
+      if(official!=null&&official.studios.isNotEmpty)official.studios.join(', '),
+      if(official?.averageScore case final score?)'AniList $score/100',
     ];
     final actions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -1303,6 +1310,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               height: 1.4, fontWeight: FontWeight.w600,
             ),
           ),
+        if(widget.matches!=null)widget.matches!,
         if (_overview.isNotEmpty) ...[
           const SizedBox(height: 13),
           _Synopsis(key: ValueKey((presentation.aniListId, _overview)),
@@ -2203,6 +2211,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                       child: Text('${pair.$1.i18n}: ${pair.$2}'),
                     ),
               ],
+              if(widget.onBindAnime!=null)
+                TextButton(onPressed:widget.onBindAnime,child:Text('detail.modify-anilist-binding'.i18n)),
               if (widget.onBind != null)
                 TextButton(
                   onPressed: widget.onBind,

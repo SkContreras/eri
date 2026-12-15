@@ -144,6 +144,7 @@
     "cast": "Cast",
     "additional-info": "Informasi Tambahan",
     "get-lastest-data-error": "Gagal mendapatkan data terbaru, coba lagi nanti",
+    "modify-anilist-binding": "Ubah binding data AniList",
     "modify-tmdb-binding": "Ubah binding data TMDB",
     "no-tmdb-data": "No TMDB data matched, please bind the data yourself",
     "tmdb-key-missing": "Kunci API TMDB hilang, silakan isi pengaturannya",

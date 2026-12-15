@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/detail_crosswalk.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'package:jiruhub/views/widgets/settings/discord_settings.dart';
@@ -207,6 +208,25 @@ class _SettingsPageState extends State<SettingsPage> {
                 final path=picked?.files.single.path;
                 if(path!=null)await AnimeListsStore.importFile(path);
               }),
+            SettingsTile(title:_t('Importar identificadores de Fribb','Import Fribb IDs'),
+              buildSubtitle:()=>_t('Amplía el índice incluido con anime-list-full.json. Solo se guardan identificadores.',
+                'Extend the built-in index with anime-list-full.json. Only IDs are stored.'),
+              onTap:()async{
+                try{
+                  final file=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json']);
+                  final path=file?.files.single.path;
+                  if(path==null||!mounted)return;
+                  final count=await DetailCrosswalk.importFile(path);
+                  if(mounted)_notice(_t('$count equivalencias importadas.','$count mappings imported.'));
+                }catch(_){if(mounted)_notice(_t('Archivo de equivalencias inválido.','Invalid mapping file.'));}
+              }),
+            SettingsTile(title:'Fribb / anime-lists',onTap:()=>_openLink(Uri.parse(DetailCrosswalk.source))),
+            SettingsTile(title:_t('Restablecer identificadores incluidos','Restore built-in IDs'),onTap:()async{
+              if(await _confirm(_t('Restablecer índice','Reset index'),_t('Se eliminarán solo los identificadores importados de Fribb.','Remove only imported Fribb IDs.'))){
+                try{await DetailCrosswalk.remove();if(mounted)_notice(_t('Índice restablecido.','Index reset.'));}
+                catch(_){if(mounted)_notice(_t('No se pudo restablecer el índice.','Could not reset index.'));}
+              }
+            }),
             SettingsTile(title:'Anime-Lists',buildSubtitle:()=>es?'Fuente original; verifica los derechos de uso.':'Original source; verify your usage rights.',
               onTap:()=>_openLink(Uri.parse(AnimeListsMapping.repository))),
             if(state.digest!=null)SettingsTile(title:es?'Eliminar equivalencias importadas':'Remove imported mappings',

@@ -301,8 +301,8 @@ class AniListProvider {
     int? page,
     CancelToken? cancelToken,
   }) async {
-    final String nameQuery = """{Page(page:${page ?? 1}){
-    media(search:"$searchString",type:${_typeToQuery(type)}){
+    final String nameQuery = """query(\$title:String!){Page(page:${page ?? 1}){
+    media(search:\$title,type:${_typeToQuery(type)}){
         id
         type
         seasonYear
@@ -332,7 +332,7 @@ class AniListProvider {
     }
   }}
   """;
-    final res = await postRequest(queryString: nameQuery, cancelToken: cancelToken);
+    final res = await postRequest(queryString: nameQuery, varibale:{'title':searchString},cancelToken: cancelToken);
     return res["data"]["Page"]["media"] as List<dynamic>;
   }
 

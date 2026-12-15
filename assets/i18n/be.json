@@ -94,6 +94,7 @@
     "cast": "У ролях",
     "additional-info": "Дадатковая інфармацыя",
     "get-lastest-data-error": "Не ўдалося атрымаць апошнія дадзеныя",
+    "modify-anilist-binding": "Змяніць прывязку AniList",
     "modify-tmdb-binding": "Змяніць прывязку TMDB",
     "no-tmdb-data": "Дадзеныя TMDB не супадаюць, прывяжыце дадзеныя самастойна",
     "tmdb-key-missing": "Ключ API TMDB адсутнічае, запоўніце наладкі"

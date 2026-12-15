@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/data/services/episode_ordinal.dart';
@@ -17,11 +18,11 @@ class SeasonTitle {
   static final _season = RegExp(
     r'(?:[\s:–—-]+|^)(?:(?:season|temporada|s)\s*(\d{1,3})|(\d{1,3})(?:st|nd|rd|th|ª|º|ra|da|ta|a)?\s*(?:season|temporada))\s*$',
     caseSensitive: false);
-  static final _roman = RegExp(r'\s+(II|III|IV|V|VI|VII|VIII|IX|X)$');
+  static final _roman = RegExp(r'\s+(II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX)$');
   static final _separator = RegExp(r'[\s:–—-]+$');
 
   static SeasonTitle parse(String title, {bool allowRoman = false}) {
-    var base = title.trim();
+    var base = AnimeTitleEvidence.clean(title);
     final special = _special.hasMatch(base);
     int? part, season;
     final p = _part.firstMatch(base);
@@ -36,14 +37,14 @@ class SeasonTitle {
     } else if (allowRoman) {
       final r = _roman.firstMatch(base);
       if (r != null) {
-        season = const {'II':2,'III':3,'IV':4,'V':5,'VI':6,'VII':7,'VIII':8,'IX':9,'X':10}[r.group(1)];
+        season = AnimeTitleEvidence.romans.indexOf(r.group(1)!);
         base = base.substring(0, r.start).trim();
       }
     }
     return SeasonTitle(base, season: season, part: part, special: special);
   }
 
-  static String key(String title) => title.trim().toLowerCase()
+  static String key(String title) => AnimeTitleEvidence.clean(title).replaceAll('×','x').toLowerCase()
       .replaceAll(RegExp(r'[\s\p{P}]+', unicode: true), '');
   static bool matches(String title, Iterable<String> aliases) {
     final parsed = parse(title, allowRoman: true);
@@ -79,6 +80,45 @@ class SeasonSlice {
 abstract final class SeasonResolver {
   static int? number(ExtensionEpisode episode)=>EpisodeOrdinal.read(episode)?.regularNumber;
 
+  /// Restarted numbering is safe only for complementary, explicitly ordered
+  /// parts, in the same audio/edition, with a complete unique set of URLs.
+  static Map<int,int> courOffsets(ExtensionDetail detail,int total,{int? season}){
+    final groups=detail.episodes;
+    if(groups==null||groups.length<2||total<=0||total>2000)return const {};
+    final byPart=<int,({int group,int length})>{};
+    final urls=<String>{};
+    final families=<(String,String?,String?,int?)>{};
+    for(var i=0;i<groups.length;i++){
+      final group=groups[i],label=SeasonTitle.parse(group.title);
+      final part=label.part;
+      if(part==null)continue;
+      final named=group.seasonNumber??label.season;
+      if(part<=0||label.special||byPart.containsKey(part)||named==0||
+         named!=null&&season!=null&&season!=named||
+         group.seasonNumber!=null&&label.season!=null&&label.season!=group.seasonNumber)return const {};
+      families.add((SeasonTitle.key(label.base),group.audioLabel,group.edition,named));
+      final numbers=<int>{};
+      for(final ep in group.urls){
+        final ordinal=EpisodeOrdinal.read(ep);
+        if(ordinal==null)return const {};
+        if(!ordinal.regular)continue;
+        if(ep.url.trim().isEmpty||!urls.add(ep.url.trim())||!numbers.add(ordinal.key))return const {};
+      }
+      if(numbers.isEmpty||numbers.any((n)=>n>numbers.length))return const {};
+      byPart[part]=(group:i,length:numbers.length);
+    }
+    if(byPart.length<2||families.length!=1||urls.length!=total)return const {};
+    final offsets=<int,int>{};
+    var offset=0;
+    for(int i=1;i<=byPart.length;i++){
+      final part=byPart[i];
+      if(part==null)return const {};
+      offsets[part.group]=offset;
+      offset+=part.length;
+    }
+    return offsets;
+  }
+
   static List<String> aliases(TMDBDetail? tmdb) => tmdb == null ? const [] :
       [tmdb.title, tmdb.originalTitle,...tmdb.alternativeTitles]
         .where((title) => title.trim().isNotEmpty).toSet().toList();
@@ -105,11 +145,23 @@ abstract final class SeasonResolver {
       }
     }
 
+    final onlySeason=officialPlacement?.season??title.season??(seasons.length==1?seasons.first:null);
+    final totalForParts=officialPlacement?.count??counts[onlySeason];
+    final parts=seriesMatches&&onlySeason!=null&&totalForParts!=null&&title.part==null
+      ?courOffsets(detail,totalForParts,season:onlySeason):const <int,int>{};
     final result = <SeasonSlice>[];
     for (var g = 0; g < groups.length; g++) {
       final group = groups[g];
       final allIndices = List<int>.generate(group.urls.length, (i) => i);
-      final indices=regularOnly?allIndices.where((i)=>number(group.urls[i])!=null).toList():allIndices;
+      final indices=(regularOnly||group.urls.any((e)=>EpisodeOrdinal.read(e)?.irregular==true))
+        ?allIndices.where((i)=>number(group.urls[i])!=null).toList():allIndices;
+      final extras=regularOnly?const <int>[]:allIndices.where((i)=>number(group.urls[i])==null).toList();
+      if(extras.isNotEmpty&&indices.isNotEmpty&&indices.length!=allIndices.length){
+        result.add(SeasonSlice(group:g,indices:extras));
+      }
+      if(indices.isEmpty&&!regularOnly){
+        result.add(SeasonSlice(group:g,indices:allIndices));continue;
+      }
       final label = SeasonTitle.parse(group.title);
       final values = group.urls.map(number).toList();
       final numbers = indices.map((i)=>values[i]).whereType<int>().toSet();
@@ -131,6 +183,10 @@ abstract final class SeasonResolver {
       }
       if (label.special || title.special || conflict) {
         add(); continue;
+      }
+      if(parts[g] case final offset?){
+        add(season:onlySeason,offset:1-(officialPlacement?.firstEpisode??1)-offset,part:part);
+        continue;
       }
       final official=officialPlacement;
       if (official!=null && seriesMatches && seasons.contains(official.season) &&
@@ -154,7 +210,7 @@ abstract final class SeasonResolver {
               offset = 0;
             } else if (absoluteFits && !relativeFits) {
               offset = absolute;
-            } else if (absoluteFits && absolute != null && covers(absolute + 1, size)) {
+            } else if (absoluteFits && covers(absolute + 1, size)) {
               offset = absolute;
             }
           }
