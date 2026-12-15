@@ -19,8 +19,9 @@ import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 
 /// One feed with independent cursors for the public forum and each publisher.
 class NewsPage extends StatefulWidget {
-  const NewsPage({super.key, this.community, this.sources, this.fetch});
+  const NewsPage({super.key, this.community, this.sources, this.fetch, this.bannerBuilder});
   final Community? community;
+  final Widget Function(Uri)? bannerBuilder;
   final List<NewsExtension>? sources;
   final Future<NewsBatch> Function(NewsExtension, int)? fetch;
   @override
@@ -205,8 +206,9 @@ class _NewsPageState extends State<NewsPage> {
   }
 
   Future<void> _thread([EriLink? link]) async {
+    final owner = c.code;
     await showForum(context, link: link, spanish: es);
-    if (mounted && c.linked) await _social();
+    if (mounted && c.linked && c.code == owner) await _social();
   }
 
   Future<void> _original(NewsStory s) async {
@@ -226,7 +228,8 @@ class _NewsPageState extends State<NewsPage> {
 
   Future<void> _reader(NewsStory s) async {
     final cancel = CancelToken();
-    final request = s.source.read(client, s.url, cancel);
+    final request = s.source.read(client, s.url, cancel)
+        .onError((Object _, StackTrace _) => const <String>[]);
     try {
       await showDialog<void>(context: context, builder: (ctx) => Dialog(
         child: SizedBox(width: 700, child: Column(children: [
@@ -334,7 +337,7 @@ class _NewsPageState extends State<NewsPage> {
         Padding(padding: const EdgeInsets.only(top: 14),
           child: ClipRRect(borderRadius: BorderRadius.circular(12),
             child: AspectRatio(aspectRatio: 2.12, child: InkWell(
-              onTap: () => _reader(s), child: CacheNetWorkImagePic(image.toString(),
+              onTap: () => _reader(s), child: widget.bannerBuilder?.call(image) ?? CacheNetWorkImagePic(image.toString(),
               placeholder: ColoredBox(color: colors.surfaceContainerHighest),
               fallback: ColoredBox(color: colors.surfaceContainerHighest,
                 child: const Center(child: Icon(Icons.newspaper_rounded, size: 42)))))))),
@@ -553,7 +556,7 @@ class _NewsPageState extends State<NewsPage> {
             WallFilter.news when visibleSources.isEmpty => t('Activa un medio en Gestionar fuentes.', 'Enable a news source.'),
             _ => t('Aún no hay publicaciones en esta selección.', 'No posts in this selection yet.'),
           })),
-      if (filter == WallFilter.saved)
+      if (filter == WallFilter.saved && search.text.isEmpty)
         for (final id in prefs.savedPosts.where((id) => !posts.containsKey(id)))
           ListTile(title: Text(t('Publicación guardada','Saved post') + ' #$id'),
             onTap: () => _thread(EriLink(EriDestination.post, id.toString())),
@@ -581,7 +584,7 @@ class _NewsPageState extends State<NewsPage> {
             controller: scroll, itemCount: items.length + 2,
             itemBuilder: (_, i) {
               if (i == 0) return _intro(wide, topics, items.isEmpty &&
-                  !(filter == WallFilter.saved && prefs.savedPosts.isNotEmpty));
+                  !(filter == WallFilter.saved && search.text.isEmpty && prefs.savedPosts.isNotEmpty));
               if (i > items.length) return Padding(padding: const EdgeInsets.only(bottom: 34),
                 child: Center(child: busy ? const CircularProgressIndicator() : hasMore
                   ? OutlinedButton.icon(onPressed: () => _advance(), icon: const Icon(Icons.expand_more),

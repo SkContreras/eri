@@ -14,6 +14,7 @@ on:
       - 'lib/views/pages/settings/settings_page.dart'
       - 'tools/watch_party/invite/api/tmdb.js'
       - 'test/tmdb_service.test.mjs'
+      - 'test/community_preview_test.dart'
       - 'test/community_wall_test.dart'
       - 'supabase/migrations/*community_feed.sql'
       - 'lib/services/community/wall.dart'
@@ -77,6 +78,16 @@ jobs:
       - name: Probar cuentas, migración y proveedores
         if: success() || failure()
         run: flutter test --no-pub --reporter expanded test/accounts_link_test.dart test/tmdb_format_test.dart test/tracking_data_lifecycle_test.dart
+      - name: Renderizar el muro con ejemplos locales
+        env:
+          ERI_WALL_PREVIEW: '1'
+        run: flutter test --no-pub --reporter expanded test/community_preview_test.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eri-comunidad
+          path: ${{ runner.temp }}/eri-comunidad.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Analizar las vistas
         if: success() || failure()
         run: |

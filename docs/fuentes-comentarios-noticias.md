@@ -7,8 +7,12 @@ Revisión del 15 de diciembre de 2026. Estas mejoras se prepararon después de l
 - En **Extensiones → Ajustes de la extensión**, «Usar icono local» reemplaza el favicon por un símbolo incluido en Eri. Una extensión desactivada conserva el símbolo local en la lista de instaladas.
 - En **Servidor**, el nombre completo de cada opción distingue, por ejemplo, SUB · HLS de DUB · HLS. La estrella guarda el favorito por paquete y dominio. Marcarlo de nuevo o usar «Olvidar servidor favorito» elimina la preferencia. El cambio de servidor actual se hace pulsando su nombre.
 - El reproductor nativo busca el favorito cuando la extensión lo anuncia. Si el favorito desaparece, rige la selección de la fuente. Una vez elegido un grupo, los reintentos automáticos de ese selector se limitan al mismo audio. El reproductor web del sitio puede tener controles propios.
-- En **Noticias** se alternan los medios en el orden de sus respectivas portadas. Se puede filtrar por medio y titular cargado. Cada tarjeta abre el artículo original en el navegador.
-- En **Comunidad** se puede conversar y abrir publicaciones. El botón de comentarios del reproductor abre el hilo del episodio identificado. En escritorio queda a la derecha en ventanas amplias y debajo del video en las demás. En Android se accede desde el menú del episodio.
+- En **Comunidad y noticias**, el muro intercala los medios con las publicaciones. Las propias, las de amigos y las de personas seguidas aparecen primero entre las publicaciones cargadas. La búsqueda, los filtros y los temas se calculan sobre el contenido disponible. «Cargar más» amplía la selección.
+- En **Debates y tendencias** se puede conversar y abrir publicaciones. El botón de comentarios del reproductor abre el hilo del episodio identificado. En escritorio queda a la derecha en ventanas amplias y debajo del video en las demás. En Android se accede desde el menú del episodio.
+
+Las amistades se confirman en el servidor. Seguir a una persona solo cambia el orden y los filtros de este dispositivo. Las preferencias se separan por perfil e identidad social. Para dejar de seguir a alguien, abre **Gestionar fuentes**. Los guardados conservan el identificador de cada publicación, o el título y enlace de la noticia. Una publicación retirada deja de estar disponible. Los enlaces de noticias se pueden abrir en el navegador o consultar en la aplicación cuando el medio ofrece texto legible.
+
+El muro necesita [la migración de identidades](../supabase/migrations/20261215150000_community_feed.sql) para distinguir amistades y personas seguidas. Si el servidor sigue en la versión anterior, se pueden consultar las publicaciones y los medios. Los nombres visibles pueden repetirse, por lo que no se usan para deducir la identidad.
 
 ## Las diez extensiones del índice
 
@@ -51,5 +55,5 @@ El hilo usa el identificador de AniList y el número del episodio. Los episodios
 ## Cómo repetir las comprobaciones
 
 - Ejecutar `node --test test/url_source_adapters.test.cjs` y `node test/verify_discover_ext.cjs` para probar adaptadores sin consultar servidores de video.
-- Ejecutar `flutter test test/server_choices_test.dart test/community_forum_test.dart test/news_extension_test.dart test/desktop_side_rail_test.dart test/retained_tabs_test.dart` para probar navegación, selección, hilos y titulares sin red.
+- Ejecutar `flutter test test/community_wall_test.dart test/server_choices_test.dart test/community_forum_test.dart test/news_extension_test.dart test/desktop_side_rail_test.dart test/retained_tabs_test.dart` para probar navegación, selección, hilos y titulares sin red.
 - Al ejecutarlo de forma manual, el flujo «Revisar iconos y fuentes de noticias» comprueba los iconos públicos y activa las pruebas en vivo con ERI_CHECK_NEWS=1. El flujo «Comprobar fuentes de Sameeri» examina catálogos, búsquedas y fichas con QuickJS. Se respeta cualquier bloqueo del sitio.
