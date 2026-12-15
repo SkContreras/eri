@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         AnimeFenix
-// @version      v0.2.3
+// @version      v0.2.4
 // @author       JiruHub
 // @lang         es
 // @license      MIT
@@ -91,7 +91,10 @@ export default class extends Extension {
   async latest(page) {
     const base = await this._base();
     const p = Number(page) > 0 ? Number(page) : 1;
-    const html = await this._get(base + "/animes?pag=" + p, base + "/animes");
+    // Use the catalogue's canonical first page. The redundant ?pag=1
+    // intermittently times out even when the main catalogue is available.
+    const catalogue = base + "/animes";
+    const html = await this._get(p === 1 ? catalogue : catalogue + "?pag=" + p, base + "/");
     return this._parseList(html, base);
   }
 

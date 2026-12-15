@@ -867,7 +867,7 @@ async function stringify(callback) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
-            ? '${className}Instance.watch("$url")'
+            ? '${className}Instance.watch(${jsonEncode(url)})'
             : forDownload && extension.type == ExtensionType.bangumi
               ? 'stringify(()=>typeof ${className}Instance.downloadEpisode === "function"'
                 '? ${className}Instance.downloadEpisode(${jsonEncode(url)})'

@@ -14,7 +14,7 @@
   },
   {
     "name": "AnimeFenix",
-    "version": "v0.2.3",
+    "version": "v0.2.4",
     "author": "JiruHub",
     "lang": "es",
     "license": "MIT",
@@ -24,7 +24,7 @@
     "webSite": "https://ww1.animefenix.vip",
     "description": "Anime en español vía AnimeFenix (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animefenix.vip.js",
-    "sha256": "902d0e1463d1a2cf9d83e8f8c7993a9b6af95f8c9e636b84c87d20383783d3fc"
+    "sha256": "56485b8e228f1b097fdfe6c430250a8c71f79f44b52064a5f478d5b5659edfde"
   },
   {
     "name": "AnimeX",

@@ -8,6 +8,16 @@ function extension(file) {
   return new Type();
 }
 (async () => {
+  const fenix = extension('animefenix.vip');
+  fenix.getSetting = async () => 'https://ww1.animefenix.vip';
+  const fenixPages = [];
+  fenix._get = async url => {
+    fenixPages.push(url);
+    return '<a href="./show"><img data-src="https://cdn.test/a.png" alt="Sample"></a>';
+  };
+  assert.equal((await fenix.latest(1))[0].title,'Sample');
+  await fenix.latest(2);
+  assert.deepEqual(fenixPages,['https://ww1.animefenix.vip/animes','https://ww1.animefenix.vip/animes?pag=2']);
   const av = extension('animeav1.com');
   av.data = async () => ({embeds:{
     SUB: [{server:'HLS',url:'https://cdn.test/sub.m3u8'},{server:'HLS',url:'https://backup.test/sub.m3u8'}],
