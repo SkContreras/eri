@@ -8,7 +8,6 @@ import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
 import 'package:jiruhub/views/dialogs/anilist_login_dialog.dart';
-import 'package:jiruhub/views/pages/tracking/anilist_webview.dart';
 import 'package:jiruhub/views/widgets/anilist_horizontal_list.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/card.dart';
@@ -69,26 +68,7 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
     }
   }
 
-  Future<void> _login() async {
-    if (Platform.isAndroid) {
-      final result = await Get.to<String>(() => AnilistWebViewPage(
-        url: TrackingPageController.authorizationUri.toString(),
-      ));
-      if (result == null || !mounted) return;
-      try {
-        await c.connectAniList(result);
-        return;
-      } catch (_) {
-        if (!mounted) return;
-      }
-    }
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AniListLoginDialog(tracking: c),
-    );
-  }
+  Future<void> _login() => linkAniList(context,c);
 
   @override
   void dispose() {

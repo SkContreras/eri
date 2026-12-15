@@ -42,7 +42,7 @@ export async function checkForum(sql){
   assert.equal((await first(b)).isFriend,true);
   assert.equal((await first(b)).authorKey,key);
   assert.equal((await first(m)).isFriend,false);
-  await call(a,'remove',{target:profiles[1].code});
+  await call(a,'remove',{kind:'friend',target:profiles[1].code});
   assert.equal((await first(b)).isFriend,false);
   assert.ok(!JSON.stringify(feed).includes(profiles[0].code));
   const post='p/'+id;

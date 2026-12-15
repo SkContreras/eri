@@ -9,6 +9,11 @@ on:
       - 'lib/views/community/forum*.dart'
       - 'lib/services/media/server_choices.dart'
       - 'lib/views/pages/watch/video/server_choice_panel.dart'
+      - 'test/accounts_link_test.dart'
+      - 'lib/services/accounts/**'
+      - 'lib/views/pages/settings/settings_page.dart'
+      - 'tools/watch_party/invite/api/tmdb.js'
+      - 'test/tmdb_service.test.mjs'
       - 'test/community_wall_test.dart'
       - 'supabase/migrations/*community_feed.sql'
       - 'lib/services/community/wall.dart'
@@ -46,7 +51,7 @@ jobs:
             sudo apt-get install -y postgresql
           fi
           test -x "$(pg_config --bindir)/initdb"
-          node --test test/watch_party_postgres.test.cjs tools/community/test_forum.mjs
+          node --test test/watch_party_postgres.test.cjs tools/community/test_forum.mjs test/tmdb_service.test.mjs
   contracts:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -69,7 +74,10 @@ jobs:
         run: |
           suites=(test/community_wall_test.dart test/community_forum_test.dart test/desktop_side_rail_test.dart test/retained_tabs_test.dart test/server_choices_test.dart)
           flutter test --no-pub --reporter expanded "${suites[@]}"
+      - name: Probar cuentas, migración y proveedores
+        if: success() || failure()
+        run: flutter test --no-pub --reporter expanded test/accounts_link_test.dart test/tmdb_format_test.dart test/tracking_data_lifecycle_test.dart
       - name: Analizar las vistas
         if: success() || failure()
         run: |
-          flutter analyze --no-pub lib/services/community/wall.dart --no-fatal-infos --no-fatal-warnings lib/data/services/news_extension.dart lib/views/pages/news_page.dart lib/views/community/forum*.dart lib/views/pages/watch/video/video_player*.dart lib/views/pages/watch/video/episode_web_panel.dart lib/views/pages/watch/video/server_choice_panel.dart lib/services/media/server_choices.dart lib/controllers/watch/video_controller.dart lib/views/pages/main_page.dart lib/views/pages/extension/extension_settings_page.dart lib/views/widgets/extension/source_icon.dart
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/services/community/wall.dart lib/services/accounts lib/utils/jiruhub_storage.dart lib/data/providers/tmdb_credential.dart lib/controllers/tracking_page_controller.dart lib/views/pages/settings/settings_page.dart lib/views/pages/settings/community_settings.dart lib/views/dialogs/anilist_login_dialog.dart lib/views/pages/tracking/anilist_tracking_page.dart lib/data/services/news_extension.dart lib/views/pages/news_page.dart lib/views/community/forum*.dart lib/views/pages/watch/video/video_player*.dart lib/views/pages/watch/video/episode_web_panel.dart lib/views/pages/watch/video/server_choice_panel.dart lib/services/media/server_choices.dart lib/controllers/watch/video_controller.dart lib/views/pages/main_page.dart lib/views/pages/extension/extension_settings_page.dart lib/views/widgets/extension/source_icon.dart

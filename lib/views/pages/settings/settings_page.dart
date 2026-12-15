@@ -1,3 +1,6 @@
+import 'package:jiruhub/controllers/tracking_page_controller.dart';
+import 'package:jiruhub/data/providers/tmdb_credential.dart';
+import 'package:jiruhub/views/dialogs/anilist_login_dialog.dart';
 import 'package:jiruhub/data/services/detail_crosswalk.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
@@ -618,11 +621,38 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   );
 
-  Widget _trackingSection()=>SettingsSection(
+  Future<void> _toggleAniList() async {
+    final tracking = Get.isRegistered<TrackingPageController>()
+        ? Get.find<TrackingPageController>() : Get.put(TrackingPageController());
+    if (_setting(SettingKey.aniListToken,'').isEmpty) {
+      await linkAniList(context,tracking);
+    } else {
+      await tracking.logoutAniList();
+    }
+    if (mounted) setState(() {});
+  }
+
+  Widget _trackingSection() {
+    final linked = _setting(SettingKey.aniListToken,'').isNotEmpty;
+    final user = _setting(SettingKey.aniListUserId,'');
+    return SettingsSection(
         icon: fluent.FluentIcons.sync,
         androidIcon: Icons.sync,
         content: Column(
           children: [
+            SettingsTile(
+              icon: ClipRRect(borderRadius:BorderRadius.circular(7),
+                child:Image.asset('assets/icon/anilist.jpg',width:34,height:34)),
+              title:'AniList',
+              buildSubtitle:()=>linked
+                  ? _t('Cuenta vinculada','Linked account') + (user.isEmpty ? '' : ' · #$user')
+                  : _t('Autoriza desde AniList para sincronizar tu lista y progreso.',
+                      'Authorize with AniList to sync your list and progress.'),
+              trailing:Text(linked ? _t('Desvincular','Unlink') : _t('Vincular','Link')),
+              onTap:_toggleAniList,
+            ),
+            if (JiruHubStorage.credentialPending(SettingKey.aniListToken))
+              _keyringNotice(SettingKey.aniListToken),
             SettingsSwitchTile(
               title: 'settings.auto-tracking'.i18n,
               buildSubtitle: () => 'settings.auto-tracking-subtitle'.i18n,
@@ -634,17 +664,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 10),
             SettingsTile(
               isCard: true,
-              icon: Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  image: const DecorationImage(
-                    image: AssetImage('assets/icon/anilist.jpg'),
-                  ),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              title: 'AniList',
+              title: _t('Abrir mi lista de AniList','Open my AniList list'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 if (!Platform.isAndroid) {
@@ -656,9 +676,31 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        title: 'settings.tracking'.i18n,
-        subTitle: 'settings.tracking-subtitle'.i18n,
+        title: _t('Cuentas vinculadas','Linked accounts'),
+        subTitle: _t('Puedes explorar el catálogo sin vincular una cuenta.',
+            'Browse the catalog without linking an account.'),
       );
+  }
+
+  Widget _keyringNotice(String key) => SettingsTile(
+    title:_t('Revisa el llavero del sistema','Check the system keyring'),
+    buildSubtitle:()=>_t('No se pudo comprobar el almacenamiento seguro. El acceso nuevo solo dura esta sesión. Desbloquea el llavero y reinicia Eri.',
+      'Secure storage could not be verified. New sign-ins only last for this session. Unlock the keyring and restart Eri.'),
+    onTap: () async {
+      if (key == SettingKey.aniListToken) {
+        await JiruHubStorage.saveAniListSession('',userId:'');
+        if (Get.isRegistered<TrackingPageController>()) {
+          Get.find<TrackingPageController>().anilistIsLogin.value=false;
+        }
+      } else {
+        await JiruHubStorage.setSetting(key,'');
+        HeroTmdbArtwork.clear();
+      }
+      if(mounted) setState(() {});
+    },
+    trailing:Text(_t('Olvidar','Forget')),
+  );
+
   Widget _networkSection()=>SettingsSection(
         content: Column(
           children: [
@@ -813,18 +855,61 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
 
-  Widget _credentialsSection()=>SettingsSection(icon:Icons.key_outlined,
-    title:'settings.metadata-services'.i18n,subTitle:'AniList · TMDB · IMDb · AnimeThemes',
-    content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  Future<void> _sharedTmdb() async {
+    if (_checkingTmdb) return;
+    final old = _setting(SettingKey.tmdbKey,'');
+    setState(() { _checkingTmdb = true; _tmdbStatus = null; });
+    try {
+      if (old.isNotEmpty) {
+        await _saveTmdbCredential('');
+        return;
+      }
+      final result = await TmdbApi.checkCredential(TmdbCredential.managed);
+      if (!mounted || old != _setting(SettingKey.tmdbKey,'')) return;
+      if (result == TmdbCredentialCheck.accepted) {
+        await _saveTmdbCredential(TmdbCredential.managed);
+      } else {
+        _tmdbStatus = _t('El servicio de Eri no está disponible. Puedes seguir usando el catálogo sin TMDB.',
+            'Eri service unavailable. You can continue browsing without TMDB.');
+      }
+    } finally {
+      if (mounted) setState(() => _checkingTmdb = false);
+    }
+  }
+
+  Widget _metadataAccount() {
+    final value = _setting(SettingKey.tmdbKey,'');
+    final managed = value == TmdbCredential.managed;
+    return SettingsSection(icon:Icons.movie_filter_outlined,
+      title:_t('Metadatos opcionales','Optional metadata'),
+      subTitle:_t('AniList y Jikan funcionan sin clave personal según tus permisos de catálogo.',
+          'AniList and Jikan work without a personal key according to your catalog permissions.'),
+      content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        SettingsTile(
+          title:managed ? 'TMDB · Eri' : value.isNotEmpty ? _t('TMDB · Personal','TMDB · Personal') : 'TMDB',
+          buildSubtitle:()=>_checkingTmdb ? 'settings.checking'.i18n :
+              _tmdbStatus ?? (value.isNotEmpty && !managed
+                  ? _t('Conexión directa con tu credencial.','Direct connection with your credential.')
+                  : _t('Al activar, Eri y TMDB reciben consultas de títulos, idioma e identificadores. No necesitas una cuenta de TMDB.',
+                    'When enabled, Eri and TMDB receive title searches, language and identifiers. No TMDB account required.')),
+          trailing:Text(value.isNotEmpty ? _t('Desactivar','Disable') : _t('Usar Eri','Use Eri')),
+          onTap:_checkingTmdb ? null : _sharedTmdb,
+        ),
+        if (JiruHubStorage.credentialPending(SettingKey.tmdbKey)) _keyringNotice(SettingKey.tmdbKey),
+        Material(type:MaterialType.transparency,child:ExpansionTile(
+          title:Text(_t('Avanzado','Advanced')),
+          children:[
                   SettingsIntpuTile(
-              title: 'settings.tmdb-key'.i18n,
+              title:_t('Usar credencial personal','Use a personal credential'),
+              validator:(s) => s.trim().isEmpty || (s.trim() != TmdbCredential.managed && TmdbCredential.parse(s) != null)
+                ? null : _t('Revisa la clave o el token de lectura.','Check the key or read token.'),
               buildSubtitle: () => 'settings.tmdb-key-subtitle'.i18n,
               obscureText: true,
               onChanged: _saveTmdbCredential,enabled:!_checkingTmdb,
               buildText: () =>
-                  _setting(SettingKey.tmdbKey,''),
+                  managed ? '' : value,
             ),
-            SettingsTile(
+            if (value.isNotEmpty && !managed) SettingsTile(
               title: _t('Conexión con TMDB','TMDB connection'),
               buildSubtitle: () => _checkingTmdb
                   ? 'settings.checking'.i18n
@@ -840,9 +925,18 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
             ),
 
+          ],
+        )),
       SettingsTile(title:_t('Créditos de TMDB','TMDB attribution'),
         buildSubtitle:()=> 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
         onTap:()=>_openLink(Uri.parse('https://www.themoviedb.org'))),
+      ]),
+    );
+  }
+
+  Widget _credentialsSection()=>SettingsSection(icon:Icons.key_outlined,
+    title:'settings.metadata-services'.i18n,subTitle:'IMDb · AnimeThemes',
+    content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       SettingsTile(title:'detail.music-attribution'.i18n,
         buildSubtitle:()=> 'settings.anime-themes-attribution'.i18n,
         onTap:()=>_openLink(Uri.parse('https://animethemes.moe'))),
@@ -962,8 +1056,8 @@ class _SettingsPageState extends State<SettingsPage> {
         buildValue:()=>AnimeDiscovery.enabled,
         onChanged:(value)async{await AnimeDiscovery.setEnabled(value);if(!value){HeroTmdbArtwork.clear();RecommendationDiagnostics.clear();}}),
       SettingsSwitchTile(title:_t('Imágenes de TMDB','TMDB images'),
-        buildSubtitle:()=>_t('Carga imágenes y logotipos con tu credencial de TMDB. La sinopsis en español requiere esa credencial y el permiso de catálogo.',
-          'Loads images and logos using your TMDB credential. Spanish synopsis requires that credential and catalog permission.'),
+        buildSubtitle:()=>_t('Usa la conexión de TMDB de Cuentas vinculadas. Las sinopsis en español también requieren el permiso de catálogo.',
+          'Uses TMDB from Linked accounts. Spanish descriptions also require catalog permission.'),
         buildValue:()=>HeroTmdbArtwork.enabled,
         onChanged:(value)async{await JiruHubStorage.setSetting(SettingKey.homeTmdbArtwork,value);HeroTmdbArtwork.clear();}),
       SettingsTile(title:_t('Restablecer preferencias de recomendaciones','Reset recommendation preferences'),
@@ -1081,13 +1175,15 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsCategory('community',_t('Comunidad','Community'),Icons.group_add_outlined,()=>[CommunitySettings(es:_spanish)]),
     if(!Platform.isAndroid)SettingsCategory('home','common.home'.i18n,Icons.home_outlined,()=>[_homeSection(),_previewSection()]),
     SettingsCategory('catalog','settings.catalog-category'.i18n,Icons.layers_outlined,()=>[_catalogPermissions(),_sourceQualitySettings(),_credentialsSection()]),
+    SettingsCategory('account',_t('Cuentas vinculadas','Linked accounts'),Icons.account_circle_outlined,()=>[
+      _trackingSection(),
+      CommunitySettings(es:_spanish,accountOnly:true),
+      _metadataAccount(),
+      if (DiscordPlayback.supported) _discordSection(),
+    ]),
     SettingsCategory('playback','settings.playback-category'.i18n,Icons.play_circle_outline,()=>[_videoSection(),_readerSection()]),
     SettingsCategory('storage','settings.storage-category'.i18n,Icons.folder_open_outlined,()=>[_downloadSection(),_offlineIdentitySettings(),_episodeCrosswalkSettings()]),
     SettingsCategory('network','settings.network-category'.i18n,Icons.language,()=>[_extensionsSection(),_networkSection()]),
-    SettingsCategory('account','settings.tracking'.i18n,Icons.account_circle_outlined,()=>[
-      _trackingSection(),
-      if (DiscordPlayback.supported) _discordSection(),
-    ]),
     SettingsCategory('diagnostics','settings.diagnostics-category'.i18n,Icons.bug_report_outlined,()=>[_recommendationDiagnosticsSection(),_logsSection(),if(Platform.isLinux||Platform.isWindows)_debugSection()]),
     SettingsCategory('about','settings.about'.i18n,Icons.info_outline,()=>[_aboutSection()]),
   ];

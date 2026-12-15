@@ -37,15 +37,15 @@ class WallPrefs {
 
   void restore(Object? raw, List<NewsExtension> sources) {
     if (raw is! Map) return;
-    if (raw['authors'] case final Map map) {
+    if (raw['authors'] case final Map<dynamic,dynamic> map) {
       for (final e in map.entries) {
         if (e.key is String && e.value is String) following[e.key as String] = e.value as String;
       }
     }
-    if (raw['posts'] case final List posts) savedPosts.addAll(posts.whereType<int>());
-    if (raw['disabled'] case final List sites) disabled.addAll(sites.whereType<String>());
-    if (raw['links'] case final List links) {
-      for (final row in links.whereType<Map>()) {
+    if (raw['posts'] case final List<dynamic> posts) savedPosts.addAll(posts.whereType<int>());
+    if (raw['disabled'] case final List<dynamic> sites) disabled.addAll(sites.whereType<String>());
+    if (raw['links'] case final List<dynamic> links) {
+      for (final row in links.whereType<Map<dynamic,dynamic>>()) {
         if (row['title'] is! String || row['url'] is! String) continue;
         final source = sources.where((s) => s.home.host == row['host']).firstOrNull;
         if (source == null) continue;
