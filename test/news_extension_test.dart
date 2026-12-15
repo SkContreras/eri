@@ -50,6 +50,15 @@ void main() {
     expect(feed.items.length, 24);
     expect(feed.page, 1);
     expect(feed.hasNext, isFalse);
+    await feed.advance((_) async => throw const SocketException('offline'), refresh: true);
+    expect(feed.failed, isTrue);
+    expect(feed.items.length, 24);
+    await feed.advance((page) async {
+      expect(page, 1);
+      return many;
+    });
+    expect(feed.failed, isFalse);
+    expect(feed.items.length, 12);
   });
   if (Platform.environment['ERI_CHECK_NEWS'] == '1') {
     for (final source in sources) {

@@ -124,11 +124,13 @@ class NewsFeed {
   final articles = <Uri, NewsStory>{};
   int page = 0, visible = 0;
   bool more = true, loading = false, failed = false;
+  bool _retryRefresh = false;
   bool get hasNext => visible < articles.length || more;
   Iterable<NewsStory> get items => articles.values.take(visible);
 
   Future<void> advance(Future<NewsBatch> Function(int page) read,
       {bool refresh = false}) async {
+    refresh = refresh || _retryRefresh;
     if (loading || (!refresh && !hasNext)) return;
     if (!refresh && visible < articles.length) {
       visible = (visible + source.batch).clamp(0, articles.length);
@@ -136,6 +138,7 @@ class NewsFeed {
     }
     loading = true;
     failed = false;
+    _retryRefresh = false;
     try {
       final number = refresh ? 1 : page + 1;
       final result = await read(number);
@@ -152,6 +155,7 @@ class NewsFeed {
       visible = (visible + source.batch).clamp(0, articles.length);
     } catch (_) {
       failed = true;
+      _retryRefresh = refresh;
     } finally {
       loading = false;
     }

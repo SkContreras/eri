@@ -1,11 +1,11 @@
 // ==JiruHubExtension==
 // @name         MangaDex
-// @version      v0.0.6
+// @version      v0.0.7
 // @discoverFilters true
 // @author       bethro
 // @lang         all
 // @license      MIT
-// @icon         https://mangadex.org/img/avatar.png
+// @icon         https://mangadex.org/pwa/icons/icon-180.png
 // @package      mangadex.org
 // @type         manga
 // @webSite      https://api.mangadex.org

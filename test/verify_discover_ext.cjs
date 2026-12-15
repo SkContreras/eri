@@ -8,7 +8,37 @@ function extension(file) {
   return new Type();
 }
 (async () => {
+  const av = extension('animeav1.com');
+  av.data = async () => ({embeds:{
+    SUB: [{server:'HLS',url:'https://cdn.test/sub.m3u8'},{server:'HLS',url:'https://backup.test/sub.m3u8'}],
+    DUB: [{server:'HLS',url:'https://cdn.test/dub.m3u8'},{server:'bad',url:'file:///bad'}],
+  }});
+  const playable = await av.watch('https://animeav1.com/media/sample/1');
+  assert.equal(playable.headers['X-Primary-Server'],'SUB · HLS');
+  assert.deepEqual(Object.keys(JSON.parse(playable.headers['X-Servers'])), ['SUB · HLS','SUB · HLS 2']);
+  assert.deepEqual(Object.keys(playable.serverChoices), ['SUB · HLS','SUB · HLS 2','DUB · HLS']);
+  assert.equal((await av.watch(playable.serverChoices['DUB · HLS'])).url, 'https://cdn.test/dub.m3u8');
+  for (const file of ['tioanime','tiohentai']) {
+    const provider = extension(file);
+    const mirrors = provider._parseServers('var videos = [["A","https://a.test"],["A","https://b.test"],["A","https://a.test"]];');
+    assert.equal(mirrors.map(m => m.name).join(','), 'A,A 2');
+  }
+  const ax = extension('animex.one');
+  ax.get = async url => url.endsWith('__data.json') ? {nodes:[{data:[{animeInfo:1},
+      {titleEnglish:2, slug:3},'Sample','sample-123']}]} : {episodes:[
+        {number:1,hasSub:true},{number:1,hasDub:true},{number:2,hasDub:true},
+        {number:3,hasSub:'0',hasDub:false},{number:4,hasSub:1}]};
+  const voiced = (await ax.detail('https://animex.one/anime/sample-123')).episodes[0].urls;
+  assert.equal(voiced.map(row => row.name).join(','),'Episodio 1 · SUB / DUB,Episodio 2 · DUB,Episodio 4 · SUB');
+  assert.equal( (await ax.watch(voiced[0].url)).type,'browser');
   const jk = extension('jkanime.net');
+  jk.html = async url => url.includes('jkplayer')
+    ? (url.endsWith('2') ? '<source src="https://cdn.test/mock.m3u8">' : '')
+    : [1,2,2].map(n => "video[" + n + "] = '<iframe src=\"https://jkanime.net/jkplayer/" + n + "\">'").join('\n');
+  const multi = await jk.watch('https://jkanime.net/show/1/');
+  assert.equal(multi.headers['X-Primary-Server'], 'Opción 2');
+  assert.equal(Object.keys(JSON.parse(multi.headers['X-Servers'])).length,2);
+  assert.equal((await jk.watch('https://jkanime.net/jkplayer/2')).url, multi.url);
   const jkUrl = 'https://jkanime.net/series/';
   const jkCover = 'https://cdn.jkdesa.com/assets/images/animes/image/series.jpg';
   const jkHtml = `
@@ -25,6 +55,7 @@ function extension(file) {
       ? [{number: 3, image: 'three.jpg'}, {number: 2, image: '../wrong.jpg'}]
       : [{number: 1, image: 'one.webp'}]};
   };
+  assert.equal((await jk.detail(jkUrl)).episodes[0].title,'Episodios');
   const jkEpisodes = (await jk.detail(jkUrl)).episodes[0].urls;
   assert.equal(jkEpisodes.map(row => row.url).join(','), [1, 2, 3].map(n => jkUrl + n + '/').join(','));
   assert.equal(jkEpisodes[0].thumbnail, 'https://cdn.jkdesa.com/assets/images/animes/video/image_thumb/one.webp');

@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         HentaiLA
 // @package      hentaila.com
-// @version      v0.1.0
+// @version      v0.1.1
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -49,7 +49,10 @@ export default class extends Extension {
     while ((m = links.exec(html))) {
       if (base + m[1].slice(0, m[1].lastIndexOf("/")) !== url || seen.has(m[1])) continue;
       seen.add(m[1]);
-      urls.push({ name: "Episodio " + m[2], url: base + m[1] });
+      urls.push({ name: "Episodio " + m[2], url: base + m[1],
+        ...(/^[1-9]\d*$/.test(m[2]) && Number.isSafeInteger(+m[2])
+          ? { episodeNumber: +m[2] } : {}),
+      });
     }
     return { title: meta("title").split(" | ")[0], cover: meta("image"), desc: meta("description"),
       episodes: [{ title: "Episodios", urls }] };

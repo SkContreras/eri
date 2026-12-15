@@ -1,3 +1,4 @@
+import 'server_choice_panel.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' show Obx;
@@ -56,7 +57,7 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
               if (c.episodeDiscussion != null)
                 IconButton(tooltip: es ? 'Comentarios del episodio' : 'Episode comments',
                   icon: const Icon(Icons.chat_bubble_outline_rounded),
-                  onPressed: () => c.showComments.toggle()),
+                  onPressed: () => c.showComments.value = !c.showComments.value),
               if (servers.isNotEmpty)
                 IconButton(tooltip: es ? 'Servidor' : 'Server', icon: const Icon(Icons.dns_outlined),
                     onPressed: () => setState(() => _servers = !_servers)),
@@ -77,15 +78,18 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
                     onPressed: c.toggleFullscreen),
             ])),
             if (_servers && servers.isNotEmpty)
-              SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, children: [
-                for (final server in servers)
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(
-                    label: Text(server), selected: server == name, onSelected: (_) {
-                      setState(() => _servers = false);
-                      unawaited(c.retryEpisode(null, server: server));
-                    },
-                  )),
-              ])),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .33),
+                child: ServerChoicePanel(
+                  names: servers, current: name,
+                  source: c.runtime.extension.name, site: c.runtime.extension.webSite,
+                  icon: c.runtime.extension.icon, engines: c.engines, quality: c.serverQualityLabel,
+                  select: (server) {
+                    setState(() => _servers = false);
+                    unawaited(c.retryEpisode(null, server: server));
+                  },
+                ),
+              ),
             if (loading) const LinearProgressIndicator(minHeight: 2),
             if (web.state == EpisodeWebState.ready) WebPlaybackBar(session: web),
             Expanded(child: WebSurface(session: web, child: active

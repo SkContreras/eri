@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         JiruHub Latino
-// @version      v0.3.9
+// @version      v0.3.10
 // @discoverFilters true
 // @author       jephMD
 // @lang         es
@@ -180,17 +180,23 @@ export default class extends Extension {
     const list = await this._catalog();
     const anime = list.find(a => a.id === id);
     if (!anime) return { title: "No encontrado", cover: "", desc: "", episodes: [] };
+    const episodeRow = ep => {
+      const row = { name: ep.name, url: ep.url };
+      const ordinal = String(ep.name).trim().match(/^(?:(?:cap[ií]tulo|episodio|ep\.?)\s*)?0*(\d+)$/i);
+      if (ordinal && Number.isSafeInteger(+ordinal[1]) && +ordinal[1] > 0) row.episodeNumber = +ordinal[1];
+      return row;
+    };
     let episodesOut = [];
     if (Array.isArray(anime.episodes)) {
       if (anime.episodes.length === 1 && anime.episodes[0].title === "Capitulos") {
         episodesOut = [{
           title: "Capitulos",
-          urls: anime.episodes[0].urls.map(ep => ({ name: ep.name, url: ep.url }))
+          urls: anime.episodes[0].urls.map(episodeRow)
         }];
       } else {
         episodesOut = anime.episodes.map(season => ({
           title: season.title,
-          urls: season.urls.map(ep => ({ name: ep.name, url: ep.url }))
+          urls: season.urls.map(episodeRow)
         }));
       }
     }

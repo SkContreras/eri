@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         Katanime
 // @package      katanime.net
-// @version      v0.1.0
+// @version      v0.1.1
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -107,7 +107,10 @@ export default class extends Extension {
         }
         for (const episode of ep.data) {
           const link = absolute(episode.url || "");
-          if (link) episodes.set(link, { name: "Episodio " + episode.numero, url: link });
+          if (link) episodes.set(link, { name: "Episodio " + episode.numero, url: link,
+            ...(/^[1-9]\d*$/.test(String(episode.numero)) && Number.isSafeInteger(+episode.numero)
+              ? { episodeNumber: +episode.numero } : {}),
+          });
         }
         lastPage = Number(ep.last_page);
         page++;

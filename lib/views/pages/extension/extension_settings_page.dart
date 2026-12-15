@@ -508,6 +508,14 @@ class _EpisodeSettingsState extends State<_EpisodeSettings> {
             : 'Applies to compatible episodes when using the Sameeri player.',
         applyValue: (value) async { prefs.preferred = value; await _save(); },
       ),
+      if (prefs.favorite != null)
+        SettingsTile(isCard: true,
+          title: es ? 'Olvidar servidor favorito' : 'Forget favorite server',
+          buildSubtitle: () => es ? 'Volver a la selección de esta extensión.' : 'Use the extension’s default choice.',
+          onTap: () async {
+            await prefs.pin(null);
+            if (mounted) setState(() {});
+          }),
       SettingsRadiosTile<EpisodeSessionMode>(
         isCard: true,
         title: es ? 'Cookies y sesión web' : 'Web cookies and session',

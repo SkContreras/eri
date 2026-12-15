@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         JKAnime
 // @package      jkanime.net
-// @version      v0.2.4
+// @version      v0.2.5
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -61,7 +61,7 @@ export default class extends Extension {
     const urls = [];
     let hasEpisodeData = Boolean(numbered);
     for (let n = 1; numbered && n <= Number(numbered[1]); n++) {
-      urls.push({ name: "Episodio " + n, url: url + n + "/" });
+      urls.push({ name: "Episodio " + n, episodeNumber: n, url: url + n + "/" });
     }
     const endpoint = html.match(/https:\/\/jkanime\.net\/ajax\/episodes\/\d+\//);
     const token = html.match(/name="csrf-token"\s+content="([^"]+)"/);
@@ -96,6 +96,7 @@ export default class extends Extension {
               name: "Episodio " + item.number, url: url + item.number + "/"
             };
             if (!episode) continue;
+            if (Number.isSafeInteger(number) && number > 0) episode.episodeNumber = number;
             if (imageRoot && typeof item.image === "string" && /^[\w-]+\.(?:jpe?g|png|webp)$/i.test(item.image)) {
               episode.thumbnail = imageRoot + "/video/image_thumb/" + item.image;
             }
@@ -112,22 +113,42 @@ export default class extends Extension {
     if (!hasEpisodeData) {
       throw new Error("No se pudo leer el detalle o la lista de episodios de JKAnime.");
     }
+    const audio = meta("og:title").match(/\b(sub español|subtitulado|latino|castellano|doblado)\b/i)?.[1];
     return { title, cover, desc: meta("description"),
-      episodes: urls.length ? [{ title: "Subtitulado", urls }] : [] };
+      episodes: urls.length ? [{ title: audio || "Episodios", ...(audio ? {audioLabel: audio} : {}), urls }] : [] };
   }
 
   async watch(url) {
-    const html = await this.html(url);
-    const frames = /video\[\d+\]\s*=\s*'<iframe[^>]+src="(https:\/\/jkanime\.net\/jkplayer\/[^"]+)"/g;
-    let frame;
-    while ((frame = frames.exec(html))) {
+    const selected = url.startsWith(base + "/jkplayer/");
+    const referer = selected ? this._playerPages?.get(url) || base + "/" : url;
+    const players = new Map();
+    if (selected) {
+      players.set("Opción", url);
+    } else {
+      const html = await this.html(url);
+      this._playerPages = new Map();
+      const seen = new Set();
+      const frames = /video\[\d+\]\s*=\s*'<iframe[^>]+src="(https:\/\/jkanime\.net\/jkplayer\/[^"]+)"/g;
+      for (const [, address] of html.matchAll(frames)) {
+        const player = clean(address);
+        if (seen.has(player) || players.size >= 20) continue;
+        seen.add(player);
+        this._playerPages.set(player, url);
+        players.set("Opción " + (players.size + 1), player);
+      }
+    }
+    const alternatives = selected ? {} : { "X-Servers": JSON.stringify(Object.fromEntries(players)) };
+    for (const [name, player] of players) {
       try {
-        const player = clean(frame[1]);
-        const body = await this.html(player, url);
+        const body = await this.html(player, referer);
         const stream = body.match(/(?:<source\s+src=|url:\s*)["'](https:\/\/[^"'\s]+\.m3u8[^"'\s]*)["']/i);
-        if (stream) return { type: "hls", url: clean(stream[1]), headers: { Referer: player, Origin: base }, subtitles: [] };
+        if (stream) return { type: "hls", url: clean(stream[1]), headers: {
+          Referer: player, Origin: base, ...alternatives,
+          ...(!selected ? { "X-Primary-Server": name } : {}),
+        }, subtitles: [] };
       } catch (_) { /* Probar el siguiente reproductor de la página. */ }
     }
+    if (!selected && players.size) return { type: "browser", url, headers: alternatives };
     throw new Error("JKAnime no devolvió un video para este episodio.");
   }
 }

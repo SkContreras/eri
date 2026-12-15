@@ -1,3 +1,4 @@
+import 'server_choice_panel.dart';
 import 'package:flutter/material.dart' as material;
 import 'dart:async';
 import 'package:jiruhub/services/media/episode_engines.dart';
@@ -1236,119 +1237,41 @@ class _SeekBarState extends State<_SeekBar> {
 
 // ─── Selector de Servidores ──────────────────────────────────────────────────
 
-class _ServerSelector extends StatefulWidget {
+class _ServerSelector extends StatelessWidget {
   const _ServerSelector({required this.controller});
   final VideoPlayerController controller;
 
   @override
-  State<_ServerSelector> createState() => _ServerSelectorState();
-}
-
-class _ServerSelectorState extends State<_ServerSelector> {
-  final _flyout = FlyoutController();
-
-  @override
-  void dispose() {
-    _flyout.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FluentTheme(
-      data: FluentThemeData.dark(),
-      child: FlyoutTarget(
-        controller: _flyout,
-        child: Obx(() {
-          final current = widget.controller.currentServerName.value;
-          return Button(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(FluentIcons.server, size: 14),
-                const SizedBox(width: 6),
-                Text(
-                  current.isEmpty ? 'Servidor' : current,
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ],
-            ),
-            onPressed: () {
-              _flyout.showFlyout<void>(
-                barrierDismissible: false,
-                dismissOnPointerMoveAway: true,
-                builder: (context) {
-                  return FluentTheme(
-                    data: FluentThemeData.dark(),
-                    child: FlyoutContent(
-                      useAcrylic: true,
-                      padding: const EdgeInsets.all(0),
-                      child: Container(
-                        width: 220,
-                        constraints: const BoxConstraints(maxHeight: 300),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                              child: Text(
-                                'Cambiar servidor',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                            const Divider(),
-                            Flexible(
-                              child: ListView(
-                                shrinkWrap: true,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                children: [
-                                  for (final entry in widget
-                                      .controller.availableServers.entries)
-                                    Obx(() {
-                                      final isCurrent =
-                                          widget.controller.currentServerName
-                                                  .value ==
-                                              entry.key;
-                                      return ListTile.selectable(
-                                        selected: isCurrent,
-                                        leading: Icon(
-                                          isCurrent
-                                              ? FluentIcons.check_mark
-                                              : FluentIcons.server,
-                                          size: 16,
-                                        ),
-                                        title: Text(entry.key),
-                                        subtitle: Text(widget.controller.serverQualityLabel(entry.key)),
-                                        onPressed: isCurrent
-                                            ? null
-                                            : () async {
-                                                router.pop();
-                                                await widget.controller
-                                                    .switchServer(entry.key);
-                                              },
-                                      );
-                                    }),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
+    final c = controller;
+    final ext = c.runtime.extension;
+    return FluentTheme(data: FluentThemeData.dark(), child: Obx(() {
+      final current = c.currentServerName.value;
+      return Button(
+        onPressed: () => material.showDialog<void>(
+          context: context,
+          builder: (dialog) => material.Theme(
+            data: material.ThemeData.dark(useMaterial3: true),
+            child: material.Dialog(child: SizedBox(width: 480, child: Obx(() =>
+              ServerChoicePanel(
+                names: c.availableServers.keys.toList(), current: c.currentServerName.value,
+                source: ext.name, site: ext.webSite, icon: ext.icon,
+                quality: c.serverQualityLabel, engines: c.engines,
+                select: (server) {
+                  Navigator.of(dialog).pop();
+                  if (server != c.currentServerName.value) unawaited(c.switchServer(server));
                 },
-              );
-            },
-          );
-        }),
-      ),
-    );
+              )))),
+          ),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(FluentIcons.server, size: 14),
+          const SizedBox(width: 6),
+          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 142),
+              child: Text(current.isEmpty ? 'Servidor' : current,
+                  overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13))),
+        ]),
+      );
+    }));
   }
 }

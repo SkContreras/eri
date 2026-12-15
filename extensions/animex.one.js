@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeX
 // @package      animex.one
-// @version      v0.1.2
+// @version      v0.1.3
 // @author       サメeri
 // @lang         en
 // @type         bangumi
@@ -130,8 +130,19 @@ export default class extends Extension {
         const data = await this.get(episodeHost + "/rest/api/episodes?id=" + encodeURIComponent(id), page);
         const episodes = Array.isArray(data) ? data : data?.episodes ?? data?.results;
         if (!Array.isArray(episodes)) throw new Error("AnimeX no devolvió los episodios.");
+        const audio = new Map();
+        const available = flag => flag === true || flag === 1 || flag === "1";
         for (const episode of episodes) {
-          if (episode?.hasSub || episode?.hasDub) add(episode.number, episode.titles?.en, episode.img);
+          const sub = available(episode?.hasSub), dub = available(episode?.hasDub);
+          if (!sub && !dub) continue;
+          add(episode.number, episode.titles?.en, episode.img);
+          const n = Number(episode.number);
+          const flags = audio.get(n) || {};
+          audio.set(n, { sub: flags.sub || sub, dub: flags.dub || dub });
+        }
+        for (const [n, row] of rows) {
+          const {sub, dub} = audio.get(n);
+          row.name += " · " + (sub && dub ? "SUB / DUB" : sub ? "SUB" : "DUB");
         }
         if (!rows.size) throw new Error("No hay episodios disponibles en AnimeX.");
       }

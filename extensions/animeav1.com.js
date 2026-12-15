@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeAV1
 // @package      animeav1.com
-// @version      v0.1.1
+// @version      v0.1.2
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -62,6 +62,8 @@ export default class extends Extension {
     const { media } = await this.data(url);
     const urls = media.episodes.map(episode => ({
       name: "Episodio " + episode.number,
+      ...(/^[1-9]\d*$/.test(String(episode.number)) && Number.isSafeInteger(Number(episode.number))
+        ? { episodeNumber: Number(episode.number) } : {}),
       url: base + "/media/" + media.slug + "/" + episode.number,
     }));
     return {
@@ -95,12 +97,22 @@ export default class extends Extension {
     const { embeds } = await this.data(url);
     const servers = new Map();
     for (const [language, options] of Object.entries(embeds || {})) {
+      if (!Array.isArray(options) || !language.trim() || language.includes(" · ")) continue;
       for (const server of options) {
-        if (server.url?.startsWith("https://")) {
-          servers.set(language + " · " + server.server, server.url);
+        if (servers.size >= 40) break;
+        if (typeof server?.url === "string" && /^https:\/\/[^\s\\]+$/.test(server.url) &&
+            typeof server.server === "string" && server.server.trim()) {
+          const label = language.trim() + " · " + server.server.trim();
+          if (label.length > 64 || /[\x00-\x1f]/.test(label)) continue;
+          let name = label, number = 1;
+          while (servers.has(name) && servers.get(name) !== server.url) name = label + " " + (++number);
+          servers.set(name, server.url);
         }
       }
     }
+    // Keep download retries and older clients in the selected audio group.
+    // New players can explicitly switch to any of the advertised groups.
+    const serverChoices = Object.fromEntries(servers);
     const list = name => ({
       "X-Servers": JSON.stringify(Object.fromEntries(
         [...servers].filter(([key]) => key.split(" · ")[0] === name.split(" · ")[0]),
@@ -110,14 +122,14 @@ export default class extends Extension {
       try {
         const stream = await this.resolve(embed, url);
         if (stream) {
-          return { ...stream, headers: { ...stream.headers, ...list(name), "X-Primary-Server": name } };
+          return { ...stream, serverChoices, headers: { ...stream.headers, ...list(name), "X-Primary-Server": name } };
         }
       } catch (_) {
         // Probar el siguiente servidor anunciado por AnimeAV1.
       }
     }
     return servers.size
-      ? { type: "hls", url: "error://no-playable-server", headers: list(servers.keys().next().value) }
+      ? { type: "hls", url: "error://no-playable-server", serverChoices, headers: list(servers.keys().next().value) }
       : { type: "browser", url };
   }
 }

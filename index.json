@@ -2,7 +2,7 @@
   {
     "name": "AnimeAV1",
     "package": "animeav1.com",
-    "version": "v0.1.1",
+    "version": "v0.1.2",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -10,26 +10,26 @@
     "webSite": "https://animeav1.com",
     "icon": "https://animeav1.com/favicon.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js",
-    "sha256": "b35bd551ef00b0ce2909a96e3b0c0c7f87b878d1bdd93c8ccc738f6abc9ea58f"
+    "sha256": "ff36e4e365208049cbc382474669e1ff27a63aba561dfc1a8bb952f10b3d3b95"
   },
   {
     "name": "AnimeFenix",
-    "version": "v0.2.2",
+    "version": "v0.2.3",
     "author": "JiruHub",
     "lang": "es",
     "license": "MIT",
-    "icon": "https://ww1.animefenix.vip/assets/img/icon-32x32.png",
+    "icon": "https://ww1.animefenix.vip/cdn/img/favicon.ico",
     "package": "animefenix.vip",
     "type": "bangumi",
     "webSite": "https://ww1.animefenix.vip",
     "description": "Anime en español vía AnimeFenix (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animefenix.vip.js",
-    "sha256": "b0bf3a53473fd8a59c9768e6026286f3a758cd3fabd4c8272ac7353ea4cacf59"
+    "sha256": "902d0e1463d1a2cf9d83e8f8c7993a9b6af95f8c9e636b84c87d20383783d3fc"
   },
   {
     "name": "AnimeX",
     "package": "animex.one",
-    "version": "v0.1.2",
+    "version": "v0.1.3",
     "author": "サメeri",
     "lang": "en",
     "type": "bangumi",
@@ -37,12 +37,12 @@
     "webSite": "https://animex.one",
     "icon": "https://animex.one/icons/ios/180.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animex.one.js",
-    "sha256": "aed6196b2eb8482df253c7570af48d36d6ac61089d1a03c41cad2aab1c1c0c9d"
+    "sha256": "9acc82e1c3e717e8bcce0731f323681bda05dee7191b22a620042cfb7b499473"
   },
   {
     "name": "HentaiLA",
     "package": "hentaila.com",
-    "version": "v0.1.0",
+    "version": "v0.1.1",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -51,11 +51,11 @@
     "webSite": "https://hentaila.com",
     "icon": "https://hentaila.com/favicon.ico",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/hentaila.com.js",
-    "sha256": "57715cb6e17255676f39d672221e4b35a61e273366c51fd532922d867cfed941"
+    "sha256": "7acaa80abc0bb2d3062611a1a9a779971c0b151f3fa97e8dde6053170a6ebc70"
   },
   {
     "name": "JiruHub Latino",
-    "version": "v0.3.9",
+    "version": "v0.3.10",
     "author": "jephMD",
     "lang": "es",
     "license": "MIT",
@@ -66,12 +66,12 @@
     "nsfw": "false",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jiruhublatino.js",
     "discoverFilters": true,
-    "sha256": "81712429cc33525109092295202510d077e71c30228652d6191f2507c6fcc086"
+    "sha256": "a86f83bbdf879794d3b4b5e6296294f3eae2c23b2a1a167c7b6b2798e644f92b"
   },
   {
     "name": "JKAnime",
     "package": "jkanime.net",
-    "version": "v0.2.4",
+    "version": "v0.2.5",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -79,12 +79,12 @@
     "webSite": "https://jkanime.net",
     "icon": "https://jkanime.net/favicon.ico",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jkanime.net.js",
-    "sha256": "18cfd6311c54568d0bd7b0f1118f6b1fb814dcb9f44133c5ca225f2010650254"
+    "sha256": "6270292584be6641add340dae5542f148a3da8cdc72a93b37daaeec684ad2955"
   },
   {
     "name": "Katanime",
     "package": "katanime.net",
-    "version": "v0.1.0",
+    "version": "v0.1.1",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -92,25 +92,25 @@
     "webSite": "https://katanime.net",
     "icon": "https://katanime.net/favicon.ico",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/katanime.net.js",
-    "sha256": "47be4910958bd72225ac6f29e28f0ecaf2e69e563035ab86fcc668d5c81c08dc"
+    "sha256": "9eab7091c315ada7a45d61f10994f696f448de21fe10572cf305551ee5b7dc71"
   },
   {
     "name": "MangaDex",
-    "version": "v0.0.6",
+    "version": "v0.0.7",
     "author": "bethro",
     "lang": "all",
     "license": "MIT",
-    "icon": "https://mangadex.org/img/avatar.png",
+    "icon": "https://mangadex.org/pwa/icons/icon-180.png",
     "package": "mangadex.org",
     "type": "manga",
     "webSite": "https://api.mangadex.org",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/mangadex.org.js",
     "discoverFilters": true,
-    "sha256": "30b29962fd9104d3a500d7f2a4081e5ab103a17c91c5f5297e8ade9e6675da32"
+    "sha256": "4e823b4278c2b021064c5b73475d7466e7ac7f7122f8ed0cc61cc269ee8799a6"
   },
   {
     "name": "TioAnime",
-    "version": "v0.2.5",
+    "version": "v0.2.6",
     "author": "JiruHub",
     "lang": "es",
     "license": "MIT",
@@ -120,11 +120,11 @@
     "webSite": "https://tioanime.com",
     "description": "Anime en español Latino vía TioAnime (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js",
-    "sha256": "0635202c27bd62239ef95589437e6fa0905af6b6559ee441814aacbb52a60fa5"
+    "sha256": "ef5c6467d7b11c29be55bc22c86cc8c8c433a906f157214061e590fc266023d6"
   },
   {
     "name": "TioHentai",
-    "version": "v0.2.2",
+    "version": "v0.2.3",
     "author": "JiruHub",
     "lang": "es",
     "license": "MIT",
@@ -135,6 +135,6 @@
     "webSite": "https://tiohentai.com",
     "description": "Catálogo y episodios de TioHentai",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tiohentai.js",
-    "sha256": "bbefca50c697d7c2a395e08e959630a0c38d777ec5847439b65d4ba139e07506"
+    "sha256": "d1887d0f00fd87e7d1daeea88abfbb83777a4af7a3d924afb9ff25f29dacb95f"
   }
 ]
