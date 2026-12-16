@@ -1459,6 +1459,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         context,
         package: target.package,
         url: target.url,
+        hint: direct ? null : target.hint,
         scene: direct ? target.intent : null,
       );
     } catch (_) {

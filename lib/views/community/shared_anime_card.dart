@@ -23,16 +23,16 @@ Future<void> openSharedAnime(
     builder: (_) => _ResolvingAnime(link: link, es: es),
   );
   if (target == null || !context.mounted) return;
+  final direct =
+      link.episode != null &&
+      target.canAutoPlay &&
+      target.intent.episode == link.episode.toString();
   await DetailPage.open(
     context,
     package: target.package,
     url: target.url,
-    scene:
-        link.episode != null &&
-            target.canAutoPlay &&
-            target.intent.episode == link.episode.toString()
-        ? target.intent
-        : null,
+    hint: direct ? null : target.hint,
+    scene: direct ? target.intent : null,
   );
 }
 

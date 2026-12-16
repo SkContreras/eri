@@ -134,11 +134,38 @@ void main() {
       final found = await _resolve(_match(), {'one': source});
       expect(found, isNotNull);
       expect(found!.intent.anilistId, 42);
+      expect(found.hint!.lookupId, 42);
+      expect(found.hint!.sourceIdentityConfirmed, isFalse);
+      expect(found.hint!.matchesSource(source.extension, '/anime'), isTrue);
+      expect(
+        found.hint!.applies(
+          source.extension,
+          '/anime',
+          source.fixture,
+          knownIds: [202],
+        ),
+        isFalse,
+      );
       expect(found.intent.episode, '2');
       expect(found.canAutoPlay, isTrue);
       final episode = found.intent.episodeFor(source.fixture);
       expect((episode!.group, episode.index, episode.url), (0, 2, '/2'));
       expect(source.watches, isEmpty);
+    },
+  );
+
+  test(
+    'a contradictory release ID cancels shared and music navigation',
+    () async {
+      final other = ExtensionDetail(
+        title: 'Alias',
+        anilistId: 100,
+        episodes: _detail().episodes,
+      );
+      final conflict = _Source('one', detail: other);
+      expect(await _resolve(_match(), {'one': conflict}), isNull);
+      final original = await _resolve(_match(), {'one': _Source('one')});
+      expect(original!.intent.episodeFor(other), isNull);
     },
   );
 
