@@ -62,6 +62,14 @@ String contactProblem(String? key, bool es) {
       'Access was revoked on another device.',
     ),
     'ended' => t('La sala ya terminó.', 'This room has ended.'),
+    'secure_storage' => t(
+      'Eri no pudo acceder al llavero del sistema. Desbloquéalo y vuelve a abrir Eri desde el menú de aplicaciones.',
+      'Eri could not access the system keyring. Unlock it and reopen Eri from your applications menu.',
+    ),
+    'login_listener' => t(
+      'No se pudo recibir la respuesta del navegador. Cierra otros intentos de inicio de sesión en Eri y vuelve a intentarlo.',
+      'Could not listen for the browser response. Close any other sign-in attempts in Eri and try again.',
+    ),
     'browser' => t(
       'No se pudo abrir el navegador.',
       'Could not open the browser.',

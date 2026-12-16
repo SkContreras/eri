@@ -8,10 +8,36 @@ import 'package:jiruhub/services/external_browser_service.dart';
 import 'devices.dart';
 import 'vault.dart';
 
+typedef AccountRequest =
+    Future<Json> Function(
+      String path,
+      Json? body, {
+      String? bearer,
+      Map<String, String>? query,
+    });
+
 /// The system browser handles consent. The callback only listens locally
 /// while signing in. No client secret or provider refresh token is bundled.
 class AccountLogin {
-  AccountLogin(this.slot, {this.storage = const FlutterSecureStorage()});
+  AccountLogin(
+    this.slot, {
+    this.storage = const FlutterSecureStorage(),
+    this.request = apiJson,
+    this.openBrowser = ExternalBrowserService.open,
+  });
+  final AccountRequest request;
+  final Future<bool> Function(Uri) openBrowser;
+
+  // Report failures of the credential store separately from HTTP errors.
+  // Never include platform messages, browser URLs or session data in errors.
+  Future<T> _secure<T>(Future<T> Function() operation) async {
+    try {
+      return await operation();
+    } catch (_) {
+      throw const SyncFailure('secure_storage');
+    }
+  }
+
   final String slot;
   final FlutterSecureStorage storage;
   static const redirect = 'http://127.0.0.1:49327/eri/auth';
@@ -48,10 +74,10 @@ class AccountLogin {
     if (uri.path != '/eri/auth' || uri.queryParameters.containsKey('error')) {
       return null;
     }
-    final code = uri.queryParameters['code'];
-    return code != null && RegExp(r'^[a-zA-Z0-9_-]{16,256}$').hasMatch(code)
-        ? code
-        : null;
+    final values = uri.queryParametersAll['code'];
+    if (values == null || values.length != 1) return null;
+    final code = values.single;
+    return RegExp(r'^[a-zA-Z0-9_-]{16,256}$').hasMatch(code) ? code : null;
   }
 
   /// Everything the browser needs is local. Do not echo the callback URL,
@@ -60,14 +86,21 @@ class AccountLogin {
     bool received, {
     String artwork = '',
     bool es = true,
+    bool failed = false,
   }) {
     final heading = received
         ? (es ? 'Vuelve a Eri' : 'Return to Eri')
+        : failed
+        ? (es ? 'No se pudo iniciar sesión' : 'Sign-in failed')
         : (es ? 'Acceso cancelado' : 'Sign-in canceled');
     final text = received
         ? (es
-              ? 'Termina de iniciar sesión en la aplicación. Ya puedes cerrar esta pestaña.'
-              : 'Complete sign-in in Eri. You can close this tab.')
+              ? 'Sesión iniciada. Ya puedes cerrar esta pestaña.'
+              : 'Signed in. You can close this tab.')
+        : failed
+        ? (es
+              ? 'Vuelve a la aplicación para ver cómo solucionarlo.'
+              : 'Return to the app for details on how to fix this.')
         : (es
               ? 'Puedes volver a intentarlo desde la aplicación.'
               : 'You can try again from the app.');
@@ -83,19 +116,31 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
 </style><main><header></header><b>${received ? '✓' : '!'}</b><h1>$heading</h1><p>$text</p></main></html>''';
   }
 
-  Future<void> login(String provider) async {
+  Future<void> login(
+    String provider, {
+    void Function(bool)? waitingForBrowser,
+  }) async {
     if (_callback != null) throw const SyncFailure('busy');
     _cancelled = false;
     final received = _callback = Completer<String>();
     try {
-      await _login(provider, received);
+      if (!providers.contains(provider)) throw const SyncFailure('invalid');
+      // libsecret also checks that the desktop keyring can be unlocked on a
+      // lookup. Do this before sending the user to Google or Discord.
+      await _secure(() => storage.containsKey(key: slot));
+      _check();
+      await _login(provider, received, waitingForBrowser);
     } finally {
       _callback = null;
     }
   }
 
-  Future<void> _login(String provider, Completer<String> received) async {
-    final info = await apiJson('auth/v1/settings', null);
+  Future<void> _login(
+    String provider,
+    Completer<String> received,
+    void Function(bool)? waitingForBrowser,
+  ) async {
+    final info = await request('auth/v1/settings', null);
     _check();
     if (info['external']?[provider] != true) {
       throw const SyncFailure('provider');
@@ -108,51 +153,81 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
     final art = base64Encode(
       image.buffer.asUint8List(image.offsetInBytes, image.lengthInBytes),
     );
-    final server = await HttpServer.bind(
-      InternetAddress.loopbackIPv4,
-      endpoint.port,
-    );
+    late final HttpServer server;
+    try {
+      server = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        endpoint.port,
+      );
+    } on SocketException {
+      throw const SyncFailure('login_listener');
+    }
+    final saved = Completer<bool>();
+    final delivered = Completer<void>();
+    var callbackAccepted = false;
+    var denied = false;
     try {
       _check();
       server.listen((req) async {
+        var resultPage = false;
         try {
           final allowed =
               req.method == 'GET' &&
               req.headers.host == endpoint.host &&
-              req.headers.port == endpoint.port &&
-              req.uri.path == endpoint.path;
+              req.headers.port == server.port;
           final code = allowed ? callback(req.uri) : null;
-          req.response
+          final response = req.response
             ..headers.set('Cache-Control', 'no-store')
             ..headers.set('Referrer-Policy', 'no-referrer')
             ..headers.set(
               'Content-Security-Policy',
               "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-            )
-            ..headers.contentType = ContentType.html
-            ..statusCode = code == null ? 400 : 200
-            ..write(
-              returnPage(
-                code != null,
-                artwork: allowed ? art : '',
-                es: !(req.headers.value('accept-language') ?? '').startsWith(
-                  'en',
-                ),
-              ),
             );
-          await req.response.close();
-          if (!received.isCompleted &&
-              allowed &&
+          if (allowed &&
+              req.uri.path == endpoint.path &&
+              !received.isCompleted &&
               (code != null || req.uri.queryParameters.containsKey('error'))) {
+            // Only the first valid callback can start an exchange. Keep the
+            // one-use code out of the address bar on the final screen.
+            callbackAccepted = true;
+            denied = code == null;
+            response
+              ..statusCode = HttpStatus.seeOther
+              ..headers.set(HttpHeaders.locationHeader, '/eri/result');
             received.complete(code ?? '');
+          } else if (allowed &&
+              callbackAccepted &&
+              req.uri.path == '/eri/result' &&
+              !req.uri.hasQuery) {
+            resultPage = true;
+            // A callback alone does not imply a usable, saved session.
+            final success = await saved.future;
+            response
+              ..headers.contentType = ContentType.html
+              ..write(
+                returnPage(
+                  success,
+                  failed: !success && !denied && !_cancelled,
+                  artwork: art,
+                  es: !(req.headers.value('accept-language') ?? '').startsWith(
+                    'en',
+                  ),
+                ),
+              );
+          } else {
+            response.statusCode = HttpStatus.badRequest;
           }
+          await response.close();
         } catch (_) {
           req.response.close().ignore();
+        } finally {
+          if (resultPage && !delivered.isCompleted) delivered.complete();
         }
       }, onError: (Object _) => cancel());
+      waitingForBrowser?.call(true);
       // Some Linux launchers stay alive for the entire browser session.
       unawaited(
-        ExternalBrowserService.open(auth).then((opened) {
+        openBrowser(auth).catchError((Object _) => false).then((opened) {
           if (!opened && !received.isCompleted) {
             received.completeError(const SyncFailure('browser'));
           }
@@ -162,21 +237,32 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
         const Duration(minutes: 4),
         onTimeout: () => '',
       );
+      waitingForBrowser?.call(false);
+      _check();
       if (code.isEmpty) throw const SyncFailure('cancelled');
-      final response = await apiJson(
+      final response = await request(
         'auth/v1/token',
         {'auth_code': code, 'code_verifier': verifier},
         query: {'grant_type': 'pkce'},
       );
       _check();
       await _save(response, provider, signingIn: true);
+      saved.complete(true);
     } finally {
+      if (!saved.isCompleted) saved.complete(false);
+      if (callbackAccepted) {
+        // Closing the browser early must not block completion in the app.
+        await delivered.future.timeout(
+          const Duration(seconds: 1),
+          onTimeout: () {},
+        );
+      }
       await server.close(force: true);
     }
   }
 
   Future<void> restore() async {
-    final value = await storage.read(key: slot);
+    final value = await _secure(() => storage.read(key: slot));
     if (value == null) throw const SyncFailure('login');
     _session = jsonDecode(value) as Json;
   }
@@ -188,8 +274,13 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
   }) async {
     final uid = data['user']?['id'];
     if (data['access_token'] is! String ||
+        (data['access_token'] as String).isEmpty ||
         data['refresh_token'] is! String ||
+        (data['refresh_token'] as String).isEmpty ||
+        data['expires_in'] is! int ||
+        (data['expires_in'] as int) <= 0 ||
         uid is! String ||
+        uid.isEmpty ||
         (_session != null && id != uid)) {
       throw const SyncFailure('login');
     }
@@ -202,12 +293,20 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
           DateTime.now().millisecondsSinceEpoch +
           (data['expires_in'] as int) * 1000,
     };
-    await storage.write(key: slot, value: jsonEncode(session));
+    final encoded = jsonEncode(session);
+    await _secure(() => storage.write(key: slot, value: encoded));
+    // A platform keystore can acknowledge a write without persisting it.
+    // An OAuth browser receipt must mean this exact session can be restored.
+    if (signingIn && await _secure(() => storage.read(key: slot)) != encoded) {
+      throw const SyncFailure('secure_storage');
+    }
     if (signingIn && _cancelled) {
       if (_session == null) {
-        await storage.delete(key: slot);
+        await _secure(() => storage.delete(key: slot));
       } else {
-        await storage.write(key: slot, value: jsonEncode(_session));
+        await _secure(
+          () => storage.write(key: slot, value: jsonEncode(_session)),
+        );
       }
       _check();
     }
@@ -225,7 +324,7 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
     if ((_session!['until'] as int) <
         DateTime.now().millisecondsSinceEpoch + 90000) {
       try {
-        final updated = await apiJson(
+        final updated = await request(
           'auth/v1/token',
           {'refresh_token': _session!['refresh']},
           query: {'grant_type': 'refresh_token'},
@@ -244,7 +343,7 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
   Future<void> logout() async {
     try {
       if (_session != null) {
-        await apiJson(
+        await request(
           'auth/v1/logout',
           {},
           bearer: await access(),
@@ -253,7 +352,7 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
       }
     } finally {
       _session = null;
-      await storage.delete(key: slot);
+      await _secure(() => storage.delete(key: slot));
     }
   }
 }

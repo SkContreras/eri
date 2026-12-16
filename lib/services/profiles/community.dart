@@ -25,6 +25,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   bool get available => _identity != null;
   bool get linked => code != null;
   bool get signingIn => _signingIn;
+  bool get waitingForBrowser => _waitingForBrowser;
+  bool _waitingForBrowser = false;
   bool _signingIn = false, _started = false, _foreground = true;
   bool busy = false, visible = false;
   String? problem, code, name;
@@ -194,6 +196,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     if (JiruHubStorage.settings.get(_providerFlag) == true) {
       try {
         await _account.restore();
+      } on SyncFailure catch (e) {
+        problem = e.reason == 'secure_storage' ? e.reason : 'login';
       } catch (_) {
         problem = 'login';
       }
@@ -289,6 +293,7 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
       problem = 'local';
     } finally {
       busy = false;
+      _waitingForBrowser = false;
       _signingIn = false;
       _switch();
       if (_refreshPending && _started && _foreground && !busy) {
@@ -319,7 +324,10 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     if (busy) return;
     _signingIn = true;
     await _run(() async {
-      await _account.login(provider);
+      await _account.login(provider, waitingForBrowser: (waiting) {
+        _waitingForBrowser = waiting;
+        notifyListeners();
+      });
       _signingIn = false;
       notifyListeners();
       await JiruHubStorage.settings.put(_providerFlag, true);

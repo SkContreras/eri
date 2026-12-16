@@ -13,6 +13,12 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 
 La aplicación guarda las credenciales de AniList y TMDB personal en el llavero del sistema. Al iniciar, intenta migrar las entradas antiguas. Verifica la escritura antes de sustituir el valor por una referencia aleatoria. Si falla la migración, el valor anterior sigue en su ubicación original hasta que se complete. Si falla el llavero, una cuenta nueva puede usarse durante la sesión. Si ya hay una credencial guardada en el llavero, Eri conserva la referencia original hasta que se pueda verificar el reemplazo o el usuario elija olvidarla. La sección de cuentas muestra un aviso y permite olvidar la entrada. Desvincular elimina la referencia e intenta borrar la entrada del llavero. Si estaba bloqueado, la entrada huérfana puede requerir limpieza en el sistema.
 
+## Iniciar sesión con Google o Discord
+
+Eri comprueba el acceso al llavero antes de abrir el navegador predeterminado. Cuando autorizas el acceso, la aplicación recibe la respuesta en tu equipo, guarda la sesión y comprueba que puede recuperarla. El navegador confirma el inicio de sesión al finalizar.
+
+Si aparece un aviso sobre el llavero en Linux, desbloquea el llavero de tu sesión y abre Eri desde el menú de aplicaciones. Una sesión de D-Bus aislada puede dejar la aplicación sin acceso al servicio de secretos del escritorio. Si hay otro intento en curso, cancélalo antes de volver a entrar. Evita compartir capturas de la dirección de retorno.
+
 ## Preparar la autorización de AniList en escritorio
 
 1. Registra un cliente público en [AniList](https://anilist.co/settings/developer) con la dirección exacta `http://127.0.0.1:49328/eri/anilist`. Mantén el cliente móvil separado.
@@ -32,7 +38,7 @@ El inicio de sesión de una persona en TMDB sirve para acceder a datos de su cue
 ## Pruebas sin credenciales reales
 
 ```sh
-flutter test test/accounts_link_test.dart test/tmdb_format_test.dart test/tracking_data_lifecycle_test.dart
+flutter test test/account_login_test.dart test/accounts_link_test.dart test/tmdb_format_test.dart test/tracking_data_lifecycle_test.dart
 node --test test/tmdb_service.test.mjs
 ```
 

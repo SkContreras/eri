@@ -82,7 +82,7 @@ jobs:
       - name: Verificar actualización, navegación y miniaturas
         run: flutter test --no-pub --reporter expanded test/application_update_test.dart test/detail_navigation_regression_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart
       - name: Verificar bienvenida, comunidad, invitaciones, salas y Discord
-        run: flutter test --no-pub --concurrency=2 --reporter expanded test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
+        run: flutter test --no-pub --concurrency=2 --reporter expanded test/account_login_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
       - name: Identificar y empaquetar la actualización
         run: |
           python3 - <<'PY'
@@ -230,7 +230,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar comunidad, salas y Discord en Windows
         run: |
-          flutter test --no-pub --concurrency=2 --reporter expanded test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart
+          flutter test --no-pub --concurrency=2 --reporter expanded test/account_login_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar Inicio, historial y navegación de fichas en Windows
         run: |
