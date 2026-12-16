@@ -55,9 +55,57 @@ La cancelación se propaga a las peticiones del puente, al cliente HTTP público
 
 Un bucle síncrono dentro del JavaScript de terceros puede seguir bloqueando la instancia. El [control de interrupciones de QuickJS](https://bellard.org/quickjs/quickjs.html#Execution-timeout-and-interrupts) necesita integración nativa. La versión del puente usada aquí no expone ese control. Un temporizador de Dart solo puede actuar cuando recupera el control. También queda medir el rendimiento en Windows y con sesiones reales de proveedores.
 
+## G. Crear una fuente manual
+
+En **Extensiones → Crear fuente**, escribe la URL del catálogo y el nombre que quieres ver en la lista. El nombre es opcional. La plantilla de JavaScript usa el lector genérico incluso si Eri incluye un adaptador específico para el dominio. **Agregar fuente** conserva la selección automática de adaptadores.
+
+Cada método puede delegar en `this.reader` o devolver tus propios datos. Puedes usar `sourceUrl` para consultar la dirección introducida y `this.name` para obtener el nombre de la fuente. Para ajustar los títulos del catálogo, por ejemplo, sustituye solo el método `latest` por el siguiente.
+
+```js
+async latest(page) {
+  const items = await this.reader.latest(page);
+  return items.map(item => ({
+    ...item,
+    title: item.title.replace(/^Ver /i, '')
+  }));
+}
+```
+
+Adapta `search` para la búsqueda, `detail` para las fichas y sus episodios y `watch` para la reproducción. Conserva la declaración de la clase y las cuatro funciones.
+
+**Probar fuente** ejecuta el código. Utiliza únicamente código de confianza. Eri comprueba la primera página y busca episodios en hasta tres fichas. La prueba verifica que existan los métodos de búsqueda y reproducción, sin ejecutar una búsqueda ni iniciar un video. Cada cambio requiere otra prueba.
+
+**Guardar fuente** instala y activa la versión comprobada. Si ya hay una fuente manual con el mismo nombre y URL, elige otro nombre para conservar ambas.
+
 ### Verificación dirigida
 
 ```sh
-flutter test --no-pub test/extension_parser_test.dart test/extension_javascript_runtime_test.dart test/extension_javascript_runtime_native_test.dart test/url_source_runtime_test.dart test/public_source_page_test.dart test/public_video_resolver_test.dart
+flutter test --no-pub test/create_source_dialog_test.dart test/url_source_import_test.dart test/extension_parser_test.dart test/extension_javascript_runtime_test.dart test/extension_javascript_runtime_native_test.dart test/url_source_runtime_test.dart test/public_source_page_test.dart test/public_video_resolver_test.dart
 node --test test/generic_url_source_adapter.test.cjs test/url_source_adapters.test.cjs test/verify_discover_ext.cjs
+```
+
+## Compartir extensiones
+
+En **Extensiones**, abre el menú de una fuente instalada, elige **Compartir con un amigo** y selecciona a tu contacto. El mensaje muestra una tarjeta con el nombre y un icono local. Abrir la conversación no instala la extensión ni contacta con el sitio sugerido.
+
+| Tipo de fuente | Qué lleva el mensaje | Qué sucede al pulsar **Instalar** |
+| --- | --- | --- |
+| Incluida en Eri | Identificador, versión y huella SHA-256 | Eri busca una coincidencia exacta en el catálogo incluido en el equipo receptor y valida los bytes del archivo local. |
+| Sitio personalizado creado en Eri | Dirección HTTPS pública, nombre y huella del lector | Eri reconstruye el lector con su propia plantilla, comprueba que la huella coincida y consulta el sitio sin las cookies del remitente. |
+| Archivo JavaScript externo o editado | El chat rechaza la instalación desde el mensaje | Para importar un archivo de forma manual, comprueba su contenido y procedencia antes de aprobarlo. |
+
+Las tarjetas admiten un formato cerrado. No pueden especificar un ejecutable, un repositorio de actualizaciones, una imagen remota ni un archivo de destino. El instalador respeta los filtros de contenido y conserva las extensiones que ya estén instaladas, incluso si se han desactivado. Si las versiones de las dos aplicaciones difieren, la tarjeta puede quedar sin verificar. En ese caso puedes buscar la fuente en el catálogo de tu instalación.
+
+Comprueba el dominio antes de instalar un sitio personalizado. **El nombre lo elige quien comparte la fuente.** Evita direcciones con información personal en la ruta. Se rechazan direcciones con credenciales, parámetros o fragmentos. El lector público comprueba los destinos de red y las redirecciones antes de conectarse. La huella asegura que el lector coincide con la versión esperada. El contenido del sitio puede cambiar.
+
+### Archivos externos
+
+El código externo puede hacer peticiones de red o bloquear la aplicación. Importa solo archivos cuya procedencia y contenido puedas comprobar. Una coincidencia de la huella que publique su autor sirve para detectar cambios en el archivo, pero por sí sola no demuestra que el código sea seguro.
+
+Un script desconocido que se copie a la carpeta de extensiones queda inactivo hasta que alguien lo revise y apruebe en el dispositivo. Eri conserva la huella del contenido aprobado. Si cambian los bytes, se exige una revisión nueva. Los identificadores del catálogo y de los lectores generados se reservan para sus respectivos mecanismos de instalación.
+
+Puedes comprobar este comportamiento sin enviar mensajes reales.
+
+```sh
+flutter test --no-pub test/extension_share_test.dart test/extension_repository_test.dart test/extension_lifecycle_test.dart test/public_source_page_test.dart
 ```

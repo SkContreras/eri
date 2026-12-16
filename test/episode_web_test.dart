@@ -18,7 +18,7 @@ void main() {
         p.choose(direct: direct, webPage: true, segmented: segmented, desktop: true, last: last);
     expect(route(true), EpisodeEngine.native);
     expect(route(false), EpisodeEngine.web);
-    expect(route(true, last: EpisodeEngine.web), EpisodeEngine.web);
+    expect(route(true, last: EpisodeEngine.web), EpisodeEngine.native);
     p.preferred = EpisodeEngine.browser;
     expect(route(true), EpisodeEngine.browser);
     expect(route(true, segmented: true), EpisodeEngine.native);
@@ -111,7 +111,7 @@ void main() {
     const channel = EpisodeWebSession.channel;
     final log = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async { log.add(call); return true; });
-    final web = EpisodeWebSession();
+    final web = EpisodeWebSession()..setAutomatic(false);
     try {
       await web.open(page, '/fake', EpisodeSessionMode.temporary);
       final id = (log.first.arguments as Map)['id'];

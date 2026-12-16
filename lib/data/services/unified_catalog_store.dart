@@ -181,35 +181,82 @@ abstract final class UnifiedCatalogStore {
     return result;
   }
 
-  /// Collapse only verified duplicate anime rows. Keep the original database
-  /// rows and their dates; unverified identities/manga are never collapsed.
+  /// Collapse only verified copies of the same release. A series root can
+  /// contain several independent progress records.
   static List<T> collapse<T>(Iterable<T> rows,{required ExtensionType Function(T) type,
       required CatalogSourceKey Function(T) source}){
-    final index=destinationIndex(),seen=<int>{},result=<T>[];
-    for(final row in rows){
-      final root=type(row)==ExtensionType.bangumi?index[source(row)]?.root:null;
-      if(root==null||seen.add(root))result.add(row);
+    final seen = <int>{}, result = <T>[];
+    for (final row in rows) {
+      final key = source(row);
+      final release = type(row) == ExtensionType.bangumi
+          ? releaseFor(key.package, key.url) : null;
+      if (release == null || seen.add(release)) result.add(row);
     }
     return result;
   }
-  static CatalogSourceKey playableDestination(String package,String url,
-      {bool sameReleaseOnly=false}){
-    bool available(String source)=>SearchSourceAccess.canOpen(source,requireAvailable:sameReleaseOnly);
-    final origin=(package:package,url:url);
-    if(available(package))return origin;
-    final index=destinationIndex(),binding=index[origin];
-    if(binding==null)return origin;
-    final rows=index.entries.where((e)=>(sameReleaseOnly
-      ? binding.release>0&&e.value.release==binding.release
-      : e.value.root==binding.root)&&
-      available(e.key.package)).toList();
-    rows.sort((a,b){
-      final ap=a.value.release==binding.release,bp=b.value.release==binding.release;
-      if(ap!=bp)return ap?-1:1;
-      return a.key.package.compareTo(b.key.package);
-    });
-    return rows.firstOrNull?.key??origin;
+
+  // Index destinations once per stored map, independent of installed
+  // extensions. Check permissions, runtime versions and availability at use.
+  static Map<Object?, Object?>? _indexedBindings;
+  static int _indexedLength = 0;
+  static Map<int, List<CatalogSourceKey>> _byRelease = const {};
+
+  static List<CatalogSourceKey> sourcesForRelease(int release) {
+    final bindings = _readMap(bindingsKey);
+    if (!identical(bindings, _indexedBindings) || _indexedLength != bindings.length) {
+      final rows = <int, List<CatalogSourceKey>>{};
+      for (final entry in bindings.entries) {
+        final raw = entry.value;
+        if (raw is! Map || raw['conflict'] == true || entry.key is! String) continue;
+        final id = raw['release'];
+        if (id is! int || id <= 0) continue;
+        try {
+          final key = jsonDecode(entry.key as String);
+          if (key case [final String package, final String url]) {
+            (rows[id] ??= []).add((package: package, url: url));
+          }
+        } on FormatException {
+          // Ignore individual invalid legacy keys.
+        }
+      }
+      for (final group in rows.values) {
+        group.sort((a, b) {
+          final order = a.package.compareTo(b.package);
+          return order != 0 ? order : a.url.compareTo(b.url);
+        });
+      }
+      _indexedBindings = bindings;
+      _indexedLength = bindings.length;
+      _byRelease = rows;
+    }
+    return [
+      for (final key in _byRelease[release] ?? const <CatalogSourceKey>[])
+        if (releaseFor(key.package, key.url) == release) key,
+    ];
   }
+
+  static CatalogSourceKey playableDestination(
+    String package, String url, {
+    bool sameReleaseOnly = true,
+    int? releaseId,
+    Map<CatalogSourceKey, int> linkedIds = const {},
+  }) {
+    bool available(String source) =>
+        SearchSourceAccess.canOpen(source, requireAvailable: true);
+    final origin = (package: package, url: url);
+    if (available(package)) return origin;
+    final id = releaseId ?? linkedIds[origin] ?? releaseFor(package, url);
+    if (id == null || id <= 0) return origin;
+    for (final candidate in sourcesForRelease(id)) {
+      if ((linkedIds[candidate] ?? id) == id && available(candidate.package)) {
+        return candidate;
+      }
+    }
+    // Old callers can still pass sameReleaseOnly. A different season is
+    // never a valid replacement for an identified title.
+    return origin;
+  }
+
   static List<({String url,int release})> knownSources(int root,String package)=>
       knownSourcesByPackage(root,[package])[package]??const [];
 
@@ -303,12 +350,28 @@ abstract final class UnifiedCatalogStore {
     }
   }
 
+  /// Home and related works often have just the installment ID. Reuse the
+  /// same verified series preference as Discover and the episode selector.
+  static SourcePreference preferenceForRelease(int? id) {
+    if (id == null || id <= 0) return preference(null);
+    final saved = _readMap(seriesKey)[id.toString()];
+    if (saved is Map && saved['conflict'] != true &&
+        saved['root'] is int && saved['at'] is int) {
+      final age = DateTime.now().millisecondsSinceEpoch - (saved['at'] as int);
+      final root = saved['root'] as int;
+      if (root > 0 && age >= 0 && age <= const Duration(days: 90).inMilliseconds) {
+        return preference(root);
+      }
+    }
+    return preference(id);
+  }
+
   static SourcePreference preference(int? root){
     final all=_readMap(preferencesKey),raw=(root==null?null:all['$root'])??all['global'];
     if(raw is! Map<Object?,Object?>)return const SourcePreference();
     final mode=SourceMode.values.where((m)=>m.name==raw['mode']).firstOrNull??SourceMode.auto;
     final audio=CatalogAudio.values.where((a)=>a.name==raw['audio']).firstOrNull;
-    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio,edition:EpisodeEdition.values.where((e)=>e.name==raw['edition']).firstOrNull,recover:raw['recover']==true);
+    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio,edition:EpisodeEdition.values.where((e)=>e.name==raw['edition']).firstOrNull,recover:raw['recover']!=false);
   }
   static Future<void> savePreference(int? root,SourcePreference preference)async{
     final all=_map(preferencesKey),key=root==null?'global':'$root';

@@ -202,3 +202,116 @@ test('missing dynamic frame handler uses accessible media only for an exact shar
   assert.deepEqual(poll(),[7,2,3,4]);
   assert.equal(seen.length,1);
 });
+
+test('decode errors override stale dimensions and tiny moving previews do not count', () => {
+  const tiny = media({clientWidth: 48, clientHeight: 27});
+  assert.deepEqual([...page(tiny, media({error:{code:4}}))('kSample')], [-1]);
+  assert.deepEqual([...page(tiny)('kSample')], []);
+});
+
+function directSite(hostname, options, source) {
+  const clicks = [], commands = [];
+  let receive, active = 0, opened = true;
+  const child = {postMessage: (data, origin) => commands.push([data.action, origin])};
+  const frame = {contentWindow:child, src:source, clientWidth:640, clientHeight:360};
+  const tabs = options.map((label, i) => {
+    const classes = {contains: name => name === 'active' && i === active};
+    return {
+      classList:classes, parentElement:{classList:classes, title:label},
+      getAttribute: () => String(i), textContent:label, clientWidth:70, clientHeight:40,
+      matches: () => label === 'VIP', click() {
+        clicks.push(label);
+        active = i;
+        opened = false;
+      },
+    };
+  });
+  const start = {clientWidth:50, clientHeight:50, click() { clicks.push('start'); opened = true; }};
+  const document = {
+    querySelectorAll: () => tabs,
+    querySelector: selector => selector.includes('iframe') ? (opened ? frame : null) : (opened ? null : start),
+  };
+  const top = {addEventListener(_,cb) {receive = cb;}};
+  const ctx = vm.createContext({URL, document, top, window:top, location:new URL('https://' + hostname)});
+  scripts.kFrameSetup.runInContext(ctx)(() => [], () => {}, () => {});
+  const run = action => Array.from(document[Symbol.for('sameeri.episode.frame')](action) || []);
+  const report = (origin, value, source = child) =>
+    receive({source, origin, data:{topic:'sameeri.episode.v1.media', value}});
+  return {clicks, commands, report, run, frame, tabs, close() {opened = false;}};
+}
+
+test('Latanime follows only known redirects in the selected player and preserves the start gesture', () => {
+  const p = directSite('latanime.org', ['dsvplay','mixdrop','download','unknown'],
+      'https://latanime.org/reproductor');
+  const sample = [1920,1080,1200,1500000,1,0];
+  assert.deepEqual(p.run('sample'), [7,2,9,384]);
+  p.report('https://playmogo.com',[-1]);
+  assert.deepEqual(p.run('sample'), [7,3,9,384]);
+  p.run(8);
+  assert.deepEqual(p.clicks, ['mixdrop','start']);
+  p.report('https://playmogo.com',[-1]);
+  p.report('https://mxdrop.st.other.example',sample);
+  p.report('https://mxdrop.st',sample,{});
+  p.report('https://mxdrop.st',['foo',1,2,3,4,5]);
+  assert.deepEqual(p.run('sample'), [7,2,8,384]);
+  assert.deepEqual(p.commands.slice(-2), [['sample','https://mixdrop.top'],['sample','https://mxdrop.st']]);
+  p.report('https://mxdrop.st',[-2]);
+  assert.deepEqual(p.run('sample'), [7,1,8,384]);
+  p.report('https://mxdrop.st',sample);
+  assert.deepEqual(p.run('sample'), [7,4,8,384,...sample]);
+  p.close();
+  p.run(9);
+  assert.deepEqual(p.clicks, ['mixdrop','start','dsvplay']);
+  assert.deepEqual(p.run('sample'), [7,1,9,384]);
+});
+
+test('Latanime waits for the player to become visible before an early change', () => {
+  const p = directSite('latanime.org', ['dsvplay','mixdrop'], 'https://latanime.org/reproductor');
+  p.frame.clientWidth = 0;
+  assert.deepEqual(p.run('sample'), [7,0,9,384]);
+  assert.deepEqual(p.commands, []);
+  p.frame.clientWidth = 640;
+  assert.deepEqual(p.run('sample'), [7,2,9,384]);
+  p.run(8);
+  assert.deepEqual(p.clicks, ['mixdrop','start']);
+});
+
+test('Anime-JL identifies BurstCloud by title, preserves repeated options and excludes VIP and hidden tabs', () => {
+  const p = directSite('www.anime-jl.net', ['www.burstcloud.co','VIP','voe','voe','hidden'],
+      'https://www.burstcloud.co/embed/video');
+  p.tabs[4].clientWidth = 0;
+  const mask = (1 << 6) | (1 << 14) | (1 << 15);
+  p.report('https://voe.sx', [-1]);
+  assert.deepEqual(p.run('sample'), [7,2,7,mask]);
+  p.report('https://www.burstcloud.co', [1280,720,500,1400000,1,0]);
+  assert.deepEqual(p.run('sample'), [7,4,7,mask,1280,720,500,1400000,1,0]);
+  for (const cmd of [7,14,17,'15',22]) p.run(cmd);
+  assert.deepEqual(p.clicks, []);
+  p.run(16);
+  assert.deepEqual(p.clicks, ['voe']);
+  assert.deepEqual(p.run('sample'), [7,2,16,mask]);
+});
+
+test('AnimeD23 relays only from its own container and selects public server tabs', () => {
+  const top = {}, posts = [], clicks = [];
+  let receive;
+  top.postMessage = (data, origin) => posts.push([Array.from(data.value),origin]);
+  const tabs = ['1Byse','2Omega','3MEGA'].map((textContent,i) => ({
+    textContent,clientWidth:38,clientHeight:38,
+    classList:{contains: name => i === 0 && name === 'is-active' || i === 2 && name === 'embed-download-tab'},
+    click() {clicks.push(i);},
+  }));
+  const document = {querySelectorAll:q=>q==='button.embed-tab'?tabs:[], querySelector:()=>null,
+    addEventListener() {}, body:{innerText:''}};
+  const ctx = vm.createContext({URL,document,top,parent:top,
+    location:new URL('https://animed23.online'), window:{addEventListener(_,cb){receive=cb;}}});
+  scripts.kFrameSetup.runInContext(ctx)(() => [1280,720,500,1400000,1,0], () => {}, () => {});
+  const site = 'https://wvw.animed23.com';
+  const send = (action,origin=site)=>receive({source:top,origin,data:{topic:'sameeri.episode.v1',action}});
+  send(2,'https://animeyt.cc');
+  send(3);
+  send(2);
+  send('sample');
+  assert.deepEqual(clicks, [1]);
+  assert.deepEqual(posts, [[[7,4,1,3,1280,720,500,1400000,1,0],site]]);
+});

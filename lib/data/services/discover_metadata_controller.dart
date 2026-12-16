@@ -35,7 +35,25 @@ class DiscoverMetadataController extends ChangeNotifier {
        _debounce = debounce, _spacing = spacing {
     _offlineVersion=OfflineAnimeDatabase.status.value.version;
     OfflineAnimeDatabase.status.addListener(_offlineChanged);
+    if (readEvidence == null) {
+      _links = DatabaseService.bindingChanges.listen((change) {
+        final key = (package: change.package, url: change.url);
+        if (_closed || !_visible.containsKey(key)) return;
+        final old = _local[key];
+        final id = change.id;
+        final manual = id != null && id > 0;
+        _local[key] = CatalogEvidence(
+          id: manual ? id : UnifiedCatalogStore.releaseFor(change.package, change.url),
+          manual: manual,
+          title: old?.title,
+          episodes: old?.episodes,
+        );
+        notifyListeners();
+      });
+    }
   }
+
+  StreamSubscription<({String package, String url, int? id})>? _links;
 
   final bool Function() _onlineAllowed;
   final Iterable<CatalogMedia> Function() _homeCache;
@@ -83,13 +101,17 @@ class DiscoverMetadataController extends ChangeNotifier {
           entry.key: entry.value});
 
   static Future<CatalogEvidence> _readLocal(CatalogDestination source) async {
-    int? id=UnifiedCatalogStore.releaseFor(source.package,source.url);
+    int? id = UnifiedCatalogStore.releaseFor(source.package, source.url);
+    var manual = false;
     String? title;
     int? episodes;
     try {
       final detail = await DatabaseService.getJiruHubDetail(source.package, source.url);
-      id = int.tryParse(detail?.aniListID ?? '')??id;
-      if (id != null && id <= 0) id = null;
+      final linked = int.tryParse(detail?.aniListID ?? '');
+      if (linked != null && linked > 0) {
+        id = linked;
+        manual = true;
+      }
       if (detail != null) {
         final raw = jsonDecode(detail.data);
         if (raw is Map<String, dynamic>) {
@@ -114,7 +136,7 @@ class DiscoverMetadataController extends ChangeNotifier {
       final saved = JiruHubStorage.settings.get(key);
       if (saved is Map) id = ExtensionListItem.readPositiveInt(saved['id']);
     }
-    return CatalogEvidence(id: id, title: title, episodes: episodes);
+    return CatalogEvidence(id: id, title: title, episodes: episodes, manual: manual);
   }
 
   void _reset() {
@@ -237,7 +259,8 @@ class DiscoverMetadataController extends ChangeNotifier {
         if (!current()) return;
         var updated = false;
         for (var i = 0; i < batch.length; i++) {
-          if (_visible.containsKey(batch[i])) {
+          // An explicit relink can finish while an older batch is being read.
+          if (_visible.containsKey(batch[i]) && !_local.containsKey(batch[i])) {
             final value = values[i];
             _local[batch[i]] = value;
             if (value.id != null || value.offlineId!=null || value.title != null || value.episodes != null) updated = true;
@@ -313,6 +336,7 @@ class DiscoverMetadataController extends ChangeNotifier {
   @override
   void dispose() {
     OfflineAnimeDatabase.status.removeListener(_offlineChanged);
+    unawaited(_links?.cancel());
     _memory.clear();
     _closed = true;
     ++_generation;

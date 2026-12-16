@@ -14,6 +14,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/extension_setting.dart';
 import 'package:jiruhub/models/jiruhub_detail.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/utils/custom_source.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
@@ -132,12 +133,14 @@ void main() {
 
   setUpAll(() async {
     JiruHubStorage.settings = _FixtureSettings();
-    if (serviceAvailable) {
+    if (nativeAvailable) {
       directory = await Directory.systemTemp.createTemp('url-source-runtime-');
       await JiruHubDirectory.ensureInitialized(
         documentsDirectory: directory,
         cacheDirectory: directory,
       );
+    }
+    if (serviceAvailable) {
       await Isar.initializeIsarCore(
         libraries: {Abi.linuxX64: isarLibrary.absolute.path},
       );
@@ -151,10 +154,69 @@ void main() {
 
   tearDownAll(() async {
     if (directory != null) {
-      await JiruHubStorage.database.close(deleteFromDisk: true);
+      if (serviceAvailable) await JiruHubStorage.database.close(deleteFromDisk: true);
       await directory!.delete(recursive: true);
     }
   });
+
+  test('custom reader uses the live template and edited methods in QuickJS', () async {
+    final draft = await UrlSourceImporter(probe: (_, _, _) async => [
+      ExtensionListItem(title: 'Fixture', url: _series),
+    ]).prepare(_source, name: _name, customCode: customSourceTemplate);
+    final service = ExtensionService.deferred(
+      ExtensionUtils.parseExtension(draft.script), script: draft.script,
+    );
+    addTearDown(service.retire);
+    await service.ensureReady();
+    _replaceRequestBridge(service.runtime, (dynamic args) async {
+      final request = args as List;
+      _requestOptions(request[1]);
+      return _pages[request[0]]!;
+    });
+    final items = await service.probeUrlCatalog(custom: true);
+    expect(items.single.title, 'River & Forest');
+    final details = await service.detail(items.single.url);
+    final watch = await service.watch(details.episodes!.single.urls.single.url)
+        as ExtensionBangumiWatch;
+    expect(watch.url, _media);
+
+    // A known domain must still run the author's code. No real HTTP is needed.
+    const address = 'https://animeyt.cc/';
+    final code = customSourceTemplate
+        .replaceFirst('return this.reader.latest(page);',
+            'return [{title: "Custom", url: sourceUrl}];')
+        .replaceFirst('return this.reader.detail(url);',
+            'return {title: "Custom", episodes: [{title: "Season 1", urls: [{name: "One", url}]}]};');
+    const importer = UrlSourceImporter();
+    final edited = await importer.prepare(address, customCode: code);
+    expect(edited.itemCount, 1);
+    expect(edited.script, contains(code));
+    final replay = ExtensionService.deferred(
+      ExtensionUtils.parseExtension(edited.script), script: edited.script,
+    );
+    addTearDown(replay.retire);
+    expect((await replay.latest(1)).single.title, 'Custom');
+    for (final broken in [
+      code.replaceFirst('async watch', 'async missing'),
+      code.replaceFirst('async latest', 'async !latest'),
+    ]) {
+      await expectLater(importer.prepare(address, customCode: broken),
+          throwsA(isA<UrlSourceImportException>().having(
+            (e) => e.code, 'code', 'invalid_code')));
+    }
+    await expectLater(
+      importer.prepare(address, customCode: code.replaceFirst(
+          'async latest(page) {', 'async latest(page) { throw new Error("Missing card");')),
+      throwsA(isA<UrlSourceImportException>().having(
+          (e) => e.diagnostic, 'diagnostic', 'Error: Missing card')),
+    );
+    await expectLater(
+      importer.prepare(address, customCode: code.replaceFirst(
+          'episodes: [{title: "Season 1", urls: [{name: "One", url}]}]', 'episodes: []')),
+      throwsA(isA<UrlSourceImportException>().having(
+          (e) => e.code, 'code', 'no_episodes')),
+    );
+  }, skip: serviceSkip);
 
   test('older Cuevana keeps its catalogue and recovers failed details in QuickJS', () async {
     final script = buildUrlSourceScript('https://cuevana3n.pro/', name: 'Cuevana 3')
@@ -317,7 +379,8 @@ void main() {
           return _pages[address]!;
         });
 
-        final catalogue = await service.latest(1);
+        final catalogue = await service.probeUrlCatalog();
+        expect(requests, [_source, _series]);
         expect(catalogue.single.title, 'River & Forest');
         expect(catalogue.single.url, _series);
         expect(catalogue.single.cover, 'https://images.example/river.jpg');
@@ -418,10 +481,34 @@ void main() {
               '<meta property="og:image" content="/logo.jpg"></head>'
               '<body><div id="root"></div></body></html>';
         });
-        expect(await service.latest(1), isEmpty);
+        expect(await service.probeUrlCatalog(), isEmpty);
       } finally {
         await service.retire();
       }
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'generic import in QuickJS rejects a listing with only unrelated watch links',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      addTearDown(service.retire);
+      await service.ensureReady();
+      _replaceRequestBridge(service.runtime, (dynamic args) async {
+        if (args[0] == _source) return _pages[_source]!;
+        expect(args[0], _series);
+        return '<h1>River</h1><a href="/watch/other">Other series</a>';
+      });
+      expect(await service.latest(1), hasLength(1));
+      await expectLater(
+        service.probeUrlCatalog(),
+        throwsA(predicate((e) => e.toString().contains('ERI_NO_PUBLIC_EPISODES'))),
+      );
     },
     skip: serviceSkip,
   );
@@ -443,7 +530,7 @@ void main() {
         requests.add(url);
         return '${_pages[url]!}<!--${"z" * 120000}-->';
       });
-      final rows = await service.latest(1);
+      final rows = await service.probeUrlCatalog();
       expect((await service.latest(1)).single.title, rows.single.title);
       final detail = await service.detail(rows.single.url);
       final episode = detail.episodes!.single.urls.single;

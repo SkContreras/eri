@@ -10,12 +10,14 @@ class DetailMatches extends StatelessWidget {
     required this.tmdb,
     required this.selectAnime,
     required this.selectTmdb,
+    this.waiting = false,
     this.scene,
   });
   final List<OfficialInstallment> anime;
   final List<TmdbChoice> tmdb;
   final ValueChanged<int> selectAnime;
   final ValueChanged<TmdbChoice> selectTmdb;
+  final bool waiting;
   final VoidCallback? scene;
 
   @override
@@ -23,7 +25,7 @@ class DetailMatches extends StatelessWidget {
     final es = Localizations.localeOf(context).languageCode == 'es';
     final source = anime.isNotEmpty ? 'AniList' : 'TMDB';
     final choices = anime.isNotEmpty || tmdb.isNotEmpty;
-    if (!choices && scene == null) return const SizedBox.shrink();
+    if (!choices && scene == null && !waiting) return const SizedBox.shrink();
     Widget option(
       String name,
       String? date,
@@ -59,6 +61,24 @@ class DetailMatches extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (waiting)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(Icons.schedule, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        es
+                            ? 'AniList limitó las consultas. Volveremos a comprobar las temporadas automáticamente.'
+                            : 'AniList is limiting requests. Seasons will be checked again automatically.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (choices)
               Text(
                 es

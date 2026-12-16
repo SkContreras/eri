@@ -212,6 +212,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       match: match,
       anilistId: id > 0 ? id : null,
       recommendationId: id,
+      adult: item['isAdult'] == true,
       episodeCount: HomeAnimeIdentity.positiveId(item['episodes']),
       genres: (item['genres'] as List?)?.whereType<String>().toList() ?? const [],
       malId: item['idMal'] as int?,
@@ -238,7 +239,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     final sources = _recommendationSources();
     final known = local ?? _heroSources[item.identity];
     if (known != null &&
-        HomeRecommendationSources.selectableSource(known.package, sources) != null) {
+        HomeRecommendationSources.selectableSource(known.package, sources, releaseId: item.anilistId) != null) {
       return known;
     }
     if (item.anilistId == null) {
@@ -305,7 +306,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
 
   bool _openSource(HomeAnimeSource source, {required Featured item}) {
     final runtime = HomeRecommendationSources.selectableSource(
-      source.package, _recommendationSources(),
+      source.package, _recommendationSources(), releaseId: item.anilistId,
     );
     if (runtime == null) return false;
     ++_openGeneration;
@@ -460,7 +461,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
           'los reproduce. Con una credencial válida de TMDB, el destacado consulta imágenes, logotipos y la sinopsis en español por título y año. '
           'Al pulsar Activar, permites el catálogo, los metadatos, YouTube y las imágenes de TMDB. '
           'Por defecto, los avances de Inicio y las fichas se reproducen automáticamente con sonido. '
-          'Puedes cambiar estas preferencias en Ajustes → Inicio → Avances de vídeo. El perfil Económico desactiva los avances integrados. '
+          'Puedes cambiar estas preferencias en Ajustes → General → Avances y sonido. El perfil Económico desactiva los avances integrados. '
           'Si eliges «Ahora no», se conservan tus preferencias actuales.',
         ),
         Wrap(spacing: 8, children: [

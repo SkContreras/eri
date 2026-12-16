@@ -6,6 +6,7 @@ import 'package:jiruhub/views/pages/code_edit_page.dart';
 import 'package:jiruhub/views/pages/extension/extension_settings_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/views/community/shared_extension_card.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
@@ -30,7 +31,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
   Future<void> _setEnabled(bool value) async {
     setState(() => _changingEnabled = true);
     try {
-      await ExtensionUtils.setEnabled(widget.extension.package, value);
+      await ExtensionUtils.setEnabled(widget.extension.package, value, context: context);
     } catch (_) {
       if (mounted) {
         showPlatformSnackbar(
@@ -44,8 +45,14 @@ class _ExtensionTileState extends State<ExtensionTile> {
     }
   }
 
+  String? get _reviewLabel =>
+      ExtensionUtils.needsReview(widget.extension.package)
+      ? (Localizations.localeOf(context).languageCode == 'es'
+          ? 'Revisar para activar' : 'Review to enable')
+      : null;
+
   String _toggleLabel(bool enabled) =>
-      "${(enabled ? 'extension.disable' : 'extension.enable').i18n} ${widget.extension.name}";
+      _reviewLabel ?? "${(enabled ? 'extension.disable' : 'extension.enable').i18n} ${widget.extension.name}";
 
   Widget _buildAndroid(BuildContext context) {
     final enabled = ExtensionUtils.isEnabled(widget.extension.package);
@@ -64,11 +71,11 @@ class _ExtensionTileState extends State<ExtensionTile> {
       ),
       title: Text(widget.extension.name),
       subtitle: Text(
-        '${widget.extension.version}  ${ExtensionUtils.typeToString(widget.extension.type)} ',
+        _reviewLabel ?? '${widget.extension.version}  ${ExtensionUtils.typeToString(widget.extension.type)} ',
         style: const TextStyle(fontSize: 12),
       ),
       onTap: () {
-        Get.to(ExtensionSettingsPage(package: widget.extension.package));
+        Get.to<void>(ExtensionSettingsPage(package: widget.extension.package));
       },
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -90,18 +97,27 @@ class _ExtensionTileState extends State<ExtensionTile> {
     return IconButton(
       onPressed: () {
         // 弹出菜单
-        showModalBottomSheet(
+        showModalBottomSheet<void>(
           context: context,
           builder: (context) {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
+                  leading: const Icon(Icons.share_outlined),
+                  title: Text(Localizations.localeOf(context).languageCode == 'es'
+                      ? 'Compartir con un amigo' : 'Share with a friend'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    shareExtension(this.context, widget.extension.package);
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.code),
                   title: Text('extension.edit-code'.i18n),
                   onTap: () async {
-                    Get.back();
-                    Get.to(CodeEditPage(extension: widget.extension));
+                    Get.back<void>();
+                    Get.to<void>(CodeEditPage(extension: widget.extension));
                   },
                 ),
                 ListTile(
@@ -109,7 +125,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
                   title: Text('common.uninstall'.i18n),
                   onTap: () {
                     ExtensionUtils.uninstall(widget.extension.package);
-                    Get.back();
+                    Get.back<void>();
                   },
                 ),
               ],
@@ -162,8 +178,11 @@ class _ExtensionTileState extends State<ExtensionTile> {
                         ),
                       ),
                       Text(
-                        widget.extension.author,
-                        style: const TextStyle(fontSize: 12),
+                        _reviewLabel ?? widget.extension.author,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12,
+                            color: _reviewLabel == null ? null : Theme.of(context).colorScheme.primary),
                       ),
                     ],
                   ),
@@ -205,13 +224,22 @@ class _ExtensionTileState extends State<ExtensionTile> {
             child: fluent.IconButton(
               icon: const Icon(fluent.FluentIcons.more),
               onPressed: () {
-                moreFlyoutController.showFlyout(
+                moreFlyoutController.showFlyout<void>(
                   autoModeConfiguration: fluent.FlyoutAutoConfiguration(
                     preferredMode: fluent.FlyoutPlacementMode.bottomLeft,
                   ),
                   builder: (context) {
                     return fluent.MenuFlyout(
                       items: [
+                        fluent.MenuFlyoutItem(
+                          leading: const Icon(Icons.share_outlined, size: 16),
+                          text: Text(Localizations.localeOf(context).languageCode == 'es'
+                              ? 'Compartir con un amigo' : 'Share with a friend'),
+                          onPressed: () {
+                            fluent.Flyout.of(context).close();
+                            shareExtension(this.context, widget.extension.package);
+                          },
+                        ),
                         fluent.MenuFlyoutItem(
                           leading: const Icon(fluent.FluentIcons.code),
                           text: Text('extension.edit-code'.i18n),

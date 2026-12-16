@@ -15,6 +15,7 @@ class ExtensionItemCard extends StatelessWidget {
     this.update,
     this.headers,
     this.canOpen,
+    this.onOpen,
     this.thumbnail = false,
     this.catalogHint,
   });
@@ -25,11 +26,16 @@ class ExtensionItemCard extends StatelessWidget {
   final String package;
   final Map<String, String>? headers;
   final bool Function()? canOpen;
+  final VoidCallback? onOpen;
   final bool thumbnail;
   final SearchCatalogHint? catalogHint;
 
   void _open(BuildContext context) {
     if (canOpen?.call() == false) return;
+    if (onOpen case final callback?) {
+      callback();
+      return;
+    }
     DetailPage.open(context, package: package, url: url, hint: catalogHint);
   }
 

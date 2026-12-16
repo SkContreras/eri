@@ -12,6 +12,9 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/services/extension_repository.dart';
+import 'package:jiruhub/services/extension_approval.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
+import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
@@ -27,10 +30,24 @@ import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:path/path.dart' as path;
 
+class ExtensionAlreadyInstalled extends FileSystemException {
+  const ExtensionAlreadyInstalled() : super('Extension already installed');
+}
+
 class ExtensionUtils {
   // Bundled for CI only. Ignore legacy installations without deleting files.
   static bool internalPackage(String package) =>
       package.trim().toLowerCase() == 'eriopenanimation';
+
+  /// Package IDs are filenames on all platforms, never relative paths.
+  static bool validPackage(String value) =>
+      RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$').hasMatch(value) &&
+      !value.contains('..') && !value.endsWith('.') &&
+      !RegExp(r'^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)',
+              caseSensitive: false).hasMatch(value);
+
+  static bool alreadyInstalled(String package) =>
+      installedExtensions.keys.any((k) => k.toLowerCase() == package.toLowerCase());
 
   static Map<String, ExtensionService> runtimes = {};
   static final installedExtensions = <String, Extension>{};
@@ -72,6 +89,7 @@ class ExtensionUtils {
         _fileChanges.schedule(filePath);
         return;
       }
+      _pendingReview.remove(package);
       final removed = installedExtensions.remove(package);
       _scriptDigests.remove(package);
       final hadRuntime = runtimes.containsKey(package);
@@ -110,41 +128,61 @@ class ExtensionUtils {
   }
 
   static Future<void> uninstall(String package) async {
+    if (!validPackage(package)) throw const FormatException('Invalid package');
     final file = File(path.join(extensionsDir, '$package.js'));
     if (await file.exists()) {
       await file.delete();
     }
+    await JiruHubStorage.settings.delete(ExtensionApproval.key(package));
   }
 
   static String _enabledKey(String package) =>
       '${SettingKey.extensionEnabledPrefix}$package';
 
-  static bool isEnabled(String package) =>
-      JiruHubStorage.getSetting(_enabledKey(package)) != false;
+  static final _pendingReview = <String>{};
+  static bool needsReview(String package) => _pendingReview.contains(package);
 
-  static Future<void> setEnabled(String package, bool enabled) async {
+  static bool isEnabled(String package) =>
+      !needsReview(package) && JiruHubStorage.getSetting(_enabledKey(package)) != false;
+
+  static Future<void> setEnabled(String package, bool enabled, {BuildContext? context}) async {
     final extension = installedExtensions[package];
     if (extension == null || isEnabled(package) == enabled) return;
     if (!_loading.add(package)) {
       throw StateError('The extension is being updated.');
     }
-    ExtensionService? started;
     try {
+      String? script;
       if (enabled) {
-        started = await ExtensionService().initRuntime(extension);
-        if (!identical(installedExtensions[package], extension)) return;
+        final file = File(path.join(extensionsDir, '$package.js'));
+        script = await readInstalledScript(file);
+        final digest = sha256.convert(utf8.encode(script));
+        if (digest != _scriptDigests[package]) {
+          _fileChanges.schedule(file.path);
+          throw StateError('Extension changed while enabling');
+        }
+        if (!await ExtensionApproval.permits(extension, script)) {
+          if (context == null || !context.mounted ||
+              !await reviewExtensionImport(context, package: package,
+                script: script, installed: false, activation: true)) return;
+          // The user reviewed this exact value. Never load a different file
+          // from disk after they approve it.
+          if (!context.mounted || script != await readInstalledScript(file)) {
+            throw StateError('Extension changed while reviewing');
+          }
+          await JiruHubStorage.setSetting(ExtensionApproval.key(package), digest.toString());
+        }
       }
       await JiruHubStorage.setSetting(_enabledKey(package), enabled);
-      if (started != null && identical(installedExtensions[package], extension)) {
-        runtimes[package] = started;
-        started = null;
-      } else {
-        _retireRuntime(package);
+      if (!identical(installedExtensions[package], extension)) return;
+      _retireRuntime(package);
+      if (script != null) {
+        _pendingReview.remove(package);
+        runtimes[package] = ExtensionService.deferred(extension, script: script);
       }
       _safeReloadPage();
     } finally {
       _loading.remove(package);
-      if (started != null) await started.retire();
     }
   }
 
@@ -160,91 +198,125 @@ class ExtensionUtils {
   }) async {
     final package = extension.package;
     final digest = sha256.convert(utf8.encode(script));
+    final approved = await ExtensionApproval.permits(extension, script);
     ExtensionService? service;
-    if (isEnabled(package)) {
+    if (approved && JiruHubStorage.getSetting(_enabledKey(package)) != false) {
       service = deferRuntime
           ? ExtensionService.deferred(extension, script: script)
           : await ExtensionService().initRuntime(extension, script: script);
     }
-    // Preserve the old runtime until the replacement has been prepared.
+    // A new or changed file may be listed for review but has no runtime
+    // and cannot run a startup hook until its contents are approved.
+    if (approved) {
+      _pendingReview.remove(package);
+    } else {
+      _pendingReview.add(package);
+    }
     _retireRuntime(package);
     if (service != null) runtimes[package] = service;
     installedExtensions[package] = extension;
     _scriptDigests[package] = digest;
   }
 
-  static Future<void> install(String url, BuildContext context) async {
+  static Future<bool> install(String url, BuildContext context) async {
     try {
       final script = await ExtensionRepository.importUrl(dio, url);
-      if (!context.mounted) return;
-      final ext = ExtensionUtils.parseExtension(script);
-      if (internalPackage(ext.package)) return;
-      final savePath = path.join(extensionsDir, '${ext.package}.js');
-      // Guard before writing so the file watcher skips this package
-      if (!_loading.add(ext.package)) {
-        throw StateError('The extension is being updated.');
-      }
-      try {
-        await File(savePath).writeAsString(script);
-        await _loadInstalled(ext, script: script);
-      } finally {
-        _loading.remove(ext.package);
-      }
-      _safeReloadPage();
-    } catch (e) {
-      if (context.mounted) {
-        showPlatformDialog(
-          context: context,
-          title: 'extension-install-error'.i18n,
-          content: Text(e.toString()),
-          actions: [
-            PlatformButton(
-              child: Text('common.close'.i18n),
-              onPressed: () {
-                RouterUtils.pop();
-              },
-            )
-          ],
-        );
-      }
-      rethrow;
+      if (!context.mounted) return false;
+      // importUrl only returns a verified index entry for this prefix.
+      final official = url.trim().toLowerCase().startsWith(
+          '${ExtensionRepository.official}/extensions/'.toLowerCase());
+      return await _reviewAndInstall(script, context,
+          officialIndex: official, origin: Uri.tryParse(url.trim()));
+    } catch (error) {
+      _importError(context, error);
+      return false;
     }
   }
 
-  static Future<void> installByScript(String script, BuildContext context) async {
+  static Future<bool> installFile(String fileName, BuildContext context) async {
     try {
-      final ext = ExtensionUtils.parseExtension(script);
-      if (internalPackage(ext.package)) return;
-      final savePath = path.join(extensionsDir, '${ext.package}.js');
-      // Mark as loading BEFORE writing the file so the file watcher skips this package
-      if (!_loading.add(ext.package)) {
-        throw StateError('The extension is being updated.');
+      final file = File(fileName);
+      if (path.extension(file.path).toLowerCase() != '.js' ||
+          await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file || await file.length() > PublicSourcePage.maxBytes) {
+        throw const FormatException('Invalid JavaScript file');
       }
-      try {
-        await File(savePath).writeAsString(script);
-        await _loadInstalled(ext, script: script);
-      } finally {
-        _loading.remove(ext.package);
-      }
-      _reloadPage();
-    } catch (e) {
-      if (context.mounted) {
-        showPlatformDialog(
-          context: context,
-          title: 'extension-install-error'.i18n,
-          content: Text(e.toString()),
-          actions: [
-            PlatformButton(
-              child: Text('common.close'.i18n),
-              onPressed: () {
-                RouterUtils.pop();
-              },
-            )
-          ],
-        );
-      }
-      rethrow;
+      final script = await file.readAsString();
+      if (!context.mounted) return false;
+      return await _reviewAndInstall(script, context);
+    } catch (error) {
+      _importError(context, error);
+      return false;
     }
+  }
+
+  static Future<bool> installByScript(String script, BuildContext context, {
+    Uri? origin, bool officialIndex = false,
+  }) async {
+    try {
+      return await _reviewAndInstall(script, context,
+          origin: origin, officialIndex: officialIndex);
+    } catch (error) {
+      _importError(context, error);
+      return false;
+    }
+  }
+
+  static Future<bool> saveEdited(Extension previous, String script, BuildContext context) async {
+    if (!identical(installedExtensions[previous.package], previous) ||
+        needsReview(previous.package)) return false;
+    try {
+      return await _reviewAndInstall(script, context, editing: previous);
+    } catch (error) {
+      _importError(context, error);
+      return false;
+    }
+  }
+
+  static Future<bool> _reviewAndInstall(String script, BuildContext context, {
+    Uri? origin, bool officialIndex = false, Extension? editing,
+  }) async {
+    if (script.length > PublicSourcePage.maxBytes ||
+        RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(script)) {
+      throw const FormatException('Invalid extension');
+    }
+    final ext = parseExtension(script);
+    if (internalPackage(ext.package)) return false;
+    final installed = alreadyInstalled(ext.package);
+    if (editing != null && editing.package != ext.package) {
+      throw const FormatException('An edit cannot replace a different package');
+    }
+    final snapshot = installed ? await installedDigest(ext.package) : null;
+    if (!context.mounted) return false;
+    if (!officialIndex && !await reviewExtensionImport(context,
+        package: ext.package, script: script, installed: installed, origin: origin,
+        editing: editing != null)) {
+      return false;
+    }
+    if (!context.mounted) return false;
+    if (editing != null && !identical(installedExtensions[ext.package], editing)) return false;
+    if (installed && !installedExtensions.containsKey(ext.package)) {
+      throw const FormatException('A package with this name already exists');
+    }
+    await installValidatedScript(script, onlyIfAbsent: !installed, preserveEnabled: true,
+        expectedDigest: snapshot);
+    return true;
+  }
+
+  static void _importError(BuildContext context, Object error) {
+    if (!context.mounted) return;
+    showPlatformDialog(
+      context: context,
+      title: 'extension-install-error'.i18n,
+      content: Text(error is FormatException || error is SourcePageException
+          ? 'extension-repo.verification-error'.i18n : 'extension-repo.error-tips'.i18n),
+      actions: [
+        PlatformButton(
+          child: Text('common.close'.i18n),
+          onPressed: () => RouterUtils.pop(),
+        ),
+      ],
+    );
   }
 
   static bool _legacyUrlPlaceholder(String script) =>
@@ -252,6 +324,18 @@ class ExtensionUtils {
       script.contains('// @version v0.1.0') &&
       script.contains('return Number(page) > 1 ? [] : [{ title, url, episodeCount: 1 }];') &&
       script.contains('return { type: "browser", url, headers: {} };');
+
+  static Future<String?> installedDigest(String package) async {
+    // An edited file can exist before the directory watcher indexes it, or
+    // after parsing failed. Protect it even when it has no running reader.
+    final file = File(path.join(extensionsDir, '$package.js'));
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return null;
+    if (type != FileSystemEntityType.file) {
+      throw const FileSystemException('Expected a regular extension file');
+    }
+    return (await sha256.bind(file.openRead()).first).toString();
+  }
 
   /// Only obsolete, generated homepage placeholders are replaced. Handwritten
   /// extensions and individual media/page links retain their own identities.
@@ -280,20 +364,33 @@ class ExtensionUtils {
     return Map.unmodifiable(matches);
   }
 
+  static bool packageExists(String package) =>
+      alreadyInstalled(package) ||
+      FileSystemEntity.typeSync(path.join(extensionsDir, '$package.js'),
+          followLinks: false) != FileSystemEntityType.notFound;
+
   /// Publishes a preflighted source only after its file and enabled preference
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
+    bool onlyIfAbsent = false, bool preserveEnabled = false,
+    required String? expectedDigest,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
     final package = extension.package;
     if (internalPackage(package)) throw StateError('Reserved test provider');
+    if (onlyIfAbsent && (packageExists(package) || replaceLegacy.isNotEmpty)) {
+      throw const ExtensionAlreadyInstalled();
+    }
     final enabledKey = _enabledKey(package);
     final previousEnabled = JiruHubStorage.settings.get(enabledKey);
+    final approvalKey = ExtensionApproval.key(package);
+    final previousApproval = JiruHubStorage.settings.get(approvalKey);
+    final digest = ExtensionApproval.digest(script);
     if (!_loading.add(package)) throw StateError('The extension is being updated.');
     File? temporary;
-    var enabledChanged = false;
+    var enabledChanged = false, approvalChanged = false;
     var committed = false;
     try {
       await Directory(extensionsDir).create(recursive: true);
@@ -301,18 +398,53 @@ class ExtensionUtils {
           '.$package.import-${DateTime.now().microsecondsSinceEpoch}.tmp'));
       await temporary.writeAsString(script, flush: true);
       cancellation?.throwIfCancelled();
-      if (previousEnabled != true) {
+      if (!preserveEnabled && previousEnabled != true) {
         enabledChanged = true;
         await JiruHubStorage.setSetting(enabledKey, true);
       }
       cancellation?.throwIfCancelled();
-      final runtime = ExtensionService.deferred(extension, script: script);
+      if (previousApproval != digest) {
+        approvalChanged = true;
+        await JiruHubStorage.setSetting(approvalKey, digest);
+      }
+      cancellation?.throwIfCancelled();
+      final destination = File(path.join(extensionsDir, '$package.js'));
+      // Consent only covers the snapshot shown to the user. Guard a newly
+      // created file too, including edits while the preference was saving.
+      final type = FileSystemEntity.typeSync(destination.path, followLinks: false);
+      if (type != FileSystemEntityType.file && type != FileSystemEntityType.notFound) {
+        throw const FileSystemException('Expected a regular extension file');
+      }
+      if (onlyIfAbsent && type != FileSystemEntityType.notFound) {
+        throw const ExtensionAlreadyInstalled();
+      }
+      final current = type == FileSystemEntityType.file
+          ? sha256.convert(destination.readAsBytesSync()).toString() : null;
+      if (current != expectedDigest && current != digest) {
+        throw StateError('Source changed while importing');
+      }
+      final runtime = preserveEnabled && previousEnabled == false
+          ? null : ExtensionService.deferred(extension, script: script);
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.
-      temporary.renameSync(path.join(extensionsDir, '$package.js'));
+      if (onlyIfAbsent) {
+        if (alreadyInstalled(package)) throw const ExtensionAlreadyInstalled();
+        // Atomically reserve the filename. This rejects existing files, even
+        // unregistered or disabled copies, and dangling symbolic links.
+        destination.createSync(exclusive: true);
+      }
+      try {
+        temporary.renameSync(destination.path);
+      } catch (_) {
+        if (onlyIfAbsent) {
+          try { destination.deleteSync(); } catch (_) {}
+        }
+        rethrow;
+      }
       _retireRuntime(package);
+      _pendingReview.remove(package);
       installedExtensions[package] = extension;
-      runtimes[package] = runtime;
+      if (runtime != null) runtimes[package] = runtime;
       _scriptDigests[package] = sha256.convert(utf8.encode(script));
       extensionErrorMap.remove(path.join(extensionsDir, '$package.js'));
       committed = true;
@@ -329,12 +461,20 @@ class ExtensionUtils {
           file.deleteSync();
           _retireRuntime(oldPackage);
           installedExtensions.remove(oldPackage);
+          _pendingReview.remove(oldPackage);
           _scriptDigests.remove(oldPackage);
         } catch (_) { /* A legacy file may have been edited during preflight. */ }
       }
       _safeReloadPage();
     } finally {
       try {
+        if (!committed && approvalChanged) {
+          if (previousApproval == null) {
+            await JiruHubStorage.settings.delete(approvalKey);
+          } else {
+            await JiruHubStorage.setSetting(approvalKey, previousApproval);
+          }
+        }
         if (!committed && enabledChanged) {
           if (previousEnabled == null) {
             await JiruHubStorage.settings.delete(enabledKey);
@@ -352,7 +492,14 @@ class ExtensionUtils {
   static final Set<String> _loading = {};
 
   static Future<String> readInstalledScript(File file) async {
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file || await file.length() > PublicSourcePage.maxBytes) {
+      throw const FormatException('Invalid extension file');
+    }
     final original = await file.readAsString();
+    if (RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(original)) {
+      throw const FormatException('Invalid extension text');
+    }
     final ext = parseExtension(original);
     try {
       return await installedExtensionScript(ext, original);
@@ -370,6 +517,10 @@ class ExtensionUtils {
       final ext = ExtensionUtils.parseExtension(content);
       final package = ext.package;
       if (internalPackage(package)) return false;
+      if (package != path.basenameWithoutExtension(p) ||
+          alreadyInstalled(package) && !installedExtensions.containsKey(package)) {
+        throw const FormatException('Extension filename and package must match');
+      }
       if (_loading.contains(package)) {
         _fileChanges.schedule(p);
         return false;
@@ -495,8 +646,16 @@ class ExtensionUtils {
     for (RegExpMatch match in matches) {
       result[match.group(1)!] = match.group(2)!.trim();
     }
+    if (!validPackage(result['package'] as String? ?? '')) {
+      throw const FormatException('Invalid extension package');
+    }
     result['nsfw'] = result['nsfw'] == "true";
     result['discoverFilters'] = result['discoverFilters'] == "true";
+    final id = result['package'];
+    if (id is! String || id.isEmpty || id == '.' || id == '..' ||
+        RegExp(r'[/\\:\x00-\x1f]').hasMatch(id)) {
+      throw const FormatException('Invalid extension package name');
+    }
     return Extension.fromJson(result);
   }
 }

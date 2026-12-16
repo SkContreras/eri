@@ -19,10 +19,13 @@ import 'package:jiruhub/views/widgets/grid_item_tile.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/favorite_releases.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/extension_item_card.dart';
+import 'package:jiruhub/views/widgets/favorite_navigation.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
 
@@ -37,9 +40,12 @@ class FavoritesPage extends fluent.StatefulWidget {
 class _FavoritesPageState extends fluent.State<FavoritesPage>
     with WidgetsBindingObserver {
   late Future<List<Favorite>> _favorites;
-  Map<int, int> _linkedIds = const {};
+  FavoriteReleases _releases = const FavoriteReleases();
+  late final StreamSubscription<({String package, String url, int? id})> _links;
+  Map<CatalogSourceKey, int?>? _loadingLinks;
   final _sync = AniListLibrarySync.shared;
   bool _syncing = false, _syncError = false;
+  List<int> _rejectedIds = const [];
   int _syncRequest = 0;
   late final _refreshTimer = VisibleRefresh(() {
     if (!_syncing) unawaited(_refreshAniList());
@@ -92,6 +98,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       _syncError = false;
     });
     var failed = false;
+    List<int> rejectedIds = const [];
     final token = AniListProvider.anilistToken;
     try {
       final source = _favorites;
@@ -116,6 +123,9 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
             .whereType<int>(),
         force: force,
       );
+    } on AniListChangesPending catch (error) {
+      failed = true;
+      rejectedIds = error.mediaIds;
     } catch (_) {
       failed = true;
     } finally {
@@ -124,6 +134,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
         setState(() {
           _syncing = false;
           _syncError = failed && token == AniListProvider.anilistToken;
+          _rejectedIds = _syncError ? rejectedIds : const [];
         });
       }
     }
@@ -137,13 +148,65 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     }
   }
 
-  void _openAniListEntry(AniListLibraryEntry entry) {
-    SearchPage.openWork(entry.title, type: ExtensionType.bangumi, mediaId: entry.id);
+  String _matchKey(String title) => title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  Future<void> _openAniListEntry(AniListLibraryEntry entry, List<Favorite> candidates) async {
+    if (candidates.isNotEmpty) {
+      final token = AniListProvider.anilistToken;
+      final owner = AniListProvider.userid;
+      final choice = await showDialog<Object>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text('anilist.verify-favorite'.i18n),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${entry.title} · AniList #${entry.id}'),
+                  const SizedBox(height: 12),
+                  Text('anilist.verify-release'.i18n),
+                  for (final item in candidates)
+                    ListTile(
+                      leading: const Icon(Icons.link),
+                      title: Text(item.title),
+                      subtitle: Text(ExtensionUtils.runtimes[item.package]?.extension.name ?? item.package),
+                      onTap: () => Navigator.pop(dialog, item),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog), child: Text('common.cancel'.i18n)),
+            TextButton(onPressed: () => Navigator.pop(dialog, true),
+              child: Text('anilist.search-other'.i18n)),
+          ],
+        ),
+      );
+      if (!mounted || choice == null || token != AniListProvider.anilistToken ||
+          owner != AniListProvider.userid) {
+        return;
+      }
+      if (choice is Favorite) {
+        if (_aniListId(choice) != null) return;
+        try {
+          if (await DatabaseService.linkUnidentifiedFavorite(choice, entry.id)) return;
+        } catch (_) {
+          // Keep both original cards if the local change did not commit.
+        }
+        if (mounted) {
+          setState(_loadFavorites);
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text('settings.save-failed'.i18n)));
+        }
+        return;
+      }
+    }
+    await SearchPage.openWork(entry.title, type: ExtensionType.bangumi, mediaId: entry.id);
   }
 
-  int? _aniListId(Favorite item) =>
-      UnifiedCatalogStore.releaseFor(item.package, item.url) ??
-      _linkedIds[item.id];
+  int? _aniListId(Favorite item) => _releases.release(item);
 
   String _aniListStatus(AniListLibraryEntry entry) {
     final status = AniListProvider.mediaListStatusToTranslate(
@@ -169,11 +232,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
 
   List<Favorite> _grouped(List<Favorite> raw) {
     if (!identical(_groupedInput, raw)) {
-      _groupedFavorites = UnifiedCatalogStore.collapse(
-        raw,
-        type: (f) => f.type,
-        source: (f) => (package: f.package, url: f.url),
-      );
+      _groupedFavorites = _releases.visible(raw);
       _groupedInput = raw;
     }
     return _groupedFavorites!;
@@ -188,6 +247,15 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     WidgetsBinding.instance.addObserver(this);
     _loadFavorites();
     ExtensionUtils.runtimeChanges.addListener(_runtimeChanged);
+    _links = DatabaseService.bindingChanges.listen((change) {
+      if (!mounted || !_showAniList) return;
+      final source = (package: change.package, url: change.url);
+      _loadingLinks?[source] = change.id;
+      setState(() {
+        _releases = _releases.changed(source, change.id);
+        _invalidateGrouping();
+      });
+    });
     _favoritesChanges = DatabaseService.db.favorites.watchLazy().listen((_) {
       if (!mounted) return;
       if (!_visible || !_foreground) {
@@ -209,9 +277,10 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
         unawaited(_refreshAniList());
       } else if (event.key == AniListLibrarySync.libraryKey ||
           event.key == AniListLibrarySync.pendingKey ||
+          event.key == AniListLibrarySync.knownKey ||
           event.key == SettingKey.enableNSFW ||
           event.key == SettingKey.aniListUserId) {
-        setState(() {});
+        setState(_invalidateGrouping);
       } else if (event.key == UnifiedCatalogStore.bindingsKey ||
           event.key == UnifiedCatalogStore.preferencesKey) {
         // Recompute grouping/destinations using the existing query result.
@@ -240,40 +309,25 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
 
   void _loadFavorites() {
     final query = DatabaseService.getFavoritesByType(type: widget.type);
-    if (!_showAniList || !AniListLibrarySync.connected) {
-      _linkedIds = const {};
+    if (!_showAniList) {
+      _loadingLinks = null;
+      _releases = const FavoriteReleases();
       _favorites = query;
       return;
     }
+    final changes = _loadingLinks = <CatalogSourceKey, int?>{};
     late final Future<List<Favorite>> enriched;
     enriched = query.then((items) async {
-      final linkedIds = <int, int>{};
-      final missing = <({String package, String url}), List<int>>{};
-      for (final item in items) {
-        if (item.type != ExtensionType.bangumi ||
-            UnifiedCatalogStore.releaseFor(item.package, item.url) != null) {
-          continue;
+      if (!mounted || !identical(_favorites, enriched)) return items;
+      var links = await FavoriteReleases.load(items);
+      if (mounted && identical(_favorites, enriched)) {
+        for (final change in changes.entries) {
+          links = links.changed(change.key, change.value);
         }
-        final key = (package: item.package, url: item.url);
-        (missing[key] ??= []).add(item.id);
+        _releases = links;
+        _loadingLinks = null;
+        _invalidateGrouping();
       }
-      // Keep the indexed queries bounded, including large imported libraries.
-      final keys = missing.keys.toList(growable: false);
-      for (var i = 0; i < keys.length; i += 64) {
-        if (!mounted || !identical(_favorites, enriched)) return items;
-        final details = await DatabaseService.getCatalogDetailsForSources(
-          keys.sublist(i, (i + 64).clamp(0, keys.length)),
-        );
-        for (final detail in details) {
-          final id = int.tryParse(detail.aniListID ?? '');
-          if (id == null || id <= 0) continue;
-          final key = (package: detail.package, url: detail.url);
-          for (final localId in missing[key] ?? const <int>[]) {
-            linkedIds.putIfAbsent(localId, () => id);
-          }
-        }
-      }
-      if (mounted && identical(_favorites, enriched)) _linkedIds = linkedIds;
       return items;
     });
     _favorites = enriched;
@@ -295,6 +349,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     WidgetsBinding.instance.removeObserver(this);
     ExtensionUtils.runtimeChanges.removeListener(_runtimeChanged);
     _favoritesChanges.cancel();
+    _links.cancel();
     _catalogChanges.cancel();
     AniListProvider.collectionChanges.removeListener(_collectionChanged);
     super.dispose();
@@ -324,7 +379,9 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       children: [
         if (_syncError)
           Text(
-            'anilist.sync-error'.i18n,
+            _rejectedIds.isEmpty
+                ? 'anilist.sync-error'.i18n
+                : '${'anilist.pending-edits'.i18n} ${_rejectedIds.join(', ')}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         TextButton.icon(
@@ -352,13 +409,8 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
       final data = snapshot.data;
       if (data == null) return const Center(child: ProgressRing());
-      final local = _grouped(data)
-          .where(
-            (item) =>
-                item.type != ExtensionType.bangumi ||
-                _sync.isSaved(_aniListId(item), locally: true),
-          )
-          .toList(growable: false);
+      final local = _grouped(data);
+      final unidentified = <String, List<Favorite>>{};
       final remote = {
         for (final item
             in _showAniList ? _sync.entries : <AniListLibraryEntry>[])
@@ -368,7 +420,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       for (final item in local.where(
         (item) => item.type == ExtensionType.bangumi,
       )) {
-        final match = remote.remove(_aniListId(item));
+        final id = _aniListId(item);
+        if (id == null && remote.isNotEmpty && item.title.trim().isNotEmpty) {
+          (unidentified[_matchKey(item.title)] ??= []).add(item);
+        }
+        final match = remote.remove(id);
         if (match != null) localLinks[item.id] = match;
       }
       final imported = remote.values.toList(growable: false);
@@ -403,25 +459,24 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
             itemBuilder: (context, index) {
               if (index >= local.length) {
                 final item = imported[index - local.length];
+                final candidates = unidentified[_matchKey(item.title)] ?? const <Favorite>[];
                 return GridItemTile(
                   key: ValueKey(('remote', item.id)),
                   title: item.title,
                   cover: item.cover,
-                  subtitle: _aniListStatus(item),
-                  onTap: () => _openAniListEntry(item),
+                  subtitle: candidates.isEmpty ? _aniListStatus(item) : 'anilist.verify-favorite'.i18n,
+                  onTap: () => _openAniListEntry(item, candidates),
                 );
               }
               final item = local[index];
-              final target = UnifiedCatalogStore.playableDestination(
-                item.package,
-                item.url,
-              );
+              final target = _releases.destination(item);
               final linked = localLinks[item.id];
               return ExtensionItemCard(
                 key: ValueKey(('local', item.id)),
                 title: item.title,
                 url: target.url,
                 package: target.package,
+                onOpen: () => openFavorite(context, item, _releases),
                 cover: item.cover,
                 update: linked == null ? null : _aniListStatus(linked),
               );

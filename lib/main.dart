@@ -23,6 +23,7 @@ import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/utils/startup_options.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/volume_space.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/views/pages/debug_page.dart';
 import 'package:jiruhub/views/pages/main_page.dart';
@@ -34,6 +35,7 @@ import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
+import 'package:jiruhub/views/widgets/shell/desktop_theme.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
@@ -109,8 +111,13 @@ void main(List<String> args) async {
         return id;
       });
       stderr.writeln('サメeri: initializing storage');
-      await JiruHubStorage.ensureInitialized();
-      MiruLog.enableFileLogging();
+      await JiruHubStorage.ensureInitialized(beforeDatabase: () async {
+        // The profile's logging preference is known now, before native Isar.
+        MiruLog.enableFileLogging();
+        logger.info('Opening local database');
+        stderr.writeln('サメeri: opening local database');
+        await MiruLog.flush();
+      });
     }
     await Future.wait<void>([
       openProfile(),
@@ -184,7 +191,17 @@ void main(List<String> args) async {
     } catch (error, stack) {
       logger.severe('Startup failed', error, stack);
       stderr.writeln('サメeri: startup failed: $error\n$stack');
-      runApp(_StartupScreen(error: error.toString()));
+      final message = diskIsFull(error)
+          ? const InsufficientProfileSpace().toString()
+          : error.toString();
+      runApp(_StartupScreen(error: message));
+      if (!Platform.isAndroid) {
+        try {
+          await windowManager.show();
+        } catch (_) {
+          // The window channel may itself be the source of a startup failure.
+        }
+      }
     }
   }, (error, stack) {
     logger.severe('Startup or unhandled error', error, stack);
@@ -201,38 +218,6 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> {
-  static final _desktopMaterialTheme = ThemeData(
-    brightness: Brightness.dark,
-    colorScheme: const ColorScheme.dark(
-      primary: Color(0xFFFF9ECB),
-      onPrimary: Color(0xFF2C1020),
-      secondary: Color(0xFF77E4DA),
-      secondaryContainer: Color(0xFF254549),
-      onSecondaryContainer: Color(0xFFB4F5EF),
-      primaryContainer: Color(0xFF512B46),
-      onPrimaryContainer: Color(0xFFFFDBEB),
-      surface: Color(0xFF171A2D),
-      surfaceContainer: Color(0xFF202438),
-      surfaceContainerHighest: Color(0xFF30354D),
-      onSurface: Color(0xFFF6F5FC),
-      onSurfaceVariant: Color(0xFFCACBDC),
-      outline: Color(0xFF74798F),
-      outlineVariant: Color(0xFF42465D),
-    ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
-      color: Color(0xFF77E4DA),
-      linearTrackColor: Color(0xFF373B50),
-    ),
-    tooltipTheme: const TooltipThemeData(
-      waitDuration: Duration(milliseconds: 450),
-      textStyle: TextStyle(color: Colors.white, fontSize: 13),
-      decoration: BoxDecoration(
-        color: Color(0xFF2B3046),
-        borderRadius: BorderRadius.all(Radius.circular(8)),
-      ),
-    ),
-  );
-
   late ApplicationController c;
   late final AppLifecycleListener _logLifecycle;
   late final AppResources _resources;
@@ -380,7 +365,7 @@ class _MainAppState extends State<MainApp> {
         I18nUtils.flutterI18nDelegate,
       ],
       builder: (context, child) {
-        return Theme(data: _desktopMaterialTheme, child: Directionality(
+        return Theme(data: desktopMaterialTheme, child: Directionality(
             textDirection: TextDirection.ltr,
             child: DefaultTextStyle(
               style: const TextStyle(
@@ -419,14 +404,30 @@ class _StartupScreen extends StatelessWidget {
     title: 'サメeri', debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(),
     home: Scaffold(backgroundColor: const Color(0xff14172b),
-      body: Center(child: Padding(padding: const EdgeInsets.all(24),
+      body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Image.asset('assets/icon/sameeri.png', width: 96, height: 96, cacheWidth: 256),
           const SizedBox(height: 16),
           const EriWordmark(),
           const SizedBox(height: 16),
-          if (error == null) const CircularProgressIndicator()
-          else SelectableText('No se pudo iniciar: $error'),
+          if (error == null)
+            const CircularProgressIndicator()
+          else ...[
+            const Text('No se pudo iniciar Eri',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SelectableText(error!, textAlign: TextAlign.center),
+            ),
+            if (!Platform.isAndroid) ...[
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () => ServicesBinding.instance.exitApplication(AppExitType.required),
+                child: const Text('Cerrar'),
+              ),
+            ],
+          ],
         ]))),
     ),
   );

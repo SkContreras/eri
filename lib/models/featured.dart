@@ -7,9 +7,10 @@ class Featured {
     this.anilistId, this.malId, this.genres = const [], this.artworkYear, this.artworkFormat,
     this.artworkAliases = const [], this.trailerAniListId, this.trailerHasPrequel,
     this.trailerSeasonNumber, this.recommendationId, this.episodeCount,
-    this.streamingLinks = const {},
+    this.streamingLinks = const {}, this.adult = false,
   });
   final String title, overview, reason, backdrop;
+  final bool adult;
   String get identity => anilistId == null ? 'title:$title' : 'anilist:$anilistId';
   final List<String> meta;
   final int? match, anilistId, malId, recommendationId, episodeCount;

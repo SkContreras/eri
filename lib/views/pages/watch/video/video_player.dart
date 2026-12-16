@@ -1,17 +1,15 @@
-import 'package:jiruhub/services/profiles/community.dart';
-import 'package:jiruhub/views/community/forum.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/services/media/episode_context.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'episode_watch_page.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
-import 'package:jiruhub/views/pages/watch/video/video_player_sidebar.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_content.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
-import 'package:jiruhub/views/widgets/platform_widget.dart';
+import 'package:jiruhub/views/widgets/media_surface_theme.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 
 class VideoPlayer extends StatefulWidget {
@@ -24,6 +22,7 @@ class VideoPlayer extends StatefulWidget {
     required this.title,
     this.cover,
     this.discordEpisodeFor,
+    this.episodeContext,
     required this.detailUrl,
     required this.anilistID,
     this.canonicalKeys=const {},this.canonicalEditions=const {},this.playbackWindow,this.prepared,this.preparedManifest,this.extractionMs=0,this.sourceMode=SourceMode.auto,this.recoverableKeys=const {},
@@ -32,6 +31,7 @@ class VideoPlayer extends StatefulWidget {
   final String title;
   final String? cover;
   final DiscordEpisode Function(int)? discordEpisodeFor;
+  final EpisodeContext? episodeContext;
   final List<ExtensionEpisode> playList;
   final String detailUrl;
   final int playerIndex;
@@ -89,6 +89,7 @@ class _VideoPlayerState extends State<VideoPlayer> {
       _c = Get.put(
         VideoPlayerController(
           discordEpisodeFor: widget.discordEpisodeFor,
+          episodeContext: widget.episodeContext,
           title: widget.title,
           cover: widget.cover,
           playList: widget.playList,
@@ -160,99 +161,11 @@ class _VideoPlayerState extends State<VideoPlayer> {
         ],
       ]));
     }
-    return LayoutBuilder(builder: (context, viewport) => Obx(() {
-      final screen = viewport.biggest;
-      final discussion = _c.showComments.value && !_c.showSidebar.value
-          ? _c.episodeDiscussion : null;
-      final beside = screen.width >= 1230;
-      final panelWidth = beside && discussion != null ? 392.0 : 0.0;
-      final maxWidth = screen.width - panelWidth;
-      final below = !beside && discussion != null;
-      final commentsHeight = below ? screen.height * .48 : 0.0;
-      final video = Row(
-        children: [
-          AnimatedContainer(
-            onEnd: () {
-              _c.isOpenSidebar.value = _c.showSidebar.value;
-            },
-            width: _c.showSidebar.value
-                ? (maxWidth - 300).clamp(0.0, maxWidth).toDouble()
-                : maxWidth,
-            duration: discussion != null ? Duration.zero : const Duration(milliseconds: 120),
-            child: Stack(
-              children: [
-                VideoPlayerConten(tag: widget.title),
-                // 消息弹出
-                if (_c.cuurentMessageWidget.value != null)
-                  Positioned(
-                    left: 0,
-                    bottom: 100,
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.5),
-                        borderRadius: const BorderRadius.only(
-                          topRight: Radius.circular(20),
-                          bottomRight: Radius.circular(20),
-                        ),
-                      ),
-                      constraints: BoxConstraints(
-                        maxHeight: 200,
-                        maxWidth: maxWidth,
-                      ),
-                      child: DefaultTextStyle(
-                        style: const TextStyle(
-                          color: Colors.white,
-                        ),
-                        child: _c.cuurentMessageWidget.value!,
-                      ),
-                    ).animate().fade(),
-                  ),
-              ],
-            ),
-          ),
-          if (_c.isOpenSidebar.value)
-            Expanded(
-              child: VideoPlayerSidebar(
-                controller: _c,
-              ),
-            )
-        ],
-      );
-      return Flex(
-        direction: beside ? Axis.horizontal : Axis.vertical,
-        children: [
-          Expanded(child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(size: Size(maxWidth, screen.height - commentsHeight)),
-            child: video,
-          )),
-          if (discussion != null)
-            SizedBox(
-              width: beside ? panelWidth : double.infinity,
-              height: beside ? null : commentsHeight,
-              child: ColoredBox(color: Theme.of(context).colorScheme.surface,
-                child: CommunityForum(
-                  key: ValueKey(discussion.topic),
-                  embedded: true,
-                  onClose: () => _c.showComments.value = false,
-                  es: Localizations.localeOf(context).languageCode == 'es',
-                  community: Community.shared, link: discussion,
-                ),
-              ),
-            ),
-        ],
-      );
-    }));
+    return EpisodeWatchPage(controller: _c, video: VideoPlayerConten(tag: widget.title));
   }
 
   @override
   Widget build(BuildContext context) {
-    return PlatformBuildWidget(
-      androidBuilder: (context) => Theme(
-        data: ThemeData.dark(useMaterial3: true),
-        child: Scaffold(body: _buildContent()),
-      ),
-      desktopBuilder: ((context) => _buildContent()),
-    );
+    return MediaSurfaceTheme(child: _initialized ? _buildContent() : Scaffold(body: _buildContent()));
   }
 }

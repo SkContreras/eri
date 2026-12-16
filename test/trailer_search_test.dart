@@ -27,7 +27,7 @@ class FakeProvider implements TrailerProvider {
   FakeProvider(this.run);
   final Future<TrailerAsset?> Function() run;
   @override
-  Future<TrailerAsset?> resolve(Map media, {required bool recommendation}) => run();
+  Future<TrailerAsset?> resolve(Map<dynamic, dynamic> media, {required bool recommendation}) => run();
 }
 
 void main() {
@@ -112,6 +112,31 @@ void main() {
     tearDownAll(() async {
       await Hive.close();
       await directory.delete(recursive: true);
+    });
+
+    test('a local recommendation with only a title finds the same trailer as detail', () async {
+      const item = Featured(title: 'Hotaru no Yomeiri', overview: '', meta: [],
+          backdrop: '', reason: '', match: null);
+      await JiruHubStorage.settings.put('sameeri.discovery.v3.meta.title.hotarunoyomeiri', {
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'data': {
+          'id': 205909, 'idMal': 63293, 'isAdult': false, 'format': 'TV',
+          'title': {'romaji': item.title},
+          'trailer': {'site': 'youtube', 'id': 'a2345678901'},
+        },
+      });
+      Future<TrailerAsset?> load(Featured? home) => resolveDetailTrailer(
+        title:item.title, featured:home, embedding:true, budget:budget,
+        current:()=>true, cancelToken:CancelToken(), providers:const [],
+      );
+      expect((await load(null))?.reference,'a2345678901');
+      expect((await load(item))?.reference,'a2345678901');
+      await JiruHubStorage.settings.put(SettingKey.homeMetadata, false);
+      try {
+        expect(await load(item), isNull);
+      } finally {
+        await JiruHubStorage.settings.put(SettingKey.homeMetadata, true);
+      }
     });
 
     test('detail uses the preloaded AniList trailer before querying alternatives', () async {

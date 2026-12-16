@@ -52,15 +52,16 @@ class TrailerResolver {
     bool? hasPrequel,
     ({int id, String type})? tmdbBinding,
     List<TrailerProvider>? providers,
+    bool embedding = false,
   }) async {
     if (cancelToken?.isCancelled == true || !(stillCurrent?.call() ?? true)) return null;
-    final primary = preloadedYouTube(id, recommendation: recommendation);
+    final primary = preloadedYouTube(id, recommendation: recommendation, embedding: embedding);
     if (primary != null) return primary;
     final values = await resolveCandidates(id: id, malId: malId,
       recommendation: recommendation, budget: budget,
       stillCurrent: stillCurrent, cancelToken: cancelToken, titles: titles,
       year: year, format: format, anilistId: anilistId, seasonNumber: seasonNumber,
-      hasPrequel: hasPrequel, tmdbBinding: tmdbBinding, providers: providers);
+      hasPrequel: hasPrequel, tmdbBinding: tmdbBinding, providers: providers, embedding: embedding);
     return values.isEmpty ? null : values.first.asset;
   }
 

@@ -25,10 +25,20 @@ abstract interface class MusicPlaybackBackend {
   Future<void> dispose();
 }
 
+/// Native backends can set a precise level. Web players expose mute only.
+abstract interface class MusicVolume {
+  Future<void> setVolume(double percent);
+}
+
 /// Only native video can lend pixels. Embedded players and audio don't need
 /// access to a window, screen capture permission or a second media stream.
 abstract interface class MusicFrameSampler {
   Future<Uint8List?> sampleFrame();
+}
+
+/// Turn decoding off on the active track without reopening or seeking it.
+abstract interface class MusicVideoOutput {
+  Future<void> setVideoEnabled(bool enabled);
 }
 
 abstract interface class MusicVideoSurface {
@@ -48,7 +58,13 @@ FutureOr<MusicPlaybackBackend> createMusicPlayer(MusicSource source) async {
   return MediaKitMusicBackend(video: source == MusicSource.video);
 }
 
-class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, MusicFrameSampler {
+class MediaKitMusicBackend
+    implements
+        MusicPlaybackBackend,
+        MusicVideoSurface,
+        MusicFrameSampler,
+        MusicVideoOutput,
+        MusicVolume {
   MediaKitMusicBackend({bool video = false})
     : _player = Player(
         configuration: const PlayerConfiguration(title: 'Sameeri — Music'),
@@ -70,11 +86,21 @@ class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, M
   @override
   Widget? get surface => _surface;
   @override
+  Future<void> setVideoEnabled(bool enabled) async {
+    if (_surface != null) {
+      await _player.setVideoTrack(
+        enabled ? VideoTrack.auto() : VideoTrack.no(),
+      );
+    }
+  }
+
+  @override
   Future<Uint8List?> sampleFrame() async {
     final platform = _player.platform;
     if (_surface == null || platform is! NativePlayer) return null;
     return platform.screenshot(format: null, sampleColors: true);
   }
+
   @override
   Stream<bool> get playing => _player.stream.playing;
   @override
@@ -100,6 +126,9 @@ class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, M
   Future<void> dispose() => _player.dispose();
   @override
   Future<void> setMuted(bool muted) => _player.setVolume(muted ? 0 : 100);
+  @override
+  Future<void> setVolume(double percent) =>
+      _player.setVolume(percent.clamp(0, 100));
   @override
   void cancelLoad() {}
 }

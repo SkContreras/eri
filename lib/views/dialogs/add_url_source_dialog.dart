@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/url_source.dart';
+import 'package:jiruhub/utils/url_source_template.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 
@@ -20,6 +21,23 @@ typedef UrlSourceInstaller =
       UrlSourceImport source, {
       DiscoverCancellation? cancellation,
     });
+
+String urlSourceErrorMessage(String? code) {
+  if (code == 'invalid_code') return 'extension.create-source.invalid-code'.i18n;
+  if (code == 'duplicate') return 'extension.create-source.duplicate'.i18n;
+  final key = switch (code) {
+    'invalid_url' => 'invalid-url',
+    'unsupported' => 'unsupported',
+    'empty_catalog' => 'empty-catalog',
+    'no_episodes' => 'no-episodes',
+    'timeout' => 'timeout',
+    'network' => 'network',
+    'blocked' => 'blocked',
+    'cancelled' => 'cancelled',
+    _ => 'install-failed',
+  };
+  return 'extension.add-source.$key'.i18n;
+}
 
 Future<bool?> showAddUrlSourceDialog({
   required BuildContext context,
@@ -70,6 +88,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
   DiscoverCancellation? _operation;
   ModalRoute<dynamic>? _route;
   String? _errorCode;
+  UrlSourceImport? _pendingReplacement;
   bool _installing = false;
   bool _dismissed = false;
 
@@ -103,8 +122,58 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
       identical(_operation, operation) &&
       !operation.cancelled;
 
-  void _clearError(String _) {
-    if (_errorCode != null) setState(() => _errorCode = null);
+  void _edited(String _) {
+    setState(() {
+      _errorCode = null;
+      _pendingReplacement = null;
+    });
+  }
+
+  Widget _templateHint() {
+    if (_url.text.trim().isEmpty) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final template in [
+            UrlSourceTemplate.animeAv1,
+            UrlSourceTemplate.tioAnime,
+            UrlSourceTemplate.mangaDex,
+          ])
+            PlatformButton(
+              key: ValueKey('preset-${template.name}'),
+              onPressed: _busy
+                  ? null
+                  : () {
+                      _url.text = 'https://${template.hosts.first}/';
+                      _edited(_url.text);
+                    },
+              child: Text(template.label),
+            ),
+        ],
+      );
+    }
+    try {
+      final uri = normalizeUrlSource(_url.text);
+      final template = UrlSourceTemplate.detect(uri);
+      if (template == UrlSourceTemplate.openAnimation) {
+        return Text(urlSourceErrorMessage('unsupported'));
+      }
+      final key = template.direct
+          ? 'media'
+          : template.asset == null
+          ? 'generic'
+          : 'bundled';
+      return Semantics(
+        liveRegion: true,
+        child: Text(
+          '${template.label} · ${'extension.add-source.$key'.i18n}',
+          key: const Key('add-url-source-template'),
+        ),
+      );
+    } on UrlSourceImportException {
+      return const SizedBox.shrink();
+    }
   }
 
   void _cancel() {
@@ -138,12 +207,18 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     final detach = widget.cancellation?.onCancel(operation.cancel);
 
     try {
-      final source = await widget.prepareSource(
-        _url.text.trim(),
-        name: _name.text.trim(),
-        cancellation: operation,
-      );
+      final source =
+          _pendingReplacement ??
+          await widget.prepareSource(
+            _url.text.trim(),
+            name: _name.text.trim(),
+            cancellation: operation,
+          );
       if (!_isActive(operation)) return;
+      if (_pendingReplacement == null && source.replacesScript) {
+        setState(() => _pendingReplacement = source);
+        return;
+      }
       setState(() => _installing = true);
       await widget.installSource(source, cancellation: operation);
       if (!mounted || !_isActive(operation)) return;
@@ -151,6 +226,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     } catch (error) {
       if (!_isActive(operation)) return;
       setState(() {
+        _pendingReplacement = null;
         _errorCode = switch (error) {
           UrlSourceImportException(:final code) => code,
           DiscoverCancelled() => 'cancelled',
@@ -174,20 +250,6 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     }
   }
 
-  String get _errorMessage {
-    final key = switch (_errorCode) {
-      'invalid_url' => 'invalid-url',
-      'unsupported' => 'unsupported',
-      'empty_catalog' => 'empty-catalog',
-      'timeout' => 'timeout',
-      'network' => 'network',
-      'blocked' => 'blocked',
-      'cancelled' => 'cancelled',
-      _ => 'install-failed',
-    };
-    return 'extension.add-source.$key'.i18n;
-  }
-
   Widget _buildContent() => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -207,7 +269,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
             labelText: 'extension.add-source.url'.i18n,
             hintText: 'https://…',
           ),
-          onChanged: _clearError,
+          onChanged: _edited,
         ),
         desktopWidget: fluent.TextBox(
           key: const Key('add-url-source-url'),
@@ -218,9 +280,11 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.next,
           placeholder: 'extension.add-source.url'.i18n,
-          onChanged: _clearError,
+          onChanged: _edited,
         ),
       ),
+      const SizedBox(height: 10),
+      _templateHint(),
       const SizedBox(height: 12),
       PlatformWidget(
         androidWidget: TextField(
@@ -231,7 +295,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
           decoration: InputDecoration(
             labelText: 'extension.add-source.name'.i18n,
           ),
-          onChanged: _clearError,
+          onChanged: _edited,
           onSubmitted: (_) => _submit(),
         ),
         desktopWidget: fluent.TextBox(
@@ -240,10 +304,20 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
           enabled: !_busy,
           textInputAction: TextInputAction.done,
           placeholder: 'extension.add-source.name'.i18n,
-          onChanged: _clearError,
+          onChanged: _edited,
           onSubmitted: (_) => _submit(),
         ),
       ),
+      if (_pendingReplacement case final source? when !_busy) ...[
+        const SizedBox(height: 12),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            '${source.name} · ${source.package}.js\n${'extension.add-source.overwrite'.i18n}',
+            key: const Key('add-url-source-replacement'),
+          ),
+        ),
+      ],
       if (_busy) ...[
         const SizedBox(height: 16),
         Semantics(
@@ -283,7 +357,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
             children: [
               const Icon(Icons.error_outline, size: 20),
               const SizedBox(width: 12),
-              Expanded(child: Text(_errorMessage)),
+              Expanded(child: Text(urlSourceErrorMessage(_errorCode))),
             ],
           ),
         ),
@@ -302,7 +376,12 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
       PlatformFilledButton(
         key: const Key('add-url-source-submit'),
         onPressed: _busy ? null : _submit,
-        child: Text('extension.add-source.title'.i18n),
+        child: Text(
+          (_pendingReplacement == null
+                  ? 'extension.add-source.title'
+                  : 'extension.add-source.replace')
+              .i18n,
+        ),
       ),
     ];
     return PopScope<bool>(

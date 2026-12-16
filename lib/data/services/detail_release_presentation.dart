@@ -1,3 +1,4 @@
+import 'package:jiruhub/utils/anime_synopsis.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
@@ -93,6 +94,8 @@ class DetailReleasePresentation {
     OfficialAnimeStructure? structure,
     int? activeReleaseId,
     int? fallbackAniListId,
+    bool spanish = false,
+    Iterable<String?> sourceDescriptions = const [],
     SeasonSlice? slice,
     Iterable<OfficialEpisodeEquivalence> equivalences = const [],
   }) {
@@ -166,14 +169,15 @@ class DetailReleasePresentation {
     final seasonOverview = seasonConfirmed
         ? _text(tmdb.seasonOverviews[season])
         : null;
-    final overview =
-        seasonOverview ??
-        (differentRelease
-            ? _text(release.description)
-            : _text(tmdb?.overview)) ??
-        _text(release?.description) ??
-        (!differentRelease ? _text(detail.desc) : null) ??
-        '';
+    final overview = AnimeSynopsis.select([
+      seasonOverview,
+      if (!differentRelease) tmdb?.overview,
+      if (spanish && !differentRelease) detail.desc,
+      if (spanish) ...sourceDescriptions,
+      release?.description,
+      if (!spanish && !differentRelease) detail.desc,
+      if (!spanish) ...sourceDescriptions,
+    ], spanish: spanish);
     final date =
         _text(release?.date) ??
         (seasonConfirmed ? _text(tmdb.seasonAirDates[season]) : null) ??

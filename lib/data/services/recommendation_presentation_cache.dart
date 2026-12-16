@@ -96,6 +96,7 @@ class RecommendationPresentationCache {
     'backdrop': item.backdrop,
     'reason': item.reason,
     'match': item.match,
+    'adult': item.adult,
     'youtubeId': item.youtubeId,
     'cover': item.cover,
     'coverHeaders': PublicCoverRequest.headers(item.cover, item.coverHeaders),
@@ -130,6 +131,7 @@ class RecommendationPresentationCache {
       backdrop: string('backdrop') ?? '',
       reason: raw['reason'] as String,
       match: integer('match'),
+      adult: raw['adult'] == true || raw['adult'] == null && (integer('recommendationId') ?? 0) < 0,
       youtubeId: string('youtubeId'),
       cover: string('cover'),
       coverHeaders: raw['coverHeaders'] is Map

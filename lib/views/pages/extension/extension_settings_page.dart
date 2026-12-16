@@ -15,6 +15,7 @@ import 'package:jiruhub/views/widgets/extension/info_card.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/views/community/shared_extension_card.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/layout.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -63,6 +64,12 @@ class _ExtensionSettingsPageState extends State<ExtensionSettingsPage> {
     final mobile = Platform.isAndroid && ext != null
         ? EpisodeEngines.load(widget.package, ext.webSite) : null;
     final list = <Widget>[
+      SettingsTile(
+        isCard: true,
+        title: es ? 'Compartir con un amigo' : 'Share with a friend',
+        trailing: const Icon(Icons.share_outlined, size: 19),
+        onTap: () => shareExtension(context, widget.package),
+      ),
       if (mobile != null && mobile.favorite != null)
         SettingsTile(isCard: true,
           title: es ? 'Olvidar servidor favorito' : 'Forget favorite server',

@@ -14,12 +14,13 @@ import 'package:jiruhub/views/pages/search/discover_effects.dart';
 class DiscoverThumbnail extends StatelessWidget {
   const DiscoverThumbnail({super.key, required this.url, this.headers,
     this.onDecoded, this.paletteRequest = 0, this.localFile,this.errorFallback,
-    this.loadedOverlay});
+    this.loadedOverlay, this.portraitCover = false});
   final String url;
   // Only callers handling stored local library/history records provide this.
   final File? localFile;
   final Widget? errorFallback;
   final Widget? loadedOverlay;
+  final bool portraitCover;
   final Map<String, String>? headers;
   final ValueChanged<ui.Image>? onDecoded;
   final int paletteRequest;
@@ -66,9 +67,13 @@ class DiscoverThumbnail extends StatelessWidget {
     final effects = scope?.effects;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final file = localFile;
+    // A portrait poster cropped into a wide music card still needs enough
+    // source pixels across its width. The normal decode budget still applies.
+    final size = portraitCover && constraints.maxHeight < constraints.maxWidth * 1.55
+        ? Size(constraints.maxWidth, constraints.maxWidth * 1.55) : constraints.biggest;
     final imageProvider = file == null
-      ? provider(url, headers, constraints.biggest, ratio, effects: effects)
-      : resize(FileImage(file), constraints.biggest, ratio, effects: effects);
+      ? provider(url, headers, size, ratio, effects: effects)
+      : resize(FileImage(file), size, ratio, effects: effects);
     return Image(
       image: imageProvider,
       width: double.infinity, height: double.infinity, fit: BoxFit.cover,

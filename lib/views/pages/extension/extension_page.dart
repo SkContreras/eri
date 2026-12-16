@@ -1,7 +1,6 @@
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -10,6 +9,7 @@ import 'package:get/get.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
+import 'package:jiruhub/views/dialogs/create_source_dialog.dart';
 import 'package:jiruhub/views/widgets/extension/extension_tile.dart';
 import 'package:jiruhub/views/pages/extension/extension_repo_page.dart';
 import 'package:jiruhub/router/router.dart';
@@ -49,15 +49,31 @@ class _ExtensionPageState extends State<ExtensionPage> {
     super.dispose();
   }
 
-  Future<void> _addSource() async {
+  Future<void> _addSource({bool create = false}) async {
     if (_sourceImportCancellation != null) return;
     final cancellation = DiscoverCancellation(isCurrent: () => mounted);
     _sourceImportCancellation = cancellation;
     try {
-      await showAddUrlSourceDialog(
-        context: context,
-        cancellation: cancellation,
-      );
+      if (create) {
+        final saved = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => CreateSourceDialog(cancellation: cancellation),
+        );
+        if (mounted && saved == true) {
+          showPlatformSnackbar(context: context, content: 'extension.create-source.saved'.i18n);
+        }
+      } else {
+        final added = await showAddUrlSourceDialog(
+          context: context,
+          cancellation: cancellation,
+        );
+        if (mounted && added == true) {
+          showPlatformSnackbar(context: context,
+            content: 'extension.add-source.success'.i18n,
+            severity: fluent.InfoBarSeverity.success);
+        }
+      }
     } finally {
       cancellation.cancel();
       if (identical(_sourceImportCancellation, cancellation)) {
@@ -156,9 +172,8 @@ class _ExtensionPageState extends State<ExtensionPage> {
             if (path == null) {
               return;
             }
-            final script = File(path).readAsStringSync();
-            await ExtensionUtils.installByScript(script, context);
             RouterUtils.pop();
+            if (mounted) await ExtensionUtils.installFile(path, context);
           },
         ),
       ],
@@ -207,6 +222,26 @@ class _ExtensionPageState extends State<ExtensionPage> {
     );
   }
 
+  Widget _sourceActions({List<Widget> trailing = const []}) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      FilledButton.icon(
+        onPressed: _addSource,
+        icon: const Icon(Icons.add, size: 18),
+        label: Text('extension.add-source.title'.i18n),
+      ),
+      OutlinedButton.icon(
+        key: const Key('create-source'),
+        onPressed: () => _addSource(create: true),
+        icon: const Icon(Icons.code, size: 18),
+        label: Text('extension.create-source.title'.i18n),
+      ),
+      ...trailing,
+    ],
+  );
+
   Widget _buildAndroid(BuildContext context) {
     return Obx(() {
       return Scaffold(
@@ -219,8 +254,14 @@ class _ExtensionPageState extends State<ExtensionPage> {
                 onPressed: () => _loadErrorDialog(),
               ),
             IconButton(
-              onPressed: () => _importDialog(),
+              onPressed: _addSource,
+              tooltip: 'extension.add-source.title'.i18n,
               icon: const Icon(Icons.add),
+            ),
+            IconButton(
+              onPressed: _importDialog,
+              tooltip: 'extension.import.title'.i18n,
+              icon: const Icon(Icons.code),
             ),
             IconButton(
               onPressed: () {
@@ -238,10 +279,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
               padding: const EdgeInsets.all(12),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: PlatformFilledButton(
-                  onPressed: _addSource,
-                  child: Text('extension.add-source.title'.i18n),
-                ),
+                child: _sourceActions(),
               ),
             ),
             if (c.extensions.isEmpty)
@@ -279,33 +317,29 @@ class _ExtensionPageState extends State<ExtensionPage> {
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 16),
       child: Obx(
         () => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: SectionHeading('common.extension'.i18n),
-                ),
-                FilledButton.icon(
-                  onPressed: _addSource,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text('extension.add-source.title'.i18n),
-                ),
-                const SizedBox(width: 8),
-                // 错误按钮
-                if (c.errors.isNotEmpty)
-                  fluent.IconButton(
-                    icon: const Icon(fluent.FluentIcons.error),
-                    onPressed: () {
-                      _loadErrorDialog();
-                    },
+                SectionHeading('common.extension'.i18n),
+                _sourceActions(trailing: [
+                  if (c.errors.isNotEmpty)
+                    fluent.IconButton(
+                      icon: const Icon(fluent.FluentIcons.error),
+                      onPressed: _loadErrorDialog,
+                    ),
+                  fluent.Tooltip(
+                    message: 'extension.import.title'.i18n,
+                    child: fluent.IconButton(
+                      icon: const Icon(Icons.file_upload_outlined),
+                      onPressed: _importDialog,
+                    ),
                   ),
-                // 导入按钮
-                fluent.IconButton(
-                  icon: const Icon(fluent.FluentIcons.add_space_before),
-                  onPressed: () {
-                    _importDialog();
-                  },
-                ),
+                ]),
               ],
             ),
             const SizedBox(height: 16),

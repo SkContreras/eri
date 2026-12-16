@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:jiruhub/models/featured.dart';
+import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -366,6 +367,16 @@ class FeaturedMediaController extends ChangeNotifier {
         assets = await resolveAlternatives(token, current).timeout(remaining());
       } else if (resolve != null) {
         final asset = await resolve(token, current).timeout(remaining());
+        assets = [if (asset != null) asset];
+      } else if (anime.youtubeId == null) {
+        // A local recommendation can be missing both trailer IDs even though
+        // its detail page resolves a video. Only hydrate the visible title.
+        final asset = await resolveDetailTrailer(
+          title: anime.title, featured: anime, embedding: true,
+          aniListId: anime.trailerAniListId ?? anime.anilistId,
+          budget: profile.previewResolverBudget(clock.elapsed),
+          current: current, cancelToken: token,
+        ).timeout(remaining());
         assets = [if (asset != null) asset];
       } else {
         final candidates = await TrailerResolver.resolveCandidates(

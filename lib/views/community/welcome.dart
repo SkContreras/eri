@@ -287,10 +287,12 @@ class _EriWelcomeState extends State<EriWelcome> {
                 const LinearProgressIndicator(),
                 const SizedBox(height: 12),
                 Text(
-                  t(
-                    'Continúa en tu navegador para entrar.',
-                    'Continue in your browser to sign in.',
-                  ),
+                  c.waitingForBrowser
+                      ? t(
+                          'Continúa en tu navegador para entrar.',
+                          'Continue in your browser to sign in.',
+                        )
+                      : t('Preparando tu sesión…', 'Preparing your session…'),
                   style: bodyStyle,
                 ),
                 TextButton(

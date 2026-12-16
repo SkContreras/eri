@@ -72,12 +72,26 @@ abstract final class PublicSourcePage {
     return ConnectionTask.fromSocket(secure, () { raw.cancel(); socket?.destroy(); });
   }
 
+  /// A user-requested script import uses the same public, cookie-free
+  /// connection checks as a page, but only HTTPS and strict text decoding.
+  static Future<String> readScript(String address) =>
+      _read(address, script: true);
+
   static Future<String> read(String address, {String? referer,
+      DiscoverCancellation? cancellation, Duration timeout = const Duration(seconds: 8),
+      bool allowLoopbackForTests = false,
+      Future<List<InternetAddress>> Function(String)? lookupForTests}) =>
+      _read(address, referer: referer, cancellation: cancellation,
+          timeout: timeout, allowLoopbackForTests: allowLoopbackForTests,
+          lookupForTests: lookupForTests);
+
+  static Future<String> _read(String address, {String? referer, bool script = false,
       DiscoverCancellation? cancellation, Duration timeout = const Duration(seconds: 8),
       bool allowLoopbackForTests = false,
       Future<List<InternetAddress>> Function(String)? lookupForTests}) async {
     final root = Uri.tryParse(address);
-    if (root == null || !validUri(root, allowLoopbackForTests: allowLoopbackForTests)) {
+    if (root == null || script && (root.scheme != 'https' || root.hasFragment) ||
+        !validUri(root, allowLoopbackForTests: allowLoopbackForTests)) {
       throw const SourcePageException('blocked');
     }
     cancellation?.throwIfCancelled();
@@ -102,7 +116,9 @@ abstract final class PublicSourcePage {
         check();
         final request = await client.getUrl(current);
         request.followRedirects = false;
-        request.headers.set(HttpHeaders.acceptHeader, 'text/html,application/xhtml+xml');
+        request.headers.set(HttpHeaders.acceptHeader, script
+            ? 'application/javascript,text/javascript,text/plain'
+            : 'text/html,application/xhtml+xml');
         request.headers.set(HttpHeaders.userAgentHeader, 'Sameeri-Source/1.0');
         final previous = referer == null ? null : Uri.tryParse(referer);
         if (previous != null && previous.hasAuthority &&
@@ -132,7 +148,10 @@ abstract final class PublicSourcePage {
           }
           if (response.statusCode != HttpStatus.ok) throw const SourcePageException('network');
           final mime = response.headers.contentType?.mimeType;
-          if (mime != null && mime != 'text/html' && mime != 'application/xhtml+xml') {
+          final allowed = script
+              ? const {'application/javascript', 'text/javascript', 'text/plain'}
+              : const {'text/html', 'application/xhtml+xml'};
+          if (mime != null && !allowed.contains(mime)) {
             throw const SourcePageException('unsupported');
           }
           if (response.contentLength > maxBytes) throw const SourcePageException('unsupported');
@@ -144,7 +163,7 @@ abstract final class PublicSourcePage {
             }
             bytes.add(reader.current);
           }
-          return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+          return utf8.decode(bytes.takeBytes(), allowMalformed: !script);
         } finally { await reader.cancel(); }
       }
       throw const SourcePageException('unsupported');

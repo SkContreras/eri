@@ -61,17 +61,23 @@ class StreamQuality {
 }
 
 class SourceObservation {
-  const SourceObservation({this.height,this.width,this.attempts=0,this.successes=0,this.startMs,
+  const SourceObservation({this.height,this.width,this.attempts=0,num successes=0,this.startMs,
     this.updatedAt=0,this.qualityAt=0,this.stream,this.playedMs=0,this.bufferMs=0,
-    this.interruptions=0,this.runtimeFailures=0});
+    this.interruptions=0,num runtimeFailures=0})
+      : _starts = successes, _failures = runtimeFailures;
   final int? height,width,startMs;
-  final int attempts,successes,updatedAt,qualityAt,playedMs,bufferMs,interruptions,runtimeFailures;
+  final int attempts,updatedAt,qualityAt,playedMs,bufferMs,interruptions;
+  // Keep fractional weights through persistence. Rounding each 99/100
+  // update pins both good and bad sources near 50% indefinitely.
+  final num _starts, _failures;
+  int get successes => _starts.round();
+  int get runtimeFailures => _failures.round();
   final StreamQuality? stream;
   double get reliability {
-    final opening=(successes+2)/(attempts+4);
+    final opening=(_starts+2)/(attempts+4);
     // No playback samples must not be interpreted as perfect stability.
     final ratio=playedMs+bufferMs==0 ? .5:1-bufferMs/(playedMs+bufferMs);
-    final survival=(successes-runtimeFailures+2)/(successes+4);
+    final survival=(_starts-_failures+2)/(_starts+4);
     return (.55*opening+.30*ratio+.15*survival).clamp(0.0,1.0).toDouble();
   }
   double? get bufferRatio=>playedMs+bufferMs==0?null:bufferMs/(playedMs+bufferMs);
@@ -79,13 +85,17 @@ class SourceObservation {
     if(updatedAt<=0||now<updatedAt||now-updatedAt>maxAgeMs)return const SourceObservation();
     final measuredAt=qualityAt>0?qualityAt:updatedAt;
     if(now-measuredAt<=maxAgeMs&&now>=measuredAt)return this;
-    return SourceObservation(attempts:attempts,successes:successes,startMs:startMs,updatedAt:updatedAt,
-      playedMs:playedMs,bufferMs:bufferMs,interruptions:interruptions,runtimeFailures:runtimeFailures);
+    return SourceObservation(attempts:attempts,successes:_starts,startMs:startMs,updatedAt:updatedAt,
+      playedMs:playedMs,bufferMs:bufferMs,interruptions:interruptions,runtimeFailures:_failures);
   }
   static SourceObservation decode(Object? raw){
     if(raw is! Map<Object?,Object?>)return const SourceObservation();
     int counter(String key,int cap){final v=raw[key];return v is int?v.clamp(0,cap).toInt():0;}
-    final attempts=counter('attempts',1000),successes=counter('successes',attempts),at=counter('at',9999999999999);
+    num weight(String key, num cap) {
+      final value = raw['${key}Weight'] ?? raw[key];
+      return value is num && value.isFinite ? value.clamp(0, cap) : 0;
+    }
+    final attempts=counter('attempts',1000),successes=weight('successes',attempts),at=counter('at',9999999999999);
     final height = StreamQuality.boundedInt(raw['height'], 4320);
     final width = StreamQuality.boundedInt(raw['width'], 7680);
     final stream = StreamQuality.decode(raw['stream']);
@@ -93,14 +103,18 @@ class SourceObservation {
       startMs:StreamQuality.boundedInt(raw['startMs'],120000),updatedAt:at,qualityAt:counter('qualityAt',9999999999999),
       stream:stream?.matches(width, height)==true?stream:null,playedMs:counter('playedMs',360000000),
       bufferMs:counter('bufferMs',360000000),interruptions:counter('interruptions',100000),
-      runtimeFailures:counter('runtimeFailures',successes));
+      runtimeFailures:weight('runtimeFailures',successes));
   }
   Map<String,Object?> toJson()=>{'height':height,'width':width,'attempts':attempts,'successes':successes,
     'startMs':startMs,'at':updatedAt,'qualityAt':qualityAt,'stream':stream?.toJson(),
-    'playedMs':playedMs,'bufferMs':bufferMs,'interruptions':interruptions,'runtimeFailures':runtimeFailures};
+    'playedMs':playedMs,'bufferMs':bufferMs,'interruptions':interruptions,'runtimeFailures':runtimeFailures,
+    if (_starts != successes) 'successesWeight': _starts,
+    if (_failures != runtimeFailures) 'runtimeFailuresWeight': _failures,
+  };
   SourceObservation record(PlaybackQualityResult sample,int now){
     final retain=attempts>=100?99:attempts;
-    int decay(int n)=>attempts>retain&&attempts>0?(n*retain/attempts).round():n;
+    num weight(num n) => attempts > retain ? n * retain / attempts : n;
+    int decay(int n) => weight(n).round();
     final h=sample.success?StreamQuality.boundedInt(sample.height,4320):null;
     final w=sample.success?StreamQuality.boundedInt(sample.width,7680):null;
     final latency=sample.success?StreamQuality.boundedInt(sample.startMs,120000):null;
@@ -109,12 +123,12 @@ class SourceObservation {
       qualityAt:h!=null?now:measuredAt,
       // Only keep declared variant details when the actual dimensions match.
       stream:h!=null?(sample.stream?.matches(w, h)==true?sample.stream:null):stream,
-      attempts:retain+1,successes:decay(successes)+(sample.success?1:0),
+      attempts:retain+1,successes:weight(_starts)+(sample.success?1:0),
       startMs:latency==null?startMs:startMs==null?latency:((startMs!*3+latency)/4).round(),
       updatedAt:now,playedMs:(decay(playedMs)+sample.playedMs).clamp(0,360000000).toInt(),
       bufferMs:(decay(bufferMs)+sample.bufferMs).clamp(0,360000000).toInt(),
       interruptions:(decay(interruptions)+sample.interruptions).clamp(0,100000).toInt(),
-      runtimeFailures:decay(runtimeFailures)+(sample.success&&sample.failed?1:0));
+      runtimeFailures:weight(_failures)+(sample.success&&sample.failed?1:0));
   }
 }
 

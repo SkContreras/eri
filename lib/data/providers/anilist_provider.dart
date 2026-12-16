@@ -19,6 +19,10 @@ enum AnilistMediaListStatus {
   repeating,
 }
 
+class AniListEditRejected extends StateError {
+  AniListEditRejected(super.message);
+}
+
 class AniListProvider {
   static final collectionChanges = ValueNotifier<int>(0);
 
@@ -236,6 +240,18 @@ class AniListProvider {
     return collectionData;
   }
 
+  static void _checkEditResponse(dynamic response) {
+    final errors = response is Map ? response['errors'] : null;
+    if (errors is! List || errors.isEmpty) return;
+    for (final issue in errors.whereType<Map<Object?, Object?>>()) {
+      final status = int.tryParse(issue['status'].toString());
+      if (status == 401 || status == 429 || (status != null && status >= 500)) {
+        throw StateError('AniList account or service unavailable');
+      }
+    }
+    throw AniListEditRejected('AniList rejected this edit');
+  }
+
   static Future<int?> _animeListEntry(
     int mediaId, String token, CancelToken cancelToken,
   ) async {
@@ -245,15 +261,16 @@ class AniListProvider {
       accessToken: token,
       cancelToken: cancelToken,
     );
+    _checkEditResponse(data);
     final media = data['data']?['Media'];
-    if (data['errors'] != null || media is! Map || media['id'] != mediaId ||
+    if (media is! Map || media['id'] != mediaId ||
         !media.containsKey('mediaListEntry')) {
-      throw StateError('AniList could not confirm the anime');
+      throw AniListEditRejected('AniList could not confirm the anime');
     }
     final entry = media['mediaListEntry'];
     if (entry == null) return null;
     final id = entry is Map ? entry['id'] : null;
-    if (id is! int || id <= 0) throw StateError('Invalid AniList entry');
+    if (id is! int || id <= 0) throw AniListEditRejected('Invalid AniList entry');
     return id;
   }
 
@@ -269,8 +286,9 @@ class AniListProvider {
       accessToken: token,
       cancelToken: cancelToken,
     );
+    _checkEditResponse(saved);
     if (saved['data']?['SaveMediaListEntry']?['id'] is! int) {
-      throw StateError('AniList did not save the anime');
+      throw AniListEditRejected('AniList did not save the anime');
     }
     return true;
   }
@@ -287,8 +305,9 @@ class AniListProvider {
       accessToken: token,
       cancelToken: cancelToken,
     );
-    if (deleted['errors'] != null || deleted['data']?['DeleteMediaListEntry']?['deleted'] != true) {
-      throw StateError('AniList did not remove the anime');
+    _checkEditResponse(deleted);
+    if (deleted['data']?['DeleteMediaListEntry']?['deleted'] != true) {
+      throw AniListEditRejected('AniList did not remove the anime');
     }
     return true;
   }
@@ -373,15 +392,16 @@ class AniListProvider {
       );
     }
 
+    // A progress edit should preserve the account's existing privacy setting.
+    if (isPrivate != null) queryList.add("private:$isPrivate");
     final queryStr = queryList.join(",");
 
     final queryString = """mutation{
-    SaveMediaListEntry(status:${mediaListStatusToQuery(status)},private:${isPrivate ?? false},$queryStr){
+    SaveMediaListEntry(status:${mediaListStatusToQuery(status)},$queryStr){
         id
       }
     }""";
 
-    debugPrint(queryString);
     final res = await postRequest(queryString: queryString);
     final savedId = res["data"]?["SaveMediaListEntry"]?["id"];
     if (savedId == null) throw StateError('AniList did not confirm the saved entry');
@@ -440,9 +460,8 @@ class AniListProvider {
   }
 }
 """;
-    // debugPrint(query);
     final res = await postRequest(queryString: query);
-    debugPrint(res.toString());
+    if (res is! Map || res['errors'] != null) return null;
     final Object? media = res["data"]?["Media"];
     return media is Map<String, Object?> ? media : null;
   }

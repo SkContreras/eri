@@ -60,12 +60,22 @@ class AniListLibraryEntry {
   };
 }
 
+/// The account remains usable, but these specific changes are still queued.
+class AniListChangesPending implements Exception {
+  AniListChangesPending(Iterable<int> ids) : mediaIds = List.unmodifiable(ids);
+  final List<int> mediaIds;
+}
+
 /// Synchronizes verified anime identities and keeps pending edits per account.
 class AniListLibrarySync {
   static final shared = AniListLibrarySync();
   static const libraryKey = 'sameeri.anilist.library.v1';
   static const pendingKey = 'sameeri.anilist.pending.v1';
-  static const _knownKey = 'sameeri.anilist.known.v1';
+  static const knownKey = 'sameeri.anilist.known.v1';
+
+  Object? _indexedPending, _indexedKnown;
+  Map<int, bool> _pendingById = const {};
+  Set<int> _knownById = const {};
 
   String? _activeToken;
   CancelToken? _cancellation;
@@ -104,7 +114,7 @@ class AniListLibrarySync {
     if (!connected || AniListProvider.userid.isEmpty) return const [];
     final owner = AniListProvider.userid;
     final allowAdult = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
-    final pending = _pending(owner);
+    final pending = _pendingIndex(owner);
     return _storedEntries(owner).values
         .where(
           (entry) => (allowAdult || !entry.adult) && pending[entry.id] != false,
@@ -117,28 +127,38 @@ class AniListLibrarySync {
   bool isSaved(int? mediaId, {required bool locally}) {
     final owner = AniListProvider.userid;
     if (mediaId == null || !connected || owner.isEmpty) return locally;
-    final pending = _pending(owner)[mediaId];
+    final pending = _pendingIndex(owner)[mediaId];
     if (pending != null) return pending;
     return _storedEntries(owner).containsKey(mediaId) ||
         (locally && !_knownRemotely(owner, mediaId));
   }
 
   bool _knownRemotely(String owner, int mediaId) {
-    final stored = _settingsMap(_knownKey)[owner];
-    return stored is List && stored.contains(mediaId);
+    final stored = _settingsMap(knownKey)[owner];
+    if (!identical(stored, _indexedKnown)) {
+      _indexedKnown = stored;
+      _knownById = stored is List ? stored.whereType<int>().toSet() : const {};
+    }
+    return _knownById.contains(mediaId);
   }
 
   Set<int> _known(String owner) {
-    final stored = _settingsMap(_knownKey)[owner];
+    final stored = _settingsMap(knownKey)[owner];
     return {
       if (stored is List) ...stored.whereType<int>(),
       ..._storedEntries(owner).keys,
     };
   }
 
-  Map<int, bool> _pending(String owner) {
+  // Hive replaces the account value on every write. Keep a read-only
+  // projection for all cards and take a copy only when editing the queue.
+  Map<int, bool> _pending(String owner) => Map.of(_pendingIndex(owner));
+
+  Map<int, bool> _pendingIndex(String owner) {
     final raw = _settingsMap(pendingKey)[owner];
-    return {
+    if (identical(raw, _indexedPending)) return _pendingById;
+    _indexedPending = raw;
+    return _pendingById = {
       // Older versions stored a list of additions.
       if (raw is List)
         for (final id in raw.whereType<int>())
@@ -249,11 +269,10 @@ class AniListLibrarySync {
         token == AniListProvider.anilistToken &&
         owner == AniListProvider.userid &&
         !cancellation.isCancelled;
-    Object? pushError;
-    StackTrace? pushStack;
+    final rejected = <int, bool>{};
     final confirmed = <int>{};
     var collectionChanged = false;
-    for (final edit in _pending(owner).entries.take(20)) {
+    for (final edit in _pendingIndex(owner).entries.take(20)) {
       if (!current()) return;
       try {
         final changed = edit.value
@@ -270,10 +289,20 @@ class AniListLibrarySync {
         collectionChanged = collectionChanged || changed;
         if (!current()) return;
         confirmed.add(edit.key);
-      } catch (error, stack) {
-        pushError = error;
-        pushStack = stack;
-        break;
+      } catch (error) {
+        if (!current()) return;
+        // A network outage, revoked token or rate limit affects the whole
+        // batch. Only an item-specific rejection can be skipped safely.
+        final status = error is DioException ? error.response?.statusCode : null;
+        if (error is DioException && status == 400 &&
+            error.response?.data.toString().toLowerCase().contains('invalid token') == true) {
+          rethrow;
+        }
+        if (error is! AniListEditRejected &&
+            !const {400, 403, 404, 422}.contains(status)) {
+          rethrow;
+        }
+        rejected[edit.key] = edit.value;
       }
     }
     if (!current()) return;
@@ -298,6 +327,14 @@ class AniListLibrarySync {
     for (final id in confirmed) {
       if (queued[id] == entries.containsKey(id)) queued.remove(id);
     }
+    // Move failed edits behind unattempted work, even if all 20 failed.
+    // Do not reorder or erase a newer toggle on the same title.
+    for (final edit in rejected.entries) {
+      if (queued[edit.key] == edit.value) {
+        queued.remove(edit.key);
+        queued[edit.key] = edit.value;
+      }
+    }
     final pendingByOwner = Map.of(_settingsMap(pendingKey));
     if (queued.isEmpty) {
       pendingByOwner.remove(owner);
@@ -305,7 +342,7 @@ class AniListLibrarySync {
       pendingByOwner[owner] = queued;
     }
     await JiruHubStorage.settings.putAll({
-      _knownKey: {..._settingsMap(_knownKey), owner: known.toList()},
+      knownKey: {..._settingsMap(knownKey), owner: known.toList()},
       libraryKey: {
         'owner': owner,
         'entries': entries.values.map((entry) => entry.toRecord()).toList(),
@@ -317,6 +354,8 @@ class AniListLibrarySync {
       _lastRefresh = DateTime.now();
       if (collectionChanged) AniListProvider.collectionChanges.value++;
     }
-    if (pushError != null) Error.throwWithStackTrace(pushError, pushStack!);
+    if (current() && rejected.isNotEmpty) {
+      throw AniListChangesPending(rejected.keys);
+    }
   }
 }

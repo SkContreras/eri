@@ -216,7 +216,7 @@ class _WatchingHistoryState extends State<WatchingHistory>
       );
       if (approved != true || !mounted) return;
     }
-    if (!_all.contains(entry)) return;
+    if (!_results.contains(entry)) return;
     setState(() => _busy = true);
     try {
       await widget.onChange(entry, remove);

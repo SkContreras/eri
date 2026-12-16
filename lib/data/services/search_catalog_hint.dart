@@ -123,7 +123,9 @@ class SearchCatalogHint {
       (structure?.sourceTitleMatches(release, detail.title) ??
           release.exactTitle(detail.title)) &&
       release.agreesWithDate(releaseDate) &&
-      release.agreesWithCount(reportedCount);
+      (release.agreesWithCount(reportedCount) ||
+          structure != null && structure.seed.id == release.id &&
+              structure.matchesWholePlaylist(detail, reportedCount: reportedCount));
 
   /// One consistency guard for online and offline publication. A graph may
   /// validate an explicit whole-season alias, but never a different ID/date.

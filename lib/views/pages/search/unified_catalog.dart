@@ -169,6 +169,61 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         source.runitme.extension.package == match.source.package &&
         (source.result?.any((item) => item.url == match.item.url) ?? false));
 
+  /// Resolve the displayed release first. Source rankings cannot turn a
+  /// series cover into another season, even with an empty or partial query.
+  int? _displayRelease(CatalogDisplayGroup group) {
+    if (group.matches.first.source.type != ExtensionType.bangumi) return null;
+    final wanted = widget.preferredAnimeId;
+    if (wanted != null && wanted > 0) return wanted;
+    final exact = group.exactReleaseFor(widget.query);
+    if (exact != null) return exact;
+    if (!group.verified) return null;
+    final ids = group.matches.map(group.releaseFor).whereType<int>().toSet();
+    if (ids.contains(group.canonicalRoot)) return group.canonicalRoot;
+    return ids.isEmpty ? null : ids.reduce((a, b) => a < b ? a : b);
+  }
+
+  /// Use one decision for the hover cache and for navigation. Only navigation
+  /// needs to recheck membership in the live results after access changes.
+  ({CatalogMatch? target, String? error}) _select(
+      CatalogDisplayGroup group, Iterable<CatalogMatch> available, int? release) {
+    final preference = UnifiedCatalogStore.preference(
+      group.canonicalRoot ?? (group.verified ? release : null),
+    );
+    final manual = !bySource && group.matches.first.source.type == ExtensionType.bangumi &&
+        preference.mode == SourceMode.manual;
+    CatalogMatch? best;
+    var bestScore = double.negativeInfinity;
+    var matched = false;
+    for (final match in available) {
+      if (release != null && group.releaseFor(match) != release) continue;
+      if (!DiscoverNavigation.valid(match.item.url)) continue;
+      matched = true;
+      final source = match.source;
+      if (manual && source.package != preference.package) continue;
+      final observation = UnifiedCatalogStore.observation(source.package, source.version);
+      final preferred = source.package == preference.package &&
+          preference.mode == SourceMode.favorite;
+      final score = SourceScore.evaluate(observation).value(preference.mode) +
+          (preferred ? 2 : 0);
+      if (best == null || score > bestScore ||
+          (score == bestScore && _compareDestination(match, best) < 0)) {
+        best = match;
+        bestScore = score;
+      }
+    }
+    if (best != null) return (target: best, error: null);
+    final error = matched && manual ? 'search.manual-source-unavailable'
+        : widget.preferredAnimeId != null ? 'search.release-mismatch'
+        : 'detail.catalog-unavailable';
+    return (target: null, error: error);
+  }
+
+  int _compareDestination(CatalogMatch a, CatalogMatch b) {
+    final package = a.source.package.compareTo(b.source.package);
+    return package != 0 ? package : a.item.url.compareTo(b.item.url);
+  }
+
   Future<void> _open(CatalogDisplayGroup group) async {
     if (_opening || !mounted) return;
     final projection = _projection;
@@ -191,52 +246,11 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     if (available.isEmpty) return;
     _opening = true;
     try {
-      final wanted = widget.preferredAnimeId;
-      final releaseMatch = wanted != null &&
-              group.matches.any((match) => group.releaseFor(match) == wanted)
-          ? wanted
-          : group.exactReleaseFor(widget.query);
-      final candidates = releaseMatch == null
-          ? available
-          : available.where((match) => group.releaseFor(match) == releaseMatch).toList();
-      if (candidates.isEmpty) {
-        await _showUnavailable('detail.catalog-unavailable'.i18n);
+      final choice = _select(group, available, _displayRelease(group));
+      final selected = choice.target;
+      if (selected == null) {
+        await _showUnavailable(choice.error!.i18n);
         return;
-      }
-      final preference = UnifiedCatalogStore.preference(
-        group.canonicalRoot ??
-            (group.verified ? group.releaseFor(candidates.first) : null),
-      );
-      final manual = !bySource && candidates.first.source.type == ExtensionType.bangumi &&
-          preference.mode == SourceMode.manual;
-      final eligible = manual
-          ? candidates.where((match) => match.source.package == preference.package).toList()
-          : candidates;
-      if (eligible.isEmpty) {
-        await _showUnavailable('search.manual-source-unavailable'.i18n);
-        return;
-      }
-
-      double score(CatalogMatch match) {
-        final source = match.source;
-        final observation = UnifiedCatalogStore.observation(
-          source.package,
-          source.version,
-        );
-        final preferred = source.package == preference.package &&
-            preference.mode == SourceMode.favorite;
-        return SourceScore.evaluate(observation).value(preference.mode) +
-            (preferred ? 2 : 0);
-      }
-
-      var selected = eligible.first;
-      var bestScore = score(selected);
-      for (final candidate in eligible.skip(1)) {
-        final candidateScore = score(candidate);
-        if (candidateScore > bestScore) {
-          selected = candidate;
-          bestScore = candidateScore;
-        }
       }
       if (!mounted || !_available(selected)) return;
       final location = DiscoverNavigation.detailLocation(
@@ -566,16 +580,26 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     gridDelegate: delegate,
     delegate: SliverChildBuilderDelegate((context, index) {
       final group = groups[index];
-      final first = group.matches.first;
-      final art = group.matches.firstWhere((m) => PublicCoverRequest.url(m.item.cover) != null, orElse: () => first);
-      final count = group.sourceCount;
+      final release = _displayRelease(group);
+      final choice = _select(group, group.matches, release);
+      final target = choice.target;
+      final displayed = release == null
+          ? group.matches
+          : group.matches.where((row) => group.releaseFor(row) == release).toList();
+      final matches = displayed.isEmpty ? group.matches : displayed;
+      final first = target ?? matches.first;
+      final art = matches.firstWhere((m) => PublicCoverRequest.url(m.item.cover) != null,
+          orElse: () => first);
+      final count = matches.map((m) => m.source.package).toSet().length;
+      final title = release == group.canonicalRoot && displayed.isNotEmpty
+          ? group.canonicalTitle ?? first.item.title : first.item.title;
       return MediaPoster(key: ValueKey((first.source.package, first.item.url)),
-        detailTarget: (first.source.package, first.item.url),
-        title: group.canonicalTitle??first.item.title, cover: art.item.cover, headers: art.item.headers,
+        detailTarget: target == null ? null : (target.source.package, target.item.url),
+        title: title, cover: art.item.cover, headers: art.item.headers,
         paletteCache: _paletteEnabled ? _paletteCache : null,
         ambient: _paletteEnabled ? _ambient : null, lightingSession: _lightingSession,
         subtitle: count > 1
-          ? '$count ${(group.possible ? 'search.possible-sources' : 'search.sources').i18n}'
+          ? '$count ${(group.verified ? 'search.sources' : 'search.possible-sources').i18n}'
           : first.source.name, onTap: () => _open(group));
     }, childCount: groups.length, addAutomaticKeepAlives: false),
   );
@@ -632,7 +656,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       _bindingGeneration = bindingGeneration;
       _accessGeneration = access;
       _projection = CatalogProjection(rows, allTitles: catalog.titles,
-          series: _series, bindings: _bindings);
+          series: _series, bindings: _bindings, localEvidence: widget.localEvidence);
     }
     final projection = _projection!;
     final activeFilters = tag != null || year != null;

@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:dio/dio.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/services/extension_repository.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -27,13 +27,14 @@ class ExtensionCard extends StatefulWidget {
     this.url,
     this.digest,
     this.bundled = false,
+    this.officialIndex = false,
     this.webSite,
     this.license,
     this.description,
   });
   final String? icon;
   final String? url, digest;
-  final bool bundled;
+  final bool bundled, officialIndex;
   final String name;
   final String version;
   final String package;
@@ -76,20 +77,34 @@ class _ExtensionCardState extends State<ExtensionCard> {
           card.url ??
           '${JiruHubStorage.getSetting(SettingKey.jiruhubRepoUrl)}/repo/${card.package}.js';
       final digest = card.digest;
-      var script = digest == null
-          ? utf8.decode(
-              (await dio.get<List<int>>(
-                url,
-                options: Options(responseType: ResponseType.bytes),
-              )).data!,
-            )
-          : await ExtensionRepository.readScript({
-              'package': card.package,
-              'version': card.version,
-              'sha256': digest,
-              'url': url,
-              'nsfw': card.nsfw,
-            }, client: card.bundled ? null : dio);
+      late String script;
+      if (card.officialIndex) {
+        if (digest == null ||
+            url !=
+                '${ExtensionRepository.official}/extensions/${card.package}.js') {
+          throw const FormatException('Missing catalog verification');
+        }
+        script = await ExtensionRepository.readScript({
+          'package': card.package,
+          'version': card.version,
+          'sha256': digest,
+          'url': url,
+          'nsfw': card.nsfw,
+        }, client: card.bundled ? null : dio);
+      } else {
+        // The author controls both a custom index and its checksums.
+        // A checksum here checks the download, never the author's identity.
+        script = await PublicSourcePage.readScript(url);
+        if (digest != null) {
+          script = ExtensionRepository.verifiedScript(
+            package: card.package,
+            version: card.version,
+            bytes: utf8.encode(script),
+            digest: digest,
+            adult: card.nsfw,
+          );
+        }
+      }
       if (!mounted) return;
       // Inject metadata header if missing (e.g. CDN cache serving old file)
       if (digest == null &&
@@ -118,11 +133,13 @@ class _ExtensionCardState extends State<ExtensionCard> {
       }
       // Installation handles its own error dialog. Download and verification
       // failures occur before that point and need a separate message.
-      try {
-        await ExtensionUtils.installByScript(script, context);
-      } catch (_) {
+      if (!await ExtensionUtils.installByScript(
+        script,
+        context,
+        origin: Uri.tryParse(url),
+        officialIndex: card.officialIndex,
+      ))
         return;
-      }
       isInstall = true;
       hasUpgrade = false;
     } catch (error) {

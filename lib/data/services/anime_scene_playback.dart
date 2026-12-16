@@ -12,6 +12,7 @@ import 'package:jiruhub/data/services/episode_ordinal.dart' show episodeEdition;
 import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
@@ -83,6 +84,7 @@ class ScenePlaybackIntent {
           linkedId,
           verifiedId,
         ].whereType<int>().any((id) => id > 0 && id != anilistId) ||
+        detail.anilistId != null && detail.anilistId != anilistId ||
         !AnimeScenePlayback._matchesTitle(detail.title, aliases, year) ||
         AnimeScenePlayback._conflictingArtwork(detail.cover, anilistId)) {
       return null;
@@ -105,7 +107,13 @@ class ScenePlaybackDestination {
     required this.package,
     required this.url,
     required this.intent,
+    this.hint,
   });
+
+  /// Preserve the extension listing when a song or a shared link opens
+  /// the detail page without starting a specific episode. A catalog lookup
+  /// must still be revalidated against that page's current source.
+  final SearchCatalogHint? hint;
   final String package, url;
   final ScenePlaybackIntent intent;
   bool get canAutoPlay => intent.canAutoPlay;
@@ -360,6 +368,7 @@ abstract final class AnimeScenePlayback {
           timeout,
         );
         if (!active() ||
+            detail.anilistId != null && detail.anilistId != match.anilistId ||
             !_matchesTitle(detail.title, aliases, metadata?.year) ||
             _conflictingArtwork(detail.cover, match.anilistId) ||
             !(detail.episodes?.any(
@@ -380,6 +389,11 @@ abstract final class AnimeScenePlayback {
         return ScenePlaybackDestination(
           package: package,
           url: url,
+          hint: SearchCatalogHint.fromSource(
+            source: runtime.extension,
+            item: candidates.values.single,
+            releaseId: match.anilistId,
+          ),
           intent: ScenePlaybackIntent(
             anilistId: match.anilistId,
             aliases: aliases,

@@ -91,6 +91,12 @@ const desktopTabs = [
   '/downloads', '/identify', '/favorites', '/music', '/news', '/community',
 ];
 
+/// A push keeps the location of its original tab in the shell state.
+/// Only the top route may own the full-size video surface.
+bool musicLibraryVisible(GoRouter router) =>
+    router.routerDelegate.currentConfiguration.matches.lastOrNull
+        ?.matchedLocation == '/music';
+
 Page<void> desktopTabPage(GoRouterState state, Widget child) {
   final index = desktopTabs.indexOf(state.uri.path);
   // go_router gives each imperative push its own key. Keep it so a filtered
@@ -100,6 +106,6 @@ Page<void> desktopTabPage(GoRouterState state, Widget child) {
   }
   return NoTransitionPage<void>(
     key: const ValueKey('desktop-tabs'),
-    child: RetainedTabs(index: index, retain: const {0, 1, 7, 9}, child: child),
+    child: RetainedTabs(index: index, retain: const {0, 1, 7, 8, 9}, child: child),
   );
 }

@@ -25,7 +25,7 @@ Al activar el seguimiento o la sincronización, los cambios en tu biblioteca, tu
 
 En las versiones de escritorio compatibles, **Discord Rich Presence** permite que otras personas vean tu actividad según tus ajustes de Discord. La función está desactivada al instalar Eri. Para usarla necesitas el cliente de escritorio de Discord y una cuenta que cumpla las [Condiciones de Discord](https://discord.com/terms).
 
-En **Ajustes → Siguiendo → Discord Rich Presence** puedes ocultar los detalles del episodio, desactivar la portada, decidir si se incluyen las descargas o apagar la integración. Consulta la [Política de Privacidad de Eri](./politica-de-privacidad.md) antes de compartir tu actividad.
+En **Ajustes → Cuentas vinculadas → Actividad en Discord** puedes ocultar los detalles del episodio, desactivar la portada, decidir si se incluyen las descargas o apagar la integración. Consulta la [Política de Privacidad de Eri](./politica-de-privacidad.md) antes de compartir tu actividad.
 
 ## 4. Disponibilidad y cambios
 

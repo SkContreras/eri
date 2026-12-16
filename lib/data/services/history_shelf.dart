@@ -19,6 +19,8 @@ class HistoryEntry {
 
   final History history;
   final Set<CatalogSourceKey> sources;
+  // Only groups with multiple distinct sources need extra projections.
+  List<HistoryEntry>? _copies;
   final int? position, total;
   bool get video => history.type == ExtensionType.bangumi;
   bool get hasTotal => (total ?? 0) > 0;
@@ -43,20 +45,27 @@ class HistoryEntry {
   }) {
     final index = rootFor == null ? UnifiedCatalogStore.destinationIndex() : null;
     final groups = <Object, HistoryEntry>{};
-    for (final h in rows) {
+    final seen = <(ExtensionType, CatalogSourceKey)>{};
+    final recent = rows.toList()..sort((a, b) => b.date.compareTo(a.date));
+    for (final h in recent) {
       final source = (package: h.package, url: h.url);
-      final root = h.type != ExtensionType.bangumi
+      if (!seen.add((h.type, source))) continue;
+      final release = h.type != ExtensionType.bangumi
           ? null
-          : rootFor == null ? index![source]?.root : rootFor(h);
-      final Object key = root != null && root > 0 ? root : (h.type, source);
+          : rootFor == null
+              ? (h is RestoredPlaybackHistory ? h.timeline?.key.releaseId : null)
+                  ?? index![source]?.release
+              : rootFor(h);
+      final Object key = release != null && release > 0 ? release : (h.type, source);
       final previous = groups[key];
-      if (previous == null || h.date.isAfter(previous.history.date)) {
-        groups[key] = HistoryEntry(h)..sources.addAll(previous?.sources ?? const <CatalogSourceKey>{});
+      if (previous == null) {
+        groups[key] = HistoryEntry(h);
       } else {
         previous.sources.add(source);
+        (previous._copies ??= []).add(HistoryEntry(h));
       }
     }
-    return groups.values.toList()..sort(_recent);
+    return groups.values.toList();
   }
 
   static int _recent(HistoryEntry a, HistoryEntry b) =>
@@ -69,7 +78,7 @@ class HistoryEntry {
     bool byProgress = false,
   }) {
     final search = query.trim().toLowerCase();
-    final matches = entries.where((entry) {
+    bool matchesFilter(HistoryEntry entry) {
       if (type != null && entry.history.type != type) return false;
       if (search.isNotEmpty && !entry._search.contains(search)) return false;
       return switch (filter) {
@@ -80,12 +89,32 @@ class HistoryEntry {
         HistoryFilter.short => entry.video && !entry.finished &&
             (entry.remaining ?? 600) < 600,
       };
-    }).toList();
+    }
+    final matches = <HistoryEntry>[];
+    for (final entry in entries) {
+      final copies = entry._copies;
+      if (copies == null || (search.isEmpty && filter == null)) {
+        if (matchesFilter(entry)) matches.add(entry);
+        continue;
+      }
+      // The visible progress, resume target and destructive actions must all
+      // refer to the same matching sources, never a hidden season or alias.
+      final selected = [entry, ...copies].where(matchesFilter);
+      HistoryEntry? match;
+      for (final candidate in selected) {
+        final h = candidate.history;
+        match ??= HistoryEntry(h);
+        match.sources.add((package: h.package, url: h.url));
+      }
+      if (match != null) matches.add(match);
+    }
     if (byProgress) {
       matches.sort((a, b) {
         final order = (b.fraction ?? -1).compareTo(a.fraction ?? -1);
         return order == 0 ? _recent(a, b) : order;
       });
+    } else if (filter != null || search.isNotEmpty) {
+      matches.sort(_recent);
     }
     return matches;
   }

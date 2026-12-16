@@ -8,6 +8,28 @@ final _openFailure = RegExp(
   caseSensitive: false,
 );
 
+/// Sampled by the existing one-second playback timer. A paused player,
+/// seek or episode change must never contribute to a stall.
+class EpisodeStallMonitor {
+  Duration? _previous;
+  int _unchanged = 0;
+
+  void reset() {
+    _previous = null;
+    _unchanged = 0;
+  }
+
+  bool stalled(Duration position) {
+    if (_previous != position) {
+      _previous = position;
+      _unchanged = 0;
+    } else {
+      _unchanged++;
+    }
+    return _unchanged == 15;
+  }
+}
+
 /// Observe readiness instead of quantizing successful starts to 100 ms.
 /// Attach the error listener before open, but only inspect frames after open
 /// has reset the previous media. The timer only guards silent cancellations.
@@ -34,7 +56,7 @@ class _OpenProbe {
     if (!_result.isCompleted) _result.complete(ready);
   }
 
-  Future<bool> wait(Duration timeout, {required bool paused}) {
+  Future<bool> wait(Duration timeout, {required bool paused, Duration after = Duration.zero}) {
     void check(Object? _) {
       if (!active() || rejected) {
         _finish(false);
@@ -42,7 +64,7 @@ class _OpenProbe {
       }
       final state = player.state;
       final time = paused ? state.duration : state.position;
-      if (time > Duration.zero && EpisodeMediaInfo.frame(state.videoParams) != null) {
+      if (time > after && EpisodeMediaInfo.frame(state.videoParams) != null) {
         _finish(true);
       }
     }
@@ -105,6 +127,7 @@ Future<bool> reopenEpisodeStream(
   required Duration originalDuration,
   required bool resume,
   bool Function()? canResume,
+  bool verifyProgress = false,
   required void Function() onSeek,
   required bool Function() active,
   Duration timeout = const Duration(seconds: 8),
@@ -130,7 +153,21 @@ Future<bool> reopenEpisodeStream(
       await player.seek(position);
     }
     if (!active() || probe.rejected) return false;
-    if (resume && (canResume?.call() ?? true)) await player.play();
+    if (resume && (canResume?.call() ?? true)) {
+      await player.play();
+      if (verifyProgress) {
+        // A decoded poster or the seek event alone cannot establish recovery.
+        final progress = _OpenProbe(player, active);
+        try {
+          if (!await progress.wait(timeout, paused: false,
+              after: position + const Duration(milliseconds: 250))) {
+            return false;
+          }
+        } finally {
+          await progress.close();
+        }
+      }
+    }
     opened = active() && !probe.rejected;
     return opened;
   } catch (_) {

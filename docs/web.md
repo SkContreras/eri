@@ -19,6 +19,12 @@ Los títulos y portadas del catálogo provienen de AniList. Algunas sinopsis est
 - El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas admitidas son `u`, `amigos`, `sala` y `anime`. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
 - La edición portátil puede utilizar las opciones de pegado en la aplicación. En Linux la migración automática de accesos directos conserva cualquier lanzador modificado a mano.
 
+## Publicación en GitHub Pages
+
+La [web del repositorio](https://skcontreras.github.io/eri/) incluye el catálogo, Mis listas, Amigos y Unirse a sala. Los guardados locales pertenecen al navegador y al sitio donde se crearon. Para compartir perfiles, salas, títulos, episodios y publicaciones, la aplicación conserva los enlaces de Vercel.
+
+Para actualizar la web del repositorio con los mismos recursos, ejecuta `node tools/watch_party/build_pages.mjs` desde la raíz. El resultado queda en `build/eri-pages`. Copia su contenido sobre la raíz de la rama `gh-pages` sin borrar los directorios `privacidad`, `condiciones` y `legal` ni los recursos de esos documentos. Comprueba las rutas bajo `/eri/` antes de publicar. Las funciones de servidor se despliegan por separado en Vercel.
+
 ## Desarrollo y publicación en Vercel
 
 Se usa [tools/watch_party/invite](../tools/watch_party/invite), con los recursos compartidos de [assets/community](../assets/community). Necesitas Node 24 o posterior e ImageMagick 7 para preparar el sitio. Desde la raíz del repositorio, ejecuta lo siguiente.

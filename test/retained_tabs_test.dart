@@ -7,6 +7,48 @@ import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 import 'package:jiruhub/views/widgets/shell/window_geometry.dart';
 
 void main() {
+  testWidgets('music passes the surface to the mini player on pushed details', (tester) async {
+    var fullSize = false;
+    late final GoRouter router;
+    router = GoRouter(routes: [
+      ShellRoute(
+        builder: (_, __, child) {
+          fullSize = musicLibraryVisible(router);
+          return Material(child: child);
+        },
+        routes: [
+          for (final path in ['/', '/music', '/search', '/detail'])
+            GoRoute(
+              path: path,
+              pageBuilder: (_, state) => desktopTabPage(state, Text(path)),
+            ),
+        ],
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(fullSize, isFalse);
+    router.go('/music');
+    await tester.pumpAndSettle();
+    expect(fullSize, isTrue);
+    router.push('/detail?title=one');
+    await tester.pumpAndSettle();
+    expect(fullSize, isFalse);
+    router.push('/search?q=two');
+    await tester.pumpAndSettle();
+    expect(fullSize, isFalse);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(fullSize, isFalse);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(fullSize, isTrue);
+    router.go('/');
+    await tester.pumpAndSettle();
+    expect(fullSize, isFalse);
+  });
+
   testWidgets('Lazy tabs, pushed pages, focus, position and memory pressure', (tester) async {
     final starts = <String, int>{};
     final router = GoRouter(routes: [

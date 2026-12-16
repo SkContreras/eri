@@ -14,6 +14,15 @@ void main() {
       final raw = await File('index.json').readAsString();
       final repository = ExtensionRepository.parse(raw, base);
       expect(repository.entries, isNotEmpty);
+      expect(repository.officialIndex, isTrue);
+      expect(
+        ExtensionRepository.parse(raw, 'https://mirror.example').officialIndex,
+        isFalse,
+      );
+      expect(
+        ExtensionRepository.parse(raw, '$base-fork').officialIndex,
+        isFalse,
+      );
       for (final row in repository.entries) {
         final package = row['package'] as String;
         final file = 'extensions/$package.js';

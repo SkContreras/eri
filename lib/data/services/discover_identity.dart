@@ -7,8 +7,11 @@ typedef CatalogDestination = ({String package, String url});
 typedef CatalogMedia = Map<dynamic, dynamic>;
 
 class CatalogEvidence {
-  const CatalogEvidence({this.id, this.title, this.episodes,this.offlineId});
+  const CatalogEvidence({
+    this.id, this.title, this.episodes, this.offlineId, this.manual = false,
+  });
   final int? id;
+  final bool manual;
   // Local dataset corroboration is not a user-linked tracking ID.
   final int? offlineId;
   final String? title;

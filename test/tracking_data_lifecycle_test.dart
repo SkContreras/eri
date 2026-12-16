@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -8,7 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
+import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
+import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/views/dialogs/anilist_tracking_dialog.dart';
+import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/data/services/anilist_library_sync.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -16,6 +21,26 @@ import 'package:jiruhub/utils/request.dart' as network;
 import 'package:jiruhub/views/pages/tracking/anilist_more_page.dart';
 import 'package:jiruhub/views/pages/tracking/anilist_tracking_page.dart';
 import 'package:jiruhub/views/widgets/grid_item_tile.dart';
+
+// Avoid starting an extension and the real metadata pipeline in this UI test.
+class _TrackingDetail extends DetailPageController {
+  _TrackingDetail() : super(package: 'sample', url: '/first');
+  @override
+  Future<void> refreshFavorite() async {}
+}
+
+class _CountingMap extends MapView<int, bool> {
+  _CountingMap(super.map);
+  int visits = 0;
+
+  @override
+  Iterable<MapEntry<int, bool>> get entries sync* {
+    for (final item in super.entries) {
+      visits++;
+      yield item;
+    }
+  }
+}
 
 class _Settings extends Fake implements Box<dynamic> {
   final valuesByKey = <dynamic, dynamic>{};
@@ -213,6 +238,151 @@ void main() {
       );
     },
   );
+
+  for (final mode in ['save', 'different entry', 'changed user', 'changed season']) {
+    testWidgets('season progress validates the displayed release before $mode', (tester) async {
+      OfficialInstallment release(int id) => OfficialInstallment(
+        id: id, title: 'Series $id', aliases: ['Series $id'], format: 'TV',
+        count: 12, date: id == 77 ? '2024-04-01' : '2025-04-01',
+        finished: true, prequels: id == 77 ? {} : {77},
+        sequels: id == 77 ? {78} : {}, related: {},
+      );
+      final first = release(77);
+      final detail = _TrackingDetail()
+        ..aniListID.value = '77'
+        ..officialStructure.value = OfficialAnimeStructure.build(first, [first, release(78)]);
+      addTearDown(detail.onClose);
+      await detail.selectRelease(78);
+      await tester.pumpWidget(_app(AnilistTrackingDialog(
+        controller: detail,
+        anilistType: AnilistType.anime,
+        mediaId: detail.trackingMediaId,
+      )));
+      await _pumpRequests(tester);
+      expect(adapter.requests.single.query, contains('Media(id: 78)'));
+      expect(find.text('anilist.unbind'), findsNothing);
+      final confirm = find.byType(PlatformFilledButton);
+      expect(tester.widget<PlatformFilledButton>(confirm).onPressed, isNull);
+      if (mode == 'changed user') {
+        await settings.put(SettingKey.aniListToken, 'token-B');
+        await settings.put(SettingKey.aniListUserId, '43');
+      }
+      if (mode == 'changed season') await detail.selectRelease(77);
+      adapter.requests.single.answer({
+        'data': {
+          'Media': {
+            'id': 78,
+            'episodes': 12,
+            'mediaListEntry': {
+              'mediaId': mode == 'different entry' ? 77 : 78,
+              'status': 'CURRENT', 'progress': 4, 'score': 8, 'private': true,
+            },
+          },
+        },
+      });
+      await _pumpRequests(tester);
+      final button = tester.widget<PlatformFilledButton>(confirm);
+      if (mode == 'save') {
+        expect(button.onPressed, isNotNull);
+        button.onPressed!();
+        button.onPressed!();
+        await _pumpRequests(tester);
+        expect(adapter.requests, hasLength(2));
+        final mutation = adapter.requests.last.query;
+        expect(mutation, contains('SaveMediaListEntry'));
+        expect(mutation, contains('mediaId:78'));
+        expect(mutation, contains('progress:4'));
+        expect(mutation, isNot(contains('private:false')));
+        adapter.requests.last.answer({'data': {'SaveMediaListEntry': {'id': 52}}});
+        await _pumpRequests(tester);
+      } else {
+        expect(button.onPressed, isNull);
+        expect(find.text('anilist.progress-load-error'), findsOneWidget);
+        expect(adapter.requests, hasLength(1));
+      }
+      expect(detail.aniListID.value, '77');
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  test('a rejected save stays queued without blocking another title', () async {
+    final sync = AniListLibrarySync();
+    await settings.put(AniListLibrarySync.pendingKey, {
+      '42': {7: true, 8: true},
+      '99': {10: true},
+    });
+    final update = expectLater(sync.refresh(), throwsA(
+      isA<AniListChangesPending>().having((e) => e.mediaIds, 'IDs', [7]),
+    ));
+    for (final id in [7, 8]) {
+      await _flushRequestEvents();
+      expect(adapter.requests.last.options.data['variables'], {'mediaId': id});
+      adapter.requests.last.answer({
+        'data': {'Media': {'id': id, 'mediaListEntry': null}},
+      });
+      await _flushRequestEvents();
+      expect(adapter.requests.last.query, contains('SaveMediaListEntry'));
+      adapter.requests.last.answer(id == 7
+        ? {'errors': [{'status': 403}]}
+        : {'data': {'SaveMediaListEntry': {'id': 88}}});
+    }
+    await _flushRequestEvents();
+    expect(adapter.requests.last.query, contains('MediaListCollection'));
+    adapter.requests.last.answer(_collection(current: 1, firstId: 8));
+    await update;
+    expect(sync.entries.single.id, 8);
+    expect(settings.get(AniListLibrarySync.pendingKey), {
+      '42': {7: true},
+      '99': {10: true},
+    });
+  });
+
+  test('twenty rejected items rotate behind unattempted work', () async {
+    final sync = AniListLibrarySync();
+    await settings.put(AniListLibrarySync.pendingKey, {
+      '42': {for (var i = 1; i <= 21; i++) i: false},
+    });
+    final result = expectLater(sync.refresh(), throwsA(isA<AniListChangesPending>()));
+    for (var i = 1; i <= 20; i++) {
+      await _flushRequestEvents();
+      expect(adapter.requests.last.options.data['variables'], {'mediaId': i});
+      adapter.requests.last.answer({'errors': [{'status': 404}]});
+    }
+    await _flushRequestEvents();
+    adapter.requests.last.answer(_collection());
+    await result;
+    final queued = settings.get(AniListLibrarySync.pendingKey)['42'] as Map;
+    expect(queued.keys, [21, for (var i = 1; i <= 20; i++) i]);
+  });
+
+  test('a rate limit stops the batch and leaves the queue intact', () async {
+    final sync = AniListLibrarySync();
+    final edits = {'42': {7: false, 8: true}};
+    await settings.put(AniListLibrarySync.pendingKey, edits);
+    final result = expectLater(sync.refresh(), throwsStateError);
+    await _flushRequestEvents();
+    adapter.requests.single.answer({'errors': [{'status': 429}]});
+    await result;
+    expect(adapter.requests, hasLength(1));
+    expect(settings.get(AniListLibrarySync.pendingKey), edits);
+  });
+
+  test('account edits and known IDs are indexed once and invalidated by writes', () async {
+    final sync = AniListLibrarySync();
+    final edits = _CountingMap({for (var i = 1; i <= 100; i++) i: true});
+    await settings.put(AniListLibrarySync.pendingKey, {'42': edits});
+    await settings.put(AniListLibrarySync.knownKey, {'42': [101]});
+    for (var i = 1; i <= 1000; i++) {
+      expect(sync.isSaved(i, locally: true), i != 101);
+    }
+    expect(edits.visits, 100);
+    await settings.put(AniListLibrarySync.pendingKey, {'42': {1: false}});
+    await settings.put(AniListLibrarySync.knownKey, {'42': [102]});
+    expect(sync.isSaved(1, locally: true), isFalse);
+    expect(sync.isSaved(101, locally: true), isTrue);
+    expect(sync.isSaved(102, locally: true), isFalse);
+  });
 
   test(
     'a favorite creates a Planning entry and refreshes only its account mirror',

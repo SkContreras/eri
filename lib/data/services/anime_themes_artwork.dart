@@ -5,6 +5,12 @@ import 'dart:typed_data';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 
+class _ArtworkRequest {
+  final scope = DiscoverCancellation();
+  late final Future<Uint8List?> image;
+  int listeners = 0;
+}
+
 /// Creates a still without starting or seeking the music player. Only a bounded
 /// prefix of the public AnimeThemes WebM reaches the local decoder.
 class AnimeThemesArtwork {
@@ -18,6 +24,7 @@ class AnimeThemesArtwork {
     operationTimeout: _timeout,
   );
   final _frames = <Uri, Uint8List>{};
+  final _pending = <Uri, _ArtworkRequest>{};
   bool _decoderMissing = false;
 
   Future<Uint8List?> load(AnimeTheme theme, DiscoverCancellation scope) async {
@@ -30,13 +37,38 @@ class AnimeThemesArtwork {
         !video.path.endsWith('.webm')) {
       return null;
     }
+    if (scope.cancelled) return null;
+    final cached = _frames.remove(video);
+    if (cached != null) {
+      _frames[video] = cached;
+      return cached;
+    }
+    // The player, queue and gallery can request the same frame in one build.
+    // Share the small capture until its last visible subscriber goes away.
+    final job = _pending.putIfAbsent(video, () {
+      final request = _ArtworkRequest();
+      request.image = _captureOnce(video, request.scope).whenComplete(() {
+        if (identical(_pending[video], request)) _pending.remove(video);
+      });
+      return request;
+    });
+    job.listeners++;
+    final cancelled = Completer<Uint8List?>();
+    final detach = scope.onCancel((_) => cancelled.complete(null));
+    try {
+      return await Future.any([job.image, cancelled.future]);
+    } finally {
+      detach();
+      if (--job.listeners == 0 && identical(_pending[video], job)) {
+        _pending.remove(video);
+        job.scope.cancel();
+      }
+    }
+  }
+
+  Future<Uint8List?> _captureOnce(Uri video, DiscoverCancellation scope) async {
     try {
       return await _scheduler.schedule<Uint8List?>(video, scope, () async {
-        final cached = _frames.remove(video);
-        if (cached != null) {
-          _frames[video] = cached;
-          return cached;
-        }
         if (_decoderMissing) return null;
         final operation = DiscoverCancellation.current!;
         final bytes = await _capture(video, operation);

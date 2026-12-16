@@ -217,7 +217,6 @@ void main() {
     'Discord opens a clean inbox and the code stays in the clipboard',
     (tester) async {
       final session = _Hosting();
-      const launcher = MethodChannel('plugins.flutter.io/url_launcher');
       final messenger = tester.binding.defaultBinaryMessenger;
       String? copied;
       String? destination;
@@ -227,17 +226,20 @@ void main() {
         }
         return null;
       });
-      messenger.setMockMethodCallHandler(launcher, (call) async {
-        destination =
-            (call.arguments as Map<Object?, Object?>)['url'] as String;
-        return true;
-      });
       addTearDown(() {
         messenger.setMockMethodCallHandler(SystemChannels.platform, null);
-        messenger.setMockMethodCallHandler(launcher, null);
       });
       await tester.pumpWidget(
-        MaterialApp(home: WatchPartyDialog(session: session, es: true)),
+        MaterialApp(
+          home: WatchPartyDialog(
+            session: session,
+            es: true,
+            openExternal: (uri) async {
+              destination = uri.toString();
+              return true;
+            },
+          ),
+        ),
       );
       expect(copied, isNull);
       expect(destination, isNull);
@@ -300,6 +302,10 @@ void main() {
     );
     tester.view.physicalSize = const Size(320, 600);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Crear una sala'));
+    await tester.tap(find.text('Crear una sala'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
     await choose('Servidor WSS', 'http://example.org/party');
     await tester.tap(find.text('Crear sala'));
     await tester.pumpAndSettle();

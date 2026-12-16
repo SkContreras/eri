@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:jiruhub/utils/anime_synopsis.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
@@ -15,6 +16,7 @@ import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
 typedef HomeAnimeSource = ({String package, String url});
@@ -121,8 +123,8 @@ class HomeRecommendationSources {
       preference.mode != SourceMode.manual || package == preference.package;
 
   static ExtensionService? selectableSource(
-    String package, Map<String, ExtensionService> sources,
-  ) => _allowsPackage(package, UnifiedCatalogStore.preference(null))
+    String package, Map<String, ExtensionService> sources, {int? releaseId}
+  ) => _allowsPackage(package, UnifiedCatalogStore.preferenceForRelease(releaseId))
       ? sources[package]
       : null;
 
@@ -154,7 +156,12 @@ class HomeRecommendationSources {
             'synonyms': saved!['aliases'],
           if (counts.length == 1) 'episodes': counts.single,
           'isAdult': runtime.extension.nsfw,
-          'description': tmdb?.overview ?? detail.desc,
+          'description': AnimeSynopsis.select([tmdb?.overview, detail.desc],
+              spanish: JiruHubStorage.getSetting(SettingKey.language).toString().startsWith('es')),
+          if (!runtime.extension.nsfw && detail.malId != null) 'idMal': detail.malId,
+          if (detail.format != null) 'format': detail.format,
+          if (tmdb == null && detail.premiere != null)
+            'seasonYear': int.tryParse(detail.premiere!.split('-').first),
           'coverImage': {'large': detail.cover},
           '_sourceCoverHeaders': PublicCoverRequest.headers(detail.cover, detail.headers),
           if (tmdb != null) 'genres': tmdb.genres,
@@ -173,13 +180,13 @@ class HomeRecommendationSources {
   static Future<HomeAnimeSource?> _firstSource(
     Map<String, ExtensionService> sources, {
     required Iterable<String> packages,
+    required SourcePreference preference,
     required bool Function() current,
     required Duration budget,
     required Future<String?> Function(String, ExtensionService, bool Function()) probe,
   }) async {
     if (sources.isEmpty || !current() || budget <= Duration.zero) return null;
     final result = Completer<HomeAnimeSource?>();
-    final preference=UnifiedCatalogStore.preference(null);
     final ordered=packages.toSet().where(sources.containsKey).where((p)=>
       _allowsPackage(p, preference)).toList();
     if(ordered.isEmpty)return null;
@@ -306,6 +313,7 @@ class HomeRecommendationSources {
   }) {
     final aliases = _aliases(titles);
     return _firstSource(sources, packages: sources.keys, current: current,
+      preference: UnifiedCatalogStore.preference(null),
       budget: const Duration(seconds: 8),
       probe: (_, runtime, active) => _search(runtime, aliases, active));
   }
@@ -347,7 +355,7 @@ class HomeRecommendationSources {
     final details = <HomeAnimeSource, ExtensionDetail>{};
     final detailCache = CatalogDetailCache.shared;
     final detailRevision = detailCache.revision;
-    final pref=UnifiedCatalogStore.preference(null);
+    final pref = UnifiedCatalogStore.preferenceForRelease(id);
     final key = jsonEncode([media['id'], aliases.keys.toList(), date, media['episodes'], media['status'], rememberIdentity,pref.mode.name,pref.package,UnifiedCatalogStore.changes.value,
       for (final entry in sources.entries) [entry.key, entry.value.extension.version]]);
     final cached = _verified[key];
@@ -362,7 +370,7 @@ class HomeRecommendationSources {
       return cached.source;
     }
 
-    final source = await _firstSource(sources,
+    final source = await _firstSource(sources, preference: pref,
       packages: {if (local != null && sources.containsKey(local.package)) local.package, ...sources.keys},
       current: current, budget: budget,
       probe: (package, runtime, active) async {

@@ -44,6 +44,8 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 import 'package:jiruhub/views/widgets/detail/episode_timeline_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/utils/anime_synopsis.dart';
+import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart' show GoRouter;
@@ -208,7 +210,8 @@ class _DetailPageState extends State<DetailPage> {
   int? _musicRelease;
   int _musicDismissEpoch = 0;
   int _musicPermissionEpoch = 0;
-  bool _musicRequested = false, _musicLoading = false, _musicError = false;
+  bool _musicRequested = false, _musicLoading = false;
+  AnimeThemesResult? _musicResult;
   bool _musicAllowed = false, _musicAllowNsfw = false;
 
   bool get _musicNsfwSetting {
@@ -230,7 +233,7 @@ class _DetailPageState extends State<DetailPage> {
       _musicRelease = next;
       _musicThemes = const [];
       _musicLoading = false;
-      _musicError = false;
+      _musicResult = null;
     });
     if (_musicRequested && _musicAllowed && next != null)
       unawaited(_loadMusic());
@@ -255,7 +258,7 @@ class _DetailPageState extends State<DetailPage> {
       _musicPermissionEpoch = epoch;
       _musicThemes = const [];
       _musicLoading = false;
-      _musicError = false;
+      _musicResult = null;
     });
     if (_musicRequested && allowed && _musicRelease != null)
       unawaited(_loadMusic());
@@ -279,7 +282,6 @@ class _DetailPageState extends State<DetailPage> {
       _requestMusic();
     } catch (_) {
       if (mounted) {
-        setState(() => _musicError = true);
         showPlatformSnackbar(
           context: context,
           content: 'settings.save-failed'.i18n,
@@ -308,11 +310,11 @@ class _DetailPageState extends State<DetailPage> {
         _musicRequest?.cancel('Using cached themes');
         _musicRequest = null;
         if (!identical(_musicThemes, hit.themes)) _music.setQueue(hit.themes);
-        if (_musicLoading || _musicError || !identical(_musicThemes, hit.themes)) {
+        if (_musicLoading || !identical(_musicResult, hit)) {
           setState(() {
             _musicThemes = hit.themes;
             _musicLoading = false;
-            _musicError = false;
+            _musicResult = hit;
           });
         }
         return;
@@ -325,7 +327,7 @@ class _DetailPageState extends State<DetailPage> {
     setState(() {
       _musicRequest = token;
       _musicLoading = true;
-      _musicError = false;
+      _musicResult = null;
     });
     bool current() =>
         mounted &&
@@ -347,7 +349,7 @@ class _DetailPageState extends State<DetailPage> {
       );
       if (!current() || result.aniListId != id) return;
       if (result.status == AnimeThemesStatus.unavailable) {
-        setState(() => _musicError = true);
+        setState(() => _musicResult = result);
         return;
       }
       final themes = result.status == AnimeThemesStatus.ready
@@ -356,10 +358,14 @@ class _DetailPageState extends State<DetailPage> {
       _music.setQueue(themes);
       setState(() {
         _musicThemes = themes;
-        _musicError = result.status == AnimeThemesStatus.unavailable;
+        _musicResult = result;
       });
     } catch (_) {
-      if (current()) setState(() => _musicError = true);
+      if (current()) {
+        setState(() => _musicResult = AnimeThemesResult(
+          aniListId: id, status: AnimeThemesStatus.unavailable,
+        ));
+      }
     } finally {
       if (mounted && identical(_musicRequest, token))
         setState(() {
@@ -379,7 +385,7 @@ class _DetailPageState extends State<DetailPage> {
       enabled: _musicAllowed,
       identityAvailable: _musicRelease != null,
       loading: _musicLoading,
-      error: _musicError,
+      result: _musicResult,
       onEnable: _enableMusic,
       onDefer: onDefer ?? _deferMusic,
       onRetry: () => _loadMusic(refresh: true),
@@ -781,13 +787,17 @@ class _DetailPageState extends State<DetailPage> {
   Widget _matches()=>Obx((){
     final anime=c.animeChoices.toList(),tmdb=c.tmdbChoices.toList();
     final missing=c.officialStructure.value==null&&!c.structureLoading.value&&c.extension?.nsfw!=true;
-    return DetailMatches(anime:anime,tmdb:tmdb,
+    return DetailMatches(anime:anime,tmdb:tmdb,waiting:c.metadataWaiting.value,
       selectAnime:c.chooseAniList,selectTmdb:c.chooseTmdb,
       scene:missing?_identifyScene:null);
   });
 
   Future<void> _favorite() async {
     if (_savingFavorite || !c.sourceAvailable) return;
+    if (c.releaseNeedsConfirmation) {
+      showPlatformSnackbar(context: context, content: 'detail.unconfirmed-season'.i18n);
+      return;
+    }
     _savingFavorite = true;
     try {
       await c.toggleFavorite();
@@ -1262,7 +1272,10 @@ class _DetailPageState extends State<DetailPage> {
             aniListId: aniListId,
             musicSection: _musicPanel(),
             onMusicSelected: _requestMusic,
-            onReleaseChanged: _selectMusicRelease,
+            onReleaseChanged: (release) {
+              unawaited(c.selectRelease(release).catchError((Object _) {}));
+              _selectMusicRelease(release);
+            },
             musicDismissEpoch: _musicDismissEpoch,
             structure: structure,
             catalog:
@@ -1322,7 +1335,7 @@ class _DetailPageState extends State<DetailPage> {
                       return Future.value(<int, TmdbEpisodeArtwork>{});
                     _seasonRequest?.cancel('Season changed');
                     final token = _seasonRequest = CancelToken();
-                    return TmdbApi.getSeasonEpisodes(id, season, cancelToken: token);
+                    return c.watchSeason(id, season, token);
                   }
                 : null,
             loadReleaseArtwork: AnimeDiscovery.metadataEnabled
@@ -1602,7 +1615,7 @@ class _DetailPageState extends State<DetailPage> {
                         );
                       }),
                       Obx(() {
-                        if (c.detail?.desc == null) {
+                        if (c.detail?.desc == null && c.tmdbDetail?.overview == null) {
                           return const SizedBox();
                         }
                         return Padding(
@@ -1612,7 +1625,7 @@ class _DetailPageState extends State<DetailPage> {
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               child: SelectableText(
-                                c.tmdbDetail?.overview ?? c.detail?.desc ?? '',
+                                AnimeSynopsis.select([c.tmdbDetail?.overview, c.detail?.desc], spanish: Localizations.localeOf(context).languageCode == 'es'),
                                 style: const TextStyle(height: 2),
                               ),
                             ),
@@ -1631,12 +1644,12 @@ class _DetailPageState extends State<DetailPage> {
                                 _buildInfoTile(
                                   context,
                                   'tmdb.status'.i18n,
-                                  c.tmdbDetail!.status,
+                                  CatalogLabels.status(c.tmdbDetail!.status, Localizations.localeOf(context).languageCode == 'es'),
                                 ),
                                 _buildInfoTile(
                                   context,
                                   'tmdb.genres'.i18n,
-                                  c.tmdbDetail!.genres.join(', '),
+                                  CatalogLabels.genres(c.tmdbDetail!.genres, Localizations.localeOf(context).languageCode == 'es'),
                                 ),
                                 _buildInfoTile(
                                   context,

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/data/providers/anime_themes_provider.dart';
@@ -15,6 +16,74 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 Map<String, dynamic> fixture() =>
     jsonDecode(File('test/fixtures/anime_themes.json').readAsStringSync())
         as Map<String, dynamic>;
+
+Map<String, dynamic> graph(int id, {bool partial = false}) => {
+  if (partial)
+    'errors': [
+      {'message': 'Image unavailable'},
+    ],
+  'data': {
+    'findAnimeByExternalSite': [
+      {
+        'slug': 'example',
+        'resources': {
+          'nodes': [
+            {'site': 'ANILIST', 'external_id': id},
+          ],
+        },
+        'images': null,
+        'animethemes': [
+          if (partial) null,
+          for (final n in [1, 2])
+            {
+              'id': 500 + n,
+              'slug': 'OP$n',
+              'type': 'OP',
+              'song': {
+                'title': {'romaji': 'Track $n'},
+                if (n == 2)
+                  'performances': [
+                    null,
+                    {'artist': null},
+                  ],
+              },
+              'animethemeentries': [
+                {'id': n, 'nsfw': false, 'spoiler': false, 'videos': null},
+                {
+                  'id': n + 2,
+                  'nsfw': false,
+                  'spoiler': true,
+                  'videos': {
+                    'nodes': [
+                      {
+                        'audio': {
+                          'link': 'https://a.animethemes.moe/hidden.ogg',
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  'id': n + 4,
+                  'nsfw': false,
+                  'spoiler': false,
+                  'videos': {
+                    'nodes': [
+                      {
+                        'audio': {
+                          'link': 'https://a.animethemes.moe/song$n.ogg',
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+        ],
+      },
+    ],
+  },
+};
 
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.request);
@@ -94,6 +163,8 @@ void main() {
   setUpAll(() async {
     storage = await Directory.systemTemp.createTemp('sameeri-music-test-');
     Hive.init(storage.path);
+    // Keep the shared cache queue outside the isolated simulated clocks below.
+    await AnimeThemesProvider.shared.invalidate(clearDisk: false);
     JiruHubStorage.settings = await Hive.openBox<dynamic>('music_settings');
   });
   tearDownAll(() async {
@@ -101,6 +172,413 @@ void main() {
     await Hive.close();
     await storage.delete(recursive: true);
   });
+
+  test('slow REST starts a bounded backup before the original timeout', () {
+    fakeAsync((time) {
+      final requests = <RequestOptions>[];
+      final rest = Completer<ResponseBody>();
+      final cache = _MemoryCache();
+      final service = _provider(
+        transport((options) {
+          requests.add(options);
+          if (options.method == 'GET') return rest.future;
+          return Future.delayed(
+            const Duration(milliseconds: 13330),
+            () => response(graph(1)),
+          );
+        }),
+        cache,
+      );
+      AnimeThemesResult? result;
+      service.load(1, allowNsfw: false).then((r) => result = r);
+      time.elapse(const Duration(milliseconds: 2999));
+      expect(requests, hasLength(1));
+      time.elapse(const Duration(milliseconds: 1));
+      expect(requests.map((r) => r.method), ['GET', 'POST']);
+      expect(
+        requests.last.receiveTimeout,
+        greaterThan(const Duration(seconds: 13)),
+      );
+      expect(requests.last.data['variables'], {'id': 1});
+      expect(result, isNull);
+      time.elapse(const Duration(milliseconds: 13330));
+      expect(result?.themes, hasLength(2));
+      expect(requests.first.cancelToken?.isCancelled, isTrue);
+      rest.complete(response({'anime': <Object?>[]}));
+      time.flushMicrotasks();
+      expect(cache.writes, 1);
+      expect(
+        service.cached(1, allowNsfw: false)?.status,
+        AnimeThemesStatus.ready,
+      );
+    });
+  });
+
+  test('a stalled adapter cannot keep both requests alive indefinitely', () {
+    fakeAsync((time) {
+      final requests = <RequestOptions>[];
+      final service = _provider(
+        transport((r) {
+          requests.add(r);
+          return Completer<ResponseBody>().future;
+        }),
+        _MemoryCache(),
+      );
+      AnimeThemesResult? result;
+      service.load(1, allowNsfw: false).then((r) => result = r);
+      time.elapse(const Duration(seconds: 31));
+      expect(result?.problem, AnimeThemesProblem.timeout);
+      expect(requests, hasLength(2));
+      expect(requests.every((r) => r.cancelToken!.isCancelled), isTrue);
+    });
+  });
+
+  test(
+    'a slow valid primary survives a failed backup and cancels on revocation',
+    () {
+      for (final revoke in [false, true]) {
+        fakeAsync((time) {
+          final requests = <RequestOptions>[];
+          final cache = _MemoryCache();
+          final service = _provider(
+            transport((options) async {
+              requests.add(options);
+              if (options.method == 'POST') return response({}, status: 503);
+              await Future<void>.delayed(const Duration(seconds: 4));
+              return response(fixture());
+            }),
+            cache,
+          );
+          AnimeThemesResult? result;
+          service.load(1, allowNsfw: false).then((r) => result = r);
+          time.elapse(const Duration(seconds: 3));
+          expect(requests, hasLength(2));
+          if (revoke) unawaited(service.invalidate());
+          time.elapse(const Duration(seconds: 1));
+          expect(
+            result?.status,
+            revoke ? AnimeThemesStatus.disabled : AnimeThemesStatus.ready,
+          );
+          expect(cache.writes, revoke ? 0 : 1);
+        });
+      }
+    },
+  );
+
+  test(
+    '522 and timeout skip repeated REST waits across releases, then recover',
+    () async {
+      for (final timeout in [false, true]) {
+        var now = DateTime.utc(2026, 12, 15);
+        final methods = <String>[];
+        final service = _provider(
+          transport((r) async {
+            methods.add(r.method);
+            if (r.method == 'POST') {
+              return response(graph(r.data['variables']['id'] as int));
+            }
+            if (methods.length > 1) return response(fixture());
+            if (timeout) {
+              throw DioException(
+                requestOptions: r,
+                type: DioExceptionType.receiveTimeout,
+              );
+            }
+            return response(
+              {},
+              status: 522,
+              headers: {
+                'retry-after': ['120'],
+              },
+            );
+          }),
+          _MemoryCache(),
+          clock: () => now,
+        );
+        expect((await service.load(1, allowNsfw: false)).themes, hasLength(2));
+        now = now.add(Duration(seconds: timeout ? 59 : 119));
+        expect(
+          (await service.load(2, allowNsfw: false)).themes.first.aniListId,
+          2,
+        );
+        expect(methods, ['GET', 'POST', 'POST']);
+        now = now.add(const Duration(seconds: 1));
+        expect(
+          (await service.load(1, allowNsfw: false, refresh: true)).status,
+          AnimeThemesStatus.ready,
+        );
+        expect(methods.last, 'GET');
+      }
+    },
+  );
+
+  test(
+    '429 on either transport blocks both until the absolute deadline',
+    () async {
+      for (final fallback in [false, true]) {
+        final start = DateTime.utc(2026, 12, 15);
+        var now = start;
+        int count = 0;
+        final cache = _MemoryCache();
+        final service = _provider(
+          transport((r) async {
+            count++;
+            if (now.difference(start).inSeconds >= 30) {
+              return response(fixture());
+            }
+            if (fallback && r.method == 'GET') return response({'bad': true});
+            return response(
+              {},
+              status: 429,
+              headers: {
+                'retry-after': ['30'],
+              },
+            );
+          }),
+          cache,
+          clock: () => now,
+          backoff: TrailerProviderBackoff(clock: () => now),
+        );
+        for (final second in [0, 1, 29]) {
+          now = start.add(Duration(seconds: second));
+          final result = await service.load(1, allowNsfw: false, refresh: true);
+          expect(result.problem, AnimeThemesProblem.rateLimited);
+          expect(result.retryAt?.difference(now).inSeconds, 30 - second);
+          expect(count, fallback ? 2 : 1);
+          expect(cache.writes, 0);
+        }
+        now = start.add(const Duration(seconds: 30));
+        expect(
+          (await service.load(1, allowNsfw: false)).status,
+          AnimeThemesStatus.ready,
+        );
+        expect(count, fallback ? 3 : 2);
+      }
+    },
+  );
+
+  test(
+    'partial GraphQL data recovers invalid REST and picks safe playable versions',
+    () async {
+      final missingId = fixture();
+      (missingId['anime'][0] as Map<Object?, Object?>).remove('resources');
+      for (final bad in [
+        {'message': 'outage'},
+        missingId,
+        graph(5),
+      ]) {
+        final methods = <String>[];
+        final service = _provider(
+          transport((r) async {
+            methods.add(r.method);
+            return response(r.method == 'GET' ? bad : graph(1, partial: true));
+          }),
+          _MemoryCache(),
+        );
+        final result = await service.load(1, allowNsfw: false);
+        expect(methods, ['GET', 'POST']);
+        expect(result.status, AnimeThemesStatus.ready);
+        expect(result.themes.map((t) => t.entryId), [5, 6]);
+        expect(
+          result.themes.every((t) => t.playable && t.artists.isEmpty),
+          isTrue,
+        );
+        expect(
+          result.themes.first.audioUrl,
+          'https://a.animethemes.moe/song1.ogg',
+        );
+      }
+    },
+  );
+
+  test(
+    'mixed GraphQL errors never validate an empty or unrelated release',
+    () async {
+      for (final bad in [
+        graph(5, partial: true),
+        {
+          'errors': [
+            {'message': 'failed'},
+          ],
+          'data': {'findAnimeByExternalSite': <Object?>[]},
+        },
+        {
+          'errors': [
+            {'message': 'failed'},
+          ],
+        },
+      ]) {
+        final disk = _MemoryCache();
+        final service = _provider(transport((r) async => response(bad)), disk);
+        final result = await service.load(1, allowNsfw: false);
+        expect(result.problem, AnimeThemesProblem.invalidResponse);
+        expect(disk.writes, 0);
+      }
+    },
+  );
+
+  test(
+    'missing safety flags and filtered sets stay retryable after 23 hours',
+    () async {
+      for (final missing in [false, true]) {
+        final data = fixture();
+        for (final theme in data['anime'][0]['animethemes'] as List<dynamic>) {
+          for (final row in theme['animethemeentries'] as List<dynamic>) {
+            if (missing) {
+              (row as Map<Object?, Object?>).remove('spoiler');
+            } else {
+              row['spoiler'] = true;
+            }
+          }
+        }
+        var requests = 0;
+        var now = DateTime.utc(2026, 12, 15);
+        final disk = _MemoryCache();
+        final service = _provider(
+          transport((_) async {
+            requests++;
+            return response(data);
+          }),
+          disk,
+          clock: () => now,
+        );
+        for (final hour in [0, 23]) {
+          now = now.add(Duration(hours: hour));
+          final result = await service.load(1, allowNsfw: false);
+          expect(
+            result.problem,
+            missing
+                ? AnimeThemesProblem.invalidResponse
+                : AnimeThemesProblem.filtered,
+          );
+          expect(result.fromCache, isFalse);
+          expect(disk.writes, 0);
+          expect(service.cached(1, allowNsfw: false), isNull);
+        }
+        expect(requests, missing ? 4 : 2);
+      }
+    },
+  );
+
+  test('unconfirmed old negatives are ignored across a restart', () async {
+    final disk = _MemoryCache();
+    final key = AnimeThemesProvider.cacheKey(1, allowNsfw: false);
+    disk.rows[key] = {
+      'at': DateTime.now().millisecondsSinceEpoch,
+      'data': {
+        'version': 1,
+        'aniListId': 1,
+        'allowNsfw': false,
+        'themes': <Object?>[],
+      },
+    };
+    final service = _provider(
+      transport((_) async => response(fixture())),
+      disk,
+    );
+    expect(
+      (await service.load(1, allowNsfw: false)).status,
+      AnimeThemesStatus.ready,
+    );
+    expect(disk.writes, 1);
+  });
+
+  test(
+    'connection, timeout, format and service errors have distinct causes',
+    () async {
+      for (final pair in {
+        DioExceptionType.connectionError: AnimeThemesProblem.network,
+        DioExceptionType.receiveTimeout: AnimeThemesProblem.timeout,
+        DioExceptionType.badResponse: AnimeThemesProblem.service,
+        DioExceptionType.unknown: AnimeThemesProblem.invalidResponse,
+      }.entries) {
+        final disk = _MemoryCache();
+        final service = _provider(
+          transport((r) async {
+            if (pair.key == DioExceptionType.badResponse) {
+              return response({}, status: 503);
+            }
+            if (pair.key == DioExceptionType.unknown) {
+              return response({'invalid': true});
+            }
+            throw DioException(requestOptions: r, type: pair.key);
+          }),
+          disk,
+        );
+        expect((await service.load(1, allowNsfw: false)).problem, pair.value);
+        expect(disk.writes, 0);
+      }
+    },
+  );
+
+  test(
+    'disk failures are visible on fresh results and subsequent memory hits',
+    () async {
+      for (final full in [false, true]) {
+        var writes = 0;
+        final disk = _MemoryCache();
+        final service = AnimeThemesProvider(
+          dio: transport((_) async => response(fixture())),
+          allowed: () => true,
+          readCache: disk.read,
+          writeCache: (key, value, retention, allowed) async {
+            if (++writes > 1) return disk.write(key, value, retention, allowed);
+            if (!full) throw StateError('closed');
+            throw FileSystemException(
+              'write',
+              '',
+              OSError('full', Platform.isWindows ? 112 : 28),
+            );
+          },
+        );
+        final result = await service.load(1, allowNsfw: false);
+        expect(result.status, AnimeThemesStatus.ready);
+        expect(result.themes.first.playable, isTrue);
+        expect(
+          result.cacheIssue,
+          full ? AnimeThemesCacheIssue.full : AnimeThemesCacheIssue.unavailable,
+        );
+        final inMemory = await service.load(1, allowNsfw: false);
+        expect(inMemory.fromCache, isTrue);
+        expect(inMemory.cacheIssue, result.cacheIssue);
+        expect(disk.rows, isEmpty);
+        final saved = await service.load(1, allowNsfw: false, refresh: true);
+        expect(saved.cacheIssue, isNull);
+        expect(disk.rows, hasLength(1));
+      }
+    },
+  );
+
+  test(
+    'Hive ENOSPC keeps a playable result with a disk-full notice',
+    () async {
+      final volume = Directory(Platform.environment['ERI_TEST_FULL_VOLUME']!);
+      final folder = await volume.createTemp('eri-hive-');
+      addTearDown(() => folder.delete(recursive: true));
+      final box = await Hive.openLazyBox<dynamic>(
+        'themes_full',
+        path: folder.path,
+      );
+      addTearDown(box.close);
+      final disk = DiscoveryResponseCache(box);
+      final service = AnimeThemesProvider(
+        dio: transport((_) async => response(fixture())),
+        allowed: () => true,
+        readCache: disk.read,
+        writeCache: (key, value, retention, allowed) async {
+          await disk.put(key, value, retention, allowed: allowed);
+        },
+      );
+      final result = await service.load(1, allowNsfw: false);
+      expect(result.status, AnimeThemesStatus.ready);
+      expect(result.themes.first.playable, isTrue);
+      expect(result.cacheIssue, AnimeThemesCacheIssue.full);
+      expect(box.isEmpty, isTrue);
+    },
+    skip:
+        !Platform.isLinux ||
+        Platform.environment['ERI_TEST_FULL_VOLUME'] == null,
+  );
 
   test('music load counts for repeated and concurrent detail visits', () async {
     final disk = _MemoryCache();
@@ -504,8 +982,8 @@ void main() {
       await failing.load(1, allowNsfw: false);
       expect(
         failures,
-        4,
-        reason: 'Both AnimeThemes endpoints failed on each attempt.',
+        3,
+        reason: 'Retry goes directly to GraphQL while REST is unavailable.',
       );
       expect(failedCache.writes, 0);
     },
@@ -544,7 +1022,7 @@ void main() {
                             },
                           },
                         ],
-                        'resources': {'nodes': []},
+                        'resources': {'nodes': <Object?>[]},
                       },
                       'animethemeentries': [
                         {

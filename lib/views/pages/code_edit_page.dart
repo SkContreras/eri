@@ -9,41 +9,51 @@ import 'package:highlight/languages/javascript.dart';
 import 'package:flutter_highlight/themes/monokai-sublime.dart';
 
 class CodeEditPage extends StatefulWidget {
-  const CodeEditPage({
-    required this.extension,
-    super.key,
-  });
+  const CodeEditPage({required this.extension, super.key});
   final Extension extension;
   @override
   State<CodeEditPage> createState() => _CodeEditPageState();
 }
 
 class _CodeEditPageState extends State<CodeEditPage> {
-  CodeController controller = CodeController(
-    language: javascript,
-  );
+  late Extension _current = widget.extension;
+  final CodeController controller = CodeController(language: javascript);
 
   @override
   void initState() {
-    _init();
     super.initState();
+    _init();
   }
 
-  _init() async {
+  Future<void> _init() async {
     final dir = ExtensionUtils.extensionsDir;
     final file = File('$dir/${widget.extension.package}.js');
     if (await file.exists()) {
       final content = await ExtensionUtils.readInstalledScript(file);
-      controller.text = content;
+      if (mounted) controller.text = content;
     }
   }
 
-  _save() async {
-    final dir = ExtensionUtils.extensionsDir;
-    final file = File('$dir/${widget.extension.package}.js');
-    await file.writeAsString(controller.text);
-    // ignore: use_build_context_synchronously
-    showPlatformSnackbar(context: context, title: '保存代码', content: '保存成功');
+  Future<void> _save() async {
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    final ok = await ExtensionUtils.saveEdited(
+      _current,
+      controller.text,
+      context,
+    );
+    if (!mounted || !ok) return;
+    _current = ExtensionUtils.installedExtensions[_current.package] ?? _current;
+    showPlatformSnackbar(
+      context: context,
+      title: es ? 'Extensión' : 'Extension',
+      content: es ? 'Código guardado' : 'Code saved',
+    );
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -53,20 +63,16 @@ class _CodeEditPageState extends State<CodeEditPage> {
         title: Text(widget.extension.name),
         actions: [
           IconButton(
-            onPressed: () async {
-              _save();
-            },
+            onPressed: ExtensionUtils.needsReview(_current.package)
+                ? null
+                : _save,
             icon: const Icon(Icons.save),
           ),
         ],
       ),
       body: CodeTheme(
         data: CodeThemeData(styles: monokaiSublimeTheme),
-        child: SingleChildScrollView(
-          child: CodeField(
-            controller: controller,
-          ),
-        ),
+        child: SingleChildScrollView(child: CodeField(controller: controller)),
       ),
     );
   }

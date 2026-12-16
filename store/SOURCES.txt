@@ -1,0 +1,57 @@
+Eri para Windows · Código fuente y componentes
+Eri for Windows · Source code and components
+
+Eri se basa en Sameeri y JiruHub. Eri y la muestra Atardecer se distribuyen
+bajo la licencia GNU AGPL v3 incluida en LICENSE.txt. El siguiente enlace
+identifica el código de la aplicación y sus instrucciones de compilación.
+Los componentes de terceros conservan sus propias licencias.
+
+Eri is based on Sameeri and JiruHub. Eri and the video sample Atardecer are
+distributed under the GNU AGPL v3 included in LICENSE.txt. The following
+link identifies the application source code and build instructions.
+Third-party components retain their respective licenses.
+
+https://github.com/SkContreras/eri/tree/@COMMIT@
+docs/microsoft-store.md
+store/build.ps1
+tools/store-sample/render.sh
+https://github.com/jephersonRD/JiruHub
+
+Flutter, media_kit y paquetes Dart · Flutter, media_kit and Dart packages
+Los avisos están disponibles en Licencias, incluido media_kit (MIT).
+Notices are available under Licenses, including media_kit (MIT).
+https://github.com/media-kit/media-kit
+https://github.com/flutter/flutter
+El código de media_kit adaptado está en third_party/media_kit.
+The modified media_kit source is in third_party/media_kit.
+
+Reproductor nativo · Native player
+media_kit_libs_windows_video 1.0.11
+https://pub.dev/packages/media_kit_libs_windows_video/versions/1.0.11
+Esta edición usa otra compilación de libmpv-2.dll. Consulta la selección
+del archivo y su huella SHA-256 en store/native_player.cmake.
+This edition selects a separate build of libmpv-2.dll. The archive and
+its SHA-256 are pinned in store/native_player.cmake.
+
+mpv 0.42.0 (-Dgpl=false, LGPL 2.1 or later) · The mpv developers
+https://github.com/mpv-player/mpv/tree/b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+FFmpeg 9.1 (--disable-gpl --disable-nonfree --enable-version3, LGPL 3 or later)
+Copyright the FFmpeg developers
+https://ffmpeg.org/
+https://github.com/FFmpeg/FFmpeg/tree/74e4393595cf2b5857f0da925c4e0dd74ea306e5
+Textos incluidos · Included license texts
+LGPL-2.1.txt, LGPL-3.0.txt, GPL-3.0.txt
+
+Fuentes, parches y compilación del reproductor · Sources, patches and build
+https://github.com/media-kit/libmpv-win32-video-cmake/tree/db25acb742186a801daa136a22dc99284f473464
+https://github.com/media-kit/libmpv-win32-video-cmake/releases/tag/20261123
+https://github.com/media-kit/libmpv-win32-video-cmake/releases/download/20261123/build-x86_64.json
+
+Direct3D 11 · media_kit_video (MIT)
+Código nativo incluido en third_party/media_kit_video_windows.
+Native code included in third_party/media_kit_video_windows.
+https://github.com/media-kit/media-kit/pull/1481
+https://github.com/Carapacik/media-kit/tree/5fde2b5b1e120a87ab9888d74cb2d225ddc5053d/media_kit_video/windows
+
+Microsoft Visual C++ Runtime · Microsoft Corporation
+https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist

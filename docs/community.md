@@ -22,7 +22,7 @@ En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o regi
 
 El [sitio de Eri](https://eri-watch-party.vercel.app/amigos) abre el perfil o tus solicitudes en la aplicación instalada. Los enlaces de perfil incluyen el alias o el código de amistad. **Guarda en privado los códigos de sincronización que empiezan por ERI-P**. Quien tenga un código válido puede acceder a la biblioteca.
 
-En **Ajustes → Comunidad** puedes activar **Mostrarme en línea**. Solo tus amistades confirmadas verán ese estado. Caduca tras unos 100 segundos sin actualización. En primer plano la barra comprueba los cambios aproximadamente cada 25 segundos. Una conversación abierta se actualiza cada cuatro segundos mientras hay conexión.
+En **Ajustes → Cuentas vinculadas → Amigos y visibilidad** puedes activar **Mostrarme en línea**. Solo tus amistades confirmadas verán ese estado. Caduca tras unos 100 segundos sin actualización. En primer plano la barra comprueba los cambios aproximadamente cada 25 segundos. Una conversación abierta se actualiza cada cuatro segundos mientras hay conexión.
 
 Las invitaciones entre amigos duran hasta diez minutos y caducan al cerrar la sala. **Eliminar amistad** retira las invitaciones mutuas y borra la conversación de ambos. **Eliminar perfil social** borra tu ficha, imágenes, solicitudes, amistades, invitaciones y conversaciones. Puedes cerrar la sesión del proveedor por separado. Tu biblioteca se conserva. Lee la [política de privacidad](https://skcontreras.github.io/eri/privacidad/) antes de compartir información personal.
 
@@ -38,7 +38,7 @@ Las invitaciones entre amigos duran hasta diez minutos y caducan al cerrar la sa
 
 En los controles del reproductor nativo de escritorio abre el panel de ajustes. Elige **Ajustar**, **Recortar** o **Estirar**, atenúa la imagen hasta un 60 % y decide si se ocultan los controles a los 2, 3, 5 u 8 segundos. Puedes ajustar el tamaño y el fondo de los subtítulos de texto. Algunas pistas integran su propio diseño. Estos ajustes son locales.
 
-Para mostrar lo que ves, abre Discord de escritorio y activa **Compartir actividad en Discord** en ese panel. Puedes elegir si compartes el título, la temporada y el episodio disponibles, el progreso, la portada y la reproducción de descargas. El panel muestra el estado del envío local. La visibilidad final depende de Discord. Puedes revisar las mismas opciones en **Ajustes → Siguiendo → Discord Rich Presence**. La aplicación usa el identificador público de Eri y busca Discord instalado de forma nativa, con Flatpak o con Snap en Linux. La conexión a Comunidad es independiente.
+Para mostrar lo que ves, abre Discord de escritorio y activa **Compartir actividad en Discord** en ese panel. Puedes elegir si compartes el título, la temporada y el episodio disponibles, el progreso, la portada y la reproducción de descargas. El panel muestra el estado del envío local. La visibilidad final depende de Discord. Puedes revisar las mismas opciones en **Ajustes → Cuentas vinculadas → Actividad en Discord**. La aplicación usa el identificador público de Eri y busca Discord instalado de forma nativa, con Flatpak o con Snap en Linux. La conexión a Comunidad es independiente.
 
 ## Instalación del servicio
 

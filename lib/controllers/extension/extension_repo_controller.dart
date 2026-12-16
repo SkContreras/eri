@@ -11,7 +11,7 @@ import 'package:jiruhub/utils/request.dart';
 class ExtensionRepoPageController extends GetxController {
   List<Map<String, String>> extensions = [];
 
-  bool bundled = false;
+  bool bundled = false, officialIndex = false;
   final isLoading = false.obs;
   CancelToken? _request;
   int _generation=0;
@@ -45,6 +45,7 @@ class ExtensionRepoPageController extends GetxController {
       final repository = await ExtensionRepository.load(dio, base, token);
       if (!current()) return;
       bundled = repository.bundled;
+      officialIndex = repository.officialIndex;
       final allowAdult = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
       extensions = [
         for (final row in repository.entries)

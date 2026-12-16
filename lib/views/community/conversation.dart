@@ -5,6 +5,9 @@ import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'profile_art.dart';
+import 'shared_anime_card.dart';
+import 'shared_extension_card.dart';
+import 'package:jiruhub/services/community/extension_share.dart';
 import 'text_limit.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
 
@@ -271,16 +274,31 @@ class _ConversationState extends State<Conversation>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  SelectableText(
-                                    row['text'] as String,
-                                    style: TextStyle(
-                                      color: mine
-                                          ? scheme.onPrimaryContainer
-                                          : scheme.onSurface,
-                                      height: 1.35,
+                                  if ((row['text'] as String).startsWith(ExtensionShare.prefix))
+                                    SharedExtensionCard(
+                                      key: ValueKey(row['text']),
+                                      wire: row['text'] as String,
+                                      es: widget.es,
+                                      mine: mine,
+                                    )
+                                  else if (link?.kind == EriDestination.anime)
+                                    SharedAnimeCard(
+                                      link: link!,
+                                      es: widget.es,
+                                      mine: mine,
+                                      open: () => Navigator.pop(context, link),
+                                    )
+                                  else if (link?.kind != EriDestination.post)
+                                    SelectableText(
+                                      row['text'] as String,
+                                      style: TextStyle(
+                                        color: mine
+                                            ? scheme.onPrimaryContainer
+                                            : scheme.onSurface,
+                                        height: 1.35,
+                                      ),
                                     ),
-                                  ),
-                                  if (link != null && link.content)
+                                  if (link?.kind == EriDestination.post)
                                     TextButton.icon(
                                       onPressed: () =>
                                           Navigator.pop(context, link),
@@ -289,7 +307,7 @@ class _ConversationState extends State<Conversation>
                                         size: 18,
                                       ),
                                       label: Text(
-                                        t('Abrir en Eri', 'Open in Eri'),
+                                        t('Ver publicación', 'View post'),
                                       ),
                                     ),
                                   if (time != null)

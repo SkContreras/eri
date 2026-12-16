@@ -10,8 +10,12 @@ class TrailerProviderBackoff {
   final _until = <PreviewDiagnosticProvider, DateTime>{};
   static const fallback = Duration(minutes: 1);
 
-  bool allows(PreviewDiagnosticProvider provider) =>
-    !_clock().isBefore(_until[provider] ?? DateTime.fromMillisecondsSinceEpoch(0));
+  DateTime? retryAt(PreviewDiagnosticProvider provider) {
+    final until = _until[provider];
+    return until != null && _clock().isBefore(until) ? until : null;
+  }
+
+  bool allows(PreviewDiagnosticProvider provider) => retryAt(provider) == null;
 
   static Duration retryDelay(String? header, DateTime now) {
     final text = header?.trim();

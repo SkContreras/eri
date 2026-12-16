@@ -7,6 +7,7 @@ import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
 import 'profile_editor.dart';
+import 'shared_anime_card.dart';
 import 'conversation.dart';
 
 enum SocialPage { me, alerts, inbox, friends, person, edit, chat }
@@ -541,10 +542,21 @@ class _SocialPanelState extends State<SocialPanel> {
             style: TextStyle(color: Theme.of(context).colorScheme.primary),
           ),
         if (bio.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 12, bottom: 6),
-            child: Text(bio, style: const TextStyle(height: 1.4)),
-          ),
+          for (final line in bio.split('\n'))
+            Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 3),
+              child: switch (EriLink.parse(line.trim())) {
+                final link? when link.kind == EriDestination.anime =>
+                  SharedAnimeCard(
+                    link: link,
+                    es: widget.es,
+                    mine: me,
+                    inBio: true,
+                    open: () => Navigator.pop(context, link),
+                  ),
+                _ => Text(line, style: const TextStyle(height: 1.4)),
+              },
+            ),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,

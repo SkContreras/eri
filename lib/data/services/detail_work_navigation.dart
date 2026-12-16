@@ -34,7 +34,9 @@ Future<void> openDetailWork(BuildContext context, DetailWork work,
     return;
   }
   final location = match != null && match != origin &&
-          identical(sources[match.package], ExtensionUtils.runtimes[match.package]) &&
+          identical(HomeRecommendationSources.selectableSource(
+            match.package, sources, releaseId: work.anilistId,
+          ), ExtensionUtils.runtimes[match.package]) &&
           SearchSourceAccess.canOpen(match.package, requireAvailable: true)
       ? DiscoverNavigation.detailLocation(match.package, match.url)
       : null;

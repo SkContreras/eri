@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeAV1
 // @package      animeav1.com
-// @version      v0.1.2
+// @version      v0.1.3
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -20,6 +20,12 @@ function unpack(table, index = 0) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unpack(table, item)]));
   }
   return value;
+}
+
+function positiveNumber(value) {
+  if (typeof value !== "number" && typeof value !== "string") return undefined;
+  return /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value))
+    ? Number(value) : undefined;
 }
 
 function cover(id) {
@@ -47,6 +53,9 @@ export default class extends Extension {
     return data.results.map(item => ({
       title: item.title, url: base + "/media/" + item.slug, cover: cover(item.id),
       subIndicator: item.category?.name || "",
+      releaseDate: item.startDate,
+      episodeCount: positiveNumber(item.episodesCount),
+      tags: Array.isArray(item.genres) ? item.genres.map(genre => genre?.name).filter(Boolean) : [],
     }));
   }
 
@@ -68,6 +77,14 @@ export default class extends Extension {
     }));
     return {
       title: media.title, cover: cover(media.id), desc: media.synopsis || "",
+      // Catalogue ids and episode ids are local to the source. Only the
+      // explicit MyAnimeList field can identify this release to AniSkip.
+      malId: positiveNumber(media.malId),
+      episodeCount: positiveNumber(media.episodesCount),
+      releaseDate: media.startDate,
+      format: media.category?.malId,
+      altTitles: media.aka && typeof media.aka === "object"
+        ? Object.values(media.aka).filter(name => typeof name === "string" && name.trim()) : [],
       episodes: urls.length ? [{ title: "Episodios", urls }] : [],
     };
   }

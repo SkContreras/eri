@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/data/services/anime_scene_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
 import 'package:jiruhub/data/services/anime_scene_sources.dart';
@@ -14,7 +15,6 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 String sceneText(BuildContext context, String es, String en) {
   var language = Localizations.localeOf(context).languageCode;
@@ -343,9 +343,8 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
 
   Future<void> _anilist(SceneMatch match) async {
     try {
-      if (!await launchUrl(
+      if (!await ExternalBrowserService.open(
         Uri.https('anilist.co', '/anime/' + match.anilistId.toString()),
-        mode: LaunchMode.externalApplication,
       ))
         throw StateError('openLink');
     } catch (_) {

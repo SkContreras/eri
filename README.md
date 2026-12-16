@@ -2,8 +2,14 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://eri-watch-party.vercel.app/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
+
+## Elige tu edición
+
+**[Sameeri para Windows y Linux](https://github.com/SkContreras/eri/releases/latest)** incluye extensiones, descargas y el actualizador de escritorio. Aquí encontrarás las instrucciones para esta edición.
+
+**[Eri para Microsoft Store · en preparación](docs/microsoft-store.md)** ofrece una biblioteca personal para Windows con reproducción local, favoritos y tres cortos con licencia abierta. Tiene su propio perfil. Puedes probar el ZIP portátil de [GitHub Actions](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Eri+para+Microsoft+Store%22) antes de que llegue a la tienda.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
@@ -14,6 +20,17 @@
 3. Vuelve a **Inicio → Continuar viendo** para retomar la reproducción. Si la fuente cambió y Sameeri no puede confirmar el episodio, te llevará a la ficha para elegirlo.
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
+
+## Cambios en 0.1.17
+
+- La **[página del episodio](docs/reproduccion-0.1.17.md)** reúne el reproductor, las fuentes, los capítulos vistos y los comentarios. AniSkip ofrece saltos con una cuenta de cinco segundos que puedes cancelar. Puedes ajustar cada automatismo en **Ajustes → Reproducción y lectura**.
+- La **[biblioteca de música](docs/anime-detail-music.md)** incluye galerías de AnimeThemes, temporada actual, artistas, estudios, canciones relacionadas, listas y favoritos. Al cambiar de pestaña puedes seguir con vídeo flotante o solo audio, o pausar la música. Si AnimeThemes tarda, Eri consulta el respaldo y conserva las canciones reproducibles.
+- Puedes abrir la **ficha del anime** desde una canción o un mensaje, compartirla en tu biografía y acceder a las plataformas oficiales disponibles. Las salas separan las acciones de unirse y crear.
+- Puedes **[compartir extensiones](docs/extension-engine.md#compartir-extensiones)** del catálogo y fuentes públicas creadas en Eri. El botón de instalación utiliza el código incluido en tu app. Los archivos externos requieren una revisión independiente.
+- **Favoritos y progreso** siguen la temporada elegida. Quitar una temporada conserva las demás. Si falta el identificador, puedes confirmar el vínculo con AniList antes de agrupar las tarjetas.
+- **Inicio, Descubrir e Historial** respetan los vínculos manuales y distinguen temporadas. La vista previa y el clic usan las mismas reglas de selección. El filtro «En curso» conserva las temporadas pendientes.
+- **Descargas y reproducción** conservan el avance parcial si falta espacio al reanudar. Las mediciones recientes vuelven a influir en la selección de fuentes.
+- **Linux** comprueba el espacio disponible antes de abrir la base de datos y muestra cómo volver a iniciar Eri si el disco está lleno.
 
 ## Cambios en 0.1.16
 
@@ -43,15 +60,15 @@ Para probar los paquetes antes de su publicación, abre [las compilaciones de es
 
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.16 | Cómo usarla |
+| Sistema | Descarga de la versión 0.1.17 | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-0.1.16-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-0.1.17-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-También puedes descargar el [paquete completo de Linux x86-64](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-x86_64.tar.gz). Cada paquete incluye su archivo de comprobación por separado en [Releases](https://github.com/SkContreras/eri/releases/tag/v0.1.16).
+También puedes descargar el [paquete completo de Linux x86-64](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-x86_64.tar.gz). Cada paquete incluye su archivo de comprobación por separado en [Releases](https://github.com/SkContreras/eri/releases/tag/v0.1.17).
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&
@@ -95,9 +112,17 @@ powershell -NoProfile -File scripts/build-windows.ps1
 
 </details>
 
+## Ajustes
+
+El buscador abre secciones por nombre o función, incluso si escribes sin acentos. En escritorio, pulsa Escape para cerrar la búsqueda o volver a la categoría anterior.
+
+- **Preferencias** reúne idioma, pantalla de inicio, reproducción, lectura, catálogo, privacidad y descargas.
+- **Tu espacio** incluye perfiles y cuentas vinculadas. Desde allí puedes gestionar amigos y elegir qué compartir en Discord.
+- **Aplicación** reúne las opciones técnicas en **Avanzado**. Las actualizaciones y los créditos están en **Acerca de Eri**.
+
 ## Diagnosticar una fuente en escritorio
 
-1. En **Ajustes → Diagnóstico**, activa **Ventana de depuración**.
+1. En **Ajustes → Avanzado → Diagnóstico**, activa **Ventana de depuración**.
 2. Selecciona la extensión y reproduce el fallo. En **Network**, pulsa **Copiar informe anónimo**.
 3. Revisa el texto y adjúntalo a tu informe junto con el nombre de la fuente y la versión de Sameeri. La copia contiene estados HTTP, métodos y tiempos. Excluye direcciones, cabeceras, mensajes de error, cookies y contenido de las respuestas.
 
