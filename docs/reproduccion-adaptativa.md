@@ -2,24 +2,38 @@
 
 El menú de calidad muestra el decodificador que usa mpv, el tiempo de arranque, los segundos de video almacenados y los descartes de decodificación y salida. Una propiedad ausente se omite. El valor de inicio mide desde la llamada al reproductor hasta que hay dimensiones de video y avance de posición. Excluye la extracción del enlace, la comprobación del host y la presentación de la textura en el monitor. Los cambios de calidad y los episodios segmentados se muestran sin esa medición.
 
-En los modos de calidad y ahorro de datos, Eri comprueba la conexión al servidor mientras consulta las variantes HLS. La comprobación solo se reutiliza al abrir la primera dirección si coinciden el protocolo, el servidor y el puerto. Cuando el audio va por separado o el episodio usa un recorte, la consulta de variantes se aplaza hasta que el reproductor abre el video.
+Cuando está habilitada la consulta de calidad, Eri aprovecha la apertura del video para leer la lista maestra de la fuente principal. Reutiliza la lista si ya se obtuvo durante la selección del episodio. Solo publica las calidades de la fuente que consigue abrir. La consulta tiene un límite de dos segundos y 256 KiB. Los perfiles Calidad y Ahorro de datos pueden consultar primero la lista para abrir directamente una variante fija.
 
 ## Calidad automática en HLS
 
-En el reproductor nativo, **Auto (HLS)** mantiene abierta la lista maestra y muestra la resolución que se está decodificando. Al elegir una calidad fija se detiene el ajuste. Puedes volver a **Auto (HLS)** desde el mismo menú. Los perfiles Calidad y Ahorro de datos conservan su elección inicial si abren una variante fija.
+En el reproductor nativo, **Auto (HLS)** mantiene abierta la lista maestra. El indicador muestra la resolución decodificada. Elegir una calidad fija detiene el ajuste. Para recuperarlo, selecciona **Auto (HLS)** en el mismo menú.
 
-Eri usa la velocidad de entrada, el tiempo de video disponible y la velocidad de reproducción. Por ejemplo, a 2×, diez segundos de video cubren cinco segundos de reproducción. Se aprovechan las lecturas del reproductor sin descargar segmentos de prueba.
+Eri mide cada segundo la entrada de datos y el video disponible. Una media móvil exponencial rápida detecta las caídas de velocidad y otra más lenta evita que un pico breve provoque una subida. Para decidir se usa la menor de las dos estimaciones. Eri también mide cuánto crece la reserva entre lecturas, porque el reproductor puede llenar el búfer y detener las descargas antes de la siguiente medición. Una lectura de cero con el búfer lleno es normal.
 
-- Con menos de seis segundos de reserva, dos muestras de suministro insuficiente pueden activar una bajada. Eri busca la mejor variante inferior que quepa en el 80 % de la capacidad estimada. Si la reproducción ya está detenida por falta de datos y se desconoce la velocidad, elige la más ligera.
-- Para subir un nivel, Eri espera al menos doce muestras activas y exige una reserva de seis segundos. Busca un 30 % de margen en tres mediciones de transferencia o en dos recargas rápidas del búfer. Un búfer lleno puede dejar la transferencia a cero. Mientras haya una calidad superior, se conserva la precarga normal en redes rápidas para poder medir las recargas.
-- El perfil Estabilidad empieza a reducir la calidad con menos de ocho segundos de reserva y conserva un margen del 30 % al bajar. Para subir exige veinte muestras activas y un 60 % de margen.
-- Eri cambia juntas las pistas de video y audio de la variante. Si el motor rechaza el cambio o la posición deja de avanzar durante tres comprobaciones, intenta restaurar las pistas anteriores y suspende los cambios automáticos para esa reproducción. La recuperación de servidores sigue disponible.
+| Decisión | Automático | Estabilidad |
+| --- | --- | --- |
+| Umbral de bajada | 6 s | 8 s |
+| Reserva mínima para subir | 15 s | 20 s |
+| Margen de velocidad para subir | 30 % | 60 % |
+| Muestras activas mínimas antes de subir | 12 | 20 |
 
-Se requiere un episodio con duración conocida y dos o más variantes independientes del mismo origen, con tasas máximas distintas y pistas compatibles identificables en mpv. Las listas con grupos externos, las pistas elegidas manualmente, los recortes, las salas compartidas, DLNA y los reproductores web conservan su gestión habitual. El cambio puede requerir recargar datos. Si el servidor deja de responder o la conexión cae por debajo de la calidad mínima, todavía puede haber pausas.
+Los tiempos representan segundos de visualización. A 2×, la subida en Automático exige al menos 30 segundos de video precargado.
+
+- Si la reserva está cayendo y cruza el umbral, Eri pide una calidad inferior en esa lectura. Al iniciar o saltar a otra posición espera a confirmar la tendencia. Busca la variante inferior más alta que quepa en el 80 % de la capacidad estimada, o el 70 % en Estabilidad. Si ninguna cabe, prueba la más ligera.
+- Para subir exige tres lecturas de transferencia con margen suficiente o dos recargas rápidas separadas, además de la reserva mínima. Sube un nivel por vez. Una pausa, un salto o un cambio de velocidad reinicia las mediciones.
+- Eri cambia el audio y el video del mismo programa. Si el motor rechaza el cambio o la posición deja de avanzar durante tres comprobaciones, intenta restaurar las pistas anteriores y suspende los cambios automáticos en esa reproducción. La recuperación de servidores sigue disponible.
+
+### Compatibilidad
+
+Se necesita un episodio con duración conocida y al menos dos variantes independientes del mismo origen con tasas distintas dentro del códec activo. Si una lista combina H.264, HEVC y AV1, Eri conserva el decodificador que ya funciona, el idioma del audio y el rango dinámico. Cuando varios códecs anuncian la misma tasa, se requieren identificadores de programa para emparejar sus pistas. Las listas con grupos externos, las selecciones manuales, los recortes, las salas compartidas, DLNA y los reproductores web conservan su gestión habitual.
+
+Eri puede reproducir segmentos MPEG-TS y fMP4 que entrega el proveedor. La duración de los segmentos, la codificación por escena, las listas de fotogramas clave, la disponibilidad de HTTP/3 y la ubicación de la CDN dependen del origen. LL-HLS se orienta a emisiones en directo. Cambiar de pista puede obligar al motor a recargar datos y producir una pausa breve, incluso con video almacenado de la pista anterior.
 
 ## Cómo se ajusta la precarga
 
-En Linux y Windows se reutiliza el reloj de reproducción. Cada segundo activo se compara la entrada en bytes por segundo con la suma de las tasas de video y audio, ajustada a la velocidad elegida. La lectura se detiene en pausa, al cerrar o durante un cambio de fuente. El modo web y DLNA conservan su propia gestión.
+En HLS automático compatible, Eri solicita normalmente 25 segundos de reserva, 30 en una red inestable y 20 si se activa Auto desde el perfil Ahorro de datos. Conserva el objetivo mayor del perfil Estabilidad. Al reproducir más rápido adapta la cantidad de video solicitado hasta un máximo de 90 segundos de contenido. Conserva los límites de memoria, que pueden acortar la reserva real. Por debajo de la calidad máxima, el motor puede reanudar las descargas en ráfagas cuando quedan diez segundos de visualización. Se reutilizan las transferencias del reproductor, sin abrir conexiones de prueba para descargar fragmentos duplicados.
+
+La tabla recoge los límites generales de escritorio antes de aplicar el ajuste de HLS. Durante la adaptación se mantienen como mínimo los objetivos normales incluso cuando la red es rápida. La medición se detiene al pausar, cerrar o cambiar de fuente.
 
 | Modo | Precarga normal | Red rápida | Red inestable | Retroceso |
 | --- | --- | --- | --- | --- |
@@ -30,7 +44,7 @@ En Linux y Windows se reutiliza el reloj de reproducción. Cada segundo activo s
 
 Los límites corresponden a paquetes comprimidos. El uso total de RAM también incluye las superficies del decodificador, el renderizado y la interfaz.
 
-- Dos muestras con una entrada del doble del consumo y al menos cuatro segundos efectivos disponibles reducen la precarga. Después de una interrupción se exigen tres muestras.
+- Fuera del ajuste automático de HLS, dos muestras con una entrada del doble del consumo y al menos cuatro segundos efectivos disponibles reducen la precarga. Después de una interrupción se exigen tres muestras.
 - Una interrupción o dos muestras con menos de dos segundos disponibles y menos del 115 % del consumo activan el perfil de red inestable. Una pausa en la descarga con el búfer lleno es normal en HLS.
 - La espera de recuperación se ajusta a 0,3 s, 0,75 s o 1,5 s. La precarga inicial solo se solicita tras detectar una red inestable en el mismo origen. Cambiar de origen descarta esa estimación. El historial desaparece al cerrar el reproductor.
 
@@ -47,6 +61,17 @@ El cambio elimina la espera hasta la siguiente consulta de 100 ms. Las cifras de
 
 La prueba adicional de 1080p a 60 fps pidió `auto-copy`. Sin GPU disponible, mpv usó CPU y registró cero descartes de decodificación y salida en cinco segundos. La prueba de subtítulos compara los píxeles del mismo cuadro pausado con y sin ASS incrustado, ASS externo o SSA externo. La preparación del archivo local se ejecuta en un isolate de Dart y mpv compone las pistas con libass en sus hilos nativos. SRT y VTT mantienen el estilo de Flutter.
 
+## Prueba de adaptación con red limitada
+
+En una ejecución de `episode_hls_native_test.dart` en Linux con libmpv 0.40, el servidor HTTP local limitó el tráfico de los segmentos a unos 640 kb/s después de la carga inicial. Las variantes sintéticas H.264 anunciaban 1,4 Mb/s y 340 kb/s, con audio AAC. La prueba liberó el límite después de confirmar dos segundos de avance en la pista inferior.
+
+| Tiempo transcurrido | Reserva medida | Decisión |
+| --- | --- | --- |
+| 3 s | 5,93 s | Bajar de 180p a 90p |
+| 24 s | 24,15 s | Volver de 90p a 180p |
+
+La lista maestra se mantuvo abierta. La posición apenas avanzó durante unos dos segundos al cambiar a la pista inferior. El búfer de la pista anterior no se pudo aprovechar durante la transición. Son mediciones de una ejecución local con muestreo cada segundo. El comportamiento en Internet depende del servidor y del dispositivo.
+
 ## Repetir las pruebas
 
 Usa el SDK fijado en el repositorio, FFmpeg con libx264 y libmpv. Si la biblioteca está fuera de la ruta estándar, define `ERI_TEST_LIBMPV` con su ruta absoluta.
@@ -61,5 +86,7 @@ ERI_NATIVE_OFFLINE_TEST=1 flutter test --no-pub --reporter expanded --concurrenc
 ```
 
 La prueba de HLS genera dos variantes H.264 con audio AAC, limita las transferencias en un servidor HTTP local y recupera la velocidad cuando el video avanza en la variante ligera. Verifica el audio, la recuperación de la resolución superior, la continuidad de la posición, el número de aperturas de la lista maestra y la reproducción posterior de un archivo con una sola pista.
+
+Con FFmpeg compilado con libx265 o libaom, la segunda prueba genera listas mixtas con variantes HEVC o AV1, una alternativa H.264 y fragmentos fMP4 de dos segundos. Inyecta una caída de velocidad para verificar con libmpv la selección de programa, el audio y el avance de video.
 
 En un equipo con GPU, abre el mismo episodio de 1080p en Automático y en Software. Reinicia el reproductor al cambiar de modo. Comprueba el decodificador real, la sincronización, los descartes y los subtítulos tras una pausa, un salto y un cambio de calidad. Compara CPU, GPU y RAM durante el mismo tramo. En Linux, el [procedimiento de cadencia](pruebas/cadencia-60fps/README.md) permite comprobar los cuadros visibles. Queda pendiente repetir esta validación física en Linux y Windows.

@@ -92,6 +92,7 @@ class EpisodeBufferSession {
   EpisodeBandwidth _bandwidth = EpisodeBandwidth();
   String? _origin;
   bool _sampling = false;
+  int? _hlsSeconds;
   int _epoch = 0;
 
   void resetSamples() {
@@ -103,6 +104,8 @@ class EpisodeBufferSession {
     ++_epoch;
     _master = null;
     _adaptive = null;
+    _hlsSeconds = null;
+    _applied.remove('file-local-options/cache-secs');
   }
 
   Future<void> prepare(String url) async {
@@ -127,6 +130,7 @@ class EpisodeBufferSession {
     HlsSourceManifest? autoHls,
   }) async {
     if (_sampling || !state.playing || state.completed || !active()) return;
+    final before = _cacheLink;
     if (!identical(_master, autoHls)) {
       _master = autoHls;
       _adaptive = autoHls == null ? null : EpisodeHlsAdaptation.create(native, autoHls, mode);
@@ -154,7 +158,6 @@ class EpisodeBufferSession {
       final audio = video == null ? null : await read('audio-bitrate');
       if (!current()) return;
       final mediaBitrate = video == null ? null : video + (audio ?? 0);
-      final before = _cacheLink;
       if (manageCache) {
         _bandwidth.sample(
           bytesPerSecond: speed,
@@ -173,7 +176,12 @@ class EpisodeBufferSession {
           mediaBitrate: mediaBitrate,
         );
       }
-      if (manageCache && before != _cacheLink && current()) await _apply(current);
+      if (!current()) return;
+      final seconds = _adaptive?.ready == true ? _prefetchTarget(state.rate) : null;
+      if (seconds != _hlsSeconds || (manageCache && before != _cacheLink)) {
+        _hlsSeconds = seconds;
+        await _apply(current);
+      }
     } catch (_) {
       // Keep the last working limits on older builds or during teardown.
     } finally {
@@ -181,15 +189,33 @@ class EpisodeBufferSession {
     }
   }
 
-  // A short refill at the reduced cache limit would hide the capacity
-  // needed to recover the next HLS quality. Keep the normal memory budget.
-  EpisodeLink get _cacheLink =>
-      _bandwidth.link == EpisodeLink.fast && _adaptive?.belowMaximum == true
+  // Never shrink a healthy multivariant stream below the upgrade gate.
+  // Targets are effective viewing seconds. Packet byte caps still apply.
+  int _prefetchTarget(double rate) {
+    final seconds = switch (mode) {
+      SourceMode.data => 20,
+      SourceMode.stability => 30,
+      _ => _bandwidth.link == EpisodeLink.fragile ? 30 : 25,
+    };
+    return (seconds * rate).ceil().clamp(1, 90);
+  }
+
+  EpisodeLink get _cacheLink => _bandwidth.link == EpisodeLink.fast && _adaptive?.ready == true
       ? EpisodeLink.unknown
       : _bandwidth.link;
 
   Future<void> _apply(bool Function() current) async {
-    final policy = episodeBufferPolicy(mode, _cacheLink);
+    final policy = manageCache ? episodeBufferPolicy(mode, _cacheLink) : <String, String>{};
+    final target = _hlsSeconds;
+    if (target != null) {
+      // On platforms with engine-owned cache limits scope the time goal to
+      // this file only. Desktop also keeps its longer stability preset.
+      if (!manageCache) {
+        policy['file-local-options/cache-secs'] = '$target';
+      } else if (int.parse(policy['cache-secs']!) < target) {
+        policy['cache-secs'] = '$target';
+      }
+    }
     for (final entry in policy.entries) {
       if (!current()) return;
       if (entry.value == _applied[entry.key]) continue;

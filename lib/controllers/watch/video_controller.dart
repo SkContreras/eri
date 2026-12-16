@@ -69,6 +69,12 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/unified_playback_selection.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 
+typedef _HlsProbe = ({
+  DiscoverCancellation token,
+  int generation,
+  Future<HlsSourceManifest?> result,
+});
+
 class VideoPlayerController extends GetxController {
   final String title;
   final String? cover;
@@ -1466,8 +1472,25 @@ class VideoPlayerController extends GetxController {
         if (!await connected || !inTime()) continue;
         await _buffer?.prepare(url);
         if (!inTime()) return false;
+        final selectedVariant = variant != null && url == variant.toString();
+        final openedWatch = ExtensionBangumiWatch(
+          type: candidate.type,
+          url: selectedVariant ? candidate.url : url,
+          headers: headers,
+          subtitles: candidate.subtitles,
+          audioTrack: candidate.audioTrack,
+        );
+        // Overlap the existing bounded master inspection with first-frame
+        // decoding. Publish it only if this exact URL wins the opening race.
+        final early = !inspectedPrimary && identical(candidate, primary) && url == primary.url &&
+            recovery == null && !segmented && candidate.audioTrack == null &&
+            candidate.type == ExtensionWatchBangumiType.hls && UnifiedCatalogStore.qualityProbeEnabled
+            ? _startHlsProbe(openedWatch) : null;
         if (recovery == null) {
-          if (!await _tryOpenPlayer(url, headers, active)) continue;
+          if (!await _tryOpenPlayer(url, headers, active)) {
+            early?.token.cancel('Stream did not open');
+            continue;
+          }
         } else {
           final opened = await reopenEpisodeStream(player, url, headers,
               position: recovery.position, originalDuration: recovery.duration,
@@ -1475,8 +1498,10 @@ class VideoPlayerController extends GetxController {
               onSeek: _noteQualitySeek, active: active);
           if (!opened) continue;
         }
-        if (!active()) return false;
-        final selectedVariant = variant != null && url == variant.toString();
+        if (!active()) {
+          early?.token.cancel('Selection changed');
+          return false;
+        }
         if (!selectedVariant && (url != watchData?.url || candidate != watchData)) {
           _qualityManifest = null;
           qualityMap.clear();
@@ -1485,17 +1510,15 @@ class VideoPlayerController extends GetxController {
         _qualityServer = _serverIdentity(url, name);
         currentServerName.value = name;
         _failedMirrors.remove(name);
-        watchData = ExtensionBangumiWatch(
-          type: candidate.type,
-          url: selectedVariant ? candidate.url : url,
-          headers: headers,
-          subtitles: candidate.subtitles,
-          audioTrack: candidate.audioTrack,
-        );
+        watchData = openedWatch;
         serverFailedMessage.value = '';
         final alreadyInspected = inspectedPrimary && identical(candidate, primary) &&
             (selectedVariant || url == primary.url);
-        if (_qualityManifest == null && !alreadyInspected) unawaited(getQuality());
+        if (early != null) {
+          unawaited(_publishHlsProbe(openedWatch, early));
+        } else if (_qualityManifest == null && !alreadyInspected) {
+          unawaited(getQuality());
+        }
         unawaited(engines.learned(episodePage(_episodeBrowserFallback), name, EpisodeEngine.native));
         return true;
       }
@@ -1801,24 +1824,40 @@ class VideoPlayerController extends GetxController {
   }
 
   // 获取画质
-  Future<HlsSourceManifest?> getQuality()async{
-    final watch=watchData,generation=_progressLoadGeneration;
+  _HlsProbe _startHlsProbe(ExtensionBangumiWatch watch) {
     _manifestCancellation?.cancel('New manifest');
+    final cached = preparedManifest;
+    preparedManifest = null;
+    final token = DiscoverCancellation();
+    _manifestCancellation = token;
+    return (
+      generation: _progressLoadGeneration,
+      token: token,
+      result: cached != null && cached.master == Uri.tryParse(watch.url)
+          ? Future<HlsSourceManifest?>.value(cached)
+          : UnifiedPlaybackSelection.inspect(watch, token),
+    );
+  }
+
+  Future<HlsSourceManifest?> getQuality() async {
+    final watch = watchData;
     if (_closing) return null;
     if (watch == null || watch.type != ExtensionWatchBangumiType.hls) {
+      _manifestCancellation?.cancel('Non-HLS media');
       _qualityManifest = null;
       _qualityVariant = null;
       qualityMap.clear();
       return null;
     }
-    final uri=Uri.tryParse(watch.url);
-    final cached=preparedManifest;
-    preparedManifest=null;
-    final token=DiscoverCancellation();
-    _manifestCancellation=token;
-    final manifest=cached!=null&&cached.master==uri?cached:
-      await UnifiedPlaybackSelection.inspect(watch,token);
-    if(_closing||token.cancelled||generation!=_progressLoadGeneration||!identical(watch,watchData))return null;
+    return _publishHlsProbe(watch, _startHlsProbe(watch));
+  }
+
+  Future<HlsSourceManifest?> _publishHlsProbe(ExtensionBangumiWatch watch, _HlsProbe probe) async {
+    final manifest = await probe.result;
+    if (_closing || probe.token.cancelled || probe.generation != _progressLoadGeneration ||
+        !identical(watch, watchData)) {
+      return null;
+    }
     _qualityManifest=manifest;qualityMap.clear();
     if(manifest==null)return null;
     final independent=manifest.variants.where((v)=>v.independent).toList();

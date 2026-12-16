@@ -1,21 +1,25 @@
+import 'dart:math' as math;
+
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:media_kit/media_kit.dart';
 
-/// One observation per active second. All thresholds use seconds of actual
-/// viewing and aggregate bits/s, including audio and the playback rate.
+/// One observation per active second. Rates are aggregate bits/s at normal
+/// playback speed. Buffer thresholds refer to seconds of actual viewing.
 class HlsBandwidthPolicy {
   HlsBandwidthPolicy({required this.stability});
 
   final bool stability;
   int _slow = 0, _stalls = 0, _fast = 0, _age = 0;
-  double? _previous;
-  int _refills = 0;
-  double? _rate;
+  int? _lastRefill;
+  double? _previous, _rate;
+  double? _short, _long;
 
   void reset() {
-    _slow = _stalls = _fast = _age = _refills = 0;
+    _slow = _stalls = _fast = _age = 0;
     _previous = null;
+    _lastRefill = null;
+    _short = _long = null;
   }
 
   /// The available rates are unique peak BANDWIDTH values in ascending order.
@@ -27,77 +31,89 @@ class HlsBandwidthPolicy {
     required double rate,
     required double? mediaBitrate,
     required bool buffering,
+    double elapsedSeconds = 1,
   }) {
     final index = rates.indexOf(current);
-    if (index < 0 || rates.length < 2 || !rate.isFinite || rate <= 0) {
-      return null;
-    }
-    if (_rate != rate) reset();
+    if (index < 0 || rates.length < 2 || !rate.isFinite || rate <= 0) return null;
+    if (_rate != rate || elapsedSeconds > 2.5 || elapsedSeconds <= 0) reset();
     _rate = rate;
     _age++;
     final seconds = ahead == null ? null : ahead / rate;
     final previous = _previous;
     _previous = seconds;
     final supply = bytesPerSecond == null ? null : bytesPerSecond * 8 / rate;
-    final low = seconds != null && seconds < (stability ? 8 : 6);
+    // A short and a long exponential moving average react quickly to loss
+    // but resist transient peaks. An idle cache is not a transfer sample.
+    if (supply != null && supply.isFinite && supply > 0) {
+      _short = .65 * supply + .35 * (_short ?? supply);
+      _long = .20 * supply + .80 * (_long ?? supply);
+    }
+    final estimate = math.min(_short ?? 0.0, _long ?? 0.0);
+    final critical = stability ? 8.0 : 6.0;
+    final low = seconds != null && seconds < critical;
     final draining = low && previous != null && seconds < previous - .25;
+    final deficit = supply != null && supply > 0 && supply < current;
+    final falling = draining && (previous >= critical || deficit || seconds < 3);
     _stalls = buffering ? _stalls + 1 : 0;
-    final insufficient =
-        low &&
-        supply != null &&
-        supply > 0 &&
-        supply < current &&
-        (previous == null || seconds < previous + .15);
-    _slow = insufficient || (draining && seconds < 3) ? _slow + 1 : 0;
-
-    // Skip the first sample after starting, seeking or changing tracks.
-    if (index > 0 && _age >= 2 && (_stalls >= 2 || _slow >= 2)) {
-      final budget = (supply ?? 0) * (stability ? .7 : .8);
+    final insufficient = low && deficit && (previous == null || seconds < previous + .15);
+    _slow = insufficient ? _slow + 1 : 0;
+    // React on the first critical crossing. A newly opened stream, seek or
+    // single jittery read with no trend still needs confirmation.
+    if (index > 0 && (falling || _stalls >= 2 || _slow >= 2)) {
+      final capacity = math.min(estimate, supply ?? 0.0);
+      final budget = capacity * (stability ? .7 : .8);
       return rates.take(index).lastWhere((b) => b <= budget, orElse: () => rates.first);
     }
 
-    if (buffering || seconds == null || seconds < 6 || index == rates.length - 1) {
-      _fast = _refills = 0;
+    if (buffering || seconds == null || seconds < critical || index == rates.length - 1) {
+      _fast = 0;
+      _lastRefill = null;
       return null;
     }
-    // At the high-water mark mpv stops reading. An idle cache tells us
-    // nothing about throughput. Count only transfers with spare capacity.
     final next = rates[index + 1];
     final threshold = next * (stability ? 1.6 : 1.3);
-    // Short refills can fall between two cache-speed readings. Estimate a
-    // lower bound from net buffer growth in a second using the decoded rate,
-    // capped by the advertised peak. Require two independent refills.
-    final growth = previous == null ? 0.0 : seconds - previous;
+    final fast = supply != null && supply >= threshold && estimate >= threshold;
+    if (supply != null && supply > 0) _fast = fast ? _fast + 1 : 0;
+
+    // At a full cache, short bursts can fall entirely between two speed
+    // readings. Cross-check separate refill cycles against net buffer growth.
     final cost = (mediaBitrate ?? current * .55).clamp(0, current);
-    final refill = growth * cost >= threshold;
-    if (refill) _refills++;
-    if (supply != null && supply > 0) {
-      _fast = supply >= threshold ? _fast + 1 : 0;
-    }
-    return _age >= (stability ? 20 : 12) &&
-            (_fast >= 3 && supply != null && supply >= threshold || _refills >= 2 && refill)
-        ? next
-        : null;
+    final refill =
+        previous != null &&
+        seconds > previous &&
+        (seconds - previous) * cost >= threshold * elapsedSeconds;
+    final last = _lastRefill;
+    final repeated = refill && last != null && _age - last >= 3 && _age - last <= 40;
+    if (refill && (last == null || _age - last >= 3)) _lastRefill = _age;
+
+    if (seconds < (stability ? 20 : 15) || _age < (stability ? 20 : 12)) return null;
+    return (fast && _fast >= 3) || repeated ? next : null;
   }
 }
 
 typedef _Program = ({String video, String? audio});
+typedef _Track = ({String id, String codec, String language});
+typedef _Key = ({int peak, String program});
 
 /// Switch mpv's tracks inside one master. No new URLs, HTTP probes, extra
 /// decoder, player.open(), manual seeks or persistent track preferences.
 class EpisodeHlsAdaptation {
-  EpisodeHlsAdaptation._(this.native, this._peaks, SourceMode mode)
+  EpisodeHlsAdaptation._(this.native, this._variants, SourceMode mode)
     : _policy = HlsBandwidthPolicy(stability: mode == SourceMode.stability);
 
   final NativePlayer native;
-  final Set<int> _peaks;
+  final Map<int, List<StreamQuality>> _variants;
   final HlsBandwidthPolicy _policy;
   final _programs = <int, _Program>{};
   int? _current, _previous;
   Duration _switchPosition = Duration.zero;
   int _waiting = 0;
   bool _disabled = false;
-  bool get belowMaximum => !_disabled && _current != null && _rates.last > _current!;
+  bool get ready => !_disabled && _current != null;
+  bool get belowMaximum => ready && _rates.last > _current!;
+  final _clock = Stopwatch()..start();
+  Duration? _lastSample;
+  int _hysteresis = 0;
   late final List<int> _rates = _programs.keys.toList()..sort();
 
   static EpisodeHlsAdaptation? create(
@@ -105,19 +121,26 @@ class EpisodeHlsAdaptation {
     HlsSourceManifest master,
     SourceMode mode,
   ) {
-    final peaks = <int>{};
+    final variants = <int, List<StreamQuality>>{};
     for (final v in master.variants) {
       final peak = v.quality.bandwidth;
-      // mpv exposes the peak rate, not the playlist URI. Ambiguous rates,
-      // external rendition groups and different origins stay with the engine.
-      if (!v.independent || peak == null || !peaks.add(peak)) return null;
+      if (!v.independent || peak == null) return null;
+      final choices = variants.putIfAbsent(peak, () => []);
+      // Shared peak rates need both explicit codecs and native program IDs.
+      if (choices.any(
+        (q) => q.codec == null || v.quality.codec == null || q.codec == v.quality.codec,
+      )) {
+        return null;
+      }
+      choices.add(v.quality);
     }
-    if (peaks.length < 2) return null;
-    return EpisodeHlsAdaptation._(native, peaks, mode);
+    if (variants.length < 2) return null;
+    return EpisodeHlsAdaptation._(native, variants, mode);
   }
 
   void reset() {
     _policy.reset();
+    _lastSample = null;
     _previous = null;
     _waiting = 0;
   }
@@ -135,8 +158,7 @@ class EpisodeHlsAdaptation {
     if (count == null || count < 2 || count > 2 * HlsSourceManifest.maxVariants + 16) {
       return false;
     }
-    final videos = <int, String>{}, audios = <int, String>{};
-    final codecs = <String, String>{};
+    final videos = <_Key, _Track>{}, audios = <_Key, _Track>{};
     for (var i = 0; i < count; i++) {
       if (!active()) return false;
       final prefix = 'track-list/$i';
@@ -147,26 +169,63 @@ class EpisodeHlsAdaptation {
       final codec = await _read('$prefix/codec');
       final tracks = type == 'video' ? videos : audios;
       if (peak == null ||
-          !_peaks.contains(peak) ||
-          tracks.containsKey(peak) ||
+          !_variants.containsKey(peak) ||
           (int.tryParse(id) ?? 0) <= 0 ||
-          codec.isEmpty ||
-          codecs.putIfAbsent(type, () => codec) != codec) {
+          codec.isEmpty) {
         return false;
       }
-      tracks[peak] = id;
+      final program = await _read('$prefix/program-id');
+      if (_variants[peak]!.length > 1 && (int.tryParse(program) ?? -1) < 0) return false;
+      final key = (peak: peak, program: program);
+      if (tracks.containsKey(key)) return false;
+      tracks[key] = (
+        id: id,
+        codec: codec,
+        language: type == 'audio' ? await _read('$prefix/lang') : '',
+      );
     }
     if (videos.length < 2 || (audios.isNotEmpty && audios.length != videos.length)) return false;
     final selected = await _read('vid');
+    final key = videos.keys.where((k) => videos[k]?.id == selected).singleOrNull;
+    if (key == null) return false;
+    final video = videos[key]!, audio = audios[key];
+    if (audios.isNotEmpty && audio == null) return false;
+    // Use the codec already proven by decoding this episode. A more modern
+    // codec in another program may require an unsupported hardware profile.
+    final family = StreamQuality.codecFamily(video.codec);
+    StreamQuality? quality(int peak) =>
+        _variants[peak]!.where((q) => q.codec == null || q.codec == family).singleOrNull;
+    final current = quality(key.peak);
+    if (current == null) return false;
     for (final entry in videos.entries) {
-      final audio = audios[entry.key];
-      if (audios.isNotEmpty && audio == null) return false;
-      _programs[entry.key] = (video: entry.value, audio: audio);
-      if (entry.value == selected) _current = entry.key;
+      final k = entry.key, other = audios[k];
+      if (entry.value.codec != video.codec ||
+          other?.codec != audio?.codec ||
+          other?.language != audio?.language) {
+        continue;
+      }
+      final q = quality(k.peak);
+      if (q == null || (q.videoRange ?? 'SDR') != (current.videoRange ?? 'SDR')) continue;
+      if (_programs.containsKey(k.peak)) return false;
+      _programs[k.peak] = (video: entry.value.id, audio: other?.id);
     }
-    if (_current == null || !await _selected(_programs[_current]!) || !active()) return false;
-    if (belowMaximum) await _set('demuxer-hysteresis-secs', '8');
+    if (_programs.length < 2 ||
+        !_programs.containsKey(key.peak) ||
+        !await _selected(_programs[key.peak]!) ||
+        !active()) {
+      return false;
+    }
+    _current = key.peak;
     return true;
+  }
+
+  // Refill in bursts before reaching the critical threshold, including at
+  // double speed. The highest rendition reads continuously when possible.
+  Future<void> _refill(double rate) async {
+    final seconds = belowMaximum ? (10 * rate).ceil() : 0;
+    if (seconds == _hysteresis) return;
+    await _set('demuxer-hysteresis-secs', '$seconds');
+    _hysteresis = seconds;
   }
 
   Future<void> _select(_Program p) async {
@@ -197,9 +256,6 @@ class EpisodeHlsAdaptation {
     _current = target;
     _previous = old;
     _switchPosition = position;
-    // At lower qualities let the cache refill in bursts. At a continuously
-    // full cache input would otherwise measure the current encoding rate.
-    await _set('demuxer-hysteresis-secs', belowMaximum ? '8' : '0');
   }
 
   Future<void> sample(
@@ -246,7 +302,10 @@ class EpisodeHlsAdaptation {
           return;
         }
       }
+      final now = _clock.elapsed, last = _lastSample;
+      _lastSample = now;
       final target = _policy.choose(
+        elapsedSeconds: last == null ? 1 : (now - last).inMicroseconds / 1000000,
         rates: _rates,
         mediaBitrate: mediaBitrate,
         current: _current!,
@@ -258,6 +317,7 @@ class EpisodeHlsAdaptation {
       if (target != null && active()) {
         await _change(target, state.position, active);
       }
+      if (active()) await _refill(state.rate);
     } catch (_) {
       // Unsupported mpv options must never interrupt the normal player.
       _disabled = true;
