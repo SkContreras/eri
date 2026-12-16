@@ -3,6 +3,7 @@ import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'dart:convert';
+import 'dart:async';
 import 'dart:isolate';
 
 import 'package:isar/isar.dart';
@@ -19,12 +20,24 @@ class DatabaseService {
     required String name,
     String? cover,
   }) async {
+    return _writeFavorite(package: package, url: url, name: name, cover: cover, toggle: true);
+  }
+
+  static Future<bool> addFavorite({
+    required String package, required String url, required String name, String? cover,
+  }) => _writeFavorite(package: package, url: url, name: name, cover: cover, toggle: false);
+
+  static Future<bool> _writeFavorite({
+    required String package, required String url, required String name, String? cover,
+    required bool toggle,
+  }) async {
     return db.writeTxn(() async {
-      final deleted = await db.favorites
-          .where()
-          .packageUrlEqualTo(package, url)
-          .deleteAll();
-      if (deleted != 0) return false;
+      final existing = db.favorites.where().packageUrlEqualTo(package, url);
+      if (toggle) {
+        if (await existing.deleteAll() != 0) return false;
+      } else if (await existing.isNotEmpty()) {
+        return true;
+      }
       final runtime = ExtensionUtils.runtimes[package];
       if (runtime == null) {
         throw Exception('extension not found');
@@ -128,6 +141,16 @@ class DatabaseService {
         )
         .findAll();
   }
+
+  /// Skip the large episode payloads of details without a manual link.
+  static Future<List<JiruHubDetail>> getLinkedDetails(
+    List<({String package, String url})> sources,
+  ) => db.jiruHubDetails.where()
+      .anyOf<({String package, String url}), void>(
+        sources, (query, key) => query.packageUrlEqualTo(key.package, key.url),
+      )
+      .filter().aniListIDIsNotNull().not().aniListIDEqualTo('')
+      .findAll();
 
   // Isar 3 does not aggregate primary IDs like regular integer properties.
   // Materialize only matching IDs, leaving any legacy duplicates untouched.
@@ -288,6 +311,35 @@ class DatabaseService {
     );
   }
 
+  static final _bindingChanges =
+      StreamController<({String package, String url, int? id})>.broadcast();
+
+  /// Emit after committing a changed AniList link. Ordinary metadata writes
+  /// must not force every open library to reread the entire collection.
+  static Stream<({String package, String url, int? id})> get bindingChanges =>
+      _bindingChanges.stream;
+
+  /// Explicitly associate a previously unidentified local favorite. Recheck
+  /// both rows in the transaction so a stale suggestion cannot replace a link.
+  static Future<bool> linkUnidentifiedFavorite(Favorite item, int mediaId) async {
+    if (mediaId <= 0 || item.type != ExtensionType.bangumi) return false;
+    final linked = await db.writeTxn(() async {
+      final current = await db.favorites.get(item.id);
+      if (current == null || current.package != item.package ||
+          current.url != item.url || current.type != item.type) return false;
+      final detail = await getJiruHubDetail(item.package, item.url);
+      if ((int.tryParse(detail?.aniListID ?? '') ?? 0) > 0) return false;
+      final row = detail ?? (JiruHubDetail()
+        ..package = item.package
+        ..url = item.url
+        ..data = jsonEncode(ExtensionDetail(title: item.title, cover: item.cover).toJson()));
+      await db.jiruHubDetails.put(row..aniListID = mediaId.toString());
+      return true;
+    });
+    if (linked) _bindingChanges.add((package: item.package, url: item.url, id: mediaId));
+    return linked;
+  }
+
   // 存储 JiruHubDetail
   static Future<Id> putJiruHubDetail(
     String package,
@@ -304,12 +356,19 @@ class DatabaseService {
         size >= 256 || (extensionDetail.desc?.length ?? 0) >= _largeJson
         ? await Isolate.run(() => jsonEncode(extensionDetail.toJson()))
         : jsonEncode(extensionDetail.toJson());
-    return db.writeTxn(() async {
+    int? previous;
+    final next = int.tryParse(anilistID ?? '');
+    final id = await db.writeTxn(() async {
       final ids = await db.jiruHubDetails
           .where()
           .packageUrlEqualTo(package, url)
           .idProperty()
           .findAll();
+      if (ids.isNotEmpty && _bindingChanges.hasListener) {
+        final old = await db.jiruHubDetails.where()
+            .idEqualTo(_destinationId(ids)).aniListIDProperty().findFirst();
+        previous = int.tryParse(old ?? '');
+      }
       return db.jiruHubDetails.put(
         JiruHubDetail()
           ..id = _destinationId(ids)
@@ -320,6 +379,8 @@ class DatabaseService {
           ..aniListID = anilistID,
       );
     });
+    if (previous != next) _bindingChanges.add((package: package, url: url, id: next));
+    return id;
   }
 
   // 获取 JiruHubDetail

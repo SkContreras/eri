@@ -50,6 +50,24 @@ void main() {
     expect(HistoryEntry(row(1)).episodeLabel(true), 'Episodio 2');
   });
 
+  test('a finished source cannot hide another source matching a filter or alias', () {
+    final early = row(2)..title = 'Distinct name'..episodeTitle = 'Unfinished episode';
+    final late = row(1)..progress = '1200';
+    final grouped = HistoryEntry.group([early, late], rootFor: (_) => 42);
+    expect(grouped.single.sources, hasLength(2));
+    for (final filtered in [
+      HistoryEntry.select(grouped, filter: HistoryFilter.pending),
+      HistoryEntry.select(grouped, query: 'distinct'),
+      HistoryEntry.select(grouped, query: 'unfinished', filter: HistoryFilter.pending),
+    ]) {
+      expect(filtered.single.history, same(early));
+      expect(filtered.single.sources, {(package: early.package, url: early.url)});
+    }
+    expect(HistoryEntry.select(grouped, query: 'distinct', filter: HistoryFilter.finished), isEmpty);
+    expect(grouped.single.history, same(late));
+    expect(grouped.single.sources, hasLength(2));
+  });
+
   test('unknown progress, legacy clocks, zero-based reading, combined filters and sort', () {
     final unknown = row(0)..progress = '???';
     final late = row(1)..progress = '16:00';

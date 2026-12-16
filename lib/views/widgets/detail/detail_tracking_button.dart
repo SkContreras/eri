@@ -49,7 +49,7 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
   }
 
   Future<void> _track(AnilistType anilistType) async {
-    if (c.aniListID.value.isEmpty) {
+    if (c.trackingMediaId.isEmpty) {
       final title = c.detail!.title;
       final Object? data;
       if (Platform.isAndroid) {
@@ -83,7 +83,8 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
       }
     }
 
-    if (!mounted || !c.sourceAvailable) {
+    final mediaId = c.trackingMediaId;
+    if (!mounted || !c.sourceAvailable || (int.tryParse(mediaId) ?? 0) <= 0) {
       return;
     }
 
@@ -94,6 +95,7 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
         constraints: const BoxConstraints(maxWidth: 640),
         builder: (context) => AnilistTrackingDialog(
           anilistType: anilistType,
+          mediaId: mediaId,
           tag: widget.tag,
         ),
       );
@@ -104,6 +106,7 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
       context: context,
       builder: (context) => AnilistTrackingDialog(
         anilistType: anilistType,
+        mediaId: mediaId,
         tag: widget.tag,
       ),
     );

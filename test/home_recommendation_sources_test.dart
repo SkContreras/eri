@@ -78,6 +78,30 @@ void main() {
       sources: sources, current: () => true), (package: 'selected', url: '/selected'));
     expect(cached.queries, isEmpty);
   });
+  test('a series source overrides the global manual package for a sequel and cached results', () async {
+    settings.manualPackage = 'a';
+    settings.seriesPackage = 'b';
+    addTearDown(() {
+      settings.manualPackage = null;
+      settings.seriesPackage = null;
+    });
+    final a = _Source('a', (_) async => throw StateError('wrong extension'));
+    final b = _Source('b', (_) async => [ExtensionListItem(title:'Alias',url:'/42')],
+        groups: const [['1']]);
+    final sources = {'a':a, 'b':b};
+    for (final id in [42, 43]) {
+      expect(HomeRecommendationSources.selectableSource('a', sources, releaseId:id), isNull);
+      expect(HomeRecommendationSources.selectableSource('b', sources, releaseId:id), b);
+      final selected = await HomeRecommendationSources.verify({
+        'id':id, 'title':{'romaji':'Alias'},
+      }, sources:sources, current:()=>true, budget:const Duration(seconds:2));
+      expect(selected, (package:'b',url:'/42'));
+    }
+    expect(a.queries, isEmpty);
+    expect(HomeRecommendationSources.selectableSource('a', sources, releaseId:99), a);
+    expect(HomeRecommendationSources.selectableSource('b', sources, releaseId:99), isNull);
+  });
+
   final match = ExtensionListItem(title: 'Alias', url: '/detail');
   testWidgets('rail keeps the selected item and its aliases', (tester) async {
     const item = Featured(title: 'Visible', overview: '', meta: [], backdrop: '',
@@ -443,12 +467,18 @@ void main() {
 }
 
 class _SourceSettings extends Fake implements Box<dynamic> {
-  String? manualPackage;
+  String? manualPackage, seriesPackage;
 
   @override
   dynamic get(dynamic key, {dynamic defaultValue}) {
     if (key == UnifiedCatalogStore.preferencesKey && manualPackage != null) {
-      return {'global': {'mode': 'manual', 'package': manualPackage}};
+      return {
+        'global': {'mode':'manual','package':manualPackage},
+        if (seriesPackage != null) '42': {'mode':'manual','package':seriesPackage},
+      };
+    }
+    if (key == UnifiedCatalogStore.seriesKey && seriesPackage != null) {
+      return {'43': {'root':42, 'title':'Alias', 'at': DateTime.now().millisecondsSinceEpoch}};
     }
     return defaultValue;
   }

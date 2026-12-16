@@ -238,7 +238,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     final sources = _recommendationSources();
     final known = local ?? _heroSources[item.identity];
     if (known != null &&
-        HomeRecommendationSources.selectableSource(known.package, sources) != null) {
+        HomeRecommendationSources.selectableSource(known.package, sources, releaseId: item.anilistId) != null) {
       return known;
     }
     if (item.anilistId == null) {
@@ -305,7 +305,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
 
   bool _openSource(HomeAnimeSource source, {required Featured item}) {
     final runtime = HomeRecommendationSources.selectableSource(
-      source.package, _recommendationSources(),
+      source.package, _recommendationSources(), releaseId: item.anilistId,
     );
     if (runtime == null) return false;
     ++_openGeneration;

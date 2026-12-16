@@ -17,9 +17,11 @@ class AnilistTrackingDialog extends StatefulWidget {
     super.key,
     required this.anilistType,
     required this.tag,
+    required this.mediaId,
   });
   final AnilistType anilistType;
   final String? tag;
+  final String mediaId;
 
   @override
   State<AnilistTrackingDialog> createState() => _AnilistTrackingDialogState();
@@ -42,6 +44,8 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
   DateTime? startDate;
   DateTime? endDate;
   bool loading = true;
+  bool _loaded = false;
+  late final String _account = AniListProvider.anilistToken;
 
   @override
   void initState() {
@@ -52,7 +56,10 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
   Future<void> _initData() async {
     Map<String, Object?>? media;
     try {
-      media = await AniListProvider.getMediaList(c.aniListID.value);
+      final account = _account;
+      media = await AniListProvider.getMediaList(widget.mediaId);
+      if (media?['id']?.toString() != widget.mediaId ||
+          account != AniListProvider.anilistToken) media = null;
     } catch (e) {
       debugPrint(e.toString());
     }
@@ -62,6 +69,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
     setState(() {
       loading = false;
       if (media == null) return;
+      _loaded = true;
       maxEpisodes = total is int ? total : null;
       if (entry is! Map<String, Object?>) return;
       final status = entry['status'];
@@ -362,24 +370,36 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
         child: Text('common.cancel'.i18n),
         onPressed: () => Navigator.of(context).pop(),
       ),
-      PlatformTextButton(
-        child: Text('anilist.unbind'.i18n),
-        onPressed: () {
-          c.aniListID.value = "";
-          c.saveAniListIds();
-          Navigator.of(context).pop();
-        },
-      ),
+      if (c.aniListID.value == widget.mediaId)
+        PlatformTextButton(
+          child: Text('anilist.unbind'.i18n),
+          onPressed: () async {
+            if (c.aniListID.value != widget.mediaId) return;
+            c.aniListID.value = '';
+            try {
+              await c.saveAniListIds();
+              if (mounted) Navigator.of(context).pop();
+            } catch (_) {
+              if (c.aniListID.value.isEmpty) c.aniListID.value = widget.mediaId;
+              if (mounted) showPlatformSnackbar(context: context, content: 'settings.save-failed'.i18n);
+            }
+          },
+        ),
       PlatformFilledButton(
         child: Text('common.confirm'.i18n),
         onPressed: () async {
+          if (!_loaded || _account != AniListProvider.anilistToken ||
+              widget.mediaId != c.trackingMediaId) {
+            showPlatformSnackbar(context: context, content: 'anilist.sync-error'.i18n);
+            return;
+          }
           try {
             await AniListProvider.editList(
               status: selectStatus,
               endDate: endDate,
               score: score,
               progress: episodes,
-              mediaId: c.aniListID.value,
+              mediaId: widget.mediaId,
               startDate: startDate,
             );
           } catch (e) {

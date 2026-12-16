@@ -1262,7 +1262,10 @@ class _DetailPageState extends State<DetailPage> {
             aniListId: aniListId,
             musicSection: _musicPanel(),
             onMusicSelected: _requestMusic,
-            onReleaseChanged: _selectMusicRelease,
+            onReleaseChanged: (release) {
+              unawaited(c.selectRelease(release).catchError((Object _) {}));
+              _selectMusicRelease(release);
+            },
             musicDismissEpoch: _musicDismissEpoch,
             structure: structure,
             catalog:

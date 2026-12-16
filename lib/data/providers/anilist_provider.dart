@@ -243,7 +243,7 @@ class AniListProvider {
   static void _checkEditResponse(dynamic response) {
     final errors = response is Map ? response['errors'] : null;
     if (errors is! List || errors.isEmpty) return;
-    for (final issue in errors.whereType<Map>()) {
+    for (final issue in errors.whereType<Map<Object?, Object?>>()) {
       final status = int.tryParse(issue['status'].toString());
       if (status == 401 || status == 429 || (status != null && status >= 500)) {
         throw StateError('AniList account or service unavailable');
