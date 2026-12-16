@@ -6,6 +6,8 @@ import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'profile_art.dart';
 import 'shared_anime_card.dart';
+import 'shared_extension_card.dart';
+import 'package:jiruhub/services/community/extension_share.dart';
 import 'text_limit.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
 
@@ -272,7 +274,14 @@ class _ConversationState extends State<Conversation>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  if (link?.kind == EriDestination.anime)
+                                  if ((row['text'] as String).startsWith(ExtensionShare.prefix))
+                                    SharedExtensionCard(
+                                      key: ValueKey(row['text']),
+                                      wire: row['text'] as String,
+                                      es: widget.es,
+                                      mine: mine,
+                                    )
+                                  else if (link?.kind == EriDestination.anime)
                                     SharedAnimeCard(
                                       link: link!,
                                       es: widget.es,

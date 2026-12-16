@@ -32,6 +32,16 @@ class ExtensionUtils {
   static bool internalPackage(String package) =>
       package.trim().toLowerCase() == 'eriopenanimation';
 
+  /// Package IDs are filenames on all platforms, never relative paths.
+  static bool validPackage(String value) =>
+      RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$').hasMatch(value) &&
+      !value.contains('..') && !value.endsWith('.') &&
+      !RegExp(r'^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)',
+              caseSensitive: false).hasMatch(value);
+
+  static bool alreadyInstalled(String package) =>
+      installedExtensions.keys.any((k) => k.toLowerCase() == package.toLowerCase());
+
   static Map<String, ExtensionService> runtimes = {};
   static final installedExtensions = <String, Extension>{};
   static final runtimeChanges = ValueNotifier<int>(0);
@@ -284,11 +294,15 @@ class ExtensionUtils {
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
+    bool onlyIfAbsent = false,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
     final package = extension.package;
     if (internalPackage(package)) throw StateError('Reserved test provider');
+    if (onlyIfAbsent && (alreadyInstalled(package) || replaceLegacy.isNotEmpty)) {
+      throw StateError('Extension already installed');
+    }
     final enabledKey = _enabledKey(package);
     final previousEnabled = JiruHubStorage.settings.get(enabledKey);
     if (!_loading.add(package)) throw StateError('The extension is being updated.');
@@ -309,7 +323,21 @@ class ExtensionUtils {
       final runtime = ExtensionService.deferred(extension, script: script);
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.
-      temporary.renameSync(path.join(extensionsDir, '$package.js'));
+      final destination = File(path.join(extensionsDir, '$package.js'));
+      if (onlyIfAbsent) {
+        if (alreadyInstalled(package)) throw StateError('Extension already installed');
+        // Atomically reserve the filename. This rejects existing files, even
+        // unregistered or disabled copies, and dangling symbolic links.
+        destination.createSync(exclusive: true);
+      }
+      try {
+        temporary.renameSync(destination.path);
+      } catch (_) {
+        if (onlyIfAbsent) {
+          try { destination.deleteSync(); } catch (_) {}
+        }
+        rethrow;
+      }
       _retireRuntime(package);
       installedExtensions[package] = extension;
       runtimes[package] = runtime;
@@ -494,6 +522,9 @@ class ExtensionUtils {
     final matches = exp.allMatches(header);
     for (RegExpMatch match in matches) {
       result[match.group(1)!] = match.group(2)!.trim();
+    }
+    if (!validPackage(result['package'] as String? ?? '')) {
+      throw const FormatException('Invalid extension package');
     }
     result['nsfw'] = result['nsfw'] == "true";
     result['discoverFilters'] = result['discoverFilters'] == "true";

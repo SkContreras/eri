@@ -94,19 +94,9 @@ bool _unchangedLegacyPlaceholder(String script) {
   } catch (_) { return false; }
 }
 
-/// The injectable probe lets import decisions be tested without a network or
-/// native VM. Production uses the same runtime as Search and the detail page.
-class UrlSourceImporter {
-  const UrlSourceImporter({this.probe = _probeUrlSource,
-    this.timeout = const Duration(seconds: 20)});
-  final UrlSourceProbe probe;
-  final Duration timeout;
-
-  Future<UrlSourceImport> prepare(String url, {String name = '',
-      DiscoverCancellation? cancellation}) async {
-    final caller = cancellation ?? DiscoverCancellation();
-    if (caller.cancelled) throw const UrlSourceImportException('cancelled');
-    final uri = normalizeUrlSource(url);
+/// Builds the local adapter without visiting a site or running any code.
+/// Callers must still preflight a public catalog before installation.
+Future<String> renderUrlSource(Uri uri, {String name = ''}) async {
     final direct = RegExp(r'\.(?:mp4|m3u8)$', caseSensitive: false).hasMatch(uri.path);
     final asset = urlSourceAdapterAsset(uri);
     final fallback = buildUrlSourceScript(uri.toString(), name: name);
@@ -126,6 +116,31 @@ class UrlSourceImporter {
       script = script.replaceFirst(RegExp(r'^// @name\s+[^\r\n]+', multiLine: true),
           '// @name $display');
     }
+    return script;
+}
+
+String catalogSourceIdentity(Uri uri, String script) {
+    final canonical = Uri(scheme: 'https', host: uri.host, path: '/').toString();
+    return script.replaceFirst(RegExp(r'^// @package\s+[^\r\n]+', multiLine: true),
+        '// @package ${_packageFor(canonical)}');
+}
+
+/// The injectable probe lets import decisions be tested without a network or
+/// native VM. Production uses the same runtime as Search and the detail page.
+class UrlSourceImporter {
+  const UrlSourceImporter({this.probe = _probeUrlSource,
+    this.timeout = const Duration(seconds: 20)});
+  final UrlSourceProbe probe;
+  final Duration timeout;
+
+  Future<UrlSourceImport> prepare(String url, {String name = '',
+      DiscoverCancellation? cancellation}) async {
+    final caller = cancellation ?? DiscoverCancellation();
+    if (caller.cancelled) throw const UrlSourceImportException('cancelled');
+    final uri = normalizeUrlSource(url);
+    final direct = RegExp(r'\.(?:mp4|m3u8)$', caseSensitive: false).hasMatch(uri.path);
+    final asset = urlSourceAdapterAsset(uri);
+    var script = await renderUrlSource(uri, name: name);
     var extension = ExtensionUtils.parseExtension(script);
     final operation = DiscoverCancellation();
     var timedOut = false;
@@ -162,9 +177,7 @@ class UrlSourceImporter {
       if (kind == UrlSourceKind.catalog && asset == null) {
         // Different catalogue paths/locale queries update one site integration.
         // This identifier is independent of the URL actually requested.
-        final canonical = Uri(scheme: 'https', host: uri.host, path: '/').toString();
-        script = script.replaceFirst(RegExp(r'^// @package\s+[^\r\n]+', multiLine: true),
-            '// @package ${_packageFor(canonical)}');
+        script = catalogSourceIdentity(uri, script);
         extension = ExtensionUtils.parseExtension(script);
       }
       final knownHost = _catalogHost(uri);
