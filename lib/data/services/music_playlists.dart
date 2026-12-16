@@ -48,8 +48,9 @@ class MusicPlaylists {
   Future<void> create(String title, {Iterable<AnimeTheme> tracks = const []}) =>
       _edit((lists) {
         final label = name(title);
-        if (label == null || lists.containsKey(label))
+        if (label == null || lists.containsKey(label)) {
           throw const FormatException('Invalid playlist name');
+        }
         final entries = <String, AnimeTheme>{};
         for (final theme in tracks) {
           final safe = AnimeTheme.fromJson(theme.toJson(), allowNsfw: true);
@@ -60,8 +61,9 @@ class MusicPlaylists {
   Future<void> rename(String old, String title) => _edit((lists) {
     final label = name(title);
     if (label == old) return;
-    if (label == null || lists.containsKey(label) || !lists.containsKey(old))
+    if (label == null || lists.containsKey(label) || !lists.containsKey(old)) {
       throw const FormatException('Invalid playlist name');
+    }
     lists[label] = lists.remove(old)!;
   });
   Future<void> delete(String title) => _edit((lists) {
@@ -70,8 +72,9 @@ class MusicPlaylists {
   Future<void> add(String title, AnimeTheme theme) => _edit((lists) {
     final row = lists[title];
     final safe = AnimeTheme.fromJson(theme.toJson(), allowNsfw: true);
-    if (row == null || safe == null)
+    if (row == null || safe == null) {
       throw const FormatException('Playlist or track unavailable');
+    }
     if (!row.any((x) => x.key == safe.key)) row.add(safe);
   });
   Future<void> remove(String title, String key) => _edit((lists) {

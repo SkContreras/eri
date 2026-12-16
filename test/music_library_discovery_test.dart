@@ -94,8 +94,9 @@ class _Catalog extends MusicCatalog {
     bool refresh = false,
   }) async {
     queries.add(query);
-    if (query.view == MusicView.artists)
+    if (query.view == MusicView.artists) {
       return MusicPage(links: tracks.first.artistLinks);
+    }
     return MusicPage(tracks: tracks);
   }
 }

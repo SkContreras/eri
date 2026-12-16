@@ -29,8 +29,9 @@ class SharedAnime {
 
   static Future<SharedAnime> load(EriLink link, bool es) async {
     final id = link.animeId;
-    if (id == null || link.kind != EriDestination.anime)
+    if (id == null || link.kind != EriDestination.anime) {
       return SharedAnime(link.value);
+    }
     final details = <ExtensionDetail>[];
     OfficialInstallment? release;
     try {
@@ -101,8 +102,9 @@ class SharedAnime {
     final text = bio.trim();
     if (text
         .split('\n')
-        .any((s) => EriLink.parse(s.trim())?.topic == link.topic))
+        .any((s) => EriLink.parse(s.trim())?.topic == link.topic)) {
       return text;
+    }
     final prefix = text.isEmpty ? '' : '$text\n';
     final remaining = 200 - prefix.runes.length;
     final letters = link.value.runes.take(130).toList();
@@ -112,8 +114,9 @@ class SharedAnime {
         String.fromCharCodes(letters),
         link.episode,
       );
-      if (candidate != null && candidate.shareUrl.length <= remaining)
+      if (candidate != null && candidate.shareUrl.length <= remaining) {
         return prefix + candidate.shareUrl;
+      }
       letters.removeLast();
     }
     return null;

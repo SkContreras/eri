@@ -43,8 +43,9 @@ class _EpisodeShelfState extends State<EpisodeShelf> {
   void didUpdateWidget(EpisodeShelf oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.info != widget.info) _order = _sort();
-    if (oldWidget.info != widget.info || oldWidget.index != widget.index)
+    if (oldWidget.info != widget.info || oldWidget.index != widget.index) {
       _reveal();
+    }
   }
 
   void _reveal() {

@@ -29,8 +29,11 @@ abstract final class ExtensionApproval {
     if (row != null) {
       if (row['sha256'] == digest(normalized)) return true;
       // The built-in URL importer permits a single local display name.
-      if (RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029@]').hasMatch(extension.name))
+      if (RegExp(
+        r'[\x00-\x1f\x7f-\x9f\u2028\u2029@]',
+      ).hasMatch(extension.name)) {
         return false;
+      }
       final original = await ExtensionRepository.readScript(row);
       return normalized ==
           original.replaceFirst(
@@ -49,8 +52,9 @@ abstract final class ExtensionApproval {
       if (match != null) {
         final address = jsonDecode(match[1]!) as String;
         final uri = normalizeUrlSource(address);
-        if (normalized == buildUrlSourceScript(address, name: extension.name))
+        if (normalized == buildUrlSourceScript(address, name: extension.name)) {
           return true;
+        }
         final alias = RegExp(
           r'^const sourceName = ("[^\r\n]*");$',
           multiLine: true,
@@ -66,8 +70,9 @@ abstract final class ExtensionApproval {
       // An older importer stored selected bundled readers with a generated ID.
       final uri = normalizeUrlSource(extension.webSite);
       if (urlSourceAdapterAsset(uri) == null ||
-          package != 'urlsource.${digest(uri.toString())}')
+          package != 'urlsource.${digest(uri.toString())}') {
         return false;
+      }
       final original = await renderUrlSource(uri);
       final replaced = original.replaceFirst(
         RegExp(r'^// @package[ \t]+[^\r\n]+', multiLine: true),

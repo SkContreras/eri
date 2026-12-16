@@ -17,8 +17,9 @@ Future<ScenePlaybackDestination?> resolveMusicAnime(
   if (title == null ||
       !current() ||
       cancellation.cancelled ||
-      episode != null && episode != track.specificEpisode)
+      episode != null && episode != track.specificEpisode) {
     return null;
+  }
   int? id = track.aniListId;
   if (id == null && AnimeDiscovery.metadataEnabled) {
     final date = track.animeYear?.toString();
@@ -30,11 +31,13 @@ Future<ScenePlaybackDestination?> resolveMusicAnime(
     final release = OfficialInstallment.decode(row);
     if (release != null &&
         release.exactTitle(title) &&
-        release.agreesWithDate(date))
+        release.agreesWithDate(date)) {
       id = release.id;
+    }
   }
-  if (id == null || id <= 0 || !current() || cancellation.cancelled)
+  if (id == null || id <= 0 || !current() || cancellation.cancelled) {
     return null;
+  }
   return AnimeScenePlayback.resolve(
     SceneMatch(
       anilistId: id,

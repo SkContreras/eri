@@ -115,8 +115,9 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
         );
         if (!bounds.overlaps(
           node.paintBounds.inflate(_artwork == null ? 30 : 210),
-        ))
+        )) {
           return false;
+        }
       }
       node = node.parent;
     }
@@ -129,14 +130,19 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
         uri.path.toLowerCase().endsWith('.avif') &&
         widget.theme.videoUrl != null &&
         (Theme.of(context).platform == TargetPlatform.linux ||
-            Theme.of(context).platform == TargetPlatform.windows))
+            Theme.of(context).platform == TargetPlatform.windows)) {
       return null;
+    }
     return uri;
   }
 
   Future<void> _load() async {
-    if (_attemptedFrame || !_started || !widget.allowNetwork || !_routeVisible)
+    if (_attemptedFrame ||
+        !_started ||
+        !widget.allowNetwork ||
+        !_routeVisible) {
       return;
+    }
     _attemptedFrame = true;
     final request = DiscoverCancellation();
     _request = request;
@@ -198,8 +204,9 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
                     if (!_attemptedFrame) {
                       final key = widget.theme.key;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && widget.theme.key == key)
+                        if (mounted && widget.theme.key == key) {
                           unawaited(_load());
+                        }
                       });
                     }
                     return placeholder;

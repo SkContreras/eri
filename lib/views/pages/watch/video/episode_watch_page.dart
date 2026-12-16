@@ -377,8 +377,9 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
     final busy = c.isGettingWatchData.value || changing.isNotEmpty;
     final web = c.browserPlaybackUrl.value != null;
     final sources = c.watchInfo.sources;
-    if (sources == null && choices.isEmpty || c.segmented)
+    if (sources == null && choices.isEmpty || c.segmented) {
       return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Wrap(

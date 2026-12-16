@@ -81,8 +81,9 @@ class EpisodeSources {
         group < 0 ||
         group >= groups.length ||
         index < 0 ||
-        index >= groups[group].urls.length)
+        index >= groups[group].urls.length) {
       return null;
+    }
     return EpisodeDestination(source, group, index);
   }
 
@@ -163,8 +164,9 @@ class EpisodeSources {
     if (known != null && known.isNotEmpty) {
       return known.where((d) => d.timeline == null).toList();
     }
-    if (episode?.irregular == true || number == null || number < 1)
+    if (episode?.irregular == true || number == null || number < 1) {
       return const [];
+    }
     final detail = source.detail;
     final release = episode?.release;
     final title = release?.title ?? detail.title;
@@ -208,8 +210,9 @@ class EpisodeSources {
     if (!current() ||
         !same(result.title) ||
         !fits(result.anilistId, result.premiere, result.episodeCount) ||
-        (mal != null && result.malId != null && result.malId != mal))
+        (mal != null && result.malId != null && result.malId != mal)) {
       return const [];
+    }
     final corroborated =
         mal != null && result.malId == mal ||
         id != null && (result.anilistId == id || item.anilistId == id) ||
@@ -370,24 +373,28 @@ class EpisodeSources {
         if (!allowed() || watch is! ExtensionBangumiWatch) continue;
         final delivery = EpisodePlaybackOptions.delivery(watch);
         if (delivery == EpisodeDelivery.unavailable ||
-            delivery == EpisodeDelivery.torrent)
+            delivery == EpisodeDelivery.torrent) {
           continue;
+        }
         final nextServer =
             watch.headers?['X-Primary-Server'] ??
             EpisodePlaybackOptions.serverMap(
               watch.headers?['X-Servers'],
             ).keys.firstOrNull ??
             '';
-        if (!manual && !_compatible(origin, target, currentServer, nextServer))
+        if (!manual &&
+            !_compatible(origin, target, currentServer, nextServer)) {
           continue;
+        }
         final result = (target: target, watch: watch, runtime: runtime);
         if (delivery != EpisodeDelivery.browser ||
             manual ||
             EpisodePlaybackOptions.serverMap(
               watch.headers?['X-Servers'],
             ).isNotEmpty ||
-            watch.serverChoices.isNotEmpty)
+            watch.serverChoices.isNotEmpty) {
           return handoff(result);
+        }
         if (episodePage(watch.url) != null) web ??= result;
       } catch (_) {
         // Query failures should leave the original player and selection intact.
@@ -399,8 +406,9 @@ class EpisodeSources {
     if (!current() ||
         web == null ||
         web.target.source.package == source.package ||
-        !valid(web))
+        !valid(web)) {
       return null;
+    }
     return handoff(web, fallback: true);
   }
 }

@@ -19,8 +19,9 @@ class _EpisodeSourceHostState extends State<EpisodeSourceHost> {
     if (!mounted ||
         _replacing ||
         ModalRoute.of(context)?.isCurrent != true ||
-        !EpisodeSources.valid(request.playback))
+        !EpisodeSources.valid(request.playback)) {
       return false;
+    }
     setState(() {
       _next = request;
       _replacing = true;

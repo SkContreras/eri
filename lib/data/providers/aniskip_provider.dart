@@ -29,8 +29,9 @@ class AniSkipProvider {
     if (body is! Map ||
         body['found'] != true ||
         body['results'] is! List ||
-        runtime <= Duration.zero)
+        runtime <= Duration.zero) {
       return const [];
+    }
     final results = <SkipKind, EpisodeInterval>{};
     final seconds = runtime.inMilliseconds / 1000;
     for (final item in (body['results'] as List).take(24)) {
@@ -56,8 +57,9 @@ class AniSkipProvider {
               (length is! num ||
                   !length.isFinite ||
                   length <= 0 ||
-                  (length - seconds).abs() > (seconds * .025).clamp(4, 30))))
+                  (length - seconds).abs() > (seconds * .025).clamp(4, 30)))) {
         continue;
+      }
       // Avoid an accidental next-episode action for an early/mislabeled ED.
       if (kind == SkipKind.ending && start < seconds * .5) continue;
       final interval = EpisodeInterval(
@@ -85,8 +87,9 @@ class AniSkipProvider {
         number > 20000 ||
         seconds < 10 ||
         seconds > 86400 ||
-        cancel.isCancelled)
+        cancel.isCancelled) {
       return const [];
+    }
     final key = (malId, number, seconds);
     final hit = _cache[key];
     if (hit != null && _now().isBefore(hit.$1)) return hit.$2;

@@ -60,8 +60,9 @@ class OfficialStream {
       if (row['type'] != 'STREAMING' ||
           address is! String ||
           address.length > 2048 ||
-          address.contains(r'\'))
+          address.contains(r'\')) {
         continue;
+      }
       final uri = Uri.tryParse(address);
       if (uri == null ||
           !{'http', 'https'}.contains(uri.scheme) ||
@@ -78,8 +79,9 @@ class OfficialStream {
               'out',
               'link',
             }.contains(e.toLowerCase()),
-          ))
+          )) {
         continue;
+      }
       final platform = _domains.entries
           .where(
             (entry) => entry.value.any(

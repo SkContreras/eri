@@ -157,10 +157,12 @@ class MusicCatalog {
   static _GraphRequest _build(MusicQuery q, int page, String? cursor) {
     final vars = <String, Object?>{'page': page};
     final value = q.value?.trim();
-    if (q.type != null && !const {'OP', 'ED', 'IN'}.contains(q.type))
+    if (q.type != null && !const {'OP', 'ED', 'IN'}.contains(q.type)) {
       throw const FormatException('Invalid kind');
-    if (page < 1 || page > 50000 || (cursor?.length ?? 0) > 1024)
+    }
+    if (page < 1 || page > 50000 || (cursor?.length ?? 0) > 1024) {
       throw const FormatException('Invalid page');
+    }
     String doc;
     switch (q.view) {
       case MusicView.season:
@@ -185,8 +187,9 @@ class MusicCatalog {
       case MusicView.track:
         final entry = q.view == MusicView.track;
         final id = int.tryParse(value ?? '');
-        if (entry && (id == null || id <= 0))
+        if (entry && (id == null || id <= 0)) {
           throw const FormatException('Invalid theme');
+        }
         if (q.type != null) vars['type'] = q.type;
         if (entry) vars['id'] = id;
         doc =
@@ -204,8 +207,9 @@ class MusicCatalog {
         }''' +
             _full;
       case MusicView.search:
-        if (value == null || value.isEmpty || value.length > 120)
+        if (value == null || value.isEmpty || value.length > 120) {
           throw const FormatException('Invalid search');
+        }
         vars['term'] = value;
         doc =
             r'''query Search($term:String!, $page:Int!) {
@@ -247,8 +251,9 @@ class MusicCatalog {
       case MusicView.studio:
       case MusicView.series:
       case MusicView.playlist:
-        if (MusicEntity.readSlug(value) == null)
+        if (MusicEntity.readSlug(value) == null) {
           throw const FormatException('Invalid public ID');
+        }
         vars['slug'] = value;
         if (q.view == MusicView.artist) {
           doc =
@@ -343,16 +348,18 @@ class MusicCatalog {
                 sendTimeout: const Duration(seconds: 6),
               ),
               onReceiveProgress: (received, total) {
-                if (received > 4 * 1024 * 1024 || total > 4 * 1024 * 1024)
+                if (received > 4 * 1024 * 1024 || total > 4 * 1024 * 1024) {
                   cancel.cancel('Catalog size limit');
+                }
               },
             ),
           )
           .timeout(const Duration(seconds: 18));
       if (!active()) throw const MusicCatalogCancelled();
       final text = response.data;
-      if (text == null || text.length > 4 * 1024 * 1024)
+      if (text == null || text.length > 4 * 1024 * 1024) {
         throw const FormatException('Invalid directory');
+      }
       final data = parse(query, jsonDecode(text), allowNsfw: nsfw);
       if (!active()) throw const MusicCatalogCancelled();
       if (cacheable) {
@@ -397,13 +404,15 @@ class MusicCatalog {
           item,
           allowNsfw: allowNsfw,
         )) {
-          if (query.view == MusicView.track && track.id != query.value)
+          if (query.view == MusicView.track && track.id != query.value) {
             continue;
+          }
           if (query.type != null && track.type != query.type) continue;
           if (query.view == MusicView.season &&
               (track.animeYear != query.season?.year ||
-                  track.season != query.season?.season))
+                  track.season != query.season?.season)) {
             continue;
+          }
           tracks[track.key] = track;
         }
       } on FormatException {
@@ -430,8 +439,9 @@ class MusicCatalog {
 
     Map<Object?, Object?> require(String name) {
       final section = data[name];
-      if (section is! Map)
+      if (section is! Map) {
         throw const FormatException('Missing catalog section');
+      }
       return section;
     }
 
@@ -505,8 +515,9 @@ class MusicCatalog {
         }
       case MusicView.playlist:
         final list = require('playlist');
-        if (list['visibility'] != 'PUBLIC')
+        if (list['visibility'] != 'PUBLIC') {
           throw const FormatException('Playlist not public');
+        }
         final entries = rows(list['tracks']);
         for (final row in entries.whereType<Map<Object?, Object?>>()) {
           final e = row['animethemeentry'];

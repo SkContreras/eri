@@ -96,8 +96,9 @@ class EpisodeContext {
     final seed = _graph?.seed;
     if (seed == null ||
         (boundId != null && seed.id != boundId) ||
-        (detail.anilistId != null && seed.id != detail.anilistId))
+        (detail.anilistId != null && seed.id != detail.anilistId)) {
       return null;
+    }
     return seed;
   }
 
@@ -114,8 +115,9 @@ class EpisodeContext {
       if (mal == null ||
           mal <= 0 ||
           n == null ||
-          release?.count != null && n > release!.count!)
+          release?.count != null && n > release!.count!) {
         return null;
+      }
       return (malId: mal, number: n);
     }
     final number = numberAt(index);
@@ -128,8 +130,9 @@ class EpisodeContext {
       final show = SeasonTitle.parse(detail.title, allowRoman: true);
       if (groupTitle.season != null &&
               groupTitle.season != (show.season ?? 1) ||
-          groupTitle.part != null && groupTitle.part != (show.part ?? 1))
+          groupTitle.part != null && groupTitle.part != (show.part ?? 1)) {
         return null;
+      }
     }
     final release = releaseAt(index);
     if (keys.isNotEmpty && release == null) return null;
@@ -156,8 +159,9 @@ class EpisodeContext {
     final count = release?.count ?? (keys.isEmpty ? detail.episodeCount : null);
     if (mal == null ||
         mal <= 0 ||
-        (count != null && count > 0 && number > count))
+        (count != null && count > 0 && number > count)) {
       return null;
+    }
     return (malId: mal, number: number);
   }
 
@@ -184,7 +188,8 @@ class EpisodeContext {
       if (format != null && format.isNotEmpty) format,
       if (premiered != null && premiered.length >= 4) premiered.substring(0, 4),
       if (audio != null && audio.isNotEmpty) audio,
-      for (final genre in (release?.genres.isNotEmpty == true ? release!.genres : tags))
+      for (final genre
+          in (release?.genres.isNotEmpty == true ? release!.genres : tags))
         CatalogLabels.genre(genre, spanish),
       if (release != null) ...release.studios.take(2),
     }.where((s) => s.trim().isNotEmpty && s.length < 70).take(10).toList();

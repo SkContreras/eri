@@ -33,8 +33,9 @@ class MusicEntity {
     if (slug == null ||
         name == null ||
         name.length > 350 ||
-        (playlist && value['visibility'] != 'PUBLIC'))
+        (playlist && value['visibility'] != 'PUBLIC')) {
       return null;
+    }
     final alt = label is Map
         ? AnimeTheme.text(label['native'])
         : AnimeTheme.text(value['subtitle']);

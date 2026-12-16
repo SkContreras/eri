@@ -22,8 +22,9 @@ List<AnimeTheme> rankRelated(
         theme.id == selected.id ||
         theme.spoiler ||
         (!theme.playable && theme.videoUrl == null) ||
-        selected.songId != null && theme.songId == selected.songId)
+        selected.songId != null && theme.songId == selected.songId) {
       continue;
+    }
     final sameWork =
         anime != null && theme.anime?.slug == anime ||
         selected.aniListId != null && selected.aniListId == theme.aniListId;
@@ -96,8 +97,10 @@ class MusicDiscovery extends ChangeNotifier {
     bool more = false,
     bool refresh = false,
   }) async {
-    if (_disposed || more && (!result.more || loading || query.key != next.key))
+    if (_disposed ||
+        more && (!result.more || loading || query.key != next.key)) {
       return;
+    }
     _browse?.cancel('New directory view');
     final token = _browse = CancelToken();
     if (!more) {
@@ -216,8 +219,9 @@ class MusicDiscovery extends ChangeNotifier {
           MusicQuery(MusicView.search, value: full.artists.first),
           cancel: token,
         );
-        if (current())
+        if (current()) {
           related = rankRelated(full, [...page.tracks, ..._candidates]);
+        }
       }
     } catch (_) {
       if (current()) relatedFailed = true;

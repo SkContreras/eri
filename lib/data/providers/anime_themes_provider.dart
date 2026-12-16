@@ -932,8 +932,9 @@ class AnimeThemesProvider {
           youtubeResourceUrl: youtube,
           spotifyResourceUrl: spotify,
         );
-        if (aniListId == null && (value.entryId == null || animeSlug == null))
+        if (aniListId == null && (value.entryId == null || animeSlug == null)) {
           continue;
+        }
         selected[value.key] = value;
       }
     }

@@ -99,8 +99,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         _sampling ||
         _profile == HomePerformanceProfile.economy ||
         _player.position < const Duration(milliseconds: 250) ||
-        _sampleClock.elapsed < _nextSample)
+        _sampleClock.elapsed < _nextSample) {
       return;
+    }
     _nextSample =
         _sampleClock.elapsed +
         (_profile == HomePerformanceProfile.cinematic
@@ -118,8 +119,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
           !_foreground ||
           !identical(video, _video) ||
           bytes == null ||
-          _profile == HomePerformanceProfile.economy)
+          _profile == HomePerformanceProfile.economy) {
         return;
+      }
       if (video.accept(bytes)) setState(() {});
     } finally {
       _sampling = false;
@@ -219,7 +221,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   }
 
   void _top() {
-    if (_scroll.hasClients)
+    if (_scroll.hasClients) {
       unawaited(
         _scroll.animateTo(
           0,
@@ -227,13 +229,18 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
           curve: Curves.easeOut,
         ),
       );
+    }
   }
 
   void _toGallery() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = _gallery.currentContext;
-      if (!mounted || target == null || !target.mounted || !_scroll.hasClients)
+      if (!mounted ||
+          target == null ||
+          !target.mounted ||
+          !_scroll.hasClients) {
         return;
+      }
       unawaited(
         Scrollable.ensureVisible(
           target,
@@ -309,8 +316,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       if (selected == null || selected.key != _selection?.key) return;
       if (_player.currentIndex == null &&
           _player.sourcesFor(selected).isEmpty &&
-          _panel != 1)
+          _panel != 1) {
         return;
+      }
       unawaited(
         _discovery.focus(selected, [
           ..._player.queue,
@@ -417,12 +425,12 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _customQueue = true;
     if (_player.queue.any((item) => item.key == track.key)) {
       setState(() => _panel = 0);
-      _notice(_t('Ya está en la cola', 'Already queued') + ' · ' + track.title);
+      _notice('${_t('Ya está en la cola', 'Already queued')} · ${track.title}');
       return;
     }
     _player.setQueue([..._player.queue, track]);
     setState(() => _panel = 0);
-    _notice(_t('En cola', 'In queue') + ' · ' + track.title);
+    _notice('${_t('En cola', 'In queue')} · ${track.title}');
   }
 
   void _startList(List<AnimeTheme> list, [AnimeTheme? track]) {
@@ -677,10 +685,11 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       _animeRequest?.cancel('Library hidden');
       _discovery.cancel();
     }
-    if (_visible)
+    if (_visible) {
       scheduleMicrotask(() {
         if (mounted) _resumeDiscovery();
       });
+    }
   }
 
   @override
@@ -955,7 +964,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                           FilledButton(
                             onPressed: _enable,
                             child: Text(
-                              'detail.music-enable'.i18n + ' AnimeThemes',
+                              '${'detail.music-enable'.i18n} AnimeThemes',
                             ),
                           ),
                         ] else if (_discovery.loading)
@@ -1433,12 +1442,13 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
           ),
         );
         if (!_shared) await _player.stop();
-        if (mounted && current())
+        if (mounted && current()) {
           await SearchPage.openWork(
             title,
             type: ExtensionType.bangumi,
             mediaId: track.aniListId,
           );
+        }
         return;
       }
       final direct =
@@ -1463,17 +1473,19 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         scene: direct ? target.intent : null,
       );
     } catch (_) {
-      if (current())
+      if (current()) {
         _notice(
           _t(
             'No se pudo abrir el anime. Vuelve a intentarlo.',
             'Could not open this anime. Please try again.',
           ),
         );
+      }
     } finally {
       token.cancel();
-      if (mounted && identical(token, _animeRequest))
+      if (mounted && identical(token, _animeRequest)) {
         setState(() => _animeRequest = null);
+      }
     }
   }
 
@@ -1612,8 +1624,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
 
   Widget _relatedRow() {
     final tracks = _discovery.related;
-    if (tracks.isEmpty || _section != MusicTab.explore || !_player.enabled)
+    if (tracks.isEmpty || _section != MusicTab.explore || !_player.enabled) {
       return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 18),
       child: Column(
@@ -1651,8 +1664,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     if (_local case final name?) return name;
     if (_section == MusicTab.favorites) return _section.label(_es);
     final q = _discovery.query;
-    if (q.view == MusicView.search)
+    if (q.view == MusicView.search) {
       return _t('Resultados para «${q.value}»', 'Results for “${q.value}”');
+    }
     if (q.season case final season? when q.view == MusicView.season) {
       final current = musicSeason(DateTime.now());
       final label = season == current
@@ -1770,8 +1784,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                     DropdownMenuItem(value: i, child: Text('$i')),
                 ],
                 onChanged: (year) {
-                  if (year != null)
+                  if (year != null) {
                     _season((year: year, season: current.season));
+                  }
                 },
               ),
               IconButton(
@@ -1840,8 +1855,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   }
 
   List<Widget> _gallerySlivers(double width) {
-    if (!_player.enabled && _public && _section != MusicTab.playlists)
+    if (!_player.enabled && _public && _section != MusicTab.playlists) {
       return const [];
+    }
     final links = _public ? _discovery.result.links : const <MusicEntity>[];
     final items = _shown;
     final failed = _public && _discovery.failed;
@@ -2225,8 +2241,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
           height: beside ? boxHeight : 320,
           child: _panelTabs(track),
         );
-        if (!beside)
+        if (!beside) {
           return Column(children: [area, const SizedBox(height: 12), panel]);
+        }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [area, const SizedBox(width: 18), panel],

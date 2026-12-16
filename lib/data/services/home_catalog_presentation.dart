@@ -10,14 +10,16 @@ class HomeCatalogPresentation {
         if (link['type'] != 'STREAMING') continue;
         final name = link['site'];
         final address = link['url'];
-        if (name is! String || name.trim().isEmpty || address is! String)
+        if (name is! String || name.trim().isEmpty || address is! String) {
           continue;
+        }
         final url = Uri.tryParse(address);
         if (url == null ||
             url.scheme != 'https' ||
             url.host.isEmpty ||
-            url.userInfo.isNotEmpty)
+            url.userInfo.isNotEmpty) {
           continue;
+        }
         streaming.putIfAbsent(name, () => url);
       }
     }

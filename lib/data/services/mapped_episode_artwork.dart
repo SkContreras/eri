@@ -8,8 +8,9 @@ abstract final class MappedEpisodeArtwork {
         mappings['anilist_id'] != releaseId ||
         malId != null && mappings['mal_id'] != malId ||
         episodes is! Map<Object?, Object?> ||
-        episodes.length > 20000)
+        episodes.length > 20000) {
       return const {};
+    }
     final show = mappings['thetvdb_id'];
     if (show is! int || show <= 0) return const {};
     final images = <String, String>{};
@@ -23,8 +24,9 @@ abstract final class MappedEpisodeArtwork {
           row['episodeNumber'] != int.tryParse(key) ||
           row['tvdbShowId'] != show ||
           row['seasonNumber'] is! int ||
-          (row['seasonNumber'] as int) < 1)
+          (row['seasonNumber'] as int) < 1) {
         continue;
+      }
       final url = safeImage(row['image']);
       if (url == null || duplicate.contains(url)) continue;
       final prior = seen[url];
@@ -53,8 +55,9 @@ abstract final class MappedEpisodeArtwork {
         !RegExp(
           r'\.(?:jpg|png|webp|jpeg)$',
           caseSensitive: false,
-        ).hasMatch(uri.path))
+        ).hasMatch(uri.path)) {
       return null;
+    }
     return value;
   }
 }
