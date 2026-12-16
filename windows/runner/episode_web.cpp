@@ -60,6 +60,7 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
   Channel channel_;
   std::string id_;
   std::wstring prefix_, url_;
+  bool observe_site_ = false;
   bool visible_ = true;
   RECT bounds_{0,0,1,1};
   ComPtr<ICoreWebView2Controller> controller_;
@@ -213,7 +214,7 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
           return S_OK;
         }).Get(), &token);
     SetVisible();
-    if (prefix_ == L"https://animeyt.cc/" || prefix_.rfind(L"http://127.0.0.1:", 0) == 0) {
+    if (observe_site_) {
       web4->add_FrameCreated(Callback<ICoreWebView2FrameCreatedEventHandler>(
           [weak, id](ICoreWebView2*, ICoreWebView2FrameCreatedEventArgs* args) -> HRESULT {
             if (auto owner = weak.lock(); owner && owner->id_ == id) owner->ObserveFrame(args, false);
@@ -236,7 +237,9 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
   bool Open(const Map& args) {
     Close();
     id_ = Field(args, "id");
-    prefix_ = Wide(Field(args, "prefix"));
+    const auto prefix = Field(args, "prefix");
+    prefix_ = Wide(prefix);
+    observe_site_ = episode_web::ObservedSite(prefix);
     url_ = Wide(Field(args, "url"));
     const auto path = Wide(Field(args, "profile"));
     if (id_.empty() || path.empty() || !episode_web::Allowed(prefix_, url_)) return false;

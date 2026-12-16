@@ -23,6 +23,18 @@ void main() {
     expect(ServerChoices.group('Castellano · Voe'), isNot(ServerChoices.group('LAT · Voe')));
   });
 
+  test('native recovery ranks only untried mirrors with the same audio', () {
+    const first = 'LAT · Primary';
+    const names = [first, 'DUB · Fast', 'LAT · Failed', 'LAT · B', 'LAT · A', 'Latino · C'];
+    final failed = {first, 'LAT · Failed'};
+    final order = ServerChoices.ranked(names, first, failed, (name) => name.endsWith('C') ? 1 : 0);
+    expect(order, ['Latino · C', 'LAT · B', 'LAT · A']);
+    failed.addAll(order);
+    expect(ServerChoices.ranked(names, first, failed, (_) => 1), isEmpty);
+    expect(ServerChoices.ranked(List.generate(20, (i) => 'LAT · $i'),
+        first, failed, (_) => 1), hasLength(8));
+  });
+
   test('extra choices are bounded and not credentials or local file paths', () {
     expect(ServerChoices.read({
       '': 'https://example.org/',

@@ -39,6 +39,16 @@ Tras una importación de catálogo satisfactoria, los antiguos placeholders de l
 
 La instalación prepara un archivo temporal antes de publicar la extensión. Un error o una cancelación anteriores a la publicación conservan el archivo y el runtime previos. Al confirmar, se actualizan fuente, cachés y vistas; las preferencias de activación se restauran si la operación no llega a publicarse.
 
+## Reproducción y cambio de servidor
+
+En Windows y Linux, la barra del reproductor web integrado muestra los servidores reconocidos de AnimeYT, Anime-JL, AnimeD23 y Latanime. **Automático** está activado al abrir el reproductor de episodios. Se puede desactivar para elegir cada servidor a mano. Al navegar por el catálogo, los cambios siempre son manuales.
+
+Eri confirma la reproducción cuando recibe dos mediciones del video que muestran avance. Si el servidor informa de un error, el tiempo se queda congelado o el reproductor no responde durante el inicio, Eri prueba otra opción ofrecida en ese episodio. Da prioridad a BurstCloud en Anime-JL, Omega en AnimeD23 y MixDrop en Latanime cuando aparecen en el selector. Cada alternativa se prueba una vez por página. Al agotarse, la barra lo indica y permite elegir una opción manualmente.
+
+Si aparece **Pulsa reproducir en la página**, el sitio espera una interacción. Una pausa o el final del episodio detienen los cambios automáticos. Algunos reproductores externos son opacos y Eri no puede confirmar si avanzan. En esos casos puedes desactivar **Automático**. Eri no controla las pestañas abiertas en un navegador externo.
+
+En el reproductor nativo, una interrupción permite probar otros servidores del mismo grupo de audio. Para retomar la posición, la duración del nuevo video debe coincidir con la anterior con un margen de dos segundos. El cambio entre reproductores web de terceros puede requerir volver al minuto deseado manualmente.
+
 ## Validación
 
 Las pruebas de Flutter cubren normalización, selección de adaptadores, catálogos vacíos, nombres y URLs tratados como datos, identidad estable, cancelación, instalación, actualización y migración. Las pruebas del diálogo comprueban errores, reintentos y navegación. Las del transporte usan servidores locales y DNS inyectado para comprobar límites y cancelación, sin consultar sitios externos.

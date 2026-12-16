@@ -10,6 +10,13 @@ bool Allowed(const Text& prefix, const Text& url) {
          url.compare(0, prefix.size(), prefix) == 0;
 }
 
+inline bool ObservedSite(const std::string& prefix) {
+  return prefix == "https://animeyt.cc/" || prefix == "https://wvw.animed23.com/" ||
+         prefix == "https://www.anime-jl.net/" || prefix == "https://anime-jl.net/" ||
+         prefix == "https://latanime.org/" || prefix == "https://www.latanime.org/" ||
+         prefix.rfind("http://127.0.0.1:", 0) == 0;
+}
+
 // Act only on accessible media that was actually playing. Keep the marker
 // on that element, check for position changes, and never read a URL.
 // Native hide/mute still works when a provider keeps media in a private frame.
@@ -41,8 +48,8 @@ constexpr char kSample[] = R"JS((() => {
   const frame = document[Symbol.for('sameeri.episode.frame')]?.('sample');
   if (frame) return frame;
   const candidates = Array.from(document.querySelectorAll('video')).slice(0,16)
-    .filter(e => e.clientWidth > 0 && e.clientHeight > 0);
-  const v = candidates.filter(e => e.videoWidth && e.videoHeight && e.readyState >= 2)
+    .filter(e => e.clientWidth >= 120 && e.clientHeight >= 68);
+  const v = candidates.filter(e => !e.error && e.videoWidth && e.videoHeight && e.readyState >= 2)
     .sort((a,b) => Number(a.paused)-Number(b.paused) ||
       b.clientWidth*b.clientHeight - a.clientWidth*a.clientHeight)[0];
   if (!v) return candidates.some(e => e.error) ? [-1] : [];
@@ -51,10 +58,10 @@ constexpr char kSample[] = R"JS((() => {
     v.paused ? 0 : 1, v.ended ? 1 : 0];
 })())JS";
 
-// AnimeYT receives reports only from its visible MyTsumi player. Providers
-// embedded one level deeper may only report to their direct parent.
-// No app bridge is exposed. Only bounded numeric playback observations cross
-// the origin boundary. Server buttons are chosen by the user, never crawled.
+// Only the selected visible player can supply a numeric report. No host
+// objects are installed. Commands name fixed, public server controls only.
+// [7, phase, server id, offered mask, ...optional video sample]
+// Phases: 0 discovering, 1 needs a gesture, 2 loading, 3 failed, 4 media.
 constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
   // A document can be reached both by the creation script and a native
   // frame-ready callback. Keep exactly one set of listeners per document.
@@ -62,13 +69,16 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
   if (document[installed]) return;
   document[installed] = true;
   const local = location.hostname === '127.0.0.1';
-  const site = local ? location.origin : 'https://animeyt.cc';
-  const player = local ? location.origin : 'https://mytsumi.com';
+  const d23 = location.origin === 'https://wvw.animed23.com' ||
+    location.origin === 'https://animed23.online';
+  const site = local ? location.origin : d23 ? 'https://wvw.animed23.com' : 'https://animeyt.cc';
+  const player = local ? location.origin : d23 ? 'https://animed23.online' : 'https://mytsumi.com';
   const topic = 'sameeri.episode.v1';
   const key = Symbol.for('sameeri.episode.frame');
   if (window === top && location.origin === site) {
     const frame = () => {
-      for (const f of document.querySelectorAll('main iframe, article iframe')) {
+      const selector = d23 ? '#embed_holder iframe.d23-player-frame' : 'main iframe, article iframe';
+      for (const f of document.querySelectorAll(selector)) {
         if (!f.clientWidth || !f.clientHeight || !f.src) continue;
         try { if (new URL(f.src).origin === player) return f.contentWindow; } catch (_) {}
       }
@@ -79,7 +89,7 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
           !event.source || event.source !== frame()) return;
       const v = event.data.value;
       if (!Array.isArray(v) || (v.length !== 4 && v.length !== 10) ||
-          !v.every(Number.isSafeInteger) || v[0] !== 7) return;
+          !v.every(Number.isSafeInteger) || v[0] !== 7 || v[2] > 6 || v[3] > 63) return;
       latest = v;
       sender = event.source;
       at = Date.now();
@@ -93,7 +103,6 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
     };
     return;
   }
-  if (window === top) return;
   const providers = [null, 'https://bysesukior.com', null, 'https://mega.nz',
     'https://ok.ru', 'https://ytplay.rpmvid.com', 'https://player.abyssplayer.com'];
   const mediaTopic = topic + '.media';
@@ -105,21 +114,118 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
     }
   };
   const validMedia = v => Array.isArray(v) && (v.length === 0 ||
-    (v.length === 1 && v[0] === -1) || (v.length === 6 && v.every(Number.isSafeInteger)));
-  const hasError = () => /no se pudo cargar esta fuente|la fuente del v[ií]deo no est[aá] disponible|site unavailable/i
+    (v.length === 1 && (v[0] === -1 || v[0] === -2)) || (v.length === 6 && v.every(Number.isSafeInteger)));
+  const hasError = () => /no se pudo cargar esta fuente|la fuente del v[ií]deo no est[aá] disponible|site unavailable|video (?:has been removed|not found|is unavailable)|file (?:was deleted|not found|could not be reached)|error loading media|this video cannot be played/i
     .test((document.body?.innerText || '').slice(0,1800));
-  if (parent !== top) {
-    if (parent.parent !== top || (!local && !providers.includes(location.origin))) return;
+  const visible = e => !!(e?.clientWidth && e.clientHeight);
+  const jlSites = ['https://www.anime-jl.net','https://anime-jl.net'];
+  const latSites = ['https://latanime.org','https://www.latanime.org'];
+  const jl = jlSites.includes(location.origin);
+  const lat = latSites.includes(location.origin);
+  // Keep IDs in sync with WebServer. JL may repeat a host for different
+  // mirrors. Preserve the option number instead of merging those buttons.
+  const latNames = {byse:1, ok:4, mixdrop:8, dsvplay:9, hexload:10, savefiles:11, voe:12};
+  const latHosts = {
+    1:['bysewihe.com'], 4:['mega.nz','ok.ru'], 8:['mixdrop.top','mxdrop.st'],
+    9:['playmogo.com'], 10:['hexload.com'], 11:['savefiles.com'], 12:['voe.sx']
+  };
+  const jlHosts = ['bysezoxexe.com','www.burstcloud.co','voe.sx','luluvid.com',
+    'dintezuvio.com','hglink.to','savefiles.com','listeamed.net','anime.upns.pro',
+    'gupload.site','hgcloud.to'];
+  if (window === top) {
+    if (!jl && !lat) return;
+    function selection() {
+      const tabs = new Map();
+      let current = 0, mask = 0;
+      const selector = jl ? '.CapiTnv li a[data-index][href="#"]' : 'a.play-video.repro-item.cap:not([href])';
+      for (const button of document.querySelectorAll(selector)) {
+        if (!visible(button) || button.matches('.open-vip-modal,.disabled,[disabled],[aria-disabled="true"]')) continue;
+        let id;
+        if (jl) {
+          const index = button.getAttribute('data-index');
+          if (!/^[0-8]$/.test(index)) continue;
+          const title = button.parentElement.title || button.parentElement.getAttribute('data-original-title');
+          id = title === 'www.burstcloud.co' && !tabs.has(7) ? 7 : 13 + Number(index);
+        } else {
+          id = latNames[button.textContent.toLowerCase().trim()];
+          if (!Number.isInteger(id)) continue;
+        }
+        if (tabs.has(id)) continue;
+        tabs.set(id,button);
+        mask |= 1 << (id-1);
+        if ((jl ? button.parentElement : button).classList.contains('active')) current = id;
+      }
+      const frame = document.querySelector(jl ? '#video_box iframe' : '.player .ifplay iframe');
+      const start = lat && document.querySelector('.player img#start');
+      const state = {tabs,current,mask,start};
+      if (!current || !visible(frame) || !frame.src || !frame.contentWindow) return state;
+      let origin;
+      try { origin = new URL(frame.src).origin; } catch (_) { return state; }
+      // Latanime redirects its own iframe to the selected host. Use exact
+      // target origins for both the initial provider and its known redirects.
+      const origins = jl ? jlHosts.map(h => 'https://' + h).filter(o => o === origin)
+                         : latHosts[current].map(h => 'https://' + h);
+      if (lat && origin !== location.origin && !origins.includes(origin)) return state;
+      return {...state, child:frame.contentWindow, origins};
+    }
+    let latest;
+    window.addEventListener('message', event => {
+      if (event.data?.topic !== mediaTopic || !event.source || !validMedia(event.data.value)) return;
+      const {child,current,origins} = selection();
+      if (event.source !== child || !origins?.includes(event.origin)) return;
+      latest = {child,current,origin:event.origin,value:event.data.value,at:Date.now()};
+    });
+    document[key] = action => {
+      const {tabs,current,mask,child,origins,start} = selection();
+      if (!mask) return null;
+      if (Number.isInteger(action)) {
+        const button = tabs.get(action);
+        if (button && current !== action) {
+          latest = null;
+          button.click();
+          // Restore the open player only if the user had already opened it.
+          const next = selection();
+          if (child && next.current === action && visible(next.start)) next.start.click();
+        }
+        return;
+      }
+      if (action === 'hide') latest = null;
+      if (child) for (const origin of origins) child.postMessage({topic:mediaTopic,action},origin);
+      const v = child && latest?.child === child && latest.current === current &&
+        origins.includes(latest.origin) && Date.now() - latest.at < 13000 ? latest.value : [];
+      const phase = v.length === 6 ? 4 : v[0] === -1 ? 3 :
+        v[0] === -2 || visible(start) ? 1 : 2;
+      return [7,phase,current,mask,...(phase === 4 ? v : [])];
+    };
+    return;
+  }
+  if (parent !== top || (!local && location.origin !== player)) {
+    const parents = [];
+    if (parent !== top && parent.parent === top) {
+      if (local) parents.push(location.origin);
+      else if (providers.includes(location.origin)) parents.push('https://mytsumi.com','https://animed23.online');
+    } else if (parent === top) {
+      if (jlHosts.some(h => 'https://' + h === location.origin)) parents.push(...jlSites);
+      if (Object.values(latHosts).flat().some(h => 'https://' + h === location.origin)) parents.push(...latSites);
+    }
+    if (!parents.length) return;
+    let recipient;
     const send = () => {
-      const v = sample();
-      if (validMedia(v)) parent.postMessage({topic:mediaTopic, value:!v.length && hasError() ? [-1] : v}, player);
+      if (!recipient) return;
+      let v = sample();
+      if (!validMedia(v)) return;
+      if ((!v.length && hasError()) || visible(document.querySelector?.(
+          '.jw-state-error .jw-error-msg,.vjs-error .vjs-error-display'))) v = [-1];
+      if (!v.length && visible(document.querySelector?.(
+          '.vjs-big-play-button,.jw-state-idle .jw-icon-display,.plyr__control--overlaid'))) v = [-2];
+      parent.postMessage({topic:mediaTopic, value:v}, recipient);
     };
     window.addEventListener('message', event => {
-      if (event.origin !== player || event.source !== parent ||
+      if (event.source !== parent || !parents.includes(event.origin) ||
           event.data?.topic !== mediaTopic) return;
       const cmd = event.data.action;
-      if (cmd === 'sample') send();
-      if (cmd === 'hide') hide();
+      if (cmd === 'sample') { recipient = event.origin; send(); }
+      if (cmd === 'hide') { recipient = null; hide(); }
       if (cmd === 'show') show();
     });
     watchChanges(send);
@@ -129,9 +235,9 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
   const names = ['byse','omega','mega','ok','epsilon','abyss'];
   const available = () => {
     const entries = [];
-    for (const b of document.querySelectorAll('button.mytsumi-tab')) {
+    for (const b of document.querySelectorAll(d23 ? 'button.embed-tab' : 'button.mytsumi-tab')) {
       if (b.disabled || !b.clientWidth || !b.clientHeight ||
-          b.classList.contains('mytsumi-download-tab')) continue;
+          b.classList.contains(d23 ? 'embed-download-tab' : 'mytsumi-download-tab')) continue;
       const name = b.textContent.toLowerCase().replace(/^\s*\d+\s*/, '').trim();
       const id = names.indexOf(name) + 1;
       if (id) entries.push([id,b]);
@@ -167,9 +273,9 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
     return null;
   };
   function report({mask,current}, v) {
-    const intro = document.querySelector('a#mytsumi-intro-play');
+    const intro = document.querySelector(d23 ? 'a#embed-intro-play' : 'a#mytsumi-intro-play');
     const failed = v[0] === -1 || (!v.length && mask && hasError());
-    const phase = failed ? 3 : v.length === 6 ? 4 : intro?.clientWidth ? 1 : 2;
+    const phase = failed ? 3 : v.length === 6 ? 4 : v[0] === -2 || intro?.clientWidth ? 1 : 2;
     const value = [7,phase,current,mask];
     if (phase === 4) value.push(...v);
     parent.postMessage({topic, value}, site);
@@ -243,7 +349,7 @@ inline std::string FrameScript() {
 }
 
 inline std::string PickServer(int id) {
-  if (id < 1 || id > 6) return "false";
+  if (id < 1 || id > 21) return "false";
   return "document[Symbol.for('sameeri.episode.frame')]?.(" + std::to_string(id) + ");";
 }
 }  // namespace episode_web

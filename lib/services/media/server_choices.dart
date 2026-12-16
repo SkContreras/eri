@@ -32,6 +32,20 @@ abstract final class ServerChoices {
   static Iterable<String> alternatives(Iterable<String> names, String first) =>
       names.where((n) => group(n) == group(first));
 
+  /// Automatic recovery must not cycle through a failed mirror or change
+  /// the audio track. Equal scores retain the extension's original order.
+  static List<String> ranked(Iterable<String> names, String first, Set<String> failed,
+      double Function(String) score) {
+    final candidates = alternatives(names, first).where((n) => !failed.contains(n)).toList();
+    final order = {for (final (i, name) in candidates.indexed) name: i};
+    final scores = {for (final name in candidates) name: score(name)};
+    candidates.sort((a, b) {
+      final byScore = scores[b]!.compareTo(scores[a]!);
+      return byScore != 0 ? byScore : order[a]!.compareTo(order[b]!);
+    });
+    return candidates.take(8).toList();
+  }
+
   /// Optional cross-language choices stay in memory and out of HTTP headers,
   /// download retries, and the persisted settings.
   static bool _validServer(String value) {

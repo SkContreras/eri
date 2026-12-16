@@ -111,7 +111,7 @@ void main() {
     const channel = EpisodeWebSession.channel;
     final log = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async { log.add(call); return true; });
-    final web = EpisodeWebSession();
+    final web = EpisodeWebSession()..setAutomatic(false);
     try {
       await web.open(page, '/fake', EpisodeSessionMode.temporary);
       final id = (log.first.arguments as Map)['id'];

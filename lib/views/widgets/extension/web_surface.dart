@@ -106,10 +106,17 @@ class WebPlaybackBar extends StatelessWidget {
       return Padding(padding: const EdgeInsets.all(8),
           child: Text('HTTP ${web.httpStatus} · $explanation'));
     }
-    final failed = web.playback == WebPlayback.mediaError || web.playback == WebPlayback.stalled;
-    final next = failed || web.playback == WebPlayback.unverified ? web.alternative : null;
-    final status = web.browsing && web.servers.isEmpty && web.playback == WebPlayback.waiting
-        ? (es ? 'Página cargada' : 'Page loaded') : label(web.playback);
+    final failed = web.failedServer;
+    final next = failed ? web.alternative : null;
+    final trying = web.requested ?? (web.automatic ? next : null);
+    var status = label(web.playback);
+    if (trying != null) {
+      status = es ? 'Probando ${trying.label}…' : 'Trying ${trying.label}…';
+    } else if (failed && web.automatic && web.servers.length > 1 && next == null) {
+      status = es ? '$status · No quedan servidores' : '$status · No more servers';
+    } else if (web.browsing && web.servers.isEmpty && web.playback == WebPlayback.waiting) {
+      status = es ? 'Página cargada' : 'Page loaded';
+    }
     return SizedBox(height: 46, child: ListView(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       scrollDirection: Axis.horizontal,
@@ -118,7 +125,13 @@ class WebPlaybackBar extends StatelessWidget {
         IconButton(tooltip: es ? 'Comprobar video' : 'Check video',
             icon: const Icon(Icons.sync, size: 18),
             onPressed: web.requested == null ? web.refresh : null),
-        if (next != null)
+        if (!web.browsing && web.servers.length > 1)
+          Center(child: FilterChip(
+            label: Text(es ? 'Automático' : 'Auto'),
+            selected: web.automatic,
+            onSelected: web.setAutomatic,
+          )),
+        if (next != null && !web.automatic)
           TextButton(onPressed: () => web.selectServer(next),
               child: Text(es ? 'Probar ${next.label}' : 'Try ${next.label}')),
         for (final server in web.servers)

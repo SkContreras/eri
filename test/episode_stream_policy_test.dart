@@ -41,6 +41,8 @@ class _Streams extends PlatformPlayer {
 class _SwitchPlayer extends Fake implements Player {
   final events = _Streams();
   Duration length = const Duration(minutes: 24);
+  Duration position = Duration.zero;
+  Duration advance = Duration.zero;
   final calls = <Object>[];
 
   @override
@@ -48,7 +50,7 @@ class _SwitchPlayer extends Fake implements Player {
 
   @override
   PlayerState get state => PlayerState(
-    duration: length,
+    duration: length, position: position,
     videoParams: const VideoParams(w: 1280, h: 720, dw: 1280, dh: 720),
   );
 
@@ -58,10 +60,10 @@ class _SwitchPlayer extends Fake implements Player {
   }
 
   @override
-  Future<void> seek(Duration position) async { calls.add(position); }
+  Future<void> seek(Duration position) async { this.position = position; calls.add(position); }
 
   @override
-  Future<void> play() async { calls.add('play'); }
+  Future<void> play() async { position += advance; calls.add('play'); }
 
   @override
   Future<void> stop() async { calls.add('stop'); }
@@ -89,6 +91,40 @@ void main() {
     player.length = original + const Duration(seconds: 3);
     expect(await change(true), isFalse);
     expect(player.calls, ['opened paused', 'stop']);
+  });
+
+  test('automatic recovery requires progress beyond the seek and rejects a frozen mirror', () async {
+    final player = _SwitchPlayer();
+    addTearDown(() => player.events.dispose());
+    Future<bool> open() => reopenEpisodeStream(
+      player, 'https://fixture.example/next.mp4', null,
+      position: const Duration(minutes: 7), originalDuration: player.length,
+      resume: true, verifyProgress: true, timeout: const Duration(milliseconds: 50),
+      onSeek: () {}, active: () => true,
+    );
+    expect(await open(), isFalse);
+    expect(player.calls.last, 'stop');
+    player.advance = const Duration(milliseconds: 400);
+    expect(await open(), isTrue);
+    expect(player.calls.last, 'play');
+  });
+
+  test('a sustained stall is reported once and reset by progress or pause', () {
+    final monitor = EpisodeStallMonitor();
+    const position = Duration(seconds: 90);
+    for (var i = 0; i < 15; i++) {
+      expect(monitor.stalled(position), isFalse);
+    }
+    monitor.reset();
+    expect(monitor.stalled(position), isFalse);
+    for (var i = 0; i < 15; i++) {
+      expect(monitor.stalled(Duration(seconds: i)), isFalse);
+    }
+    for (var i = 0; i < 15; i++) {
+      expect(monitor.stalled(position), isFalse);
+    }
+    expect(monitor.stalled(position), isTrue);
+    expect(monitor.stalled(position), isFalse);
   });
 
   test('two fast samples trim memory, a stall grows it, origin changes reset it', () async {
