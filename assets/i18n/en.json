@@ -590,6 +590,7 @@
     "open-browser": "Open AniList in the browser",
     "browser-error": "Could not open the browser.",
     "sync-library": "Sync AniList",
+    "pending-edits": "Pending AniList changes for IDs",
     "sync-error": "AniList sync could not finish. You can retry from your library.",
     "link-favorite": "Link this anime to AniList under Tracking to send the favorite.",
     "title": "AniList Tracking",

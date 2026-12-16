@@ -40,6 +40,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   Map<int, int> _linkedIds = const {};
   final _sync = AniListLibrarySync.shared;
   bool _syncing = false, _syncError = false;
+  List<int> _rejectedIds = const [];
   int _syncRequest = 0;
   late final _refreshTimer = VisibleRefresh(() {
     if (!_syncing) unawaited(_refreshAniList());
@@ -92,6 +93,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       _syncError = false;
     });
     var failed = false;
+    List<int> rejectedIds = const [];
     final token = AniListProvider.anilistToken;
     try {
       final source = _favorites;
@@ -116,6 +118,9 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
             .whereType<int>(),
         force: force,
       );
+    } on AniListChangesPending catch (error) {
+      failed = true;
+      rejectedIds = error.mediaIds;
     } catch (_) {
       failed = true;
     } finally {
@@ -124,6 +129,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
         setState(() {
           _syncing = false;
           _syncError = failed && token == AniListProvider.anilistToken;
+          _rejectedIds = _syncError ? rejectedIds : const [];
         });
       }
     }
@@ -324,7 +330,9 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       children: [
         if (_syncError)
           Text(
-            'anilist.sync-error'.i18n,
+            _rejectedIds.isEmpty
+                ? 'anilist.sync-error'.i18n
+                : '${'anilist.pending-edits'.i18n} ${_rejectedIds.join(', ')}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         TextButton.icon(
