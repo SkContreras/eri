@@ -2,8 +2,14 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
+
+## Elige tu edición
+
+**[Sameeri para Windows y Linux](https://github.com/SkContreras/eri/releases/latest)** incluye extensiones, descargas y el actualizador de escritorio. Aquí encontrarás las instrucciones para esta edición.
+
+**[Eri para Microsoft Store · en preparación](docs/microsoft-store.md)** ofrece una biblioteca personal para Windows con reproducción local, favoritos y tres cortos con licencia abierta. Tiene su propio perfil. Puedes probar el ZIP portátil de [GitHub Actions](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Eri+para+Microsoft+Store%22) antes de que llegue a la tienda.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 

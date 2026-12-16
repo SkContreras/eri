@@ -307,6 +307,7 @@ void main() {
       await ExtensionUtils.installValidatedScript(
         source,
         preserveEnabled: true,
+        expectedDigest: ExtensionApproval.digest(source),
       );
       expect(ExtensionUtils.needsReview(package), isFalse);
       expect(ExtensionUtils.isEnabled(package), isTrue);
@@ -330,6 +331,7 @@ void main() {
       await ExtensionUtils.installValidatedScript(
         '$source\n// reviewed',
         preserveEnabled: true,
+        expectedDigest: ExtensionApproval.digest(source),
       );
       expect(ExtensionUtils.runtimes, isEmpty);
       expect(ExtensionUtils.isEnabled(package), isFalse);

@@ -61,6 +61,71 @@ Future<void> _openDialog(
 }
 
 void main() {
+  testWidgets('suggestions update without probing until the user submits', (
+    tester,
+  ) async {
+    var calls = 0;
+    await _openDialog(
+      tester,
+      prepare: (url, {name = '', cancellation}) async {
+        calls++;
+        expect(url, 'https://tioanime.com/');
+        return _source;
+      },
+      install: (_, {cancellation}) async {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('MP4 · '), findsOneWidget);
+    await tester.enterText(find.byKey(_urlField), 'catalogue.example');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('HTML · JSON-LD'), findsOneWidget);
+    await tester.enterText(find.byKey(_urlField), '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('preset-tioAnime')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('TioAnime · '), findsOneWidget);
+    expect(calls, 0);
+    await tester.tap(find.byKey(_submit));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+  });
+
+  testWidgets(
+    'a different script requires explicit confirmation for the same input',
+    (tester) async {
+      var checks = 0, writes = 0;
+      await _openDialog(
+        tester,
+        prepare: (url, {name = '', cancellation}) async {
+          checks++;
+          return const UrlSourceImport(
+            script: '// new',
+            name: 'Example',
+            package: 'example',
+            kind: UrlSourceKind.catalog,
+            itemCount: 2,
+            existingDigest: 'different',
+          );
+        },
+        install: (_, {cancellation}) async => writes++,
+      );
+      await tester.tap(find.byKey(_submit));
+      await tester.pumpAndSettle();
+      expect(writes, 0);
+      expect(find.textContaining('example.js'), findsOneWidget);
+      await tester.enterText(find.byKey(_nameField), 'Renamed');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('example.js'), findsNothing);
+      await tester.tap(find.byKey(_submit));
+      await tester.pumpAndSettle();
+      expect(writes, 0);
+      await tester.tap(find.byKey(_submit));
+      await tester.pumpAndSettle();
+      expect(checks, 2);
+      expect(writes, 1);
+    },
+  );
+
   testWidgets('waits for checks and installation and ignores double submit', (
     tester,
   ) async {

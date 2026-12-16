@@ -282,6 +282,8 @@ class ExtensionUtils {
     if (editing != null && editing.package != ext.package) {
       throw const FormatException('An edit cannot replace a different package');
     }
+    final snapshot = installed ? await installedDigest(ext.package) : null;
+    if (!context.mounted) return false;
     if (!officialIndex && !await reviewExtensionImport(context,
         package: ext.package, script: script, installed: installed, origin: origin,
         editing: editing != null)) {
@@ -292,7 +294,8 @@ class ExtensionUtils {
     if (installed && !installedExtensions.containsKey(ext.package)) {
       throw const FormatException('A package with this name already exists');
     }
-    await installValidatedScript(script, onlyIfAbsent: !installed, preserveEnabled: true);
+    await installValidatedScript(script, onlyIfAbsent: !installed, preserveEnabled: true,
+        expectedDigest: snapshot);
     return true;
   }
 
@@ -317,6 +320,18 @@ class ExtensionUtils {
       script.contains('// @version v0.1.0') &&
       script.contains('return Number(page) > 1 ? [] : [{ title, url, episodeCount: 1 }];') &&
       script.contains('return { type: "browser", url, headers: {} };');
+
+  static Future<String?> installedDigest(String package) async {
+    // An edited file can exist before the directory watcher indexes it, or
+    // after parsing failed. Protect it even when it has no running reader.
+    final file = File(path.join(extensionsDir, '$package.js'));
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return null;
+    if (type != FileSystemEntityType.file) {
+      throw const FileSystemException('Expected a regular extension file');
+    }
+    return (await sha256.bind(file.openRead()).first).toString();
+  }
 
   /// Only obsolete, generated homepage placeholders are replaced. Handwritten
   /// extensions and individual media/page links retain their own identities.
@@ -350,6 +365,7 @@ class ExtensionUtils {
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
     bool onlyIfAbsent = false, bool preserveEnabled = false,
+    required String? expectedDigest,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
@@ -383,11 +399,25 @@ class ExtensionUtils {
         await JiruHubStorage.setSetting(approvalKey, digest);
       }
       cancellation?.throwIfCancelled();
+      final destination = File(path.join(extensionsDir, '$package.js'));
+      // Consent only covers the snapshot shown to the user. Guard a newly
+      // created file too, including edits while the preference was saving.
+      final type = FileSystemEntity.typeSync(destination.path, followLinks: false);
+      if (type != FileSystemEntityType.file && type != FileSystemEntityType.notFound) {
+        throw const FileSystemException('Expected a regular extension file');
+      }
+      if (onlyIfAbsent && type != FileSystemEntityType.notFound) {
+        throw const FileSystemException('Extension file already exists');
+      }
+      final current = type == FileSystemEntityType.file
+          ? sha256.convert(destination.readAsBytesSync()).toString() : null;
+      if (current != expectedDigest && current != digest) {
+        throw StateError('Source changed while importing');
+      }
       final runtime = preserveEnabled && previousEnabled == false
           ? null : ExtensionService.deferred(extension, script: script);
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.
-      final destination = File(path.join(extensionsDir, '$package.js'));
       if (onlyIfAbsent) {
         if (alreadyInstalled(package)) throw StateError('Extension already installed');
         // Atomically reserve the filename. This rejects existing files, even
@@ -612,6 +642,11 @@ class ExtensionUtils {
     }
     result['nsfw'] = result['nsfw'] == "true";
     result['discoverFilters'] = result['discoverFilters'] == "true";
+    final id = result['package'];
+    if (id is! String || id.isEmpty || id == '.' || id == '..' ||
+        RegExp(r'[/\\:\x00-\x1f]').hasMatch(id)) {
+      throw const FormatException('Invalid extension package name');
+    }
     return Extension.fromJson(result);
   }
 }

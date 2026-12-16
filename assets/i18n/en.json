@@ -150,7 +150,13 @@
       "title": "Add source",
       "url": "Source URL",
       "name": "Name (optional)",
-      "help": "Paste a source URL or a direct MP4/HLS link. ERI detects supported sources and checks their catalog before adding them.",
+      "help": "Paste a URL or pick a template. Sameeri will check the catalog and create the extension on your device.",
+      "bundled": "Sameeri will use the built-in extension.",
+      "generic": "Sameeri will look for titles on this public page.",
+      "media": "This link will be saved as a single video.",
+      "overwrite": "A different version already exists. Replacing it will discard local changes to this file.",
+      "replace": "Replace and enable",
+      "success": "Source added and enabled.",
       "checking": "Detecting the source and checking its catalog…",
       "installing": "Adding source…",
       "invalid-url": "Enter a valid URL that starts with https:// or http://, without a username or password.",
@@ -163,7 +169,7 @@
       "install-failed": "The source could not be saved. Check that the app can write to its storage, then try again."
     },
     "import": {
-      "title": "Import Extension",
+      "title": "Import JavaScript file",
       "url-label": "Extension URL",
       "tips": "Use a public HTTPS address or a local JavaScript file. Review external code before installing it. Use the chat card to receive an extension from a friend.",
       "extension-dir": "Extension Directory",

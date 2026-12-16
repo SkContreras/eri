@@ -232,6 +232,7 @@ class ExtensionShare {
       _script,
       cancellation: cancellation,
       onlyIfAbsent: true,
+      expectedDigest: null,
     );
   }
 }

@@ -131,7 +131,13 @@
       "title": "Agregar fuente",
       "url": "URL de la fuente",
       "name": "Nombre (opcional)",
-      "help": "Pega la URL de una fuente o un enlace directo MP4/HLS. ERI detecta las fuentes compatibles y comprueba su catálogo antes de agregarlas.",
+      "help": "Pega una dirección o elige una plantilla. Sameeri comprobará el catálogo y creará la extensión en tu equipo.",
+      "bundled": "Se usará la extensión incluida.",
+      "generic": "Se buscarán títulos en la página pública.",
+      "media": "Se guardará como un vídeo individual.",
+      "overwrite": "Ya hay una versión distinta. Si la reemplazas perderás los cambios locales de ese archivo.",
+      "replace": "Reemplazar y activar",
+      "success": "Fuente agregada y activa.",
       "checking": "Detectando la fuente y comprobando su catálogo…",
       "installing": "Agregando fuente…",
       "invalid-url": "Escribe una URL válida que empiece con https:// o http://, sin nombre de usuario ni contraseña.",
@@ -144,7 +150,7 @@
       "install-failed": "No se pudo guardar la fuente. Comprueba que la aplicación puede escribir en su almacenamiento e inténtalo de nuevo."
     },
     "import": {
-      "title": "Importar extensión",
+      "title": "Importar archivo JavaScript",
       "url-label": "URL de la extensión",
       "tips": "Usa una dirección HTTPS pública o un archivo JavaScript local. Revisa el código externo antes de instalarlo. Para recibir una extensión de un amigo, usa la tarjeta del chat.",
       "extension-dir": "Directorio de extensiones",

@@ -132,12 +132,14 @@ void main() {
 
   setUpAll(() async {
     JiruHubStorage.settings = _FixtureSettings();
-    if (serviceAvailable) {
+    if (nativeAvailable) {
       directory = await Directory.systemTemp.createTemp('url-source-runtime-');
       await JiruHubDirectory.ensureInitialized(
         documentsDirectory: directory,
         cacheDirectory: directory,
       );
+    }
+    if (serviceAvailable) {
       await Isar.initializeIsarCore(
         libraries: {Abi.linuxX64: isarLibrary.absolute.path},
       );
@@ -151,7 +153,7 @@ void main() {
 
   tearDownAll(() async {
     if (directory != null) {
-      await JiruHubStorage.database.close(deleteFromDisk: true);
+      if (serviceAvailable) await JiruHubStorage.database.close(deleteFromDisk: true);
       await directory!.delete(recursive: true);
     }
   });

@@ -11,11 +11,12 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
+    branches: [main, 'codex/edicion-microsoft-store', 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
       - 'scripts/**'
       - 'lib/**'
+      - '!lib/store/**'
       - 'third_party/media_kit/**'
       - 'test/episode_stream_native_test.dart'
       - 'test/home_playback_history_test.dart'
