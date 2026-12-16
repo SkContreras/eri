@@ -65,8 +65,8 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
                 PopupMenuButton<String>(
                   onSelected: (action) {
                     switch (action) {
-                      case 'back': c.index.value--;
-                      case 'next': c.index.value++;
+                      case 'back': c.choosePrevious?.call();
+                      case 'next': c.chooseNext?.call();
                       case 'native': unawaited(c.retryEpisode(EpisodeEngine.native));
                       case 'reload': unawaited(c.startWeb());
                       case 'external': unawaited(c.openBrowserPlayback());
@@ -74,9 +74,9 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
                     }
                   },
                   itemBuilder: (_) => [
-                    PopupMenuItem(value: 'back', enabled: index > 0,
+                    PopupMenuItem(value: 'back', enabled: c.previousIndex != null,
                         child: Text(es ? 'Anterior' : 'Previous')),
-                    PopupMenuItem(value: 'next', enabled: index + 1 < c.playList.length,
+                    PopupMenuItem(value: 'next', enabled: c.nextIndex != null,
                         child: Text(es ? 'Siguiente' : 'Next')),
                     if (c.canTryNative) const PopupMenuItem(value: 'native', child: Text('MPV')),
                     if (c.canTryWeb) PopupMenuItem(value: 'reload', child: Text(es ? 'Recargar' : 'Reload')),
@@ -87,9 +87,9 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
                 )
               else ...[
                 IconButton(tooltip: es ? 'Anterior' : 'Previous', icon: const Icon(Icons.skip_previous),
-                    onPressed: index == 0 ? null : () => c.index.value--),
+                    onPressed: c.choosePrevious),
                 IconButton(tooltip: es ? 'Siguiente' : 'Next', icon: const Icon(Icons.skip_next),
-                    onPressed: index+1 >= c.playList.length ? null : () => c.index.value++),
+                    onPressed: c.chooseNext),
                 if (c.canTryNative)
                   TextButton(onPressed: () => c.retryEpisode(EpisodeEngine.native), child: const Text('MPV')),
                 if (c.canTryWeb)

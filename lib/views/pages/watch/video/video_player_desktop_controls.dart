@@ -126,7 +126,8 @@ class _VideoPlayerDesktopControlsState
                                           Button(
                                             child: Text('common.close'.i18n),
                                             onPressed: () {
-                                              router.pop();
+                                              if (_c.isFullScreen.value) { unawaited(_c.toggleFullscreen()); }
+                          else { router.pop(); }
                                             },
                                           ),
                                         ],
@@ -215,7 +216,8 @@ class _VideoPlayerDesktopControlsState
                         title: _c.title,
                         episode: _c.playList[_c.index.value].name,
                         onClose: () {
-                          router.pop();
+                          if (_c.isFullScreen.value) { unawaited(_c.toggleFullscreen()); }
+                          else { router.pop(); }
                         },
                       ),
                     ),
@@ -246,14 +248,14 @@ class _VideoPlayerDesktopControlsState
                                   size: 28,
                                 ),
                                 const SizedBox(width: 16),
-                                Text(
+                                Flexible(child: Text(
                                     msg,
                                     style: const TextStyle(
                                       fontSize: 15,
                                       color: Colors.white,
                                       height: 1.5,
                                     ),
-                                  ),
+                                  )),
                                 const SizedBox(width: 16),
                                 IconButton(
                                   icon: const Icon(
@@ -431,12 +433,24 @@ class _Footer extends StatelessWidget {
     return Container(
       color: Colors.black.withOpacity(0.5),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Column(
           children: [
             _SeekBar(controller:controller),
             const SizedBox(height: 10),
             LayoutBuilder(builder: (context, constraints) {
+              if (constraints.maxWidth < 710) {
+                return Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                  Obx(() => IconButton(onPressed: controller.choosePrevious, icon: const Icon(FluentIcons.previous))),
+                  StreamBuilder(stream: controller.player.stream.playing, builder: (context, _) =>
+                    IconButton(onPressed: controller.playOrPause,
+                      icon: Icon(controller.player.state.playing ? FluentIcons.pause : FluentIcons.play))),
+                  Obx(() => IconButton(onPressed: controller.chooseNext, icon: const Icon(FluentIcons.next))),
+                  if (constraints.maxWidth > 365) _Track(controller: controller),
+                  IconButton(onPressed: controller.toggleFullscreen, icon: const Icon(FluentIcons.full_screen)),
+                  IconButton(onPressed: controller.showSidebar.toggle, icon: const Icon(FluentIcons.settings)),
+                ]);
+              }
               return Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -473,11 +487,7 @@ class _Footer extends StatelessWidget {
                         // 上一集
                         Obx(
                           () => IconButton(
-                            onPressed: !controller.segmented && controller.index.value > 0
-                                ? () {
-                                    controller.chooseEpisode(controller.index.value - 1);
-                                  }
-                                : null,
+                            onPressed: controller.choosePrevious,
                             icon: const Icon(
                               FluentIcons.previous,
                             ),
@@ -510,12 +520,7 @@ class _Footer extends StatelessWidget {
                         // 下一集
                         Obx(
                           () => IconButton(
-                            onPressed: !controller.segmented && controller.playList.length - 1 >
-                                    controller.index.value
-                                ? () {
-                                    controller.chooseEpisode(controller.index.value + 1);
-                                  }
-                                : null,
+                            onPressed: controller.chooseNext,
                             icon: const Icon(
                               FluentIcons.next,
                             ),
@@ -531,13 +536,13 @@ class _Footer extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           // playback speed
-                          if (constraints.maxWidth > 700)
+                          if (constraints.maxWidth > 960)
                             Padding(
                               padding: const EdgeInsets.only(right: 10),
                               child: _Speed(controller: controller),
                             ),
                           // torrent files
-                          if (constraints.maxWidth > 700)
+                          if (constraints.maxWidth > 960)
                             Obx(() {
                               if (controller.torrentMediaFileList.isEmpty) {
                                 return const SizedBox.shrink();

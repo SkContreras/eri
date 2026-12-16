@@ -7,11 +7,9 @@ import 'package:get/get.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'video_player_subtitles.dart';
 import 'server_choice_panel.dart';
-import 'package:jiruhub/views/community/forum.dart';
 import 'watch_party_dialog.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/utils/i18n.dart';
-import 'package:jiruhub/utils/layout.dart';
 import 'package:jiruhub/utils/router.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_cast.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_sidebar.dart';
@@ -167,7 +165,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                 onDoubleTapDown: (details) {
                   // 如果左边点击快退，中间暂停，右边快进
                   final dx = details.localPosition.dx;
-                  final width = LayoutUtils.width / 3;
+                  final width = MediaQuery.sizeOf(context).width / 3;
                   if (dx < width) {
                     _c.seek(
                       _c.position.value - const Duration(seconds: 10),
@@ -182,7 +180,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                 },
                 onVerticalDragStart: (details) {
                   _isBrightness =
-                      details.localPosition.dx < LayoutUtils.width / 2;
+                      details.localPosition.dx < MediaQuery.sizeOf(context).width / 2;
                 },
                 // 左右两边上下滑动
                 onVerticalDragUpdate: (details) {
@@ -209,7 +207,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                 },
                 // 左右滑动
                 onHorizontalDragUpdate: (details) {
-                  double scale = 200000 / LayoutUtils.width;
+                  double scale = 200000 / MediaQuery.sizeOf(context).width;
                   Duration pos = _position +
                       Duration(
                         milliseconds: (details.delta.dx * scale).round(),
@@ -387,7 +385,7 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
               ),
             ),
             // 头部控制栏
-            if (_showControls)
+            if (_showControls && MediaQuery.sizeOf(context).width >= 560)
               Positioned(
                 top: 0,
                 left: 0,
@@ -451,7 +449,8 @@ class _Header extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () {
-              RouterUtils.pop();
+              if (controller.isFullScreen.value) { unawaited(controller.toggleFullscreen()); }
+              else { RouterUtils.pop(); }
             },
           ),
           const SizedBox(width: 10),
@@ -498,8 +497,7 @@ class _Header extends StatelessWidget {
               ],
               onSelected: (choice) {
                 if (choice == 'comments') {
-                  final target = controller.episodeDiscussion;
-                  if (target != null) unawaited(showForum(context, link: target, spanish: es));
+                  controller.showComments.value = true;
                   return;
                 }
                 final ext = controller.runtime.extension;
@@ -573,6 +571,27 @@ class _Footer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width < 560) {
+      return Container(
+        color: Colors.black54,
+        padding: const EdgeInsets.fromLTRB(8, 3, 8, 2),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          _SeekBar(controller: controller),
+          Row(children: [
+            Obx(() => IconButton(onPressed: controller.playOrPause,
+                icon: Icon(controller.isPlaying.value ? Icons.pause : Icons.play_arrow))),
+            Expanded(child: Obx(() {
+              String format(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+              return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                child: Text('${format(controller.position.value)} / ${format(controller.duration.value)}'));
+            })),
+            IconButton(onPressed: () => controller.toggleSideBar(SidebarTab.settings),
+              icon: const Icon(Icons.settings_outlined)),
+            IconButton(onPressed: controller.toggleFullscreen, icon: const Icon(Icons.fullscreen)),
+          ]),
+        ]),
+      );
+    }
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -595,11 +614,7 @@ class _Footer extends StatelessWidget {
               Obx(
                 () => IconButton(
                   icon: const Icon(Icons.skip_previous),
-                  onPressed: !controller.segmented && controller.index.value > 0
-                      ? () {
-                          controller.chooseEpisode(controller.index.value - 1);
-                        }
-                      : null,
+                  onPressed: controller.choosePrevious,
                 ),
               ),
               Obx(() {
@@ -623,12 +638,7 @@ class _Footer extends StatelessWidget {
               Obx(
                 () => IconButton(
                   icon: const Icon(Icons.skip_next),
-                  onPressed:
-                      !controller.segmented && controller.playList.length - 1 > controller.index.value
-                          ? () {
-                              controller.chooseEpisode(controller.index.value + 1);
-                            }
-                          : null,
+                  onPressed: controller.chooseNext,
                 ),
               ),
               const SizedBox(width: 10),
@@ -727,6 +737,8 @@ class _Footer extends StatelessWidget {
                   Icons.subtitles,
                 ),
               ),
+              IconButton(onPressed: controller.toggleFullscreen,
+                icon: Icon(controller.isFullScreen.value ? Icons.fullscreen_exit : Icons.fullscreen)),
               // 播放列表
               IconButton(
                 icon: const Icon(Icons.playlist_play),

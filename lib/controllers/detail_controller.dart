@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/detail_crosswalk.dart';
 import 'package:jiruhub/views/dialogs/anilist_binding_dialog.dart';
@@ -17,6 +18,7 @@ import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/detail_metadata_identity.dart';
 import 'package:jiruhub/data/services/anilist_library_sync.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
+import 'package:jiruhub/services/media/episode_context.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -25,6 +27,7 @@ import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
@@ -82,6 +85,47 @@ class DetailPageController extends GetxController {
   final tmdbChoices=<TmdbChoice>[].obs;
   final Rx<OfficialAnimeStructure?> officialStructure = Rx(null);
   final RxBool structureLoading = false.obs;
+
+  // Reuse the exact season data already loaded for the episode cards. No
+  // additional lookup or title-based guess is needed to open the watch page.
+  final _watchSeasons = <(int, int), Map<int, TmdbEpisodeArtwork>>{};
+  Future<Map<int, TmdbEpisodeArtwork>> watchSeason(int id, int season, CancelToken token) async {
+    final data = await TmdbApi.getSeasonEpisodes(id, season, cancelToken:token);
+    if (!_closed && !token.isCancelled && data.isNotEmpty && tmdbDetail?.id == id) {
+      _watchSeasons[(id,season)] = data;
+      while (_watchSeasons.length > 4) { _watchSeasons.remove(_watchSeasons.keys.first); }
+    }
+    return data;
+  }
+
+  Map<int,TmdbEpisodeArtwork> _watchMetadata(ExtensionDetail source, int group,
+      List<ExtensionEpisode> episodes, Map<int,CanonicalEpisodeKey> keys) {
+    final meta = tmdbDetail;
+    if (meta == null || _watchSeasons.isEmpty || meta.mediaType != 'tv' ||
+        (JiruHubStorage.getSetting(SettingKey.tmdbKey) as String? ?? '').isEmpty) return const {};
+    final result = <int,TmdbEpisodeArtwork>{};
+    void add(int i, int? season, int? n) {
+      final info = _watchSeasons[(meta.id, season)]?[n];
+      if (info != null) result[i] = info;
+    }
+    final catalog = unifiedCatalog.value;
+    if (keys.isNotEmpty && catalog != null) {
+      final byKey = {for (final ep in catalog.episodes) ep.key:ep};
+      final seasons = {for (final section in catalog.sections) section.id:section.season};
+      for (final e in keys.entries) {
+        final ep = byKey[e.value];
+        if (ep != null) add(e.key, seasons[ep.section], ep.artworkNumber);
+      }
+    } else if (keys.isEmpty) {
+      for (final slice in SeasonResolver.resolve(source, meta)) {
+        if (slice.group != group || slice.artworkOffset == null) continue;
+        for (final i in slice.indices) {
+          if (i >= 0 && i < episodes.length) add(i, slice.season, slice.episodeNumber(episodes[i]));
+        }
+      }
+    }
+    return result;
+  }
   int _structureEpoch=0;
   final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
   final RxBool catalogLoading=false.obs;
@@ -1442,6 +1486,14 @@ class DetailPageController extends GetxController {
               ),
             ),
             child: WatchPage(
+              episodeContext: EpisodeContext(
+                detail: targetDetail, episodes: urls, group: selectEpGroup,
+                metadata: _watchMetadata(targetDetail, selectEpGroup, urls, canonicalKeys),
+                structure: catalog?.structure ?? officialStructure.value,
+                boundId: releaseId ?? _originId, keys: canonicalKeys,
+                tags: searchCatalogHint?.item.tags ?? const [],
+                hideSpoilers: JiruHubStorage.getSetting(SettingKey.detailSpoilers) == true,
+              ),
               discordEpisodeFor: discordEpisodeFor,
               cover: targetDetail.cover,
               playList: urls,

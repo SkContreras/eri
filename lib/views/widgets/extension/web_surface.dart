@@ -16,6 +16,7 @@ class _WebSurfaceState extends State<WebSurface> with WidgetsBindingObserver {
   final _surface = GlobalKey();
   bool _background = false, _queued = false;
   Animation<double>? _routeAnimation;
+  ScrollPosition? _scroll;
   EpisodeWebSession get web => widget.session;
 
   @override
@@ -29,6 +30,9 @@ class _WebSurfaceState extends State<WebSurface> with WidgetsBindingObserver {
     super.didChangeDependencies();
     _routeAnimation?.removeListener(_schedule);
     _routeAnimation = ModalRoute.of(context)?.animation;
+    _scroll?.removeListener(_schedule);
+    _scroll = Scrollable.maybeOf(context)?.position;
+    _scroll?.addListener(_schedule);
     _routeAnimation?.addListener(_schedule);
     _schedule();
   }
@@ -52,7 +56,16 @@ class _WebSurfaceState extends State<WebSurface> with WidgetsBindingObserver {
           (_routeAnimation?.isCompleted ?? true) && box != null && box.hasSize && !box.size.isEmpty;
       if (!shown) { web.visible(false); return; }
       final origin = box.localToGlobal(Offset.zero);
-      final dpr = View.of(context).devicePixelRatio;
+      final view = View.of(context);
+      final dpr = view.devicePixelRatio;
+      // A native child cannot be clipped by a Flutter scroll viewport. Keep
+      // it hidden whenever it would cover unrelated UI or leave the window.
+      if (_scroll != null && (origin.dy < 0 || origin.dx < 0 ||
+          (origin.dx + box.size.width) * dpr > view.physicalSize.width + 1 ||
+          (origin.dy + box.size.height) * dpr > view.physicalSize.height + 1)) {
+        web.visible(false);
+        return;
+      }
       web.layout((origin.dx*dpr).round(), (origin.dy*dpr).round(),
           (box.size.width*dpr).round(), (box.size.height*dpr).round());
       web.visible(true);

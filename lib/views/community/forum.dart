@@ -54,12 +54,14 @@ class CommunityForum extends StatefulWidget {
     required this.es,
     this.link,
     this.embedded = false,
+    this.watching = false,
     this.onClose,
   });
   final Community community;
   final bool es;
   final EriLink? link;
   final bool embedded;
+  final bool watching;
   final VoidCallback? onClose;
   @override
   State<CommunityForum> createState() => _CommunityForumState();
@@ -667,7 +669,7 @@ class _CommunityForumState extends State<CommunityForum> {
                 controller: scroll,
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (title && view.parent == null && widget.onClose == null) ...[
+                  if (title && view.parent == null && widget.onClose == null && !widget.watching) ...[
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,

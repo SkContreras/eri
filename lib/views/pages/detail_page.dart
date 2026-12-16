@@ -1333,7 +1333,7 @@ class _DetailPageState extends State<DetailPage> {
                       return Future.value(<int, TmdbEpisodeArtwork>{});
                     _seasonRequest?.cancel('Season changed');
                     final token = _seasonRequest = CancelToken();
-                    return TmdbApi.getSeasonEpisodes(id, season, cancelToken: token);
+                    return c.watchSeason(id, season, token);
                   }
                 : null,
             loadReleaseArtwork: AnimeDiscovery.metadataEnabled

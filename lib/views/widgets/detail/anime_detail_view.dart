@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/views/community/forum.dart';
 import 'dart:ui' as ui;
@@ -377,7 +378,7 @@ abstract final class DetailEpisodeLayout {
                 urls[i].name,
                 urls[i].url,
               )];
-          if (p != null &&
+          if (p != null && !p.manual &&
               p.savedAt >= newest &&
               (p.position > 0 || p.completed)) {
             newest = p.savedAt;
@@ -1846,7 +1847,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       ],
       seriesImages: _seriesArtwork(widget.detail, widget.tmdb),
       duration:
-          progress?.duration ?? ep.durationSeconds ?? artwork?.durationSeconds,
+          ((progress?.duration ?? 0) > 0 ? progress!.duration : null) ??
+          ep.durationSeconds ?? artwork?.durationSeconds,
       estimatedDuration: releaseNumber == null
           ? null
           : _presentation.durationSeconds,
@@ -1854,8 +1856,12 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       current: current,
       listMode: widget.listMode,
       localArtwork: local,
-      discussion: releaseNumber == null && (n == null || numberCounts[n] != 1 || widget.structure != null)
-          ? null : EriLink.title(_presentation.aniListId, _presentation.title, releaseNumber ?? n),
+      onWatched: widget.originPackage == null || widget.originUrl == null || ep.url.isEmpty
+          ? null : (watched) => EpisodeProgressStore.markWatched(
+              package: widget.originPackage!, url: widget.originUrl!, group: group,
+              episodeName: ep.name, episodeUrl: ep.url,
+              watched: watched, duration: ep.durationSeconds ?? artwork?.durationSeconds,
+            ),
       download: widget.episodeDownload?.call(group, index),
       onTap: () => widget.onPlay(group, index),
     );
@@ -2633,7 +2639,7 @@ class _EpisodeCard extends StatefulWidget {
     this.progress,
     this.localArtwork,
     this.download,
-    this.discussion,
+    this.onWatched,
     required this.current,
     required this.listMode,
     required this.onTap,
@@ -2648,7 +2654,7 @@ class _EpisodeCard extends StatefulWidget {
   final bool current, listMode;
   final VoidCallback? onTap;
   final Widget? download;
-  final EriLink? discussion;
+  final Future<void> Function(bool watched)? onWatched;
   @override
   State<_EpisodeCard> createState() => _EpisodeCardState();
 }
@@ -2844,18 +2850,29 @@ class _EpisodeCardState extends State<_EpisodeCard> {
               backgroundColor: const Color(0x27FFFFFF),
             ),
           ),
-          if (w.discussion != null)
+          if (w.onWatched != null)
             Positioned(
               bottom: 5, left: 4,
               child: EpisodeDownloadVisibility(
                 visible: active || Platform.isAndroid || Platform.isIOS,
                 child: IconButton.filledTonal(
+                  key: const ValueKey('episode-toggle-watched'),
                   tooltip: Localizations.localeOf(context).languageCode == 'es'
-                      ? 'Comentar o compartir episodio' : 'Comment or share episode',
-                  iconSize: 17,
-                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-                  icon: const Icon(Icons.forum_outlined),
-                  onPressed: () => showForum(context, link: w.discussion),
+                      ? (progress?.completed == true ? 'Marcar como no visto' : 'Marcar como visto')
+                      : (progress?.completed == true ? 'Mark as unwatched' : 'Mark as watched'),
+                  iconSize: 18,
+                  constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                  icon: Icon(progress?.completed == true ? Icons.check_circle : Icons.check_circle_outline),
+                  onPressed: () async {
+                    try {
+                      await w.onWatched!(progress?.completed != true);
+                    } catch (_) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+                        content: Text(Localizations.localeOf(context).languageCode == 'es'
+                            ? 'No se pudo guardar el cambio.' : 'Could not save the change.')));
+                    }
+                  },
                 ),
               ),
             ),
@@ -3587,7 +3604,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
         ],
         duration:
             best?.timeline?.canonicalDuration ??
-            progress?.duration ??
+            ((progress?.duration ?? 0) > 0 ? progress!.duration : null) ??
             best?.episode.durationSeconds ??
             alternateDuration ??
             art?.durationSeconds,
@@ -3595,8 +3612,17 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
         progress: progress,
         current: false,
         listMode: widget.listMode,
-        discussion: episode.irregular ? null
-            : EriLink.title(episode.release.id, episode.release.title, episode.number),
+        onWatched: best == null || best.episode.url.isEmpty
+            ? null : (watched) => EpisodeProgressStore.markWatched(
+                package: best.source.package, url: best.source.url, group: best.group,
+                episodeName: best.episode.name, episodeUrl: best.episode.url,
+                watched: watched, canonicalKey: episode.key, edition: best.edition,
+                canonicalOnly: best.timeline != null,
+                duration: best.timeline?.canonicalDuration ?? best.episode.durationSeconds ?? art?.durationSeconds,
+                scope: best.timeline?.scope ?? jsonEncode([
+                  best.source.package, best.source.version, best.source.url, best.group, best.episode.url,
+                ]),
+              ),
         download: best == null
             ? null
             : widget.download?.call(episode, _preference),
