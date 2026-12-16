@@ -193,8 +193,10 @@ constexpr char kFrameSetup[] = R"JS(((sample, hide, show) => {
       if (child) for (const origin of origins) child.postMessage({topic:mediaTopic,action},origin);
       const v = child && latest?.child === child && latest.current === current &&
         origins.includes(latest.origin) && Date.now() - latest.at < 13000 ? latest.value : [];
+      // Latanime hides the iframe during its opening animation. Changing
+      // tabs then would remove the player before its start control is ready.
       const phase = v.length === 6 ? 4 : v[0] === -1 ? 3 :
-        v[0] === -2 || visible(start) ? 1 : 2;
+        v[0] === -2 || visible(start) ? 1 : lat && !child ? 0 : 2;
       return [7,phase,current,mask,...(phase === 4 ? v : [])];
     };
     return;

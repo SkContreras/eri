@@ -43,7 +43,11 @@ La instalación prepara un archivo temporal antes de publicar la extensión. Un 
 
 En Windows y Linux, la barra del reproductor web integrado muestra los servidores reconocidos de AnimeYT, Anime-JL, AnimeD23 y Latanime. **Automático** está activado al abrir el reproductor de episodios. Se puede desactivar para elegir cada servidor a mano. Al navegar por el catálogo, los cambios siempre son manuales.
 
-Eri confirma la reproducción cuando recibe dos mediciones del video que muestran avance. Si el servidor informa de un error, el tiempo se queda congelado o el reproductor no responde durante el inicio, Eri prueba otra opción ofrecida en ese episodio. Da prioridad a BurstCloud en Anime-JL, Omega en AnimeD23 y MixDrop en Latanime cuando aparecen en el selector. Cada alternativa se prueba una vez por página. Al agotarse, la barra lo indica y permite elegir una opción manualmente.
+Al abrir un episodio, Eri comprueba si el reproductor inicial ya tiene video. Si sigue cargando después de una segunda lectura, puede elegir otra opción antes de que se agote el tiempo de espera. El servidor inicial queda disponible como alternativa. En Latanime, Eri espera a que aparezca el reproductor antes de cambiar de pestaña.
+
+Con el aprendizaje de calidad activado y el recuerdo de servidores habilitado, Eri usa la resolución observada, el tiempo de carga y los fallos de cada servidor conocido para ordenar las opciones según el modo de reproducción. Las mediciones son locales y se guardan por extensión y versión en el historial de calidad. Las opciones numeradas no se recuerdan porque el proveedor puede cambiar entre episodios. Si falta historial, Eri puede dar prioridad a BurstCloud en Anime-JL, Omega en AnimeD23 y MixDrop en Latanime. En ahorro de datos se evita ese cambio anticipado sin mediciones.
+
+Eri confirma la reproducción cuando dos mediciones muestran avance. Si el servidor informa de un error, el tiempo se queda congelado o el reproductor no responde durante el inicio, Eri prueba otra opción ofrecida en ese episodio. Al agotarse las alternativas, la barra lo indica y permite elegir una opción manualmente.
 
 Si aparece **Pulsa reproducir en la página**, el sitio espera una interacción. Una pausa o el final del episodio detienen los cambios automáticos. Algunos reproductores externos son opacos y Eri no puede confirmar si avanzan. En esos casos puedes desactivar **Automático**. Eri no controla las pestañas abiertas en un navegador externo.
 

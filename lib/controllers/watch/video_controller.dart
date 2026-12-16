@@ -355,7 +355,21 @@ class VideoPlayerController extends GetxController {
   Future<void>? _nativeStart;
   Future<void> _ensureNative() => _nativeStart ??= _configureNative();
   late final engines = EpisodeEngines.load(runtime.extension.package, runtime.extension.webSite);
+  // Use the existing per-extension quality settings, expiry and reset. Never
+  // mix statistics for web controls with direct streams of the same name.
+  String _webServerKey(WebServer server) => 'web:${engines.key}:${server.name}';
   late final web = EpisodeWebSession(
+    ranking: WebServerRanking(mode: sourceMode, read: (server) {
+      if (!engines.remember) return const SourceObservation();
+      return UnifiedCatalogStore.observation(runtime.extension.package, runtime.extension.version,
+          server: _webServerKey(server));
+    }),
+    onMeasured: (server, result) {
+      if (engines.remember) {
+        unawaited(UnifiedCatalogStore.recordQuality(runtime.extension.package, runtime.extension.version,
+            result, server: _webServerKey(server), provider: false, epoch: _qualityEpoch));
+      }
+    },
     allowed: () => !_closing && playbackLease.isActive &&
         identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) &&
         SearchSourceAccess.canOpen(runtime.extension.package),
@@ -1407,6 +1421,10 @@ class VideoPlayerController extends GetxController {
 
     bool inTime()=>active() && remaining()>Duration.zero;
 
+    final primary = watchData!;
+    Future<bool>? firstConnection;
+    var inspectedPrimary = false;
+
     Future<bool> tryServer(ExtensionBangumiWatch candidate, String name, {Uri? variant}) async {
       if (!_nativeStream(candidate)) return false;
       final headers = _mediaHeaders(candidate);
@@ -1418,12 +1436,19 @@ class VideoPlayerController extends GetxController {
       for (final url in [if (variant != null) variant.toString(), candidate.url, ...EpisodePlaybackOptions.streams(candidate)]) {
         if (!active() || budget.elapsed >= const Duration(seconds: 35)) return false;
         if (!EpisodePlaybackOptions.web(url) || !attempted.add(url)) continue;
+        // The native reachability guard is mandatory. Reuse the concurrent
+        // check only for the very first URL and an exact origin match.
+        final pending = firstConnection;
+        firstConnection = null;
+        final connected = pending != null &&
+            HlsSourceManifest.sameOrigin(Uri.parse(primary.url), Uri.parse(url))
+            ? pending : _isHostReachable(url);
+        if (!await connected || !inTime()) continue;
+        await _buffer?.prepare(url);
+        if (!inTime()) return false;
         if (recovery == null) {
           if (!await _tryOpenPlayer(url, headers, active)) continue;
         } else {
-          if (!await _isHostReachable(url) || !inTime()) continue;
-          await _buffer?.prepare(url);
-          if (!inTime()) return false;
           final opened = await reopenEpisodeStream(player, url, headers,
               position: recovery.position, originalDuration: recovery.duration,
               resume: recovery.playing, verifyProgress: true, canResume: () => canControlPlayback,
@@ -1448,26 +1473,31 @@ class VideoPlayerController extends GetxController {
           audioTrack: candidate.audioTrack,
         );
         serverFailedMessage.value = '';
-        if (_qualityManifest == null) unawaited(getQuality());
+        final alreadyInspected = inspectedPrimary && identical(candidate, primary) &&
+            (selectedVariant || url == primary.url);
+        if (_qualityManifest == null && !alreadyInspected) unawaited(getQuality());
         unawaited(engines.learned(episodePage(_episodeBrowserFallback), name, EpisodeEngine.native));
         return true;
       }
       return false;
     }
 
-    final primary = watchData!;
     String? serverPage;
     final firstName = currentServerName.value;
     if (recovery == null) {
       _qualityServer = _serverIdentity(primary.url, firstName);
       HlsSourceManifest? manifest;
-      if ((sourceMode == SourceMode.quality || sourceMode == SourceMode.data) &&
-          UnifiedCatalogStore.qualityProbeEnabled) {
+      if (primary.type == ExtensionWatchBangumiType.hls && !segmented &&
+          primary.audioTrack == null && EpisodePlaybackOptions.web(primary.url) &&
+          (sourceMode == SourceMode.quality || sourceMode == SourceMode.data) &&
+          UnifiedCatalogStore.qualityProbeEnabled && inTime()) {
+        // Selecting a rendition and establishing host reachability are
+        // independent. Neither check opens another video stream.
+        firstConnection = _isHostReachable(primary.url);
+        inspectedPrimary = true;
         manifest = await getQuality();
       }
-      final variant = segmented || primary.audioTrack != null
-          ? null
-          : manifest?.preferredVariant(sourceMode)?.uri;
+      final variant = manifest?.preferredVariant(sourceMode)?.uri;
       if (await tryServer(primary, firstName, variant: variant)) return true;
       if (!active()) return false;
       if (attempted.isNotEmpty) {
@@ -2130,8 +2160,6 @@ class VideoPlayerController extends GetxController {
   Future<bool> _tryOpenPlayer(
     String url, Map<String, String> headers, bool Function() active,
   ) async {
-    if (!await _isHostReachable(url) || !active()) return false;
-    await _buffer?.prepare(url);
     if (!active()) return false;
     final window = playbackWindow;
     if (window == null) {

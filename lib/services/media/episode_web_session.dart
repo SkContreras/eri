@@ -2,24 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:jiruhub/data/services/source_quality.dart';
 import 'episode_engines.dart';
+import 'web_servers.dart';
+export 'web_servers.dart' show WebServer, WebServerRanking;
 
 enum EpisodeWebState { idle, loading, ready, failed, blocked }
 
 enum WebPlayback { waiting, openPlayer, unverified, playing, paused, ended, stalled, mediaError }
-
-/// Numeric, untrusted frame report. A fixed list avoids accepting URLs,
-/// labels or executable actions from the page.
-enum WebServer {
-  byse('Byse'), omega('Omega'), mega('MEGA'), ok('OK'), epsilon('Epsilon'), abyss('Abyss'),
-  burstCloud('BurstCloud'), mixDrop('MixDrop'), dsvPlay('DsvPlay'), hexLoad('HexLoad'),
-  saveFiles('SaveFiles'), voe('VOE'),
-  option1('#1'), option2('#2'), option3('#3'), option4('#4'), option5('#5'),
-  option6('#6'), option7('#7'), option8('#8'), option9('#9');
-  const WebServer(this.label);
-  final String label;
-  int get id => index + 1;
-}
 
 class WebVideoSample {
   const WebVideoSample(this.width, this.height, this.positionMs, this.durationMs, this.playing, this.ended);
@@ -47,7 +37,10 @@ class WebVideoSample {
 /// At most one native web surface. Admission is owned by the episode lease.
 /// IDs also invalidate late load notifications and asynchronous COM creation.
 class EpisodeWebSession extends ChangeNotifier {
-  EpisodeWebSession({this.onPlayback, this.onFailure, this.allowed, this.browsing = false});
+  EpisodeWebSession({this.onPlayback, this.onFailure, this.allowed, this.browsing = false,
+      this.ranking = const WebServerRanking(), this.onMeasured});
+  final WebServerRanking ranking;
+  final void Function(WebServer, PlaybackQualityResult)? onMeasured;
   final bool browsing;
   final VoidCallback? onPlayback, onFailure;
   final bool Function()? allowed;
@@ -76,22 +69,67 @@ class EpisodeWebSession extends ChangeNotifier {
   bool get failedServer => playback == WebPlayback.mediaError ||
       playback == WebPlayback.stalled || playback == WebPlayback.unverified;
 
-  // Prefer providers verified on these sites, only among controls actually
-  // offered by the episode. Never displace a working or paused selection.
   WebServer? get alternative {
-    final remaining = servers.where((s) => s != server && !observations.containsKey(s));
-    final preferred = switch (_page?.host) {
-      'www.anime-jl.net' || 'anime-jl.net' => WebServer.burstCloud,
-      'wvw.animed23.com' => WebServer.omega,
-      'latanime.org' || 'www.latanime.org' => WebServer.mixDrop,
-      _ => null,
-    };
-    return remaining.contains(preferred) ? preferred : remaining.firstOrNull;
+    final remaining = servers.where((s) => s != server && !observations.containsKey(s)).toList();
+    // On equal evidence visit a fresh mirror before revisiting the default.
+    final skipped = _initial;
+    if (skipped != null && remaining.remove(skipped)) remaining.add(skipped);
+    return ranking.preferred(_page?.host, remaining) ?? remaining.firstOrNull;
+  }
+
+  bool _decided = false;
+  WebServer? _initial, _measuring;
+  int _idlePolls = 0;
+  final _loading = Stopwatch();
+  WebVideoSample? _advancing;
+  int? _startMs;
+
+  void _finishMeasurement() {
+    final selected = _measuring, video = _advancing;
+    if (!browsing && selected != null && selected.named && _requested == null &&
+        (video != null || failedServer)) {
+      onMeasured?.call(selected, PlaybackQualityResult(
+        success: video != null, failed: failedServer, startMs: _startMs,
+        width: video?.width, height: video?.height,
+      ));
+    }
+    _measuring = null;
+    _advancing = null;
+    _startMs = null;
+    _loading..stop()..reset();
+  }
+
+  // Give the default iframe a second sample. Its first report can be empty
+  // while the parent waits for a cross-origin postMessage round trip.
+  bool _tryEarlyChoice(int phase) {
+    if (_decided || !automatic) return false;
+    if (phase == 4 || phase == 3 || (_initial != null && (_initial != server || phase == 1))) {
+      _decided = true;
+      return false;
+    }
+    if (phase != 2 || server == null) return false;
+    final best = ranking.preferred(_page?.host, servers, startup: true);
+    if (best == null || best == server) {
+      _decided = true;
+      return false;
+    }
+    if (_initial == null) {
+      _initial = server;
+      _poll?.cancel();
+      _poll = Timer(const Duration(milliseconds: 450), inspect);
+      return false;
+    }
+    // A skipped default remains a fallback. Only an actual failure should
+    // count against its history or remove it from this episode's choices.
+    observations.remove(server);
+    unawaited(selectServer(best));
+    return true;
   }
 
   void setAutomatic(bool value) {
     if (browsing || _automatic == value) return;
     _automatic = value;
+    _decided = true;
     _scheduleAlternative();
     notifyListeners();
   }
@@ -207,6 +245,10 @@ class EpisodeWebSession extends ChangeNotifier {
   }
 
   void _resetDocument() {
+    _finishMeasurement();
+    _initial = null;
+    _idlePolls = 0;
+    _decided = false;
     _switchTimer?.cancel();
     _poll?.cancel();
     _misses = _stationary = _serverMask = httpStatus = 0;
@@ -256,6 +298,10 @@ class EpisodeWebSession extends ChangeNotifier {
     final wasFailed = failedServer;
     final old = (server, _serverMask, playback, sample?.resolution, _requested);
     if (server != selected) {
+      if (_requested == null) {
+        if (server != null) _decided = true; // In-page manual selection.
+        _finishMeasurement();
+      }
       _confirmed = false;
       _stationary = _misses = 0;
       sample = null;
@@ -294,6 +340,20 @@ class EpisodeWebSession extends ChangeNotifier {
         playback = ++_stationary >= 4 ? WebPlayback.stalled : WebPlayback.waiting;
       }
     }
+    if (selected != null && selected.named && !browsing) {
+      _measuring = selected;
+      if (playback == WebPlayback.playing) {
+        _advancing = next;
+        _startMs ??= _loading.elapsedMilliseconds;
+      }
+      if (_advancing == null && playback == WebPlayback.waiting) {
+        _loading.start();
+      } else {
+        // Do not charge time spent waiting for a gesture or a pause to a host.
+        _loading.stop();
+      }
+    }
+    if (_tryEarlyChoice(phase)) return;
     if (selected != null) observations[selected] = playback;
     if (failedServer) {
       _poll?.cancel();
@@ -319,6 +379,7 @@ class EpisodeWebSession extends ChangeNotifier {
     final idle = !browsing && _requested == null &&
         (playback == WebPlayback.openPlayer || playback == WebPlayback.paused);
     if (idle) _misses = 0;
+    _idlePolls = idle ? _idlePolls + 1 : 0;
     // Limit initial probing even when a provider never responds.
     if (_misses >= 6) {
       if (_requested != null || playback == WebPlayback.waiting || playback == WebPlayback.playing) {
@@ -328,7 +389,8 @@ class EpisodeWebSession extends ChangeNotifier {
     }
     _misses++;
     unawaited(_send('sample', _id));
-    final delay = idle || playback == WebPlayback.playing ? 4 : _misses <= 2 ? 1 : 2;
+    final delay = playback == WebPlayback.playing || playback == WebPlayback.paused ||
+        _idlePolls > 10 ? 4 : _misses <= 2 ? 1 : 2;
     _poll = Timer(Duration(seconds: delay), inspect);
   }
 
@@ -355,6 +417,9 @@ class EpisodeWebSession extends ChangeNotifier {
       return;
     }
     final id = _id;
+    _decided = true;
+    _finishMeasurement();
+    _loading.start();
     _poll?.cancel();
     _switchTimer?.cancel();
     _requested = target;
@@ -420,6 +485,7 @@ class EpisodeWebSession extends ChangeNotifier {
       _layout();
       refresh();
     } else {
+      _loading.stop();
       _poll?.cancel();
       _switchTimer?.cancel();
     }

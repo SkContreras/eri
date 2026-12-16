@@ -265,6 +265,17 @@ test('Latanime follows only known redirects in the selected player and preserves
   assert.deepEqual(p.run('sample'), [7,1,9,384]);
 });
 
+test('Latanime waits for the player to become visible before an early change', () => {
+  const p = directSite('latanime.org', ['dsvplay','mixdrop'], 'https://latanime.org/reproductor');
+  p.frame.clientWidth = 0;
+  assert.deepEqual(p.run('sample'), [7,0,9,384]);
+  assert.deepEqual(p.commands, []);
+  p.frame.clientWidth = 640;
+  assert.deepEqual(p.run('sample'), [7,2,9,384]);
+  p.run(8);
+  assert.deepEqual(p.clicks, ['mixdrop','start']);
+});
+
 test('Anime-JL identifies BurstCloud by title, preserves repeated options and excludes VIP and hidden tabs', () => {
   const p = directSite('www.anime-jl.net', ['www.burstcloud.co','VIP','voe','voe','hidden'],
       'https://www.burstcloud.co/embed/video');

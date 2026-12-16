@@ -370,7 +370,8 @@ class EpisodeDownloadTransport {
 
   Future<int> _file(HttpClient client, DownloadMedia media, Uri uri, File file,
       DownloadToken token, int limit, DownloadProgress progress,
-      {required String kind, Mp4Resume? resume, void Function(Mp4Resume?)? onResume}) async {
+      {required String kind, Mp4Resume? resume, void Function(Mp4Resume?)? onResume,
+      void Function(int bytes)? reserve}) async {
     var offset = 0;
     final mediaHash = kind == 'mp4' ? _mediaHash(media) : null;
     ({HttpClientResponse response, Uri uri})? opened;
@@ -445,6 +446,7 @@ class EpisodeDownloadTransport {
         if (count + chunk.length > limit) throw const DownloadFailure('sizeLimit');
         if (prefix.length < 512) prefix.addAll(chunk.take(512 - prefix.length));
         // A completed write is the only progress eligible for resuming.
+        reserve?.call(chunk.length);
         await sink.writeFrom(chunk);
         count += chunk.length;
         progress(count, total > 0 ? total : null);
@@ -545,21 +547,52 @@ class EpisodeDownloadTransport {
     if (parts.any((part) => !validUri(part.uri))) {
       throw const DownloadFailure('unsafeAddress');
     }
-    var received = 0;
-    for (final part in parts) {
-      _check(media, token);
-      final remaining = byteLimit - received;
-      if (remaining <= 0) throw const DownloadFailure('sizeLimit');
-      received += await _file(client, media, part.uri,
-        File(p.join(dir.path, part.name)), token,
-        remaining < _segmentLimit ? remaining : _segmentLimit,
-        (n, _) => progress(received + n, null), kind: 'segment');
-    }
     const entry = 'episode.m3u8';
     final playlist = local.join('\n') + '\n';
     if (!validLocalPlaylist(playlist, parts.map((p) => p.name).toSet())) {
       throw const DownloadFailure('invalidMedia');
     }
+
+    // Two independent files can overlap network waits. Reserve each chunk
+    // synchronously before yielding to disk, even for chunked HTTP bodies.
+    var remaining = byteLimit - utf8.encode(playlist).length;
+    var received = 0, next = 0;
+    var stopped = false;
+    void reserve(int bytes) {
+      if (stopped) throw const DownloadFailure('cancelled');
+      if (bytes > remaining) throw const DownloadFailure('sizeLimit');
+      remaining -= bytes;
+    }
+
+    Future<void> worker() async {
+      try {
+        while (!stopped && next < parts.length) {
+          _check(media, token);
+          if (remaining <= 0) throw const DownloadFailure('sizeLimit');
+          final part = parts[next++];
+          var previous = 0;
+          await _file(client, media, part.uri, File(p.join(dir.path, part.name)), token,
+              remaining < _segmentLimit ? remaining : _segmentLimit, (n, _) {
+            if (stopped || n == previous) return;
+            _check(media, token);
+            received += n - previous;
+            previous = n;
+            progress(received, null);
+          }, kind: 'segment', reserve: reserve);
+        }
+      } catch (_) {
+        if (stopped) return;
+        stopped = true;
+        // The client belongs to this transfer. Leave the job token usable
+        // for a different server, and join both writers before clean-up.
+        client.close(force: true);
+        token.check();
+        rethrow;
+      }
+    }
+
+    await Future.wait([worker(), if (!media.lowData && parts.length > 1) worker()]);
+    _check(media, token);
     await File(p.join(dir.path, entry)).writeAsString(playlist, flush: true);
     return entry;
   }
