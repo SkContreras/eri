@@ -323,8 +323,9 @@ void main() {
         final service = _provider(
           transport((r) async {
             count++;
-            if (now.difference(start).inSeconds >= 30)
+            if (now.difference(start).inSeconds >= 30) {
               return response(fixture());
+            }
             if (fallback && r.method == 'GET') return response({'bad': true});
             return response(
               {},
@@ -494,10 +495,12 @@ void main() {
         final disk = _MemoryCache();
         final service = _provider(
           transport((r) async {
-            if (pair.key == DioExceptionType.badResponse)
+            if (pair.key == DioExceptionType.badResponse) {
               return response({}, status: 503);
-            if (pair.key == DioExceptionType.unknown)
+            }
+            if (pair.key == DioExceptionType.unknown) {
               return response({'invalid': true});
+            }
             throw DioException(requestOptions: r, type: pair.key);
           }),
           disk,
