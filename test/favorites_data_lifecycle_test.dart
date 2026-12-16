@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:collection';
 import 'package:jiruhub/controllers/detail_controller.dart';
+import 'package:jiruhub/controllers/search_controller.dart' show SearchResult;
+import 'package:jiruhub/data/services/discover_metadata_controller.dart';
+import 'package:jiruhub/views/pages/search/catalog_results.dart';
 import 'package:jiruhub/data/services/anilist_library_sync.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
@@ -406,12 +409,121 @@ void main() {
         package: 'b',
         url: '/2',
       ));
-      final corrected = FavoriteReleases({(package: 'a', url: '/1'): 79});
+      const corrected = FavoriteReleases({(package: 'a', url: '/1'): 79});
       expect(corrected.destination(local('a', 1, 79)), (
         package: 'a',
         url: '/1',
       ));
     },
+  );
+
+  test(
+    'Discover and Favorites agree after a manual ID supersedes the catalog',
+    () async {
+      const source = (package: 'a', url: '/1');
+      final runtime = ExtensionUtils.runtimes['a'] = _source('a', ExtensionType.bangumi)
+        ..isinit = true;
+      settings.valuesByKey[UnifiedCatalogStore.bindingsKey] = {
+        key('a', 1): binding(77, 77),
+      };
+      final results = [
+        SearchResult(
+          runitme: runtime,
+          result: [ExtensionListItem(title: 'Sample', url: '/1')],
+          completed: true,
+        ),
+      ];
+      final controller = DiscoverMetadataController(
+        onlineAllowed: () => false, homeCache: () => const [], debounce: Duration.zero,
+      );
+      addTearDown(controller.dispose);
+      Future<void> link(String value) => DatabaseService.putJiruHubDetail(
+        'a', '/1', ExtensionDetail(title: 'Sample'), anilistID: value,
+      );
+      await link('78');
+      final ready = Completer<void>();
+      controller.addListener(() {
+        if (!ready.isCompleted && controller.localEvidence[source]?.id == 78) {
+          ready.complete();
+        }
+      });
+      controller.update(results, 'Sample');
+      await ready.future.timeout(const Duration(seconds: 5));
+      for (final id in [78, 79, 77]) {
+        if (id != 78) {
+          await link(id == 77 ? '' : '$id');
+          await Future<void>.delayed(Duration.zero);
+        }
+        final evidence = controller.localEvidence;
+        expect(evidence[source]?.id, id);
+        final catalog = CatalogResults(results, 'Sample', localEvidence: evidence);
+        final groups = CatalogProjection(
+          catalog.titles,
+          bindings: UnifiedCatalogStore.destinationIndex(),
+          localEvidence: evidence,
+        ).groups;
+        expect(groups.single.verifiedReleases[source], id);
+        if (id != 77) expect(groups.single.canonicalRoot, isNot(77));
+        final favorite = local('a', 1, 77);
+        final releases = await FavoriteReleases.load([favorite]);
+        expect(releases.release(favorite), id);
+      }
+    },
+    skip: nativeSkip,
+  );
+
+  test(
+    'an inactive source cannot redirect through a manually relinked alternative',
+    () async {
+      final origin = local('a', 1, 78);
+      final backup = ExtensionUtils.runtimes['b'] = _source(
+        'b',
+        ExtensionType.bangumi,
+      )..isinit = true;
+      settings.valuesByKey[UnifiedCatalogStore.bindingsKey] = {
+        key('a', 1): binding(77, 78),
+        key('b', 2): binding(77, 78),
+        key('c', 3): binding(77, 77),
+      };
+      const releases = FavoriteReleases();
+      expect(await releases.availableDestination(origin), (package: 'b', url: '/2'));
+      await DatabaseService.putJiruHubDetail(
+        'b', '/2', ExtensionDetail(title: 'Sample'), anilistID: '77',
+      );
+      expect(await releases.availableDestination(origin), isNull);
+      await DatabaseService.putJiruHubDetail(
+        'b', '/2', ExtensionDetail(title: 'Sample'), anilistID: '78',
+      );
+      backup.isinit = false;
+      expect(await releases.availableDestination(origin), isNull);
+    },
+    skip: nativeSkip,
+  );
+
+  test(
+    'a changed link prevents a stale group deletion or metadata overwrite',
+    () async {
+      final db = DatabaseService.db;
+      final rows = [local('a', 1, 78), local('b', 2, 78)];
+      await db.writeTxn(() async {
+        await db.favorites.putAll(rows);
+        await db.jiruHubDetails.putAll([details('a', 1, 78), details('b', 2, 78)]);
+      });
+      await DatabaseService.putJiruHubDetail(
+        'b', '/2', ExtensionDetail(title: 'Corrected'), anilistID: '77',
+      );
+      // A delayed metadata response contains the old link.
+      await DatabaseService.putJiruHubDetail(
+        'b', '/2', ExtensionDetail(title: 'Fresh metadata'),
+        anilistID: '78', preserveAniListLink: true,
+      );
+      expect(await DatabaseService.linkedAniListId('b', '/2'), 77);
+      expect(await DatabaseService.removeFavorites(
+        rows, matches: (_, id) => id == 78,
+      ), isFalse);
+      expect(await db.favorites.count(), 2);
+    },
+    skip: nativeSkip,
   );
 
   test('missing favorite sources share a single reverse catalog index', () {
@@ -533,7 +645,16 @@ void main() {
       expect(rows.first.title, second.title);
       await c.toggleFavorite();
       expect((await DatabaseService.getFavoritesByType()).single.url, '/1');
+      for (final ambiguous in [null, 999]) {
+        await c.selectRelease(ambiguous);
+        expect(c.releaseNeedsConfirmation, isTrue);
+        expect(c.trackingMediaId, isEmpty);
+        expect(c.isFavorite.value, isFalse);
+        await c.toggleFavorite();
+        expect((await DatabaseService.getFavoritesByType()).single.url, '/1');
+      }
       await c.selectRelease(77);
+      expect(c.releaseNeedsConfirmation, isFalse);
       expect(c.trackingMediaId, '77');
       expect(c.isFavorite.value, isTrue);
     },

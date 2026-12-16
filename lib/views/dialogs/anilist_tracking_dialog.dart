@@ -1,5 +1,6 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/data/providers/anilist_provider.dart';
 import 'package:jiruhub/views/dialogs/date_tile_dialog.dart';
@@ -16,11 +17,11 @@ class AnilistTrackingDialog extends StatefulWidget {
   const AnilistTrackingDialog({
     super.key,
     required this.anilistType,
-    required this.tag,
+    required this.controller,
     required this.mediaId,
   });
   final AnilistType anilistType;
-  final String? tag;
+  final DetailPageController controller;
   final String mediaId;
 
   @override
@@ -28,7 +29,7 @@ class AnilistTrackingDialog extends StatefulWidget {
 }
 
 class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
-  late final DetailPageController c = Get.find(tag: widget.tag);
+  DetailPageController get c => widget.controller;
   late final status = {
     for (final child in AnilistMediaListStatus.values)
       AniListProvider.mediaListStatusToTranslate(
@@ -44,8 +45,13 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
   DateTime? startDate;
   DateTime? endDate;
   bool loading = true;
-  bool _loaded = false;
+  bool _loaded = false, _saving = false;
   late final String _account = AniListProvider.anilistToken;
+  late final String _owner = AniListProvider.userid;
+
+  bool get _current => !c.isClosed && _account.isNotEmpty &&
+      _account == AniListProvider.anilistToken &&
+      _owner == AniListProvider.userid && widget.mediaId == c.trackingMediaId;
 
   @override
   void initState() {
@@ -54,21 +60,23 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
   }
 
   Future<void> _initData() async {
+    if (!loading) setState(() => loading = true);
     Map<String, Object?>? media;
     try {
-      final account = _account;
-      media = await AniListProvider.getMediaList(widget.mediaId);
-      if (media?['id']?.toString() != widget.mediaId ||
-          account != AniListProvider.anilistToken) media = null;
-    } catch (e) {
-      debugPrint(e.toString());
+      if (_current) media = await AniListProvider.getMediaList(widget.mediaId);
+    } catch (_) {
+      // Keep confirmation disabled until the current record can be verified.
     }
     if (!mounted) return;
     final entry = media?['mediaListEntry'];
     final total = media?['episodes'];
     setState(() {
       loading = false;
-      if (media == null) return;
+      if (!_current || media == null || media['id']?.toString() != widget.mediaId ||
+          !media.containsKey('mediaListEntry') ||
+          (entry != null && (entry is! Map || entry['mediaId']?.toString() != widget.mediaId))) {
+        return;
+      }
       _loaded = true;
       maxEpisodes = total is int ? total : null;
       if (entry is! Map<String, Object?>) return;
@@ -89,6 +97,20 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
     _ => null,
   };
 
+  Widget _loadError() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text('anilist.progress-load-error'.i18n),
+      if (_current)
+        PlatformTextButton(onPressed: _initData, child: Text('common.retry'.i18n)),
+      if (Platform.isAndroid)
+        PlatformTextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('common.close'.i18n),
+        ),
+    ],
+  );
+
   Widget _buildAndroidContent(BuildContext context) {
     if (loading) {
       return const SizedBox(
@@ -98,6 +120,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
         ),
       );
     }
+    if (!_loaded) return _loadError();
     return Padding(
       padding: const EdgeInsets.only(bottom: 20, left: 20, right: 20),
       child: Column(
@@ -240,7 +263,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              for (final child in _buildAction(context)) ...[
+              for (final child in _buildAction()) ...[
                 Padding(
                   padding: const EdgeInsets.only(left: 5),
                   child: child,
@@ -262,6 +285,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
         ),
       );
     }
+    if (!_loaded) return _loadError();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -364,17 +388,16 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
     );
   }
 
-  List<Widget> _buildAction(BuildContext context) {
+  List<Widget> _buildAction() {
     return [
       PlatformTextButton(
-        child: Text('common.cancel'.i18n),
         onPressed: () => Navigator.of(context).pop(),
+        child: Text('common.cancel'.i18n),
       ),
       if (c.aniListID.value == widget.mediaId)
         PlatformTextButton(
-          child: Text('anilist.unbind'.i18n),
-          onPressed: () async {
-            if (c.aniListID.value != widget.mediaId) return;
+          onPressed: _saving ? null : () async {
+            if (!_current || c.aniListID.value != widget.mediaId) return;
             c.aniListID.value = '';
             try {
               await c.saveAniListIds();
@@ -384,15 +407,16 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
               if (mounted) showPlatformSnackbar(context: context, content: 'settings.save-failed'.i18n);
             }
           },
+          child: Text('anilist.unbind'.i18n),
         ),
       PlatformFilledButton(
-        child: Text('common.confirm'.i18n),
-        onPressed: () async {
-          if (!_loaded || _account != AniListProvider.anilistToken ||
-              widget.mediaId != c.trackingMediaId) {
+        onPressed: !_loaded || _saving ? null : () async {
+          if (_saving) return;
+          if (!_current) {
             showPlatformSnackbar(context: context, content: 'anilist.sync-error'.i18n);
             return;
           }
+          setState(() => _saving = true);
           try {
             await AniListProvider.editList(
               status: selectStatus,
@@ -402,11 +426,12 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
               mediaId: widget.mediaId,
               startDate: startDate,
             );
-          } catch (e) {
+          } catch (_) {
             if (mounted) {
+              setState(() => _saving = false);
               showPlatformSnackbar(
                 context: context,
-                content: e.toString(),
+                content: 'settings.save-failed'.i18n,
                 severity: fluent.InfoBarSeverity.error,
               );
               return;
@@ -416,6 +441,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
             Navigator.of(context).pop();
           }
         },
+        child: Text('common.confirm'.i18n),
       ),
     ];
   }
@@ -429,7 +455,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
       title: Text('anilist.title'.i18n),
       constraints: const BoxConstraints(maxWidth: 375),
       content: _buildDesktopContent(context),
-      actions: _buildAction(context),
+      actions: _buildAction(),
     );
   }
 

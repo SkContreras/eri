@@ -55,8 +55,31 @@ class DatabaseService {
     });
   }
 
-  static Future<void> deleteFavoritesByIds(List<Id> ids) async {
-    if (ids.isNotEmpty) await db.writeTxn(() => db.favorites.deleteAll(ids));
+  /// A link or destination can change while the heart action is waiting for
+  /// the write lock. Abort the whole removal if even one row has changed.
+  static Future<bool> removeFavorites(
+    List<Favorite> expected, {
+    required bool Function(Favorite row, int? linkedId) matches,
+  }) async {
+    if (expected.isEmpty) return false;
+    return db.writeTxn(() async {
+      final ids = expected.map((row) => row.id).toList(growable: false);
+      final actual = await db.favorites.getAll(ids);
+      final links = <int, int?>{};
+      for (final (index, row) in actual.indexed) {
+        final previous = expected[index];
+        if (row == null || row.package != previous.package ||
+            row.url != previous.url || row.type != previous.type) {
+          return false;
+        }
+        if (row.type == ExtensionType.bangumi) {
+          links[row.id] = await linkedAniListId(row.package, row.url);
+        }
+      }
+      if (!expected.every((row) => matches(row, links[row.id]))) return false;
+      await db.favorites.deleteAll(ids);
+      return true;
+    });
   }
 
   static Future<bool> isFavorite({
@@ -140,6 +163,13 @@ class DatabaseService {
               query.packageUrlEqualTo(source.package, source.url),
         )
         .findAll();
+  }
+
+  static Future<int?> linkedAniListId(String package, String url) async {
+    final value = await db.jiruHubDetails.where()
+        .packageUrlEqualTo(package, url).aniListIDProperty().findFirst();
+    final id = int.tryParse(value ?? '');
+    return id != null && id > 0 ? id : null;
   }
 
   /// Skip the large episode payloads of details without a manual link.
@@ -326,7 +356,9 @@ class DatabaseService {
     final linked = await db.writeTxn(() async {
       final current = await db.favorites.get(item.id);
       if (current == null || current.package != item.package ||
-          current.url != item.url || current.type != item.type) return false;
+          current.url != item.url || current.type != item.type) {
+        return false;
+      }
       final detail = await getJiruHubDetail(item.package, item.url);
       if ((int.tryParse(detail?.aniListID ?? '') ?? 0) > 0) return false;
       final row = detail ?? (JiruHubDetail()
@@ -347,6 +379,7 @@ class DatabaseService {
     ExtensionDetail extensionDetail, {
     int? tmdbID,
     String? anilistID,
+    bool preserveAniListLink = false,
   }) async {
     // Prepare large episode lists outside the write lock.
     final size =
@@ -357,17 +390,22 @@ class DatabaseService {
         ? await Isolate.run(() => jsonEncode(extensionDetail.toJson()))
         : jsonEncode(extensionDetail.toJson());
     int? previous;
-    final next = int.tryParse(anilistID ?? '');
+    var next = int.tryParse(anilistID ?? '');
     final id = await db.writeTxn(() async {
       final ids = await db.jiruHubDetails
           .where()
           .packageUrlEqualTo(package, url)
           .idProperty()
           .findAll();
-      if (ids.isNotEmpty && _bindingChanges.hasListener) {
+      if (ids.isNotEmpty && (preserveAniListLink || _bindingChanges.hasListener)) {
         final old = await db.jiruHubDetails.where()
             .idEqualTo(_destinationId(ids)).aniListIDProperty().findFirst();
         previous = int.tryParse(old ?? '');
+        // A remote detail or TMDB response can arrive after a manual edit.
+        if (preserveAniListLink) {
+          anilistID = old;
+          next = previous;
+        }
       }
       return db.jiruHubDetails.put(
         JiruHubDetail()

@@ -61,6 +61,32 @@ class FavoriteReleases {
     );
   }
 
+  /// A catalog alternative may have been manually corrected even if it is
+  /// not in the favorites list. Verify it before leaving the current screen.
+  Future<CatalogSourceKey?> availableDestination(Favorite item) async {
+    final origin = key(item);
+    if (item.type != ExtensionType.bangumi) return origin;
+    bool available(String package) =>
+        SearchSourceAccess.canOpen(package, requireAvailable: true);
+    if (available(item.package)) return origin;
+    final id = release(item);
+    if (id == null) return null;
+    for (final target in UnifiedCatalogStore.sourcesForRelease(id)) {
+      if (!available(target.package)) continue;
+      try {
+        final manual = await DatabaseService.linkedAniListId(target.package, target.url);
+        if (manual != null && manual != id) continue;
+        if (available(target.package) &&
+            UnifiedCatalogStore.releaseFor(target.package, target.url) == id) {
+          return target;
+        }
+      } catch (_) {
+        // Never silently redirect when the replacement cannot be verified.
+      }
+    }
+    return null;
+  }
+
   /// Keep the most recent available local copy of each visible release.
   /// Filtering never deletes the original sources, history or progress.
   List<Favorite> visible(Iterable<Favorite> favorites) {

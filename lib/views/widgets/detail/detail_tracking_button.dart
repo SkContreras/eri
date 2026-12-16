@@ -38,6 +38,10 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
 
   Future<void> _showTrackingDialog() async {
     if (_opening || !c.sourceAvailable || c.detail == null) return;
+    if (c.releaseNeedsConfirmation) {
+      showPlatformSnackbar(context: context, content: 'detail.unconfirmed-season'.i18n);
+      return;
+    }
     final type = anlistExtensionMap[c.extension?.type];
     if (type == null) return;
     _opening = true;
@@ -96,7 +100,7 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
         builder: (context) => AnilistTrackingDialog(
           anilistType: anilistType,
           mediaId: mediaId,
-          tag: widget.tag,
+          controller: c,
         ),
       );
       return;
@@ -107,7 +111,7 @@ class _DetailTrackingButtonState extends State<DetailTrackingButton> {
       builder: (context) => AnilistTrackingDialog(
         anilistType: anilistType,
         mediaId: mediaId,
-        tag: widget.tag,
+        controller: c,
       ),
     );
   }

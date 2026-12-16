@@ -241,6 +241,7 @@ class DetailPageController extends GetxController {
     });
     _aniListIdentityChanges = ever(aniListID, (_) {
       _selectedRelease = null;
+      _releaseReported = false;
       unawaited(refreshFavorite().catchError((Object _) {}));
     });
     unawaited(AniListLibrarySync.shared.refreshIfStale().catchError((Object _) {}));
@@ -301,6 +302,7 @@ class DetailPageController extends GetxController {
     animeChoices.clear();tmdbChoices.clear();
     ++_structureEpoch;officialStructure.value=null;
     _selectedRelease = null;
+    _releaseReported = false;
     _resetCatalog();
     error.value = '';
     isLoading.value = true;
@@ -436,7 +438,7 @@ class DetailPageController extends GetxController {
     // Local storage failure must not discard a usable remote detail.
     try {
       await DatabaseService.putJiruHubDetail(package, url, result,
-        tmdbID: _tmdbID, anilistID: aniListID.value);
+        tmdbID: _tmdbID, anilistID: aniListID.value, preserveAniListLink: true);
     } catch (_) {}
   }
 
@@ -1063,7 +1065,7 @@ class DetailPageController extends GetxController {
     if (!current()) return;
     _tmdbID = storedId;
     await DatabaseService.putJiruHubDetail(package, url, selected,
-      tmdbID: _tmdbID, anilistID: aniListID.value);
+      tmdbID: _tmdbID, anilistID: aniListID.value, preserveAniListLink: true);
   }
 
   Future<void> saveAniListIds() async {
@@ -1124,6 +1126,7 @@ class DetailPageController extends GetxController {
   }
 
   int? _selectedRelease;
+  bool _releaseReported = false;
   int? get _originId {
     if (type != ExtensionType.bangumi) return null;
     final manual = int.tryParse(aniListID.value);
@@ -1132,39 +1135,51 @@ class DetailPageController extends GetxController {
         UnifiedCatalogStore.releaseFor(package, url);
   }
 
-  /// Follow the visible installment without rewriting the original URL's
-  /// tracking link or the automatic progress association used by playback.
-  int? get libraryAniListId {
+  /// A special or ambiguous split can have no verified ID even if the
+  /// original source is linked. Never apply that selection to the seed.
+  bool get releaseNeedsConfirmation {
+    if (!_releaseReported || type != ExtensionType.bangumi) return false;
     final selected = _selectedRelease;
     final graph = officialStructure.value;
-    if (selected != null && graph != null && graph.seedId == _originId &&
-        graph.releases.any((row) => row.id == selected)) return selected;
-    return _originId;
+    if (selected == null) {
+      return graph != null || (int.tryParse(aniListID.value) ?? 0) > 0;
+    }
+    if (selected == _originId) return false;
+    return graph == null || graph.seedId != _originId ||
+        !graph.releases.any((row) => row.id == selected);
   }
+
+  /// Keep the source URL's manual link separate from the visible installment.
+  int? get libraryAniListId =>
+      releaseNeedsConfirmation ? null : _selectedRelease ?? _originId;
 
   String get trackingMediaId => type == ExtensionType.bangumi
       ? libraryAniListId?.toString() ?? '' : aniListID.value;
 
   Future<void> selectRelease(int? id) async {
     if (_closed || type != ExtensionType.bangumi) return;
-    final previous = libraryAniListId;
+    final previous = (libraryAniListId, releaseNeedsConfirmation);
+    _releaseReported = true;
     _selectedRelease = id;
-    if (libraryAniListId == previous) return;
+    if (previous == (libraryAniListId, releaseNeedsConfirmation)) return;
     isFavorite.value = false;
     await refreshFavorite();
   }
 
+  bool _matchesRelease(Favorite row, int? id, int? linked) {
+    final original = row.package == package && row.url == url;
+    if (type != ExtensionType.bangumi) return original;
+    if (linked != null) return linked == id;
+    if (original) return id == _originId;
+    return id != null && UnifiedCatalogStore.releaseFor(row.package, row.url) == id;
+  }
+
   Future<List<Favorite>> _releaseFavorites(int? id) async {
     final rows = await DatabaseService.getFavoritesByType(type: type);
-    bool original(Favorite row) => row.package == package && row.url == url;
-    if (id == null) return rows.where(original).toList();
     final releases = await FavoriteReleases.load(rows);
-    return rows.where((row) {
-      final linked = releases.links[FavoriteReleases.key(row)];
-      if (linked != null) return linked == id;
-      if (original(row)) return id == _originId;
-      return releases.release(row) == id;
-    }).toList(growable: false);
+    return rows.where((row) =>
+        _matchesRelease(row, id, releases.links[FavoriteReleases.key(row)]))
+        .toList(growable: false);
   }
 
   Future<CatalogSourceKey?> _favoriteDestination(int? id) async {
@@ -1176,10 +1191,11 @@ class DetailPageController extends GetxController {
     }
     for (final key in UnifiedCatalogStore.sourcesForRelease(id)) {
       if ((key.package == package && key.url == url) ||
-          !SearchSourceAccess.canOpen(key.package, requireAvailable: true)) continue;
-      final row = await DatabaseService.getJiruHubDetail(key.package, key.url);
-      final manual = int.tryParse(row?.aniListID ?? '');
-      if (manual == null || manual <= 0 || manual == id) return key;
+          !SearchSourceAccess.canOpen(key.package, requireAvailable: true)) {
+        continue;
+      }
+      final manual = await DatabaseService.linkedAniListId(key.package, key.url);
+      if (manual == null || manual == id) return key;
     }
     return null;
   }
@@ -1187,6 +1203,10 @@ class DetailPageController extends GetxController {
   int _favoriteRevision = 0;
   Future<void> refreshFavorite() async {
     final revision = ++_favoriteRevision;
+    if (releaseNeedsConfirmation) {
+      isFavorite.value = false;
+      return;
+    }
     final id = libraryAniListId;
     final local = (id == _originId &&
         await DatabaseService.isFavorite(package: package, url: url)) ||
@@ -1198,11 +1218,13 @@ class DetailPageController extends GetxController {
 
   Future<void> toggleFavorite() async {
     final selected = detail;
-    if (selected == null || !_sourceAvailable) return;
+    if (selected == null || !_sourceAvailable || releaseNeedsConfirmation) return;
     final id = libraryAniListId;
     final token = AniListProvider.anilistToken;
+    final owner = AniListProvider.userid;
+    bool sameAccount() => token == AniListProvider.anilistToken && owner == AniListProvider.userid;
     bool current() => _sourceAvailable && identical(selected, detail) &&
-        libraryAniListId == id && token == AniListProvider.anilistToken;
+        !releaseNeedsConfirmation && libraryAniListId == id && sameAccount();
     final sync = AniListLibrarySync.shared;
     final bool added;
     try {
@@ -1227,7 +1249,14 @@ class DetailPageController extends GetxController {
           );
         }
       } else if (!added && grouped.isNotEmpty) {
-        await DatabaseService.deleteFavoritesByIds(grouped.map((f) => f.id).toList());
+        final removed = await DatabaseService.removeFavorites(
+          grouped,
+          matches: (row, link) => current() && _matchesRelease(row, id, link),
+        );
+        if (!removed) {
+          if (!_closed) await refreshFavorite();
+          return;
+        }
       }
     } catch (e) {
       showPlatformSnackbar(
@@ -1237,7 +1266,7 @@ class DetailPageController extends GetxController {
       );
       rethrow;
     }
-    if (id != null && token.isNotEmpty && token == AniListProvider.anilistToken) {
+    if (id != null && token.isNotEmpty && sameAccount()) {
       if (current()) {
         ++_favoriteRevision;
         isFavorite.value = added;

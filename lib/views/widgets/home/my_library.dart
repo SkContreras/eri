@@ -1,4 +1,4 @@
-import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/views/widgets/favorite_navigation.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -112,12 +112,10 @@ class _MyLibraryState extends State<MyLibrary>
         else
           HomePosterRail(itemCount:items.length,itemBuilder:(context,i){
             final item=items[i];
-            final target = _releases.destination(item);
             return HomeMediaPoster(key:ValueKey((item.package,item.url)),
               sourcePackage:item.package,sourceUrl:item.url,
               title:item.title,cover:item.cover,storedArtwork:true,
-              onTap: () => DetailPage.open(context,
-                  package: target.package, url: target.url));
+              onTap: () => openFavorite(context, item, _releases));
           }),
     ]);
   }

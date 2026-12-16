@@ -25,6 +25,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/extension_item_card.dart';
+import 'package:jiruhub/views/widgets/favorite_navigation.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
 
@@ -184,7 +185,9 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
         ),
       );
       if (!mounted || choice == null || token != AniListProvider.anilistToken ||
-          owner != AniListProvider.userid) return;
+          owner != AniListProvider.userid) {
+        return;
+      }
       if (choice is Favorite) {
         if (_aniListId(choice) != null) return;
         try {
@@ -473,6 +476,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
                 title: item.title,
                 url: target.url,
                 package: target.package,
+                onOpen: () => openFavorite(context, item, _releases),
                 cover: item.cover,
                 update: linked == null ? null : _aniListStatus(linked),
               );

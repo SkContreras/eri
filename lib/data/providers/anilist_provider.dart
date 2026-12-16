@@ -392,15 +392,16 @@ class AniListProvider {
       );
     }
 
+    // A progress edit should preserve the account's existing privacy setting.
+    if (isPrivate != null) queryList.add("private:$isPrivate");
     final queryStr = queryList.join(",");
 
     final queryString = """mutation{
-    SaveMediaListEntry(status:${mediaListStatusToQuery(status)},private:${isPrivate ?? false},$queryStr){
+    SaveMediaListEntry(status:${mediaListStatusToQuery(status)},$queryStr){
         id
       }
     }""";
 
-    debugPrint(queryString);
     final res = await postRequest(queryString: queryString);
     final savedId = res["data"]?["SaveMediaListEntry"]?["id"];
     if (savedId == null) throw StateError('AniList did not confirm the saved entry');
@@ -459,9 +460,8 @@ class AniListProvider {
   }
 }
 """;
-    // debugPrint(query);
     final res = await postRequest(queryString: query);
-    debugPrint(res.toString());
+    if (res is! Map || res['errors'] != null) return null;
     final Object? media = res["data"]?["Media"];
     return media is Map<String, Object?> ? media : null;
   }

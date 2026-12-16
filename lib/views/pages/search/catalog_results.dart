@@ -334,7 +334,8 @@ class CatalogProjection {
   CatalogProjection(List<CatalogTitle> rows, {List<CatalogTitle>? allTitles,
     Map<int,({int root,String title})> series=const {},
     Map<CatalogDestination,({int root,int release,String title})> bindings=const {},
-  }) : _rows = rows, _bindings=bindings {
+    Map<CatalogDestination, CatalogEvidence> localEvidence = const {},
+  }) : _rows = rows, _bindings=bindings, _localEvidence = localEvidence {
     final official=<CatalogTitle,({int root,String title})>{};
     for(final row in allTitles??rows){
       if(row.identityConflict||row.matches.any((m)=>m.source.type!=ExtensionType.bangumi||m.source.nsfw))continue;
@@ -342,7 +343,7 @@ class CatalogProjection {
       final candidates=<({int root,String title})>{if(verified!=null)verified};
       var valid=true;
       for(final match in row.matches){
-        final binding=bindings[(package:match.source.package,url:match.item.url)];
+        final binding=_binding((package:match.source.package,url:match.item.url));
         if(binding==null){if(verified==null)valid=false;continue;}
         if(row.anilistId!=null&&row.anilistId!=binding.release){valid=false;break;}
         candidates.add((root:binding.root,title:binding.title));
@@ -457,13 +458,24 @@ class CatalogProjection {
 
   final List<CatalogTitle> _rows;
   final Map<CatalogDestination,({int root,int release,String title})> _bindings;
+  final Map<CatalogDestination, CatalogEvidence> _localEvidence;
+
+  // An explicit link supersedes the old catalog ID and its series root.
+  // The normal title, artwork and source conflict checks still apply.
+  ({int root, int release, String title})? _binding(CatalogDestination key) {
+    final binding = _bindings[key];
+    final local = _localEvidence[key];
+    if (local != null && local.manual && local.id != binding?.release) return null;
+    return binding;
+  }
+
   Map<CatalogDestination,int> _verified(CatalogTitle row) {
     if(row.identityConflict)return const {};
     final result=<CatalogDestination,int>{};
     for(final m in row.matches){
       if(m.source.type!=ExtensionType.bangumi||m.source.nsfw)continue;
       final key=(package:m.source.package,url:m.item.url);
-      final known=_bindings[key]?.release;
+      final known=_binding(key)?.release;
       final id=row.anilistId??known;
       if(id==null||id<=0||known!=null&&known!=id||
           m.item.anilistId!=null&&m.item.anilistId!=id)continue;

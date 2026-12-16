@@ -656,7 +656,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       _bindingGeneration = bindingGeneration;
       _accessGeneration = access;
       _projection = CatalogProjection(rows, allTitles: catalog.titles,
-          series: _series, bindings: _bindings);
+          series: _series, bindings: _bindings, localEvidence: widget.localEvidence);
     }
     final projection = _projection!;
     final activeFilters = tag != null || year != null;

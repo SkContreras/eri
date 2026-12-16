@@ -792,6 +792,10 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _favorite() async {
     if (_savingFavorite || !c.sourceAvailable) return;
+    if (c.releaseNeedsConfirmation) {
+      showPlatformSnackbar(context: context, content: 'detail.unconfirmed-season'.i18n);
+      return;
+    }
     _savingFavorite = true;
     try {
       await c.toggleFavorite();
