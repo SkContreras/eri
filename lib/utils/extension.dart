@@ -12,6 +12,7 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/services/extension_repository.dart';
+import 'package:jiruhub/services/extension_approval.dart';
 import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:get/get.dart';
@@ -84,6 +85,7 @@ class ExtensionUtils {
         _fileChanges.schedule(filePath);
         return;
       }
+      _pendingReview.remove(package);
       final removed = installedExtensions.remove(package);
       _scriptDigests.remove(package);
       final hadRuntime = runtimes.containsKey(package);
@@ -122,41 +124,61 @@ class ExtensionUtils {
   }
 
   static Future<void> uninstall(String package) async {
+    if (!validPackage(package)) throw const FormatException('Invalid package');
     final file = File(path.join(extensionsDir, '$package.js'));
     if (await file.exists()) {
       await file.delete();
     }
+    await JiruHubStorage.settings.delete(ExtensionApproval.key(package));
   }
 
   static String _enabledKey(String package) =>
       '${SettingKey.extensionEnabledPrefix}$package';
 
-  static bool isEnabled(String package) =>
-      JiruHubStorage.getSetting(_enabledKey(package)) != false;
+  static final _pendingReview = <String>{};
+  static bool needsReview(String package) => _pendingReview.contains(package);
 
-  static Future<void> setEnabled(String package, bool enabled) async {
+  static bool isEnabled(String package) =>
+      !needsReview(package) && JiruHubStorage.getSetting(_enabledKey(package)) != false;
+
+  static Future<void> setEnabled(String package, bool enabled, {BuildContext? context}) async {
     final extension = installedExtensions[package];
     if (extension == null || isEnabled(package) == enabled) return;
     if (!_loading.add(package)) {
       throw StateError('The extension is being updated.');
     }
-    ExtensionService? started;
     try {
+      String? script;
       if (enabled) {
-        started = await ExtensionService().initRuntime(extension);
-        if (!identical(installedExtensions[package], extension)) return;
+        final file = File(path.join(extensionsDir, '$package.js'));
+        script = await readInstalledScript(file);
+        final digest = sha256.convert(utf8.encode(script));
+        if (digest != _scriptDigests[package]) {
+          _fileChanges.schedule(file.path);
+          throw StateError('Extension changed while enabling');
+        }
+        if (!await ExtensionApproval.permits(extension, script)) {
+          if (context == null || !context.mounted ||
+              !await reviewExtensionImport(context, package: package,
+                script: script, installed: false, activation: true)) return;
+          // The user reviewed this exact value. Never load a different file
+          // from disk after they approve it.
+          if (!context.mounted || script != await readInstalledScript(file)) {
+            throw StateError('Extension changed while reviewing');
+          }
+          await JiruHubStorage.setSetting(ExtensionApproval.key(package), digest.toString());
+        }
       }
       await JiruHubStorage.setSetting(_enabledKey(package), enabled);
-      if (started != null && identical(installedExtensions[package], extension)) {
-        runtimes[package] = started;
-        started = null;
-      } else {
-        _retireRuntime(package);
+      if (!identical(installedExtensions[package], extension)) return;
+      _retireRuntime(package);
+      if (script != null) {
+        _pendingReview.remove(package);
+        runtimes[package] = ExtensionService.deferred(extension, script: script);
       }
       _safeReloadPage();
     } finally {
       _loading.remove(package);
-      if (started != null) await started.retire();
     }
   }
 
@@ -172,13 +194,20 @@ class ExtensionUtils {
   }) async {
     final package = extension.package;
     final digest = sha256.convert(utf8.encode(script));
+    final approved = await ExtensionApproval.permits(extension, script);
     ExtensionService? service;
-    if (isEnabled(package)) {
+    if (approved && JiruHubStorage.getSetting(_enabledKey(package)) != false) {
       service = deferRuntime
           ? ExtensionService.deferred(extension, script: script)
           : await ExtensionService().initRuntime(extension, script: script);
     }
-    // Preserve the old runtime until the replacement has been prepared.
+    // A new or changed file may be listed for review but has no runtime
+    // and cannot run a startup hook until its contents are approved.
+    if (approved) {
+      _pendingReview.remove(package);
+    } else {
+      _pendingReview.add(package);
+    }
     _retireRuntime(package);
     if (service != null) runtimes[package] = service;
     installedExtensions[package] = extension;
@@ -229,8 +258,19 @@ class ExtensionUtils {
     }
   }
 
+  static Future<bool> saveEdited(Extension previous, String script, BuildContext context) async {
+    if (!identical(installedExtensions[previous.package], previous) ||
+        needsReview(previous.package)) return false;
+    try {
+      return await _reviewAndInstall(script, context, editing: previous);
+    } catch (error) {
+      _importError(context, error);
+      return false;
+    }
+  }
+
   static Future<bool> _reviewAndInstall(String script, BuildContext context, {
-    Uri? origin, bool officialIndex = false,
+    Uri? origin, bool officialIndex = false, Extension? editing,
   }) async {
     if (script.length > PublicSourcePage.maxBytes ||
         RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(script)) {
@@ -239,11 +279,16 @@ class ExtensionUtils {
     final ext = parseExtension(script);
     if (internalPackage(ext.package)) return false;
     final installed = alreadyInstalled(ext.package);
+    if (editing != null && editing.package != ext.package) {
+      throw const FormatException('An edit cannot replace a different package');
+    }
     if (!officialIndex && !await reviewExtensionImport(context,
-        package: ext.package, script: script, installed: installed, origin: origin)) {
+        package: ext.package, script: script, installed: installed, origin: origin,
+        editing: editing != null)) {
       return false;
     }
     if (!context.mounted) return false;
+    if (editing != null && !identical(installedExtensions[ext.package], editing)) return false;
     if (installed && !installedExtensions.containsKey(ext.package)) {
       throw const FormatException('A package with this name already exists');
     }
@@ -315,9 +360,12 @@ class ExtensionUtils {
     }
     final enabledKey = _enabledKey(package);
     final previousEnabled = JiruHubStorage.settings.get(enabledKey);
+    final approvalKey = ExtensionApproval.key(package);
+    final previousApproval = JiruHubStorage.settings.get(approvalKey);
+    final digest = ExtensionApproval.digest(script);
     if (!_loading.add(package)) throw StateError('The extension is being updated.');
     File? temporary;
-    var enabledChanged = false;
+    var enabledChanged = false, approvalChanged = false;
     var committed = false;
     try {
       await Directory(extensionsDir).create(recursive: true);
@@ -328,6 +376,11 @@ class ExtensionUtils {
       if (!preserveEnabled && previousEnabled != true) {
         enabledChanged = true;
         await JiruHubStorage.setSetting(enabledKey, true);
+      }
+      cancellation?.throwIfCancelled();
+      if (previousApproval != digest) {
+        approvalChanged = true;
+        await JiruHubStorage.setSetting(approvalKey, digest);
       }
       cancellation?.throwIfCancelled();
       final runtime = preserveEnabled && previousEnabled == false
@@ -350,6 +403,7 @@ class ExtensionUtils {
         rethrow;
       }
       _retireRuntime(package);
+      _pendingReview.remove(package);
       installedExtensions[package] = extension;
       if (runtime != null) runtimes[package] = runtime;
       _scriptDigests[package] = sha256.convert(utf8.encode(script));
@@ -368,12 +422,20 @@ class ExtensionUtils {
           file.deleteSync();
           _retireRuntime(oldPackage);
           installedExtensions.remove(oldPackage);
+          _pendingReview.remove(oldPackage);
           _scriptDigests.remove(oldPackage);
         } catch (_) { /* A legacy file may have been edited during preflight. */ }
       }
       _safeReloadPage();
     } finally {
       try {
+        if (!committed && approvalChanged) {
+          if (previousApproval == null) {
+            await JiruHubStorage.settings.delete(approvalKey);
+          } else {
+            await JiruHubStorage.setSetting(approvalKey, previousApproval);
+          }
+        }
         if (!committed && enabledChanged) {
           if (previousEnabled == null) {
             await JiruHubStorage.settings.delete(enabledKey);
@@ -391,7 +453,14 @@ class ExtensionUtils {
   static final Set<String> _loading = {};
 
   static Future<String> readInstalledScript(File file) async {
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file || await file.length() > PublicSourcePage.maxBytes) {
+      throw const FormatException('Invalid extension file');
+    }
     final original = await file.readAsString();
+    if (RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(original)) {
+      throw const FormatException('Invalid extension text');
+    }
     final ext = parseExtension(original);
     try {
       return await installedExtensionScript(ext, original);
@@ -409,6 +478,10 @@ class ExtensionUtils {
       final ext = ExtensionUtils.parseExtension(content);
       final package = ext.package;
       if (internalPackage(package)) return false;
+      if (package != path.basenameWithoutExtension(p) ||
+          alreadyInstalled(package) && !installedExtensions.containsKey(package)) {
+        throw const FormatException('Extension filename and package must match');
+      }
       if (_loading.contains(package)) {
         _fileChanges.schedule(p);
         return false;

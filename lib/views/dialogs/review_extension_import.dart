@@ -11,6 +11,8 @@ Future<bool> reviewExtensionImport(
   required String package,
   required String script,
   required bool installed,
+  bool activation = false,
+  bool editing = false,
   Uri? origin,
 }) async {
   final fingerprint = sha256.convert(utf8.encode(script)).toString();
@@ -28,7 +30,8 @@ Future<bool> reviewExtensionImport(
   }
 
   final reserved =
-      row != null || package.toLowerCase().startsWith('urlsource.');
+      !editing &&
+      (row != null || package.toLowerCase().startsWith('urlsource.'));
   final es = Localizations.localeOf(context).languageCode == 'es';
   String t(String a, String b) => es ? a : b;
   bool reviewed = false;
@@ -149,7 +152,13 @@ Future<bool> reviewExtensionImport(
                   onPressed: reviewed
                       ? () => Navigator.pop(dialog, true)
                       : null,
-                  child: Text(t('Instalar', 'Install')),
+                  child: Text(
+                    activation
+                        ? t('Activar', 'Enable')
+                        : editing
+                        ? t('Guardar', 'Save')
+                        : t('Instalar', 'Install'),
+                  ),
                 ),
             ],
           ),

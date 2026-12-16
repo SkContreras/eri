@@ -7,17 +7,22 @@ import 'package:jiruhub/controllers/extension/extension_repo_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/services/extension_approval.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart' as network;
 
 class _Settings extends Fake implements Box<dynamic> {
   bool allowAdult = false;
+  final approved = <String, String>{};
+  void approve(String package, String script) {
+    approved[ExtensionApproval.key(package)] = ExtensionApproval.digest(script);
+  }
 
   @override
   dynamic get(dynamic key, {dynamic defaultValue}) => switch (key) {
     SettingKey.enableNSFW => allowAdult,
     SettingKey.jiruhubRepoUrl => 'https://example.invalid',
-    _ => defaultValue,
+    _ => approved[key] ?? defaultValue,
   };
 }
 
@@ -129,6 +134,7 @@ void main() {
       await directory.delete(recursive: true);
     });
 
+    settings.approve(package, script());
     await file.writeAsString(script());
     expect(await ExtensionUtils.installByPath(file.path, deferRuntime: true), isTrue);
     final original = ExtensionUtils.runtimes[package]!;
@@ -139,6 +145,7 @@ void main() {
     expect(ExtensionUtils.runtimes[package], same(original));
 
     // The in-app editor can change code without bumping @version.
+    settings.approve(package, script(body: '// Edited'));
     await file.writeAsString(script(body: '// Edited'));
     expect(await ExtensionUtils.installByPath(file.path), isTrue);
     final edited = ExtensionUtils.runtimes[package]!;
@@ -146,6 +153,7 @@ void main() {
     expect(original.isAvailable, isFalse);
     expect(edited.isinit, isFalse);
 
+    settings.approve(package, script(version: '2'));
     await file.writeAsString(script(version: '2'));
     expect(await ExtensionUtils.installByPath(file.path), isTrue);
     expect(ExtensionUtils.installedExtensions[package]?.version, '2');

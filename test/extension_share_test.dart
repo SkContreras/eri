@@ -10,6 +10,7 @@ import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/community/extension_share.dart';
 import 'package:jiruhub/services/extension_repository.dart';
+import 'package:jiruhub/services/extension_approval.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -284,6 +285,79 @@ void main() {
           reason: uri,
         );
       }
+    },
+  );
+
+  test(
+    'a folder drop stays inactive, and a change invalidates only the approved bytes',
+    () async {
+      const package = 'studio.custom';
+      final source = original.replaceFirst(
+        RegExp(r'^// @package[ \t]+[^\r\n]+', multiLine: true),
+        '// @package $package',
+      );
+      final file = File('${ExtensionUtils.extensionsDir}/$package.js');
+      await file.writeAsString(source);
+      expect(await ExtensionUtils.installByPath(file.path), isTrue);
+      expect(ExtensionUtils.needsReview(package), isTrue);
+      expect(ExtensionUtils.isEnabled(package), isFalse);
+      expect(ExtensionUtils.runtimes, isEmpty);
+      await ExtensionUtils.setEnabled(package, true);
+      expect(ExtensionUtils.runtimes, isEmpty);
+      await ExtensionUtils.installValidatedScript(
+        source,
+        preserveEnabled: true,
+      );
+      expect(ExtensionUtils.needsReview(package), isFalse);
+      expect(ExtensionUtils.isEnabled(package), isTrue);
+      expect(
+        JiruHubStorage.settings.get(ExtensionApproval.key(package)),
+        ExtensionApproval.digest(source),
+      );
+      final first = ExtensionUtils.runtimes[package]!;
+      expect(first.isinit, isFalse);
+      await file.writeAsString('$source\n// external change');
+      expect(await ExtensionUtils.installByPath(file.path), isTrue);
+      expect(ExtensionUtils.needsReview(package), isTrue);
+      expect(ExtensionUtils.isEnabled(package), isFalse);
+      expect(first.isAvailable, isFalse);
+      expect(ExtensionUtils.runtimes, isEmpty);
+      await file.writeAsString(source);
+      expect(await ExtensionUtils.installByPath(file.path), isTrue);
+      expect(ExtensionUtils.isEnabled(package), isTrue);
+      expect(ExtensionUtils.runtimes[package]?.isinit, isFalse);
+      await ExtensionUtils.setEnabled(package, false);
+      await ExtensionUtils.installValidatedScript(
+        '$source\n// reviewed',
+        preserveEnabled: true,
+      );
+      expect(ExtensionUtils.runtimes, isEmpty);
+      expect(ExtensionUtils.isEnabled(package), isFalse);
+    },
+  );
+
+  test(
+    'generated site readers survive the upgrade, appended code does not',
+    () async {
+      for (final url in [
+        'https://feed.example.org/site/',
+        'https://cdn.example.org/my.mp4',
+      ]) {
+        final uri = Uri.parse(url);
+        final reader = await renderUrlSource(uri, name: 'Sitio local');
+        final ext = ExtensionUtils.parseExtension(reader);
+        expect(await ExtensionApproval.permits(ext, reader), isTrue);
+        expect(
+          await ExtensionApproval.permits(ext, '$reader\n// edit'),
+          isFalse,
+        );
+      }
+      final ext = ExtensionUtils.parseExtension(original);
+      expect(await ExtensionApproval.permits(ext, original), isTrue);
+      expect(
+        await ExtensionApproval.permits(ext, '$original\n// new code'),
+        isFalse,
+      );
     },
   );
 
