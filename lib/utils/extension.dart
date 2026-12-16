@@ -12,6 +12,8 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/services/extension_repository.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
+import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
@@ -183,78 +185,86 @@ class ExtensionUtils {
     _scriptDigests[package] = digest;
   }
 
-  static Future<void> install(String url, BuildContext context) async {
+  static Future<bool> install(String url, BuildContext context) async {
     try {
       final script = await ExtensionRepository.importUrl(dio, url);
-      if (!context.mounted) return;
-      final ext = ExtensionUtils.parseExtension(script);
-      if (internalPackage(ext.package)) return;
-      final savePath = path.join(extensionsDir, '${ext.package}.js');
-      // Guard before writing so the file watcher skips this package
-      if (!_loading.add(ext.package)) {
-        throw StateError('The extension is being updated.');
-      }
-      try {
-        await File(savePath).writeAsString(script);
-        await _loadInstalled(ext, script: script);
-      } finally {
-        _loading.remove(ext.package);
-      }
-      _safeReloadPage();
-    } catch (e) {
-      if (context.mounted) {
-        showPlatformDialog(
-          context: context,
-          title: 'extension-install-error'.i18n,
-          content: Text(e.toString()),
-          actions: [
-            PlatformButton(
-              child: Text('common.close'.i18n),
-              onPressed: () {
-                RouterUtils.pop();
-              },
-            )
-          ],
-        );
-      }
-      rethrow;
+      if (!context.mounted) return false;
+      // importUrl only returns a verified index entry for this prefix.
+      final official = url.trim().toLowerCase().startsWith(
+          '${ExtensionRepository.official}/extensions/'.toLowerCase());
+      return await _reviewAndInstall(script, context,
+          officialIndex: official, origin: Uri.tryParse(url.trim()));
+    } catch (error) {
+      _importError(context, error);
+      return false;
     }
   }
 
-  static Future<void> installByScript(String script, BuildContext context) async {
+  static Future<bool> installFile(String fileName, BuildContext context) async {
     try {
-      final ext = ExtensionUtils.parseExtension(script);
-      if (internalPackage(ext.package)) return;
-      final savePath = path.join(extensionsDir, '${ext.package}.js');
-      // Mark as loading BEFORE writing the file so the file watcher skips this package
-      if (!_loading.add(ext.package)) {
-        throw StateError('The extension is being updated.');
+      final file = File(fileName);
+      if (path.extension(file.path).toLowerCase() != '.js' ||
+          await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file || await file.length() > PublicSourcePage.maxBytes) {
+        throw const FormatException('Invalid JavaScript file');
       }
-      try {
-        await File(savePath).writeAsString(script);
-        await _loadInstalled(ext, script: script);
-      } finally {
-        _loading.remove(ext.package);
-      }
-      _reloadPage();
-    } catch (e) {
-      if (context.mounted) {
-        showPlatformDialog(
-          context: context,
-          title: 'extension-install-error'.i18n,
-          content: Text(e.toString()),
-          actions: [
-            PlatformButton(
-              child: Text('common.close'.i18n),
-              onPressed: () {
-                RouterUtils.pop();
-              },
-            )
-          ],
-        );
-      }
-      rethrow;
+      final script = await file.readAsString();
+      if (!context.mounted) return false;
+      return await _reviewAndInstall(script, context);
+    } catch (error) {
+      _importError(context, error);
+      return false;
     }
+  }
+
+  static Future<bool> installByScript(String script, BuildContext context, {
+    Uri? origin, bool officialIndex = false,
+  }) async {
+    try {
+      return await _reviewAndInstall(script, context,
+          origin: origin, officialIndex: officialIndex);
+    } catch (error) {
+      _importError(context, error);
+      return false;
+    }
+  }
+
+  static Future<bool> _reviewAndInstall(String script, BuildContext context, {
+    Uri? origin, bool officialIndex = false,
+  }) async {
+    if (script.length > PublicSourcePage.maxBytes ||
+        RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(script)) {
+      throw const FormatException('Invalid extension');
+    }
+    final ext = parseExtension(script);
+    if (internalPackage(ext.package)) return false;
+    final installed = alreadyInstalled(ext.package);
+    if (!officialIndex && !await reviewExtensionImport(context,
+        package: ext.package, script: script, installed: installed, origin: origin)) {
+      return false;
+    }
+    if (!context.mounted) return false;
+    if (installed && !installedExtensions.containsKey(ext.package)) {
+      throw const FormatException('A package with this name already exists');
+    }
+    await installValidatedScript(script, onlyIfAbsent: !installed, preserveEnabled: true);
+    return true;
+  }
+
+  static void _importError(BuildContext context, Object error) {
+    if (!context.mounted) return;
+    showPlatformDialog(
+      context: context,
+      title: 'extension-install-error'.i18n,
+      content: Text(error is FormatException || error is SourcePageException
+          ? 'extension-repo.verification-error'.i18n : 'extension-repo.error-tips'.i18n),
+      actions: [
+        PlatformButton(
+          child: Text('common.close'.i18n),
+          onPressed: () => RouterUtils.pop(),
+        ),
+      ],
+    );
   }
 
   static bool _legacyUrlPlaceholder(String script) =>
@@ -294,7 +304,7 @@ class ExtensionUtils {
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
-    bool onlyIfAbsent = false,
+    bool onlyIfAbsent = false, bool preserveEnabled = false,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
@@ -315,12 +325,13 @@ class ExtensionUtils {
           '.$package.import-${DateTime.now().microsecondsSinceEpoch}.tmp'));
       await temporary.writeAsString(script, flush: true);
       cancellation?.throwIfCancelled();
-      if (previousEnabled != true) {
+      if (!preserveEnabled && previousEnabled != true) {
         enabledChanged = true;
         await JiruHubStorage.setSetting(enabledKey, true);
       }
       cancellation?.throwIfCancelled();
-      final runtime = ExtensionService.deferred(extension, script: script);
+      final runtime = preserveEnabled && previousEnabled == false
+          ? null : ExtensionService.deferred(extension, script: script);
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.
       final destination = File(path.join(extensionsDir, '$package.js'));
@@ -340,7 +351,7 @@ class ExtensionUtils {
       }
       _retireRuntime(package);
       installedExtensions[package] = extension;
-      runtimes[package] = runtime;
+      if (runtime != null) runtimes[package] = runtime;
       _scriptDigests[package] = sha256.convert(utf8.encode(script));
       extensionErrorMap.remove(path.join(extensionsDir, '$package.js'));
       committed = true;

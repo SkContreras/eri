@@ -3,21 +3,26 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 /// Keep the index and the script from the same repository and revision.
 /// A bundled fallback must never be mixed with an unverified remote script.
 class ExtensionRepository {
-  const ExtensionRepository(this.entries, {this.bundled = false});
+  const ExtensionRepository._(
+    this.entries, {
+    required this.bundled,
+    required this.officialIndex,
+  });
+  final bool officialIndex;
   final List<Map<String, Object?>> entries;
   final bool bundled;
 
   static const official = JiruHubStorage.extensionRepository;
   static final _digest = RegExp(r'^[a-fA-F0-9]{64}$');
 
-  static bool isOfficial(String url) =>
-      url.toLowerCase() == official.toLowerCase();
+  static bool isOfficial(String url) => url == official;
 
   static ExtensionRepository parse(
     String json,
@@ -48,7 +53,11 @@ class ExtensionRepository {
         throw const FormatException('Invalid digest');
       }
     }
-    return ExtensionRepository(entries, bundled: bundled);
+    return ExtensionRepository._(
+      entries,
+      bundled: bundled,
+      officialIndex: isOfficial(base),
+    );
   }
 
   static Future<ExtensionRepository> load(
@@ -123,9 +132,7 @@ class ExtensionRepository {
       }
       return readScript(row, client: repo.bundled ? null : client);
     }
-    final response = await client.get<String>(source);
-    if (response.data == null) throw const FormatException('Empty extension');
-    return response.data!;
+    return PublicSourcePage.readScript(source);
   }
 
   static String verifiedScript({

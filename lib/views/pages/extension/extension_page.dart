@@ -1,7 +1,6 @@
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -156,9 +155,8 @@ class _ExtensionPageState extends State<ExtensionPage> {
             if (path == null) {
               return;
             }
-            final script = File(path).readAsStringSync();
-            await ExtensionUtils.installByScript(script, context);
             RouterUtils.pop();
+            if (mounted) await ExtensionUtils.installFile(path, context);
           },
         ),
       ],

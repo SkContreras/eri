@@ -165,7 +165,7 @@
     "import": {
       "title": "Import Extension",
       "url-label": "Extension URL",
-      "tips": "You can import extensions through a link, or click on the extension directory below and place the extension file there.",
+      "tips": "Use a public HTTPS address or a local JavaScript file. Review external code before installing it. Use the chat card to receive an extension from a friend.",
       "extension-dir": "Extension Directory",
       "import-by-url": "Import by URL",
       "import-by-local": "Import Locally"

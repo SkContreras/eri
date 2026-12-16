@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
+import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/community/extension_share.dart';
 import 'package:jiruhub/services/extension_repository.dart';
@@ -260,6 +262,104 @@ void main() {
         expect(await File(dest).exists(), isFalse);
       }
       expect(ExtensionUtils.installedExtensions, isEmpty);
+    },
+  );
+
+  test(
+    'external script imports require public HTTPS before requesting bytes',
+    () async {
+      for (final uri in [
+        'file:///tmp/source.js',
+        'http://example.org/a.js',
+        'https://127.0.0.1/a.js',
+        'https://[::1]/script.js',
+        'https://host.local/data.js',
+        'https://user@host.org/test.js',
+        'https://example.org/a.js#trick',
+        'https://example.org:8080/a.js',
+      ]) {
+        await expectLater(
+          PublicSourcePage.readScript(uri),
+          throwsA(isA<SourcePageException>()),
+          reason: uri,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'manual imports cannot impersonate a catalog package or bypass review',
+    (tester) async {
+      late BuildContext host;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              host = context;
+              return const Scaffold(body: Text('host'));
+            },
+          ),
+        ),
+      );
+      Future<void> showReview(
+        String package,
+        String script, {
+        required bool expected,
+      }) async {
+        bool? accepted;
+        late final Future<void> done;
+        await tester.runAsync(() async {
+          done =
+              reviewExtensionImport(
+                host,
+                package: package,
+                script: script,
+                installed: false,
+                origin: Uri.parse('https://mirror.example/app.js'),
+              ).then((ok) {
+                accepted = ok;
+              });
+          for (
+            var i = 0;
+            i < 150 && accepted == null && !Navigator.canPop(host);
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+        await tester.pumpAndSettle();
+        final install = find.byKey(const ValueKey('extension-install-manual'));
+        if (package == 'sample.manual') {
+          expect(find.text('mirror.example'), findsOneWidget);
+          expect(tester.widget<FilledButton>(install).onPressed, isNull);
+          expect(accepted, isNull);
+          await tester.tap(find.byKey(const ValueKey('extension-reviewed')));
+          await tester.pumpAndSettle();
+          expect(tester.widget<FilledButton>(install).onPressed, isNotNull);
+          await tester.tap(expected ? install : find.text('Cancel'));
+        } else {
+          expect(install, findsNothing);
+          if (!expected) {
+            expect(find.text('Protected package'), findsOneWidget);
+            await tester.tap(find.text('Close'));
+          }
+        }
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => done.timeout(const Duration(seconds: 2)));
+        expect(accepted, expected);
+        expect(ExtensionUtils.runtimes, isEmpty);
+      }
+
+      await showReview(official.extension.package, original, expected: true);
+      await showReview(
+        official.extension.package,
+        '$original\n// modified',
+        expected: false,
+      );
+      await showReview('urlsource.demo', 'sample', expected: false);
+      await showReview('sample.manual', '// data', expected: false);
+      await showReview('sample.manual', '// data', expected: true);
+      expect(tester.takeException(), isNull);
     },
   );
 
