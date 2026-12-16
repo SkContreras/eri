@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/views/community/forum.dart';
+import 'package:jiruhub/views/community/forum_actions.dart';
+import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/views/widgets/detail/official_streams.dart';
 import 'dart:ui' as ui;
 import 'package:jiruhub/views/pages/search/discover_lighting.dart';
 import 'dart:math' as math;
@@ -1131,6 +1134,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     final posterWidth = stacked ? 102.0 : compact ? 124.0 : width < 1100 ? 164.0 : 186.0;
     final inset = stacked ? 18.0 : outer + (compact ? 8 : 24);
     final presentation = _presentation;
+    final official = (widget.structure ?? widget.catalog?.structure)?.releases
+        .where((r) => r.id == presentation.aniListId).firstOrNull;
     final panoramic = presentation.backdrop;
     final posterUrl = presentation.cover;
     final backdrop = panoramic ?? posterUrl;
@@ -1176,8 +1181,6 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             widget.progress,
             history,
           );
-    final official=widget.structure?.releases.where((r)=>r.id==presentation.aniListId).firstOrNull
-        ??widget.structure?.seed;
     final meta = <String>[
       if (presentation.episodeCount != null)
         '${presentation.episodeCount} ${'video.episodes'.i18n.toLowerCase()}'
@@ -1284,10 +1287,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             widget.trailerBusy ? null : widget.onTrailer,
           ),
         if (widget.trailerControl != null && width >= 1160) widget.trailerControl!,
-        if (EriLink.title(presentation.aniListId, presentation.title) case final EriLink link)
+        if (EriLink.title(presentation.aniListId, presentation.title) case final EriLink link) ...[
+          _action(Icons.share_outlined,
+              Localizations.localeOf(context).languageCode == 'es' ? 'Compartir' : 'Share',
+              () => shareCommunityLink(context, Community.shared, link,
+                  Localizations.localeOf(context).languageCode == 'es')),
           _action(Icons.forum_outlined,
               Localizations.localeOf(context).languageCode == 'es' ? 'Comunidad' : 'Community',
               () => showForum(context, link: link)),
+        ],
         if (widget.tracking != null) widget.tracking!,
       ],
     );
@@ -1341,6 +1349,10 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
         ],
         const SizedBox(height: 18),
         actions,
+        if (official != null && official.streams.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          OfficialStreams(links: official.streams),
+        ],
       ],
     );
     final poster = Container(

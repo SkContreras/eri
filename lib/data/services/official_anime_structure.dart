@@ -2,6 +2,7 @@ import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
+import 'package:jiruhub/models/official_stream.dart';
 
 typedef OfficialSeasonPlacement = ({int season,int firstEpisode,int count});
 
@@ -11,7 +12,7 @@ class OfficialInstallment {
     required this.format,required this.count,required this.date,required this.finished,
     required this.prequels,required this.sequels,required this.related,
     this.relationsKnown=true,this.upcoming=false,this.malId,this.airedCount,this.airing=false,this.anidbId,
-    this.cover,this.backdrop,this.description,this.durationSeconds,
+    this.cover,this.backdrop,this.description,this.durationSeconds,this.streams=const [],
     this.genres=const [],this.studios=const [],this.averageScore})
     :aliases=List.unmodifiable(aliases);
   final int id;
@@ -24,6 +25,7 @@ class OfficialInstallment {
   final String? cover,backdrop,description;
   final int? durationSeconds,averageScore;
   final List<String> genres,studios;
+  final List<OfficialStream> streams;
   final bool finished,relationsKnown,upcoming;
   final List<String> aliases;
   final Set<int> prequels,sequels,related;
@@ -167,6 +169,7 @@ class OfficialInstallment {
       airing:airing,airedCount:aired,upcoming:value['status']=='NOT_YET_RELEASED',
       anidbId:value['sameeriAniDbId'] is int?value['sameeriAniDbId'] as int:null,
       cover:artwork is Map<Object?,Object?>?text(artwork['extraLarge']??artwork['large']):null,
+      streams:OfficialStream.decode(value['externalLinks']),
       genres:List.unmodifiable(ExtensionListItem.readTags(value['genres'])),
       studios:List.unmodifiable(<String>{if(nodes is List)for(final node in nodes.whereType<Map<Object?,Object?>>())
         if(text(node['name']) case final name?)name}),

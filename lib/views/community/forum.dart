@@ -9,6 +9,7 @@ import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'forum_actions.dart';
+import 'shared_anime_card.dart';
 import 'welcome.dart';
 
 Future<void> showForum(
@@ -522,10 +523,13 @@ class _CommunityForumState extends State<CommunityForum> {
                 icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                 label: Text(hidden ? t('Mostrar spoiler', 'Reveal spoiler') : t('Ocultar spoiler', 'Hide spoiler')),
               )),
-            if (!removed && !hidden)
+            if (embedded?.kind == EriDestination.anime)
+              SharedAnimeCard(link: embedded!, es: widget.es, mine: mine,
+                open: () => openSharedAnime(context, embedded, es: widget.es))
+            else if (!removed && !hidden)
               Padding(padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SelectableText(body, style: const TextStyle(height: 1.45))),
-            if (embedded != null && embedded.content)
+            if (embedded != null && embedded.kind == EriDestination.post)
               TextButton.icon(
                 onPressed: () => _go(link: embedded),
                 icon: const Icon(Icons.link),

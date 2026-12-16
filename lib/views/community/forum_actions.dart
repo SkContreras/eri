@@ -7,6 +7,7 @@ import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
 import 'profile_art.dart';
+import 'profile_editor.dart';
 import 'text_limit.dart';
 
 String forumError(Object error, bool es) {
@@ -136,109 +137,128 @@ class _ForumComposerState extends State<ForumComposer> {
   @override
   Widget build(BuildContext context) {
     final form = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (widget.onSent == null)
-              Text(t(
-                'Tu texto y tu apodo serán visibles para toda la comunidad.',
-                'Your text and display name will be visible to everyone in Community.',
-              )),
-            if (widget.onSent == null) const SizedBox(height: 16),
-            TextField(
-              controller: text,
-              enabled: !busy,
-              autofocus: true,
-              minLines: widget.onSent == null ? 3 : 2,
-              maxLines: 7,
-              inputFormatters: [CodePointLimit(limit)],
-              maxLength: limit,
-              buildCounter: codePointCounter(text),
-              maxLengthEnforcement: MaxLengthEnforcement.none,
-              onChanged: (_) => setState(() => attempt = null),
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                isDense: widget.onSent != null,
-                hintText: t('Escribe aquí…', 'Write here…'),
-                helperText: widget.onSent == null ? null : t('Comentario público', 'Public comment'),
-              ),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.onSent == null)
+          Text(
+            t(
+              'Tu texto y tu apodo serán visibles para toda la comunidad.',
+              'Your text and display name will be visible to everyone in Community.',
             ),
-            if (!feed)
-              FilterChip(
-                avatar: const Icon(Icons.visibility_off_outlined, size: 16),
-                label: Text(t('Contiene spoilers', 'Contains spoilers')),
-                selected: spoiler,
-                onSelected: busy ? null : (value) => setState(() {
-                  spoiler = value;
-                  attempt = null;
-                }),
+          ),
+        if (widget.onSent == null) const SizedBox(height: 16),
+        TextField(
+          controller: text,
+          enabled: !busy,
+          autofocus: true,
+          minLines: widget.onSent == null ? 3 : 2,
+          maxLines: 7,
+          inputFormatters: [CodePointLimit(limit)],
+          maxLength: limit,
+          buildCounter: codePointCounter(text),
+          maxLengthEnforcement: MaxLengthEnforcement.none,
+          onChanged: (_) => setState(() => attempt = null),
+          decoration: InputDecoration(
+            border: const OutlineInputBorder(),
+            isDense: widget.onSent != null,
+            hintText: t('Escribe aquí…', 'Write here…'),
+            helperText: widget.onSent == null
+                ? null
+                : t('Comentario público', 'Public comment'),
+          ),
+        ),
+        if (!feed)
+          FilterChip(
+            avatar: const Icon(Icons.visibility_off_outlined, size: 16),
+            label: Text(t('Contiene spoilers', 'Contains spoilers')),
+            selected: spoiler,
+            onSelected: busy
+                ? null
+                : (value) => setState(() {
+                    spoiler = value;
+                    attempt = null;
+                  }),
+          ),
+        if (feed && picture == null)
+          TextButton.icon(
+            onPressed: busy ? null : _pick,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: Text(t('Adjuntar imagen o meme', 'Add an image or meme')),
+          ),
+        if (picture != null)
+          Row(
+            children: [
+              Expanded(
+                child: Image.memory(picture!, fit: BoxFit.contain, height: 132),
               ),
-            if (feed && picture == null)
-              TextButton.icon(
-                onPressed: busy ? null : _pick,
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(
-                  t('Adjuntar imagen o meme', 'Add an image or meme'),
-                ),
+              IconButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        picture = null;
+                        attempt = null;
+                      }),
+                icon: const Icon(Icons.delete_outline),
+                tooltip: t('Quitar imagen', 'Remove image'),
               ),
-            if (picture != null)
-              Row(
-                children: [
-                  Expanded(
-                    child: Image.memory(
-                      picture!,
-                      fit: BoxFit.contain,
-                      height: 132,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() {
-                            picture = null;
-                            attempt = null;
-                          }),
-                    icon: const Icon(Icons.delete_outline),
-                    tooltip: t('Quitar imagen', 'Remove image'),
-                  ),
-                ],
-              ),
-            if (issue != null && widget.onSent == null)
-              Text(
-                issue!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            if (busy) const LinearProgressIndicator(),
-          ],
-        );
+            ],
+          ),
+        if (issue != null && widget.onSent == null)
+          Text(
+            issue!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        if (busy) const LinearProgressIndicator(),
+      ],
+    );
     final actions = [
       TextButton(
-        onPressed: busy ? null : widget.onCancel ?? () => Navigator.pop(context),
+        onPressed: busy
+            ? null
+            : widget.onCancel ?? () => Navigator.pop(context),
         child: Text(t('Cancelar', 'Cancel')),
       ),
       FilledButton(
-        onPressed: busy || text.text.trim().isEmpty ||
-            text.text.trim().runes.length > limit ? null : _send,
+        onPressed:
+            busy ||
+                text.text.trim().isEmpty ||
+                text.text.trim().runes.length > limit
+            ? null
+            : _send,
         child: Text(t('Publicar', 'Publish')),
       ),
     ];
     if (widget.onSent != null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          form,
-          Wrap(alignment: WrapAlignment.end, children: actions),
-          if (issue != null)
-            Semantics(liveRegion: true, child: Text(issue!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error))),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            form,
+            Wrap(alignment: WrapAlignment.end, children: actions),
+            if (issue != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  issue!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
       );
     }
     return PopScope(
       canPop: !busy,
       child: AlertDialog(
         scrollable: true,
-        title: Text(feed ? t('Nueva publicación', 'New post')
-            : widget.parent == null ? t('Comentar', 'Comment') : t('Responder', 'Reply')),
+        title: Text(
+          feed
+              ? t('Nueva publicación', 'New post')
+              : widget.parent == null
+              ? t('Comentar', 'Comment')
+              : t('Responder', 'Reply'),
+        ),
         content: SizedBox(width: 460, child: form),
         actions: actions,
       ),
@@ -265,6 +285,12 @@ Future<void> shareCommunityLink(
           title: Text(t('Copiar enlace', 'Copy link')),
           onTap: () => Navigator.pop(ctx, ''),
         ),
+        if (c.linked && link.kind == EriDestination.anime)
+          ListTile(
+            leading: const Icon(Icons.account_circle_outlined),
+            title: Text(t('Compartir en mi bio', 'Add to my bio')),
+            onTap: () => Navigator.pop(ctx, 'bio'),
+          ),
         if (c.friends.isNotEmpty) ...[
           const Divider(),
           Padding(
@@ -286,6 +312,40 @@ Future<void> shareCommunityLink(
     ),
   );
   if (target == null || !context.mounted) return;
+  if (target == 'bio') {
+    if (c.code != owner) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 550,
+          height: 710,
+          child: Column(
+            children: [
+              ListTile(
+                title: Text(t('Compartir en mi bio', 'Add to my bio')),
+                trailing: IconButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  tooltip: t('Cerrar', 'Close'),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+              Expanded(
+                child: ProfileEditor(
+                  community: c,
+                  es: es,
+                  suggestedAnime: link,
+                  onSaved: () => Navigator.pop(ctx),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return;
+  }
   String notice;
   try {
     if (target.isEmpty) {

@@ -328,6 +328,7 @@ class AnimeDiscovery {
     title{romaji english native userPreferred} synonyms
     coverImage{large extraLarge} bannerImage description(asHtml:false) duration
     genres averageScore studios(isMain:true){nodes{name}}
+    externalLinks{site type url icon color}
     relations{edges{relationType node{id type isAdult}}}
   ''';
 
@@ -396,7 +397,7 @@ class AnimeDiscovery {
 
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {
     if(id<=0||!metadataEnabled)return null;
-    final value=await _cached('series.installment.v3.$id',(token) async {
+    final value=await _cached('series.installment.v4.$id',(token) async {
       final result=await _query(r'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){'
         +_seriesFields+'}}',{'id':id},token,stage:'series');
       final row=result?['Media'];
@@ -409,7 +410,7 @@ class AnimeDiscovery {
   /// is also an AniList ID. The detail controller still validates the release.
   static Future<Map<Object?,Object?>?> seriesInstallmentByMal(int id) async {
     if (id <= 0 || id > 2147483647 || !metadataEnabled) return null;
-    final value = await _cached('series.mal.v1.$id', (token) async {
+    final value = await _cached('series.mal.v2.$id', (token) async {
       final result = await _query(
         r'query($id:Int!){Media(idMal:$id,type:ANIME,isAdult:false){' + _seriesFields + '}}',
         {'id': id}, token, stage: 'series',
@@ -426,7 +427,7 @@ class AnimeDiscovery {
     if(query.isEmpty)return null;
     // Cache candidates, not a decision tied to one source's evidence.
     final key=sha256.convert(utf8.encode(query.toLowerCase()));
-    final value=await _cached('series.title.v4.$key',(token) async {
+    final value=await _cached('series.title.v5.$key',(token) async {
       final result=await _query(r'query($q:String!){Page(page:1,perPage:12){media(search:$q,type:ANIME,isAdult:false){'
         +_seriesFields+'}}}',{'q':query},token,stage:'series');
       final page=result?['Page'];

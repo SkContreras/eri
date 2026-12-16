@@ -27,7 +27,7 @@ class FakeProvider implements TrailerProvider {
   FakeProvider(this.run);
   final Future<TrailerAsset?> Function() run;
   @override
-  Future<TrailerAsset?> resolve(Map media, {required bool recommendation}) => run();
+  Future<TrailerAsset?> resolve(Map<dynamic, dynamic> media, {required bool recommendation}) => run();
 }
 
 void main() {

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/community/conversation.dart';
+import 'package:jiruhub/services/community/links.dart';
 
 Json _row(int id) => {
   'id': id,
@@ -56,6 +57,24 @@ Widget _view(_Chat chat, ChatDraft draft) => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'an existing shared title becomes a card, never a raw URL or forum action',
+    (tester) async {
+      final link = EriLink.title(123, 'Summer Days')!;
+      final chat = _Chat()
+        ..messages = [
+          {..._row(1), 'text': link.shareUrl},
+        ];
+      await tester.pumpWidget(_view(chat, ChatDraft()));
+      await tester.pumpAndSettle();
+      expect(find.text('Summer Days'), findsOneWidget);
+      expect(find.text('Ver anime'), findsOneWidget);
+      expect(find.text('Abrir en Eri'), findsNothing);
+      expect(find.text(link.shareUrl), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'expire older rows with the same final id and back off on unchanged history',
     (tester) async {

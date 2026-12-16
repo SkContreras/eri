@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/services/community/anime_share.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/profile_book.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
@@ -15,11 +16,13 @@ class ProfileEditor extends StatefulWidget {
     super.key,
     required this.es,
     required this.onSaved,
+    this.suggestedAnime,
     required this.community,
   });
   final bool es;
   final Community community;
   final VoidCallback onSaved;
+  final EriLink? suggestedAnime;
   @override
   State<ProfileEditor> createState() => _ProfileEditorState();
 }
@@ -56,6 +59,11 @@ class _ProfileEditorState extends State<ProfileEditor> {
   void initState() {
     super.initState();
     revision = c.card['revision'] as int? ?? 0;
+    final link = widget.suggestedAnime;
+    if (link != null) {
+      final next = SharedAnime.appendToBio(bio.text, link);
+      if (next != null) bio.text = next;
+    }
     _library();
   }
 
@@ -320,6 +328,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
             const SizedBox(height: 12),
             TextField(
               controller: bio,
+              autofocus: widget.suggestedAnime != null,
               maxLength: 200,
               enabled: !saving,
               inputFormatters: const [CodePointLimit(200)],
@@ -334,6 +343,27 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 ),
               ),
             ),
+            if (widget.suggestedAnime case final link?)
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: bio,
+                builder: (context, value, _) {
+                  final next = SharedAnime.appendToBio(value.text, link);
+                  if (next == null) {
+                    return Text(
+                      t(
+                        'Deja espacio para el enlace sin borrar tu biografía actual.',
+                        'Make space for the link in your bio.',
+                      ),
+                    );
+                  }
+                  if (next == value.text.trim()) return const SizedBox.shrink();
+                  return TextButton.icon(
+                    icon: const Icon(Icons.add_link),
+                    onPressed: () => bio.text = next,
+                    label: Text(t('Añadir anime', 'Add anime')),
+                  );
+                },
+              ),
             const SizedBox(height: 12),
             Text(
               t(

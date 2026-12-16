@@ -17,6 +17,7 @@ import 'package:window_manager/window_manager.dart';
 import 'forum.dart';
 import 'profile_art.dart';
 import 'social_panel.dart';
+import 'shared_anime_card.dart';
 import 'welcome.dart';
 
 class SocialBar extends StatefulWidget {
@@ -92,7 +93,7 @@ class _SocialBarState extends State<SocialBar> {
           await showForum(context, link: link, spanish: es);
         case EriDestination.anime:
           if (link.animeId != null) {
-            await showForum(context, link: link, spanish: es);
+            await openSharedAnime(context, link, es: es);
             break;
           }
           router.go(
