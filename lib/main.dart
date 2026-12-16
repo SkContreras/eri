@@ -441,8 +441,24 @@ class _StartupScreen extends StatelessWidget {
           const SizedBox(height: 16),
           const EriWordmark(),
           const SizedBox(height: 16),
-          if (error == null) const CircularProgressIndicator()
-          else SelectableText('No se pudo iniciar: $error'),
+          if (error == null)
+            const CircularProgressIndicator()
+          else ...[
+            const Text('No se pudo iniciar Eri',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SelectableText(error!, textAlign: TextAlign.center),
+            ),
+            if (!Platform.isAndroid) ...[
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () => ServicesBinding.instance.exitApplication(AppExitType.required),
+                child: const Text('Cerrar'),
+              ),
+            ],
+          ],
         ]))),
     ),
   );
