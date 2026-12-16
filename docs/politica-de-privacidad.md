@@ -1,6 +1,6 @@
 # Política de Privacidad de Eri
 
-> **Actualizado el 14 de diciembre de 2026**
+> **Actualizado el 16 de diciembre de 2026**
 >
 > Algunas funciones descritas están en desarrollo.
 
@@ -19,8 +19,9 @@ Al conectarse a Internet, cada proveedor puede recibir tu dirección IP, la fech
 | Cuando utilizas | Datos y finalidad |
 | --- | --- |
 | Fuentes y extensiones | Las fuentes consultadas reciben búsquedas, identificadores y solicitudes de fichas, imágenes, episodios o descargas. Sus servidores pueden usar cookies o sesiones. En una reproducción entre pares, otros participantes pueden ver tu dirección IP. |
-| Catálogo y recomendaciones | Para identificar obras y completar fichas, Eri puede consultar títulos e identificadores en AniList, Jikan, TMDB o Kitsu. Con las recomendaciones en línea activadas, AniList puede recibir hasta veinte títulos del historial o la biblioteca, identificadores y hasta tres géneros o etiquetas derivados de tus preferencias. |
-| Seguimiento y música | Si vinculas tu cuenta de AniList, Eri puede leer tu lista y sincronizar favoritos y progreso. Al habilitar AnimeThemes, se consultan temas musicales de la obra elegida. Vincular esa cuenta permite sincronizar favoritos musicales. |
+| Catálogo y recomendaciones | Para identificar obras y completar fichas, Eri puede consultar títulos e identificadores en AniList, Jikan, TMDB o Kitsu. Si faltan miniaturas, Eri puede consultar el identificador de AniList en ani.zip y cargar las imágenes del episodio desde TheTVDB. Con las recomendaciones en línea activadas, AniList puede recibir hasta veinte títulos del historial o la biblioteca, identificadores y hasta tres géneros o etiquetas derivados de tus preferencias. |
+| Seguimiento y música | Si vinculas tu cuenta de AniList, Eri puede leer tu lista y sincronizar favoritos y progreso. Al habilitar AnimeThemes se consultan los identificadores de las obras, filtros, búsquedas, canciones, imágenes y recursos de audio y vídeo que utilices. Vincular esa cuenta permite sincronizar favoritos musicales. |
+| Introducción y créditos | AniSkip está activado inicialmente. Cuando hay una coincidencia, Eri consulta los intervalos con el identificador de MyAnimeList, el número de episodio y su duración. Puedes desactivarlo en **Ajustes → Reproducción y lectura**. |
 | Avances | Al permitir el reproductor integrado de YouTube, este se conecta a YouTube para cargar y reproducir el vídeo. Los reproductores externos que elijas reciben el recurso necesario para reproducirlo. |
 | Identificar anime | Eri prepara la imagen en el dispositivo. Al pulsar **Identificar anime**, envía a trace.moe la imagen procesada o hasta tres fotogramas extraídos del clip. El vídeo completo permanece en el dispositivo. Eri reutiliza resultados durante un máximo de dos minutos. La caché en memoria almacena hasta doce entradas. |
 | Actualizaciones | Para comprobar versiones o descargar una actualización, una extensión o el catálogo sin conexión, Eri puede consultar GitHub y los repositorios configurados. |
@@ -46,6 +47,8 @@ Puedes activar un perfil social desde la barra superior o en **Ajustes → Comun
 Una persona con perfil social que conozca o encuentre tu alias o código de amistad puede consultar tu ficha y enviarte una solicitud. Los enlaces y las solicitudes permiten identificar tu perfil. Elige con cuidado los datos que compartes. Tus contactos se muestran en las fichas ajenas solo si ambas partes activan **Mostrar mi red de amigos**. La visibilidad en línea se activa por separado, solo para amistades confirmadas. Si la habilitas, Supabase registra la hora de actividad y el estado caduca tras unos 100 segundos sin actualizarse.
 
 Solo las amistades aceptadas pueden intercambiar mensajes directos. Supabase procesa y almacena el texto, los participantes, la hora y el estado de lectura para entregar los mensajes y contar los pendientes. Se usa HTTPS y el servicio puede leer el contenido. Los mensajes carecen de cifrado de extremo a extremo. Se conservan los últimos 100 de cada conversación y una tarea diaria retira los de más de 30 días. Al eliminar una amistad se borra la conversación de ambas partes junto con sus invitaciones mutuas. Los destinatarios pueden conservar copias por su cuenta.
+
+Al compartir una extensión por mensaje, tu contacto recibe el identificador, la versión y la huella de la extensión incluida en Eri o el nombre, la dirección HTTPS pública y la huella de un lector generado localmente. Revisa la dirección antes de compartirla. El lector contacta con el sitio personalizado cuando el destinatario pulsa **Instalar**. La aprobación de código externo se guarda como una huella local en el dispositivo.
 
 Las invitaciones entre amigos contienen el acceso de invitado a una sala. Se muestran hasta diez minutos o hasta el cierre de la sala y se retiran periódicamente. El código de amistad es distinto del código privado de sincronización. **Eliminar perfil social** borra la ficha, sus imágenes, solicitudes, amistades, invitaciones y mensajes. **Cerrar sesión** desconecta la cuenta en ese dispositivo. Para solicitar la eliminación del registro de autenticación en Supabase, utiliza el contacto de esta página. Nunca envíes contraseñas ni códigos privados por correo.
 

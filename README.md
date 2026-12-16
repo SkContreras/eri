@@ -17,7 +17,10 @@
 
 ## Cambios en 0.1.17
 
-- **Música** consulta el respaldo si AnimeThemes tarda o devuelve datos incompletos. Elige una versión reproducible, indica cuánto falta para reintentar y avisa si el disco no permite guardar las canciones en caché.
+- La **[página del episodio](docs/reproduccion-0.1.17.md)** reúne el reproductor, las fuentes, los capítulos vistos y los comentarios. AniSkip ofrece saltos con una cuenta de cinco segundos que puedes cancelar. Puedes ajustar cada automatismo en **Ajustes → Reproducción y lectura**.
+- La **[biblioteca de música](docs/anime-detail-music.md)** incluye galerías de AnimeThemes, temporada actual, artistas, estudios, canciones relacionadas, listas y favoritos. Al cambiar de pestaña puedes seguir con vídeo flotante o solo audio, o pausar la música. Si AnimeThemes tarda, Eri consulta el respaldo y conserva las canciones reproducibles.
+- Puedes abrir la **ficha del anime** desde una canción o un mensaje, compartirla en tu biografía y acceder a las plataformas oficiales disponibles. Las salas separan las acciones de unirse y crear.
+- Puedes **[compartir extensiones](docs/extension-engine.md#compartir-extensiones)** del catálogo y fuentes públicas creadas en Eri. El botón de instalación utiliza el código incluido en tu app. Los archivos externos requieren una revisión independiente.
 - **Favoritos y progreso** siguen la temporada elegida. Quitar una temporada conserva las demás. Si falta el identificador, puedes confirmar el vínculo con AniList antes de agrupar las tarjetas.
 - **Inicio, Descubrir e Historial** respetan los vínculos manuales y distinguen temporadas. La vista previa y el clic usan las mismas reglas de selección. El filtro «En curso» conserva las temporadas pendientes.
 - **Descargas y reproducción** conservan el avance parcial si falta espacio al reanudar. Las mediciones recientes vuelven a influir en la selección de fuentes.
