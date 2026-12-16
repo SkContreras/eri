@@ -236,12 +236,26 @@ class VideoPlayerController extends GetxController {
   EpisodeBufferSession? _buffer;
   int? _startupMs;
 
+  HlsSourceManifest? get _automaticMaster {
+    final watch = watchData;
+    if (segmented || _qualityVariant != null || watch?.type != ExtensionWatchBangumiType.hls ||
+        watch?.audioTrack != null || _party?.active == true ||
+        player.state.track.audio.id != 'auto' || player.state.track.video.id != 'auto') {
+      return null;
+    }
+    return _qualityManifest;
+  }
+
   void _sampleBuffer() {
+    if (_buffer == null || !_hasLocalVideo) return;
+    final watch = watchData, master = _automaticMaster;
     bool active() => _hasLocalVideo && playbackLease.isActive &&
-        player.state.playing && watchData?.type != ExtensionWatchBangumiType.torrent &&
+        player.state.playing && identical(watch, watchData) &&
+        watch?.type != ExtensionWatchBangumiType.torrent &&
+        (master == null || identical(master, _automaticMaster)) &&
         (!segmented || _windowReady && !_segmentFinishing);
-    if (_buffer == null || !active()) return;
-    unawaited(_buffer!.sample(player.state, active));
+    if (!active()) return;
+    unawaited(_buffer!.sample(player.state, active, autoHls: master));
   }
 
   HlsSourceManifest? preparedManifest;
@@ -287,7 +301,10 @@ class VideoPlayerController extends GetxController {
         (!segmented||_windowReady&&!_segmentFinishing),
       height:size?.height,width:size?.width,speed:currentSpeed.value);
   }
-  void _noteQualitySeek()=>_qualitySession?.seek(_qualityClock?.elapsedMilliseconds??0);
+  void _noteQualitySeek() {
+    _buffer?.resetSamples();
+    _qualitySession?.seek(_qualityClock?.elapsedMilliseconds ?? 0);
+  }
   Future<void> _finishQuality({bool failed=false})async{
     final session=_qualitySession;
     if(session==null)return;
@@ -774,7 +791,10 @@ class VideoPlayerController extends GetxController {
     final active = !_closing && playing && dlnaDevice.value == null;
     if (!_samplingTimers.setPlaying(active)) return;
     _stall.reset();
-    if (!active) unawaited(_flushTaste());
+    if (!active) {
+      _buffer?.resetSamples();
+      unawaited(_flushTaste());
+    }
     // Reset both sampling baselines at pause/resume boundaries. In particular,
     // a seek while paused must not be mistaken for watched progress.
     _tasteLastPosition = null;
@@ -896,8 +916,8 @@ class VideoPlayerController extends GetxController {
       await np.setProperty(
           'demuxer-lavf-o', 'reconnect=0,reconnect_delay_max=0');
       if (_closing || !playbackLease.isActive) return;
+      _buffer = EpisodeBufferSession(np, sourceMode, manageCache: EpisodeEngines.supported);
       if (EpisodeEngines.supported) {
-        _buffer = EpisodeBufferSession(np, sourceMode);
         _subtitleRenderer = EpisodeSubtitleRenderer(np, (visible) {
           if (!_closing) nativeStyledSubtitles.value = visible;
         });

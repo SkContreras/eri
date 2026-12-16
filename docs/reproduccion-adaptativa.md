@@ -4,6 +4,19 @@ El menú de calidad muestra el decodificador que usa mpv, el tiempo de arranque,
 
 En los modos de calidad y ahorro de datos, Eri comprueba la conexión al servidor mientras consulta las variantes HLS. La comprobación solo se reutiliza al abrir la primera dirección si coinciden el protocolo, el servidor y el puerto. Cuando el audio va por separado o el episodio usa un recorte, la consulta de variantes se aplaza hasta que el reproductor abre el video.
 
+## Calidad automática en HLS
+
+En el reproductor nativo, **Auto (HLS)** mantiene abierta la lista maestra y muestra la resolución que se está decodificando. Al elegir una calidad fija se detiene el ajuste. Puedes volver a **Auto (HLS)** desde el mismo menú. Los perfiles Calidad y Ahorro de datos conservan su elección inicial si abren una variante fija.
+
+Eri usa la velocidad de entrada, el tiempo de video disponible y la velocidad de reproducción. Por ejemplo, a 2×, diez segundos de video cubren cinco segundos de reproducción. Se aprovechan las lecturas del reproductor sin descargar segmentos de prueba.
+
+- Con menos de seis segundos de reserva, dos muestras de suministro insuficiente pueden activar una bajada. Eri busca la mejor variante inferior que quepa en el 80 % de la capacidad estimada. Si la reproducción ya está detenida por falta de datos y se desconoce la velocidad, elige la más ligera.
+- Para subir un nivel, Eri espera al menos doce muestras activas y exige una reserva de seis segundos. Busca un 30 % de margen en tres mediciones de transferencia o en dos recargas rápidas del búfer. Un búfer lleno puede dejar la transferencia a cero. Mientras haya una calidad superior, se conserva la precarga normal en redes rápidas para poder medir las recargas.
+- El perfil Estabilidad empieza a reducir la calidad con menos de ocho segundos de reserva y conserva un margen del 30 % al bajar. Para subir exige veinte muestras activas y un 60 % de margen.
+- Eri cambia juntas las pistas de video y audio de la variante. Si el motor rechaza el cambio o la posición deja de avanzar durante tres comprobaciones, intenta restaurar las pistas anteriores y suspende los cambios automáticos para esa reproducción. La recuperación de servidores sigue disponible.
+
+Se requiere un episodio con duración conocida y dos o más variantes independientes del mismo origen, con tasas máximas distintas y pistas compatibles identificables en mpv. Las listas con grupos externos, las pistas elegidas manualmente, los recortes, las salas compartidas, DLNA y los reproductores web conservan su gestión habitual. El cambio puede requerir recargar datos. Si el servidor deja de responder o la conexión cae por debajo de la calidad mínima, todavía puede haber pausas.
+
 ## Cómo se ajusta la precarga
 
 En Linux y Windows se reutiliza el reloj de reproducción. Cada segundo activo se compara la entrada en bytes por segundo con la suma de las tasas de video y audio, ajustada a la velocidad elegida. La lectura se detiene en pausa, al cerrar o durante un cambio de fuente. El modo web y DLNA conservan su propia gestión.
@@ -43,7 +56,10 @@ flutter pub get --enforce-lockfile
 ERI_NATIVE_OFFLINE_TEST=1 flutter test --no-pub --reporter expanded --concurrency=1 \
   test/episode_stream_policy_test.dart test/episode_render_mode_test.dart \
   test/episode_player_initialization_test.dart test/episode_media_info_test.dart \
+  test/episode_hls_adaptation_test.dart test/episode_hls_native_test.dart \
   test/episode_stream_native_test.dart test/episode_hd_native_test.dart
 ```
+
+La prueba de HLS genera dos variantes H.264 con audio AAC, limita las transferencias en un servidor HTTP local y recupera la velocidad cuando el video avanza en la variante ligera. Verifica el audio, la recuperación de la resolución superior, la continuidad de la posición, el número de aperturas de la lista maestra y la reproducción posterior de un archivo con una sola pista.
 
 En un equipo con GPU, abre el mismo episodio de 1080p en Automático y en Software. Reinicia el reproductor al cambiar de modo. Comprueba el decodificador real, la sincronización, los descartes y los subtítulos tras una pausa, un salto y un cambio de calidad. Compara CPU, GPU y RAM durante el mismo tramo. En Linux, el [procedimiento de cadencia](pruebas/cadencia-60fps/README.md) permite comprobar los cuadros visibles. Queda pendiente repetir esta validación física en Linux y Windows.

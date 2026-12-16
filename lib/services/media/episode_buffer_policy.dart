@@ -1,4 +1,6 @@
+import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
+import 'package:jiruhub/services/media/episode_hls_adaptation.dart';
 import 'package:media_kit/media_kit.dart';
 
 enum EpisodeLink { unknown, fast, fragile }
@@ -79,8 +81,12 @@ class EpisodeBandwidth {
 /// Reuses the player's existing playback timer. Retain only the last origin
 /// within this player, with no URL paths, credentials or persistent history.
 class EpisodeBufferSession {
-  EpisodeBufferSession(this.native, this.mode) : _applied = episodeBufferPolicy(mode);
+  EpisodeBufferSession(this.native, this.mode, {this.manageCache = true})
+    : _applied = episodeBufferPolicy(mode);
   final NativePlayer native;
+  final bool manageCache;
+  HlsSourceManifest? _master;
+  EpisodeHlsAdaptation? _adaptive;
   final SourceMode mode;
   final Map<String, String> _applied;
   EpisodeBandwidth _bandwidth = EpisodeBandwidth();
@@ -88,10 +94,21 @@ class EpisodeBufferSession {
   bool _sampling = false;
   int _epoch = 0;
 
-  void cancel() => ++_epoch;
+  void resetSamples() {
+    ++_epoch;
+    _adaptive?.reset();
+  }
+
+  void cancel() {
+    ++_epoch;
+    _master = null;
+    _adaptive = null;
+  }
 
   Future<void> prepare(String url) async {
-    final epoch = ++_epoch;
+    cancel();
+    if (!manageCache) return;
+    final epoch = _epoch;
     final uri = Uri.tryParse(url);
     final origin =
         uri != null && uri.host.isNotEmpty && (uri.scheme == 'https' || uri.scheme == 'http')
@@ -104,8 +121,17 @@ class EpisodeBufferSession {
     await _apply(() => epoch == _epoch);
   }
 
-  Future<void> sample(PlayerState state, bool Function() active) async {
+  Future<void> sample(
+    PlayerState state,
+    bool Function() active, {
+    HlsSourceManifest? autoHls,
+  }) async {
     if (_sampling || !state.playing || state.completed || !active()) return;
+    if (!identical(_master, autoHls)) {
+      _master = autoHls;
+      _adaptive = autoHls == null ? null : EpisodeHlsAdaptation.create(native, autoHls, mode);
+    }
+    if (!manageCache && _adaptive == null) return;
     final epoch = _epoch;
     bool current() => epoch == _epoch && active();
     _sampling = true;
@@ -127,15 +153,27 @@ class EpisodeBufferSession {
       final video = speed == null ? null : await read('video-bitrate');
       final audio = video == null ? null : await read('audio-bitrate');
       if (!current()) return;
-      final before = _bandwidth.link;
-      _bandwidth.sample(
-        bytesPerSecond: speed,
-        bitsPerSecond: video == null ? null : video + (audio ?? 0),
-        ahead: ahead,
-        rate: state.rate,
-        buffering: state.buffering,
-      );
-      if (before != _bandwidth.link) await _apply(current);
+      final mediaBitrate = video == null ? null : video + (audio ?? 0);
+      final before = _cacheLink;
+      if (manageCache) {
+        _bandwidth.sample(
+          bytesPerSecond: speed,
+          bitsPerSecond: mediaBitrate,
+          ahead: ahead,
+          rate: state.rate,
+          buffering: state.buffering,
+        );
+      }
+      if (current()) {
+        await _adaptive?.sample(
+          state,
+          bytesPerSecond: speed,
+          ahead: ahead,
+          active: current,
+          mediaBitrate: mediaBitrate,
+        );
+      }
+      if (manageCache && before != _cacheLink && current()) await _apply(current);
     } catch (_) {
       // Keep the last working limits on older builds or during teardown.
     } finally {
@@ -143,8 +181,15 @@ class EpisodeBufferSession {
     }
   }
 
+  // A short refill at the reduced cache limit would hide the capacity
+  // needed to recover the next HLS quality. Keep the normal memory budget.
+  EpisodeLink get _cacheLink =>
+      _bandwidth.link == EpisodeLink.fast && _adaptive?.belowMaximum == true
+      ? EpisodeLink.unknown
+      : _bandwidth.link;
+
   Future<void> _apply(bool Function() current) async {
-    final policy = episodeBufferPolicy(mode, _bandwidth.link);
+    final policy = episodeBufferPolicy(mode, _cacheLink);
     for (final entry in policy.entries) {
       if (!current()) return;
       if (entry.value == _applied[entry.key]) continue;
