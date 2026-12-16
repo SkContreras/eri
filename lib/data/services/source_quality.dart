@@ -63,16 +63,19 @@ class StreamQuality {
 class SourceObservation {
   const SourceObservation({this.height,this.width,this.attempts=0,this.successes=0,this.startMs,
     this.updatedAt=0,this.qualityAt=0,this.stream,this.playedMs=0,this.bufferMs=0,
-    this.interruptions=0,this.runtimeFailures=0});
+    this.interruptions=0,this.runtimeFailures=0,this.frames=0,this.dropped=0,this.failureStreak=0});
   final int? height,width,startMs;
   final int attempts,successes,updatedAt,qualityAt,playedMs,bufferMs,interruptions,runtimeFailures;
   final StreamQuality? stream;
+  final int frames, dropped, failureStreak;
   double get reliability {
     final opening=(successes+2)/(attempts+4);
     // No playback samples must not be interpreted as perfect stability.
     final ratio=playedMs+bufferMs==0 ? .5:1-bufferMs/(playedMs+bufferMs);
     final survival=(successes-runtimeFailures+2)/(successes+4);
-    return (.55*opening+.30*ratio+.15*survival).clamp(0.0,1.0).toDouble();
+    // Ignore tiny startup samples and engines without a dropped-frame count.
+    final loss=frames<120?0.0:(dropped/frames).clamp(0.0,.25);
+    return (.55*opening+.30*ratio+.15*survival-loss).clamp(0.0,1.0).toDouble();
   }
   double? get bufferRatio=>playedMs+bufferMs==0?null:bufferMs/(playedMs+bufferMs);
   SourceObservation fresh(int now,{int maxAgeMs=2592000000}){
@@ -80,12 +83,14 @@ class SourceObservation {
     final measuredAt=qualityAt>0?qualityAt:updatedAt;
     if(now-measuredAt<=maxAgeMs&&now>=measuredAt)return this;
     return SourceObservation(attempts:attempts,successes:successes,startMs:startMs,updatedAt:updatedAt,
-      playedMs:playedMs,bufferMs:bufferMs,interruptions:interruptions,runtimeFailures:runtimeFailures);
+      playedMs:playedMs,bufferMs:bufferMs,interruptions:interruptions,runtimeFailures:runtimeFailures,
+      frames:frames,dropped:dropped,failureStreak:failureStreak);
   }
   static SourceObservation decode(Object? raw){
     if(raw is! Map<Object?,Object?>)return const SourceObservation();
     int counter(String key,int cap){final v=raw[key];return v is int?v.clamp(0,cap).toInt():0;}
     final attempts=counter('attempts',1000),successes=counter('successes',attempts),at=counter('at',9999999999999);
+    final frames=counter('frames',100000000);
     final height = StreamQuality.boundedInt(raw['height'], 4320);
     final width = StreamQuality.boundedInt(raw['width'], 7680);
     final stream = StreamQuality.decode(raw['stream']);
@@ -93,11 +98,13 @@ class SourceObservation {
       startMs:StreamQuality.boundedInt(raw['startMs'],120000),updatedAt:at,qualityAt:counter('qualityAt',9999999999999),
       stream:stream?.matches(width, height)==true?stream:null,playedMs:counter('playedMs',360000000),
       bufferMs:counter('bufferMs',360000000),interruptions:counter('interruptions',100000),
-      runtimeFailures:counter('runtimeFailures',successes));
+      runtimeFailures:counter('runtimeFailures',successes),frames:frames,
+      dropped:counter('dropped',frames),failureStreak:counter('failureStreak',10));
   }
   Map<String,Object?> toJson()=>{'height':height,'width':width,'attempts':attempts,'successes':successes,
     'startMs':startMs,'at':updatedAt,'qualityAt':qualityAt,'stream':stream?.toJson(),
-    'playedMs':playedMs,'bufferMs':bufferMs,'interruptions':interruptions,'runtimeFailures':runtimeFailures};
+    'playedMs':playedMs,'bufferMs':bufferMs,'interruptions':interruptions,'runtimeFailures':runtimeFailures,
+    'frames':frames,'dropped':dropped,'failureStreak':failureStreak};
   SourceObservation record(PlaybackQualityResult sample,int now){
     final retain=attempts>=100?99:attempts;
     int decay(int n)=>attempts>retain&&attempts>0?(n*retain/attempts).round():n;
@@ -114,17 +121,20 @@ class SourceObservation {
       updatedAt:now,playedMs:(decay(playedMs)+sample.playedMs).clamp(0,360000000).toInt(),
       bufferMs:(decay(bufferMs)+sample.bufferMs).clamp(0,360000000).toInt(),
       interruptions:(decay(interruptions)+sample.interruptions).clamp(0,100000).toInt(),
+      frames:(decay(frames)+sample.frames).clamp(0,100000000).toInt(),
+      dropped:(decay(dropped)+sample.dropped).clamp(0,100000000).toInt(),
+      failureStreak:sample.failed?math.min(10,failureStreak+1):0,
       runtimeFailures:decay(runtimeFailures)+(sample.success&&sample.failed?1:0));
   }
 }
 
 class PlaybackQualityResult {
   const PlaybackQualityResult({required this.success,this.failed=false,this.height,this.width,this.startMs,
-    this.stream,this.playedMs=0,this.bufferMs=0,this.interruptions=0});
+    this.stream,this.playedMs=0,this.bufferMs=0,this.interruptions=0,this.frames=0,this.dropped=0});
   final bool success,failed;
   final int? height,width,startMs;
   final StreamQuality? stream;
-  final int playedMs,bufferMs,interruptions;
+  final int playedMs,bufferMs,interruptions,frames,dropped;
 }
 
 /// One actual playback attempt. Opening a URL is not a success: the video

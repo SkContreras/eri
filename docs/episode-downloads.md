@@ -45,11 +45,17 @@ en modo ahorro de datos usa la de menor consumo. Esto no constituye una
 comparación visual exhaustiva entre todas las extensiones. En un MP4 directo,
 la calidad es la del archivo que devuelve la fuente.
 
-Cada descarga HLS puede solicitar hasta dos fragmentos a la vez. En ahorro
-de datos se solicita uno por vez. Los fragmentos comparten el límite de
-espacio y conservan el orden de la lista aunque lleguen en otro orden. Si
-uno falla, Eri cierra las peticiones pendientes y espera a que terminen las
-escrituras antes de probar otro servidor.
+Las descargas comparten un máximo de dos peticiones simultáneas por origen,
+incluidas las redirecciones a un mismo CDN. En ahorro de datos cada tarea HLS
+solicita un fragmento a la vez. Los fragmentos comparten la cuota de espacio
+y conservan el orden de la lista aunque terminen en otro orden.
+
+Ante HTTP 429 o 503, Eri respeta las indicaciones de `Retry-After` en segundos
+o fecha HTTP. Si la espera supera 30 segundos, deja libre la tarea para
+probar otra fuente o reintentar más tarde. Tras la espera limita temporalmente
+ese origen a una petición a la vez durante 30 segundos. Cada petición permite
+como máximo un reintento automático. Las páginas web externas administran
+sus propias conexiones.
 
 ## Transporte y almacenamiento
 
@@ -77,7 +83,15 @@ escrituras antes de probar otro servidor.
 
 MP4 puede reanudar un parcial únicamente cuando coinciden el destino exacto,
 ETag fuerte, rango, longitud y hash local. Si faltan esas condiciones, se
-reinicia sin mezclar archivos diferentes. HLS reinicia al reintentar.
+reinicia sin mezclar archivos diferentes. Una respuesta 429 o 503 conserva
+el rango solicitado al reintentar.
+
+En HLS VOD, una pausa o un fallo de red permite conservar los fragmentos
+completos de la última fuente intentada. Al reanudar se vuelve a consultar la
+lista. Si coinciden la solicitud, la dirección efectiva y el contenido de la
+lista, se comprueban el tamaño y el SHA-256 de cada fragmento guardado. Eri
+vuelve a solicitar solo los ausentes o dañados. Un cambio de fuente o de
+lista descarta los fragmentos anteriores. Cancelar elimina el avance.
 
 El cierre normal pausa la cola. Una extensión puede marcar
 `downloadLocatorStable: true` si su identificador de episodio es público y
