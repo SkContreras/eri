@@ -3,6 +3,7 @@ import 'package:jiruhub/data/services/music_anime_navigation.dart';
 import 'package:jiruhub/models/extension.dart' show ExtensionType;
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
+import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/controllers/music_discovery.dart';
 import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/data/services/music_playlists.dart';
@@ -128,7 +129,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   static const _maxLibraryWidth = 1920.0;
   final _library = MusicLibrary.shared;
   final _lists = MusicPlaylists(JiruHubStorage.settings);
-  late final _player = widget.player ?? MusicController(preferVideo: true);
+  late final MusicController _player;
+  late final bool _shared;
   late final _discovery = MusicDiscovery(widget.catalog ?? MusicCatalog());
   final _search = TextEditingController();
   final _scroll = ScrollController();
@@ -168,6 +170,15 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   @override
   void initState() {
     super.initState();
+    final active = widget.player == null
+        ? MusicWorkspace.playerOf(context)
+        : null;
+    _shared = active != null;
+    _player = widget.player ?? active ?? MusicController(preferVideo: true);
+    if (_shared) {
+      _permission = AnimeThemesProvider.permissionEpoch;
+      _customQueue = _player.queue.isNotEmpty;
+    }
     WidgetsBinding.instance.addObserver(this);
     windowManager.addListener(this);
     _settings = Listenable.merge([
@@ -192,7 +203,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     if (volume is num) unawaited(_player.setVolume(volume.toDouble()));
     _player.relatedAtEnd = (track) =>
         _selection?.key == track.key &&
-            _visible &&
+            (_visible || _shared && _discovery.details?.key == track.key) &&
             _foreground &&
             AnimeThemesProvider.enabled
         ? _discovery.related
@@ -651,8 +662,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final current = TickerMode.valuesOf(context).enabled;
-    if (!current && _routeCurrent) {
+    final current =
+        TickerMode.valuesOf(context).enabled &&
+        MusicWorkspace.visibleOf(context);
+    if (!_shared && !current && _routeCurrent) {
       scheduleMicrotask(() {
         if (mounted && !_routeCurrent) unawaited(_player.stop());
       });
@@ -679,15 +692,18 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     } else {
       _discovery.cancel();
     }
-    if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
+    if (state == AppLifecycleState.detached ||
+        !_shared &&
+            (state == AppLifecycleState.hidden ||
+                state == AppLifecycleState.paused)) {
       unawaited(_player.stop());
     }
   }
 
   @override
-  void onWindowMinimize() => unawaited(_player.stop());
+  void onWindowMinimize() {
+    if (!_shared) unawaited(_player.stop());
+  }
 
   @override
   void dispose() {
@@ -702,7 +718,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _discovery.dispose();
     _player.relatedAtEnd = null;
     _player.removeListener(_trackChanged);
-    _player.dispose();
+    if (!_shared) _player.dispose();
     super.dispose();
   }
 
@@ -1416,7 +1432,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
             'No exact match found. Search your extensions for this title.',
           ),
         );
-        await _player.stop();
+        if (!_shared) await _player.stop();
         if (mounted && current())
           await SearchPage.openWork(
             title,
@@ -1437,7 +1453,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
           ),
         );
       }
-      await _player.stop();
+      if (!_shared || direct) await _player.stop();
       if (!mounted || !current()) return;
       await DetailPage.open(
         context,
@@ -2220,6 +2236,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
 
   @override
   Widget build(BuildContext context) {
+    // The offstage library has no video widget, image grid or frame sampler.
+    // The desktop mini player owns the only visible surface while away.
+    if (_shared && !_routeCurrent) return const SizedBox.shrink();
     final track = _selection;
     _profile = HomePerformanceProfile.parse(
       JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),

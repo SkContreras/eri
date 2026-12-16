@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/views/community/social_bar.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
@@ -97,7 +98,13 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
                       onSelect: _go,
                     );
                   }),
-                  Expanded(child: widget.child),
+                  Expanded(
+                    child: MusicWorkspace(
+                      libraryVisible: musicLibraryVisible(router),
+                      openLibrary: () => _go(desktopTabs.indexOf('/music')),
+                      child: widget.child,
+                    ),
+                  ),
                 ],
               ),
             ),

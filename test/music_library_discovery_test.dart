@@ -16,13 +16,15 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/music_library_page.dart';
+import 'package:jiruhub/views/widgets/music/music_workspace.dart';
+import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/music_playback.dart'
+    show MusicVideoOutput, MusicVideoSurface;
 import 'music_controller_test.dart' show ControlledMusicPlayer;
 
 class _Box extends Fake implements Box<dynamic> {
-  final store = <dynamic, dynamic>{
-    SettingKey.language: 'es',
-    SettingKey.animeThemesEnabled: true,
-  };
+  final store = <dynamic, dynamic>{};
   final changes = StreamController<BoxEvent>.broadcast(sync: true);
   @override
   bool get isOpen => true;
@@ -37,6 +39,22 @@ class _Box extends Fake implements Box<dynamic> {
 
   @override
   Stream<BoxEvent> watch({dynamic key}) => changes.stream;
+}
+
+class _VideoBackend extends ControlledMusicPlayer
+    implements MusicVideoOutput, MusicVideoSurface {
+  @override
+  Widget get surface =>
+      const ColoredBox(key: ValueKey('test-video'), color: Colors.blue);
+  @override
+  Future<void> setVideoEnabled(bool value) async {
+    calls.add('video:$value');
+  }
+
+  @override
+  Future<void> setMuted(bool muted) async {}
+  @override
+  void cancelLoad() {}
 }
 
 class _Catalog extends MusicCatalog {
@@ -85,12 +103,23 @@ class _Catalog extends MusicCatalog {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory temp;
+  final box = _Box();
+  setUp(() {
+    box.store
+      ..clear()
+      ..addAll({
+        SettingKey.language: 'es',
+        SettingKey.animeThemesEnabled: true,
+      });
+  });
   setUpAll(() async {
+    JiruHubStorage.settings = box;
     temp = await Directory.systemTemp.createTemp('eri-music-ui-');
     Hive.init(temp.path);
     await Hive.openLazyBox<dynamic>('anime_themes_v1');
   });
   tearDownAll(() async {
+    await box.changes.close();
     await Hive.close();
     await temp.delete(recursive: true);
   });
@@ -98,8 +127,6 @@ void main() {
     'catalog, track links, playback, favorites, playlist and consent revocation',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
-      final box = _Box();
-      JiruHubStorage.settings = box;
       final catalog = _Catalog();
       final backends = <ControlledMusicPlayer>[];
       final player = MusicController(
@@ -248,7 +275,175 @@ void main() {
       expect(find.byKey(const ValueKey('music-stage-play')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
-      await box.changes.close();
+    },
+  );
+  testWidgets(
+    'tabs hand off one decoder, audio-only and close preserve the playing queue',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final backends = <_VideoBackend>[];
+      final isolation = PlaybackIsolation();
+      final player = MusicController(
+        preferVideo: true,
+        allowYouTube: false,
+        isolation: isolation,
+        createSource: (source) {
+          expect(source, MusicSource.video);
+          final backend = _VideoBackend();
+          backends.add(backend);
+          return backend;
+        },
+      );
+      final catalog = _Catalog();
+      const channel = MethodChannel('window_manager');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      Get.put(PaletteController());
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+        Get.reset();
+      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 820);
+      final active = ValueNotifier<bool>(true);
+      final tracks = [
+        for (var i = 0; i < 3; i++)
+          AnimeTheme(
+            id: 'demo-$i',
+            entryId: 500 + i,
+            aniListId: 777 + i,
+            slug: 'OP',
+            type: 'OP',
+            title: 'Canción larga $i',
+            artists: const ['Artista'],
+            videoUrl: 'https://v.animethemes.moe/Sample-OP$i.webm',
+          ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: rootNavigatorKey,
+          theme: ThemeData.dark(useMaterial3: true),
+          localizationsDelegates: [I18nUtils.flutterI18nDelegate],
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: active,
+              builder: (context, visible, _) => MusicWorkspace(
+                player: player,
+                libraryVisible: visible,
+                openLibrary: () => active.value = true,
+                child: RetainedTabs(
+                  index: visible ? 8 : 0,
+                  retain: const {0, 8},
+                  child: visible
+                      ? MusicLibraryPage(catalog: catalog)
+                      : const Text('Inicio'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The visualization keeps ticking as long as music is playing.
+      Future<void> settleFrames() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      player.setQueue(tracks);
+      await player.play(1);
+      await settleFrames();
+      final backend = backends.single;
+      backend.durationEvents.add(const Duration(seconds: 90));
+      backend.positionEvents.add(const Duration(seconds: 38));
+      await settleFrames();
+      final surface = find.byKey(
+        const ValueKey('test-video'),
+        skipOffstage: false,
+      );
+      expect(surface, findsOneWidget);
+      final mini = find.byKey(const ValueKey('music-mini'));
+      expect(mini, findsNothing);
+      Future<void> tap(String name) async {
+        await tester.tap(find.byKey(ValueKey('music-mini-$name')));
+        await settleFrames();
+      }
+
+      active.value = false;
+      await settleFrames();
+      expect(mini, findsOneWidget);
+      expect(surface, findsOneWidget);
+      expect(player.playing, isTrue);
+      expect(player.currentIndex, 1);
+      expect(player.position.inSeconds, 38);
+      final start = tester.getTopLeft(mini);
+      await tester.drag(mini, const Offset(-120, -50));
+      await settleFrames();
+      expect(tester.getTopLeft(mini).dx, lessThan(start.dx));
+      await tap('play');
+      expect(player.playing, isFalse);
+      await tap('play');
+      expect(player.playing, isTrue);
+      await tap('mode');
+      expect(box.store[SettingKey.musicFloating], 'audio');
+      expect(backend.calls.last, 'video:false');
+      expect(surface, findsNothing);
+      expect(player.position.inSeconds, 38);
+      expect(backends, hasLength(1));
+      await tap('open');
+      expect(surface, findsOneWidget);
+      expect(mini, findsNothing);
+      expect(backend.calls.last, 'video:true');
+      expect(player.position.inSeconds, 38);
+      expect(backend.calls.where((c) => c.startsWith('open:')), hasLength(1));
+      active.value = false;
+      await settleFrames();
+      await tap('next');
+      expect(player.currentIndex, 2);
+      expect(backends.last.calls, contains('video:false'));
+      await tap('previous');
+      expect(player.currentIndex, 1);
+      await tap('mode');
+      expect(box.store[SettingKey.musicFloating], 'video');
+      expect(surface, findsOneWidget);
+      await tap('close');
+      expect(mini, findsNothing);
+      expect(player.queue, orderedEquals(tracks));
+      expect(player.currentIndex, 1);
+      expect(backends.last.calls, contains('dispose'));
+      expect(isolation.previewReserved, isFalse);
+      active.value = true;
+      await settleFrames();
+      await player.play(1);
+      await box.put(SettingKey.musicFloating, 'pause');
+      active.value = false;
+      await settleFrames();
+      expect(player.playing, isFalse);
+      expect(mini, findsNothing);
+      expect(player.currentIndex, 1);
+      await box.put(SettingKey.musicFloating, 'audio');
+      await settleFrames();
+      expect(mini, findsOneWidget);
+      await tap('play');
+      final episode = isolation.reserveEpisode();
+      await episode.ready;
+      await settleFrames();
+      expect(mini, findsNothing);
+      expect(player.state, MusicPlaybackState.idle);
+      expect(player.queue, orderedEquals(tracks));
+      episode.release();
+      await box.put(SettingKey.animeThemesEnabled, false);
+      await settleFrames();
+      expect(player.enabled, isFalse);
+      expect(player.queue, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      active.dispose();
+      isolation.dispose();
     },
   );
 }

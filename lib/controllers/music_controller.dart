@@ -19,8 +19,8 @@ enum MusicPlaybackState { idle, loading, playing, paused }
 
 enum MusicPlaybackIssue { disabled, busy, unavailable, failed }
 
-/// Audio for one detail page. Loading a queue or changing tabs never starts
-/// playback. Dispose the controller with the page, rather than with its tab.
+/// Owned by the desktop session for the library, or by one anime detail.
+/// Loading a queue or switching views never starts playback.
 class MusicController extends ChangeNotifier {
   MusicController({
     MusicPlaybackFactory? createPlayer,
@@ -46,6 +46,39 @@ class MusicController extends ChangeNotifier {
   final MusicSourceFactory _createPlayer;
   final bool preferVideo, _allowYouTube;
   bool _youtubeSurfaceFits = true;
+  bool _floating = false, _audioOnly = false;
+
+  /// The same decoder and playback lease follow the user through desktop
+  /// tabs. Embedded web players cannot play outside their visible page.
+  Future<void> setFloating(bool floating, {bool audioOnly = false}) async {
+    if (_disposed) return;
+    _floating = floating;
+    if (floating &&
+        _source == MusicSource.youtube &&
+        _state != MusicPlaybackState.idle) {
+      _audioOnly = audioOnly;
+      return stop();
+    }
+    final suppress = floating && audioOnly;
+    if (_audioOnly == suppress) return;
+    _audioOnly = suppress;
+    final player = _player;
+    if (player is! MusicVideoOutput || _source != MusicSource.video) return;
+    final generation = _generation;
+    await _enqueue(() async {
+      if (!_current(generation) ||
+          !identical(_player, player) ||
+          suppress != _audioOnly) {
+        return;
+      }
+      try {
+        await (player as MusicVideoOutput).setVideoEnabled(!suppress);
+      } catch (_) {
+        if (_current(generation)) _fail();
+      }
+    });
+  }
+
   bool _muted = false;
   double _volume = 100;
   double get volume => _volume;
@@ -74,6 +107,7 @@ class MusicController extends ChangeNotifier {
     if (!playing ||
         !_current(generation) ||
         _source != MusicSource.video ||
+        _audioOnly ||
         player is! MusicFrameSampler) {
       return null;
     }
@@ -106,7 +140,7 @@ class MusicController extends ChangeNotifier {
       MusicSource.audio => AnimeTheme.trustedMediaUri(theme.audioUrl),
       MusicSource.video => _videoUri(theme),
       MusicSource.youtube =>
-        _allowYouTube && theme.youtubeId != null
+        !_floating && _allowYouTube && theme.youtubeId != null
             ? Uri.https('www.youtube.com', '/watch', {'v': theme.youtubeId})
             : null,
     };
@@ -383,7 +417,16 @@ class MusicController extends ChangeNotifier {
           await _disposePlayer();
           return;
         }
+        if (_audioOnly &&
+            selected == MusicSource.video &&
+            player is MusicVideoOutput) {
+          await (player as MusicVideoOutput).setVideoEnabled(false);
+        }
         await _setBackendVolume(player);
+        if (!_current(generation)) {
+          await _disposePlayer();
+          return;
+        }
         await player.play();
         if (!_current(generation)) {
           await _disposePlayer();

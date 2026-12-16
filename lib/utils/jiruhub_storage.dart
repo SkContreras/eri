@@ -394,6 +394,7 @@ class SettingKey {
   static const musicFavorites = 'SameeriMusicFavoritesV1';
   static const musicPlaylists = 'SameeriMusicPlaylistsV1';
   static const musicAutoplay = 'SameeriMusicAutoplay';
+  static const musicFloating = 'SameeriMusicFloating';
   static const musicVolume = 'SameeriMusicVolume';
   static const homeRotation = 'SameeriHomeRotation';
   static const homeAnimations = 'SameeriHomeAnimations';

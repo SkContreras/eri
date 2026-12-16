@@ -36,6 +36,11 @@ abstract interface class MusicFrameSampler {
   Future<Uint8List?> sampleFrame();
 }
 
+/// Turn decoding off on the active track without reopening or seeking it.
+abstract interface class MusicVideoOutput {
+  Future<void> setVideoEnabled(bool enabled);
+}
+
 abstract interface class MusicVideoSurface {
   Widget? get surface;
   Future<void> setMuted(bool muted);
@@ -58,6 +63,7 @@ class MediaKitMusicBackend
         MusicPlaybackBackend,
         MusicVideoSurface,
         MusicFrameSampler,
+        MusicVideoOutput,
         MusicVolume {
   MediaKitMusicBackend({bool video = false})
     : _player = Player(
@@ -79,6 +85,15 @@ class MediaKitMusicBackend
 
   @override
   Widget? get surface => _surface;
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {
+    if (_surface != null) {
+      await _player.setVideoTrack(
+        enabled ? VideoTrack.auto() : VideoTrack.no(),
+      );
+    }
+  }
+
   @override
   Future<Uint8List?> sampleFrame() async {
     final platform = _player.platform;

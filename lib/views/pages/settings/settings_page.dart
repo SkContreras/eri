@@ -575,6 +575,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             const SizedBox(height: 10),
+            if (!Platform.isAndroid && !Platform.isIOS)
+              SettingsRadiosTile<String>(
+                key: const ValueKey('settings-floating-music'),
+                title: _t('Música al cambiar de pestaña', 'Music when switching tabs'),
+                buildSubtitle: () => _t(
+                  'El minirreproductor mantiene la canción y la cola. Solo audio desactiva el vídeo para ahorrar recursos.',
+                  'The mini player keeps your song and queue. Audio only disables video to save resources.',
+                ),
+                itemNameValue: {
+                  _t('Vídeo flotante', 'Floating video'): 'video',
+                  _t('Solo audio', 'Audio only'): 'audio',
+                  _t('Pausar al salir', 'Pause when leaving'): 'pause',
+                },
+                buildGroupValue: () => _setting(SettingKey.musicFloating, 'video'),
+                applyValue: (value) => JiruHubStorage.setSetting(SettingKey.musicFloating, value),
+              ),
             SettingsSwitchTile(
               key: const ValueKey('settings-aniskip'),
               title: 'AniSkip',
