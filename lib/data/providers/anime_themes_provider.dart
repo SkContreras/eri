@@ -581,14 +581,16 @@ class AnimeThemesProvider {
       findAnimeByExternalSite(site: ANILIST, id: [$id]) {
         slug
         title { romaji english native }
-        year
+        year season
+        studios(first: 8) { nodes { slug name } }
+        series(first: 8) { nodes { slug name } }
         images(first: 15) { nodes { facet link } }
         resources(site: ANILIST, externalId: $id, first: 5) { nodes { site external_id: externalId } }
         animethemes(first: 100) {
           id slug type
           song {
-            title { romaji native }
-            performances { artist { name { main native } } }
+            id title { romaji native }
+            performances(first: 20) { artist { slug name { main native } } }
             resources(first: 15) { nodes { link } }
           }
           animethemeentries(first: 30) {
@@ -634,6 +636,9 @@ class AnimeThemesProvider {
               'slug': item['slug'],
               'title': item['title'],
               'year': item['year'],
+              'season': item['season'],
+              'studios': nodes(item['studios']),
+              'series': nodes(item['series']),
               'images': nodes(item['images']),
               'resources': nodes(item['resources']),
               if (item['animethemes'] case final List<Object?> themes)
@@ -646,7 +651,10 @@ class AnimeThemesProvider {
                         'type': theme['type'],
                         if (theme['song'] case final Map<Object?, Object?> song)
                           'song': {
+                            'id': song['id'],
                             'title': AnimeTheme.readAnimeTitle(song['title']),
+                            if (song['performances'] case final List<Object?> artists)
+                              'artistLinks': [for(final row in artists) if (row is Map) row['artist']],
                             if (song['performances']
                                 case final List<Object?> artists)
                               'artists': [
@@ -748,9 +756,16 @@ class AnimeThemesProvider {
     return (audio: audioUrl, video: videoUrl);
   }
 
+  /// Public catalog rows are already scoped to an AnimeThemes resource.
+  /// A missing AniList ID is valid only when there is an exact entry ID.
+  static List<AnimeTheme> parseCatalogAnime(Map<Object?, Object?> anime, {required bool allowNsfw}) {
+    final payload = _graphqlPayload({'data': {'findAnimeByExternalSite':[anime]}});
+    return _selectThemes(payload, aniListId:null, allowNsfw:allowNsfw).themes;
+  }
+
   static _Selection _selectThemes(
     Object? payload, {
-    required int aniListId,
+    required int? aniListId,
     required bool allowNsfw,
   }) {
     if (payload is! Map<Object?, Object?> || payload['anime'] is! List) {
@@ -768,18 +783,18 @@ class AnimeThemesProvider {
     var matched = false, filtered = false;
     final selected = <String, AnimeTheme>{};
     for (final anime in animeRows) {
-      if (anime is! Map || anime['resources'] is! List) {
+      if (anime is! Map || (aniListId != null && anime['resources'] is! List)) {
         incomplete = true;
         continue;
       }
-      final resources = anime['resources'] as List;
-      if (!resources.whereType<Map<Object?, Object?>>().any(
-        (resource) =>
-            AnimeTheme.text(resource['site'])?.toLowerCase() == 'anilist' &&
-            AnimeTheme.integer(resource['external_id']) == aniListId,
-      )) {
-        continue;
-      }
+      final resources = anime['resources'] as List? ?? const [];
+      final externalIds = <int>{
+        for (final resource in resources.whereType<Map<Object?, Object?>>())
+          if (AnimeTheme.text(resource['site'])?.toLowerCase() == 'anilist')
+            if (AnimeTheme.integer(resource['external_id']) case final int id when id > 0) id,
+      };
+      if (aniListId != null && !externalIds.contains(aniListId)) continue;
+      final externalId = aniListId ?? (externalIds.length == 1 ? externalIds.single : null);
       matched = true;
       final animeSlug = _slug(anime['slug']);
       final artwork = AnimeTheme.selectArtwork(anime['images']);
@@ -853,7 +868,12 @@ class AnimeThemesProvider {
         }
         final value = AnimeTheme(
           id: id.toString(),
-          aniListId: aniListId,
+          aniListId: externalId,
+          songId: AnimeTheme.integer(song['id']),
+          season: AnimeTheme.readSeason(anime['season']),
+          artistLinks: MusicEntity.list(MusicEntityType.artist, song['artistLinks']),
+          studios: MusicEntity.list(MusicEntityType.studio, anime['studios']),
+          series: MusicEntity.list(MusicEntityType.series, anime['series']),
           slug: slug,
           type: AnimeTheme.text(theme['type']) ?? '',
           title: AnimeTheme.text(song['title']) ?? slug,
@@ -877,6 +897,7 @@ class AnimeThemesProvider {
           youtubeResourceUrl: youtube,
           spotifyResourceUrl: spotify,
         );
+        if (aniListId == null && (value.entryId == null || animeSlug == null)) continue;
         selected[value.key] = value;
       }
     }

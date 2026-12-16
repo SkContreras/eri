@@ -272,7 +272,7 @@
     "export-log-subtitle": "Exportar archivo de registros",
     "advanced": "Avanzado",
     "anime-themes": "Música de AnimeThemes",
-    "anime-themes-description": "Permite consultar openings y endings enviando a AnimeThemes el ID de AniList de la temporada que abras en Música. El audio solo se carga al pulsar reproducir. YouTube y Spotify abren el navegador. Al desactivar, se detiene la música y se elimina su caché.",
+    "anime-themes-description": "Permite buscar y reproducir música. AnimeThemes recibe tus búsquedas y los identificadores del catálogo y de AniList. Para mostrar miniaturas se cargan portadas y fragmentos de vídeo. Tú eliges si se reproduce la siguiente canción. Al desactivar se detiene la música y se borra su caché.",
     "anime-themes-attribution": "Openings y endings proporcionados por AnimeThemes. Servicio independiente; consulta su sitio para los créditos de cada tema."
   },
   "external-player-launching": "Lanzando {player}",
@@ -397,7 +397,7 @@
     "tracker": "Siguiendo",
     "music": "Música",
     "music-consent-title": "Escucha openings y endings",
-    "music-consent": "AnimeThemes recibirá el identificador de esta temporada para buscar sus temas. Se carga una parte breve de cada vídeo visible para preparar su miniatura. El audio se carga al pulsar reproducir. YouTube y Spotify se abren en el navegador.",
+    "music-consent": "AnimeThemes recibirá el ID de AniList de esta temporada y las búsquedas que hagas en la biblioteca. Las miniaturas usan portadas y fragmentos breves de vídeo. El audio comienza al pulsar reproducir. El avance automático es opcional.",
     "music-enable": "Activar",
     "music-later": "Ahora no",
     "music-loading": "Buscando temas…",

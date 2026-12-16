@@ -47,6 +47,12 @@ class MusicController extends ChangeNotifier {
   final bool preferVideo, _allowYouTube;
   bool _youtubeSurfaceFits = true;
   bool _muted = false;
+  double _volume = 100;
+  double get volume => _volume;
+
+  /// Supplied only by the music library. The detail page never starts a
+  /// new song without an explicit action.
+  Iterable<AnimeTheme> Function(AnimeTheme)? relatedAtEnd;
   bool _autoAdvance = false, _repeat = false;
   MusicSource? _source;
   Widget? _surface;
@@ -121,16 +127,35 @@ class MusicController extends ChangeNotifier {
       .where((source) => source != MusicSource.youtube || _youtubeSurfaceFits)
       .firstOrNull;
 
-  Future<void> toggleMute() async {
+  Future<void> toggleMute() {
     _muted = !_muted;
+    if (!_muted && _volume == 0) _volume = 75;
+    return _applyVolume();
+  }
+
+  Future<void> setVolume(double value) {
+    if (!value.isFinite) return Future.value();
+    _volume = value.clamp(0.0,100.0);
+    _muted = _volume == 0;
+    return _applyVolume();
+  }
+
+  Future<void> _setBackendVolume(MusicPlaybackBackend backend) async {
+    if (backend is MusicVolume) {
+      await (backend as MusicVolume).setVolume(_muted ? 0 : _volume);
+    } else if (backend is MusicVideoSurface) {
+      await (backend as MusicVideoSurface).setMuted(_muted);
+    }
+  }
+
+  Future<void> _applyVolume() async {
     final player = _player;
     _notify();
-    if (player is! MusicVideoSurface) return;
-    final backend = player as MusicVideoSurface;
+    if (player == null) return;
     final generation = _generation;
     await _enqueue(() async {
       if (_current(generation) && identical(_player, player)) {
-        await backend.setMuted(_muted);
+        await _setBackendVolume(player);
       }
     });
   }
@@ -252,8 +277,28 @@ class MusicController extends ChangeNotifier {
     }
   }
 
-  /// The only entry point that allocates a player. It is called by a user
-  /// action; queue completion does not automatically start another song.
+  Future<void> _advance() async {
+    final theme = current;
+    if (theme == null || !_enabled || !_autoAdvance || _disposed) return;
+    // Never switch to a third-party web player as a side effect of autoplay.
+    MusicSource? automatic(AnimeTheme other) => sourcesFor(other)
+        .where((s) => s != MusicSource.youtube).firstOrNull;
+    for (var i = _index! + 1; i < _queue.length; i++) {
+      final via = automatic(_queue[i]);
+      if (via != null) return play(i, via: via);
+    }
+    final additions = relatedAtEnd?.call(theme);
+    if (additions == null || _queue.length >= 500) return;
+    final known = _queue.map((e) => e.key).toSet();
+    final next = additions.where((e) => !e.spoiler && known.add(e.key) && automatic(e) != null).firstOrNull;
+    if (next == null) return;
+    setQueue([..._queue,next]);
+    if (_autoAdvance && current?.key == theme.key && _completed) {
+      await play(_queue.length - 1, via: automatic(next));
+    }
+  }
+
+  /// The only allocation path. Automatic transitions require explicit opt-in.
   Future<void> play(int index, {MusicSource? via}) async {
     if (_disposed || _isolation.shutdown.isShuttingDown) return;
     if (!_enabled) {
@@ -333,7 +378,7 @@ class MusicController extends ChangeNotifier {
           await _disposePlayer();
           return;
         }
-        await visual?.setMuted(_muted);
+        await _setBackendVolume(player);
         await player.play();
         if (!_current(generation)) {
           await _disposePlayer();
@@ -465,7 +510,7 @@ class MusicController extends ChangeNotifier {
         if (_repeat) {
           unawaited(play(_index!, via: _source));
         } else if (_autoAdvance) {
-          unawaited(next());
+          unawaited(_advance());
         }
       }),
       player.errors.listen((_) {

@@ -292,7 +292,7 @@
     "export-log-subtitle": "Export log file",
     "advanced": "Advanced",
     "anime-themes": "AnimeThemes music",
-    "anime-themes-description": "Allows opening and ending theme lookups by sending AnimeThemes the AniList ID of the season you open in Music. Audio only loads when you press play. YouTube and Spotify open the browser. Turning this off stops music and removes its cache.",
+    "anime-themes-description": "Enables music search and playback. AnimeThemes receives your searches, catalog IDs and AniList IDs. Thumbnails use covers and short video clips. You choose whether the next track plays automatically. Turning this off stops music and clears its cache.",
     "anime-themes-attribution": "Opening and ending themes provided by AnimeThemes. Independent service; visit its website for each theme’s credits."
   },
   "external-player-launching": "Launching {player}",
@@ -417,7 +417,7 @@
     "tracker": "Tracking",
     "music": "Music",
     "music-consent-title": "Listen to openings and endings",
-    "music-consent": "AnimeThemes receives this season’s identifier to find its themes. A short part of each visible video loads to create its thumbnail. Audio loads when you press play. YouTube and Spotify open in your browser.",
+    "music-consent": "AnimeThemes receives this season’s AniList ID and searches you make in the library. Thumbnails use covers and short video clips. Audio starts when you press play. Automatic track advance is optional.",
     "music-enable": "Enable",
     "music-later": "Not now",
     "music-loading": "Finding themes…",

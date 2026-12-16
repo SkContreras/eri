@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:jiruhub/services/media/music_playback.dart' show MusicFrameSampler;
+import 'package:jiruhub/services/media/music_playback.dart' show MusicFrameSampler, MusicVolume;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
@@ -97,7 +97,89 @@ class _SamplingBackend extends ControlledMusicPlayer implements MusicFrameSample
   Future<Uint8List?> sampleFrame() => sample.future;
 }
 
+class _AdjustablePlayer extends ControlledMusicPlayer implements MusicVolume {
+  final volume = <double>[];
+
+  @override
+  Future<void> setVolume(double percent) async {
+    volume.add(percent);
+  }
+}
+
 void main() {
+  test('the library extends a completed queue only with new native tracks', () async {
+    final gate = PlaybackIsolation();
+    final players = <ControlledMusicPlayer>[];
+    final sources = <MusicSource>[];
+    const web = AnimeTheme(
+      id: 'web', aniListId: 3, slug: 'OP', title: 'Web',
+      youtubeResourceUrl: 'https://youtu.be/abcdefghijk',
+    );
+    final music = MusicController(
+      isolation: gate,
+      enabled: true,
+      allowYouTube: true,
+      createSource: (source) {
+        sources.add(source);
+        final player = ControlledMusicPlayer();
+        players.add(player);
+        return player;
+      },
+    )..setQueue([song('1'), web]);
+    music.relatedAtEnd = (current) => [current, web, song('1'), song('2')];
+    await music.play(0);
+    players.first.completedEvents.add(true);
+    await settle();
+    expect(music.current?.id, '1');
+    expect(music.queue, hasLength(2));
+    music.setAutoAdvance(true);
+    await music.play(0);
+    players.first.completedEvents.add(true);
+    await settle();
+    expect(music.current?.id, '2');
+    expect(music.queue.map((e) => e.id), ['1', 'web', '2']);
+    players.last.completedEvents.add(true);
+    await settle();
+    expect(sources, [MusicSource.audio, MusicSource.audio]);
+    expect(music.queue, hasLength(3));
+    await music.close();
+    music.dispose();
+    gate.dispose();
+  });
+
+  test('volume survives mute, backend changes and invalid input', () async {
+    final gate = PlaybackIsolation();
+    final players = <_AdjustablePlayer>[];
+    final music = MusicController(
+      isolation: gate,
+      enabled: true,
+      createPlayer: () {
+        final player = _AdjustablePlayer();
+        players.add(player);
+        return player;
+      },
+    )..setQueue([song('1'), song('2')]);
+    await music.setVolume(35);
+    await music.play(0);
+    expect(players.first.volume.last, 35);
+    await music.toggleMute();
+    expect(players.first.volume.last, 0);
+    await music.next();
+    expect(players.last.volume.last, 0);
+    await music.toggleMute();
+    await music.setVolume(double.nan);
+    expect(players.last.volume.last, 35);
+    await music.setVolume(130);
+    expect(players.last.volume.last, 100);
+    await music.setVolume(-1);
+    expect(music.muted, isTrue);
+    await music.toggleMute();
+    expect(players.last.volume.last, greaterThan(0));
+    await music.close();
+    music.dispose();
+    gate.dispose();
+  });
+
   test('a repeat tap during native initialization opens the track only once', () async {
     final isolation = PlaybackIsolation();
     final backend = ControlledMusicPlayer();

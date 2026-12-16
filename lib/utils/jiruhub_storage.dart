@@ -390,6 +390,9 @@ class SettingKey {
   static const discoverOnlineMetadata = 'SameeriDiscoverOnlineMetadata';
   static const animeThemesEnabled = 'SameeriAnimeThemesEnabled';
   static const musicFavorites = 'SameeriMusicFavoritesV1';
+  static const musicPlaylists = 'SameeriMusicPlaylistsV1';
+  static const musicAutoplay = 'SameeriMusicAutoplay';
+  static const musicVolume = 'SameeriMusicVolume';
   static const homeRotation = 'SameeriHomeRotation';
   static const homeAnimations = 'SameeriHomeAnimations';
   static const homeRecommendationCount = 'SameeriHomeRecommendationCount';

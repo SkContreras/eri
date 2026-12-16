@@ -1,3 +1,47 @@
+/// A navigable public catalog link. Never pass a display label as an ID.
+enum MusicEntityType { anime, artist, studio, series, playlist }
+
+class MusicEntity {
+  const MusicEntity(this.type,this.slug,this.name,{this.subtitle,this.artworkUrl});
+  final MusicEntityType type;
+  final String slug, name;
+  final String? subtitle, artworkUrl;
+  String get key => '${type.name}/$slug';
+  static String? readSlug(Object? raw) {
+    final text=AnimeTheme.text(raw);
+    return text!=null && text.length<=200 && RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(text) ? text : null;
+  }
+
+  static MusicEntity? read(MusicEntityType type, Object? value) {
+    if (value is! Map) return null;
+    final playlist = type == MusicEntityType.playlist;
+    final slug = readSlug(playlist ? value['id'] : value['slug']);
+    final label = value['name'] ?? value['title'];
+    final name = label is Map ? AnimeTheme.text(label['main']) ?? AnimeTheme.readAnimeTitle(label) : AnimeTheme.text(label);
+    if (slug == null || name == null || name.length>350 || (playlist && value['visibility']!='PUBLIC')) return null;
+    final alt = label is Map ? AnimeTheme.text(label['native']) : AnimeTheme.text(value['subtitle']);
+    final images=value['images'];
+    final art = AnimeTheme.selectArtwork(images is Map ? images['nodes']:images);
+    return MusicEntity(type,slug,name,subtitle:alt==name?null:alt,
+        artworkUrl:art ?? AnimeTheme.artworkUri(AnimeTheme.text(value['artworkUrl']))?.toString());
+  }
+
+  static List<MusicEntity> list(MusicEntityType type, Object? values) {
+    final rows=values is Map ? values['nodes'] : values;
+    if(rows is! List) return const [];
+    final result=<String,MusicEntity>{};
+    for(final item in rows.take(50)) {
+      final link=read(type, item);
+      if(link!=null) result[link.key]=link;
+    }
+    return List.unmodifiable(result.values);
+  }
+
+  Map<String,Object?> toJson()=>{'name':name,'slug':slug,
+    if(subtitle!=null)'subtitle':subtitle,
+    if(artworkUrl!=null)'artworkUrl':artworkUrl};
+}
+
 /// One safe, spoiler-free opening or ending entry from AnimeThemes.
 /// Browser destinations are deliberately separate from the audio destination.
 class AnimeTheme {
@@ -16,6 +60,11 @@ class AnimeTheme {
     this.animeTitle,
     this.animeYear,
     this.episodes,
+    this.season,
+    this.songId,
+    this.artistLinks = const [],
+    this.studios = const [],
+    this.series = const [],
     this.spoiler = false,
     this.nsfw = false,
     this.youtubeResourceUrl,
@@ -29,7 +78,21 @@ class AnimeTheme {
   final String? audioUrl, videoUrl, pageUrl, episodes;
   final String? artworkUrl;
   final String? animeTitle;
-  final int? animeYear;
+  final int? animeYear, songId;
+  final String? season;
+  final List<MusicEntity> artistLinks, studios, series;
+  MusicEntity? get anime {
+    final path = trustedMediaUri(pageUrl)?.pathSegments;
+    if (path == null || path.length < 2 || path.first != 'anime') return null;
+    final slug = MusicEntity.readSlug(path[1]);
+    final name = displayAnimeTitle;
+    if (slug == null || name == null) return null;
+    return MusicEntity(MusicEntityType.anime, slug, name, artworkUrl:artworkUrl);
+  }
+  static String? readSeason(Object? raw) {
+    final text=AnimeTheme.text(raw)?.toUpperCase();
+    return const {'WINTER','SPRING','SUMMER','FALL'}.contains(text) ? text : null;
+  }
   final bool spoiler, nsfw;
   final String? youtubeResourceUrl, spotifyResourceUrl;
 
@@ -195,6 +258,11 @@ class AnimeTheme {
     'animeTitle': animeTitle,
     'animeYear': animeYear,
     'episodes': episodes,
+    if (songId != null) 'songId': songId,
+    if (season != null) 'season': season,
+    if (artistLinks.isNotEmpty) 'artistLinks': [for(final e in artistLinks) e.toJson()],
+    if (studios.isNotEmpty) 'studios': [for(final e in studios) e.toJson()],
+    if (series.isNotEmpty) 'series': [for(final e in series) e.toJson()],
     'spoiler': spoiler,
     'nsfw': nsfw,
     'youtubeResourceUrl': youtubeResourceUrl,
@@ -238,6 +306,11 @@ class AnimeTheme {
       animeTitle: text(value['animeTitle']),
       animeYear: readAnimeYear(value['animeYear']),
       episodes: text(value['episodes']),
+      songId: integer(value['songId']),
+      season: readSeason(value['season']),
+      artistLinks: MusicEntity.list(MusicEntityType.artist, value['artistLinks']),
+      studios: MusicEntity.list(MusicEntityType.studio, value['studios']),
+      series: MusicEntity.list(MusicEntityType.series, value['series']),
       nsfw: value['nsfw'] == true,
       youtubeResourceUrl: youtubeUri(
         text(value['youtubeResourceUrl']),

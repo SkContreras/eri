@@ -25,6 +25,11 @@ abstract interface class MusicPlaybackBackend {
   Future<void> dispose();
 }
 
+/// Native backends can set a precise level. Web players expose mute only.
+abstract interface class MusicVolume {
+  Future<void> setVolume(double percent);
+}
+
 /// Only native video can lend pixels. Embedded players and audio don't need
 /// access to a window, screen capture permission or a second media stream.
 abstract interface class MusicFrameSampler {
@@ -48,7 +53,7 @@ FutureOr<MusicPlaybackBackend> createMusicPlayer(MusicSource source) async {
   return MediaKitMusicBackend(video: source == MusicSource.video);
 }
 
-class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, MusicFrameSampler {
+class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, MusicFrameSampler, MusicVolume {
   MediaKitMusicBackend({bool video = false})
     : _player = Player(
         configuration: const PlayerConfiguration(title: 'Sameeri — Music'),
@@ -100,6 +105,8 @@ class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, M
   Future<void> dispose() => _player.dispose();
   @override
   Future<void> setMuted(bool muted) => _player.setVolume(muted ? 0 : 100);
+  @override
+  Future<void> setVolume(double percent) => _player.setVolume(percent.clamp(0,100));
   @override
   void cancelLoad() {}
 }
