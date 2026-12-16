@@ -16,6 +16,7 @@ import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/discovery_response_cache.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/volume_space.dart';
 import 'package:path/path.dart' as p;
 
 class JiruHubStorage {
@@ -33,8 +34,11 @@ class JiruHubStorage {
   static const int _lastDatabaseVersion = 2;
   static late String _path;
 
-  static Future<void> ensureInitialized() async {
+  static Future<void> ensureInitialized({
+    Future<void> Function()? beforeDatabase,
+  }) async {
     _path = JiruHubDirectory.getDirectory;
+    if (Platform.isLinux) await checkProfileSpace(Directory(_path));
     // 初始化设置
     // The path is already resolved by JiruHubDirectory, including probe overrides.
     Hive.init(_path);
@@ -57,6 +61,7 @@ class JiruHubStorage {
     Future<void> openDatabase() async {
       // Check the version before creating default.isar. Old profiles must
       // finish their transaction before the main isolate opens the database.
+      await beforeDatabase?.call();
       final currentVersion = await getDatabaseVersion();
       if (currentVersion == 1) {
         await migrateV1ToV2(_path);
@@ -64,6 +69,8 @@ class JiruHubStorage {
       } else if (currentVersion != _lastDatabaseVersion) {
         throw FormatException('Unknown database version', currentVersion);
       }
+      // Hive housekeeping or migration may have consumed the last blocks.
+      if (Platform.isLinux) await checkProfileSpace(Directory(_path));
       opened = await Isar.open(schemas, directory: _path);
     }
 
@@ -121,6 +128,7 @@ class JiruHubStorage {
     if (testLibrary != null) {
       await Isar.initializeIsarCore(libraries: {Abi.current(): testLibrary});
     }
+    if (Platform.isLinux) await checkProfileSpace(Directory(directory));
     final db = Isar.openSync(
       schemas,
       directory: directory,

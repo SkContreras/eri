@@ -23,6 +23,7 @@ import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/utils/startup_options.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/volume_space.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/views/pages/debug_page.dart';
 import 'package:jiruhub/views/pages/main_page.dart';
@@ -109,8 +110,13 @@ void main(List<String> args) async {
         return id;
       });
       stderr.writeln('サメeri: initializing storage');
-      await JiruHubStorage.ensureInitialized();
-      MiruLog.enableFileLogging();
+      await JiruHubStorage.ensureInitialized(beforeDatabase: () async {
+        // The profile's logging preference is known now, before native Isar.
+        MiruLog.enableFileLogging();
+        logger.info('Opening local database');
+        stderr.writeln('サメeri: opening local database');
+        await MiruLog.flush();
+      });
     }
     await Future.wait<void>([
       openProfile(),
@@ -184,7 +190,17 @@ void main(List<String> args) async {
     } catch (error, stack) {
       logger.severe('Startup failed', error, stack);
       stderr.writeln('サメeri: startup failed: $error\n$stack');
-      runApp(_StartupScreen(error: error.toString()));
+      final message = diskIsFull(error)
+          ? const InsufficientProfileSpace().toString()
+          : error.toString();
+      runApp(_StartupScreen(error: message));
+      if (!Platform.isAndroid) {
+        try {
+          await windowManager.show();
+        } catch (_) {
+          // The window channel may itself be the source of a startup failure.
+        }
+      }
     }
   }, (error, stack) {
     logger.severe('Startup or unhandled error', error, stack);
@@ -419,7 +435,7 @@ class _StartupScreen extends StatelessWidget {
     title: 'サメeri', debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(),
     home: Scaffold(backgroundColor: const Color(0xff14172b),
-      body: Center(child: Padding(padding: const EdgeInsets.all(24),
+      body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Image.asset('assets/icon/sameeri.png', width: 96, height: 96, cacheWidth: 256),
           const SizedBox(height: 16),
