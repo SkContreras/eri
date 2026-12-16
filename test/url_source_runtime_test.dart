@@ -317,7 +317,8 @@ void main() {
           return _pages[address]!;
         });
 
-        final catalogue = await service.latest(1);
+        final catalogue = await service.probeUrlCatalog();
+        expect(requests, [_source, _series]);
         expect(catalogue.single.title, 'River & Forest');
         expect(catalogue.single.url, _series);
         expect(catalogue.single.cover, 'https://images.example/river.jpg');
@@ -418,10 +419,34 @@ void main() {
               '<meta property="og:image" content="/logo.jpg"></head>'
               '<body><div id="root"></div></body></html>';
         });
-        expect(await service.latest(1), isEmpty);
+        expect(await service.probeUrlCatalog(), isEmpty);
       } finally {
         await service.retire();
       }
+    },
+    skip: serviceSkip,
+  );
+
+  test(
+    'generic import in QuickJS rejects a listing with only unrelated watch links',
+    () async {
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      addTearDown(service.retire);
+      await service.ensureReady();
+      _replaceRequestBridge(service.runtime, (dynamic args) async {
+        if (args[0] == _source) return _pages[_source]!;
+        expect(args[0], _series);
+        return '<h1>River</h1><a href="/watch/other">Other series</a>';
+      });
+      expect(await service.latest(1), hasLength(1));
+      await expectLater(
+        service.probeUrlCatalog(),
+        throwsA(predicate((e) => e.toString().contains('ERI_NO_PUBLIC_EPISODES'))),
+      );
     },
     skip: serviceSkip,
   );
@@ -443,7 +468,7 @@ void main() {
         requests.add(url);
         return '${_pages[url]!}<!--${"z" * 120000}-->';
       });
-      final rows = await service.latest(1);
+      final rows = await service.probeUrlCatalog();
       expect((await service.latest(1)).single.title, rows.single.title);
       final detail = await service.detail(rows.single.url);
       final episode = detail.episodes!.single.urls.single;

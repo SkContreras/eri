@@ -147,7 +147,9 @@ void main() {
     final old = header + previousTemplate.replaceFirst('__ERI_SOURCE_URL__', '"$home"')
         .replaceFirst('__ERI_SOURCE_NAME__', '""');
     final ext = ExtensionUtils.parseExtension(old);
-    expect(await installedExtensionScript(ext, old), contains('function flvEpisodes('));
+    final upgraded = await installedExtensionScript(ext, old);
+    expect(upgraded, contains('function flvEpisodes('));
+    expect(upgraded, contains('async probeCatalog()'));
     expect(await installedExtensionScript(ext, '$old// local'), '$old// local');
     const domain = 'https://tiohentai.com/';
     final duplicate = buildUrlSourceScript(domain);
@@ -197,6 +199,44 @@ void main() {
     }
     expect(home.kind, UrlSourceKind.catalog);
     expect(home.script, contains('publicSource: true'));
+  });
+
+  test('sample domains generate a reader and all known domains still take priority', () async {
+    for (final url in [
+      'https://animeflex.lat/',
+      'https://www.vsanime.net/',
+      'https://aniwatchtv.ws/home',
+      'https://www.anime-jl.net/animes?genre[]=46&order=created',
+      'https://wvw.animed23.com/',
+      'https://latanime.org/',
+    ]) {
+      final source = await importer.prepare(url);
+      expect(source.script, contains('async probeCatalog()'));
+      expect(source.script, contains(normalizeUrlSource(url).toString()));
+    }
+    for (final host in ['tioanime.com', 'animeav1.com', 'jkanime.net',
+        'animeyt.cc', 'tiohentai.com', 'animex.one']) {
+      final source = await importer.prepare('https://www.$host/anime/test');
+      expect(source.script, isNot(contains('async probeCatalog()')), reason: host);
+      expect(source.script, contains('async detail('), reason: host);
+    }
+  });
+
+  test('unusable samples and transport failures have distinct import errors', () async {
+    const cases = {
+      'Error: ERI_NO_PUBLIC_EPISODES': 'no_episodes',
+      'Error: ERI_ACCESS_BLOCKED': 'blocked',
+      'SourcePageException: blocked': 'blocked',
+      'TimeoutException': 'timeout',
+      'SourcePageException: network': 'network',
+      'Error: ERI_UNSUPPORTED_PAGE': 'unsupported',
+    };
+    for (final entry in cases.entries) {
+      final failing = UrlSourceImporter(probe: (_, __, ___) async => throw StateError(entry.key));
+      await expectLater(failing.prepare('https://catalogue.example/'), failure(entry.value));
+    }
+    expect(ExtensionUtils.installedExtensions, isEmpty);
+    expect(Directory(ExtensionUtils.extensionsDir).listSync(), isEmpty);
   });
 
   test('template sentinels in URL or display name remain literal data', () async {

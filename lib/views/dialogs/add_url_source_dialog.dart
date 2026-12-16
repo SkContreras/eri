@@ -179,6 +179,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
       'invalid_url' => 'invalid-url',
       'unsupported' => 'unsupported',
       'empty_catalog' => 'empty-catalog',
+      'no_episodes' => 'no-episodes',
       'timeout' => 'timeout',
       'network' => 'network',
       'blocked' => 'blocked',

@@ -4,13 +4,24 @@ En **Extensiones → Agregar fuente**, introduce la dirección y pulsa **Agregar
 
 ## Detección
 
-Las direcciones de TioAnime, AnimeAV1, JKAnime y AnimeYT seleccionan su adaptador incluido. Se reconocen las variantes `www`, HTTP/HTTPS y enlaces internos con parámetros. Se conserva el identificador de la extensión, por lo que añadirla de nuevo actualiza y activa la fuente existente. AnimeYT mantiene el identificador que usaba el importador anterior.
+Las direcciones de TioAnime, TioHentai, AnimeX, AnimeAV1, JKAnime y AnimeYT seleccionan su adaptador incluido. Se reconocen las variantes `www`, HTTP/HTTPS y enlaces internos con parámetros. Se conserva el identificador de la extensión, por lo que añadirla de nuevo actualiza y activa la fuente existente. AnimeYT mantiene el identificador que usaba el importador anterior.
 
 Los enlaces directos MP4 y HLS conservan su dirección y generan una entrada reproducible. No se descarga el video para registrarlo.
 
-Para otros sitios públicos, el lector genérico intenta extraer tarjetas y listas `ItemList` de JSON-LD, títulos, portadas, sinopsis y enlaces de episodios. Detecta video HTML5 y reproductores publicados en la página. Solo sigue búsquedas GET y páginas siguientes que el sitio anuncie; cuando no hay búsqueda, filtra hasta cuatro páginas de catálogo. No inventa números de episodio, reproductores ni direcciones de búsqueda.
+Para otros sitios públicos, Eri genera una extensión a partir de la URL y de una plantilla local. El lector identifica tarjetas, listas `ItemList` de JSON-LD, títulos, portadas, sinopsis y enlaces de episodios. Separa las fichas de las novedades por episodio y descarta enlaces de géneros y navegación. Si la portada está vacía, puede seguir un enlace explícito al directorio del mismo sitio una sola vez. Para buscar, usa el formulario GET anunciado o filtra hasta cuatro páginas del catálogo.
 
-Una página con únicamente metadatos de portada, el logo del sitio o enlaces de navegación no se convierte en una ficha de anime. Un catálogo vacío, una respuesta ilegible, un tiempo agotado o una denegación de acceso se muestran como errores de importación.
+## Cuándo se agrega una fuente
+
+Al importar una fuente genérica, Eri comprueba hasta las tres primeras fichas de la primera página. Se detiene en cuanto encuentra una lista con al menos un episodio o una ficha con reproductor reconocido. Así puede pasar por alto un próximo estreno. Esta comprobación se hace solo al importar. No comprueba si el video se reproduce.
+
+| Resultado | Acción |
+| --- | --- |
+| Sin fichas | Eri avisa que no pudo extraer el catálogo y sugiere probar el directorio. |
+| Fichas sin enlaces de episodios ni reproductor | Eri avisa que encontró títulos pero no pudo extraer episodios. Se puede probar otro listado. |
+| Error de conexión, bloqueo o tiempo agotado sin ninguna ficha válida | Se conserva el error para poder reintentar. |
+| Ficha válida | Se instala la extensión y se conserva el catálogo, incluidos los próximos estrenos. |
+
+Una comprobación fallida conserva la instalación anterior. El resultado se aplica a la URL y al contenido observado en ese momento. Se puede volver a probar cualquier dominio.
 
 ## Límites
 
@@ -30,6 +41,19 @@ La instalación prepara un archivo temporal antes de publicar la extensión. Un 
 
 Las pruebas de Flutter cubren normalización, selección de adaptadores, catálogos vacíos, nombres y URLs tratados como datos, identidad estable, cancelación, instalación, actualización y migración. Las pruebas del diálogo comprueban errores, reintentos y navegación. Las del transporte usan servidores locales y DNS inyectado para comprobar límites y cancelación, sin consultar sitios externos.
 
-Los fixtures de Node cubren los tres adaptadores de ejemplo y el lector genérico. El flujo `Verificar fuentes por URL` ejecuta las pruebas en Linux y Windows; Linux también compila el puente QuickJS para probar el template en el motor real.
+Para evaluar nuevas estructuras, `test/generic_url_source_adapter.test.cjs` carga directamente la plantilla, incluso en los seis dominios que tienen adaptador. Los casos reproducen estructuras de HTML con títulos e identificadores ficticios. `test/url_source_adapters.test.cjs` prueba los adaptadores dedicados por separado. Las pruebas de Flutter comprueban su prioridad al pegar una URL. El flujo `Verificar fuentes por URL` ejecuta las pruebas en Linux y Windows. Linux también compila el puente QuickJS.
 
-Durante esta revisión, TioAnime y AnimeAV1 devolvieron catálogos, búsquedas y listas reales de episodios. El acceso HTTP directo al catálogo de JKAnime respondió 403 desde el entorno de comprobación: sus contratos tienen pruebas con fixtures, pero esa respuesta no se presenta como una validación de catálogo en vivo ni como contenido vacío válido.
+### Muestra de la revisión del lector genérico
+
+Se reprodujeron localmente las respuestas HTML públicas con QuickJS. Las cantidades describen la primera página de cada muestra y pueden cambiar.
+
+| Dirección | Fichas | Resultado de la comprobación |
+| --- | ---: | --- |
+| `www.anime-jl.net/animes?genre[]=46&order=created` | 24 | La segunda ficha publicó 12 episodios. Se validan el identificador de la serie y los segmentos de URL de cada episodio antes de resolverlos. |
+| `wvw.animed23.com/` | 33 | La primera ficha publicó 11 episodios. Se ordenan por el número de la lista y se eliminan los accesos duplicados. |
+| `latanime.org/` | 28 | La primera ficha publicó 11 episodios. El título del carrusel queda separado de la sinopsis. |
+| `animeflex.lat/` | 0 | La portada solo proporcionó metadatos y un contenedor para la aplicación web. |
+| `www.vsanime.net/` | 15 | El directorio enlazado publicó fichas. En las tres revisadas faltaban los enlaces de episodios. |
+| `aniwatchtv.ws/home` | 69 | Las tres fichas revisadas ofrecían botones de reproducción y recomendaciones sin una lista verificable de episodios. |
+
+En las muestras de control, el lector genérico recuperó episodios de AnimeAV1 y AnimeYT. En TioAnime, TioHentai, JKAnime y AnimeX, los datos disponibles no bastaron para validar los enlaces. Los seis conservan su lector específico en la aplicación.

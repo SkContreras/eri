@@ -141,16 +141,17 @@ function attributes(token) {
 
 function parseHtml(html, url) {
   if (typeof html !== 'string' || html.length > MAX_HTML || !/<[a-z][\s\S]*>/i.test(html)) {
-    throw Error('This source did not return a supported public HTML page.');
+    throw Error('ERI_UNSUPPORTED_PAGE: This source did not return a supported public HTML page.');
   }
   const root = {tag: 'root', attrs: {}, parent: null, children: []};
   const nodes = [], stack = [root];
-  const pattern = /<!--[\s\S]*?-->|<![^>]*>|<\/?([a-z][\w:-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+  // An unbalanced quote in a header must not swallow the following cards.
+  const pattern = /<!--[\s\S]*?-->|<![^>]*>|<\/?([a-z][\w:-]*)\b(?:"[^"<]*"|'[^'<]*'|[^'"<>])*>/gi;
   const lower = html.toLowerCase();
   const voidTags = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/;
   let match, offset = 0;
   while ((match = pattern.exec(html))) {
-    if (nodes.length >= MAX_NODES) throw Error('This public page is too complex for the generic adapter.');
+    if (nodes.length >= MAX_NODES) throw Error('ERI_UNSUPPORTED_PAGE: This public page is too complex for the generic adapter.');
     if (match.index > offset) stack[stack.length - 1].children.push(html.slice(offset, match.index));
     offset = pattern.lastIndex;
     if (!match[1]) continue;
@@ -173,7 +174,7 @@ function parseHtml(html, url) {
       offset = close < 0 ? html.length : close + 1;
       pattern.lastIndex = offset;
     } else if (!voidTags.test(tag) && !/\/\s*>$/.test(match[0])) {
-      if (stack.length >= 60) throw Error('This public page is too deeply nested for the generic adapter.');
+      if (stack.length >= 60) throw Error('ERI_UNSUPPORTED_PAGE: This public page is too deeply nested for the generic adapter.');
       stack.push(node);
     }
   }
@@ -196,7 +197,7 @@ function parseHtml(html, url) {
   const title = textOf(nodes.find(n => n.tag === 'title'));
   if (/^(?:just a moment|checking your browser|access denied|attention required|verify (?:you are|you're) human|security check|robot check)/i.test(title) ||
       nodes.some(n => n.tag === 'form' && /^(?:challenge-form|challenge-running|captcha-form)$/i.test(n.attrs.id || ''))) {
-    throw Error('This site requires a browser challenge or sign-in; a public HTML catalogue is required.');
+    throw Error('ERI_ACCESS_BLOCKED: This site requires a browser challenge or sign-in. A public HTML catalogue is required.');
   }
   return doc;
 }
@@ -259,13 +260,14 @@ function isExcluded(node, navigation) {
     }
     if (!navigation && (globalHeader || /^(?:nav|footer|aside|form)$/.test(current.tag) ||
         /^(?:navigation|banner|complementary)$/.test(attrs.role || '') ||
-        tokenMatch(marker(current), 'menu|navbar|breadcrumb|breadcrumbs|pagination|pager|toolbar'))) return true;
+        tokenMatch(marker(current), 'menu|navbar|breadcrumb|breadcrumbs|pagination|pager|toolbar|seo-text'))) return true;
   }
   return false;
 }
 
 function meaningfulTitle(value) {
   const title = cleanText(value);
+  if (/^(?:\{[^{}]*\}|loading[.…]*|cargando[.…]*|ver (?:ahora|más|todo|anime)|inicio|imagen|img)$/i.test(title)) return '';
   if (!title || /^(?:home|homepage|menu|next|previous|prev|more|read more|learn more|watch(?: now)?|play|download|search|sign in|log in|register|contact|about|privacy(?: policy)?|terms(?: of service)?|all (?:videos|series|episodes)|[›»←→‹«]+)$/i.test(title)) return '';
   return title;
 }
@@ -274,7 +276,8 @@ function utilityUrl(url) {
   const parsed = absoluteUrl(url);
   return !parsed || (parsed.path === '/' && !parsed.query) ||
     /\.(?:css|js|json|xml|png|jpe?g|gif|webp|svg|ico|pdf|zip)(?:$)/i.test(parsed.path) ||
-    /^\/(?:about|contact|help|faq|privacy|terms|feed|rss|search|categories|category|tags|tag)(?:\/|$)/i.test(parsed.path) ||
+    /^\/(?:about|contact|help|faq|privacy|terms|feed|rss|search|categories|category|tags?|genres?|generos?|studios?|people|characters?|temporada|season|perfil|community|comments?)(?:\/|$)/i.test(parsed.path) ||
+    /^\/(?:anime|animes|catalog|catalogo|directorio|tv|series)\/?$/i.test(parsed.path) ||
     /^\/(?:home|index\.(?:html?|php))\/?$/i.test(parsed.path);
 }
 
@@ -308,17 +311,20 @@ function nodeCover(node, doc) {
 
 function cardContainer(anchor) {
   for (let node = anchor, depth = 0; node && depth < 6; node = node.parent, depth++) {
-    if (node.tag === 'article' || tokenMatch(marker(node), 'card|tile|post|entry|result|video|series|movie|episode|item')) return node;
+    if (node.tag === 'article' || /(?:^|\s)crd(?:\s|$)/.test(marker(node)) ||
+        tokenMatch(marker(node), 'card|tile|post|entry|result|video|series|movie|episode|item')) return node;
     if (/^(?:body|main|nav|header|footer)$/.test(node.tag)) break;
   }
   return anchor;
 }
 
 function nodeTitle(anchor, container) {
-  const heading = descendants(container, n => /^h[1-6]$/.test(n.tag) || n.attrs.itemprop === 'name' || tokenMatch(marker(n), 'title'))[0];
+  const heading = descendants(container, n => /^h[1-6]$/.test(n.tag) || n.attrs.itemprop === 'name' || tokenMatch(marker(n), 'title|titulo|span-slider'))[0];
   const image = descendants(anchor, n => n.tag === 'img')[0];
+  const strong = image && descendants(anchor, n => n.tag === 'strong')[0];
   return meaningfulTitle(textOf(heading)) || meaningfulTitle(anchor.attrs.title) ||
-    meaningfulTitle(textOf(anchor, 240)) || meaningfulTitle(image && image.attrs.alt);
+    meaningfulTitle(textOf(strong)) || meaningfulTitle(image && image.attrs.alt) ||
+    meaningfulTitle(textOf(anchor, 240));
 }
 
 function metadata(doc) {
@@ -328,7 +334,9 @@ function metadata(doc) {
     return node ? node.attrs.content || '' : '';
   }
   const item = doc.structured.find(n => schemaType(n, ['tvseries', 'creativeworkseries', 'movie', 'videoobject', 'tvepisode', 'episode', 'article', 'blogposting', 'newsarticle'])) || {};
-  const heading = doc.nodes.find(n => n.tag === 'h1' && !excluded(n));
+  const heading = doc.nodes.find(n => n.tag === 'h1' && !excluded(n) && /(?:^|\s)title(?:$|\s)/i.test(n.attrs.class || '')) ||
+    doc.nodes.find(n => n.tag === 'h1' && !excluded(n)) ||
+    doc.nodes.find(n => n.tag === 'h2' && tokenMatch(marker(n), 'film-name') && !excluded(n));
   const video = doc.nodes.find(n => n.tag === 'video' && !excluded(n));
   const summary = doc.nodes.find(n => !excluded(n) && (n.attrs.itemprop === 'description' ||
     tokenMatch(marker(n), 'synopsis|description|summary|overview')));
@@ -376,10 +384,18 @@ function player(doc) {
   return {media, verified: verified || sitePlayer(doc)};
 }
 
+// Homepages often mix a directory with a feed of recent *episodes*. Keep
+// both kinds separate so the feed cannot exhaust the limit before the series.
+function episodeRoute(path) {
+  return /^\/(?:watch|ver|play|episodes?)\//i.test(path) ||
+    /\/(?:capitulo|episodio)\/|[-/](?:episode|episodio|capitulo|ep)-\d+(?:[-./]|$)/i.test(path) ||
+    /^\/media\/[^/]+\/\d+(?:\.\d+)?\/?$/i.test(path);
+}
+
 function catalogue(doc) {
   if (doc.items) return doc.items;
-  const rows = [], byUrl = Object.create(null);
-  function add(title, rawUrl, cover) {
+  const rows = [], releases = [], byUrl = Object.create(null);
+  function add(title, rawUrl, cover, release = false) {
     title = meaningfulTitle(title);
     let url = navigationUrl(rawUrl, doc.base);
     if (url && siteName(url) === 'cuevana3n.pro') {
@@ -391,10 +407,11 @@ function catalogue(doc) {
     if (url && siteName(url) === 'animeflv.at' && !/^\/(?:anime|ver)\/[^/]+\/?$/.test(absoluteUrl(url).path)) return;
     if (!title || !url || url === withoutTracking(doc.url) || utilityUrl(url)) return;
     if (byUrl[url]) { if (!byUrl[url].cover && cover) byUrl[url].cover = cover; return; }
-    if (rows.length >= MAX_ITEMS) return;
+    const target = (release || episodeRoute(absoluteUrl(url).path)) ? releases : rows;
+    if (target.length >= MAX_ITEMS) return;
     const row = {title, url, cover: cover || ''};
     byUrl[url] = row;
-    rows.push(row);
+    target.push(row);
   }
   for (const list of doc.structured) {
     if (!schemaType(list, ['itemlist'])) continue;
@@ -412,13 +429,27 @@ function catalogue(doc) {
     const container = cardContainer(anchor);
     const image = descendants(anchor, n => n.tag === 'img')[0];
     if (container === anchor && !image && !tokenMatch(marker(anchor), 'card|tile|post|entry|result|video|series|movie|item')) continue;
-    add(nodeTitle(anchor, container), anchor.attrs.href, nodeCover(container, doc));
+    const numberedLink = /\/\d+\/?$/.test(anchor.attrs.href) &&
+      /^(?:ep\.?|episode|episodio|cap[ií]tulo)\s*\d+|\s-\s*\d+$/i.test(textOf(anchor, 240));
+    add(nodeTitle(anchor, container), anchor.attrs.href, nodeCover(container, doc), numberedLink);
   }
   const playback = player(doc), info = metadata(doc);
   if (playback.verified && info.title && rows.length < MAX_ITEMS) {
     rows.unshift({title: info.title, url: doc.url, cover: info.cover, episodeCount: 1});
   }
-  return rows;
+  return rows.length ? rows : releases;
+}
+
+// Only use an explicitly linked directory when a landing page has no cards.
+// A single hop, never a guessed path or a recursive walk through a site's menu.
+function directoryLink(doc) {
+  for (const link of doc.nodes) {
+    if (link.tag !== 'a' || !link.attrs.href || excluded(link, true)) continue;
+    if (!/^(?:directorio|cat[aá]logo|anime list|directory)(?: de animes?)?$/i.test(textOf(link, 60))) continue;
+    const url = navigationUrl(link.attrs.href, doc.base);
+    if (url && url !== withoutTracking(doc.url) && !mediaType(url)) return url;
+  }
+  return '';
 }
 
 function nextPage(doc) {
@@ -428,7 +459,7 @@ function nextPage(doc) {
     const rel = String(node.attrs.rel || '').toLowerCase().split(/\s+/);
     const label = textOf(node, 80).toLowerCase();
     if (rel.indexOf('next') === -1 && !(node.tag === 'a' &&
-        (/^(?:next(?: page)?|older(?: posts)?|siguiente(?: página)?|próxima(?: página)?|[›»→])$/i.test(label) || tokenMatch(marker(node), 'next')))) continue;
+        (/^(?:next(?: page)?|older(?: posts)?|siguiente(?: página)?|próxima(?: página)?|ver más animes|[›»→])$/i.test(label) || tokenMatch(marker(node), 'next')))) continue;
     const url = navigationUrl(node.attrs.href, doc.base);
     if (url && url !== withoutTracking(doc.url) && !mediaType(url)) return url;
   }
@@ -580,16 +611,55 @@ async function cuevanaSeasons(doc, load) {
   }));
 }
 
+// Some series pages publish JSON tuples [number, relative episode slug, ...]
+// beside the show's identity. Accept only literal data for this exact series.
+function inlineEpisodes(doc) {
+  const current = absoluteUrl(doc.url);
+  const route = /^\/(?:anime|serie|series)\/(\d+)\/([a-z0-9_-]+)\/?$/i.exec(current.path);
+  if (!route || !doc.nodes.some(n => /^(?:episodeList|episodes-list|listcaps)$/i.test(n.attrs.id || ''))) return [];
+  for (const script of doc.nodes) {
+    if (script.tag !== 'script' || !script.raw || script.raw.length > 300000 || excluded(script.parent, true)) continue;
+    const identity = /\b(?:var|let|const)\s+anime_info\s*=\s*(\[[^\]]*\])\s*;/.exec(script.raw);
+    const literal = identity && /\b(?:var|let|const)\s+episodes\s*=\s*(\[[\s\S]*?\])\s*(?:;|$)/.exec(script.raw);
+    if (!literal) continue;
+    let info, entries;
+    try {
+      info = JSON.parse(identity[1]);
+      // A trailing comma after the final tuple is legal in JS, not in JSON.
+      entries = JSON.parse(literal[1].replace(/\],\s*\]$/, ']]'));
+    } catch (_) { continue; }
+    if (!Array.isArray(info) || String(info[0]) !== route[1] || info[2] !== route[2] || !Array.isArray(entries)) continue;
+    const rows = new Map();
+    for (const entry of entries.slice(0, 300)) {
+      if (!Array.isArray(entry) || typeof entry[1] !== 'string') continue;
+      const slug = /^(?:episodio|episode|capitulo)-([1-9]\d{0,5})$/i.exec(entry[1]);
+      if (!slug || String(entry[0]) !== slug[1]) continue;
+      const number = Number(slug[1]);
+      const url = navigationUrl(entry[1], current.origin + current.path.replace(/\/?$/, '/'));
+      if (url) rows.set(number, {name: 'Episodio ' + number, episodeNumber: number, url});
+    }
+    return [...rows.values()].sort((a, b) => a.episodeNumber - b.episodeNumber);
+  }
+  return [];
+}
+
 function episodeLinks(doc) {
   if (doc.episodes) return doc.episodes.slice();
   const rows = [], seen = Object.create(null);
-  function add(rawUrl, rawName, cover) {
+  const current = absoluteUrl(doc.url).path.replace(/\/$/, '');
+  function add(rawUrl, rawName, cover, number) {
     const resolved = resolveUrl(rawUrl, doc.base);
     const url = mediaType(resolved) ? resolved : navigationUrl(rawUrl, doc.base);
     const name = meaningfulTitle(rawName);
-    if (!url || !name || seen[url] || utilityUrl(url) || url === withoutTracking(doc.url) || rows.length >= 300) return;
-    seen[url] = true;
+    if (!url || !name || unsafeNavigation(url) || utilityUrl(url) || url === withoutTracking(doc.url)) return;
+    if (seen[url]) {
+      if (number && !seen[url].episodeNumber) Object.assign(seen[url], {episodeNumber: number, name});
+      return;
+    }
+    if (rows.length >= 300) return;
     const row = {name, url};
+    seen[url] = row;
+    if (number) row.episodeNumber = number;
     if (cover) row.thumbnail = cover;
     rows.push(row);
   }
@@ -601,17 +671,32 @@ function episodeLinks(doc) {
     }
   }
   for (const anchor of doc.nodes) {
-    if (anchor.tag !== 'a' || !anchor.attrs.href || excluded(anchor)) continue;
+    if (anchor.tag !== 'a' || !anchor.attrs.href || excluded(anchor) || anchor.attrs['aria-disabled'] === 'true') continue;
     const image = descendants(anchor, n => n.tag === 'img')[0];
     const text = textOf(anchor, 240) || anchor.attrs.title || (image && image.attrs.alt) || '';
     let context = '';
-    for (let node = anchor, depth = 0; node && depth < 4; node = node.parent, depth++) context += ' ' + marker(node);
+    for (let node = anchor, depth = 0; node && depth < 6; node = node.parent, depth++) context += ' ' + marker(node);
+    if (tokenMatch(context, 'related|relacionados|recommendations?|recommended|recommend|suggestions?|comments?|comunidad')) continue;
     const resolved = resolveUrl(anchor.attrs.href, doc.base);
-    if (!mediaType(resolved) && !tokenMatch(context, 'episode|episodes|episode-list|chapter|chapters|playlist|episodio|episodios|capitulo|capitulos') &&
-        !/\b(?:episode|episodio|cap[ií]tulo|chapter|part)\s*\d|\bep[.\s_-]*\d|\bs\d+e\d+\b/i.test(text) &&
-        !/\/(?:episodes?|watch|play)\//i.test(resolved)) continue;
-    add(anchor.attrs.href, text, nodeCover(anchor, doc));
+    const target = absoluteUrl(resolved);
+    if (!target) continue;
+    const attrs = anchor.parent.attrs;
+    const declared = anchor.attrs['data-episode-number'] || anchor.attrs['data-episodio-numero'] ||
+      attrs['data-episode-number'] || attrs['data-episodio-numero'];
+    const child = /^\/(?:media|anime|series|tv)\/[^/]+$/i.test(current) &&
+      target.path.startsWith(current + '/') && target.path.slice(current.length + 1).match(/^([1-9]\d{0,5})\/?$/);
+    const number = /^[1-9]\d{0,5}$/.test(declared) ? Number(declared) : child && Number(child[1]);
+    const list = tokenMatch(context, 'episode|episodes|episodeList|chapter|chapters|playlist|episodio|episodios|capitulo|capitulos|listcaps');
+    // A generic /watch/ button in a recommendations grid is not an episode.
+    const label = /\b(?:episode|episodio|cap[ií]tulo|chapter|part)\s*\d|\bep[.\s_-]*\d|\bs\d+e\d+\b/i.test(text);
+    const episodePath = /\/episodes?\/|\/(?:play|watch)\/\d+\/?$/i.test(target.path);
+    if (!number && !mediaType(resolved) && !list && !episodePath) {
+      if (!label || /^\/(?:media|anime|tv)\/[^/]+\/?$/i.test(target.path)) continue;
+    }
+    add(anchor.attrs.href, number ? 'Episodio ' + number : text, nodeCover(anchor, doc), number);
   }
+  if (!rows.length) return inlineEpisodes(doc);
+  if (rows.every(row => row.episodeNumber)) rows.sort((a, b) => a.episodeNumber - b.episodeNumber);
   return rows;
 }
 
@@ -621,7 +706,7 @@ function summarizePage(raw, url) {
   const doc = parseHtml(raw, url);
   doc.playback = player(doc);
   return {url, base: doc.base, playback: doc.playback, info: metadata(doc),
-    items: catalogue(doc), search: searchSpec(doc), next: nextPage(doc),
+    items: catalogue(doc), search: searchSpec(doc), next: nextPage(doc), directory: directoryLink(doc),
     siteVideo:sitePlayer(doc),
     pageLinks:['cuevana3n.pro','animeflv.at'].includes(siteName(url)) ? [...linkedPages(doc,/^\/(?:anime|serie)\//).keys()] : [],
     flv:siteName(url)==='animeflv.at'?flvEpisodes(doc):[],
@@ -661,7 +746,7 @@ export default class extends Extension {
     const pending = Promise.resolve().then(async () => {
       const raw = await this.request('', {publicSource: true, timeoutMs: 8000,
         headers: {'Miru-Url': url, Accept: 'text/html,application/xhtml+xml', Referer: sourceUrl}});
-      if (typeof raw !== 'string' || raw.length > MAX_HTML) throw Error('Unsupported public HTML page.');
+      if (typeof raw !== 'string' || raw.length > MAX_HTML) throw Error('ERI_UNSUPPORTED_PAGE: Unsupported public HTML page.');
       const packed = raw.length >= 8192 && typeof this.parsePublicPage === 'function'
         ? await this.parsePublicPage(raw, url, sourceUrl)
         : JSON.stringify(summarizePage(raw, url));
@@ -709,7 +794,11 @@ export default class extends Extension {
     const visited = new Set(), seenItems = new Set();
     for (let page = 1; page <= number && page <= MAX_PAGES && url && !visited.has(url); page++) {
       visited.add(url);
-      const doc = await this._page(url);
+      let doc = await this._page(url);
+      if (page === 1 && url === sourceUrl && !doc.items.length && doc.directory) {
+        visited.add(doc.directory);
+        doc = await this._page(doc.directory);
+      }
       this._remember(doc);
       const items = catalogue(doc).filter(item => {
         if (seenItems.has(item.url)) return false;
@@ -730,6 +819,24 @@ export default class extends Extension {
     return this._cataloguePage(sourceUrl, number);
   }
 
+  // Installation only. Do not fan out on every visit to the catalogue.
+  async probeCatalog() {
+    const items = await this.latest(1);
+    if (!items.length) return [];
+    let failure;
+    for (const item of items.slice(0, 3)) {
+      try {
+        const detail = await this.detail(item.url);
+        if (detail.episodes.some(group => group.urls.length)) return items;
+      } catch (error) {
+        // Preserve transport failures if none of the other cards validates.
+        if (!error?.emptyDetail) failure = failure || error;
+      }
+    }
+    if (failure) throw failure;
+    throw Error('ERI_NO_PUBLIC_EPISODES');
+  }
+
   async search(keyword, page) {
     const query = cleanText(keyword, 160), number = Math.max(1, Math.floor(Number(page) || 1));
     if (!query) return this.latest(number);
@@ -739,7 +846,7 @@ export default class extends Extension {
     const home = await this._page(sourceUrl), spec = searchSpec(home);
     if (spec) return number > MAX_PAGES ? [] : this._cataloguePage(searchUrl(spec, query), number);
     const words = query.toLowerCase().split(/\s+/), results = [], visited = new Set(), seen = new Set();
-    let url = sourceUrl;
+    let url = !home.items.length && home.directory ? home.directory : sourceUrl;
     for (let count = 0; count < MAX_PAGES && url && !visited.has(url); count++) {
       visited.add(url);
       let doc;
@@ -796,7 +903,11 @@ export default class extends Extension {
       episodes.push({name: info.title, url: doc.url});
       this._rememberEpisode(doc.url);
     }
-    if (!info.title && !episodes.length) throw Error('No public title, episode links, or supported player were found on this page.');
+    if (!info.title && !episodes.length) {
+      const error = Error('No public title, episode links, or supported player were found on this page.');
+      error.emptyDetail = true;
+      throw error;
+    }
     return {title: info.title || cleanText(sourceName), cover: info.cover, desc: info.desc,
       episodes: episodes.length ? [{title: 'Episodes', urls: episodes}] : []};
   }

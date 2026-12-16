@@ -97,9 +97,9 @@ bool _unchangedLegacyPlaceholder(String script) {
 /// The injectable probe lets import decisions be tested without a network or
 /// native VM. Production uses the same runtime as Search and the detail page.
 class UrlSourceImporter {
-  const UrlSourceImporter({this.probe = _probeUrlSource,
+  const UrlSourceImporter({this.probe,
     this.timeout = const Duration(seconds: 20)});
-  final UrlSourceProbe probe;
+  final UrlSourceProbe? probe;
   final Duration timeout;
 
   Future<UrlSourceImport> prepare(String url, {String name = '',
@@ -145,7 +145,11 @@ class UrlSourceImporter {
       try {
         items = direct
             ? [ExtensionListItem(title: extension.name, url: uri.toString())]
-            : await Future.any([probe(extension, script, operation), interrupted.future]);
+            : await Future.any([
+                probe?.call(extension, script, operation) ??
+                    _probeUrlSource(extension, script, operation, generic: asset == null),
+                interrupted.future,
+              ]);
       } finally { cancelProbe(); }
       if (caller.cancelled) throw const UrlSourceImportException('cancelled');
       if (timedOut) throw const UrlSourceImportException('timeout');
@@ -188,10 +192,16 @@ class UrlSourceImporter {
       if (timedOut || error is TimeoutException) throw const UrlSourceImportException('timeout');
       final message = error.toString();
       if (message.contains('TimeoutException')) throw const UrlSourceImportException('timeout');
-      if (message.contains('SourcePageException: blocked') || RegExp(r'\b(?:401|403|429)\b').hasMatch(message)) {
+      if (message.contains('ERI_NO_PUBLIC_EPISODES')) {
+        throw const UrlSourceImportException('no_episodes');
+      }
+      if (message.contains('SourcePageException: blocked') ||
+          message.contains('ERI_ACCESS_BLOCKED') ||
+          RegExp(r'\b(?:401|403|429)\b').hasMatch(message)) {
         throw const UrlSourceImportException('blocked');
       }
-      if (message.contains('SourcePageException: unsupported')) {
+      if (message.contains('SourcePageException: unsupported') ||
+          message.contains('ERI_UNSUPPORTED_PAGE')) {
         throw const UrlSourceImportException('unsupported');
       }
       throw const UrlSourceImportException('network');
@@ -200,11 +210,11 @@ class UrlSourceImporter {
 }
 
 Future<List<ExtensionListItem>> _probeUrlSource(Extension extension, String script,
-    DiscoverCancellation cancellation) async {
+    DiscoverCancellation cancellation, {required bool generic}) async {
   final runtime = ExtensionService.deferred(extension, script: script);
   try {
     return await DiscoverRequestScheduler.shared.schedule(runtime, cancellation,
-        () => runtime.latest(1));
+        () => generic ? runtime.probeUrlCatalog() : runtime.latest(1));
   } finally { unawaited(runtime.retire()); }
 }
 

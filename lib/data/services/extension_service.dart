@@ -780,12 +780,17 @@ async function stringify(callback) {
     }
   }
 
-  Future<List<ExtensionListItem>> latest(int page) async {
+  Future<List<ExtensionListItem>> latest(int page) => _catalogCall('latest($page)');
+
+  /// Only the generated URL reader needs to validate sample details on import.
+  Future<List<ExtensionListItem>> probeUrlCatalog() => _catalogCall('probeCatalog()');
+
+  Future<List<ExtensionListItem>> _catalogCall(String method) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
-            ? '${className}Instance.latest($page)'
-            : 'stringify(()=>${className}Instance.latest($page))'),
+            ? '${className}Instance.$method'
+            : 'stringify(()=>${className}Instance.$method)'),
         timeout: _promiseTimeout,
       );
 

@@ -48,6 +48,7 @@ const _previous = <String, Set<String>>{
 String _digest(String source) => sha256.convert(utf8.encode(source)).toString();
 
 const _oldTemplates = {
+  '1927b57bc93194bd3e784a94bef3be96612da215d80a93985d570d20f58554f7',
   'd6df1a78023ee4631a453b75a1b582b169c8dffd32f91424db1d6c98db0ddb7e',
   'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f',
   '30fb7700e4857395c56dca0271abc6a83e66adb7f08038029d112b9e09ce84df',
