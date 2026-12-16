@@ -18,6 +18,7 @@ import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/detail_metadata_identity.dart';
+import 'package:jiruhub/data/services/detail_metadata_retry.dart';
 import 'package:jiruhub/data/services/anilist_library_sync.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
 import 'package:jiruhub/services/media/episode_context.dart';
@@ -129,6 +130,15 @@ class DetailPageController extends GetxController {
     return result;
   }
   int _structureEpoch=0;
+  final _structureRetry = DetailMetadataRetry();
+  final metadataWaiting = false.obs;
+
+  int _nextStructureEpoch() {
+    _structureRetry.cancel();
+    if (!_closed) metadataWaiting.value = false;
+    return ++_structureEpoch;
+  }
+
   final Rx<UnifiedEpisodeCatalog?> unifiedCatalog=Rx(null);
   final RxBool catalogLoading=false.obs;
   final _catalogSources=<CatalogSourceKey,CatalogSourceDetail>{};
@@ -171,7 +181,7 @@ class DetailPageController extends GetxController {
     if(_closed||_offlineVersion==version)return;
     _offlineVersion=version;
     if(detail==null||_refreshing)return;
-    ++_structureEpoch;officialStructure.value=null;_resetCatalog();
+    _nextStructureEpoch();officialStructure.value=null;_resetCatalog();
     unawaited(_refreshMetadata());
   }
   final Rx<ExtensionService?> runtime = Rx(null);
@@ -271,7 +281,7 @@ class DetailPageController extends GetxController {
     AnimeListsStore.status.addListener(_crosswalkChanged);
     unawaited(AnimeListsStore.initialize());
     _structurePermission=JiruHubStorage.settings.watch(key:SettingKey.homeMetadata).listen((_) {
-      ++_structureEpoch;officialStructure.value=null;
+      _nextStructureEpoch();officialStructure.value=null;
       _resetCatalog();
       unawaited(_refreshMetadata());
     });
@@ -346,7 +356,7 @@ class DetailPageController extends GetxController {
     _refreshing = true;
     ++_tmdbEpoch;
     animeChoices.clear();tmdbChoices.clear();
-    ++_structureEpoch;officialStructure.value=null;
+    _nextStructureEpoch();officialStructure.value=null;
     _selectedRelease = null;
     _releaseReported = false;
     _resetCatalog();
@@ -514,8 +524,8 @@ class DetailPageController extends GetxController {
 
   bool get _usesUnifiedCatalog=>DetailMetadataIdentity.usesUnifiedCatalog(android:Platform.isAndroid);
 
-  Future<void> _loadOfficialStructure() async {
-    final selected=detail, epoch=++_structureEpoch;
+  Future<void> _loadOfficialStructure({int attempt = 0}) async {
+    final selected=detail, epoch=_nextStructureEpoch();
     final linked=int.tryParse(aniListID.value);
     final cachedRelease=UnifiedCatalogStore.releaseFor(package,url,title:selected?.title);
     final verified=selected?.anilistId==null||selected?.anilistId==cachedRelease?cachedRelease:null;
@@ -527,6 +537,7 @@ class DetailPageController extends GetxController {
       return;
     }
     structureLoading.value=true;
+    var incomplete = false;
     try {
       final counts=OfficialInstallment.detailCounts(selected);
       final artworkId=DiscoverIdentityIndex.artworkAniListId(selected.cover);
@@ -606,6 +617,7 @@ class DetailPageController extends GetxController {
         resolved=OfficialInstallment.decode(raw);
       }
       if(animeChoices.isNotEmpty)return;
+      incomplete = permitted && resolved == null;
       if (permitted && resolved == null && AnimeDiscovery.discoverMetadataEnabled) {
         raw = DiscoverMediaMemory.shared.recover(selected.title, id: known,
           artworkId: artworkId ?? hint?.reportedId ?? hint?.artworkId,
@@ -655,6 +667,7 @@ class DetailPageController extends GetxController {
         ?OfficialAnimeStructure.build(seed,[seed]):await OfficialSeriesLoader.load(seed,(id)async=>
         OfficialInstallment.decode(await AnimeDiscovery.seriesInstallmentById(id)),
         current:()=>current()&&AnimeDiscovery.metadataEnabled);
+      incomplete = incomplete || !structure.complete;
       final listingAgrees = hint == null || hint.allowsStructure(structure, selected);
       if (!current() || !AnimeDiscovery.metadataEnabled ||
           (linked!=seed.id&&(!structure.sourceTitleMatches(seed, selected.title) ||
@@ -681,7 +694,18 @@ class DetailPageController extends GetxController {
     } catch (_) {
       // Metadata is optional. Existing source playback remains available.
     } finally {
-      if (!_closed && epoch == _structureEpoch) structureLoading.value = false;
+      if (!_closed && epoch == _structureEpoch) {
+        structureLoading.value = false;
+        if (incomplete) {
+          _structureRetry.schedule(
+            attempt: attempt,
+            current: () => current() && AnimeDiscovery.metadataEnabled &&
+                animeChoices.isEmpty && extension?.nsfw == false,
+            retry: () => unawaited(_loadOfficialStructure(attempt: attempt + 1)),
+            waiting: (value) => metadataWaiting.value = value,
+          );
+        }
+      }
     }
   }
 
@@ -1139,7 +1163,7 @@ class DetailPageController extends GetxController {
   Future<void> saveAniListIds() async {
     final requested = aniListID.value;
     ++_tmdbEpoch;
-    ++_structureEpoch;
+    _nextStructureEpoch();
     await DatabaseService.putJiruHubDetail(
       package,
       url,
@@ -1570,7 +1594,7 @@ class DetailPageController extends GetxController {
   @override
   void onClose() {
     _closed = true;
-    ++_structureEpoch;
+    _nextStructureEpoch();
     _resetCatalog();
     OfflineAnimeDatabase.status.removeListener(_offlineChanged);
     AnimeListsStore.status.removeListener(_crosswalkChanged);

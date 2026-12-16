@@ -197,6 +197,32 @@ Future<void> _selectSeason(
 }
 
 void main() {
+  testWidgets('Without a TV mapping long titles distinguish verified seasons and parts', (tester) async {
+    _desktop(tester);
+    for (final split in [false, true]) {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final series = _Series(splitCour: split);
+      final catalog = UnifiedEpisodeCatalog.build(series.structure, null, [
+        ...series.catalog.episodes.expand((ep) => ep.destinations.map((d) => d.source)).toSet(),
+      ]);
+      expect(series.structure.displaySeason(41), split ? isNull : 1);
+      expect(series.structure.displaySeason(42), split ? isNull : 2);
+      await tester.pumpWidget(_view(series, scroll, catalog: catalog));
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey('detail-unified-season'));
+      expect(menu, findsOneWidget);
+      final text = find.descendant(of: menu, matching: find.byType(Text));
+      expect(tester.widgetList<Text>(text).any((t) =>
+          t.data?.startsWith(split ? '2023 · ' : 'S1 · ') == true), isTrue);
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(split ? 'Part 2 · ' : 'S2 · '), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('Closed selector mounts only the current season artwork', (tester) async {
     _desktop(tester);
     final scroll = ScrollController();

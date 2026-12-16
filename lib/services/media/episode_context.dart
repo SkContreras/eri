@@ -1,3 +1,4 @@
+import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:jiruhub/services/media/episode_sources.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/season_resolver.dart';
@@ -174,7 +175,7 @@ class EpisodeContext {
     return other >= 0 && other < episodes.length ? other : null;
   }
 
-  List<String> labels(int index) {
+  List<String> labels(int index, {bool spanish = false}) {
     final release = releaseAt(index);
     final premiered = release?.date ?? detail.premiere;
     final format = release?.format ?? detail.format;
@@ -183,8 +184,8 @@ class EpisodeContext {
       if (format != null && format.isNotEmpty) format,
       if (premiered != null && premiered.length >= 4) premiered.substring(0, 4),
       if (audio != null && audio.isNotEmpty) audio,
-      if (release != null) ...release.genres,
-      if (release?.genres.isNotEmpty != true) ...tags,
+      for (final genre in (release?.genres.isNotEmpty == true ? release!.genres : tags))
+        CatalogLabels.genre(genre, spanish),
       if (release != null) ...release.studios.take(2),
     }.where((s) => s.trim().isNotEmpty && s.length < 70).take(10).toList();
   }

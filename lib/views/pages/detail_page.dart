@@ -44,6 +44,8 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 import 'package:jiruhub/views/widgets/detail/episode_timeline_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/utils/anime_synopsis.dart';
+import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart' show GoRouter;
@@ -785,7 +787,7 @@ class _DetailPageState extends State<DetailPage> {
   Widget _matches()=>Obx((){
     final anime=c.animeChoices.toList(),tmdb=c.tmdbChoices.toList();
     final missing=c.officialStructure.value==null&&!c.structureLoading.value&&c.extension?.nsfw!=true;
-    return DetailMatches(anime:anime,tmdb:tmdb,
+    return DetailMatches(anime:anime,tmdb:tmdb,waiting:c.metadataWaiting.value,
       selectAnime:c.chooseAniList,selectTmdb:c.chooseTmdb,
       scene:missing?_identifyScene:null);
   });
@@ -1613,7 +1615,7 @@ class _DetailPageState extends State<DetailPage> {
                         );
                       }),
                       Obx(() {
-                        if (c.detail?.desc == null) {
+                        if (c.detail?.desc == null && c.tmdbDetail?.overview == null) {
                           return const SizedBox();
                         }
                         return Padding(
@@ -1623,7 +1625,7 @@ class _DetailPageState extends State<DetailPage> {
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               child: SelectableText(
-                                c.tmdbDetail?.overview ?? c.detail?.desc ?? '',
+                                AnimeSynopsis.select([c.tmdbDetail?.overview, c.detail?.desc], spanish: Localizations.localeOf(context).languageCode == 'es'),
                                 style: const TextStyle(height: 2),
                               ),
                             ),
@@ -1642,12 +1644,12 @@ class _DetailPageState extends State<DetailPage> {
                                 _buildInfoTile(
                                   context,
                                   'tmdb.status'.i18n,
-                                  c.tmdbDetail!.status,
+                                  CatalogLabels.status(c.tmdbDetail!.status, Localizations.localeOf(context).languageCode == 'es'),
                                 ),
                                 _buildInfoTile(
                                   context,
                                   'tmdb.genres'.i18n,
-                                  c.tmdbDetail!.genres.join(', '),
+                                  CatalogLabels.genres(c.tmdbDetail!.genres, Localizations.localeOf(context).languageCode == 'es'),
                                 ),
                                 _buildInfoTile(
                                   context,

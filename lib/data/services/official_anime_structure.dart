@@ -215,6 +215,19 @@ class OfficialAnimeStructure {
     };
   }
 
+  /// For compact selectors only. A release's position in the sequel graph
+  /// alone cannot prove that it is a new season (it can be a second cour).
+  int? displaySeason(int id) {
+    if (!complete || releases.length < 2) return null;
+    if (id == root.id && _wholeSeasonReleases[2] == releases[1].id &&
+        !SeasonTitle.parse(root.title, allowRoman: true).special &&
+        SeasonTitle.parse(root.title, allowRoman: true).part == null) {
+      return 1;
+    }
+    final labels = _wholeSeasonReleases.entries.where((e) => e.value == id);
+    return labels.length == 1 ? labels.single.key : null;
+  }
+
   /// Completed numbered seasons or uniquely linked renamed runs can supply absolute
   /// episode boundaries without an external season mapping.
   late final List<int> absoluteSeasonEnds = _absoluteSeasonEnds();

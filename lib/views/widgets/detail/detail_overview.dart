@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:jiruhub/utils/anime_synopsis.dart';
+import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/controllers/detail_controller.dart';
@@ -74,7 +76,7 @@ class DetailOverView extends StatelessWidget {
             }),
             Obx(
               () => SelectableText(
-                c.tmdbDetail?.overview ?? c.detail?.desc ?? '',
+                AnimeSynopsis.select([c.tmdbDetail?.overview, c.detail?.desc], spanish: Localizations.localeOf(context).languageCode == 'es'),
                 style: const TextStyle(
                   height: 2,
                 ),
@@ -98,12 +100,12 @@ class DetailOverView extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      "${'tmdb.status'.i18n}: ${c.tmdbDetail!.status}",
+                      "${'tmdb.status'.i18n}: ${CatalogLabels.status(c.tmdbDetail!.status, Localizations.localeOf(context).languageCode == 'es')}",
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      "${'tmdb.genres'.i18n}: ${c.tmdbDetail!.genres.join(', ')}",
+                      "${'tmdb.genres'.i18n}: ${CatalogLabels.genres(c.tmdbDetail!.genres, Localizations.localeOf(context).languageCode == 'es')}",
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 8),

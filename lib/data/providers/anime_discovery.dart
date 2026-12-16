@@ -295,6 +295,10 @@ class AnimeDiscovery {
           cancelToken: token, data: {'query': query, 'variables': variables}));
       final body = response.data;
       final errors = body is Map ? body['errors'] : null;
+      if (errors is List && errors.isNotEmpty && graphQLErrorCategory(errors) == 'rate-limit') {
+        TrailerProviderBackoff.shared.note429(
+          PreviewDiagnosticProvider.anilist, response.headers.value('retry-after'));
+      }
       // A sibling Page may fail while other aliases contain usable results.
       if (stage == 'discover' && body is Map && body['data'] is Map &&
           (body['data'] as Map).values.any((page) => page is Map && page['media'] is List)) {

@@ -10,6 +10,7 @@ import 'package:jiruhub/views/pages/search/discover_lighting.dart';
 import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/episode_artwork_request.dart';
@@ -1191,8 +1192,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       if (DetailEpisodeLayout.audioLabel(_selected) != null)
         DetailEpisodeLayout.audioLabel(_selected)!,
       if (widget.tmdb?.genres.isNotEmpty == true)
-        widget.tmdb!.genres.join(', ')
-      else if(official!=null&&official.genres.isNotEmpty)official.genres.join(', '),
+        CatalogLabels.genres(widget.tmdb!.genres, Localizations.localeOf(context).languageCode == 'es')
+      else if(official!=null&&official.genres.isNotEmpty)CatalogLabels.genres(official.genres, Localizations.localeOf(context).languageCode == 'es'),
       if(official!=null&&official.studios.isNotEmpty)official.studios.join(', '),
       if(official?.averageScore case final score?)'AniList $score/100',
     ];
@@ -2239,8 +2240,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               if (tmdb != null) ...[
                 const SizedBox(height: 20),
                 for (final pair in [
-                  ('tmdb.status', tmdb.status),
-                  ('tmdb.genres', tmdb.genres.join(', ')),
+                  ('tmdb.status', CatalogLabels.status(tmdb.status, Localizations.localeOf(context).languageCode == 'es')),
+                  ('tmdb.genres', CatalogLabels.genres(tmdb.genres, Localizations.localeOf(context).languageCode == 'es')),
                   ('tmdb.languages', tmdb.languages.join(', ')),
                   ('tmdb.release-date', tmdb.releaseDate),
                   ('tmdb.original-title', tmdb.originalTitle),
@@ -2542,7 +2543,10 @@ class _SeasonOption extends StatelessWidget {
         ),
         const SizedBox(width: 8),
       ],
-      Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      Expanded(child: Tooltip(
+        message: label,
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      )),
     ],
   );
 }
@@ -3340,7 +3344,21 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
       if (choice.section.specials) {
         return '${es ? 'Especiales' : 'Specials'} · ${choice.release.title}';
       }
-      if (choice.section.season == null) return choice.release.title;
+      if (choice.section.season == null) {
+        final release = choice.release;
+        if (choices.length == 1) return release.title;
+        final season = catalog.structure.displaySeason(release.id);
+        final part = SeasonTitle.parse(release.title, allowRoman: true).part;
+        final year = release.date?.split('-').first;
+        final prefix = season != null
+            ? '${es ? 'T' : 'S'}$season'
+            : part != null
+            ? '${es ? 'Parte' : 'Part'} $part'
+            : year?.length == 4
+            ? year
+            : null;
+        return prefix == null ? release.title : '$prefix · ${release.title}';
+      }
       final label = "${'detail.season'.i18n} ${choice.section.season}";
       if ((choiceCounts[choice.section.id] ?? 0) <= 1) return label;
       final part = SeasonTitle.parse(

@@ -6,6 +6,7 @@ import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/anime_synopsis.dart';
+import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
@@ -82,6 +83,8 @@ class SharedAnime {
           '$count ${es ? 'episodios' : 'episodes'}',
         if (release?.date case final date?) date.split('-').first,
         if (release?.studios.firstOrNull case final studio?) studio,
+        if (release != null && release.genres.isNotEmpty)
+          CatalogLabels.genres(release.genres.take(2), es),
       ],
       overview: AnimeSynopsis.select([
         if (!es) release?.description,

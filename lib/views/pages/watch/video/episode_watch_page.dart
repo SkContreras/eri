@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart' show Obx, Worker, ever;
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/utils/anime_synopsis.dart';
+import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/services/profiles/community.dart';
@@ -536,11 +537,11 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
     final labels = <String>{
-      ...info.labels(index),
+      ...info.labels(index, spanish: es),
       if (release?.airing == true) t('En emisión', 'Airing'),
       if (release?.finished == true) t('Finalizado', 'Finished'),
       if (release == null && info.detail.status?.trim().isNotEmpty == true)
-        info.detail.status!,
+        CatalogLabels.status(info.detail.status!, es),
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
