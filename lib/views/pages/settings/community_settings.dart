@@ -73,9 +73,15 @@ String contactProblem(String? key, bool es) {
   };
 }
 
+enum CommunityPanel { all, account, friends }
+
 class CommunitySettings extends StatelessWidget {
-  const CommunitySettings({super.key, required this.es, this.accountOnly = false});
-  final bool accountOnly;
+  const CommunitySettings({
+    super.key,
+    required this.es,
+    this.panel = CommunityPanel.all,
+  });
+  final CommunityPanel panel;
   final bool es;
   Community get c => Community.shared;
   String t(String a, String b) => es ? a : b;
@@ -160,8 +166,9 @@ class CommunitySettings extends StatelessWidget {
             'Se borrarán la conversación y las invitaciones entre ambos.',
             'Your conversation and invitations will be removed for both of you.',
           ),
-        ))
+        )) {
       return;
+    }
     await c.act('remove', {'target': person['code'], 'kind': person['kind']});
   }
 
@@ -255,180 +262,197 @@ class CommunitySettings extends StatelessWidget {
   }
 
   Widget _account(BuildContext context) => SettingsSection(
-          icon: Icons.account_circle_outlined,
-          title: t('Cuenta social', 'Social account'),
-          subTitle: c.provider == null
-              ? t(
-                  'Usa un perfil sincronizado o inicia sesión con un proveedor. Cada cuenta mantiene sus propios amigos. La biblioteca cifrada se vincula por separado.',
-                  'Use a synced profile or sign in with a provider. Each account has its own friends. Link the encrypted library separately.',
-                )
-              : t(
-                  'Sesión con ${c.provider}. La actividad de Discord se configura por separado.',
-                  'Signed in with ${c.provider}. Discord activity has its own settings.',
-                ),
-          content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (c.busy) const LinearProgressIndicator(),
-              if (c.problem != null)
-                Text(
-                  contactProblem(c.problem, es),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (c.signingIn)
-                    TextButton(
-                      onPressed: c.cancel,
-                      child: Text(
-                        t('Cancelar inicio de sesión', 'Cancel sign-in'),
-                      ),
-                    )
-                  else if (c.provider == null) ...[
-                    for (final p in ['Google', 'Discord'])
-                      OutlinedButton(
-                        onPressed: c.busy
-                            ? null
-                            : () => c.login(p.toLowerCase()),
-                        child: Text(t('Entrar con $p', 'Sign in with $p')),
-                      ),
-                  ] else
-                    TextButton(
-                      onPressed: c.busy ? null : c.logout,
-                      child: Text(t('Cerrar sesión', 'Sign out')),
-                    ),
-                ],
-              ),
-            ],
+    icon: Icons.account_circle_outlined,
+    title: t('Cuenta social', 'Social account'),
+    subTitle: c.provider == null
+        ? t(
+            'Inicia sesión para conectar con amigos. Tu biblioteca se sincroniza por separado en Perfiles.',
+            'Sign in to connect with friends. Sync your library separately under Profiles.',
+          )
+        : t(
+            'Sesión con ${c.provider}. La actividad de Discord se configura por separado.',
+            'Signed in with ${c.provider}. Discord activity has its own settings.',
           ),
-        );
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (c.busy) const LinearProgressIndicator(),
+        if (c.problem != null)
+          Text(
+            contactProblem(c.problem, es),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (c.signingIn)
+              TextButton(
+                onPressed: c.cancel,
+                child: Text(t('Cancelar inicio de sesión', 'Cancel sign-in')),
+              )
+            else if (c.provider == null) ...[
+              for (final p in ['Google', 'Discord'])
+                OutlinedButton(
+                  onPressed: c.busy ? null : () => c.login(p.toLowerCase()),
+                  child: Text(t('Entrar con $p', 'Sign in with $p')),
+                ),
+            ] else
+              TextButton(
+                onPressed: c.busy ? null : c.logout,
+                child: Text(t('Cerrar sesión', 'Sign out')),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
-    builder: (context, _) => accountOnly ? _account(context) : Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _account(context),
-        const SizedBox(height: 12),
-        SettingsSection(
-          icon: Icons.people_outline,
-          title: t('Amigos', 'Friends'),
-          subTitle: !c.available
-              ? t(
-                  'Activa la sincronización en Perfiles o inicia sesión para conectar con amigos.',
-                  'Enable sync under Profiles or sign in to connect with friends.',
-                )
-              : c.linked
-              ? t(
-                  'Comparte el enlace de tu perfil. El código privado de sincronización da acceso a tu biblioteca.',
-                  'Share your profile link. Keep the private library pairing code to yourself.',
-                )
-              : t(
-                  'Al activar tu perfil social se guardan tu nombre y color en la nube. Solo tus contactos aceptados pueden invitarte a una sala.',
-                  'Enabling your social profile saves your name and color in the cloud. Only accepted friends can invite you to a room.',
-                ),
-          content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    builder: (context, _) => panel == CommunityPanel.account
+        ? _account(context)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!c.available)
-                Text(
-                  t(
-                    'La visibilidad está desactivada por defecto.',
-                    'Visibility is off by default.',
-                  ),
-                )
-              else if (!c.linked)
-                FilledButton(
-                  onPressed: c.busy ? null : c.enable,
-                  child: Text(
-                    t('Activar perfil social', 'Enable social profile'),
-                  ),
-                )
-              else ...[
-                Text(c.name!, style: Theme.of(context).textTheme.titleMedium),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              if (panel == CommunityPanel.all) ...[
+                _account(context),
+                const SizedBox(height: 12),
+              ],
+              SettingsSection(
+                icon: Icons.people_outline,
+                title: t('Amigos', 'Friends'),
+                subTitle: !c.available
+                    ? t(
+                        'Inicia sesión en Cuentas vinculadas o activa la sincronización en Perfiles.',
+                        'Sign in under Linked accounts or enable sync under Profiles.',
+                      )
+                    : c.linked
+                    ? t(
+                        'Comparte el enlace de tu perfil. El código privado de sincronización da acceso a tu biblioteca.',
+                        'Share your profile link. Keep the private library pairing code to yourself.',
+                      )
+                    : t(
+                        'Al activar tu perfil social se guardan tu nombre y color en la nube. Solo tus contactos aceptados pueden invitarte a una sala.',
+                        'Enabling your social profile saves your name and color in the cloud. Only accepted friends can invite you to a room.',
+                      ),
+                content: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SelectableText(
-                      c.shareUrl!,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 18,
-                        letterSpacing: 1,
+                    if (panel == CommunityPanel.friends && c.busy)
+                      const LinearProgressIndicator(),
+                    if (panel == CommunityPanel.friends && c.problem != null)
+                      Text(
+                        contactProblem(c.problem, es),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: t(
-                        'Copiar enlace de amistad',
-                        'Copy friend link',
+                    if (!c.available)
+                      Text(
+                        t(
+                          'La visibilidad está desactivada por defecto.',
+                          'Visibility is off by default.',
+                        ),
+                      )
+                    else if (!c.linked)
+                      FilledButton(
+                        onPressed: c.busy ? null : c.enable,
+                        child: Text(
+                          t('Activar perfil social', 'Enable social profile'),
+                        ),
+                      )
+                    else ...[
+                      Text(
+                        c.name!,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      onPressed: () =>
-                          Clipboard.setData(ClipboardData(text: c.shareUrl!)),
-                      icon: const Icon(Icons.copy_outlined),
-                    ),
-                    IconButton(
-                      tooltip: t('Actualizar', 'Refresh'),
-                      onPressed: c.busy ? null : c.refresh,
-                      icon: const Icon(Icons.refresh),
-                    ),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SelectableText(
+                            c.shareUrl!,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 18,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: t(
+                              'Copiar enlace de amistad',
+                              'Copy friend link',
+                            ),
+                            onPressed: () => Clipboard.setData(
+                              ClipboardData(text: c.shareUrl!),
+                            ),
+                            icon: const Icon(Icons.copy_outlined),
+                          ),
+                          IconButton(
+                            tooltip: t('Actualizar', 'Refresh'),
+                            onPressed: c.busy ? null : c.refresh,
+                            icon: const Icon(Icons.refresh),
+                          ),
+                        ],
+                      ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        value: c.visible,
+                        onChanged: c.busy
+                            ? null
+                            : (v) => c.act('visible', {'show': v}),
+                        title: Text(t('Mostrarme en línea', 'Show me online')),
+                        subtitle: Text(
+                          t(
+                            'Solo para amigos. El estado caduca al dejar de usar Eri.',
+                            'Friends only. Your status expires when you stop using Eri.',
+                          ),
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: c.busy ? null : () => request(context),
+                        icon: const Icon(Icons.person_add_alt),
+                        label: Text(t('Añadir amigo', 'Add friend')),
+                      ),
+                      for (final item in c.contacts) row(context, item),
+                      const Divider(),
+                      TextButton(
+                        onPressed: c.busy ? null : c.enable,
+                        child: Text(
+                          t(
+                            'Actualizar nombre y color',
+                            'Update name and color',
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: c.busy
+                            ? null
+                            : () async {
+                                if (await confirm(
+                                  context,
+                                  t(
+                                    'Eliminar perfil social',
+                                    'Delete social profile',
+                                  ),
+                                  t(
+                                    'Se borrarán tus fotos de perfil, amistades, solicitudes, invitaciones y conversaciones. Tu biblioteca se conservará.',
+                                    'Deletes your profile photos, friends, requests, invitations and conversations. Your library will be retained.',
+                                  ),
+                                )) {
+                                  await c.act('delete_card');
+                                }
+                              },
+                        child: Text(
+                          t('Eliminar perfil social', 'Delete social profile'),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  value: c.visible,
-                  onChanged: c.busy
-                      ? null
-                      : (v) => c.act('visible', {'show': v}),
-                  title: Text(t('Mostrarme en línea', 'Show me online')),
-                  subtitle: Text(
-                    t(
-                      'Solo para amigos. El estado caduca al dejar de usar Eri.',
-                      'Friends only. Your status expires when you stop using Eri.',
-                    ),
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: c.busy ? null : () => request(context),
-                  icon: const Icon(Icons.person_add_alt),
-                  label: Text(t('Añadir amigo', 'Add friend')),
-                ),
-                for (final item in c.contacts) row(context, item),
-                const Divider(),
-                TextButton(
-                  onPressed: c.busy ? null : c.enable,
-                  child: Text(
-                    t('Actualizar nombre y color', 'Update name and color'),
-                  ),
-                ),
-                TextButton(
-                  onPressed: c.busy
-                      ? null
-                      : () async {
-                          if (await confirm(
-                            context,
-                            t(
-                              'Eliminar perfil social',
-                              'Delete social profile',
-                            ),
-                            t(
-                              'Se borrarán tus fotos de perfil, amistades, solicitudes, invitaciones y conversaciones. Tu biblioteca se conservará.',
-                              'Deletes your profile photos, friends, requests, invitations and conversations. Your library will be retained.',
-                            ),
-                          ))
-                            await c.act('delete_card');
-                        },
-                  child: Text(
-                    t('Eliminar perfil social', 'Delete social profile'),
-                  ),
-                ),
-              ],
+              ),
             ],
           ),
-        ),
-      ],
-    ),
   );
 }

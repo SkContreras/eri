@@ -461,7 +461,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
           'los reproduce. Con una credencial válida de TMDB, el destacado consulta imágenes, logotipos y la sinopsis en español por título y año. '
           'Al pulsar Activar, permites el catálogo, los metadatos, YouTube y las imágenes de TMDB. '
           'Por defecto, los avances de Inicio y las fichas se reproducen automáticamente con sonido. '
-          'Puedes cambiar estas preferencias en Ajustes → Inicio → Avances de vídeo. El perfil Económico desactiva los avances integrados. '
+          'Puedes cambiar estas preferencias en Ajustes → General → Avances y sonido. El perfil Económico desactiva los avances integrados. '
           'Si eliges «Ahora no», se conservan tus preferencias actuales.',
         ),
         Wrap(spacing: 8, children: [

@@ -26,7 +26,7 @@ En **Ver en sitios oficiales** aparecen los servicios que el catálogo asocia a 
 
 **Galerías** permite filtrar el catálogo de AnimeThemes y **Temporada actual** sigue el trimestre y el año. El corazón guarda canciones en favoritos. Las listas personales se guardan en el dispositivo. La navegación y las recomendaciones usan el catálogo GraphQL de AnimeThemes. La reproducción automática de canciones relacionadas es opcional.
 
-En **Ajustes → Reproducción y lectura → Música al cambiar de pestaña** puedes elegir **Vídeo flotante**, **Solo audio** o **Pausar al salir**. Arrastra el minirreproductor para moverlo. Pulsa el título para volver a Música. Al cerrar el minirreproductor termina la reproducción y se mantienen la cola y la selección durante la sesión. El audio y vídeo nativos comparten el mismo reproductor. En modo de solo audio se desactiva la pista de vídeo. Un vídeo incrustado de YouTube requiere que su página esté visible.
+En **Ajustes → Reproducción → Música al cambiar de pestaña** puedes elegir **Vídeo flotante**, **Solo audio** o **Pausar al salir**. Arrastra el minirreproductor para moverlo. Pulsa el título para volver a Música. Al cerrar el minirreproductor termina la reproducción y se mantienen la cola y la selección durante la sesión. El audio y vídeo nativos comparten el mismo reproductor. En modo de solo audio se desactiva la pista de vídeo. Un vídeo incrustado de YouTube requiere que su página esté visible.
 
 ## AnimeThemes en la ficha
 

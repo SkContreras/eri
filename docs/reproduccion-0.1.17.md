@@ -10,7 +10,7 @@ Para dividir una numeración continua, Eri comprueba las relaciones entre entreg
 
 ## AniSkip y avance automático
 
-Encontrarás **AniSkip**, el salto automático de introducción y el avance durante los créditos en **Ajustes → Reproducción y lectura**. Los tres vienen activados inicialmente y respetan los cambios que guardes. Es posible conservar los botones de salto y desactivar los automatismos.
+Encontrarás **AniSkip**, el salto automático de introducción y el avance durante los créditos en **Ajustes → Reproducción**. Los tres vienen activados inicialmente y respetan los cambios que guardes. Es posible conservar los botones de salto y desactivar los automatismos.
 
 Al conocer la duración del vídeo, Eri consulta el [servicio público de AniSkip](https://api.aniskip.com/docs) con el identificador de MyAnimeList, el número de capítulo, los tipos de intervalo y la duración. Esta consulta se hace con un cliente separado de las cuentas y las fuentes. Los tiempos se validan contra el vídeo actual. Si el identificador es incierto, faltan marcas o los tiempos son incompatibles, el reproductor continúa sin inventar un salto.
 
