@@ -600,7 +600,12 @@ class EpisodeDownloadManager extends ChangeNotifier {
           await _waitForReservationChange(token);
           continue;
         }
-        if (limit <= 0) throw const DownloadFailure('insufficientSpace');
+        // A verified partial already has a known full size. Do not fall
+        // through to a fresh GET (or an alternative) that would truncate it.
+        final partial = _resume[entry.id];
+        if (limit <= 0 || (partial != null && partial.total > limit)) {
+          throw const DownloadFailure('insufficientSpace');
+        }
         _reservations[entry.id] = limit;
         return limit;
       }
@@ -734,8 +739,12 @@ class EpisodeDownloadManager extends ChangeNotifier {
               staging.listSync(followLinks: false).length == 1) {
             final bytes = await file.length();
             if (bytes > 0 && bytes < partial.total && bytes == e.received) {
-              partial.bytes = bytes;
-              partial.partialDigest = (await sha256.bind(file.openRead()).first).toString();
+              // Preserve the original digest if no transfer took place. A
+              // failed space check must never re-sign a modified partial.
+              if (partial.bytes != bytes || partial.partialDigest == null) {
+                partial.bytes = bytes;
+                partial.partialDigest = (await sha256.bind(file.openRead()).first).toString();
+              }
               e.received = bytes; e.total = partial.total;
               keep = true;
             }

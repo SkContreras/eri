@@ -343,6 +343,47 @@ void main() {
     expect(await file.readAsBytes(), mp4);
   });
 
+  test('one byte short keeps the checkpoint and resumes after a restart', () async {
+    final root = destination('range-limited');
+    var free = 1024;
+    var resolutions = 0;
+    EpisodeDownloadManager create() => EpisodeDownloadManager(
+      directory: () => root, transport: transport,
+      diskReserveBytes: 100, spaceProbe: (_) async => 100 + free,
+      resolver: (_, __) async* {
+        resolutions++;
+        yield DownloadMedia(base.resolve('range'), hls: false);
+      },
+    );
+    final manager = create();
+    final r = EpisodeDownloadRequest(
+      identity: ['limited'], title: 'Fixture', group: 'S1', episode: '1',
+      candidates: const [DownloadCandidate('fixture', '1', '/episode/1', stableLocator: true)],
+    );
+    await manager.enqueue(r);
+    await until(() => manager.entryFor(r.id)?.received == 20);
+    manager.stop(r.id, pause: true);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.paused && manager.canRetry(r.id));
+    releaseRange.complete();
+    free = mp4.length - 21;
+    await manager.retry(r.id);
+    await until(() => manager.entryFor(r.id)?.state == DownloadState.failed && manager.canRetry(r.id));
+    expect(manager.entryFor(r.id)?.error, 'insufficientSpace');
+    expect(manager.entryFor(r.id)?.received, 20);
+    expect(resolutions, 1);
+    expect(hits['/range'], 1);
+    expect(await File(p.join(root.path, r.id, 'staging', 'episode.mp4')).readAsBytes(), mp4.take(20));
+
+    final restored = create();
+    await restored.initialize();
+    expect(restored.entryFor(r.id)?.received, 20);
+    free++;
+    await restored.retry(r.id);
+    await until(() => restored.entryFor(r.id)?.state == DownloadState.completed);
+    expect(rangeHeader, 'bytes=20-');
+    expect(await File(p.join(root.path, r.id, 'media', 'episode.mp4')).readAsBytes(), mp4);
+  });
+
   test('graceful shutdown restores public locator and verified partial without media secrets', () async {
     final root = destination('restore-paused');
     final uri = base.resolve('range');

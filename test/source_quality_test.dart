@@ -25,6 +25,28 @@ PreparedEpisode prepared(EpisodeDestination d,HlsSourceManifest? m)=>(
   manifest:m,extractionMs:500);
 
 void main(){
+  test('capped observations continue to respond after each save and reload', () {
+    SourceObservation repeat(SourceObservation previous, PlaybackQualityResult sample) {
+      for (var i = 0; i < 1000; i++) {
+        previous = SourceObservation.decode(previous.record(sample, i + 1).toJson());
+      }
+      return previous;
+    }
+    const good = PlaybackQualityResult(success: true);
+    const failed = PlaybackQualityResult(success: false, failed: true);
+    const broken = PlaybackQualityResult(success: true, failed: true);
+    const stable = SourceObservation(attempts: 100, successes: 100);
+    final lost = repeat(stable, failed);
+    final recovered = repeat(const SourceObservation(attempts: 100), good);
+    expect(lost.attempts, 100);
+    expect(lost.successes, 0);
+    expect(recovered.successes, 100);
+    expect(recovered.reliability - lost.reliability, greaterThan(.5));
+    final interruptions = repeat(stable, broken);
+    expect(interruptions.runtimeFailures, 100);
+    expect(repeat(interruptions, good).runtimeFailures, 0);
+  });
+
   test('preflight slots are distinct, strict manual and edition/language filters are enforced',(){
     final a=destination('A'),duplicate=destination('A',index:1),b=destination('B'),
       c=destination('C',audio:'Latino'),d=destination('D',edition:'Blu-ray'),e=destination('E'),f=destination('F');
