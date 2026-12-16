@@ -55,9 +55,31 @@ La cancelación se propaga a las peticiones del puente, al cliente HTTP público
 
 Un bucle síncrono dentro del JavaScript de terceros puede seguir bloqueando la instancia. El [control de interrupciones de QuickJS](https://bellard.org/quickjs/quickjs.html#Execution-timeout-and-interrupts) necesita integración nativa. La versión del puente usada aquí no expone ese control. Un temporizador de Dart solo puede actuar cuando recupera el control. También queda medir el rendimiento en Windows y con sesiones reales de proveedores.
 
+## G. Crear una fuente manual
+
+En **Extensiones → Crear fuente**, escribe la URL del catálogo y el nombre que quieres ver en la lista. El nombre es opcional. La plantilla de JavaScript usa el lector genérico incluso si Eri incluye un adaptador específico para el dominio. **Agregar fuente** conserva la selección automática de adaptadores.
+
+Cada método puede delegar en `this.reader` o devolver tus propios datos. Puedes usar `sourceUrl` para consultar la dirección introducida y `this.name` para obtener el nombre de la fuente. Para ajustar los títulos del catálogo, por ejemplo, sustituye solo el método `latest` por el siguiente.
+
+```js
+async latest(page) {
+  const items = await this.reader.latest(page);
+  return items.map(item => ({
+    ...item,
+    title: item.title.replace(/^Ver /i, '')
+  }));
+}
+```
+
+Adapta `search` para la búsqueda, `detail` para las fichas y sus episodios y `watch` para la reproducción. Conserva la declaración de la clase y las cuatro funciones.
+
+**Probar fuente** ejecuta el código. Utiliza únicamente código de confianza. Eri comprueba la primera página y busca episodios en hasta tres fichas. La prueba verifica que existan los métodos de búsqueda y reproducción, sin ejecutar una búsqueda ni iniciar un video. Cada cambio requiere otra prueba.
+
+**Guardar fuente** instala y activa la versión comprobada. Si ya hay una fuente manual con el mismo nombre y URL, elige otro nombre para conservar ambas.
+
 ### Verificación dirigida
 
 ```sh
-flutter test --no-pub test/extension_parser_test.dart test/extension_javascript_runtime_test.dart test/extension_javascript_runtime_native_test.dart test/url_source_runtime_test.dart test/public_source_page_test.dart test/public_video_resolver_test.dart
+flutter test --no-pub test/create_source_dialog_test.dart test/url_source_import_test.dart test/extension_parser_test.dart test/extension_javascript_runtime_test.dart test/extension_javascript_runtime_native_test.dart test/url_source_runtime_test.dart test/public_source_page_test.dart test/public_video_resolver_test.dart
 node --test test/generic_url_source_adapter.test.cjs test/url_source_adapters.test.cjs test/verify_discover_ext.cjs
 ```

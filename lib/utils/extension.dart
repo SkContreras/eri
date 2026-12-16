@@ -27,6 +27,10 @@ import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:path/path.dart' as path;
 
+class ExtensionAlreadyInstalled implements Exception {
+  const ExtensionAlreadyInstalled();
+}
+
 class ExtensionUtils {
   // Bundled for CI only. Ignore legacy installations without deleting files.
   static bool internalPackage(String package) =>
@@ -280,10 +284,15 @@ class ExtensionUtils {
     return Map.unmodifiable(matches);
   }
 
+  static bool packageExists(String package) =>
+      installedExtensions.containsKey(package) ||
+      File(path.join(extensionsDir, '$package.js')).existsSync();
+
   /// Publishes a preflighted source only after its file and enabled preference
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
+    bool createOnly = false,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
@@ -296,6 +305,7 @@ class ExtensionUtils {
     var enabledChanged = false;
     var committed = false;
     try {
+      if (createOnly && packageExists(package)) throw const ExtensionAlreadyInstalled();
       await Directory(extensionsDir).create(recursive: true);
       temporary = File(path.join(extensionsDir,
           '.$package.import-${DateTime.now().microsecondsSinceEpoch}.tmp'));
@@ -306,6 +316,7 @@ class ExtensionUtils {
         await JiruHubStorage.setSetting(enabledKey, true);
       }
       cancellation?.throwIfCancelled();
+      if (createOnly && packageExists(package)) throw const ExtensionAlreadyInstalled();
       final runtime = ExtensionService.deferred(extension, script: script);
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/custom_source.dart';
 import 'package:jiruhub/utils/extension.dart';
 
 const _animeYtHome = 'https://animeyt.cc/';
@@ -27,8 +28,9 @@ class UrlSourceImport {
 }
 
 class UrlSourceImportException implements Exception {
-  const UrlSourceImportException(this.code);
+  const UrlSourceImportException(this.code, {this.diagnostic});
   final String code;
+  final String? diagnostic;
   @override
   String toString() => 'UrlSourceImportException: $code';
 }
@@ -102,15 +104,18 @@ class UrlSourceImporter {
   final UrlSourceProbe? probe;
   final Duration timeout;
 
-  Future<UrlSourceImport> prepare(String url, {String name = '',
+  Future<UrlSourceImport> prepare(String url, {String name = '', String? customCode,
       DiscoverCancellation? cancellation}) async {
     final caller = cancellation ?? DiscoverCancellation();
     if (caller.cancelled) throw const UrlSourceImportException('cancelled');
     final uri = normalizeUrlSource(url);
-    final direct = RegExp(r'\.(?:mp4|m3u8)$', caseSensitive: false).hasMatch(uri.path);
-    final asset = urlSourceAdapterAsset(uri);
+    // A manual draft always tests the exact code in the editor, including on
+    // domains with a bundled adapter and URLs ending in a media suffix.
+    final custom = customCode != null;
+    final direct = !custom && RegExp(r'\.(?:mp4|m3u8)$', caseSensitive: false).hasMatch(uri.path);
+    final asset = custom ? null : urlSourceAdapterAsset(uri);
     final fallback = buildUrlSourceScript(uri.toString(), name: name);
-    var script = direct ? fallback : await resolveUrlSourceScript(uri.toString(), fallback);
+    var script = asset == null || direct ? fallback : await resolveUrlSourceScript(uri.toString(), fallback);
     if (!direct && asset == null) {
       final template = await rootBundle.loadString('assets/js/url_source_adapter.js');
       final metadata = ExtensionUtils.parseExtension(fallback);
@@ -118,9 +123,25 @@ class UrlSourceImporter {
         '__ERI_SOURCE_URL__': uri.toString(),
         '__ERI_SOURCE_NAME__': name.trim().isEmpty ? '' : metadata.name,
       };
-      script = '${fallback.substring(0, fallback.indexOf('// ==/JiruHubExtension==') + '// ==/JiruHubExtension=='.length)}\n\n'
-          '${template.replaceAllMapped(RegExp(r'__ERI_SOURCE_(?:URL|NAME)__'),
-              (match) => jsonEncode(values[match[0]]!).replaceAll('@', r'\u0040'))}';
+      final header = fallback.substring(0,
+          fallback.indexOf('// ==/JiruHubExtension==') + '// ==/JiruHubExtension=='.length);
+      final reader = template.replaceAllMapped(RegExp(r'__ERI_SOURCE_(?:URL|NAME)__'),
+          (match) => jsonEncode(values[match[0]]!).replaceAll('@', r'\u0040'));
+      if (custom) {
+        final package = customSourcePackage(uri.toString(), metadata.name);
+        if (ExtensionUtils.packageExists(package)) {
+          throw const UrlSourceImportException('duplicate');
+        }
+        try {
+          script = composeCustomSource(
+              header.replaceFirst('// @package ${metadata.package}', '// @package $package'),
+              reader, customCode);
+        } on FormatException {
+          throw const UrlSourceImportException('invalid_code');
+        }
+      } else {
+        script = '$header\n\n$reader';
+      }
     } else if (!direct && name.trim().isNotEmpty) {
       final display = ExtensionUtils.parseExtension(fallback).name;
       script = script.replaceFirst(RegExp(r'^// @name\s+[^\r\n]+', multiLine: true),
@@ -147,7 +168,7 @@ class UrlSourceImporter {
             ? [ExtensionListItem(title: extension.name, url: uri.toString())]
             : await Future.any([
                 probe?.call(extension, script, operation) ??
-                    _probeUrlSource(extension, script, operation, generic: asset == null),
+                    _probeUrlSource(extension, script, operation, generic: asset == null, custom: custom),
                 interrupted.future,
               ]);
       } finally { cancelProbe(); }
@@ -160,6 +181,10 @@ class UrlSourceImporter {
             destination.host.isNotEmpty && destination.userInfo.isEmpty;
       }).toList(growable: false);
       if (valid.isEmpty) throw const UrlSourceImportException('empty_catalog');
+      if (custom) {
+        return UrlSourceImport(script: script, name: extension.name,
+            package: extension.package, kind: UrlSourceKind.catalog, itemCount: valid.length);
+      }
       final kind = direct ? UrlSourceKind.media :
           asset == null && valid.length == 1 && valid.single.url == uri.toString()
               ? UrlSourceKind.page : UrlSourceKind.catalog;
@@ -204,17 +229,27 @@ class UrlSourceImporter {
           message.contains('ERI_UNSUPPORTED_PAGE')) {
         throw const UrlSourceImportException('unsupported');
       }
+      if (custom && !message.contains('SourcePageException: network')) {
+        // Offer the editor the first JS diagnostic, without a stack dump.
+        final diagnostic = RegExp(r'\b(?:Syntax|Type|Reference|Range)?Error: [^\r\n]{1,200}')
+            .firstMatch(message)?[0];
+        if (diagnostic != null || message.contains('ERI_INVALID_METHODS') ||
+            message.contains('Extension initialization failed')) {
+          throw UrlSourceImportException('invalid_code',
+              diagnostic: message.contains('ERI_INVALID_METHODS') ? null : diagnostic);
+        }
+      }
       throw const UrlSourceImportException('network');
     } finally { timer.cancel(); detach(); }
   }
 }
 
 Future<List<ExtensionListItem>> _probeUrlSource(Extension extension, String script,
-    DiscoverCancellation cancellation, {required bool generic}) async {
+    DiscoverCancellation cancellation, {required bool generic, required bool custom}) async {
   final runtime = ExtensionService.deferred(extension, script: script);
   try {
     return await DiscoverRequestScheduler.shared.schedule(runtime, cancellation,
-        () => generic ? runtime.probeUrlCatalog() : runtime.latest(1));
+        () => generic ? runtime.probeUrlCatalog(custom: custom) : runtime.latest(1));
   } finally { unawaited(runtime.retire()); }
 }
 
@@ -227,7 +262,10 @@ Future<void> installUrlSource(UrlSourceImport source,
   if (cancellation?.cancelled == true) throw const UrlSourceImportException('cancelled');
   try {
     await ExtensionUtils.installValidatedScript(source.script,
-        cancellation: cancellation, replaceLegacy: source.replaces);
+        cancellation: cancellation, replaceLegacy: source.replaces,
+        createOnly: source.package.startsWith('urlsource.custom.'));
+  } on ExtensionAlreadyInstalled {
+    throw const UrlSourceImportException('duplicate');
   } catch (_) {
     throw UrlSourceImportException(cancellation?.cancelled == true ? 'cancelled' : 'install_failed');
   }

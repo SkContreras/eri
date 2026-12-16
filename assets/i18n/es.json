@@ -126,6 +126,17 @@
     "filter": "Filtro"
   },
   "extension": {
+    "create-source": {
+      "title": "Crear fuente",
+      "help": "Edita la plantilla JavaScript para adaptar el catálogo y los episodios. Al probar la fuente se ejecutará el código. Usa solo código de confianza.",
+      "test": "Probar fuente",
+      "save": "Guardar fuente",
+      "checking": "Comprobando el catálogo y los episodios…",
+      "verified": "Títulos encontrados en la prueba ({count}). Se verificó al menos una ficha con episodios.",
+      "invalid-code": "Revisa la sintaxis de JavaScript y conserva la clase con los métodos latest, search, detail y watch.",
+      "duplicate": "Ya existe una fuente manual con este nombre y URL. Cambia el nombre para guardar otra versión.",
+      "saved": "Fuente creada y activada."
+    },
     "add-source": {
       "title": "Agregar fuente",
       "url": "URL de la fuente",

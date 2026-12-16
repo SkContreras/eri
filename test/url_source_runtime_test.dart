@@ -14,6 +14,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/extension_setting.dart';
 import 'package:jiruhub/models/jiruhub_detail.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/utils/custom_source.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
@@ -155,6 +156,65 @@ void main() {
       await directory!.delete(recursive: true);
     }
   });
+
+  test('custom reader uses the live template and edited methods in QuickJS', () async {
+    final draft = await UrlSourceImporter(probe: (_, _, _) async => [
+      ExtensionListItem(title: 'Fixture', url: _series),
+    ]).prepare(_source, name: _name, customCode: customSourceTemplate);
+    final service = ExtensionService.deferred(
+      ExtensionUtils.parseExtension(draft.script), script: draft.script,
+    );
+    addTearDown(service.retire);
+    await service.ensureReady();
+    _replaceRequestBridge(service.runtime, (dynamic args) async {
+      final request = args as List;
+      _requestOptions(request[1]);
+      return _pages[request[0]]!;
+    });
+    final items = await service.probeUrlCatalog(custom: true);
+    expect(items.single.title, 'River & Forest');
+    final details = await service.detail(items.single.url);
+    final watch = await service.watch(details.episodes!.single.urls.single.url)
+        as ExtensionBangumiWatch;
+    expect(watch.url, _media);
+
+    // A known domain must still run the author's code. No real HTTP is needed.
+    const address = 'https://animeyt.cc/';
+    final code = customSourceTemplate
+        .replaceFirst('return this.reader.latest(page);',
+            'return [{title: "Custom", url: sourceUrl}];')
+        .replaceFirst('return this.reader.detail(url);',
+            'return {title: "Custom", episodes: [{title: "Season 1", urls: [{name: "One", url}]}]};');
+    const importer = UrlSourceImporter();
+    final edited = await importer.prepare(address, customCode: code);
+    expect(edited.itemCount, 1);
+    expect(edited.script, contains(code));
+    final replay = ExtensionService.deferred(
+      ExtensionUtils.parseExtension(edited.script), script: edited.script,
+    );
+    addTearDown(replay.retire);
+    expect((await replay.latest(1)).single.title, 'Custom');
+    for (final broken in [
+      code.replaceFirst('async watch', 'async missing'),
+      code.replaceFirst('async latest', 'async !latest'),
+    ]) {
+      await expectLater(importer.prepare(address, customCode: broken),
+          throwsA(isA<UrlSourceImportException>().having(
+            (e) => e.code, 'code', 'invalid_code')));
+    }
+    await expectLater(
+      importer.prepare(address, customCode: code.replaceFirst(
+          'async latest(page) {', 'async latest(page) { throw new Error("Missing card");')),
+      throwsA(isA<UrlSourceImportException>().having(
+          (e) => e.diagnostic, 'diagnostic', 'Error: Missing card')),
+    );
+    await expectLater(
+      importer.prepare(address, customCode: code.replaceFirst(
+          'episodes: [{title: "Season 1", urls: [{name: "One", url}]}]', 'episodes: []')),
+      throwsA(isA<UrlSourceImportException>().having(
+          (e) => e.code, 'code', 'no_episodes')),
+    );
+  }, skip: serviceSkip);
 
   test('older Cuevana keeps its catalogue and recovers failed details in QuickJS', () async {
     final script = buildUrlSourceScript('https://cuevana3n.pro/', name: 'Cuevana 3')

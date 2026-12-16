@@ -2,6 +2,8 @@
 
 En **Extensiones → Agregar fuente**, introduce la dirección y pulsa **Agregar fuente**. El diálogo permanece abierto mientras comprueba el catálogo. Se puede cancelar; una respuesta tardía no instala la fuente. Los errores permiten corregir la dirección o reintentar sin perder lo escrito.
 
+Para personalizar el lector en JavaScript, abre [**Extensiones → Crear fuente**](extension-engine.md#g-crear-una-fuente-manual). Puedes probar tu plantilla y guardarla junto a la fuente automática del mismo sitio.
+
 ## Detección
 
 Las direcciones de TioAnime, TioHentai, AnimeX, AnimeAV1, JKAnime y AnimeYT seleccionan su adaptador incluido. Se reconocen las variantes `www`, HTTP/HTTPS y enlaces internos con parámetros. Se conserva el identificador de la extensión, por lo que añadirla de nuevo actualiza y activa la fuente existente. AnimeYT mantiene el identificador que usaba el importador anterior.

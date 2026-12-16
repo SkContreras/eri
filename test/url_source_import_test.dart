@@ -6,6 +6,7 @@ import 'package:hive/hive.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/custom_source.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
@@ -82,6 +83,37 @@ void main() {
     ExtensionUtils.installedExtensions[extension.package] = extension;
     return extension.package;
   }
+
+  test('manual drafts coexist with automatic sources and never overwrite files', () async {
+    const url = 'https://animeyt.cc/';
+    const name = 'Custom "source"\n@package ../test';
+    final original = await importer.prepare(url);
+    await installUrlSource(original);
+    final legacy = await saveLegacy('https://animeyt.cc/series/');
+    final source = await importer.prepare(url, name: name, customCode: customSourceTemplate);
+    expect(source.package, startsWith('urlsource.custom.'));
+    expect(source.package, isNot(original.package));
+    expect(source.replaces, isEmpty);
+    expect(source.script, contains(customSourceTemplate));
+    expect(source.script, contains('class GenericReader extends Extension'));
+    expect(ExtensionUtils.parseExtension(source.script).package, source.package);
+    expect(source.name, 'Custom "source" ＠package ../test');
+    await installUrlSource(source);
+    final file = File('${ExtensionUtils.extensionsDir}/${source.package}.js');
+    expect(await ExtensionUtils.readInstalledScript(file), source.script);
+    expect(ExtensionUtils.runtimes[source.package]?.isAvailable, isTrue);
+    expect(ExtensionUtils.installedExtensions.keys, containsAll([original.package, legacy]));
+    await expectLater(importer.prepare(url, name: name, customCode: customSourceTemplate),
+        failure('duplicate'));
+    final different = await importer.prepare(url, name: 'Other', customCode: customSourceTemplate);
+    expect(different.package, isNot(source.package));
+    final other = File('${ExtensionUtils.extensionsDir}/${different.package}.js');
+    await other.writeAsString('Local changes since test');
+    await expectLater(installUrlSource(different), failure('duplicate'));
+    expect(await other.readAsString(), 'Local changes since test');
+    expect(await file.readAsString(), source.script);
+    await expectLater(importer.prepare(url, customCode: '   '), failure('invalid_code'));
+  });
 
   test('known legacy readers keep their disabled switches and files', () async {
     for (final home in ['https://animeflv.at/', 'https://cuevana3n.pro/',

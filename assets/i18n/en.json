@@ -145,6 +145,17 @@
     "filter": "Filter"
   },
   "extension": {
+    "create-source": {
+      "title": "Create source",
+      "help": "Edit the JavaScript template to customize the catalog and episodes. Testing runs the code. Only use code you trust.",
+      "test": "Test source",
+      "save": "Save source",
+      "checking": "Checking the catalog and episodes…",
+      "verified": "Found titles ({count}) and verified at least one entry with episodes.",
+      "invalid-code": "Check the JavaScript syntax and keep the class with its latest, search, detail and watch methods.",
+      "duplicate": "A custom source with this name and URL already exists. Use another name to save a separate version.",
+      "saved": "Source created and enabled."
+    },
     "add-source": {
       "title": "Add source",
       "url": "Source URL",

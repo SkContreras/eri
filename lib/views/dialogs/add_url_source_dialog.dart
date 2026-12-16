@@ -21,6 +21,23 @@ typedef UrlSourceInstaller =
       DiscoverCancellation? cancellation,
     });
 
+String urlSourceErrorMessage(String? code) {
+  if (code == 'invalid_code') return 'extension.create-source.invalid-code'.i18n;
+  if (code == 'duplicate') return 'extension.create-source.duplicate'.i18n;
+  final key = switch (code) {
+    'invalid_url' => 'invalid-url',
+    'unsupported' => 'unsupported',
+    'empty_catalog' => 'empty-catalog',
+    'no_episodes' => 'no-episodes',
+    'timeout' => 'timeout',
+    'network' => 'network',
+    'blocked' => 'blocked',
+    'cancelled' => 'cancelled',
+    _ => 'install-failed',
+  };
+  return 'extension.add-source.$key'.i18n;
+}
+
 Future<bool?> showAddUrlSourceDialog({
   required BuildContext context,
   DiscoverCancellation? cancellation,
@@ -174,21 +191,6 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     }
   }
 
-  String get _errorMessage {
-    final key = switch (_errorCode) {
-      'invalid_url' => 'invalid-url',
-      'unsupported' => 'unsupported',
-      'empty_catalog' => 'empty-catalog',
-      'no_episodes' => 'no-episodes',
-      'timeout' => 'timeout',
-      'network' => 'network',
-      'blocked' => 'blocked',
-      'cancelled' => 'cancelled',
-      _ => 'install-failed',
-    };
-    return 'extension.add-source.$key'.i18n;
-  }
-
   Widget _buildContent() => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -284,7 +286,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
             children: [
               const Icon(Icons.error_outline, size: 20),
               const SizedBox(width: 12),
-              Expanded(child: Text(_errorMessage)),
+              Expanded(child: Text(urlSourceErrorMessage(_errorCode))),
             ],
           ),
         ),

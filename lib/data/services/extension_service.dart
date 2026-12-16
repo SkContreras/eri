@@ -780,17 +780,31 @@ async function stringify(callback) {
     }
   }
 
-  Future<List<ExtensionListItem>> latest(int page) => _catalogCall('latest($page)');
+  Future<List<ExtensionListItem>> latest(int page) =>
+      _catalogCall('${className}Instance.latest($page)');
 
-  /// Only the generated URL reader needs to validate sample details on import.
-  Future<List<ExtensionListItem>> probeUrlCatalog() => _catalogCall('probeCatalog()');
+  Future<List<ExtensionListItem>> probeUrlCatalog({bool custom = false}) {
+    final instance = '${className}Instance';
+    if (!custom) return _catalogCall('$instance.probeCatalog()');
+    // Apply the same sample check to the author's latest/detail overrides.
+    // Testing a fresh GenericReader here would silently ignore their edits.
+    return _catalogCall('''(() => {
+      const source = $instance;
+      for (const key of ['latest', 'search', 'detail', 'watch']) {
+        if (typeof source[key] !== 'function' || source[key] === Extension.prototype[key]) {
+          throw Error('ERI_INVALID_METHODS');
+        }
+      }
+      return GenericReader.prototype.probeCatalog.call(source);
+    })()''');
+  }
 
-  Future<List<ExtensionListItem>> _catalogCall(String method) {
+  Future<List<ExtensionListItem>> _catalogCall(String expression) {
     return runExtension(() async {
       final jsResult = await runtime.handlePromise(
         await runtime.evaluateAsync(_useLegacyJscBridge
-            ? '${className}Instance.$method'
-            : 'stringify(()=>${className}Instance.$method)'),
+            ? expression
+            : 'stringify(()=>$expression)'),
         timeout: _promiseTimeout,
       );
 
