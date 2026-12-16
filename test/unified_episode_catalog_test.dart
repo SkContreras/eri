@@ -25,8 +25,16 @@ void main(){
     final second = release(20,'$name 2nd Season',13,'2024-01-07',pre:{10});
     final series = OfficialAnimeStructure.build(first,[first,second]);
     final playlist = group('Episodios',1,25);
+    final combined = ExtensionDetail(title:name, episodeCount:25, episodes:[playlist]);
+    expect(series.matchesWholePlaylist(combined, reportedCount:25), isTrue);
+    expect(series.matchesWholePlaylist(combined, reportedCount:24), isFalse);
+    expect(series.matchesWholePlaylist(ExtensionDetail(title:name,
+        episodes:[group('Especiales',1,25)])), isFalse);
+    expect(series.matchesWholePlaylist(ExtensionDetail(title:name,anilistId:20,
+        episodes:[playlist])), isFalse);
     final catalog = UnifiedEpisodeCatalog.build(series,null,[
-      source('tioanime',name,[playlist]),
+      CatalogSourceDetail(package:'tioanime',version:'1',name:'TioAnime',
+        url:'/boku',detail:combined,reportedCount:25),
       source('separate',second.title,[group('Sub',1,13)]),
     ]);
     expect(catalog.forSection('release:10'),hasLength(12));
@@ -74,6 +82,37 @@ void main(){
       expect(result.playlistKeys(ep)[12],key);
     }
   });
+
+  for (final sizes in [
+    [10, 8], [24, 12, 12], [6, 8, 10, 7], [26, 26, 24, 13, 10],
+  ]) {
+    test('mixed-length seasons preserve every destination in both orders $sizes', () {
+      final total = sizes.reduce((a, b) => a + b);
+      final runs = [
+        for (var i = 0; i < sizes.length; i++)
+          release(i + 1, i == 0 ? 'Example' : 'Example Season ${i + 1}', sizes[i],
+            '${2010 + i}-01-01', pre: {if (i > 0) i},
+            next: {if (i < sizes.length - 1) i + 2}),
+      ];
+      final series = OfficialAnimeStructure.build(runs.first, runs);
+      final original = group('Episodes', 1, total);
+      for (final order in [original.urls, original.urls.reversed.toList()]) {
+        final input = source('example', 'Example', [ExtensionEpisodeGroup(title:'Episodes', urls:order)]);
+        expect(series.matchesWholePlaylist(input.detail), isTrue);
+        final catalog = UnifiedEpisodeCatalog.build(series, null, [input]);
+        expect(catalog.sections, hasLength(sizes.length));
+        var absolute = 0;
+        for (final row in runs) {
+          for (var n = 1; n <= row.count!; n++) {
+            final key = (releaseId:row.id, number:n);
+            final dest = catalog.episodeFor(key)!.destinations.single;
+            expect(dest.episode.url, '/episode/${++absolute}');
+            expect(catalog.playlistKeys(dest)[dest.index], key);
+          }
+        }
+      }
+    });
+  }
 
   test('absolute mapping uses episode numbers even in reverse order', () {
     final reversed = ExtensionEpisodeGroup(title:'Episodios',

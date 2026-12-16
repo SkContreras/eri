@@ -27,6 +27,7 @@ import 'package:jiruhub/models/recommendation_config.dart';
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/streaming_episode_artwork.dart';
+import 'package:jiruhub/data/services/mapped_episode_artwork.dart';
 
 import 'package:jiruhub/data/providers/trailers/tmdb_trailer_provider.dart';
 
@@ -356,6 +357,23 @@ class AnimeDiscovery {
   /// once per release, even if several visible windows need the same lookup.
   static Future<Map<int, String>> episodeThumbnails(int id, int? malId) async {
     if (id <= 0 || !metadataEnabled) return const {};
+    final mapped = await _cached('series.artwork.mapped.$id.$malId', (token) async {
+      final response = await _dio.get<Object?>('https://api.ani.zip/mappings',
+        queryParameters: {'anilist_id': id},
+        cancelToken: token, options: Options(followRedirects: false,
+          receiveTimeout: const Duration(seconds: 4)));
+      return MappedEpisodeArtwork.decode(response.data, id, malId);
+    }, recommendation: false, ttl: const Duration(hours: 6));
+    if (!metadataEnabled) return const {};
+    if (mapped is Map<Object?, Object?> && mapped.isNotEmpty) {
+      final result = <int,String>{};
+      for (final e in mapped.entries) {
+        final number = int.tryParse(e.key.toString());
+        final url = MappedEpisodeArtwork.safeImage(e.value);
+        if (number != null && number > 0 && url != null) result[number] = url;
+      }
+      if (result.isNotEmpty) return result;
+    }
     final media = await _cached('series.artwork.v1.$id', (token) async {
       final result = await _query(
         r'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){'
@@ -371,7 +389,9 @@ class AnimeDiscovery {
     }, recommendation: false, ttl: const Duration(hours: 6));
     if (!metadataEnabled) return const {};
     if (media == null) throw StateError('Episode metadata unavailable');
-    return StreamingEpisodeArtwork.decode(media, id, malId);
+    final images = StreamingEpisodeArtwork.decode(media, id, malId);
+    if (images.isEmpty && mapped == null) throw StateError('Episode artwork unavailable');
+    return images;
   }
 
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {
@@ -440,6 +460,27 @@ class AnimeDiscovery {
       if(ranked.isNotEmpty)break;
     }
     var chosen=DetailRanking.decide(ranked);
+    if (chosen == null && detailCounts.length == 1 && active()) {
+      // A 25-episode playlist cannot be ranked as a 12-episode release.
+      // Resolve its root only when every season boundary can be verified.
+      final candidates = {
+        for (final row in rows.values.map(OfficialInstallment.decode).whereType<OfficialInstallment>())
+          row.id: row,
+      };
+      final possible = candidates.values.where((r) => r.regular && r.finished &&
+          r.prequels.isEmpty && r.sequels.isNotEmpty && r.count != null &&
+          r.count! < detailCounts.single && r.exactTitle(source.title) &&
+          r.agreesWithDate(date) && (artworkId == null || r.id == artworkId) &&
+          (reportedId == null || r.id == reportedId)).toList();
+      if (possible.length == 1) {
+        final root = possible.single;
+        final graph = await OfficialSeriesLoader.load(root, (id) async =>
+            candidates[id] ?? OfficialInstallment.decode(await seriesInstallmentById(id)),
+            current: active);
+        if (!active()) return null;
+        if (graph.matchesWholePlaylist(source, reportedCount: count)) chosen = root;
+      }
+    }
     if(chosen==null&&ranked.length>=2&&ranked.length<=3&&ranked.every((r)=>r.eligible)){
       final id=await DetailCoverHash.match(source,ranked.map((e)=>e.release).toList());
       if(!active())return null;
@@ -655,15 +696,16 @@ class AnimeDiscovery {
     return active() ? result : <String, Map<dynamic, dynamic>>{};
   }
 
-  static Future<Map<Object?, Object?>?> trailerMediaById(int id) async {
-    if (id <= 0 || !metadataEnabled) return null;
+  static Future<Map<Object?, Object?>?> trailerMediaById(int id,
+      {bool recommendation = false}) async {
+    if (id <= 0 || !_allowed(recommendation)) return null;
     final value = await _cached('trailer.media.$id', (token) async {
       final data = await _query(r'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){' +
         _seriesFields + ' seasonYear trailer{id site}}}', {'id': id}, token, stage: 'detail-trailer');
       final row = data?['Media'];
       return row is Map<Object?, Object?> && row['id'] == id && row['isAdult'] == false ? row : null;
-    }, recommendation: false);
-    return value is Map<Object?, Object?> && metadataEnabled ? value : null;
+    }, recommendation: recommendation);
+    return value is Map<Object?, Object?> && _allowed(recommendation) ? value : null;
   }
 
   static Future<List<DetailWork>> relatedWorks(int id) async {

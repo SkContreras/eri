@@ -129,7 +129,11 @@ class UnifiedEpisodeCatalog {
       verifiedId:source.verifiedRelease?source.releaseHint:null,detailCounts:counts,
       titleMatches:structure.sourceTitleMatches);
     // The playlist is only needed to disambiguate otherwise unresolved aliases.
-    final release=resolve(const {})??resolve(OfficialInstallment.detailCounts(source.detail));
+    final release=resolve(const {})??resolve(OfficialInstallment.detailCounts(source.detail))??
+        ((source.reportedId==null||source.reportedId==structure.root.id)&&
+         structure.root.agreesWithDate(source.releaseDate)&&
+         structure.matchesWholePlaylist(source.detail,reportedCount:source.reportedCount)
+           ?structure.root:null);
     if(release==null||source.releaseHint!=null&&source.releaseHint!=release.id)return null;
     return release;
   }

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' show Obx, Worker, ever;
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:jiruhub/utils/anime_synopsis.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/services/profiles/community.dart';
@@ -522,10 +523,16 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
     final name = hidden ? null : (ep.title ?? metadata?.title)?.trim();
     final description = hidden
         ? ''
-        : (metadata?.overview ?? release?.description ?? info.detail.desc ?? '')
-              .replaceAll(RegExp(r'<[^>]{1,200}>'), ' ')
-              .replaceAll(RegExp(r'\s+'), ' ')
-              .trim();
+        : AnimeSynopsis.select([
+            metadata?.overview,
+            if (es &&
+                (release == null || release.exactTitle(info.detail.title)))
+              info.detail.desc,
+            release?.description,
+            if (!es &&
+                (release == null || release.exactTitle(info.detail.title)))
+              info.detail.desc,
+          ], spanish: es);
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
     final labels = <String>{

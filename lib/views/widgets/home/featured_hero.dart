@@ -21,6 +21,7 @@ import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
+import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
@@ -339,7 +340,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     bool current() => mounted && _previewVisible && !PlaybackIsolation.shared.episodeReserved && generation == _trailerGeneration &&
       widget.item.identity == identity;
     try {
-      final asset = await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
+      final asset = item.youtubeId == null
+        ? await resolveDetailTrailer(title: item.title, featured: item,
+            aniListId: item.trailerAniListId ?? item.anilistId,
+            budget: widget.profile.previewResolveTimeout, current: current,
+            cancelToken: CancelToken())
+        : await TrailerResolver.youtube(id: item.youtubeId, malId: item.malId,
         budget: widget.profile.previewResolveTimeout,
         anilistId: item.trailerAniListId ?? item.anilistId,
         seasonNumber: item.trailerSeasonNumber, hasPrequel: item.trailerHasPrequel,
@@ -503,7 +509,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _mediaController.suspend();
     } else {
       _mediaController.selectAnime(widget.item, enabled: enabled, profile: widget.profile,
-        allowYouTube: _canEmbed, limit: _previewLimit, fullPreview: widget.fullPreview, immediate: _manualPreview);
+        allowYouTube: _canEmbed && !widget.item.adult, limit: _previewLimit, fullPreview: widget.fullPreview, immediate: _manualPreview);
     }
   }
 
@@ -787,10 +793,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   bool _allowsTrailerLookup(Featured item) =>
       item.anilistId != null ? AnimeDiscovery.enabled : AnimeDiscovery.metadataEnabled;
 
-  bool _hasYouTube(Featured it) => (it.youtubeId != null || it.malId != null ||
-      (widget.tmdbArtwork && it.artworkYear != null &&
-          AnimeDiscovery.tmdbType(it.artworkFormat) != null)) &&
-      _allowsTrailerLookup(it);
+  bool _hasYouTube(Featured it) => !it.adult && _allowsTrailerLookup(it) &&
+      (it.youtubeId != null || it.malId != null || it.anilistId != null ||
+          it.title.trim().isNotEmpty);
 
   Widget _title(Featured item, bool compact) {
     final text = Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,

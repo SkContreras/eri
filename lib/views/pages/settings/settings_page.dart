@@ -1083,8 +1083,8 @@ class _SettingsPageState extends State<SettingsPage> {
     content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       SettingsSwitchTile(title:'search.unified-engine'.i18n,
         buildSubtitle:()=> 'search.unified-engine-explanation'.i18n+' '+_t(
-          'También autoriza consultar el destacado y su tráiler en AniList/Jikan sin analizar toda tu biblioteca.',
-          'Also permits featured title and trailer lookups in AniList/Jikan without scanning your entire library.'),
+          'Para los avances se consultan AniList y Jikan. Para las miniaturas se envían los identificadores del anime a Kitsu y Ani.zip.',
+          'Previews use AniList and Jikan. Episode thumbnails use the anime identifiers on Kitsu and Ani.zip.'),
         buildValue:()=>AnimeDiscovery.metadataEnabled,
         onChanged:(value)async{await AnimeDiscovery.setMetadataEnabled(value);if(!value)HeroTmdbArtwork.clear();}),
       SettingsSwitchTile(title:'search.metadata-opt-in'.i18n,

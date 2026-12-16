@@ -211,7 +211,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
       for (final image in images.entries) {
         if (image.key < first || image.key > last) continue;
         final url = PublicCoverRequest.url(image.value);
-        if (url != null) valid[image.key] = url;
+        if (url != null) valid.putIfAbsent(image.key, () => url);
       }
     }
 
@@ -234,7 +234,7 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
     }
     if (!current()) return;
     final fallback = widget.fallback;
-    if (valid.isEmpty && fallback != null) {
+    if (valid.length < last - first + 1 && fallback != null) {
       try {
         final alternate = await fallback(key.releaseId, mal);
         if (!current()) return;
@@ -713,10 +713,30 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
   OfficialInstallment? get _unifiedRelease => _unifiedChoice?.release;
 
   Object? _presentationKey;
+  // A translated synopsis can also come from a different installed extension.
+  // Only use that source when it resolves to this exact release.
+  Iterable<String?> _releaseSynopses() sync* {
+    final catalog = widget.catalog;
+    final release = _unifiedRelease;
+    if (!_hasUnified || _showOriginal || catalog == null || release == null) return;
+    final checked = <CatalogSourceDetail>{};
+    for (final ep in catalog.episodes) {
+      if (ep.release.id != release.id) continue;
+      for (final destination in ep.destinations) {
+        final source = destination.source;
+        if (checked.add(source) &&
+            UnifiedEpisodeCatalog.identify(catalog.structure, source)?.id == release.id) {
+          yield source.detail.desc;
+        }
+      }
+    }
+  }
+
   DetailReleasePresentation? _currentPresentation;
   DetailReleasePresentation get _presentation {
+    final spanish = Localizations.localeOf(context).languageCode == 'es';
     final key = (widget, _selectedUnifiedSection, _selectedUnifiedRelease,
-        _chosenSlice, _showOriginal);
+        _chosenSlice, _showOriginal, spanish);
     if (_presentationKey == key) return _currentPresentation!;
     final presentation = DetailReleasePresentation.resolve(
         detail: widget.detail,
@@ -728,6 +748,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
         slice: _hasUnified && !_showOriginal ? null : _slice,
         equivalences: widget.equivalences,
         fallbackAniListId: widget.aniListId,
+        spanish: spanish,
+        sourceDescriptions: _releaseSynopses(),
       );
     _presentationKey = key;
     return _currentPresentation = presentation;
@@ -2728,6 +2750,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
         headers: image.headers,
         errorFallback: thumbnail,
         loadedOverlay: seriesLabel,
+        portraitCover: true,
       );
     }
     if (w.localArtwork != null) {
@@ -3599,11 +3622,9 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
             ),
         ],
         seriesImages: [
-          if (best == null) ...[
-            (url: episode.release.backdrop, headers: null),
-            (url: episode.release.cover, headers: null),
-          ],
+          (url: episode.release.backdrop, headers: null),
           ..._seriesArtwork(series, widget.tmdb),
+          (url: episode.release.cover, headers: null),
         ],
         duration:
             best?.timeline?.canonicalDuration ??

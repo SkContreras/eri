@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:jiruhub/utils/anime_synopsis.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
@@ -15,6 +16,7 @@ import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
 typedef HomeAnimeSource = ({String package, String url});
@@ -154,7 +156,12 @@ class HomeRecommendationSources {
             'synonyms': saved!['aliases'],
           if (counts.length == 1) 'episodes': counts.single,
           'isAdult': runtime.extension.nsfw,
-          'description': tmdb?.overview ?? detail.desc,
+          'description': AnimeSynopsis.select([tmdb?.overview, detail.desc],
+              spanish: JiruHubStorage.getSetting(SettingKey.language).toString().startsWith('es')),
+          if (!runtime.extension.nsfw && detail.malId != null) 'idMal': detail.malId,
+          if (detail.format != null) 'format': detail.format,
+          if (tmdb == null && detail.premiere != null)
+            'seasonYear': int.tryParse(detail.premiere!.split('-').first),
           'coverImage': {'large': detail.cover},
           '_sourceCoverHeaders': PublicCoverRequest.headers(detail.cover, detail.headers),
           if (tmdb != null) 'genres': tmdb.genres,

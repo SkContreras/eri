@@ -245,6 +245,34 @@ class OfficialAnimeStructure {
     return List.unmodifiable(ends);
   }
 
+  /// Some providers number the entire series on one page. An explicitly
+  /// counted, gap-free run must agree with the *whole* reciprocal TV chain.
+  /// A shared title or a count of 25 alone is not sufficient.
+  bool matchesWholePlaylist(ExtensionDetail detail, {int? reportedCount}) {
+    final ends = absoluteSeasonEnds;
+    if (ends.isEmpty || seedId != root.id ||
+        !root.exactTitle(detail.title) || !root.agreesWithDate(detail.premiere) ||
+        detail.malId != null && detail.malId != root.malId ||
+        detail.anilistId != null && detail.anilistId != root.id ||
+        reportedCount != null && reportedCount != ends.last ||
+        detail.episodeCount != null && detail.episodeCount != ends.last) return false;
+    final title = SeasonTitle.parse(detail.title, allowRoman: true);
+    if (title.special || title.season != null || title.part != null) return false;
+    return (detail.episodes ?? const <ExtensionEpisodeGroup>[]).any((group) {
+      final label = SeasonTitle.parse(group.title);
+      if (group.seasonNumber != null || label.season != null || label.special ||
+          label.part != null || group.urls.length != ends.last) return false;
+      final numbers = <int>{};
+      final urls = <String>{};
+      for (final ep in group.urls) {
+        final n = SeasonResolver.number(ep);
+        if (n == null || n <= 0 || n > ends.last || !numbers.add(n) ||
+            ep.url.trim().isEmpty || !urls.add(ep.url.trim())) return false;
+      }
+      return true;
+    });
+  }
+
   /// Sources may append the official season number to another official name
   /// of the series. Require an explicit, unique whole season in the graph.
   bool sourceTitleMatches(OfficialInstallment release, String value) {

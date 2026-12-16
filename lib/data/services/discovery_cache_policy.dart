@@ -22,6 +22,7 @@ class DiscoveryCachePolicy {
           suffix.startsWith('detail-relations.') ||
           suffix.startsWith('trailer.') ||
           suffix.startsWith('series.installment.') ||
+          suffix.startsWith('series.mal.') ||
           suffix.startsWith('series.artwork.') ||
           suffix.startsWith('series.title.') ||
           suffix == 'popular' ||
@@ -72,7 +73,7 @@ class DiscoveryCachePolicy {
   }
 
   static bool usable(
-    Map saved,
+    Map<Object?, Object?> saved,
     String key,
     DateTime now, {
     Duration? ttl,

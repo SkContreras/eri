@@ -212,6 +212,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       match: match,
       anilistId: id > 0 ? id : null,
       recommendationId: id,
+      adult: item['isAdult'] == true,
       episodeCount: HomeAnimeIdentity.positiveId(item['episodes']),
       genres: (item['genres'] as List?)?.whereType<String>().toList() ?? const [],
       malId: item['idMal'] as int?,
