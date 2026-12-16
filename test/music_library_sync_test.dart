@@ -338,7 +338,11 @@ void main() {
       await tester.runAsync(() async {
         await library.setSaved(
           const AnimeTheme(
-            entryId: 5, id: '5', aniListId: 1, title: 'Sin enlace', slug: 'OP1',
+            entryId: 5,
+            id: '5',
+            aniListId: 1,
+            title: 'Sin enlace',
+            slug: 'OP1',
           ),
           true,
         );
@@ -348,7 +352,10 @@ void main() {
       expect(tester.widget<IconButton>(dock).onPressed, isNull);
       final stagePlay = find.byKey(const ValueKey('music-stage-play'));
       expect(tester.widget<IconButton>(stagePlay).onPressed, isNull);
-      expect(find.text('Este tema no tiene una fuente de reproducción disponible.'), findsOneWidget);
+      expect(
+        find.text('Este tema no tiene una fuente de reproducción disponible.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Amplía el reproductor'), findsNothing);
       await tester.runAsync(() => library.setSaved(track(6), true));
       await tester.pumpAndSettle();

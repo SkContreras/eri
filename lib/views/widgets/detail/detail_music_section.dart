@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
@@ -19,7 +20,7 @@ class DetailMusicSection extends StatelessWidget {
     required this.themes,
     required this.enabled,
     this.loading = false,
-    this.error = false,
+    this.result,
     this.identityAvailable = true,
     this.onEnable,
     this.onDefer,
@@ -35,7 +36,17 @@ class DetailMusicSection extends StatelessWidget {
   final List<AnimeTheme> themes;
   final bool enabled;
   final bool loading;
-  final bool error;
+  final AnimeThemesResult? result;
+
+  bool get error => result?.status == AnimeThemesStatus.unavailable;
+  String get _problem => switch (result?.problem) {
+    AnimeThemesProblem.timeout => 'detail.music-timeout',
+    AnimeThemesProblem.network => 'detail.music-network',
+    AnimeThemesProblem.invalidResponse => 'detail.music-invalid',
+    AnimeThemesProblem.rateLimited => 'detail.music-limited',
+    AnimeThemesProblem.filtered => 'detail.music-filtered',
+    AnimeThemesProblem.service || null => 'detail.music-unavailable',
+  };
   final bool identityAvailable;
   final VoidCallback? onEnable;
   final VoidCallback? onDefer;
@@ -485,15 +496,24 @@ class DetailMusicSection extends StatelessWidget {
                   ),
                 if (error) ...[
                   _message(
-                    'detail.music-unavailable'.i18n,
-                    icon: Icons.cloud_off_outlined,
+                    _problem.i18n,
+                    icon: result?.problem == AnimeThemesProblem.filtered
+                        ? Icons.filter_alt_outlined
+                        : Icons.cloud_off_outlined,
                   ),
-                  TextButton.icon(
-                    onPressed: loading ? null : onRetry,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: Text('detail.music-retry'.i18n),
+                  _MusicRetry(
+                    deadline: result?.retryAt,
+                    onRetry: loading ? null : onRetry,
                   ),
                 ],
+                if (result?.cacheIssue case final issue?)
+                  _message(
+                    (issue == AnimeThemesCacheIssue.full
+                            ? 'detail.music-cache-full'
+                            : 'detail.music-cache-failed')
+                        .i18n,
+                    icon: Icons.storage_outlined,
+                  ),
                 if (controller.issue case final issue?)
                   _message(_issueText(issue), icon: Icons.info_outline),
                 if (controller.current != null) ...[
@@ -525,6 +545,61 @@ class DetailMusicSection extends StatelessWidget {
       );
     },
   );
+}
+
+/// Count down locally. No automatic request is made when the pause expires.
+class _MusicRetry extends StatefulWidget {
+  const _MusicRetry({required this.deadline, required this.onRetry});
+  final DateTime? deadline;
+  final VoidCallback? onRetry;
+
+  @override
+  State<_MusicRetry> createState() => _MusicRetryState();
+}
+
+class _MusicRetryState extends State<_MusicRetry> {
+  Timer? _timer;
+  int _seconds = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(_MusicRetry oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deadline != widget.deadline) _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    final wait = widget.deadline?.difference(DateTime.now()) ?? Duration.zero;
+    _seconds = wait.isNegative ? 0 : (wait.inMicroseconds / 1000000).ceil();
+    if (_seconds == 0) return;
+    final initial = _seconds;
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      setState(() => _seconds = (initial - timer.tick).clamp(0, initial));
+      if (_seconds == 0) timer.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = 'detail.music-retry'.i18n;
+    return TextButton.icon(
+      onPressed: _seconds == 0 ? widget.onRetry : null,
+      icon: const Icon(Icons.refresh_rounded),
+      label: Text(_seconds > 0 ? '$label ($_seconds s)' : label),
+    );
+  }
 }
 
 class _MusicControls extends StatefulWidget {

@@ -17,12 +17,12 @@ La pestaña **Música** está disponible en el detalle de anime de escritorio y 
 Solo se consulta la entrega seleccionada cuando se abre Música. La petición a `https://api.animethemes.moe/anime` filtra por el recurso AniList y su ID, e incluye:
 
 ```text
-resources,animethemes.song.artists,animethemes.animethemeentries.videos.audio
+resources,images,animethemes.song.artists,animethemes.animethemeentries.videos.audio
 ```
 
-No depende de que el filtro relacional acepte varios IDs separados por comas. No se consulta automáticamente toda la lista de temporadas.
+Una consulta rápida solo usa REST. Si pasan tres segundos, Eri también consulta GraphQL para la misma entrega y utiliza la primera respuesta válida. Cuando REST agota el plazo, devuelve un error de servidor o falla su validación, GraphQL puede responder sin repetir la búsqueda en otras temporadas. Tras una demora o un error de servidor se omite REST durante el plazo de `Retry-After` o, si falta, un minuto. Un límite HTTP 429 pausa ambas vías y la pestaña muestra el tiempo restante.
 
-Cada tema contiene su OP/ED, nombre, artistas, episodios de uso y enlaces. El parser elige la primera entrada sin spoilers compatible con el ajuste NSFW y prefiere `audio.link` en Ogg. Si no existe audio utilizable, el tema permanece visible sin botón de reproducción y con su enlace a AnimeThemes. Las URLs de reproducción se validan como HTTPS del dominio o subdominios de `animethemes.moe`; también se comprueban al entrar en el reproductor.
+Cada tema conserva su OP o ED, nombre, artistas, episodios de uso y enlaces. Eri comprueba el identificador de AniList y exige indicadores explícitos de spoilers y contenido para adultos. Una imagen o un intérprete ausente no invalida los temas que superan esas comprobaciones. Entre las versiones permitidas se elige la primera con audio válido, dando preferencia a Ogg dentro de esa versión. Si ninguna tiene audio, el tema conserva sus datos y su enlace sin ofrecer reproducción de audio. Eri valida las direcciones HTTPS de AnimeThemes al leerlas y al reproducirlas.
 
 YouTube y Spotify son enlaces al navegador. Cuando no hay un enlace directo validado en los recursos de la canción, se construye una búsqueda escapada por título y primer artista. No se usan como proveedores de audio ni requieren claves de API. El endpoint de anime se consulta con los includes documentados; no se supone que admita `song.resources` como include adicional.
 
@@ -36,10 +36,9 @@ La lista permanece en el controlador aunque el widget de la pestaña se destruya
 
 ## Caché y privacidad
 
-- Resultado con temas: siete días.
-- Resultado válido sin temas: 24 horas.
-- Error HTTP, 429 o respuesta inválida: se muestra un error recuperable; no se guarda como una lista vacía.
-- La caché distingue entrega y filtro NSFW; revocar el permiso cancela peticiones y elimina esta caché.
+Eri guarda los resultados con temas durante siete días y las respuestas vacías confirmadas durante 24 horas. Un error de red, un formato inválido y una lista descartada por los filtros generan avisos distintos y permiten repetir la consulta. Ninguno de estos casos genera una entrada vacía en la caché. Si falla el guardado, la ficha indica que los resultados se conservan en memoria y avisa si falta espacio en el disco.
+
+La caché distingue la entrega y el ajuste de contenido para adultos. Revocar el permiso cancela las solicitudes activas y elimina esta caché.
 
 AnimeThemes recibe el ID consultado y las conexiones necesarias para servir el audio al reproducirlo. No recibe valoraciones, historial de reproducción, URLs de extensiones ni credenciales de AniList. Los enlaces a YouTube y Spotify se abren únicamente al pulsarlos.
 

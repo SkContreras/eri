@@ -8,8 +8,23 @@ import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/volume_space.dart';
 
 enum AnimeThemesStatus { ready, empty, disabled, unavailable }
+
+enum AnimeThemesProblem {
+  timeout,
+  network,
+  service,
+  invalidResponse,
+  rateLimited,
+  filtered,
+}
+
+enum AnimeThemesCacheIssue { full, unavailable }
+
+typedef _Selection = ({List<AnimeTheme> themes, bool filtered});
+typedef _Attempt = ({bool rest, _Selection? result, Object? error});
 
 class AnimeThemesResult {
   const AnimeThemesResult({
@@ -17,12 +32,18 @@ class AnimeThemesResult {
     required this.status,
     this.themes = const [],
     this.fromCache = false,
+    this.problem,
+    this.retryAt,
+    this.cacheIssue,
   });
 
   final int aniListId;
   final AnimeThemesStatus status;
   final List<AnimeTheme> themes;
   final bool fromCache;
+  final AnimeThemesProblem? problem;
+  final DateTime? retryAt;
+  final AnimeThemesCacheIssue? cacheIssue;
 }
 
 typedef AnimeThemesCacheRead =
@@ -58,14 +79,7 @@ class AnimeThemesProvider {
     Future<void> Function()? clearCache,
     DateTime Function()? clock,
     TrailerProviderBackoff? backoff,
-  }) : _dio =
-           dio ??
-           Dio(
-             BaseOptions(
-               connectTimeout: const Duration(seconds: 5),
-               receiveTimeout: const Duration(seconds: 10),
-             ),
-           ),
+  }) : _dio = dio ?? Dio(),
        _allowed = allowed ?? (() => enabled),
        _usesGlobalPermission = allowed == null,
        _readCache = readCache ?? _readDisk,
@@ -75,6 +89,8 @@ class AnimeThemesProvider {
        _backoff = backoff ?? TrailerProviderBackoff.shared;
 
   static final shared = AnimeThemesProvider();
+  static const restHeadStart = Duration(seconds: 3);
+  static const _provider = PreviewDiagnosticProvider.animeThemes;
   static const positiveTtl = Duration(days: 7);
   static const negativeTtl = Duration(hours: 24);
   static const endpoint = 'https://api.animethemes.moe/anime';
@@ -200,6 +216,7 @@ class AnimeThemesProvider {
   Future<void> _cacheTail = Future<void>.value();
   int _epoch = 0;
   int? _lastGlobalEpoch;
+  DateTime? _skipRestUntil;
 
   /// Also call when a settings reset changes consent without setEnabled().
   Future<void> invalidate({bool clearDisk = true}) {
@@ -341,50 +358,192 @@ class AnimeThemesProvider {
         }
       }
     }
+    final _Selection selection;
     try {
-      final payload = await _backoff.request<Object?>(
-        PreviewDiagnosticProvider.animeThemes,
-        () => _requestThemes(aniListId, request.token),
+      selection = await _requestThemes(
+        aniListId,
+        allowNsfw,
+        request.token,
+        active,
       );
+    } catch (error) {
       if (!active()) return disabled;
-      final themes = parseResponse(
-        payload, aniListId: aniListId, allowNsfw: allowNsfw,
+      final until = _backoff.retryAt(_provider);
+      return AnimeThemesResult(
+        aniListId: aniListId,
+        status: AnimeThemesStatus.unavailable,
+        problem: until != null
+            ? AnimeThemesProblem.rateLimited
+            : _problem(error),
+        retryAt: until,
       );
-      final at = _clock().millisecondsSinceEpoch;
-      final saved = <String, Object?>{
-        'at': at,
-        'data': {
-          'version': 1,
-          'aniListId': aniListId,
-          'allowNsfw': allowNsfw,
-          'themes': themes.map((theme) => theme.toJson()).toList(),
-        },
-      };
-      final status = themes.isEmpty ? AnimeThemesStatus.empty : AnimeThemesStatus.ready;
-      await _serialCache(() async {
-        if (!active()) return;
-        try {
-          await _writeCache(
-            key, saved, themes.isEmpty ? negativeTtl : positiveTtl, active,
-          );
-        } catch (_) {
-          // The optional disk cache may be unavailable.
-        }
-      });
-      if (!active()) return disabled;
-      _remember(key, at, AnimeThemesResult(
-        aniListId: aniListId, status: status, themes: themes, fromCache: true,
-      ));
-      return AnimeThemesResult(aniListId: aniListId, status: status, themes: themes);
-    } catch (_) {
-      return active()
-          ? AnimeThemesResult(aniListId: aniListId, status: AnimeThemesStatus.unavailable)
-          : disabled;
+    }
+    if (!active()) return disabled;
+    if (selection.filtered) {
+      return AnimeThemesResult(
+        aniListId: aniListId,
+        status: AnimeThemesStatus.unavailable,
+        problem: AnimeThemesProblem.filtered,
+      );
+    }
+    final themes = selection.themes;
+    final at = _clock().millisecondsSinceEpoch;
+    final saved = <String, Object?>{
+      'at': at,
+      'data': {
+        'version': 1,
+        'aniListId': aniListId,
+        'allowNsfw': allowNsfw,
+        if (themes.isEmpty) 'confirmedEmpty': true,
+        'themes': themes.map((theme) => theme.toJson()).toList(),
+      },
+    };
+    final status = themes.isEmpty
+        ? AnimeThemesStatus.empty
+        : AnimeThemesStatus.ready;
+    AnimeThemesCacheIssue? cacheIssue;
+    await _serialCache(() async {
+      if (!active()) return;
+      try {
+        await _writeCache(
+          key,
+          saved,
+          themes.isEmpty ? negativeTtl : positiveTtl,
+          active,
+        );
+      } catch (error) {
+        cacheIssue = diskIsFull(error)
+            ? AnimeThemesCacheIssue.full
+            : AnimeThemesCacheIssue.unavailable;
+      }
+    });
+    if (!active()) return disabled;
+    AnimeThemesResult result(bool fromCache) => AnimeThemesResult(
+      aniListId: aniListId,
+      status: status,
+      themes: themes,
+      fromCache: fromCache,
+      cacheIssue: cacheIssue,
+    );
+    _remember(key, at, result(true));
+    return result(false);
+  }
+
+  static AnimeThemesProblem _problem(Object error) {
+    if (error is FormatException ||
+        error is DioException && error.error is FormatException) {
+      return AnimeThemesProblem.invalidResponse;
+    }
+    if (error is TimeoutException ||
+        error is DioException &&
+            const {
+              DioExceptionType.connectionTimeout,
+              DioExceptionType.sendTimeout,
+              DioExceptionType.receiveTimeout,
+            }.contains(error.type)) {
+      return AnimeThemesProblem.timeout;
+    }
+    if (error is DioException && error.response == null) {
+      return AnimeThemesProblem.network;
+    }
+    return AnimeThemesProblem.service;
+  }
+
+  void _pauseRest([String? retryAfter]) {
+    final now = _clock();
+    final until = now.add(TrailerProviderBackoff.retryDelay(retryAfter, now));
+    if (_skipRestUntil == null || _skipRestUntil!.isBefore(until)) {
+      _skipRestUntil = until;
     }
   }
 
-  Future<Object?> _requestThemes(int id, CancelToken token) async {
+  /// Let a fast REST request finish alone. A slow one may still succeed while
+  /// the backup is in flight. Both requests stop on cancellation or a 429.
+  Future<_Selection> _requestThemes(
+    int id,
+    bool allowNsfw,
+    CancelToken token,
+    bool Function() active,
+  ) async {
+    final wire = CancelToken();
+    unawaited(token.whenCancel.then((_) => wire.cancel()));
+    Future<_Attempt> attempt(bool rest) async {
+      try {
+        if (!active()) throw const ProviderCoolingDown();
+        // A stream of tiny chunks can otherwise keep resetting receiveTimeout.
+        final payload = await _backoff
+            .request(_provider, () => _fetch(id, rest, wire))
+            .timeout(Duration(seconds: rest ? 15 : 28));
+        final result = _selectThemes(
+          payload,
+          aniListId: id,
+          allowNsfw: allowNsfw,
+        );
+        return (rest: rest, result: result, error: null);
+      } catch (error) {
+        return (rest: rest, result: null, error: error);
+      }
+    }
+
+    bool recoverable(_Attempt attempt) {
+      if (!active() || !_backoff.allows(_provider)) return false;
+      final error = attempt.error;
+      if (error is FormatException) return true;
+      if (error is TimeoutException) {
+        if (attempt.rest) _pauseRest();
+        return true;
+      }
+      if (error is! DioException || CancelToken.isCancel(error)) return false;
+      if (error.error is FormatException) return true;
+      final status = error.response?.statusCode;
+      final outage =
+          (status != null && status >= 500) ||
+          error.type == DioExceptionType.connectionError ||
+          _problem(error) == AnimeThemesProblem.timeout;
+      if (outage && attempt.rest) {
+        _pauseRest(error.response?.headers.value('retry-after'));
+      }
+      return outage;
+    }
+
+    _Selection finish(_Attempt attempt) =>
+        attempt.result ?? (throw attempt.error!);
+
+    try {
+      final skipUntil = _skipRestUntil;
+      if (skipUntil != null && _clock().isBefore(skipUntil)) {
+        return finish(await attempt(false));
+      }
+      final primary = attempt(true);
+      final headStart = primary.then<_Attempt?>((value) => value);
+      final early = await headStart.timeout(
+        restHeadStart,
+        onTimeout: () => null,
+      );
+      if (early != null) {
+        if (early.result != null || !recoverable(early)) return finish(early);
+        return finish(await attempt(false));
+      }
+      if (!active()) throw const ProviderCoolingDown();
+      _pauseRest();
+      final backup = attempt(false);
+      final first = await Future.any([primary, backup]);
+      if (first.result != null) return first.result!;
+      // A failed backup need not cancel a still viable primary. Rate limiting
+      // and revocation apply to both transports immediately.
+      if (!active() || !_backoff.allows(_provider)) return finish(first);
+      if (first.rest) recoverable(first);
+      return finish(await (first.rest ? backup : primary));
+    } finally {
+      wire.cancel('Music lookup finished');
+    }
+  }
+
+  Future<Object?> _fetch(int id, bool rest, CancelToken token) async {
     final options = Options(
+      connectTimeout: Duration(seconds: rest ? 5 : 8),
+      receiveTimeout: Duration(seconds: rest ? 10 : 20),
+      sendTimeout: const Duration(seconds: 5),
       followRedirects: false,
       maxRedirects: 0,
       responseType: ResponseType.json,
@@ -392,7 +551,7 @@ class AnimeThemesProvider {
       validateStatus: (status) => status == 200,
       headers: const {'Accept': 'application/json'},
     );
-    try {
+    if (rest) {
       return (await _dio.get<Object?>(
         endpoint,
         queryParameters: {
@@ -404,27 +563,17 @@ class AnimeThemesProvider {
         options: options,
         cancelToken: token,
       )).data;
-    } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      final unavailable =
-          (status != null && status >= 500) ||
-          const {
-            DioExceptionType.connectionError,
-            DioExceptionType.connectionTimeout,
-            DioExceptionType.receiveTimeout,
-          }.contains(error.type);
-      if (!unavailable || token.isCancelled) rethrow;
-      final response = await _dio.post<Object?>(
-        graphqlEndpoint,
-        data: {
-          'query': _graphqlQuery,
-          'variables': {'id': id},
-        },
-        options: options,
-        cancelToken: token,
-      );
-      return _graphqlPayload(response.data);
     }
+    final response = await _dio.post<Object?>(
+      graphqlEndpoint,
+      data: {
+        'query': _graphqlQuery,
+        'variables': {'id': id},
+      },
+      options: options,
+      cancelToken: token,
+    );
+    return _graphqlPayload(response.data);
   }
 
   static const _graphqlQuery = r'''
@@ -452,59 +601,76 @@ class AnimeThemesProvider {
   ''';
 
   static Object _graphqlPayload(Object? payload) {
-    if (payload is! Map || payload['errors'] != null) {
+    if (payload is! Map) {
       throw const FormatException('Invalid AnimeThemes GraphQL response');
     }
     final data = payload['data'];
     final anime = data is Map ? data['findAnimeByExternalSite'] : null;
-    if (anime is! List)
+    if (anime is! List || anime.length > 100) {
       throw const FormatException('Missing AnimeThemes results');
+    }
 
-    List nodes(Object? connection) {
+    // Optional connections can be null in a partial GraphQL response. Leave
+    // required fields missing so validation can reject just the affected row.
+    List<Object?>? nodes(Object? connection) {
       final nodes = connection is Map ? connection['nodes'] : null;
-      if (nodes is! List)
-        throw const FormatException('Missing AnimeThemes nodes');
-      return nodes;
+      return nodes is List ? nodes : null;
+    }
+
+    String? artistName(Object? performance) {
+      final artist = performance is Map ? performance['artist'] : null;
+      final name = artist is Map ? artist['name'] : null;
+      return name is Map
+          ? AnimeTheme.text(name['main']) ?? AnimeTheme.text(name['native'])
+          : null;
     }
 
     return {
+      'errors': payload['errors'],
       'anime': [
-        for (final item in anime.cast<Map>())
-          {
-            'slug': item['slug'],
-            'title': item['title'],
-            'year': item['year'],
-            if (item['images'] != null) 'images': nodes(item['images']),
-            'resources': nodes(item['resources']),
-            'animethemes': [
-              for (final theme in (item['animethemes'] as List).cast<Map>())
-                {
-                  'id': theme['id'],
-                  'slug': theme['slug'],
-                  'type': theme['type'],
-                  if (theme['song'] case final Map song)
-                    'song': {
-                      'title':
-                          song['title']['romaji'] ?? song['title']['native'],
-                      'artists': [
-                        for (final performance
-                            in (song['performances'] as List).cast<Map>())
-                          {
-                            'name':
-                                performance['artist']['name']['main'] ??
-                                performance['artist']['name']['native'],
+        for (final item in anime)
+          if (item is Map)
+            {
+              'slug': item['slug'],
+              'title': item['title'],
+              'year': item['year'],
+              'images': nodes(item['images']),
+              'resources': nodes(item['resources']),
+              if (item['animethemes'] case final List<Object?> themes)
+                'animethemes': [
+                  for (final theme in themes)
+                    if (theme is Map)
+                      {
+                        'id': theme['id'],
+                        'slug': theme['slug'],
+                        'type': theme['type'],
+                        if (theme['song'] case final Map<Object?, Object?> song)
+                          'song': {
+                            'title': AnimeTheme.readAnimeTitle(song['title']),
+                            if (song['performances']
+                                case final List<Object?> artists)
+                              'artists': [
+                                for (final artist in artists)
+                                  {'name': artistName(artist)},
+                              ],
+                            'resources': nodes(song['resources']),
                           },
-                      ],
-                      'resources': nodes(song['resources']),
-                    },
-                  'animethemeentries': [
-                    for (final entry
-                        in (theme['animethemeentries'] as List).cast<Map>())
-                      {...entry, 'videos': nodes(entry['videos'])},
-                  ],
-                },
-            ],
-          },
+                        if (theme['animethemeentries']
+                            case final List<Object?> entries)
+                          'animethemeentries': [
+                            for (final entry in entries)
+                              if (entry is Map)
+                                {...entry, 'videos': nodes(entry['videos'])}
+                              else
+                                null,
+                          ],
+                      }
+                    else
+                      null,
+                ],
+            }
+          else
+            null,
       ],
     };
   }
@@ -526,6 +692,8 @@ class AnimeThemesProvider {
     }
     final rawThemes = data['themes'];
     if (rawThemes is! List || rawThemes.length > 200) return null;
+    // Older versions also wrote filtered and malformed sets as negatives.
+    if (rawThemes.isEmpty && data['confirmedEmpty'] != true) return null;
     final themes = rawThemes
         .map((value) => AnimeTheme.fromJson(value, allowNsfw: allowNsfw))
         .whereType<AnimeTheme>()
@@ -547,10 +715,40 @@ class AnimeThemesProvider {
     );
   }
 
-  /// Parses only the requested release and the first allowed entry per theme.
-  /// An API outage or an unexpected payload throws, so neither becomes a cached
-  /// "no themes" response. A valid empty anime list is the negative result.
+  /// Pick the first allowed version with trusted audio. Keep the first safe
+  /// metadata-only version if none are playable in the detail player.
   static List<AnimeTheme> parseResponse(
+    Object? payload, {
+    required int aniListId,
+    required bool allowNsfw,
+  }) =>
+      _selectThemes(payload, aniListId: aniListId, allowNsfw: allowNsfw).themes;
+
+  static ({String? audio, String? video}) _media(Object? videos) {
+    String? audioUrl, videoUrl;
+    if (videos is List) {
+      for (final video in videos.whereType<Map<Object?, Object?>>()) {
+        final safeVideo = AnimeTheme.trustedMediaUri(
+          AnimeTheme.text(video['link']),
+        )?.toString();
+        videoUrl ??= safeVideo;
+        final audio = video['audio'];
+        final safeAudio = audio is Map
+            ? AnimeTheme.trustedMediaUri(AnimeTheme.text(audio['link']))
+            : null;
+        if (safeAudio != null &&
+            (audioUrl == null ||
+                !Uri.parse(audioUrl).path.endsWith('.ogg') &&
+                    safeAudio.path.endsWith('.ogg'))) {
+          audioUrl = safeAudio.toString();
+          videoUrl = safeVideo ?? videoUrl;
+        }
+      }
+    }
+    return (audio: audioUrl, video: videoUrl);
+  }
+
+  static _Selection _selectThemes(
     Object? payload, {
     required int aniListId,
     required bool allowNsfw,
@@ -559,17 +757,22 @@ class AnimeThemesProvider {
       throw const FormatException('Invalid AnimeThemes response');
     }
     final animeRows = payload['anime'] as List;
-    if (animeRows.isEmpty) return const [];
     if (animeRows.length > 100) {
       throw const FormatException('Unbounded AnimeThemes response');
     }
-    var matched = false;
+    final errors = payload['errors'];
+    var incomplete =
+        payload['error'] != null ||
+        payload['message'] != null ||
+        (errors != null && (errors is! List || errors.isNotEmpty));
+    var matched = false, filtered = false;
     final selected = <String, AnimeTheme>{};
-    for (final anime in animeRows.whereType<Map<Object?, Object?>>()) {
-      final resources = anime['resources'];
-      if (resources is! List) {
-        throw const FormatException('Missing AnimeThemes identity');
+    for (final anime in animeRows) {
+      if (anime is! Map || anime['resources'] is! List) {
+        incomplete = true;
+        continue;
       }
+      final resources = anime['resources'] as List;
       if (!resources.whereType<Map<Object?, Object?>>().any(
         (resource) =>
             AnimeTheme.text(resource['site'])?.toLowerCase() == 'anilist' &&
@@ -582,49 +785,48 @@ class AnimeThemesProvider {
       final artwork = AnimeTheme.selectArtwork(anime['images']);
       final themes = anime['animethemes'];
       if (themes is! List || themes.length > 200) {
-        throw const FormatException('Missing AnimeThemes relationships');
+        incomplete = true;
+        continue;
       }
-      for (final theme in themes.whereType<Map<Object?, Object?>>()) {
+      for (final theme in themes) {
+        if (theme is! Map) {
+          incomplete = true;
+          continue;
+        }
         final slug = _slug(theme['slug']);
         final id = AnimeTheme.integer(theme['id']);
-        if (slug == null || id == null || id <= 0) continue;
         final entries = theme['animethemeentries'];
-        if (entries is! List) {
-          throw const FormatException('Missing AnimeThemes entries');
+        if (slug == null ||
+            id == null ||
+            id <= 0 ||
+            entries is! List ||
+            entries.isEmpty) {
+          incomplete = true;
+          continue;
         }
         Map<Object?, Object?>? entry;
-        for (final candidate in entries.whereType<Map<Object?, Object?>>()) {
-          if (candidate['spoiler'] == false &&
-              candidate['nsfw'] is bool &&
-              (allowNsfw || candidate['nsfw'] == false)) {
-            entry = candidate;
-            break;
+        String? audioUrl, videoUrl;
+        for (final candidate in entries) {
+          if (candidate is! Map ||
+              candidate['spoiler'] is! bool ||
+              candidate['nsfw'] is! bool) {
+            incomplete = true;
+            continue;
           }
+          if (candidate['spoiler'] == true ||
+              !allowNsfw && candidate['nsfw'] == true) {
+            filtered = true;
+            continue;
+          }
+          final media = _media(candidate['videos']);
+          if (entry == null || media.audio != null) {
+            entry = candidate;
+            audioUrl = media.audio;
+            videoUrl = media.video;
+          }
+          if (audioUrl != null) break;
         }
         if (entry == null) continue;
-        String? audioUrl, videoUrl;
-        final videos = entry['videos'];
-        if (videos is List) {
-          for (final video in videos.whereType<Map<Object?, Object?>>()) {
-            final safeVideo = AnimeTheme.trustedMediaUri(
-              AnimeTheme.text(video['link']),
-            )?.toString();
-            videoUrl ??= safeVideo;
-            final audio = video['audio'];
-            final safeAudio = audio is Map<Object?, Object?>
-                ? AnimeTheme.trustedMediaUri(
-                    AnimeTheme.text(audio['link']),
-                  )?.toString()
-                : null;
-            if (safeAudio != null &&
-                (audioUrl == null ||
-                    !Uri.parse(audioUrl).path.endsWith('.ogg') &&
-                        Uri.parse(safeAudio).path.endsWith('.ogg'))) {
-              audioUrl = safeAudio;
-              videoUrl = safeVideo ?? videoUrl;
-            }
-          }
-        }
         final rawSong = theme['song'];
         final song = rawSong is Map<Object?, Object?>
             ? rawSong
@@ -663,7 +865,9 @@ class AnimeThemesProvider {
           audioUrl: audioUrl,
           videoUrl: videoUrl,
           artworkUrl: artwork,
-          animeTitle: AnimeTheme.readAnimeTitle(anime['title'] ?? anime['name']),
+          animeTitle: AnimeTheme.readAnimeTitle(
+            anime['title'] ?? anime['name'],
+          ),
           animeYear: AnimeTheme.readAnimeYear(anime['year']),
           pageUrl: animeSlug == null
               ? null
@@ -676,8 +880,10 @@ class AnimeThemesProvider {
         selected[value.key] = value;
       }
     }
-    if (!matched) {
-      throw const FormatException('AnimeThemes returned another release');
+    if (!matched && animeRows.isNotEmpty || selected.isEmpty && incomplete) {
+      throw const FormatException(
+        'Incomplete or mismatched AnimeThemes response',
+      );
     }
     final result = selected.values.toList();
     int group(AnimeTheme theme) => theme.type == 'OP'
@@ -697,7 +903,10 @@ class AnimeThemesProvider {
           ? number
           : a.slug.compareTo(b.slug);
     });
-    return List.unmodifiable(result);
+    return (
+      themes: List<AnimeTheme>.unmodifiable(result),
+      filtered: filtered && result.isEmpty,
+    );
   }
 
   static String? _slug(Object? value) {
@@ -735,7 +944,8 @@ class AnimeThemesProvider {
   ) async {
     if (!allowed()) return;
     final cache = await _openDisk();
-    await cache.put(key, value, retention, allowed: allowed);
+    final saved = await cache.put(key, value, retention, allowed: allowed);
+    if (!saved && allowed()) throw StateError('Music cache write declined');
   }
 
   static Future<void> _clearDisk() async {

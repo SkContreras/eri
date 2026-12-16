@@ -208,7 +208,8 @@ class _DetailPageState extends State<DetailPage> {
   int? _musicRelease;
   int _musicDismissEpoch = 0;
   int _musicPermissionEpoch = 0;
-  bool _musicRequested = false, _musicLoading = false, _musicError = false;
+  bool _musicRequested = false, _musicLoading = false;
+  AnimeThemesResult? _musicResult;
   bool _musicAllowed = false, _musicAllowNsfw = false;
 
   bool get _musicNsfwSetting {
@@ -230,7 +231,7 @@ class _DetailPageState extends State<DetailPage> {
       _musicRelease = next;
       _musicThemes = const [];
       _musicLoading = false;
-      _musicError = false;
+      _musicResult = null;
     });
     if (_musicRequested && _musicAllowed && next != null)
       unawaited(_loadMusic());
@@ -255,7 +256,7 @@ class _DetailPageState extends State<DetailPage> {
       _musicPermissionEpoch = epoch;
       _musicThemes = const [];
       _musicLoading = false;
-      _musicError = false;
+      _musicResult = null;
     });
     if (_musicRequested && allowed && _musicRelease != null)
       unawaited(_loadMusic());
@@ -279,7 +280,6 @@ class _DetailPageState extends State<DetailPage> {
       _requestMusic();
     } catch (_) {
       if (mounted) {
-        setState(() => _musicError = true);
         showPlatformSnackbar(
           context: context,
           content: 'settings.save-failed'.i18n,
@@ -308,11 +308,11 @@ class _DetailPageState extends State<DetailPage> {
         _musicRequest?.cancel('Using cached themes');
         _musicRequest = null;
         if (!identical(_musicThemes, hit.themes)) _music.setQueue(hit.themes);
-        if (_musicLoading || _musicError || !identical(_musicThemes, hit.themes)) {
+        if (_musicLoading || !identical(_musicResult, hit)) {
           setState(() {
             _musicThemes = hit.themes;
             _musicLoading = false;
-            _musicError = false;
+            _musicResult = hit;
           });
         }
         return;
@@ -325,7 +325,7 @@ class _DetailPageState extends State<DetailPage> {
     setState(() {
       _musicRequest = token;
       _musicLoading = true;
-      _musicError = false;
+      _musicResult = null;
     });
     bool current() =>
         mounted &&
@@ -347,7 +347,7 @@ class _DetailPageState extends State<DetailPage> {
       );
       if (!current() || result.aniListId != id) return;
       if (result.status == AnimeThemesStatus.unavailable) {
-        setState(() => _musicError = true);
+        setState(() => _musicResult = result);
         return;
       }
       final themes = result.status == AnimeThemesStatus.ready
@@ -356,10 +356,14 @@ class _DetailPageState extends State<DetailPage> {
       _music.setQueue(themes);
       setState(() {
         _musicThemes = themes;
-        _musicError = result.status == AnimeThemesStatus.unavailable;
+        _musicResult = result;
       });
     } catch (_) {
-      if (current()) setState(() => _musicError = true);
+      if (current()) {
+        setState(() => _musicResult = AnimeThemesResult(
+          aniListId: id, status: AnimeThemesStatus.unavailable,
+        ));
+      }
     } finally {
       if (mounted && identical(_musicRequest, token))
         setState(() {
@@ -379,7 +383,7 @@ class _DetailPageState extends State<DetailPage> {
       enabled: _musicAllowed,
       identityAvailable: _musicRelease != null,
       loading: _musicLoading,
-      error: _musicError,
+      result: _musicResult,
       onEnable: _enableMusic,
       onDefer: onDefer ?? _deferMusic,
       onRetry: () => _loadMusic(refresh: true),
