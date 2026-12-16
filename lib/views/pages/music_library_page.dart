@@ -123,6 +123,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   }
 
   void _updateQueue() {
+    _sizeWarning = false;
     final allowNsfw = JiruHubStorage.getSetting(SettingKey.enableNSFW) == true;
     _player.setEnabled(AnimeThemesProvider.enabled);
     _player.setQueue(_library.themes(allowNsfw: allowNsfw));
@@ -277,8 +278,14 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   }
 
   void _play(int index, {MusicSource? via}) {
+    if (!_player.enabled || index < 0 || index >= _player.queue.length) return;
     final theme = _player.queue[index];
     final sources = _player.sourcesFor(theme);
+    if (sources.isEmpty || via != null && !sources.contains(via)) {
+      if (_sizeWarning) setState(() => _sizeWarning = false);
+      _notice('music.no-source'.i18n);
+      return;
+    }
     final source =
         via ??
         sources
@@ -354,6 +361,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
             _player.setYouTubeSurfaceFits(fits);
             setState(() {
               _youtubeFits = fits;
+              if (fits) _sizeWarning = false;
               if (stop) _sizeWarning = true;
             });
           }
@@ -800,6 +808,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   );
 
   Widget _transport(AnimeTheme? theme) {
+    final noSource = _player.enabled &&
+        theme != null && _player.sourcesFor(theme).isEmpty;
     final duration = _player.duration.inMilliseconds.toDouble();
     final maximum = duration > 0 ? duration : 1.0;
     final position = (_seeking ?? _player.position.inMilliseconds.toDouble())
@@ -818,16 +828,18 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_sizeWarning || _player.issue != null)
+          if (noSource || _sizeWarning || _player.issue != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
               child: Text(
-                _sizeWarning
-                    ? 'music.youtube-size'.i18n
-                    : (_player.issue == MusicPlaybackIssue.busy
-                              ? 'detail.music-busy'
-                              : 'detail.music-playback-failed')
-                          .i18n,
+                (noSource
+                        ? 'music.no-source'
+                        : _sizeWarning
+                        ? 'music.youtube-size'
+                        : _player.issue == MusicPlaybackIssue.busy
+                        ? 'detail.music-busy'
+                        : 'detail.music-playback-failed')
+                    .i18n,
                 style: const TextStyle(color: Colors.white70),
               ),
             ),
@@ -906,7 +918,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                                   : 'detail.music-play')
                               .i18n,
                       onPressed:
-                          theme == null || !_player.enabled || _player.loading
+                          theme == null || !_player.enabled || _player.loading || noSource
                           ? null
                           : _toggleCurrent,
                       icon: Icon(

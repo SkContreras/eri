@@ -294,6 +294,7 @@
     "queue": "En cola",
     "info": "Información",
     "audio-only": "Solo audio",
+    "no-source": "Este tema no tiene una fuente de reproducción disponible.",
     "youtube-size": "Amplía el reproductor para ver YouTube aquí.",
     "autoplay": "Reproducción automática",
     "repeat": "Repetir tema",

@@ -331,6 +331,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Buscar en YouTube'), findsOneWidget);
       expect(find.text('Ver en YouTube'), findsOneWidget);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+
+      // T06. Imported metadata can be saved without a usable media URL.
+      await tester.runAsync(() async {
+        await library.setSaved(
+          const AnimeTheme(
+            entryId: 5, id: '5', aniListId: 1, title: 'Sin enlace', slug: 'OP1',
+          ),
+          true,
+        );
+        await settings.put(SettingKey.animeThemesEnabled, true);
+      });
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(dock).onPressed, isNull);
+      final stagePlay = find.byKey(const ValueKey('music-stage-play'));
+      expect(tester.widget<IconButton>(stagePlay).onPressed, isNull);
+      expect(find.text('Este tema no tiene una fuente de reproducción disponible.'), findsOneWidget);
+      expect(find.textContaining('Amplía el reproductor'), findsNothing);
+      await tester.runAsync(() => library.setSaved(track(6), true));
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(dock).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(stagePlay).onPressed, isNotNull);
+      expect(find.textContaining('no tiene una fuente'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },

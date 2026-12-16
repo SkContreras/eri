@@ -314,6 +314,7 @@
     "queue": "Queue",
     "info": "Info",
     "audio-only": "Audio only",
+    "no-source": "This track has no available playback source.",
     "youtube-size": "Make the player larger to play YouTube here.",
     "autoplay": "Autoplay",
     "repeat": "Repeat track",
