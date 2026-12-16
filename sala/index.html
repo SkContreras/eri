@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https://s4.anilist.co https://s.anilist.co; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self' https://graphql.anilist.co; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#10101b">
+  <meta name="referrer" content="no-referrer">
+  <title>Te invitaron a ver anime en Eri</title>
+  <meta name="description" content="Abre la sala privada en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:site_name" content="サメeri">
+  <meta property="og:title" content="Te invitaron a ver anime en Eri">
+  <meta property="og:description" content="Abre la sala privada en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.">
+  <meta property="og:url" content="https://skcontreras.github.io/eri/sala/">
+  <meta property="og:image" content="https://skcontreras.github.io/eri/images/invite.jpg">
+  <meta property="og:image:alt" content="Dos amigos comparten palomitas mientras ven anime al atardecer">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/eri/images/eri.png">
+  <link rel="preload" as="font" type="font/woff2" href="/eri/fonts/plus-jakarta-sans.woff2" crossorigin>
+  <link rel="stylesheet" href="/eri/style.css">
+  <script type="module" src="/eri/invite.js"></script>
+</head>
+<body class="landing" data-kind="room" data-name="">
+  <header class="shell top">
+    <a class="brand" href="/eri/" aria-label="Eri, inicio"><img src="/eri/mark.svg" width="43" height="24" alt="">eri</a>
+    <a class="link" href="/eri/">Explorar el catálogo <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="shell landing-body">
+    <div class="invite-card">
+      <img class="invite-hero" src="/eri/images/welcome.webp" alt="">
+      <section class="invite-info">
+        <span class="eyebrow"><i></i>Watch Party</span>
+        <h1 id="title">Una sala para <em>ver anime juntos.</em></h1>
+        <p id="intro">Abre el enlace de tu invitación o ingrésalo aquí.</p>
+        <form id="entry" class="entry" >
+          <label for="input">Enlace o código de sala</label>
+          <div class="inline"><input id="input" autocomplete="off" spellcheck="false" maxlength="320" placeholder="https://…/sala#ERI2.…" required>
+          <button class="button solid" type="submit">Continuar</button></div>
+        </form>
+        <div id="invite" hidden>
+          <a class="button solid launch" href="sameeri://amigos/" id="open">Unirme en Eri <span aria-hidden="true">↗</span></a>
+          <button id="copy" class="button quiet" type="button">Copiar invitación</button>
+          <details><summary>Usar el código en una versión anterior</summary><label for="code">Código de la sala</label><input id="code" autocomplete="off" readonly></details>
+        </div>
+
+        <div id="notice" role="status" aria-live="polite"></div>
+        <p class="small">Comparte este enlace solo con quienes quieras invitar.</p>
+        <p class="small">¿Todavía no tienes Eri? <a href="https://github.com/SkContreras/eri/releases/latest" rel="noreferrer">Descargar para Windows o Linux</a></p>
+        <noscript>Activa JavaScript o abre el enlace directamente en Eri.</noscript>
+      </section>
+    </div>
+  </main>
+</body></html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https://s4.anilist.co https://s.anilist.co; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self' https://graphql.anilist.co; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#10101b">
+  <meta name="referrer" content="no-referrer">
+  <title>Encuentra a tus amigos en Eri</title>
+  <meta name="description" content="Abre el perfil en Eri para ver sus animes favoritos y enviar una solicitud de amistad.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:site_name" content="サメeri">
+  <meta property="og:title" content="Encuentra a tus amigos en Eri">
+  <meta property="og:description" content="Abre el perfil en Eri para ver sus animes favoritos y enviar una solicitud de amistad.">
+  <meta property="og:url" content="https://skcontreras.github.io/eri/amigos/">
+  <meta property="og:image" content="https://skcontreras.github.io/eri/images/friends.jpg">
+  <meta property="og:image:alt" content="Una calle de neón al anochecer">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/eri/images/eri.png">
+  <link rel="preload" as="font" type="font/woff2" href="/eri/fonts/plus-jakarta-sans.woff2" crossorigin>
+  <link rel="stylesheet" href="/eri/style.css">
+  <script type="module" src="/eri/invite.js"></script>
+</head>
+<body class="landing" data-kind="friends" data-name="">
+  <header class="shell top">
+    <a class="brand" href="/eri/" aria-label="Eri, inicio"><img src="/eri/mark.svg" width="43" height="24" alt="">eri</a>
+    <a class="link" href="/eri/">Explorar el catálogo <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="shell landing-body">
+    <div class="invite-card">
+      <img class="invite-hero" src="/eri/images/city.webp" alt="">
+      <section class="invite-info">
+        <span class="eyebrow"><i></i>Amigos en Eri</span>
+        <h1 id="title">Encuentra a <em>tus amigos.</em></h1>
+        <p id="intro">Busca a alguien por su alias o por el enlace que compartió contigo.</p>
+        <form id="entry" class="entry" >
+          <label for="input">Alias o enlace del perfil</label>
+          <div class="inline"><input id="input" autocomplete="off" spellcheck="false" maxlength="320" placeholder="@alias" required>
+          <button class="button solid" type="submit">Buscar</button></div>
+        </form>
+        <div id="invite" hidden>
+          <a class="button solid launch" href="sameeri://amigos/" id="open">Ver perfil en Eri <span aria-hidden="true">↗</span></a>
+          <a class="button quiet" href="/eri/amigos/">Buscar otro perfil</a>
+        </div>
+        <a class="link manage" href="sameeri://amigos/">Abrir mis solicitudes en Eri ↗</a>
+        <div id="notice" role="status" aria-live="polite"></div>
+        <p class="small">Las solicitudes se confirman en la aplicación de escritorio.</p>
+        <p class="small">¿Todavía no tienes Eri? <a href="https://github.com/SkContreras/eri/releases/latest" rel="noreferrer">Descargar para Windows o Linux</a></p>
+        <noscript>Activa JavaScript o abre el enlace directamente en Eri.</noscript>
+      </section>
+    </div>
+  </main>
+</body></html>

@@ -1,0 +1,75 @@
+import { profileName, roomCode, origin } from './links.js';
+
+const byId = (id) => document.getElementById(id);
+const form = byId('entry');
+const input = byId('input');
+const open = byId('open');
+const notice = byId('notice');
+const isRoom = document.body.dataset.kind === 'room';
+
+function explainLaunch() {
+  notice.textContent =
+    'Acepta el aviso del navegador para abrir Eri. Si no aparece, instala la última versión de escritorio.';
+}
+open.addEventListener('click', explainLaunch);
+document.querySelector('.manage')?.addEventListener('click', explainLaunch);
+
+if (isRoom) {
+  const codeField = byId('code');
+  const copy = byId('copy');
+  const initialText = byId('intro').textContent;
+  function show(value) {
+    const code = roomCode(value, location.origin);
+    notice.textContent =
+      code || !value ? '' : 'La invitación no es válida. Pide un enlace nuevo al anfitrión.';
+    if (!code) {
+      codeField.value = '';
+      open.removeAttribute('href');
+      byId('invite').hidden = true;
+      byId('intro').textContent = initialText;
+      form.hidden = false;
+      return;
+    }
+    codeField.value = code;
+    open.href = 'sameeri://sala/' + code;
+    byId('intro').textContent =
+      'Te invitaron a una sala privada. Sigue al anfitrión al cambiar de anime o episodio. La reproducción esperará hasta que todos estén listos.';
+    input.value = '';
+    byId('invite').hidden = false;
+    form.hidden = true;
+  }
+  function consumeFragment() {
+    const fragment = location.hash.slice(1);
+    if (fragment || location.search) history.replaceState(null, '', '/eri/sala/');
+    show(fragment);
+  }
+  consumeFragment();
+  window.addEventListener('hashchange', consumeFragment);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    show(input.value);
+  });
+  copy.addEventListener('click', async () => {
+    const code = roomCode(codeField.value);
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(origin + '/sala#' + code);
+      notice.textContent = 'Invitación copiada.';
+    } catch {
+      codeField.closest('details').open = true;
+      codeField.select();
+      notice.textContent = 'Copia el código seleccionado y compártelo en privado.';
+    }
+  });
+} else {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = profileName(input.value);
+    if (!name) {
+      notice.textContent = 'Usa un alias de 3 a 24 letras, números o guiones bajos.';
+      input.focus();
+      return;
+    }
+    location.assign(origin + '/u/' + name);
+  });
+}

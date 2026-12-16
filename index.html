@@ -1,27 +1,205 @@
 <!doctype html>
 <html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Consulta las Condiciones del Servicio y la Política de Privacidad de Eri.">
-  <meta name="theme-color" content="#0a0b1a">
-  <title>Información legal · Eri</title>
-  <link rel="icon" type="image/png" href="./eri.png">
-  <link rel="stylesheet" href="./estilo.css">
-</head>
-<body id="inicio">
-<a class="skip" href="#contenido">Ir al contenido</a>
-<header><div class="bar wrap">
-  <a class="logo" href="./" aria-label="Eri, información legal"><img alt="" width="42" height="42" src="./eri.png">Eri</a>
-  <nav aria-label="Documentos legales"><a href="./condiciones/">Condiciones</a><a href="./privacidad/">Privacidad</a></nav>
-</div></header>
-<main class="wrap" id="contenido">
-<div class="home">
-<div class="welcome"><div><p class="eyebrow">Eri · Sameeri</p><h1>Información legal</h1></div>
-<img src="./eri.png" width="152" height="152" alt=""></div>
-<div class="docs"><a class="doc" href="./condiciones/"><span>Condiciones del Servicio</span><p>Uso de las fuentes, cuentas vinculadas, actividad en Discord y licencia de la aplicación.</p><b aria-hidden="true">→</b></a><a class="doc" href="./privacidad/"><span>Política de Privacidad</span><p>Qué guarda Eri en tu dispositivo, qué comparte con otros servicios y cómo gestionar tus datos.</p><b aria-hidden="true">→</b></a></div>
-</div>
-</main>
-<footer class="wrap"><a href="https://github.com/SkContreras/eri">Eri en GitHub ↗</a><a href="#inicio">Volver arriba ↑</a></footer>
-</body>
+  <head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https://s4.anilist.co https://s.anilist.co; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self' https://graphql.anilist.co; form-action 'none'; base-uri 'none'; object-src 'none'">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0c0d17" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Eri · Descubre anime y míralo con tus amigos</title>
+    <meta
+      name="description"
+      content="Explora el catálogo de anime, guarda títulos para después y abre una sala sincronizada con tus amigos en Eri."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Eri · Tu anime, en compañía." />
+    <meta
+      property="og:description"
+      content="Explora el catálogo y elige qué ver hoy con tus amigos."
+    />
+    <meta property="og:image" content="https://skcontreras.github.io/eri/images/invite.jpg" />
+    <meta
+      property="og:image:alt"
+      content="Dos amigos disfrutan de una serie en un sofá al atardecer."
+    />
+    <meta property="og:site_name" content="サメeri" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/eri/fonts/plus-jakarta-sans.woff2"
+      crossorigin
+    />
+    <link rel="icon" href="/eri/images/eri.png" />
+    <link rel="stylesheet" href="/eri/style.css" />
+    <script type="module" src="/eri/app.js"></script>
+  </head>
+  <body>
+    <header class="shell top">
+      <a class="brand" href="/eri/" aria-label="Eri, inicio"
+        ><img src="/eri/mark.svg" width="43" height="24" alt="" />eri</a
+      >
+      <nav aria-label="Navegación principal">
+        <a href="/eri/" data-view="home" aria-current="page">Descubrir</a>
+        <a href="/eri/listas/" data-view="lists">Mis listas</a>
+        <a href="/eri/amigos/"
+          ><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#friends" /></svg>Amigos</a
+        >
+      </nav>
+      <form id="search" role="search">
+        <button class="icon-button" type="submit" aria-label="Buscar">
+          <svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#search" /></svg>
+        </button>
+        <input
+          type="search"
+          autocomplete="off"
+          placeholder="Buscar anime"
+          aria-label="Buscar anime"
+          maxlength="90"
+          id="q"
+        />
+        <kbd>/</kbd>
+      </form>
+      <a href="/eri/sala/" class="button room"
+        ><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#room" /></svg>Unirse a sala</a
+      >
+    </header>
+
+    <main class="shell">
+      <section class="hero" id="hero" aria-labelledby="slogan">
+        <img
+          class="scene"
+          src="/eri/images/welcome.webp"
+          alt=""
+          fetchpriority="high"
+          width="1672"
+          height="941"
+        />
+        <div class="hero-body">
+          <span class="eyebrow"><i></i>Watch Party</span>
+          <h1 id="slogan">Tu anime,<br /><em>en compañía.</em></h1>
+          <p>Descubre tu próxima serie y ve cada episodio al mismo tiempo que tus amigos.</p>
+          <div class="hero-actions">
+            <a
+              class="button solid"
+              href="https://github.com/SkContreras/eri/releases/latest"
+              rel="noreferrer"
+              ><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#download" /></svg
+              >Descargar Eri</a
+            >
+            <a class="button quiet" href="/eri/amigos/"
+              ><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#friend-add" /></svg>Añadir
+              amigos</a
+            >
+          </div>
+        </div>
+      </section>
+
+      <section id="browse" class="browse" aria-labelledby="heading">
+        <div class="heading-row">
+          <h2 id="heading">Explorar anime</h2>
+          <label class="select" id="filter"
+            ><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#filter" /></svg>
+            <select id="genre" aria-label="Filtrar por género">
+              <option value="">Todos los géneros</option>
+            </select>
+            <svg class="icon down" aria-hidden="true"><use href="/eri/icons.svg#down" /></svg>
+          </label>
+        </div>
+        <div class="row" id="views" aria-label="Selección de anime" role="group"></div>
+        <form id="public-list" hidden>
+          <label for="username">Consultar una lista pública de AniList</label>
+          <div class="inline">
+            <input
+              type="text"
+              id="username"
+              placeholder="Usuario de AniList"
+              maxlength="40"
+              autocomplete="off"
+              required
+            />
+            <select id="status" aria-label="Estado de la lista">
+              <option value="CURRENT">Viendo</option>
+              <option value="PLANNING">Por ver</option>
+              <option value="COMPLETED">Completados</option>
+              <option value="PAUSED">En pausa</option>
+              <option value="DROPPED">Abandonados</option>
+              <option value="REPEATING">Volviendo a ver</option>
+            </select>
+            <button type="submit" class="button solid">Consultar</button>
+          </div>
+          <p class="small">
+            El nombre se envía a AniList solo al consultar. Eri no lo guarda ni modifica tu lista.
+          </p>
+        </form>
+        <p class="small" id="context" role="status" aria-live="polite" hidden></p>
+        <div id="results" class="grid" aria-busy="true"></div>
+        <div id="empty" class="empty" hidden>
+          <img alt="" src="/eri/images/shark.webp" width="72" height="72" loading="lazy" />
+          <h3 id="empty-title"></h3>
+          <p id="empty-note"></p>
+          <button id="retry" class="button quiet" type="button">Volver a intentar</button>
+        </div>
+        <div class="more">
+          <button id="more" class="button quiet" type="button" hidden>
+            Mostrar más <svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#down" /></svg>
+          </button>
+        </div>
+        <noscript
+          >Activa JavaScript para explorar el catálogo. Puedes descargar Eri, gestionar amigos y
+          abrir invitaciones en tu escritorio.</noscript
+        >
+      </section>
+    </main>
+
+    <footer class="shell">
+      <span
+        >Catálogo de
+        <a href="https://anilist.co" rel="noreferrer" target="_blank">AniList ↗</a></span
+      >
+      <a href="https://github.com/SkContreras/eri" rel="noreferrer" target="_blank"
+        >Proyecto en GitHub ↗</a
+      >
+      <a
+        href="/eri/privacidad/"
+        rel="noreferrer"
+        target="_blank"
+        >Privacidad</a
+      >
+      <a href="/eri/condiciones/">Condiciones</a>
+    </footer>
+    <dialog id="details" aria-labelledby="anime-title">
+      <div class="detail-head">
+        <img id="banner" alt="" />
+        <button type="button" id="close" class="icon-button" aria-label="Cerrar ficha" autofocus>
+          <svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#close" /></svg>
+        </button>
+      </div>
+      <article>
+        <img id="poster" alt="" />
+        <div>
+          <div id="info" class="facts"></div>
+          <h2 id="anime-title"></h2>
+          <p class="tags" id="genres"></p>
+          <p id="summary"></p>
+          <div class="hero-actions">
+            <a id="open-episode" class="button solid"
+              ><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#play" /></svg>Abrir en
+              Eri</a
+            >
+            <button id="save" class="button quiet" type="button"></button>
+          </div>
+          <div class="detail-links">
+            <a id="anilist" rel="noreferrer" target="_blank">Ficha en AniList ↗</a>
+            <a href="https://github.com/SkContreras/eri/releases/latest" rel="noreferrer"
+              >Descargar Eri</a
+            >
+          </div>
+          <p id="open-note" class="small" aria-live="polite"></p>
+        </div>
+      </article>
+    </dialog>
+    <div role="status" aria-live="polite" id="toast" hidden></div>
+  </body>
 </html>
