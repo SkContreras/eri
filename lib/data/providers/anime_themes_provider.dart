@@ -64,7 +64,8 @@ class _ThemeRequest {
   bool refresh = false;
   late final Future<AnimeThemesResult> result;
 
-  bool get active => !token.isCancelled &&
+  bool get active =>
+      !token.isCancelled &&
       listeners.any((listener) => listener?.isCancelled != true);
 }
 
@@ -256,7 +257,8 @@ class AnimeThemesProvider {
 
   /// Returning to a season can reuse its immutable list before the next frame.
   AnimeThemesResult? cached(int aniListId, {required bool allowNsfw}) {
-    if (!_allowed() || aniListId <= 0 ||
+    if (!_allowed() ||
+        aniListId <= 0 ||
         (_usesGlobalPermission && permissionEpoch != _lastGlobalEpoch)) {
       return null;
     }
@@ -282,14 +284,20 @@ class AnimeThemesProvider {
       _lastGlobalEpoch = globalEpoch;
       _memory.clear();
     }
-    bool permitted() => _allowed() && epoch == _epoch &&
+    bool permitted() =>
+        _allowed() &&
+        epoch == _epoch &&
         (globalEpoch == null || permissionEpoch == globalEpoch);
     final disabled = AnimeThemesResult(
-      aniListId: aniListId, status: AnimeThemesStatus.disabled,
+      aniListId: aniListId,
+      status: AnimeThemesStatus.disabled,
     );
     if (!permitted() || cancelToken?.isCancelled == true) return disabled;
     if (aniListId <= 0) {
-      return AnimeThemesResult(aniListId: aniListId, status: AnimeThemesStatus.empty);
+      return AnimeThemesResult(
+        aniListId: aniListId,
+        status: AnimeThemesStatus.empty,
+      );
     }
     if (!refresh) {
       final hit = cached(aniListId, allowNsfw: allowNsfw);
@@ -298,17 +306,25 @@ class AnimeThemesProvider {
     final key = cacheKey(aniListId, allowNsfw: allowNsfw);
     final scope = (key, epoch, globalEpoch);
     final pending = _flights[scope];
-    final request = pending != null && pending.active ? pending : _ThemeRequest();
+    final request = pending != null && pending.active
+        ? pending
+        : _ThemeRequest();
     request.listeners.add(cancelToken);
     if (refresh) request.refresh = true;
     if (!identical(request, pending)) {
       pending?.token.cancel('Previous music listeners left');
       _flights[scope] = request;
-      request.result = _loadShared(
-        request, key, aniListId, allowNsfw, permitted, disabled,
-      ).whenComplete(() {
-        if (identical(_flights[scope], request)) _flights.remove(scope);
-      });
+      request.result =
+          _loadShared(
+            request,
+            key,
+            aniListId,
+            allowNsfw,
+            permitted,
+            disabled,
+          ).whenComplete(() {
+            if (identical(_flights[scope], request)) _flights.remove(scope);
+          });
     }
     try {
       final result = cancelToken == null
@@ -317,7 +333,9 @@ class AnimeThemesProvider {
               request.result,
               cancelToken.whenCancel.then((_) => disabled),
             ]);
-      return permitted() && cancelToken?.isCancelled != true ? result : disabled;
+      return permitted() && cancelToken?.isCancelled != true
+          ? result
+          : disabled;
     } finally {
       request.listeners.remove(cancelToken);
       if (!request.active && identical(_flights[scope], request)) {
@@ -653,8 +671,12 @@ class AnimeThemesProvider {
                           'song': {
                             'id': song['id'],
                             'title': AnimeTheme.readAnimeTitle(song['title']),
-                            if (song['performances'] case final List<Object?> artists)
-                              'artistLinks': [for(final row in artists) if (row is Map) row['artist']],
+                            if (song['performances']
+                                case final List<Object?> artists)
+                              'artistLinks': [
+                                for (final row in artists)
+                                  if (row is Map) row['artist'],
+                              ],
                             if (song['performances']
                                 case final List<Object?> artists)
                               'artists': [
@@ -758,9 +780,16 @@ class AnimeThemesProvider {
 
   /// Public catalog rows are already scoped to an AnimeThemes resource.
   /// A missing AniList ID is valid only when there is an exact entry ID.
-  static List<AnimeTheme> parseCatalogAnime(Map<Object?, Object?> anime, {required bool allowNsfw}) {
-    final payload = _graphqlPayload({'data': {'findAnimeByExternalSite':[anime]}});
-    return _selectThemes(payload, aniListId:null, allowNsfw:allowNsfw).themes;
+  static List<AnimeTheme> parseCatalogAnime(
+    Map<Object?, Object?> anime, {
+    required bool allowNsfw,
+  }) {
+    final payload = _graphqlPayload({
+      'data': {
+        'findAnimeByExternalSite': [anime],
+      },
+    });
+    return _selectThemes(payload, aniListId: null, allowNsfw: allowNsfw).themes;
   }
 
   static _Selection _selectThemes(
@@ -791,10 +820,13 @@ class AnimeThemesProvider {
       final externalIds = <int>{
         for (final resource in resources.whereType<Map<Object?, Object?>>())
           if (AnimeTheme.text(resource['site'])?.toLowerCase() == 'anilist')
-            if (AnimeTheme.integer(resource['external_id']) case final int id when id > 0) id,
+            if (AnimeTheme.integer(resource['external_id']) case final int id
+                when id > 0)
+              id,
       };
       if (aniListId != null && !externalIds.contains(aniListId)) continue;
-      final externalId = aniListId ?? (externalIds.length == 1 ? externalIds.single : null);
+      final externalId =
+          aniListId ?? (externalIds.length == 1 ? externalIds.single : null);
       matched = true;
       final animeSlug = _slug(anime['slug']);
       final artwork = AnimeTheme.selectArtwork(anime['images']);
@@ -871,7 +903,10 @@ class AnimeThemesProvider {
           aniListId: externalId,
           songId: AnimeTheme.integer(song['id']),
           season: AnimeTheme.readSeason(anime['season']),
-          artistLinks: MusicEntity.list(MusicEntityType.artist, song['artistLinks']),
+          artistLinks: MusicEntity.list(
+            MusicEntityType.artist,
+            song['artistLinks'],
+          ),
           studios: MusicEntity.list(MusicEntityType.studio, anime['studios']),
           series: MusicEntity.list(MusicEntityType.series, anime['series']),
           slug: slug,
@@ -897,7 +932,8 @@ class AnimeThemesProvider {
           youtubeResourceUrl: youtube,
           spotifyResourceUrl: spotify,
         );
-        if (aniListId == null && (value.entryId == null || animeSlug == null)) continue;
+        if (aniListId == null && (value.entryId == null || animeSlug == null))
+          continue;
         selected[value.key] = value;
       }
     }

@@ -385,6 +385,21 @@ class AnimeDiscovery {
     return value is Map<Object?,Object?>&&metadataEnabled?await _enrichSeries(value):null;
   }
 
+  /// Look up a source's explicit MAL reference, without assuming its number
+  /// is also an AniList ID. The detail controller still validates the release.
+  static Future<Map<Object?,Object?>?> seriesInstallmentByMal(int id) async {
+    if (id <= 0 || id > 2147483647 || !metadataEnabled) return null;
+    final value = await _cached('series.mal.v1.$id', (token) async {
+      final result = await _query(
+        r'query($id:Int!){Media(idMal:$id,type:ANIME,isAdult:false){' + _seriesFields + '}}',
+        {'id': id}, token, stage: 'series',
+      );
+      final row = result?['Media'];
+      return row is Map<Object?,Object?> && row['idMal'] == id && row['isAdult'] == false ? row : null;
+    }, recommendation: false, ttl: const Duration(days: 7));
+    return value is Map<Object?,Object?> && metadataEnabled ? await _enrichSeries(value) : null;
+  }
+
   static Future<List<Map<Object?,Object?>>?> _seriesCandidates(String title) async {
     if(title.trim().isEmpty||title.length>200||!metadataEnabled)return null;
     final query=AnimeTitleEvidence.withoutYear(title);

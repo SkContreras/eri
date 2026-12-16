@@ -84,6 +84,10 @@ abstract final class UnifiedPlaybackSelection {
         return method == EpisodeDelivery.browser || method == EpisodeDelivery.alternatives;
       });
     }
+    if (builtIn && !pinned && preference.mode != SourceMode.manual &&
+        compatible.any((r) => EpisodePlaybackOptions.delivery(r.watch) == EpisodeDelivery.alternatives)) {
+      compatible.removeWhere((r) => EpisodePlaybackOptions.delivery(r.watch) == EpisodeDelivery.browser);
+    }
     StreamQuality? advertised(PreparedEpisode row){
       // A lower declared bitrate is only actionable if the variant can be
       // selected without breaking rendition dependencies or a reviewed cut.

@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/media/episode_sources.dart';
+import 'package:jiruhub/views/pages/watch/episode_source_host.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/data/services/detail_crosswalk.dart';
@@ -565,7 +567,7 @@ class DetailPageController extends GetxController {
       final mal=selected.malId;
       final malIdentity=known==null&&mal!=null?await OfflineAnimeDatabase.byId('mal',mal):null;
       if(!current())return;
-      final target=known??artworkId??hinted??homeId??malIdentity?.anilist;
+      final target=known??artworkId??hinted??homeId??malIdentity?.anilist??selected.anilistId;
       Future<Map<Object?,Object?>?> byTitle() => AnimeDiscovery.seriesInstallmentByTitle(
         selected.title,
         detailCounts: counts,
@@ -578,7 +580,15 @@ class DetailPageController extends GetxController {
       if(permitted){
         raw=remoteFuture!=null?await remoteFuture:target!=null&&target>0
           ?await AnimeDiscovery.seriesInstallmentById(target)
-          :await byTitle();
+          :mal != null ? await AnimeDiscovery.seriesInstallmentByMal(mal) : await byTitle();
+        if (mal != null && target == null && current() && AnimeDiscovery.metadataEnabled) {
+          final row = OfficialInstallment.decode(raw);
+          if (row == null || row.malId != mal ||
+              !row.agreesWithDate(selected.premiere) || !row.agreesWithCount(selected.episodeCount) ||
+              !(row.exactTitle(selected.title) || selected.altTitles.any(row.exactTitle))) {
+            raw = await byTitle();
+          }
+        }
       }
       if(!current()||AnimeDiscovery.metadataEnabled!=permitted)return;
       var resolved=OfficialInstallment.decode(raw);
@@ -977,7 +987,7 @@ class DetailPageController extends GetxController {
       if(context.mounted)showPlatformSnackbar(context:context,content:'detail.catalog-unavailable'.i18n);
       return;
     }
-    _catalogCancellation?.cancel('Episode selected');
+    // Keep collecting matching sources while the episode is on screen.
     final token=DiscoverCancellation();
     _selectionCancellation?.cancel('New playback selection');
     _selectionCancellation=token;
@@ -993,7 +1003,21 @@ class DetailPageController extends GetxController {
       final choice=await UnifiedPlaybackSelection.prepare(options,preference,token,active:active,
           coverage:coverage,builtIn:JiruHubStorage.getSetting(SettingKey.videoPlayer).toString()=='built-in');
       if(!active())return;
-      if(choice==null||!_destinationAvailable(choice.destination))break;
+      if (choice == null) {
+        // A failed preflight must not strand the viewer on the detail page.
+        // The episode page provides retry, manual selection and local recovery.
+        final fallback = options.where((d) => d.timeline == null && _destinationAvailable(d)).firstOrNull;
+        if (attempt == 0 && fallback != null &&
+            JiruHubStorage.getSetting(SettingKey.videoPlayer).toString() == 'built-in') {
+          await goWatch(context,fallback.episodeGroup.urls,fallback.index,fallback.group,
+            destination:fallback,canonicalKeys:catalog.playlistKeys(fallback),
+            canonicalEditions:catalog.playlistEditions(fallback),sourceMode:preference.mode,
+            releaseId:selected.release.id,sourcePreference:preference);
+          return;
+        }
+        break;
+      }
+      if(!_destinationAvailable(choice.destination))break;
       final target=choice.destination;
       // Only an explicitly permitted, independently verified audio edition
       // can recover across extensions. Never guess across unknown languages.
@@ -1014,7 +1038,7 @@ class DetailPageController extends GetxController {
         :await goWatch(context,target.episodeGroup.urls,target.index,target.group,destination:target,
           canonicalKeys:catalog.playlistKeys(target),canonicalEditions:catalog.playlistEditions(target),
           prepared:choice.watch,preparedManifest:choice.manifest,extractionMs:choice.extractionMs,
-          sourceMode:preference.mode,releaseId:selected.release.id,recoverableKeys:recoverable);
+          sourceMode:preference.mode,releaseId:selected.release.id,sourcePreference:preference);
       if(outcome == null ||!active()||!recoverable.contains(outcome.key))return;
       // Pop completion is NOT native disposal completion.
       try{await outcome.released.timeout(const Duration(seconds:15));}catch(_){break;}
@@ -1359,6 +1383,7 @@ class DetailPageController extends GetxController {
     HlsSourceManifest? preparedManifest,
     int extractionMs=0,SourceMode sourceMode=SourceMode.auto,
     int? releaseId,
+    SourcePreference? sourcePreference,
     Set<CanonicalEpisodeKey> recoverableKeys=const {},
   }) async {
     if (!context.mounted || index < 0 || index >= urls.length ||
@@ -1387,20 +1412,6 @@ class DetailPageController extends GetxController {
     final targetUrl=destination?.source.url??url;
     final targetDetail=destination?.source.detail??detail!;
     final targetRuntime=ExtensionUtils.runtimes[targetPackage];
-    final catalog = unifiedCatalog.value;
-    DiscordEpisode discordEpisodeFor(int i) {
-      final groups = targetDetail.episodes;
-      return DiscordEpisode.online(
-        title: targetDetail.title,
-        cover: targetDetail.cover,
-        source: urls[i],
-        group: groups != null && selectEpGroup >= 0 && selectEpGroup < groups.length
-            ? groups[selectEpGroup] : null,
-        catalog: catalog,
-        key: canonicalKeys[i],
-        window: playbackWindow,
-      );
-    }
     bool targetAvailable()=>_sourceAvailable&&targetRuntime!=null&&
       identical(ExtensionUtils.runtimes[targetPackage],targetRuntime)&&
       SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
@@ -1485,27 +1496,67 @@ class DetailPageController extends GetxController {
                 curve: Curves.ease,
               ),
             ),
-            child: WatchPage(
-              episodeContext: EpisodeContext(
-                detail: targetDetail, episodes: urls, group: selectEpGroup,
-                metadata: _watchMetadata(targetDetail, selectEpGroup, urls, canonicalKeys),
-                structure: catalog?.structure ?? officialStructure.value,
-                boundId: releaseId ?? _originId, keys: canonicalKeys,
-                tags: searchCatalogHint?.item.tags ?? const [],
-                hideSpoilers: JiruHubStorage.getSetting(SettingKey.detailSpoilers) == true,
-              ),
-              discordEpisodeFor: discordEpisodeFor,
-              cover: targetDetail.cover,
-              playList: urls,
-              package: targetPackage,
-              playerIndex: index,
-              title: targetDetail.title,
-              episodeGroupId: selectEpGroup,
-              detailUrl: targetUrl,
-              anilistID: releaseId==null||releaseId.toString()==aniListID.value?aniListID.value:'',
-              canonicalKeys:canonicalKeys,canonicalEditions:canonicalEditions,playbackWindow:playbackWindow,
-              prepared:prepared,preparedManifest:preparedManifest,extractionMs:extractionMs,sourceMode:sourceMode,recoverableKeys:recoverableKeys,
-            ),
+            child: EpisodeSourceHost(builder: (change,replace) {
+              final switched = change?.playback.target;
+              final source = switched?.source ?? destination?.source ?? _origin(targetDetail,_originId);
+              final selectedPackage = source?.package ?? targetPackage;
+              final selectedUrl = source?.url ?? targetUrl;
+              final selectedDetail = source?.detail ?? targetDetail;
+              final rows = switched?.episodeGroup.urls ?? urls;
+              final group = switched?.group ?? selectEpGroup;
+              final start = switched?.index ?? index;
+              final catalog = unifiedCatalog.value;
+              final mapped = switched != null && catalog != null &&
+                  catalog.episodes.any((ep) => ep.destinations.any((d) =>
+                      d.timeline == null && identical(d.source,switched.source) && d.group==group && d.index==start));
+              final keys = switched == null ? canonicalKeys : mapped
+                  ? catalog.playlistKeys(switched) : const <int,CanonicalEpisodeKey>{};
+              final editions = switched == null ? canonicalEditions : mapped
+                  ? catalog.playlistEditions(switched) : const <int,EpisodeEdition>{};
+              final bound = keys[start]?.releaseId ?? releaseId ?? _originId;
+              CanonicalEpisodeKey? keyAt(int i) {
+                if (keys.isNotEmpty) return keys[i];
+                final latest = unifiedCatalog.value;
+                if (_closed || latest == null || i < 0 || i >= rows.length) return null;
+                _ensureDownloadIndex(latest);
+                final matches = _downloadIndex[(selectedPackage,selectedUrl,group,i,rows[i].url)];
+                return matches?.length == 1 ? matches!.single.episode.key : null;
+              }
+              final groups = selectedDetail.episodes;
+              final sources = source == null || playbackWindow != null || type != ExtensionType.bangumi ||
+                  _localCatalogOnly || ExtensionUtils.runtimes[selectedPackage]?.extension.nsfw != false
+                ? null : EpisodeSources(
+                    source:source,group:group,keyAt:keyAt,previous:change,replace:replace,
+                    preference:sourcePreference ?? UnifiedCatalogStore.preferenceForRelease(bound),
+                    catalog:() => _closed ? null : unifiedCatalog.value,
+                    online:() => _sourceAvailable && !_localCatalogOnly,
+                  );
+              return WatchPage(
+                episodeContext: EpisodeContext(
+                  detail:selectedDetail,episodes:rows,group:group,sources:sources,
+                  metadata:_watchMetadata(selectedDetail,group,rows,keys),
+                  structure:catalog?.structure ?? officialStructure.value,
+                  latestStructure:() => _closed ? null : officialStructure.value,
+                  structureUpdates:officialStructure.stream,latestKey:keyAt,
+                  catalogUpdates:unifiedCatalog.stream,boundId:bound,keys:keys,
+                  tags:searchCatalogHint?.item.tags ?? const [],
+                  hideSpoilers:JiruHubStorage.getSetting(SettingKey.detailSpoilers)==true,
+                ),
+                discordEpisodeFor:(i) => DiscordEpisode.online(
+                  title:selectedDetail.title,cover:selectedDetail.cover,source:rows[i],
+                  group:groups != null && group >= 0 && group < groups.length ? groups[group] : null,
+                  catalog:catalog,key:keys[i],window:playbackWindow,
+                ),
+                cover:selectedDetail.cover,playList:rows,package:selectedPackage,
+                playerIndex:start,title:selectedDetail.title,episodeGroupId:group,detailUrl:selectedUrl,
+                anilistID:bound==null||bound.toString()==aniListID.value?aniListID.value:'',
+                canonicalKeys:keys,canonicalEditions:editions,playbackWindow:playbackWindow,
+                prepared:change?.playback.watch ?? prepared,
+                preparedManifest:change == null ? preparedManifest : null,
+                extractionMs:change == null ? extractionMs : 0,
+                sourceMode:sourceMode,recoverableKeys:recoverableKeys,
+              );
+            }),
           );
         }),
       ),

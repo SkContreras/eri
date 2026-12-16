@@ -156,7 +156,7 @@ class EpisodeEngines {
     if (target == EpisodeEngine.native) return EpisodeEngine.native;
     if (target == EpisodeEngine.browser && webPage) return EpisodeEngine.browser;
     if (webPage && sessions != EpisodeSessionMode.disabled &&
-        (target == EpisodeEngine.web || !direct || (target == EpisodeEngine.auto && last == EpisodeEngine.web))) {
+        (target == EpisodeEngine.web || !direct)) {
       return EpisodeEngine.web;
     }
     return EpisodeEngine.native;

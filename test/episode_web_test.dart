@@ -18,7 +18,7 @@ void main() {
         p.choose(direct: direct, webPage: true, segmented: segmented, desktop: true, last: last);
     expect(route(true), EpisodeEngine.native);
     expect(route(false), EpisodeEngine.web);
-    expect(route(true, last: EpisodeEngine.web), EpisodeEngine.web);
+    expect(route(true, last: EpisodeEngine.web), EpisodeEngine.native);
     p.preferred = EpisodeEngine.browser;
     expect(route(true), EpisodeEngine.browser);
     expect(route(true, segmented: true), EpisodeEngine.native);

@@ -2,88 +2,343 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
 import 'music_track_card.dart';
 
 class MusicThemeInfo extends StatelessWidget {
-  const MusicThemeInfo({super.key, required this.theme, required this.es, required this.accent,
-    required this.open, required this.browse,required this.search,required this.season,
-    required this.enabled, this.duration, this.source, this.heading=true});
+  const MusicThemeInfo({
+    super.key,
+    required this.theme,
+    required this.es,
+    required this.accent,
+    required this.open,
+    required this.browse,
+    required this.search,
+    required this.season,
+    required this.enabled,
+    required this.openAnime,
+    this.busy = false,
+    this.duration,
+    this.source,
+  });
   final AnimeTheme theme;
-  final bool es,enabled,heading;
+  final bool es, enabled, busy;
   final Color accent;
-  final ValueChanged<String> open,search;
+  final ValueChanged<String> open, search;
   final ValueChanged<MusicEntity> browse;
   final ValueChanged<MusicSeason> season;
-  final String? duration,source;
-  String t(String a,String b)=>es?a:b;
+  final ValueChanged<int?> openAnime;
+  final String? duration, source;
+  String t(String a, String b) => es ? a : b;
 
-  Widget _field(String label, List<Widget> values) => Padding(
-    padding:const EdgeInsets.only(bottom:12),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(label,style:const TextStyle(color:Color(0xffa4b8c7),fontSize:12)),
-      const SizedBox(height:3),
-      Wrap(spacing:5,runSpacing:5,children:values),
-    ]));
-  Widget _link(String value,VoidCallback onTap,{String? secondary}) => Material(
-    borderRadius:BorderRadius.circular(9),color:accent.withValues(alpha:.085),
-    child:InkWell(borderRadius:BorderRadius.circular(9),onTap:enabled?onTap:null,
-      child:Padding(padding:const EdgeInsets.symmetric(horizontal:9,vertical:6),
-        child:Row(mainAxisSize:MainAxisSize.min,children:[
-          Flexible(child:Text(secondary==null?value:'$value · $secondary',maxLines:2,
-            overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600,fontSize:13))),
-          if(enabled)...[const SizedBox(width:6), Icon(Icons.arrow_forward_rounded,color:accent,size:14)],
-        ]))));
-  Widget _external(IconData icon,String label,String url)=>TextButton.icon(
-    onPressed:()=>open(url),icon:Icon(icon,size:17),label:Text(label),
-    style:TextButton.styleFrom(foregroundColor:accent,alignment:Alignment.centerLeft));
+  static const _secondary = Color(0xffb1c2cf);
+  static const _text = TextStyle(
+    fontSize: 14,
+    height: 1.4,
+    fontWeight: FontWeight.w600,
+    color: Colors.white,
+    fontFamilyFallback: ['Noto Sans CJK JP', 'Noto Sans JP', 'Yu Gothic UI'],
+  );
+
+  Widget _section(IconData icon, String label, List<Widget> values) => Padding(
+    padding: const EdgeInsets.only(top: 17),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, color: _secondary, size: 16),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: _secondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 7),
+        Wrap(spacing: 7, runSpacing: 7, children: values),
+      ],
+    ),
+  );
+
+  Widget _link(
+    String value,
+    VoidCallback onTap, {
+    String? secondary,
+    bool work = false,
+  }) => Material(
+    borderRadius: BorderRadius.circular(11),
+    color: Colors.white.withValues(alpha: .045),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(11),
+      onTap: enabled ? onTap : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: Row(
+          mainAxisSize: work ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            Flexible(
+              fit: work ? FlexFit.tight : FlexFit.loose,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    value,
+                    maxLines: work ? 3 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _text,
+                  ),
+                  if (secondary != null && secondary.trim().isNotEmpty)
+                    Text(
+                      secondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _text.copyWith(
+                        color: _secondary,
+                        fontWeight: FontWeight.w400,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (enabled) ...[
+              const SizedBox(width: 10),
+              Icon(Icons.chevron_right_rounded, color: accent, size: 18),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _external(IconData icon, String label, String url) => TextButton.icon(
+    onPressed: () => open(url),
+    icon: Icon(icon, size: 17),
+    label: Text(label, maxLines: 2),
+    style: TextButton.styleFrom(
+      foregroundColor: accent,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+    ),
+  );
+
+  Widget _header() {
+    final kind = switch (theme.type) {
+      'OP' => 'Opening',
+      'ED' => 'Ending',
+      'IN' => t('Canción insertada', 'Insert song'),
+      _ => null,
+    };
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: .18),
+            accent.withValues(alpha: .035),
+          ],
+        ),
+        border: Border.all(color: accent.withValues(alpha: .17)),
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 62,
+            child: MusicArtworkThumbnail(
+              theme: theme,
+              accent: accent,
+              allowNetwork: enabled,
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [
+                    theme.slug,
+                    if (kind != null) kind,
+                    if (duration != null) duration,
+                  ].join('  ·  '),
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  theme.title,
+                  style: _text.copyWith(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _destinations() {
+    final episode = theme.specificEpisode;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('music-anime-detail'),
+                onPressed: busy ? null : () => openAnime(null),
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: const Color(0xff0c1721),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                ),
+                icon: const Icon(Icons.movie_outlined, size: 17),
+                label: Text(t('Ficha del anime', 'Anime details')),
+              ),
+              if (episode != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('music-anime-episode'),
+                  onPressed: busy ? null : () => openAnime(episode),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: accent,
+                    side: BorderSide(color: accent.withValues(alpha: .55)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text(
+                    t('Ver episodio $episode', 'Watch episode $episode'),
+                  ),
+                ),
+            ],
+          ),
+          if (busy) ...[
+            const SizedBox(height: 9),
+            LinearProgressIndicator(minHeight: 2, color: accent),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final title=theme.displayAnimeTitle;
-    final work=theme.anime;
-    final year=theme.animeYear,part=theme.season;
-    final kind=switch(theme.type) {
-      'OP'=>'Opening','ED'=>'Ending','IN'=>t('Canción insertada','Insert song'),_=>null,
-    };
-    return ListView(key:const ValueKey('music-track-details'),
-      padding:const EdgeInsets.fromLTRB(16,14,14,14),
-      children:[
-        if(heading)...[
-          Row(children:[Icon(Icons.info_outline_rounded,size:20,color:accent),
-            const SizedBox(width:8),
-            Expanded(child:Text(t('Información del tema','Track information'),
-              style:const TextStyle(fontSize:16,fontWeight:FontWeight.w700)))]),
-          const SizedBox(height:15),
-        ] else ...[
-          Text(theme.title,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
-          const SizedBox(height:12),
+    final title = theme.displayAnimeTitle;
+    final work = theme.anime;
+    final year = theme.animeYear, part = theme.season;
+    return ListView(
+      key: const ValueKey('music-track-details'),
+      padding: const EdgeInsets.fromLTRB(17, 16, 17, 18),
+      children: [
+        _header(),
+        if (title != null) ...[
+          _section(
+            Icons.library_music_outlined,
+            t('Más temas de este anime', 'More themes from this anime'),
+            [
+              _link(
+                title,
+                () => work == null ? search(title) : browse(work),
+                work: true,
+              ),
+            ],
+          ),
+          if (enabled) _destinations(),
         ],
-        if(title!=null)_field('Anime',[
-          _link(title,()=>work==null?search(title):browse(work)),
-        ]),
-        if(theme.artists.isNotEmpty||theme.artistLinks.isNotEmpty)
-          _field(t('Artista','Artist'),[
-            for(final link in theme.artistLinks)_link(link.name,()=>browse(link),secondary:link.subtitle),
-            for(final name in theme.artists)
-              if(!theme.artistLinks.any((e)=>e.name==name))_link(name,()=>search(name)),
+        if (theme.artists.isNotEmpty || theme.artistLinks.isNotEmpty)
+          _section(Icons.mic_none_rounded, t('Artista', 'Artist'), [
+            for (final link in theme.artistLinks)
+              _link(link.name, () => browse(link), secondary: link.subtitle),
+            for (final name in theme.artists)
+              if (!theme.artistLinks.any((e) => e.name == name))
+                _link(name, () => search(name)),
           ]),
-        for(final group in [theme.studios,theme.series])
-          if(group.isNotEmpty)_field(musicLinkLabel(group.first.type,es),[
-            for(final link in group)_link(link.name,()=>browse(link)),
+        for (final group in [theme.studios, theme.series])
+          if (group.isNotEmpty)
+            _section(
+              group.first.type == MusicEntityType.studio
+                  ? Icons.movie_outlined
+                  : Icons.collections_bookmark_outlined,
+              musicLinkLabel(group.first.type, es),
+              [for (final link in group) _link(link.name, () => browse(link))],
+            ),
+        if (year != null && part != null)
+          _section(Icons.calendar_month_outlined, t('Temporada', 'Season'), [
+            _link(
+              '${musicSeasonName(part, es)} $year',
+              () => season((year: year, season: part)),
+            ),
+          ])
+        else if (year != null)
+          _section(Icons.calendar_month_outlined, 'music.anime-year'.i18n, [
+            Text('$year'),
           ]),
-        if(year!=null && part!=null)_field(t('Temporada','Season'),[
-          _link('${musicSeasonName(part,es)} $year',()=>season((year:year,season:part))),
-        ])else if(year!=null)_field('music.anime-year'.i18n,[Text('$year')]),
-        Wrap(spacing:22,runSpacing:2,children:[
-          _field(t('Tipo','Type'),[Text([theme.slug,if(kind!=null)kind].join(' · '))]),
-          if(theme.episodes!=null)_field('detail.music-episodes'.i18n,[Text(theme.episodes!)]),
-          if(duration!=null)_field('music.duration'.i18n,[Text(duration!)]),
-          if(source!=null)_field('music.playback-source'.i18n,[Text(source!)]),
-        ]),
-        const Divider(color:Colors.white12),
-        if(AnimeTheme.trustedMediaUri(theme.pageUrl) case final url?)
-          _external(Icons.open_in_new,'AnimeThemes.moe',url.toString()),
-        _external(Icons.smart_display_outlined,'music.youtube-search'.i18n,theme.youtubeSearchUrl),
-        _external(Icons.graphic_eq,theme.spotifyResourceUrl==null?'music.spotify-search'.i18n:'Spotify',theme.spotifyUrl),
-      ]);
+        if (theme.episodes != null || source != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 17),
+            child: Text(
+              [
+                if (theme.episodes != null)
+                  '${'detail.music-episodes'.i18n} ${theme.episodes}',
+                if (source != null) source!,
+              ].join('   ·   '),
+              style: const TextStyle(
+                fontSize: 13,
+                color: _secondary,
+                height: 1.4,
+              ),
+            ),
+          ),
+        const Divider(color: Colors.white12, height: 30),
+        Wrap(
+          spacing: 5,
+          runSpacing: 3,
+          children: [
+            if (AnimeTheme.trustedMediaUri(theme.pageUrl) case final url?)
+              _external(Icons.open_in_new, 'AnimeThemes.moe', url.toString()),
+            _external(
+              Icons.smart_display_outlined,
+              'music.youtube-search'.i18n,
+              theme.youtubeSearchUrl,
+            ),
+            _external(
+              Icons.graphic_eq,
+              theme.spotifyResourceUrl == null
+                  ? 'music.spotify-search'.i18n
+                  : 'Spotify',
+              theme.spotifyUrl,
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }

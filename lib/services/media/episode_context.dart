@@ -1,4 +1,6 @@
+import 'package:jiruhub/services/media/episode_sources.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
+import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
@@ -11,6 +13,11 @@ class EpisodeContext {
     required this.episodes,
     required this.group,
     this.structure,
+    this.latestStructure,
+    this.latestKey,
+    this.structureUpdates,
+    this.catalogUpdates,
+    this.sources,
     this.metadata = const {},
     this.boundId,
     this.keys = const {},
@@ -18,11 +25,20 @@ class EpisodeContext {
     this.hideSpoilers = false,
   });
 
+  final EpisodeSources? sources;
   final ExtensionDetail detail;
   final List<ExtensionEpisode> episodes;
   final int group;
   final Map<int, TmdbEpisodeArtwork> metadata;
   final OfficialAnimeStructure? structure;
+  // Playback can begin before the detail page finishes matching a series.
+  // Only query the still-mounted parent for the exact original episode URL.
+  final OfficialAnimeStructure? Function()? latestStructure;
+  final CanonicalEpisodeKey? Function(int index)? latestKey;
+  final Stream<OfficialAnimeStructure?>? structureUpdates;
+  final Stream<UnifiedEpisodeCatalog?>? catalogUpdates;
+  OfficialAnimeStructure? get _graph =>
+      latestStructure == null ? structure : latestStructure!();
   final Map<int, CanonicalEpisodeKey> keys;
   final int? boundId;
   final List<String> tags;
@@ -73,10 +89,10 @@ class EpisodeContext {
   OfficialInstallment? releaseAt(int index) {
     final id = keys[index]?.releaseId;
     if (id != null) {
-      return structure?.releases.where((r) => r.id == id).firstOrNull;
+      return _graph?.releases.where((r) => r.id == id).firstOrNull;
     }
     if (keys.isNotEmpty || _special) return null;
-    final seed = structure?.seed;
+    final seed = _graph?.seed;
     if (seed == null ||
         (boundId != null && seed.id != boundId) ||
         (detail.anilistId != null && seed.id != detail.anilistId))
@@ -86,12 +102,38 @@ class EpisodeContext {
 
   /// Never identify a MAL episode by its offset in a provider's list.
   ({int malId, int number})? skipTarget(int index) {
+    if (index < 0 || index >= episodes.length) return null;
+    final mapped = keys.isEmpty ? latestKey?.call(index) : null;
+    if (mapped != null) {
+      final release = _graph?.releases
+          .where((r) => r.id == mapped.releaseId)
+          .firstOrNull;
+      final n = EpisodeOrdinal.fromKey(mapped.number)?.regularNumber;
+      final mal = release?.malId;
+      if (mal == null ||
+          mal <= 0 ||
+          n == null ||
+          release?.count != null && n > release!.count!)
+        return null;
+      return (malId: mal, number: n);
+    }
     final number = numberAt(index);
     if (number == null) return null;
+    if (keys.isEmpty) {
+      final groupTitle = SeasonTitle.parse(
+        sourceGroup?.title ?? '',
+        allowRoman: true,
+      );
+      final show = SeasonTitle.parse(detail.title, allowRoman: true);
+      if (groupTitle.season != null &&
+              groupTitle.season != (show.season ?? 1) ||
+          groupTitle.part != null && groupTitle.part != (show.part ?? 1))
+        return null;
+    }
     final release = releaseAt(index);
     if (keys.isNotEmpty && release == null) return null;
     if (keys.isEmpty &&
-        ((structure != null && release == null) ||
+        ((_graph != null && release == null) ||
             (detail.anilistId != null &&
                 boundId != null &&
                 detail.anilistId != boundId) ||
@@ -100,7 +142,16 @@ class EpisodeContext {
                 detail.malId != release?.malId))) {
       return null;
     }
-    final mal = release?.malId ?? (keys.isEmpty ? detail.malId : null);
+    // A new source may omit MAL even though the original release was known.
+    // Carry the verified identifier only for the same, unambiguous chapter.
+    final handoff = sources?.previous;
+    final previous = handoff?.playback.target.index == index
+        ? handoff?.skipTarget
+        : null;
+    final mal =
+        release?.malId ??
+        (keys.isEmpty ? detail.malId : null) ??
+        (previous?.number == number ? previous?.malId : null);
     final count = release?.count ?? (keys.isEmpty ? detail.episodeCount : null);
     if (mal == null ||
         mal <= 0 ||

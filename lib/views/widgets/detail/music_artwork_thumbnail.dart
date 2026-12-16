@@ -16,12 +16,14 @@ class MusicArtworkThumbnail extends StatefulWidget {
     required this.accent,
     required this.allowNetwork,
     this.onDecoded,
+    this.preferCover = true,
     this.paletteRequest = 0,
   });
 
   final AnimeTheme theme;
   final Color accent;
   final bool allowNetwork;
+  final bool preferCover;
   final ValueChanged<ui.Image>? onDecoded;
   final int paletteRequest;
 
@@ -30,7 +32,8 @@ class MusicArtworkThumbnail extends StatefulWidget {
 }
 
 class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
-  ScrollPosition? _scroll;
+  final _scrolls = <ScrollPosition>{};
+  bool _attemptedFrame = false;
   DiscoverCancellation? _request;
   Uint8List? _frame;
   bool _routeVisible = true;
@@ -40,12 +43,21 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final scroll = Scrollable.maybeOf(context)?.position;
-    if (scroll != _scroll) {
-      _scroll?.removeListener(_schedule);
-      _scroll = scroll;
-      scroll?.addListener(_schedule);
+    final scrolls = <ScrollPosition>{
+      for (final axis in Axis.values)
+        if (Scrollable.maybeOf(context, axis: axis)?.position
+            case final position?)
+          position,
+    };
+    for (final position in _scrolls.difference(scrolls)) {
+      position.removeListener(_schedule);
     }
+    for (final position in scrolls.difference(_scrolls)) {
+      position.addListener(_schedule);
+    }
+    _scrolls
+      ..clear()
+      ..addAll(scrolls);
     _routeVisible =
         (ModalRoute.isCurrentOf(context) ?? true) && TickerMode.of(context);
     if (!_routeVisible && _request != null) _reset();
@@ -58,7 +70,8 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
     if (widget.theme.key != oldWidget.theme.key ||
         widget.theme.videoUrl != oldWidget.theme.videoUrl ||
         widget.theme.artworkUrl != oldWidget.theme.artworkUrl ||
-        widget.allowNetwork != oldWidget.allowNetwork) {
+        widget.allowNetwork != oldWidget.allowNetwork ||
+        widget.preferCover != oldWidget.preferCover) {
       _reset();
     }
     _schedule();
@@ -68,6 +81,7 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
     _request?.cancel();
     _request = null;
     _started = false;
+    _attemptedFrame = false;
     _frame = null;
   }
 
@@ -82,7 +96,7 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
         return;
       }
       setState(() => _started = true);
-      unawaited(_load());
+      if (!widget.preferCover || _artwork == null) unawaited(_load());
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -90,16 +104,40 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
   bool _isVisible() {
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return false;
-    final viewport = RenderAbstractViewport.maybeOf(box);
-    if (viewport == null) return true;
-    final bounds = MatrixUtils.transformRect(
-      box.getTransformTo(viewport),
-      box.paintBounds,
-    );
-    return bounds.overlaps(viewport.paintBounds);
+    // A horizontal row can itself be off screen in the vertical gallery.
+    // Warm one nearby row without resolving every song in the library.
+    RenderObject? node = box.parent;
+    while (node != null) {
+      if (node is RenderAbstractViewport) {
+        final bounds = MatrixUtils.transformRect(
+          box.getTransformTo(node),
+          box.paintBounds,
+        );
+        if (!bounds.overlaps(
+          node.paintBounds.inflate(_artwork == null ? 30 : 210),
+        ))
+          return false;
+      }
+      node = node.parent;
+    }
+    return true;
+  }
+
+  Uri? get _artwork {
+    final uri = AnimeTheme.artworkUri(widget.theme.artworkUrl);
+    if (uri != null &&
+        uri.path.toLowerCase().endsWith('.avif') &&
+        widget.theme.videoUrl != null &&
+        (Theme.of(context).platform == TargetPlatform.linux ||
+            Theme.of(context).platform == TargetPlatform.windows))
+      return null;
+    return uri;
   }
 
   Future<void> _load() async {
+    if (_attemptedFrame || !_started || !widget.allowNetwork || !_routeVisible)
+      return;
+    _attemptedFrame = true;
     final request = DiscoverCancellation();
     _request = request;
     final bytes = await AnimeThemesArtwork.shared.load(widget.theme, request);
@@ -111,7 +149,9 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
   @override
   void dispose() {
     _request?.cancel();
-    _scroll?.removeListener(_schedule);
+    for (final position in _scrolls) {
+      position.removeListener(_schedule);
+    }
     super.dispose();
   }
 
@@ -119,7 +159,11 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
   Widget build(BuildContext context) {
     final accent = widget.accent;
     final ending = widget.theme.slug.startsWith('ED');
-    final shade = Color.lerp(const Color(0xFF121D28), accent, ending ? .26 : .16)!;
+    final shade = Color.lerp(
+      const Color(0xFF121D28),
+      accent,
+      ending ? .26 : .16,
+    )!;
     final placeholder = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -135,8 +179,8 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
         ),
       ),
     );
-    final artwork = _started && widget.allowNetwork
-        ? AnimeTheme.artworkUri(widget.theme.artworkUrl)
+    final artwork = _started && widget.allowNetwork && _routeVisible
+        ? _artwork
         : null;
     final fallback = artwork == null
         ? placeholder
@@ -146,9 +190,21 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
               placeholder,
               DiscoverThumbnail(
                 url: artwork.toString(),
+                portraitCover: artwork.path.contains('cover/'),
                 onDecoded: widget.onDecoded,
                 paletteRequest: widget.paletteRequest,
-                errorFallback: placeholder,
+                errorFallback: Builder(
+                  builder: (_) {
+                    if (!_attemptedFrame) {
+                      final key = widget.theme.key;
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && widget.theme.key == key)
+                          unawaited(_load());
+                      });
+                    }
+                    return placeholder;
+                  },
+                ),
               ),
             ],
           );

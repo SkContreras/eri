@@ -448,7 +448,7 @@ class UnifiedEpisodeCatalog {
 }
 
 class SourcePreference {
-  const SourcePreference({this.mode=SourceMode.auto,this.package,this.audio,this.edition,this.recover=false});
+  const SourcePreference({this.mode=SourceMode.auto,this.package,this.audio,this.edition,this.recover=true});
   final SourceMode mode;
   final String? package;
   final CatalogAudio? audio;

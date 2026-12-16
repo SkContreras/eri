@@ -92,12 +92,12 @@ class AniSkipProvider {
     if (hit != null && _now().isBefore(hit.$1)) return hit.$2;
     if (_cooldown?.isAfter(_now()) == true) return const [];
     try {
-      final response = await _dio
+      Future<Response<Object?>> fetch(int length) => _dio
           .get<Object?>(
             'https://api.aniskip.com/v2/skip-times/$malId/$number',
             queryParameters: {
               'types': ['op', 'ed'],
-              'episodeLength': seconds,
+              'episodeLength': length,
             },
             cancelToken: cancel,
             options: Options(
@@ -112,10 +112,40 @@ class AniSkipProvider {
             ),
           )
           .timeout(const Duration(seconds: 10));
+      final response = await fetch(seconds);
       if (cancel.isCancelled) return const [];
-      final intervals = response.statusCode == 404
+      var intervals = response.statusCode == 404
           ? const <EpisodeInterval>[]
           : parse(response.data, duration);
+      // A provider can round the duration or include a short ident. Ask for
+      // other cuts only on a miss, and never guess an OP from another episode.
+      if (response.statusCode == 404) {
+        final alternate = await fetch(0);
+        if (cancel.isCancelled) return const [];
+        final data = alternate.data;
+        if (alternate.statusCode == 200 &&
+            data is Map &&
+            data['results'] is List) {
+          final closeCuts = (data['results'] as List)
+              .whereType<Map<Object?, Object?>>()
+              .where((row) {
+                final length = row['episodeLength'];
+                return length is num &&
+                    length.isFinite &&
+                    (length - seconds).abs() <= 4;
+              })
+              .toList();
+          closeCuts.sort(
+            (a, b) => ((a['episodeLength'] as num) - seconds).abs().compareTo(
+              ((b['episodeLength'] as num) - seconds).abs(),
+            ),
+          );
+          intervals = parse({
+            'found': data['found'],
+            'results': closeCuts,
+          }, duration);
+        }
+      }
       _cache[key] = (
         _now().add(Duration(minutes: intervals.isEmpty ? 15 : 360)),
         intervals,
@@ -143,8 +173,8 @@ class AniSkipProvider {
 }
 
 /// Counts five seconds of playback, not five seconds of hidden, stalled or
-/// paused UI time. One decision per ending, even with duplicate player events.
-class CreditsCountdown {
+/// paused UI time. One decision per interval, even with duplicate events.
+class PlaybackCountdown {
   static const delay = Duration(seconds: 5);
   Duration _elapsed = Duration.zero;
   Duration? _last;
@@ -160,12 +190,12 @@ class CreditsCountdown {
 
   int? update({
     required Duration clock,
-    required bool inCredits,
+    required bool inInterval,
     required bool advancing,
-    required bool autoNext,
+    required bool automatic,
   }) {
     if (cancelled || _fired) return null;
-    if (!inCredits || !autoNext) {
+    if (!inInterval || !automatic) {
       _elapsed = Duration.zero;
       _last = null;
       return null;

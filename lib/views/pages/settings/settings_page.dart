@@ -27,6 +27,7 @@ import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
+import 'package:jiruhub/data/providers/aniskip_provider.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
@@ -162,6 +163,13 @@ class _SettingsPageState extends State<SettingsPage> {
             final now=UnifiedCatalogStore.preference(null);
             await save(SourcePreference(mode:value.isEmpty&&(now.mode==SourceMode.manual||now.mode==SourceMode.favorite)?SourceMode.auto:now.mode,
               package:value.isEmpty?null:value,audio:now.audio,edition:now.edition,recover:now.recover));
+          }),
+        SettingsSwitchTile(title:es?'Probar otras extensiones automáticamente':'Try other extensions automatically',
+          buildSubtitle:()=>es?'Si falla la reproducción, busca el mismo episodio en las extensiones activas antes de usar la web. El modo manual conserva la fuente elegida.':
+            'If playback fails, try the same episode on enabled extensions before using the web. Manual mode keeps the selected source.',
+          buildValue:()=>UnifiedCatalogStore.preference(null).recover,onChanged:(value)async{
+            final now=UnifiedCatalogStore.preference(null);
+            await save(SourcePreference(mode:now.mode,package:now.package,audio:now.audio,edition:now.edition,recover:value));
           }),
         SettingsSwitchTile(title:es?'Comparar manifiestos antes de reproducir':'Compare manifests before playback',
           buildSubtitle:()=>es?'Hasta tres extensiones compatibles y un presupuesto de nueve segundos. No descarga segmentos de video. Al desactivar se utiliza el historial y solo se resuelve la primera fuente.':
@@ -567,6 +575,42 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             const SizedBox(height: 10),
+            SettingsSwitchTile(
+              key: const ValueKey('settings-aniskip'),
+              title: 'AniSkip',
+              buildSubtitle: () => _t(
+                'Detecta la introducción y los créditos. AniSkip recibe el ID de MyAnimeList, el número del episodio y su duración.',
+                'Detect intros and credits. AniSkip receives the MyAnimeList ID, episode number and runtime.',
+              ),
+              buildValue: () => JiruHubStorage.getSetting(SettingKey.aniSkip) != false,
+              onChanged: (value) async {
+                await JiruHubStorage.setSetting(SettingKey.aniSkip, value);
+                if (!value) AniSkipProvider.shared.clear();
+                if (mounted) setState(() {});
+              },
+            ),
+            SettingsSwitchTile(
+              key: const ValueKey('settings-automatic-intro'),
+              title: _t('Saltar introducciones automáticamente', 'Automatically skip intros'),
+              enabled: JiruHubStorage.getSetting(SettingKey.aniSkip) != false,
+              buildSubtitle: () => _t(
+                'Tienes cinco segundos para cancelar el salto. Si desactivas esta opción, podrás saltar la introducción con un botón.',
+                'You have five seconds to cancel the skip. When off, use the button to skip the intro manually.',
+              ),
+              buildValue: () => JiruHubStorage.getSetting(SettingKey.introAutoSkip) != false,
+              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.introAutoSkip, value),
+            ),
+            SettingsSwitchTile(
+              key: const ValueKey('settings-automatic-next'),
+              title: _t('Pasar al capítulo siguiente en los créditos', 'Play the next episode at the credits'),
+              enabled: JiruHubStorage.getSetting(SettingKey.aniSkip) != false,
+              buildSubtitle: () => _t(
+                'Al comenzar los créditos se inicia una cuenta atrás de cinco segundos. Puedes cancelarla para seguir viendo.',
+                'A five-second countdown starts at the credits. Cancel it to keep watching.',
+              ),
+              buildValue: () => JiruHubStorage.getSetting(SettingKey.creditsAutoNext) != false,
+              onChanged: (value) => JiruHubStorage.setSetting(SettingKey.creditsAutoNext, value),
+            ),
             if (!Platform.isAndroid) ...[
               Text("settings.skip-interval".i18n),
               const SizedBox(height: 2),

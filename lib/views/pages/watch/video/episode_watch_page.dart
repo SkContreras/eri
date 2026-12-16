@@ -350,8 +350,8 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                     onPressed: () => _mark(index, !seen),
                     icon: Icon(
                       seen
-                          ? Icons.check_circle_rounded
-                          : Icons.check_circle_outline_rounded,
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_outlined,
                     ),
                     label: Text(
                       seen ? t('Visto', 'Watched') : mark,
@@ -368,12 +368,15 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
     );
   }
 
-  Widget _servers() => Obx(() {
+  Widget _servers(int index) => Obx(() {
     final choices = c.availableServers.keys.toList();
     final current = c.currentServerName.value;
-    final busy = c.isGettingWatchData.value;
+    final changing = c.switchingSource.value;
+    final busy = c.isGettingWatchData.value || changing.isNotEmpty;
     final web = c.browserPlaybackUrl.value != null;
-    if (choices.isEmpty || c.segmented) return const SizedBox.shrink();
+    final sources = c.watchInfo.sources;
+    if (sources == null && choices.isEmpty || c.segmented)
+      return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Wrap(
@@ -381,15 +384,109 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Icon(
-            Icons.dns_outlined,
-            size: 18,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-          Text(
-            t('Servidor', 'Server'),
-            style: const TextStyle(color: Color(0xffc8d3de)),
-          ),
+          if (sources != null) ...[
+            PopupMenuButton<String>(
+              key: const ValueKey('episode-extension'),
+              tooltip: t('Cambiar extensión', 'Switch extension'),
+              enabled: !busy && c.canSwitchExtension,
+              position: PopupMenuPosition.under,
+              onSelected: (package) {
+                if (package == sources.source.package) {
+                  unawaited(c.retryEpisode(null));
+                } else {
+                  unawaited(c.switchExtension(package: package));
+                }
+              },
+              itemBuilder: (context) => [
+                for (final item in sources.choices(index))
+                  PopupMenuItem(
+                    value: item.package,
+                    child: Row(
+                      children: [
+                        Icon(
+                          item.package == sources.source.package
+                              ? Icons.refresh_rounded
+                              : item.confirmed
+                              ? Icons.play_circle_outline
+                              : Icons.search,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            item.package == sources.source.package
+                                ? t('Reintentar con ', 'Retry with ') +
+                                      item.name
+                                : item.name,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 228),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 8,
+                  horizontal: 11,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: .13),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.extension_outlined,
+                      size: 16,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        sources.source.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                  ],
+                ),
+              ),
+            ),
+            if (changing.isNotEmpty) ...[
+              const SizedBox.square(
+                dimension: 15,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              Text(t('Probando $changing…', 'Trying $changing…')),
+            ] else if (c.switchFailed.value)
+              Text(
+                t(
+                  'No se encontró el episodio en esa extensión.',
+                  'Episode unavailable on that extension.',
+                ),
+                style: const TextStyle(color: Color(0xffffc984)),
+              ),
+          ],
+          if (choices.isNotEmpty) ...[
+            Icon(
+              Icons.dns_outlined,
+              size: 18,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            Text(
+              t('Servidor', 'Server'),
+              style: const TextStyle(color: Color(0xffc8d3de)),
+            ),
+          ],
           for (final server in choices)
             ChoiceChip(
               label: Text(server, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -707,7 +804,7 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _servers(),
+                              _servers(index),
                               EpisodeCueControls(controller: c, es: es),
                             ],
                           ),

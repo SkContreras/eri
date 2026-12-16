@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version      v0.2.6
+// @version      v0.2.7
 // @author       JiruHub
 // @lang         es
 // @license      MIT
@@ -301,6 +301,11 @@ export default class extends Extension {
 
     const servers = this._parseServers(html);
     if (!servers.length) return this._err("no-servers");
+    // Use the episode's own language only. Recommendations and navigation
+    // links elsewhere on this page can refer to other audio tracks.
+    const title = html.match(/<meta\s+name=["']title["']\s+content=["']([^"']+)["']/i)?.[1] || "";
+    const audio = /\b(?:latino|castellano|doblado|dub)\b/i.test(title) ? ""
+      : /\b(?:sub espa[nñ]ol|subtitulado)\b/i.test(title) ? "SUB · " : "";
 
     const embedUrls = {};
     const referers = {};
@@ -314,9 +319,12 @@ export default class extends Extension {
     }
 
     const names = this._orderNames(Object.keys(embedUrls));
+    const labeled = values => Object.fromEntries(
+      Object.entries(values).map(([name, value]) => [audio + name, value])
+    );
     const baseHeaders = {
-      "X-Servers": JSON.stringify(embedUrls),
-      "X-Server-Referers": JSON.stringify(referers),
+      "X-Servers": JSON.stringify(labeled(embedUrls)),
+      "X-Server-Referers": JSON.stringify(labeled(referers)),
     };
 
     for (const name of names) {
@@ -335,7 +343,7 @@ export default class extends Extension {
           headers: {
             "Referer": referers[name] || this._refererFor(embedUrl),
             ...(result.headers || {}),
-            "X-Primary-Server": name,
+            "X-Primary-Server": audio + name,
             ...baseHeaders,
           },
         };
@@ -346,7 +354,7 @@ export default class extends Extension {
     return {
       type: "hls",
       url: "error://no-playable-server",
-      headers: { ...baseHeaders, "X-Primary-Server": names[0] || "" },
+      headers: { ...baseHeaders, "X-Primary-Server": names[0] ? audio + names[0] : "" },
     };
   }
 

@@ -15,50 +15,6 @@ class EpisodeCueControls extends StatelessWidget {
 
   String t(String a, String b) => es ? a : b;
 
-  Future<void> _change(
-    BuildContext context, {
-    bool? enabled,
-    bool? advance,
-  }) async {
-    if (enabled == true) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(t('Activar AniSkip', 'Enable AniSkip')),
-          content: Text(
-            t(
-              'Para localizar la introducción y los créditos, Eri enviará a AniSkip el identificador de MyAnimeList, el número y la duración del episodio. Puedes desactivarlo aquí en cualquier momento.',
-              'To find the introduction and credits, Eri will send the MyAnimeList ID, episode number and runtime to AniSkip. You can disable this here at any time.',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(t('Cancelar', 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(t('Activar', 'Enable')),
-            ),
-          ],
-        ),
-      );
-      if (ok != true || !context.mounted) return;
-    }
-    try {
-      await controller.configureSkipping(enabled: enabled, advance: advance);
-    } catch (_) {
-      if (context.mounted)
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text(
-              t('No se pudo guardar el ajuste.', 'Could not save the setting.'),
-            ),
-          ),
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = controller;
@@ -66,68 +22,41 @@ class EpisodeCueControls extends StatelessWidget {
     return ListenableBuilder(
       listenable: c.cues,
       builder: (context, _) => Obx(() {
-        final enabled = c.skipEnabled.value;
-        final web = c.browserPlaybackUrl.value != null;
-        final status = web
-            ? t(
-                'Disponible con el reproductor integrado',
-                'Available with the built-in player',
-              )
-            : switch (c.cues.status) {
-                CueStatus.off => t(
-                  'Saltar introducción y créditos',
-                  'Skip intro and credits',
-                ),
-                CueStatus.waiting => t(
-                  'Esperando la duración del video',
-                  'Waiting for video duration',
-                ),
-                CueStatus.unidentified => t(
-                  'Episodio sin identificar en MyAnimeList',
-                  'No matching MyAnimeList episode',
-                ),
-                CueStatus.loading => t(
-                  'Buscando intervalos…',
-                  'Looking up timestamps…',
-                ),
-                CueStatus.ready => t('Saltos disponibles', 'Skips available'),
-                CueStatus.missing => t(
-                  'Sin intervalos para esta versión',
-                  'No timestamps for this version',
-                ),
-                CueStatus.unavailable => t(
-                  'AniSkip no disponible',
-                  'AniSkip is unavailable',
-                ),
-              };
-        return Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        if (!c.skipEnabled.value || c.browserPlaybackUrl.value != null) {
+          return const SizedBox.shrink();
+        }
+        final status = switch (c.cues.status) {
+          CueStatus.off || CueStatus.waiting || CueStatus.loading => null,
+          CueStatus.ready => t('Saltos disponibles', 'Skips available'),
+          CueStatus.unidentified => t(
+            'No se pudo identificar el episodio',
+            'No matching episode',
+          ),
+          CueStatus.missing => t(
+            'No hay marcas para este episodio',
+            'No timestamps for this episode',
+          ),
+          CueStatus.unavailable => t(
+            'Servicio no disponible',
+            'Service unavailable',
+          ),
+        };
+        if (status == null) return const SizedBox.shrink();
+        return Row(
           children: [
-            FilterChip(
-              key: const ValueKey('episode-aniskip'),
-              avatar: const Icon(Icons.fast_forward_rounded, size: 19),
-              label: const Text('AniSkip'),
-              selected: enabled,
-              onSelected: web && !enabled
-                  ? null
-                  : (v) => _change(context, enabled: v),
+            const Icon(
+              Icons.fast_forward_rounded,
+              size: 17,
+              color: Color(0xff8ba9be),
             ),
-            if (enabled && !web)
-              FilterChip(
-                key: const ValueKey('episode-auto-next'),
-                selected: c.creditsAutoNext.value,
-                label: Text(t('Siguiente en 5 s', 'Next in 5 s')),
-                onSelected: (v) => _change(context, advance: v),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                'AniSkip · $status',
+                style: const TextStyle(fontSize: 12, color: Color(0xffb7c5ce)),
               ),
-            Text(
-              status,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: const Color(0xffb7c5ce)),
             ),
-            if (c.cues.status == CueStatus.unavailable && !web)
+            if (c.cues.status == CueStatus.unavailable)
               TextButton(
                 onPressed: c.retrySkips,
                 child: Text(t('Reintentar', 'Retry')),
@@ -195,7 +124,7 @@ class EpisodeSkipOverlay extends StatelessWidget {
                           ),
                           onPressed: onSkip,
                           icon: const Icon(Icons.fast_forward_rounded),
-                          label: Text(label),
+                          label: Text(intro ? label + suffix : label),
                         ),
                         if (!intro && cues.nextAvailable) ...[
                           const SizedBox(width: 4),
@@ -208,17 +137,28 @@ class EpisodeSkipOverlay extends StatelessWidget {
                                   suffix,
                             ),
                           ),
-                          if (remaining != null)
-                            IconButton(
-                              key: const ValueKey('episode-stay'),
-                              onPressed: cues.cancelNext,
-                              color: Colors.white,
-                              tooltip: es
-                                  ? 'Cancelar y seguir viendo'
-                                  : 'Cancel and keep watching',
-                              icon: const Icon(Icons.close_rounded),
-                            ),
                         ],
+                        if (remaining != null &&
+                            size.maxWidth >= (intro ? 375 : 575))
+                          TextButton.icon(
+                            key: const ValueKey('episode-stay'),
+                            onPressed: cues.stay,
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            label: Text(es ? 'Cancelar' : 'Cancel'),
+                          )
+                        else if (remaining != null)
+                          IconButton(
+                            key: const ValueKey('episode-stay'),
+                            onPressed: cues.stay,
+                            color: Colors.white,
+                            tooltip: es
+                                ? 'Cancelar y seguir viendo'
+                                : 'Cancel and keep watching',
+                            icon: const Icon(Icons.close_rounded),
+                          ),
                       ],
                     ),
                   ),

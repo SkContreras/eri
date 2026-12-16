@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         JKAnime
 // @package      jkanime.net
-// @version      v0.2.5
+// @version      v0.2.6
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -126,6 +126,9 @@ export default class extends Extension {
       players.set("Opción", url);
     } else {
       const html = await this.html(url);
+      const title = html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "";
+      const audio = /\b(?:latino|castellano|doblado|dub)\b/i.test(title) ? ""
+        : /\b(?:sub espa[nñ]ol|subtitulado)\b/i.test(title) ? "SUB · " : "";
       this._playerPages = new Map();
       const seen = new Set();
       const frames = /video\[\d+\]\s*=\s*'<iframe[^>]+src="(https:\/\/jkanime\.net\/jkplayer\/[^"]+)"/g;
@@ -134,7 +137,7 @@ export default class extends Extension {
         if (seen.has(player) || players.size >= 20) continue;
         seen.add(player);
         this._playerPages.set(player, url);
-        players.set("Opción " + (players.size + 1), player);
+        players.set(audio + "Opción " + (players.size + 1), player);
       }
     }
     const alternatives = selected ? {} : { "X-Servers": JSON.stringify(Object.fromEntries(players)) };

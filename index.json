@@ -2,7 +2,7 @@
   {
     "name": "AnimeAV1",
     "package": "animeav1.com",
-    "version": "v0.1.2",
+    "version": "v0.1.3",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -10,7 +10,7 @@
     "webSite": "https://animeav1.com",
     "icon": "https://animeav1.com/favicon.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js",
-    "sha256": "ff36e4e365208049cbc382474669e1ff27a63aba561dfc1a8bb952f10b3d3b95"
+    "sha256": "7fe53cdbf940593ae7508f2f03c69c51189d325ac370c6d9e5156bec89f36e3b"
   },
   {
     "name": "AnimeFenix",
@@ -71,7 +71,7 @@
   {
     "name": "JKAnime",
     "package": "jkanime.net",
-    "version": "v0.2.5",
+    "version": "v0.2.6",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -79,7 +79,7 @@
     "webSite": "https://jkanime.net",
     "icon": "https://jkanime.net/favicon.ico",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jkanime.net.js",
-    "sha256": "6270292584be6641add340dae5542f148a3da8cdc72a93b37daaeec684ad2955"
+    "sha256": "4904761150d08a7f71e23271e301603048409b3509aa660fc0cf6bd1e653a60b"
   },
   {
     "name": "Katanime",
@@ -110,7 +110,7 @@
   },
   {
     "name": "TioAnime",
-    "version": "v0.2.6",
+    "version": "v0.2.7",
     "author": "JiruHub",
     "lang": "es",
     "license": "MIT",
@@ -120,7 +120,7 @@
     "webSite": "https://tioanime.com",
     "description": "Anime en español Latino vía TioAnime (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js",
-    "sha256": "ef5c6467d7b11c29be55bc22c86cc8c8c433a906f157214061e590fc266023d6"
+    "sha256": "b26869be5db7a6013a1ff7606b6c39135f0e9485f1fcc9b42d423413a23a55a2"
   },
   {
     "name": "TioHentai",

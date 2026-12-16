@@ -53,7 +53,12 @@ FutureOr<MusicPlaybackBackend> createMusicPlayer(MusicSource source) async {
   return MediaKitMusicBackend(video: source == MusicSource.video);
 }
 
-class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, MusicFrameSampler, MusicVolume {
+class MediaKitMusicBackend
+    implements
+        MusicPlaybackBackend,
+        MusicVideoSurface,
+        MusicFrameSampler,
+        MusicVolume {
   MediaKitMusicBackend({bool video = false})
     : _player = Player(
         configuration: const PlayerConfiguration(title: 'Sameeri — Music'),
@@ -80,6 +85,7 @@ class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, M
     if (_surface == null || platform is! NativePlayer) return null;
     return platform.screenshot(format: null, sampleColors: true);
   }
+
   @override
   Stream<bool> get playing => _player.stream.playing;
   @override
@@ -106,7 +112,8 @@ class MediaKitMusicBackend implements MusicPlaybackBackend, MusicVideoSurface, M
   @override
   Future<void> setMuted(bool muted) => _player.setVolume(muted ? 0 : 100);
   @override
-  Future<void> setVolume(double percent) => _player.setVolume(percent.clamp(0,100));
+  Future<void> setVolume(double percent) =>
+      _player.setVolume(percent.clamp(0, 100));
   @override
   void cancelLoad() {}
 }

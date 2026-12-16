@@ -251,7 +251,8 @@ class JiruHubStorage {
     _initSetting(SettingKey.homeMetadata, false);
     _initSetting(SettingKey.discoverOnlineMetadata, false);
     _initSetting(SettingKey.animeThemesEnabled, false);
-    _initSetting(SettingKey.aniSkip, false);
+    _initSetting(SettingKey.aniSkip, true);
+    _initSetting(SettingKey.introAutoSkip, true);
     _initSetting(SettingKey.creditsAutoNext, true);
     _initSetting(SettingKey.homeTmdbArtwork, false);
     _initSetting(SettingKey.homeYouTubePreview, false);
@@ -382,6 +383,7 @@ class SettingKey {
   static const discordPresence = 'discord.presence.v1';
   static const viewerOptions = 'video.viewer.v1';
   static const aniSkip = 'video.aniSkip.enabled';
+  static const introAutoSkip = 'video.aniSkip.autoIntro';
   static const creditsAutoNext = 'video.aniSkip.autoNext';
   static const autoTracking = 'AutoTracking';
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';

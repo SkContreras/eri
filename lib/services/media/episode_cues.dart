@@ -25,12 +25,14 @@ class EpisodeCues extends ChangeNotifier {
   bool _disposed = false;
   (int, int, int, int)? _identity;
   List<EpisodeInterval> _sections = const [];
-  CreditsCountdown _countdown = CreditsCountdown();
+  PlaybackCountdown _intro = PlaybackCountdown();
+  PlaybackCountdown _credits = PlaybackCountdown();
   EpisodeInterval? active;
   int? remaining;
   bool nextAvailable = false;
   CueStatus status = CueStatus.off;
-  bool get cancelled => _countdown.cancelled;
+  bool get cancelled => _credits.cancelled;
+  bool get introCancelled => _intro.cancelled;
 
   void reset([CueStatus next = CueStatus.off]) {
     if (_disposed) return;
@@ -38,7 +40,8 @@ class EpisodeCues extends ChangeNotifier {
     _request = null;
     _identity = null;
     _sections = const [];
-    _countdown = CreditsCountdown();
+    _intro = PlaybackCountdown();
+    _credits = PlaybackCountdown();
     active = null;
     remaining = null;
     nextAvailable = false;
@@ -55,7 +58,30 @@ class EpisodeCues extends ChangeNotifier {
   }) async {
     final signature = (index, malId, number, duration.inSeconds);
     if (_disposed || signature == _identity || duration.inSeconds < 10) return;
+    final previous = _identity;
+    final intro = _intro, credits = _credits;
     reset(CueStatus.loading);
+    // Runtime can be refined after probing the container or switching quality.
+    // Preserve the user's decision for this episode.
+    if (previous != null &&
+        previous.$1 == index &&
+        previous.$2 == malId &&
+        previous.$3 == number) {
+      _intro = intro;
+      _credits = credits;
+      _intro.update(
+        clock: _clock.elapsed,
+        inInterval: false,
+        advancing: false,
+        automatic: false,
+      );
+      _credits.update(
+        clock: _clock.elapsed,
+        inInterval: false,
+        advancing: false,
+        automatic: false,
+      );
+    }
     _identity = signature;
     final token = _request = CancelToken();
     try {
@@ -81,28 +107,48 @@ class EpisodeCues extends ChangeNotifier {
 
   void cancelNext() {
     if (_disposed) return;
-    _countdown.cancel();
+    _credits.cancel();
     remaining = null;
     notifyListeners();
   }
 
-  /// Returns true once, on the crossing of the five second deadline.
+  void stay() {
+    if (_disposed || active == null) return;
+    if (active!.kind == SkipKind.ending) {
+      cancelNext();
+      return;
+    }
+    _intro.cancel();
+    remaining = null;
+    notifyListeners();
+  }
+
+  /// Returns true once per interval at the five second deadline.
   bool sample(
     Duration position, {
     required bool advancing,
     required bool hasNext,
     required bool autoNext,
+    bool autoSkipIntro = true,
     Duration? clock,
   }) {
     if (_disposed || status != CueStatus.ready) return false;
     final current = _sections.where((x) => x.contains(position)).firstOrNull;
     final showNext = current?.kind == SkipKind.ending && hasNext;
-    final seconds = _countdown.update(
-      clock: clock ?? _clock.elapsed,
-      inCredits: showNext,
+    final now = clock ?? _clock.elapsed;
+    final introSeconds = _intro.update(
+      clock: now,
+      inInterval: current?.kind == SkipKind.opening,
       advancing: advancing,
-      autoNext: autoNext,
+      automatic: autoSkipIntro,
     );
+    final creditSeconds = _credits.update(
+      clock: now,
+      inInterval: showNext,
+      advancing: advancing,
+      automatic: autoNext,
+    );
+    final seconds = introSeconds ?? creditSeconds;
     if (active != current ||
         remaining != seconds ||
         nextAvailable != showNext) {

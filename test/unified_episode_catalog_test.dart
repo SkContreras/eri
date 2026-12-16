@@ -204,7 +204,8 @@ void main(){
   test('strict manual mode cannot recover automatically',(){
     expect(const SourcePreference(mode:SourceMode.manual,recover:true).canRecover,isFalse);
     expect(const SourcePreference(recover:true).canRecover,isTrue);
-    expect(const SourcePreference().canRecover,isFalse);
+    expect(const SourcePreference().canRecover,isTrue);
+    expect(const SourcePreference(recover:false).canRecover,isFalse);
   });
   test('rank honors explicit source and audio, quality is measured',(){
     final catalog=UnifiedEpisodeCatalog.build(structure,metadata,[

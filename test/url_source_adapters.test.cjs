@@ -190,6 +190,27 @@ test('AnimeAV1 detail expands every episode in its wire data', async () => {
   assert.equal((await source.detail('https://animeav1.com/media/naruto')).episodes.length, 0);
 });
 
+test('AnimeAV1 forwards release metadata without treating provider IDs as MAL IDs', async () => {
+  const source = extension('animeav1.com');
+  const response = avDetail();
+  const data = response.nodes.at(-1).data;
+  source.request = async () => response;
+  const load = () => source.detail('https://animeav1.com/media/naruto');
+  assert.equal((await load()).malId, undefined);
+  Object.assign(data[1], {malId: 13, aka: 14, startDate: 16, episodesCount: 17, category: 18});
+  data.push('20', {'ja-jp': 15}, 'ナルト', '2002-10-03', 220, {malId: 19}, 'TV');
+  const detail = await load();
+  assert.equal(detail.malId, 20);
+  assert.equal(detail.altTitles[0], 'ナルト');
+  assert.equal(detail.releaseDate, '2002-10-03');
+  assert.equal(detail.episodeCount, 220);
+  assert.equal(detail.format, 'TV');
+  for (const invalid of [true, null, 0, -1, '20x', '0', 1.2]) {
+    data[13] = invalid;
+    assert.equal((await load()).malId, undefined);
+  }
+});
+
 test('AnimeAV1 rejects missing wire data and preserves network errors', async () => {
   const source = extension('animeav1.com');
   for (const body of [{nodes: []}, {nodes: [{type: 'error', status: 403}]}, '<h1>Unavailable</h1>']) {
@@ -375,4 +396,32 @@ test('the dedicated TioHentai reader returns episode groups for the imported dom
   assert.equal(detail.title, 'River');
   assert.equal(detail.episodes[0].urls.map(e => e.url).join(','),
     'https://tiohentai.com/ver/river-1,https://tiohentai.com/ver/river-2');
+});
+
+test('TioAnime keeps the audio prefix on matching primary, mirrors and referers', async () => {
+  const source = extension('tioanime');
+  const embed = 'https://video.example/player';
+  const episode = 'https://tioanime.com/ver/demo-1';
+  source.request = async () => '<meta name="title" content="Demo 1 sub español - TioAnime" />' +
+    '<script>var videos = [["Video","' + embed + '"]];</script><div>Latino</div>';
+  source._extract = async () => ({type:'mp4', url:'https://video.example/film.mp4'});
+  const result = await source.watch(episode);
+  const name = result.headers['X-Primary-Server'];
+  assert.equal(name,'SUB · Video');
+  assert.equal(JSON.parse(result.headers['X-Servers'])[name],embed);
+  assert.ok(JSON.parse(result.headers['X-Server-Referers'])[name]);
+  source.request = async () => '<meta name="title" content="Demo 1 Latino" />' +
+    '<script>var videos = [["Video","' + embed + '"]];</script><div>Sub español</div>';
+  assert.equal((await source.watch(episode)).headers['X-Primary-Server'],'Video');
+});
+
+test('JKAnime retains the episode language even when the first result only has a page', async () => {
+  const source = extension('jkanime.net');
+  const episode = 'https://jkanime.net/demo/1/';
+  source.html = async url => url === episode ?
+    '<title>Demo 1 Sub Español Online gratis — JkAnime</title><p>Latino</p>' +
+    'video[0] = \'<iframe src="https://jkanime.net/jkplayer/1/"></iframe>\';' : '';
+  const result = await source.watch(episode);
+  assert.equal(result.type,'browser');
+  assert.deepEqual(Object.keys(JSON.parse(result.headers['X-Servers'])),['SUB · Opción 1']);
 });

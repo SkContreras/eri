@@ -71,14 +71,17 @@ class MusicController extends ChangeNotifier {
   Future<Uint8List?> sampleFrame() async {
     final generation = _generation;
     final player = _player;
-    if (!playing || !_current(generation) || _source != MusicSource.video ||
+    if (!playing ||
+        !_current(generation) ||
+        _source != MusicSource.video ||
         player is! MusicFrameSampler) {
       return null;
     }
     try {
       final pixels = await (player as MusicFrameSampler).sampleFrame();
       return playing && _current(generation) && identical(player, _player)
-          ? pixels : null;
+          ? pixels
+          : null;
     } catch (_) {
       // A decoder without an available frame must never interrupt playback.
       return null;
@@ -135,7 +138,7 @@ class MusicController extends ChangeNotifier {
 
   Future<void> setVolume(double value) {
     if (!value.isFinite) return Future.value();
-    _volume = value.clamp(0.0,100.0);
+    _volume = value.clamp(0.0, 100.0);
     _muted = _volume == 0;
     return _applyVolume();
   }
@@ -281,8 +284,8 @@ class MusicController extends ChangeNotifier {
     final theme = current;
     if (theme == null || !_enabled || !_autoAdvance || _disposed) return;
     // Never switch to a third-party web player as a side effect of autoplay.
-    MusicSource? automatic(AnimeTheme other) => sourcesFor(other)
-        .where((s) => s != MusicSource.youtube).firstOrNull;
+    MusicSource? automatic(AnimeTheme other) =>
+        sourcesFor(other).where((s) => s != MusicSource.youtube).firstOrNull;
     for (var i = _index! + 1; i < _queue.length; i++) {
       final via = automatic(_queue[i]);
       if (via != null) return play(i, via: via);
@@ -290,9 +293,11 @@ class MusicController extends ChangeNotifier {
     final additions = relatedAtEnd?.call(theme);
     if (additions == null || _queue.length >= 500) return;
     final known = _queue.map((e) => e.key).toSet();
-    final next = additions.where((e) => !e.spoiler && known.add(e.key) && automatic(e) != null).firstOrNull;
+    final next = additions
+        .where((e) => !e.spoiler && known.add(e.key) && automatic(e) != null)
+        .firstOrNull;
     if (next == null) return;
-    setQueue([..._queue,next]);
+    setQueue([..._queue, next]);
     if (_autoAdvance && current?.key == theme.key && _completed) {
       await play(_queue.length - 1, via: automatic(next));
     }

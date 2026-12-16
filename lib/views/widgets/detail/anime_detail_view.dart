@@ -2706,7 +2706,9 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     Widget thumbnail = placeholder;
     final seriesLabel = Align(
       alignment: const Alignment(-1, .78),
-      child: ColoredBox(
+      child: Padding(
+        padding: EdgeInsets.only(left: w.onWatched == null ? 0 : 42, right: 60),
+        child: ColoredBox(
         color: const Color(0xCC10151F),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
@@ -2717,6 +2719,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
             style: const TextStyle(color: Colors.white, fontSize: 10),
           ),
         ),
+      ),
       ),
     );
     for (final image in seriesImages.reversed) {
@@ -2862,7 +2865,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                       : (progress?.completed == true ? 'Mark as unwatched' : 'Mark as watched'),
                   iconSize: 18,
                   constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-                  icon: Icon(progress?.completed == true ? Icons.check_circle : Icons.check_circle_outline),
+                  icon: Icon(progress?.completed == true ? Icons.visibility : Icons.visibility_outlined),
                   onPressed: () async {
                     try {
                       await w.onWatched!(progress?.completed != true);
@@ -2915,7 +2918,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                 ),
               ),
               if (progress?.completed == true)
-                Icon(Icons.check_circle, size: 16, color: accent)
+                Icon(Icons.visibility, size: 16, color: accent)
               else if (w.current)
                 Icon(Icons.play_circle_fill, size: 17, color: accent),
             ],

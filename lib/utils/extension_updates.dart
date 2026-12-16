@@ -9,6 +9,7 @@ import 'package:jiruhub/utils/url_source.dart' show buildUrlSourceScript;
 /// Only known, unedited releases are eligible. A version string is insufficient.
 const _previous = <String, Set<String>>{
   'animeav1.com': {
+    'ff36e4e365208049cbc382474669e1ff27a63aba561dfc1a8bb952f10b3d3b95', // v0.1.2
     '2ef4a719c1bf78da47bc87fdba7f5ff93575701d2d26f56883f26403fd133ccf', // v0.1.0
   },
   'animefenix.vip': {
@@ -26,6 +27,7 @@ const _previous = <String, Set<String>>{
     '94ea047c9b74e83e893c18afed84732d200de21361da6f321931b1723399e0ce', // v0.3.5
   },
   'jkanime.net': {
+    '6270292584be6641add340dae5542f148a3da8cdc72a93b37daaeec684ad2955', // v0.2.5
     '984ae95f34534049558293cab85c6fc54c0356e18d9c86e2131bc19da14eeb8f', // v0.2.3
     '32b8e4e243aa039ca3ddf21c6a12c6d371800e6a1d7ed4d763b95bc322ed8cff', // v0.2.2
   },
@@ -36,6 +38,7 @@ const _previous = <String, Set<String>>{
     '71bd689ae30d9bfea47b915f607bbc9f92dcc80f4dbe1d684a8199b4dd892876', // v0.0.3
   },
   'tioanime': {
+    'ef5c6467d7b11c29be55bc22c86cc8c8c433a906f157214061e590fc266023d6', // v0.2.6
     'b723523035d8ece19ece1b37a410058add81d2ab5d8385d2c7b8f1b0d0626184', // v0.2.3
     '543660c15abc4f0f4ebd70d1df33d94de0d29b0599f8a49313a0f2668e413480', // v0.2.2
     '99b4942f45d8cea9fd7102faaaf6b8263d1c397d00b38f37f197b7506265ab1d', // v0.2.1

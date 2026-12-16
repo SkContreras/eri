@@ -32,6 +32,7 @@ const _response = {
 class _Adapter implements HttpClientAdapter {
   final calls = <RequestOptions>[];
   int status = 200;
+  int? alternateStatus;
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -41,7 +42,9 @@ class _Adapter implements HttpClientAdapter {
     calls.add(options);
     return ResponseBody.fromString(
       jsonEncode(_response),
-      status,
+      options.queryParameters['episodeLength'] == 0
+          ? alternateStatus ?? status
+          : status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
         'retry-after': ['120'],
@@ -142,6 +145,59 @@ void main() {
   );
 
   test(
+    'late catalog uses the matched release and rejects conflicting season numbers',
+    () {
+      final episodes = [ExtensionEpisode(name: 'Episodio 1', url: 'episode-1')];
+      OfficialAnimeStructure? graph;
+      final detail = ExtensionDetail(title: 'Second', anilistId: 44);
+      final info = EpisodeContext(
+        detail: detail,
+        episodes: episodes,
+        group: 0,
+        latestStructure: () => graph,
+      );
+      expect(info.skipTarget(0), isNull);
+      final release = OfficialInstallment(
+        id: 44,
+        title: 'Second',
+        aliases: ['Second'],
+        format: 'TV',
+        count: 12,
+        date: null,
+        finished: false,
+        prequels: {},
+        sequels: {},
+        related: {},
+        malId: 85,
+      );
+      graph = OfficialAnimeStructure.build(release, []);
+      expect(info.skipTarget(0), (malId: 85, number: 1));
+      final seasons = ExtensionDetail(
+        title: 'Show',
+        malId: 16,
+        episodes: [ExtensionEpisodeGroup(title: 'Temporada 2', urls: episodes)],
+      );
+      expect(
+        EpisodeContext(
+          detail: seasons,
+          episodes: episodes,
+          group: 0,
+        ).skipTarget(0),
+        isNull,
+      );
+      final mapped = EpisodeContext(
+        detail: seasons,
+        episodes: episodes,
+        group: 0,
+        latestStructure: () => graph,
+        latestKey: (_) => (releaseId: 44, number: 2),
+      );
+      expect(mapped.skipTarget(0), (malId: 85, number: 2));
+      expect(mapped.skipTarget(1), isNull);
+    },
+  );
+
+  test(
     'invalid timestamps and unrelated cuts are not offered to the viewer',
     () {
       final sections = AniSkipProvider.parse(_response, _runtime);
@@ -226,15 +282,20 @@ void main() {
       expect(adapter.calls, hasLength(1));
       adapter.status = 404;
       expect(await get(2, 1460), isEmpty);
-      expect(adapter.calls, hasLength(2));
+      expect(adapter.calls, hasLength(3));
+      expect(adapter.calls.last.queryParameters['episodeLength'], 0);
       adapter.status = 429;
       await expectLater(get(3), throwsA(isA<DioException>()));
       await get(4);
-      expect(adapter.calls, hasLength(3));
+      expect(adapter.calls, hasLength(4));
       now = now.add(sec(121));
       adapter.status = 200;
       expect(await get(4), hasLength(2));
-      expect(adapter.calls, hasLength(4));
+      expect(adapter.calls, hasLength(5));
+      adapter.status = 404;
+      adapter.alternateStatus = 200;
+      expect(await get(6, 1340), hasLength(2));
+      expect(await get(7, 1350), isEmpty);
     },
   );
 
@@ -299,7 +360,7 @@ void main() {
         clock: sec(now),
       );
       expect(sample(0, pos: 6), isFalse);
-      expect(cues.remaining, isNull);
+      expect(cues.remaining, 5);
       sample(1, next: false);
       expect(cues.nextAvailable, isFalse);
       sample(2, auto: false);
@@ -320,6 +381,61 @@ void main() {
       expect(cues.remaining, 1);
       expect(sample(45), isTrue);
       expect(sample(46), isFalse);
+    },
+  );
+
+  test(
+    'intro autoplay is cancellable and independent of the credits',
+    () async {
+      final cues = EpisodeCues(
+        provider: AniSkipProvider(dio: Dio()..httpClientAdapter = _Adapter()),
+      );
+      addTearDown(cues.dispose);
+      Future<void> episode(int i) => cues.request(
+        index: i,
+        malId: 1,
+        number: i + 1,
+        duration: _runtime,
+        refresh: () {},
+      );
+      bool tick(
+        int time, {
+        bool enabled = true,
+        bool active = true,
+        int pos = 5,
+      }) => cues.sample(
+        sec(pos),
+        advancing: active,
+        hasNext: true,
+        autoNext: true,
+        autoSkipIntro: enabled,
+        clock: sec(time),
+      );
+      await episode(0);
+      tick(0, enabled: false);
+      expect(cues.remaining, isNull);
+      expect(tick(9), isFalse);
+      expect(cues.remaining, 5);
+      expect(tick(12), isFalse);
+      expect(cues.remaining, 2);
+      tick(13, active: false);
+      expect(tick(50), isFalse);
+      expect(tick(52), isTrue);
+      expect(tick(53), isFalse);
+      expect(cues.active?.kind, SkipKind.opening);
+      await episode(1);
+      tick(54);
+      cues.stay();
+      expect(tick(60), isFalse);
+      expect(cues.remaining, isNull);
+      tick(61, pos: 110);
+      expect(tick(62, pos: 6), isFalse);
+      expect(cues.remaining, isNull);
+      tick(63, pos: 1212);
+      expect(cues.remaining, 5);
+      expect(tick(68, pos: 1217), isTrue);
+      expect(cues.active?.kind, SkipKind.ending);
+      expect(cues.cancelled, isFalse);
     },
   );
 
@@ -364,6 +480,11 @@ void main() {
       clock: Duration.zero,
     );
     await tester.pump();
+    expect(find.text('Saltar introducción · 5 s'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('episode-stay')));
+    await tester.pump();
+    expect(cues.introCancelled, isTrue);
+    expect(cues.cancelled, isFalse);
     await tester.tap(find.text('Saltar introducción'));
     expect(skips, 1);
     cues.sample(

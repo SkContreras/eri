@@ -8,6 +8,9 @@ import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/media/episode_context.dart';
+import 'package:jiruhub/services/media/episode_sources.dart';
+import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -57,7 +60,7 @@ void main() {
   setUp(() => settings.store.clear());
 
   testWidgets(
-    'episode route, watch marks, same player, opt-in and episode-specific forum on all sizes',
+    'episode route, watch marks, same player, no consent prompt and episode-specific forum on all sizes',
     (tester) async {
       const title = 'Horizonte de verano';
       final runtime = ExtensionService()
@@ -80,21 +83,41 @@ void main() {
             durationSeconds: 1430,
           ),
       ];
+      final detail = ExtensionDetail(
+        title: title,
+        malId: 4,
+        anilistId: 54,
+        format: 'TV',
+        releaseDate: '2026-10-04',
+        desc: 'Una mañana de octubre, el tren de la costa vuelve a circular.',
+        episodes: [
+          ExtensionEpisodeGroup(
+            title: 'Temporada 1',
+            urls: episodes,
+            audioLabel: 'SUB',
+          ),
+        ],
+      );
+      final runtimes = ExtensionUtils.runtimes;
+      runtime.isinit = true;
+      ExtensionUtils.runtimes = {'example.test': runtime};
+      addTearDown(() => ExtensionUtils.runtimes = runtimes);
       final info = EpisodeContext(
-        detail: ExtensionDetail(
-          title: title,
-          malId: 4,
-          anilistId: 54,
-          format: 'TV',
-          releaseDate: '2026-10-04',
-          desc: 'Una mañana de octubre, el tren de la costa vuelve a circular.',
-          episodes: [
-            ExtensionEpisodeGroup(
-              title: 'Temporada 1',
-              urls: episodes,
-              audioLabel: 'SUB',
-            ),
-          ],
+        detail: detail,
+        sources: EpisodeSources(
+          source: CatalogSourceDetail(
+            package: 'example.test',
+            name: 'Source',
+            version: '1',
+            url: '/show',
+            detail: detail,
+          ),
+          group: 0,
+          preference: const SourcePreference(),
+          keyAt: (_) => null,
+          catalog: () => null,
+          online: () => true,
+          replace: (_) => false,
         ),
         boundId: 54,
         group: 0,
@@ -154,11 +177,20 @@ void main() {
       expect(find.text('Episode 10 · Viaje al mar 10'), findsOneWidget);
       expect(find.text('Drama'), findsOneWidget);
       expect(find.text('HLS'), findsOneWidget);
+      c.availableServers.clear();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('episode-extension')));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry with Source'), findsOneWidget);
+      await tester.tapAt(const Offset(6, 6));
+      await tester.pumpAndSettle();
+      c.availableServers.addAll({'HLS': 'first', 'MP4': 'second'});
+      await tester.pumpAndSettle();
       expect(
         tester.widget<CommunityForum>(find.byType(CommunityForum)).link?.topic,
         'a/54/10',
       );
-      expect(c.skipEnabled.value, isFalse);
+      expect(c.skipEnabled.value, isTrue);
       await tester.tap(find.byKey(const ValueKey('episode-mark-watched')));
       await tester.pumpAndSettle();
       expect(find.text('Watched'), findsOneWidget);
@@ -174,20 +206,10 @@ void main() {
       await tester.tap(find.text('Previous'));
       await tester.pumpAndSettle();
       expect(c.index.value, 2);
-      await tester.tap(find.byKey(const ValueKey('episode-aniskip')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('episode-aniskip')), findsNothing);
+      expect(find.byKey(const ValueKey('episode-auto-next')), findsNothing);
+      expect(find.text('Enable AniSkip'), findsNothing);
       expect(settings.store.containsKey(SettingKey.aniSkip), isFalse);
-      await tester.tap(find.byKey(const ValueKey('episode-aniskip')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Enable'));
-      await tester.pumpAndSettle();
-      expect(settings.store[SettingKey.aniSkip], isTrue);
-      expect(find.text('Next in 5 s'), findsOneWidget);
-      await tester.tap(find.text('Next in 5 s'));
-      await tester.pumpAndSettle();
-      expect(settings.store[SettingKey.creditsAutoNext], isFalse);
       final original = stage.currentContext;
       c.isFullScreen.value = true;
       await tester.pumpAndSettle();

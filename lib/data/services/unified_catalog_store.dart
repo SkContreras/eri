@@ -371,7 +371,7 @@ abstract final class UnifiedCatalogStore {
     if(raw is! Map<Object?,Object?>)return const SourcePreference();
     final mode=SourceMode.values.where((m)=>m.name==raw['mode']).firstOrNull??SourceMode.auto;
     final audio=CatalogAudio.values.where((a)=>a.name==raw['audio']).firstOrNull;
-    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio,edition:EpisodeEdition.values.where((e)=>e.name==raw['edition']).firstOrNull,recover:raw['recover']==true);
+    return SourcePreference(mode:mode,package:raw['package'] is String?raw['package'] as String:null,audio:audio,edition:EpisodeEdition.values.where((e)=>e.name==raw['edition']).firstOrNull,recover:raw['recover']!=false);
   }
   static Future<void> savePreference(int? root,SourcePreference preference)async{
     final all=_map(preferencesKey),key=root==null?'global':'$root';

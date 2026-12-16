@@ -177,7 +177,7 @@ void main(){
     await tester.tap(find.byIcon(Icons.bookmark_border));expect(favorite,1);
     final grid=tester.widget<SliverGrid>(find.byType(SliverGrid));
     expect((grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount).crossAxisCount,5);
-    expect(find.byIcon(Icons.check_circle),findsOneWidget);
+    expect(find.byIcon(Icons.visibility),findsOneWidget);
     final bars=tester.widgetList<LinearProgressIndicator>(find.byKey(const ValueKey('detail-episode-progress'))).map((b)=>b.value).toList();
     expect(bars,contains(1.0));
     expect(bars,contains(closeTo(756/1422,.00001)));
