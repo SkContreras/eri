@@ -2,7 +2,7 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://eri-watch-party.vercel.app/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
@@ -14,6 +14,14 @@
 3. Vuelve a **Inicio → Continuar viendo** para retomar la reproducción. Si la fuente cambió y Sameeri no puede confirmar el episodio, te llevará a la ficha para elegirlo.
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
+
+## Cambios en 0.1.17
+
+- **Música** consulta el respaldo si AnimeThemes tarda o devuelve datos incompletos. Elige una versión reproducible, indica cuánto falta para reintentar y avisa si el disco no permite guardar las canciones en caché.
+- **Favoritos y progreso** siguen la temporada elegida. Quitar una temporada conserva las demás. Si falta el identificador, puedes confirmar el vínculo con AniList antes de agrupar las tarjetas.
+- **Inicio, Descubrir e Historial** respetan los vínculos manuales y distinguen temporadas. La vista previa y el clic usan las mismas reglas de selección. El filtro «En curso» conserva las temporadas pendientes.
+- **Descargas y reproducción** conservan el avance parcial si falta espacio al reanudar. Las mediciones recientes vuelven a influir en la selección de fuentes.
+- **Linux** comprueba el espacio disponible antes de abrir la base de datos y muestra cómo volver a iniciar Eri si el disco está lleno.
 
 ## Cambios en 0.1.16
 
@@ -43,15 +51,15 @@ Para probar los paquetes antes de su publicación, abre [las compilaciones de es
 
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.16 | Cómo usarla |
+| Sistema | Descarga de la versión 0.1.17 | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-0.1.16-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-0.1.17-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-También puedes descargar el [paquete completo de Linux x86-64](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-x86_64.tar.gz). Cada paquete incluye su archivo de comprobación por separado en [Releases](https://github.com/SkContreras/eri/releases/tag/v0.1.16).
+También puedes descargar el [paquete completo de Linux x86-64](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-x86_64.tar.gz). Cada paquete incluye su archivo de comprobación por separado en [Releases](https://github.com/SkContreras/eri/releases/tag/v0.1.17).
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.16/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&
