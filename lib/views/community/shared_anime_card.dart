@@ -86,7 +86,7 @@ class _ResolvingAnimeState extends State<_ResolvingAnime> {
         current: active,
         cancellation: token,
       );
-      if (!active()) return;
+      if (!mounted || !active()) return;
       if (target != null) {
         Navigator.pop(context, target);
         return;
@@ -183,6 +183,7 @@ class _SharedAnimeCardState extends State<SharedAnimeCard> {
   void didUpdateWidget(SharedAnimeCard old) {
     super.didUpdateWidget(old);
     if (old.link.topic != widget.link.topic ||
+        old.link.value != widget.link.value ||
         old.es != widget.es ||
         old.load != widget.load) {
       info = widget.load ?? SharedAnime.load(widget.link, widget.es);
@@ -196,6 +197,9 @@ class _SharedAnimeCardState extends State<SharedAnimeCard> {
     final fg = colors.onSurface;
     final accent = colors.primary;
     return FutureBuilder<SharedAnime>(
+      // Scrolling a conversation may recycle this element for another anime.
+      // Never show the preceding card's cover while the new link resolves.
+      key: ValueKey((widget.link.topic, widget.link.value, widget.es)),
       future: info,
       builder: (context, state) {
         final item = state.data ?? SharedAnime(widget.link.value);

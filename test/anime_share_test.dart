@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/models/official_stream.dart';
@@ -49,6 +51,36 @@ void main() {
       expect(SharedAnime.appendToBio('x' * 192, link), isNull);
     },
   );
+
+  testWidgets('Reusing a chat row removes old details before the next lookup', (
+    tester,
+  ) async {
+    Widget chat(int id, Future<SharedAnime> result) => MaterialApp(
+      home: Scaffold(
+        body: SharedAnimeCard(
+          link: EriLink.title(id, 'Anime $id')!,
+          es: true,
+          load: result,
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      chat(
+        12,
+        Future.value(const SharedAnime('Anterior', overview: 'Texto anterior')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Texto anterior'), findsOneWidget);
+    final next = Completer<SharedAnime>();
+    await tester.pumpWidget(chat(28, next.future));
+    expect(find.text('Anime 28'), findsOneWidget);
+    expect(find.text('Anterior'), findsNothing);
+    expect(find.text('Texto anterior'), findsNothing);
+    next.complete(const SharedAnime('Segundo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Segundo'), findsOneWidget);
+  });
 
   for (final width in [238.0, 500.0]) {
     testWidgets('view, cover fallback and hidden link at $width', (

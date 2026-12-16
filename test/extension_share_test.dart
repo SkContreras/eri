@@ -437,6 +437,52 @@ void main() {
     },
   );
 
+  Future<void> waitForInstall(WidgetTester tester) async {
+    for (
+      int frame = 0;
+      frame < 20 && find.text('Instalar').evaluate().isEmpty;
+      frame++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  testWidgets('A custom alias cannot select a catalog badge', (tester) async {
+    final card = await tester.runAsync(() async {
+      final source = await importer.prepare(
+        'https://media.example.org/es/',
+        name: 'JKAnime',
+      );
+      return ExtensionShare.fromScript(source.script);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 246,
+            child: SharedExtensionCard(
+              wire: card!.message,
+              es: true,
+              mine: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await waitForInstall(tester);
+    expect(find.text('Fuente personalizada'), findsOneWidget);
+    expect(find.text('https://media.example.org/es/'), findsOneWidget);
+    expect(find.byIcon(Icons.language_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.bolt_rounded), findsNothing);
+    expect(find.text('Instalar'), findsOneWidget);
+    expect(probes, 1);
+    expect(ExtensionUtils.installedExtensions, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'a received reference is a narrow offline card until explicitly installed',
     (tester) async {
@@ -454,16 +500,7 @@ void main() {
           ),
         ),
       );
-      for (
-        int frame = 0;
-        frame < 20 && find.text('Instalar').evaluate().isEmpty;
-        frame++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-      }
+      await waitForInstall(tester);
       expect(find.text(official.extension.name), findsOneWidget);
       expect(find.text('Instalar'), findsOneWidget);
       expect(ExtensionUtils.installedExtensions, isEmpty);

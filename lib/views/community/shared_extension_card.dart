@@ -118,13 +118,29 @@ class _Preview extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SourceIcon(
-          ext.name,
-          null,
-          enabled: false,
-          webSite: custom ? null : ext.webSite,
-          size: 44,
-        ),
+        if (custom)
+          // The sender controls the alias. It must not select the icon of a
+          // catalog entry or trigger a remote favicon request.
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              Icons.language_rounded,
+              color: theme.colorScheme.onSecondaryContainer,
+            ),
+          )
+        else
+          SourceIcon(
+            ext.name,
+            null,
+            enabled: false,
+            webSite: ext.webSite,
+            size: 44,
+          ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
