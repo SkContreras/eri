@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/season_resolver.dart';
+import 'package:jiruhub/data/services/episode_ordinal.dart';
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/tmdb.dart';
@@ -199,7 +200,7 @@ class OfficialAnimeStructure {
     final mainSeriesSeasons = <int>{};
     for (final row in releases) {
       for (final alias in row.aliases) {
-        final title = SeasonTitle.parse(AnimeTitleEvidence.withoutYear(alias));
+        final title = SeasonTitle.parse(AnimeTitleEvidence.withoutYear(alias), allowRoman: true);
         final season = title.season;
         if (season == null || season < 2 || title.special) continue;
         (claims[season] ??= {}).add((releaseId: row.id, part: title.part));
@@ -248,33 +249,70 @@ class OfficialAnimeStructure {
     return List.unmodifiable(ends);
   }
 
-  /// Some providers number the entire series on one page. An explicitly
-  /// counted, gap-free run must agree with the *whole* reciprocal TV chain.
-  /// A shared title or a count of 25 alone is not sufficient.
-  bool matchesWholePlaylist(ExtensionDetail detail, {int? reportedCount}) {
-    final ends = absoluteSeasonEnds;
-    if (ends.isEmpty || seedId != root.id ||
-        !root.exactTitle(detail.title) || !root.agreesWithDate(detail.premiere) ||
-        detail.malId != null && detail.malId != root.malId ||
-        detail.anilistId != null && detail.anilistId != root.id ||
-        reportedCount != null && reportedCount != ends.last ||
-        detail.episodeCount != null && detail.episodeCount != ends.last) return false;
-    final title = SeasonTitle.parse(detail.title, allowRoman: true);
-    if (title.special || title.season != null || title.part != null) return false;
-    return (detail.episodes ?? const <ExtensionEpisodeGroup>[]).any((group) {
-      final label = SeasonTitle.parse(group.title);
-      if (group.seasonNumber != null || label.season != null || label.special ||
-          label.part != null || group.urls.length != ends.last) return false;
-      final numbers = <int>{};
-      final urls = <String>{};
-      for (final ep in group.urls) {
-        final n = SeasonResolver.number(ep);
-        if (n == null || n <= 0 || n > ends.last || !numbers.add(n) ||
-            ep.url.trim().isEmpty || !urls.add(ep.url.trim())) return false;
-      }
-      return true;
-    });
+  /// One TV season can have multiple official releases. Only consecutive
+  /// numbered parts of the same title and season qualify, even if later
+  /// seasons of the series have already been announced or released.
+  List<OfficialInstallment> _parts(OfficialInstallment first) {
+    if (!complete || first.format != 'TV' && first.format != 'ONA') return const [];
+    final start = releases.indexWhere((r) => r.id == first.id);
+    if (start < 0) return const [];
+    SeasonTitle label(OfficialInstallment r) =>
+        SeasonTitle.parse(AnimeTitleEvidence.withoutYear(r.title), allowRoman: true);
+    final head = label(first);
+    if (head.special || (head.part ?? 1) != 1) return const [];
+    final parts = <OfficialInstallment>[first];
+    for (final row in releases.skip(start + 1)) {
+      final next = label(row);
+      if (next.season != head.season || next.part == null ||
+          SeasonTitle.key(next.base) != SeasonTitle.key(head.base)) break;
+      final previous = parts.last;
+      if (next.special || next.part != parts.length + 1 || row.format != first.format ||
+          previous.sequels.length != 1 || row.prequels.length != 1 ||
+          !previous.sequels.contains(row.id) || !row.prequels.contains(previous.id) ||
+          previous.date == null || row.date == null ||
+          previous.date!.compareTo(row.date!) >= 0) return const [];
+      parts.add(row);
+    }
+    if (parts.length < 2 || parts.any((r) => !r.finished || !r.relationsKnown ||
+        r.knownCount <= 0 || r.knownCount > 2000)) return const [];
+    return parts;
   }
+
+  /// Proves each audio group independently. Never infer a split using the
+  /// length of a different group, or when title, IDs or reported totals differ.
+  List<OfficialInstallment> playlistRun(OfficialInstallment first,
+      ExtensionDetail detail, ExtensionEpisodeGroup group, {int? reportedCount}) {
+    // A numbered prologue or recap keeps its original position in the
+    // provider playlist, but it does not count toward a regular season.
+    final ordinals = group.urls.map(EpisodeOrdinal.read).toList(growable: false);
+    if (ordinals.any((o) => o == null)) return const [];
+    final n = ordinals.where((o) => o!.regular).length;
+    if (n == 0 || !first.exactTitle(detail.title) || !first.agreesWithDate(detail.premiere) ||
+        detail.malId != null && detail.malId != first.malId ||
+        detail.anilistId != null && detail.anilistId != first.id ||
+        reportedCount != null && reportedCount != n ||
+        detail.episodeCount != null && detail.episodeCount != n) return const [];
+    final title = SeasonTitle.parse(detail.title, allowRoman: true);
+    final label = SeasonTitle.parse(group.title);
+    if (title.special || title.part != null || label.special || label.part != null ||
+        group.seasonNumber != null || label.season != null) return const [];
+    final whole = first.id == root.id && title.season == null &&
+        absoluteSeasonEnds.isNotEmpty && absoluteSeasonEnds.last == n;
+    final rows = whole ? releases.take(absoluteSeasonEnds.length).toList() : _parts(first);
+    if (rows.length < 2 || rows.fold<int>(0, (sum, r) => sum + r.knownCount) != n) return const [];
+    final numbers = <int>{};
+    final urls = <String>{};
+    for (final (index, ep) in group.urls.indexed) {
+      final ordinal = ordinals[index]!;
+      if (ordinal.regular && (ordinal.key > n || !numbers.add(ordinal.key)) ||
+          ep.url.trim().isEmpty || !urls.add(ep.url.trim())) return const [];
+    }
+    return rows;
+  }
+
+  bool matchesWholePlaylist(ExtensionDetail detail, {int? reportedCount}) =>
+      (detail.episodes ?? const <ExtensionEpisodeGroup>[]).any((group) =>
+          playlistRun(seed, detail, group, reportedCount: reportedCount).isNotEmpty);
 
   /// Sources may append the official season number to another official name
   /// of the series. Require an explicit, unique whole season in the graph.
@@ -345,9 +383,7 @@ class OfficialAnimeStructure {
   bool corroborates(ExtensionDetail detail){
     if(!sourceTitleMatches(seed,detail.title)&&!detail.altTitles.any((t)=>sourceTitleMatches(seed,t)))return false;
     final counts=<int>{if(seed.finished&&seed.count!=null)seed.count!,if(seed.airing&&seed.knownCount>0)seed.knownCount};
-    if (seed.id == root.id && absoluteSeasonEnds.isNotEmpty) {
-      counts.add(absoluteSeasonEnds.last);
-    }
+    if (matchesWholePlaylist(detail)) return true;
     if(seed.id==root.id&&complete&&releases.every((r)=>r.finished&&r.count!=null)){
       counts.add(releases.fold<int>(0,(sum,r)=>sum+r.count!));
     }

@@ -462,14 +462,14 @@ class AnimeDiscovery {
     }
     var chosen=DetailRanking.decide(ranked);
     if (chosen == null && detailCounts.length == 1 && active()) {
-      // A 25-episode playlist cannot be ranked as a 12-episode release.
-      // Resolve its root only when every season boundary can be verified.
+      // A playlist spanning installments must prove every boundary in the
+      // official graph before it can identify a series or a multi-part season.
       final candidates = {
         for (final row in rows.values.map(OfficialInstallment.decode).whereType<OfficialInstallment>())
           row.id: row,
       };
       final possible = candidates.values.where((r) => r.regular && r.finished &&
-          r.prequels.isEmpty && r.sequels.isNotEmpty && r.count != null &&
+          r.sequels.isNotEmpty && r.count != null &&
           r.count! < detailCounts.single && r.exactTitle(source.title) &&
           r.agreesWithDate(date) && (artworkId == null || r.id == artworkId) &&
           (reportedId == null || r.id == reportedId)).toList();

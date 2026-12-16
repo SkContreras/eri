@@ -19,6 +19,50 @@ void main(){
   final metadata=TMDBDetail(id:7,mediaType:'tv',title:'Anime',originalTitle:'Anime',cover:'',
     genres:[],languages:[],images:[],status:'Ended',casts:[],releaseDate:'2020-01-01',runtime:24,
     seasonNumbers:[1,2],seasonEpisodeCounts:{1:2,2:3},seasonAirDates:{1:'2020-01-01',2:'2021-01-01'});
+  test('a single season can span parts while other seasons stay separate', () {
+    for (final label in ['Part', 'Cour', 'Parte']) {
+      final rows = [release(10,'Harbor',7,'2018-01-01',next:{11}),
+        release(11,'Harbor $label 2',8,'2018-05-01',pre:{10},next:{12}),
+        release(12,'Harbor Season 2',4,'2020-01-01',pre:{11},next:{13}),
+        release(13,'Harbor Season 2 $label 2',6,'2020-06-01',pre:{12})];
+      final series = OfficialAnimeStructure.build(rows.first, rows);
+      expect(series.absoluteSeasonEnds,isEmpty);
+      final a = source('a','Harbor',[group('Sub',1,15)]);
+      final b = source('b','Harbor Season 2',[group('Dub',1,10)]);
+      expect(series.matchesWholePlaylist(a.detail),isTrue);
+      final catalog = UnifiedEpisodeCatalog.build(series,null,[a,b]);
+      expect(catalog.episodeFor((releaseId:11,number:1))!.destinations.single.index,7);
+      expect(catalog.episodeFor((releaseId:12,number:1))!.destinations.single.index,0);
+      expect(catalog.episodeFor((releaseId:13,number:1))!.destinations.single.index,4);
+      expect(series.matchesWholePlaylist(source('bad','Harbor',[group('Dub',1,25)]).detail),isFalse);
+      expect(series.matchesWholePlaylist(source('bad','Harbor',[group('Dub',1,14)]).detail),isFalse);
+      expect(series.matchesWholePlaylist(source('bad','Harbor',[group('Season 2',1,15)]).detail),isFalse);
+    }
+  });
+  test('missing, ambiguous or out-of-order parts cannot justify a split', () {
+    final first=release(10,'Harbor',7,'2018-01-01',next:{11});
+    for (final other in [
+      release(11,'Harbor Part 3',8,'2018-07-01',pre:{10}),
+      release(11,'Harbor Part 2',8,'2018-01-01',pre:{10}),
+      release(11,'Harbor Part 2',8,'2018-07-01',pre:{10,4}),
+      release(11,'Harbor Season 2 Part 2',8,'2018-07-01',pre:{10}),
+    ]) {
+      final graph=OfficialAnimeStructure.build(first,[first,other]);
+      final a = source('a','Harbor',[group('Sub',1,15)]);
+      expect(graph.matchesWholePlaylist(a.detail),isFalse);
+      expect(UnifiedEpisodeCatalog.build(graph,null,[a]).playable,isFalse);
+    }
+  });
+  test('roman season suffixes require a matching reciprocal series', () {
+    final first=release(1,'Valley',8,'2020-01-02',next:{2});
+    final second=release(2,'Valley II',11,'2023-01-01',pre:{1},next:{3});
+    final third=release(3,'Valley III',10,'2024-01-01',pre:{2});
+    final graph=OfficialAnimeStructure.build(first,[first,second,third]);
+    expect(graph.absoluteSeasonEnds,[8,19,29]);
+    final input=source('test','Valley',[group('Sub',1,29)]);
+    expect(UnifiedEpisodeCatalog.build(graph,null,[input])
+        .episodeFor((releaseId:3,number:1))!.destinations.single.index,19);
+  });
   test('TioAnime: 25 absolute episodes map to 12 + 13 without TMDB', () {
     const name = 'Boku no Kokoro no Yabai Yatsu';
     final first = release(10,name,12,'2023-04-02',next:{20});

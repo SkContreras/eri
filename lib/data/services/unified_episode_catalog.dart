@@ -130,10 +130,10 @@ class UnifiedEpisodeCatalog {
       titleMatches:structure.sourceTitleMatches);
     // The playlist is only needed to disambiguate otherwise unresolved aliases.
     final release=resolve(const {})??resolve(OfficialInstallment.detailCounts(source.detail))??
-        ((source.reportedId==null||source.reportedId==structure.root.id)&&
-         structure.root.agreesWithDate(source.releaseDate)&&
+        ((source.reportedId==null||source.reportedId==structure.seed.id)&&
+         structure.seed.agreesWithDate(source.releaseDate)&&
          structure.matchesWholePlaylist(source.detail,reportedCount:source.reportedCount)
-           ?structure.root:null);
+           ?structure.seed:null);
     if(release==null||source.releaseHint!=null&&source.releaseHint!=release.id)return null;
     return release;
   }
@@ -304,33 +304,32 @@ class UnifiedEpisodeCatalog {
           }
           continue;
         }
-        // Whole-series catalogs must corroborate the *root* and exact
-        // TV season boundaries before crossing an installment boundary.
-        if(release.id!=structure.root.id||!structure.complete)continue;
+        if (!structure.complete) continue;
         if (tvClaims.isEmpty) {
-          // Keep the source playlist intact. Only change the canonical
-          // destination, never infer a season from the total alone.
-          final ends = structure.absoluteSeasonEnds;
-          if (ends.isEmpty || expected != null || label.part != null ||
-              title.season != null || title.part != null || title.special ||
-              mapping.isNotEmpty || reviewed.isNotEmpty || crosswalks.isNotEmpty ||
-              ordinals.any((o)=>o==null) ||
-              !_completeGroup(numbers, regularIndices.length, urls, ends.last)) continue;
+          if (mapping.isNotEmpty || reviewed.isNotEmpty || crosswalks.isNotEmpty ||
+              ordinals.any((o) => o == null)) continue;
+          final run = structure.playlistRun(release, source.detail, group,
+              reportedCount: source.reportedCount);
+          if (run.isEmpty) continue;
           if (tmdb != null) {
             final knownSeasons = tmdb.seasonNumbers.where((s) => s > 0).toSet();
-            if (tmdb.mediaType != 'tv' || knownSeasons.length != ends.length ||
+            if (structure.absoluteSeasonEnds.isEmpty || tmdb.mediaType != 'tv' ||
+                knownSeasons.length != run.length ||
                 !SeasonTitle.matches(source.detail.title, SeasonResolver.aliases(tmdb)) ||
-                knownSeasons.any((s) => s > ends.length ||
-                    tmdb.seasonEpisodeCounts[s] != structure.releases[s - 1].count)) continue;
+                knownSeasons.any((s) => s > run.length ||
+                    tmdb.seasonEpisodeCounts[s] != run[s - 1].count)) continue;
           }
-          for (final index in regularIndices) {
-            final absolute = ordinals[index]!.key;
-            final season = ends.indexWhere((end) => absolute <= end);
-            final offset = season == 0 ? 0 : ends[season - 1];
-            add((releaseId: structure.releases[season].id, number: absolute - offset), g, index);
+          final byNumber = <int, int>{for (final i in regularIndices) ordinals[i]!.key: i};
+          var offset = 0;
+          for (final row in run) {
+            for (var n = 1; n <= row.knownCount; n++) {
+              add((releaseId: row.id, number: n), g, byNumber[offset + n]!);
+            }
+            offset += row.knownCount;
           }
           continue;
         }
+        if (release.id != structure.root.id) continue;
         for(final slice in slicesFor(g).where((s)=>s.season!=null&&s.artworkOffset!=null)){
           final count=tmdb?.seasonEpisodeCounts[slice.season];
           final numbers=slice.indices.map((i)=>slice.episodeNumber(group.urls[i])).whereType<int>().toSet();

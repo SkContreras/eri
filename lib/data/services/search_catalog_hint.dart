@@ -124,7 +124,7 @@ class SearchCatalogHint {
           release.exactTitle(detail.title)) &&
       release.agreesWithDate(releaseDate) &&
       (release.agreesWithCount(reportedCount) ||
-          structure != null && structure.root.id == release.id &&
+          structure != null && structure.seed.id == release.id &&
               structure.matchesWholePlaylist(detail, reportedCount: reportedCount));
 
   /// One consistency guard for online and offline publication. A graph may
