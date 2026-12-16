@@ -118,7 +118,7 @@ añaden otras asignaciones. Los resultados reales deben medirse en cada equipo.
 
 ## Red de extensiones
 
-En **Ajustes → Red** se pueden elegir 3, 5 o 6 fuentes simultáneas y activar
+En **Ajustes → Avanzado → Extensiones y red** se pueden elegir 3, 5 o 6 fuentes simultáneas y activar
 la preconexión. El valor inicial es 5. Si aparecen respuestas HTTP 429 o el
 equipo tiene poca memoria, se puede bajar a 3. El límite se aplica al
 planificador compartido. Cada extensión conserva su cola de ejecución en

@@ -4,7 +4,7 @@ IMDb is optional and takes precedence over AniList only for the rating component
 
 IMDb data must be obtained under applicable permission. For individual personal non-commercial use consult https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX and https://developer.imdb.com/non-commercial-datasets/. Do not distribute rating files or bundle IMDb datasets with the application. For licensed API integration consult https://data.imdb.com/documentation/api-documentation/.
 
-In Settings > Página de inicio, import a UTF-8 JSON array (max 5000 entries / 2 MiB) with a manually verified one-to-one ID mapping. The following is a fictional schema example, not actual IMDb information:
+In **Settings → Advanced → Catalog data → IMDb ratings**, import a UTF-8 JSON array (max 5000 entries / 2 MiB) with a manually verified one-to-one ID mapping. The following is a fictional schema example, not actual IMDb information:
 
 ```json
 [{"anilistId":1,"imdbId":"tt1234567","rating":8.5}]

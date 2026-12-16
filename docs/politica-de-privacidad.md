@@ -41,7 +41,7 @@ Quien reciba un **código de sincronización** válido puede vincular un disposi
 
 Cuando están disponibles, **Entrar con Google** y **Entrar con Discord** abren el navegador para autorizar el acceso. El proveedor y Supabase Auth procesan los datos de identidad autorizados, que pueden incluir identificador, nombre, foto y correo electrónico. Eri usa el identificador de cuenta para recuperar el perfil social y conserva los datos de sesión en el almacén seguro. El proveedor no recibe la clave para descifrar la biblioteca. La conexión social es independiente de Discord Rich Presence.
 
-Puedes activar un perfil social desde la barra superior o en **Ajustes → Comunidad**. Se asocia a tu cuenta o a tu biblioteca sincronizada. Supabase guarda el nombre y color que eliges, un código de amistad, las solicitudes, amistades e invitaciones y, si los añades, tu alias, avatar, portada, biografía y los títulos que destacas. La aplicación procesa las fotos en tu equipo y sube una copia recortada en PNG. Al cambiarla o elegir una imagen predeterminada se sustituye o elimina la copia anterior.
+Puedes activar un perfil social desde la barra superior o en **Ajustes → Cuentas vinculadas → Amigos y visibilidad**. Se asocia a tu cuenta o a tu biblioteca sincronizada. Supabase guarda el nombre y color que eliges, un código de amistad, las solicitudes, amistades e invitaciones y, si los añades, tu alias, avatar, portada, biografía y los títulos que destacas. La aplicación procesa las fotos en tu equipo y sube una copia recortada en PNG. Al cambiarla o elegir una imagen predeterminada se sustituye o elimina la copia anterior.
 
 Una persona con perfil social que conozca o encuentre tu alias o código de amistad puede consultar tu ficha y enviarte una solicitud. Los enlaces y las solicitudes permiten identificar tu perfil. Elige con cuidado los datos que compartes. Tus contactos se muestran en las fichas ajenas solo si ambas partes activan **Mostrar mi red de amigos**. La visibilidad en línea se activa por separado, solo para amistades confirmadas. Si la habilitas, Supabase registra la hora de actividad y el estado caduca tras unos 100 segundos sin actualizarse.
 
@@ -71,7 +71,7 @@ Al unirte en escritorio, Eri puede abrir automáticamente la ficha y el episodio
 
 Esta opción está **apagada de inicio** en Linux y Windows. Si la activas, el reproductor integrado se comunica con la aplicación de escritorio de Discord en el mismo equipo. Otras personas pueden ver la actividad según la configuración de tu cuenta de Discord.
 
-En el panel del reproductor de escritorio o en **Ajustes → Siguiendo → Discord Rich Presence** puedes elegir qué compartir.
+En el panel del reproductor de escritorio o en **Ajustes → Cuentas vinculadas → Actividad en Discord** puedes elegir qué compartir.
 
 - **Mostrar actividad en Discord** permite comunicar si estás reproduciendo o has pausado un episodio. La conexión usa el identificador público de la aplicación y el identificador del proceso local.
 - **Mostrar título, episodio y progreso** incluye el título, el episodio, la temporada cuando se conoce y los tiempos de reproducción cuando están disponibles. Si desactivas esta opción, se omiten también las portadas. Aún puede verse que estás viendo o has pausado un episodio.

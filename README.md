@@ -95,9 +95,17 @@ powershell -NoProfile -File scripts/build-windows.ps1
 
 </details>
 
+## Ajustes
+
+El buscador abre secciones por nombre o función, incluso si escribes sin acentos. En escritorio, pulsa Escape para cerrar la búsqueda o volver a la categoría anterior.
+
+- **Preferencias** reúne idioma, pantalla de inicio, reproducción, lectura, catálogo, privacidad y descargas.
+- **Tu espacio** incluye perfiles y cuentas vinculadas. Desde allí puedes gestionar amigos y elegir qué compartir en Discord.
+- **Aplicación** reúne las opciones técnicas en **Avanzado**. Las actualizaciones y los créditos están en **Acerca de Eri**.
+
 ## Diagnosticar una fuente en escritorio
 
-1. En **Ajustes → Diagnóstico**, activa **Ventana de depuración**.
+1. En **Ajustes → Avanzado → Diagnóstico**, activa **Ventana de depuración**.
 2. Selecciona la extensión y reproduce el fallo. En **Network**, pulsa **Copiar informe anónimo**.
 3. Revisa el texto y adjúntalo a tu informe junto con el nombre de la fuente y la versión de Sameeri. La copia contiene estados HTTP, métodos y tiempos. Excluye direcciones, cabeceras, mensajes de error, cookies y contenido de las respuestas.
 

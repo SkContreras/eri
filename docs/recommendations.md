@@ -50,7 +50,7 @@ El consentimiento explica que AniList puede recibir hasta veinte nombres para id
 
 ## Evaluación local
 
-**Ajustes → Diagnóstico → Recomendaciones → Evaluar con mis valoraciones** usa la instantánea de la última ejecución de Inicio. Reserva hasta tres de los últimos títulos con valoración de al menos 8, elimina sus señales por ID y por todos sus aliases, y elimina sus enlaces como semillas comunitarias. Después introduce sus descriptores en el mismo conjunto de candidatos para todas las configuraciones.
+**Ajustes → Avanzado → Diagnóstico → Recomendaciones → Evaluar con mis valoraciones** usa la instantánea de la última ejecución de Inicio. Reserva hasta tres de los últimos títulos con valoración de al menos 8, elimina sus señales por ID y por todos sus aliases, y elimina sus enlaces como semillas comunitarias. Después introduce sus descriptores en el mismo conjunto de candidatos para todas las configuraciones.
 
 - **Hit@10:** 1 si recupera al menos un título reservado entre los primeros diez; 0 si no recupera ninguno.
 - **Recall@10:** proporción de títulos reservados recuperada.
