@@ -30,6 +30,10 @@ import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:path/path.dart' as path;
 
+class ExtensionAlreadyInstalled extends FileSystemException {
+  const ExtensionAlreadyInstalled() : super('Extension already installed');
+}
+
 class ExtensionUtils {
   // Bundled for CI only. Ignore legacy installations without deleting files.
   static bool internalPackage(String package) =>
@@ -360,6 +364,11 @@ class ExtensionUtils {
     return Map.unmodifiable(matches);
   }
 
+  static bool packageExists(String package) =>
+      alreadyInstalled(package) ||
+      FileSystemEntity.typeSync(path.join(extensionsDir, '$package.js'),
+          followLinks: false) != FileSystemEntityType.notFound;
+
   /// Publishes a preflighted source only after its file and enabled preference
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
@@ -371,8 +380,8 @@ class ExtensionUtils {
     final extension = parseExtension(script);
     final package = extension.package;
     if (internalPackage(package)) throw StateError('Reserved test provider');
-    if (onlyIfAbsent && (alreadyInstalled(package) || replaceLegacy.isNotEmpty)) {
-      throw StateError('Extension already installed');
+    if (onlyIfAbsent && (packageExists(package) || replaceLegacy.isNotEmpty)) {
+      throw const ExtensionAlreadyInstalled();
     }
     final enabledKey = _enabledKey(package);
     final previousEnabled = JiruHubStorage.settings.get(enabledKey);
@@ -407,7 +416,7 @@ class ExtensionUtils {
         throw const FileSystemException('Expected a regular extension file');
       }
       if (onlyIfAbsent && type != FileSystemEntityType.notFound) {
-        throw const FileSystemException('Extension file already exists');
+        throw const ExtensionAlreadyInstalled();
       }
       final current = type == FileSystemEntityType.file
           ? sha256.convert(destination.readAsBytesSync()).toString() : null;
@@ -419,7 +428,7 @@ class ExtensionUtils {
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.
       if (onlyIfAbsent) {
-        if (alreadyInstalled(package)) throw StateError('Extension already installed');
+        if (alreadyInstalled(package)) throw const ExtensionAlreadyInstalled();
         // Atomically reserve the filename. This rejects existing files, even
         // unregistered or disabled copies, and dangling symbolic links.
         destination.createSync(exclusive: true);

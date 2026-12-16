@@ -497,3 +497,161 @@ test('large page parser errors are retryable and oversized projections are not r
   assert.equal(adapter._cache.size, 0);
   assert.equal(calls.length, 2);
 });
+
+// Structural samples, with invented titles and IDs. fixture() loads only the
+// generated reader, including for hosts with a dedicated production adapter.
+test('AnimeFlex: a scripted landing page without cards cannot be installed', async () => {
+  const url = 'https://animeflex.lat/';
+  const {adapter, calls} = fixture({[url]: '<title>Library</title><meta property="og:image" content="/logo.png">' +
+    '<div id="root"></div><script type="module" src="/app.js"></script>'}, {url});
+  assert.deepEqual(plain(await adapter.probeCatalog()), []);
+  assert.deepEqual(calls, [url]);
+});
+
+test('VSAnime: follow the published directory once, keep distinct cards, reject loading skeletons', async () => {
+  const url = 'https://www.vsanime.net/', directory = url + 'search/label/Directorio';
+  const row = slug => '<div class="crd"><picture class="crd__image"><a href="/2026/' + slug +
+    '.html"><img alt="Imagen" src="/' + slug + '.jpg"></a></picture><div class="crd__body">' +
+    '<h3 class="crd__title"><a href="/2026/' + slug + '.html">' + slug + '</a></h3></div></div>';
+  const skeleton = '<h1>Series</h1><li data-episodes-count="12">12</li><div class="eps-list"><div class="skel-chapter"></div></div>';
+  const {adapter, calls} = fixture({
+    [url]: '<nav><a href="https://elsewhere.example/list">Directorio</a><a href="/search/label/Directorio">Directorio</a></nav>' +
+      '<template>' + row('template') + '</template>',
+    [directory]: row('Forest') + row('River') + '<div class="blog-pager"><a href="?p=2">Ver más animes</a></div>',
+    [directory + '?p=2']: row('Snow'),
+    [url + '2026/Forest.html']: skeleton, [url + '2026/River.html']: skeleton,
+  }, {url});
+  await assert.rejects(adapter.probeCatalog(), /ERI_NO_PUBLIC_EPISODES/);
+  assert.deepEqual(calls, [url, directory, url + '2026/Forest.html', url + '2026/River.html']);
+  assert.deepEqual(plain((await adapter.latest(1)).map(t => t.title)), ['Forest', 'River']);
+  assert.equal((await adapter.latest(2))[0].title, 'Snow');
+  assert.equal((await adapter.search('river', 1))[0].cover, url + 'River.jpg');
+});
+
+test('AniWatch: watch buttons, recommended series and genre links are not an episode list', async () => {
+  const url = 'https://aniwatchtv.ws/home', series = 'https://aniwatchtv.ws/river-42';
+  const {adapter, calls} = fixture({
+    [url]: card('River', '/watch/river-42') + card('River', '/river-42') + card('Fantasy', '/genres/fantasy'),
+    [series]: '<h2 class="film-name">River</h2><a class="btn-play" href="/watch/river-42?ep=77">Watch now</a>' +
+      '<div id="episodes-content"></div><div class="flw-item"><a href="/watch/sky-7">Sky</a></div>' +
+      '<section class="recommendations"><a href="/watch/other">Episode 8</a></section>',
+  }, {url});
+  assert.deepEqual(plain((await adapter.latest(1)).map(t => t.url)), [series]);
+  await assert.rejects(adapter.probeCatalog(), /ERI_NO_PUBLIC_EPISODES/);
+  assert.deepEqual(calls, [url, series]);
+});
+
+test('Anime-JL: keep query filters, skip upcoming shows and accept only the selected series’ literal slugs', async () => {
+  const base = 'https://www.anime-jl.net', url = base + '/animes?genre[]=46&order=created';
+  const series = base + '/anime/12/river';
+  const {adapter, calls} = fixture({
+    [url]: card('Soon', '/anime/8/soon') + card('River', series) + card('Third', '/anime/13/third'),
+    [base + '/anime/8/soon']: '<h1>Soon</h1><ul id="episodeList"></ul><script>var episodes = [];</script>',
+    [series]: '<h1 class="Title-Fch">Ver River online</h1><h1 class="Title">River</h1><ul id="episodeList"></ul>' +
+      '<script>var anime_info=["12","River","river","","Anime"]; var episodes = [' +
+      '[3,"episodio-3","image.jpg",""],[1,"episodio-1"],[1,"episodio-1"],[4,"episodio-8"],' +
+      '[5,"//elsewhere.example/5"],[6,"../delete"],[7,"episodio-7?url=bad"],]; throw Error("never execute");</script>',
+    [series + '/episodio-1']: '<h1>River 1</h1>',
+  }, {url});
+  assert.equal((await adapter.probeCatalog()).length, 3);
+  assert.deepEqual(calls, [url, base + '/anime/8/soon', series]);
+  const details = await adapter.detail(series);
+  assert.equal(details.title, 'River');
+  assert.deepEqual(plain(details.episodes[0].urls.map(e => [e.episodeNumber, e.url])),
+    [[1, series + '/episodio-1'], [3, series + '/episodio-3']]);
+  assert.equal((await adapter.watch(series + '/episodio-1')).type, 'browser');
+});
+
+test('unrelated IDs, executable expressions and number-only arrays cannot supply episode links', async () => {
+  const series = 'https://catalogue.example/anime/12/river';
+  for (const [id, data] of [['11', '[[1,"episode-1"]]'], ['12', '[1,2,3]'], ['12', '[[1,"episode-"+1]]']]) {
+    const {adapter} = fixture({[HOME]: card('River', series),
+      [series]: '<h1>River</h1><ul id="episodeList"></ul><script>let anime_info=["' + id +
+        '","River","river"];const episodes=' + data + ';</script>'});
+    await assert.rejects(adapter.probeCatalog(), /ERI_NO_PUBLIC_EPISODES/);
+  }
+});
+
+test('AnimeD23: ignore taxonomy and comments, order by published numbers and merge shortcut links', async () => {
+  const url = 'https://wvw.animed23.com/', series = url + 'anime/river/';
+  const item = n => '<li class="asan-episodio-item" data-episodio-numero="' + n + '"><a href="/' + n +
+    '/capitulo/river-ep-' + n + '/">Story Sub 2026</a></li>';
+  const {adapter} = fixture({
+    [url]: card('Action', '/genres/action/') + card('Recent', '/1/capitulo/river-ep-1/#comment') +
+      '<a class="catch-up__card" href="/anime/river/"><img src="/pic.jpg"><span>HD</span><strong>River</strong></a>',
+    [series]: '<h1>River</h1><section class="asan-episodios"><a href="/1/capitulo/river-ep-1/">Más reciente 1</a>' +
+      '<ul>' + item(8) + item(1) + '</ul></section>',
+  }, {url});
+  assert.deepEqual(plain(await adapter.probeCatalog()), [{title: 'River', url: series, cover: url + 'pic.jpg'}]);
+  assert.deepEqual(plain((await adapter.detail(series)).episodes[0].urls.map(e => e.episodeNumber)), [1, 8]);
+});
+
+test('Latanime and an unknown mirror: separate the carousel from recent episodes', async () => {
+  for (const url of ['https://latanime.org/', 'https://mirror.example/']) {
+    const series = url + 'anime/river';
+    const {adapter} = fixture({
+      [url]: card('Latest', '/ver/sky-episodio-7') + '<div class="carousel-item"><a href="/anime/river">' +
+        '<img data-src="/cover.jpg"><span class="span-slider">River</span><p>Long synopsis</p>Ver ahora</a></div>' +
+        card('Drama', '/genero/drama') + card('River', series),
+      [series]: '<h1>River</h1><a href="/ver/river-episodio-2"><span>River - Capítulo 2</span></a>',
+    }, {url});
+    assert.deepEqual(plain(await adapter.probeCatalog()), [{title: 'River', url: series, cover: url + 'cover.jpg'}]);
+    assert.equal((await adapter.detail(series)).episodes[0].urls[0].url, url + 'ver/river-episodio-2');
+  }
+});
+
+test('generic import stops after three samples and surfaces transport errors independently', async () => {
+  for (const failure of [null, Error('SourcePageException: blocked'), Error('TimeoutException')]) {
+    const {adapter, calls} = fixture({
+      [HOME]: [1,2,3,4].map(n => card('Show ' + n, '/anime/' + n)).join(''),
+      'https://catalogue.example/anime/1': '<h1>Coming soon</h1>',
+      'https://catalogue.example/anime/2': failure || '<div id="app"></div>',
+      'https://catalogue.example/anime/3': '<h1>Unavailable</h1>',
+    });
+    await assert.rejects(adapter.probeCatalog(), failure || /ERI_NO_PUBLIC_EPISODES/);
+    assert.equal(calls.length, 4);
+  }
+});
+
+test('generic import accepts individual players, never follows nested directories or redirects off site', async () => {
+  const player = fixture({[HOME]: '<h1>Film</h1><video controls src="/movie.mp4"></video>'});
+  assert.equal((await player.adapter.probeCatalog())[0].url, HOME);
+  assert.deepEqual(player.calls, [HOME]);
+  const directory = 'https://catalogue.example/directory';
+  const {adapter, calls} = fixture({
+    [HOME]: '<a href="/redirect?url=bad">Directorio</a><a href="/directory">Directorio</a>',
+    [directory]: '<a href="/another">Catálogo</a>',
+  });
+  assert.deepEqual(plain(await adapter.probeCatalog()), []);
+  assert.deepEqual(calls, [HOME, directory]);
+});
+
+test('existing domains: test generic extraction independently of the six bundled readers', async () => {
+  const samples = [
+    ['animeav1.com', 'media/river', '<a href="/media/river/4">Ver River 4</a>' +
+      '<a href="/media/other">Other Episode 0</a>', '/media/river/4'],
+    ['animeyt.cc', 'tv/river/', '<article class="episode-card"><a href="/34/anime/river-capitulo-6/">EP 6</a></article>',
+      '/34/anime/river-capitulo-6/'],
+    ['jkanime.net', 'river/', '<div id="episodes-content"></div><span>Episodios: 12</span>'],
+    ['animex.one', 'anime/river-123', '<a aria-disabled="true" href="/watch/river-123-episode-1">Loading...</a>'],
+    ['tioanime.com', 'anime/river', '<script>var anime_info=["1","river","River"]; var episodes=[2,1];</script>'],
+    ['tiohentai.com', 'hentai/river', '<ul class="episodes-list"></ul><script>var episodes=[3,2,1];</script>'],
+  ];
+  for (const [domain, path, html, expected] of samples) {
+    const url = 'https://' + domain + '/', series = url + path;
+    const {adapter, calls} = fixture({
+      [url]: '<header><button class="type="button">Menu</button></header>' +
+        card('Ep 3 River', '/ver/river-3') + card('River', series),
+      [series]: '<h1>River</h1>' + html,
+    }, {url});
+    assert.deepEqual(plain((await adapter.latest(1)).map(t => t.url)), [series], domain);
+    if (expected) {
+      assert.equal((await adapter.probeCatalog()).length, 1);
+      const detail = await adapter.detail(series);
+      assert.deepEqual(plain(detail.episodes[0].urls.map(e => e.url)), ['https://' + domain + expected]);
+    } else {
+      await assert.rejects(adapter.probeCatalog(), /ERI_NO_PUBLIC_EPISODES/);
+    }
+    assert.deepEqual(calls, [url, series]);
+  }
+});

@@ -45,6 +45,12 @@ en modo ahorro de datos usa la de menor consumo. Esto no constituye una
 comparación visual exhaustiva entre todas las extensiones. En un MP4 directo,
 la calidad es la del archivo que devuelve la fuente.
 
+Cada descarga HLS puede solicitar hasta dos fragmentos a la vez. En ahorro
+de datos se solicita uno por vez. Los fragmentos comparten el límite de
+espacio y conservan el orden de la lista aunque lleguen en otro orden. Si
+uno falla, Eri cierra las peticiones pendientes y espera a que terminen las
+escrituras antes de probar otro servidor.
+
 ## Transporte y almacenamiento
 
 - HTTP y HTTPS con validación de certificados, nombre del servidor y dirección

@@ -2,6 +2,8 @@
 
 El menú de calidad muestra el decodificador que usa mpv, el tiempo de arranque, los segundos de video almacenados y los descartes de decodificación y salida. Una propiedad ausente se omite. El valor de inicio mide desde la llamada al reproductor hasta que hay dimensiones de video y avance de posición. Excluye la extracción del enlace, la comprobación del host y la presentación de la textura en el monitor. Los cambios de calidad y los episodios segmentados se muestran sin esa medición.
 
+En los modos de calidad y ahorro de datos, Eri comprueba la conexión al servidor mientras consulta las variantes HLS. La comprobación solo se reutiliza al abrir la primera dirección si coinciden el protocolo, el servidor y el puerto. Cuando el audio va por separado o el episodio usa un recorte, la consulta de variantes se aplaza hasta que el reproductor abre el video.
+
 ## Cómo se ajusta la precarga
 
 En Linux y Windows se reutiliza el reloj de reproducción. Cada segundo activo se compara la entrada en bytes por segundo con la suma de las tasas de video y audio, ajustada a la velocidad elegida. La lectura se detiene en pausa, al cerrar o durante un cambio de fuente. El modo web y DLNA conservan su propia gestión.

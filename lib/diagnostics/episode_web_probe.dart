@@ -150,7 +150,7 @@ Future<void> runEpisodeWebProbe() async {
             session.server == WebServer.byse && !stats.containsKey('firstFailed')) {
           if (session.confirmed || session.servers.length != 3) throw StateError('Bad frame state');
           stats['firstFailed'] = true;
-          await session.selectServer(WebServer.omega);
+          // Let automatic recovery select Omega without manual intervention.
         }
         // Exercise the production polling cadence, without manual refresh.
         final s = session.sample;

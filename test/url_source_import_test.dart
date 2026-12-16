@@ -8,6 +8,7 @@ import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/open_animation.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/utils/custom_source.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/extension_updates.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
@@ -86,6 +87,37 @@ void main() {
     return extension.package;
   }
 
+  test('manual drafts coexist with automatic sources and never overwrite files', () async {
+    const url = 'https://animeyt.cc/';
+    const name = 'Custom "source"\n@package ../test';
+    final original = await importer.prepare(url);
+    await installUrlSource(original);
+    final legacy = await saveLegacy('https://animeyt.cc/series/');
+    final source = await importer.prepare(url, name: name, customCode: customSourceTemplate);
+    expect(source.package, startsWith('urlsource.custom.'));
+    expect(source.package, isNot(original.package));
+    expect(source.replaces, isEmpty);
+    expect(source.script, contains(customSourceTemplate));
+    expect(source.script, contains('class GenericReader extends Extension'));
+    expect(ExtensionUtils.parseExtension(source.script).package, source.package);
+    expect(source.name, 'Custom "source" ＠package ../test');
+    await installUrlSource(source);
+    final file = File('${ExtensionUtils.extensionsDir}/${source.package}.js');
+    expect(await ExtensionUtils.readInstalledScript(file), source.script);
+    expect(ExtensionUtils.runtimes[source.package]?.isAvailable, isTrue);
+    expect(ExtensionUtils.installedExtensions.keys, containsAll([original.package, legacy]));
+    await expectLater(importer.prepare(url, name: name, customCode: customSourceTemplate),
+        failure('duplicate'));
+    final different = await importer.prepare(url, name: 'Other', customCode: customSourceTemplate);
+    expect(different.package, isNot(source.package));
+    final other = File('${ExtensionUtils.extensionsDir}/${different.package}.js');
+    await other.writeAsString('Local changes since test');
+    await expectLater(installUrlSource(different), failure('duplicate'));
+    expect(await other.readAsString(), 'Local changes since test');
+    expect(await file.readAsString(), source.script);
+    await expectLater(importer.prepare(url, customCode: '   '), failure('invalid_code'));
+  });
+
   test('known legacy readers keep their disabled switches and files', () async {
     for (final home in ['https://animeflv.at/', 'https://cuevana3n.pro/',
         'https://tiohentai.com/', 'https://animeyt.cc/', 'https://animeflv.at',
@@ -150,7 +182,9 @@ void main() {
     final old = header + previousTemplate.replaceFirst('__ERI_SOURCE_URL__', '"$home"')
         .replaceFirst('__ERI_SOURCE_NAME__', '""');
     final ext = ExtensionUtils.parseExtension(old);
-    expect(await installedExtensionScript(ext, old), contains('function flvEpisodes('));
+    final upgraded = await installedExtensionScript(ext, old);
+    expect(upgraded, contains('function flvEpisodes('));
+    expect(upgraded, contains('async probeCatalog()'));
     expect(await installedExtensionScript(ext, '$old// local'), '$old// local');
     const domain = 'https://tiohentai.com/';
     final duplicate = buildUrlSourceScript(domain);
@@ -244,6 +278,7 @@ void main() {
     ]);
     expect((await local.prepare('https://mangadex.org/title/1')).package,'mangadex.org');
     for (final film in OpenAnimation.values) {
+      await expectLater(prepareUrlSource(film.page), failure('unsupported'));
       expect((await local.prepare(film.page)).package, 'eriopenanimation');
       expect((await local.prepare(film.media.toString())).package, 'eriopenanimation');
     }
@@ -278,6 +313,44 @@ void main() {
           source.script.replaceFirst(RegExp(r'@package\s+tioanime'), '@package $id')),
           throwsFormatException);
     }
+  });
+
+  test('sample domains generate a reader and all known domains still take priority', () async {
+    for (final url in [
+      'https://animeflex.lat/',
+      'https://www.vsanime.net/',
+      'https://aniwatchtv.ws/home',
+      'https://www.anime-jl.net/animes?genre[]=46&order=created',
+      'https://wvw.animed23.com/',
+      'https://latanime.org/',
+    ]) {
+      final source = await importer.prepare(url);
+      expect(source.script, contains('async probeCatalog()'));
+      expect(source.script, contains(normalizeUrlSource(url).toString()));
+    }
+    for (final host in ['tioanime.com', 'animeav1.com', 'jkanime.net',
+        'animeyt.cc', 'tiohentai.com', 'animex.one']) {
+      final source = await importer.prepare('https://www.$host/anime/test');
+      expect(source.script, isNot(contains('async probeCatalog()')), reason: host);
+      expect(source.script, contains('async detail('), reason: host);
+    }
+  });
+
+  test('unusable samples and transport failures have distinct import errors', () async {
+    const cases = {
+      'Error: ERI_NO_PUBLIC_EPISODES': 'no_episodes',
+      'Error: ERI_ACCESS_BLOCKED': 'blocked',
+      'SourcePageException: blocked': 'blocked',
+      'TimeoutException': 'timeout',
+      'SourcePageException: network': 'network',
+      'Error: ERI_UNSUPPORTED_PAGE': 'unsupported',
+    };
+    for (final entry in cases.entries) {
+      final failing = UrlSourceImporter(probe: (_, __, ___) async => throw StateError(entry.key));
+      await expectLater(failing.prepare('https://catalogue.example/'), failure(entry.value));
+    }
+    expect(ExtensionUtils.installedExtensions, isEmpty);
+    expect(Directory(ExtensionUtils.extensionsDir).listSync(), isEmpty);
   });
 
   test('template sentinels in URL or display name remain literal data', () async {

@@ -154,7 +154,7 @@ bool Open(Host* h, FlValue* args) {
   h->web = WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(context));
   auto* web = h->web;
   g_object_set_data(G_OBJECT(web), "episode-host", h);
-  if (prefix == "https://animeyt.cc/" || prefix.rfind("http://127.0.0.1:", 0) == 0) {
+  if (episode_web::ObservedSite(prefix)) {
     auto* script = webkit_user_script_new(episode_web::FrameScript().c_str(),
         WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
         nullptr, nullptr);

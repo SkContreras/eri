@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
-import 'package:jiruhub/data/services/open_animation.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/url_source.dart';
 import 'package:jiruhub/utils/url_source_template.dart';
@@ -22,6 +21,23 @@ typedef UrlSourceInstaller =
       UrlSourceImport source, {
       DiscoverCancellation? cancellation,
     });
+
+String urlSourceErrorMessage(String? code) {
+  if (code == 'invalid_code') return 'extension.create-source.invalid-code'.i18n;
+  if (code == 'duplicate') return 'extension.create-source.duplicate'.i18n;
+  final key = switch (code) {
+    'invalid_url' => 'invalid-url',
+    'unsupported' => 'unsupported',
+    'empty_catalog' => 'empty-catalog',
+    'no_episodes' => 'no-episodes',
+    'timeout' => 'timeout',
+    'network' => 'network',
+    'blocked' => 'blocked',
+    'cancelled' => 'cancelled',
+    _ => 'install-failed',
+  };
+  return 'extension.add-source.$key'.i18n;
+}
 
 Future<bool?> showAddUrlSourceDialog({
   required BuildContext context,
@@ -120,7 +136,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
         runSpacing: 6,
         children: [
           for (final template in [
-            UrlSourceTemplate.openAnimation,
+            UrlSourceTemplate.animeAv1,
             UrlSourceTemplate.tioAnime,
             UrlSourceTemplate.mangaDex,
           ])
@@ -129,9 +145,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
               onPressed: _busy
                   ? null
                   : () {
-                      _url.text = template == UrlSourceTemplate.openAnimation
-                          ? OpenAnimation.llamaDrama.page
-                          : 'https://${template.hosts.first}/';
+                      _url.text = 'https://${template.hosts.first}/';
                       _edited(_url.text);
                     },
               child: Text(template.label),
@@ -142,6 +156,9 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     try {
       final uri = normalizeUrlSource(_url.text);
       final template = UrlSourceTemplate.detect(uri);
+      if (template == UrlSourceTemplate.openAnimation) {
+        return Text(urlSourceErrorMessage('unsupported'));
+      }
       final key = template.direct
           ? 'media'
           : template.asset == null
@@ -231,20 +248,6 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
         }
       }
     }
-  }
-
-  String get _errorMessage {
-    final key = switch (_errorCode) {
-      'invalid_url' => 'invalid-url',
-      'unsupported' => 'unsupported',
-      'empty_catalog' => 'empty-catalog',
-      'timeout' => 'timeout',
-      'network' => 'network',
-      'blocked' => 'blocked',
-      'cancelled' => 'cancelled',
-      _ => 'install-failed',
-    };
-    return 'extension.add-source.$key'.i18n;
   }
 
   Widget _buildContent() => Column(
@@ -354,7 +357,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
             children: [
               const Icon(Icons.error_outline, size: 20),
               const SizedBox(width: 12),
-              Expanded(child: Text(_errorMessage)),
+              Expanded(child: Text(urlSourceErrorMessage(_errorCode))),
             ],
           ),
         ),

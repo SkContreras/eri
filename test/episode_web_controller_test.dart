@@ -81,6 +81,7 @@ void main() {
       await fire('ready', '200');
       await fire('sample', '[7,3,1,3]');
       expect(find.text('Byse · Video error'), findsOneWidget);
+      expect(find.text('Auto'), findsNothing);
       expect(find.textContaining('MEGA'), findsNothing);
       await tester.tap(find.text('Try Omega'));
       await tester.pump();
@@ -145,6 +146,25 @@ void main() {
       expect(controller.nativeReady.value, isFalse);
       expect(calls.map((e) => e.method), containsAllInOrder(['open', 'bounds']));
       expect(find.text('Ep. 1'), findsOneWidget);
+      const channel = EpisodeWebSession.channel;
+      final id = (calls.firstWhere((c) => c.method == 'open').arguments as Map)['id'];
+      Future<void> fire(String kind, String data) async {
+        await messenger.handlePlatformMessage(channel.name, channel.codec.encodeMethodCall(
+            MethodCall('event', {'id': id, 'kind': kind, 'data': data})), null);
+        await tester.pump();
+      }
+      await fire('ready', '200');
+      await fire('sample', '[7,3,1,3]');
+      expect(find.text('Trying Omega…'), findsOneWidget);
+      await tester.tap(find.text('Auto'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(calls.where((c) => c.method == 'server'), isEmpty);
+      expect(find.text('Try Omega'), findsOneWidget);
+      await tester.tap(find.text('Auto'));
+      await tester.pump(const Duration(seconds: 1));
+      expect((calls.singleWhere((c) => c.method == 'server').arguments as Map)['server'], 2);
+      await fire('sample', '[7,3,2,3]');
+      expect(find.textContaining('No more servers'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(lease.isActive, isTrue);
