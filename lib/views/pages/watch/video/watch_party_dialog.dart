@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/views/community/profile_art.dart';
 import 'dart:async';
@@ -16,7 +17,6 @@ import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart'
     show profileColors;
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class WatchPartyButton extends StatelessWidget {
   const WatchPartyButton({super.key, required this.session});
@@ -390,9 +390,8 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       await Clipboard.setData(ClipboardData(text: invite.message));
       if (!mounted || room.invitation != invite.code) return;
       setState(() => copied = true);
-      final opened = await launchUrl(
+      final opened = await ExternalBrowserService.open(
         Uri.https('discord.com', '/channels/@me'),
-        mode: LaunchMode.externalApplication,
       );
       if (opened) return;
     } catch (_) {

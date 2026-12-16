@@ -135,8 +135,8 @@ class ProfileSettings extends StatelessWidget {
     'Anyone with your code can read, edit or delete the cloud copy. Keep it private. Eri cannot recover it.',
   );
   String get _scope => t(
-    'Eri cifra tu nombre, color, favoritos, historial y avance antes de enviarlos a Supabase. Las descargas y los ajustes se quedan en este dispositivo.',
-    'Eri encrypts your name, color, favorites, history and progress before sending them to Supabase. Downloads and settings stay on this device.',
+    'Eri cifra tu nombre, color, favoritos, historial y avance antes de enviarlos a la nube. Las descargas y los ajustes se quedan en este dispositivo.',
+    'Eri encrypts your name, color, favorites, history and progress before sending them to the cloud. Downloads and settings stay on this device.',
   );
   Future<void> _edit(BuildContext context, {required bool add}) async {
     final current = sync.book.active;
@@ -452,8 +452,8 @@ class ProfileSettings extends StatelessWidget {
       'Could not verify library. Sync paused.',
     ),
     'offline' => t(
-      'Sin conexión con Supabase. Se conservan tus datos locales.',
-      'Cannot reach Supabase. Local data is preserved.',
+      'Sin conexión con la nube. Se conservan tus datos locales.',
+      'Cannot reach the cloud. Local data is preserved.',
     ),
     _ => t(
       'No se pudo completar la operación local.',

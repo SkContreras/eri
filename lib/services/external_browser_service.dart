@@ -36,6 +36,29 @@ class ExternalBrowserService {
     return result;
   }
 
+  /// Use the desktop's URI association. xdg-open may otherwise give an
+  /// inherited BROWSER command precedence over the chosen HTTPS handler.
+  static Future<bool> openLinux(
+    Uri uri,
+    Map<String, String> source,
+    Future<int> Function(String, List<String>, Map<String, String>) run,
+  ) async {
+    final environment = desktopEnvironment(source);
+    if (uri.scheme == 'https' || uri.scheme == 'http') {
+      environment.remove('BROWSER');
+      try {
+        if (await run('gio', ['open', uri.toString()], environment) == 0) {
+          return true;
+        }
+      } on ProcessException {
+        // Minimal desktops may ship xdg-utils without the GIO CLI.
+      }
+    } else if (uri.scheme != 'file') {
+      return false;
+    }
+    return await run('xdg-open', [uri.toString()], environment) == 0;
+  }
+
   static Future<bool> open(Uri uri) async {
     // HTTP(S) links and local file/directory actions use the desktop handler.
     if (!const {'http', 'https', 'file'}.contains(uri.scheme)) return false;
@@ -44,14 +67,20 @@ class ExternalBrowserService {
     }
     try {
       if (Platform.isLinux) {
-        final result = await Process.run(
-          'xdg-open',
-          [uri.toString()],
-          environment: desktopEnvironment(Platform.environment),
-          includeParentEnvironment: false,
-          runInShell: false,
-        );
-        return result.exitCode == 0;
+        return await openLinux(uri, Platform.environment, (
+          command,
+          arguments,
+          environment,
+        ) async {
+          final result = await Process.run(
+            command,
+            arguments,
+            environment: environment,
+            includeParentEnvironment: false,
+            runInShell: false,
+          );
+          return result.exitCode;
+        });
       }
       return await launchUrl(uri, mode: LaunchMode.externalApplication);
     } on Exception {

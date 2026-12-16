@@ -327,8 +327,8 @@ class CommunitySettings extends StatelessWidget {
                   'Share your profile link. Keep the private library pairing code to yourself.',
                 )
               : t(
-                  'Al activar tu perfil social se guardan tu nombre y color en Supabase. Solo tus contactos aceptados pueden invitarte a una sala.',
-                  'Enabling your social profile saves your name and color in Supabase. Only accepted friends can invite you to a room.',
+                  'Al activar tu perfil social se guardan tu nombre y color en la nube. Solo tus contactos aceptados pueden invitarte a una sala.',
+                  'Enabling your social profile saves your name and color in the cloud. Only accepted friends can invite you to a room.',
                 ),
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

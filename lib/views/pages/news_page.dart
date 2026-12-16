@@ -376,7 +376,7 @@ class _NewsPageState extends State<NewsPage> {
           });
           unawaited(_save());
         }, active: saved),
-        _action(Icons.menu_book_outlined, t('Leer en Eri', 'Read in Eri'), () => _reader(s)),
+        _action(Icons.menu_book_outlined, t('Leer', 'Read'), () => _reader(s)),
         _action(Icons.share_outlined, t('Compartir', 'Share'), () => _copy(s)),
         _action(Icons.open_in_new, t('Fuente original', 'Original article'), () => _original(s)),
       ]),
