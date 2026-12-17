@@ -29,6 +29,24 @@ def read_version(text):
     return versions[0], tuple(map(int, match.groups()))
 
 
+# Desktop candidates awaiting an explicit workflow_dispatch after review.
+# Match the public version regardless of the internal build number.
+MANUAL_ONLY = {"0.1.18"}
+
+
+def automatic_release(text):
+    version, _ = read_version(text)
+    return version.split("+")[0] not in MANUAL_ONLY
+
+
+def policy():
+    enabled = automatic_release(Path("pubspec.yaml").read_text())
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write("automatic=" + str(enabled).lower() + "\n")
+    if not enabled:
+        print("Manual review required. Only test artifacts will be created on push.")
+
+
 def stable_tag(tag):
     match = VERSION_PATTERN.fullmatch(tag[1:]) if tag.startswith("v") else None
     return tuple(map(int, match.groups()[:3])) if match and match.group(4) is None else None
@@ -250,6 +268,8 @@ def publish(recovery_run=None, recovery_draft=None):
         require(recovery_draft is not None and recovery_draft.isdigit(), "Recovery requires a draft ID")
         sha, full_version = recover_source(repo, recovery_run)
     version = full_version.split("+")[0]
+    require(version not in MANUAL_ONLY or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
+            "This version can only be released by an explicit manual run")
     tag = "v" + version
     assets = local_assets(Path("."), sha, full_version)
     check_tag(repo, tag, sha)
@@ -298,15 +318,16 @@ def plan():
         require(COMMIT_PATTERN.fullmatch(before) is not None and before != "0" * 40,
                 "Cannot determine previous commit; use explicit manual publication")
         previous = run("git", "show", before + ":pubspec.yaml")
-        enabled = version_advanced(previous, current)
+        enabled = version_advanced(previous, current) and automatic_release(current)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write("publish=" + str(enabled).lower() + "\n")
-    print("Release requested" if enabled else "No stable version increment; build only")
+    print("Release requested" if enabled else "Build only, without publication")
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "recover":
         publish(sys.argv[2], sys.argv[3])
     else:
-        require(len(sys.argv) == 2 and sys.argv[1] in {"plan", "publish"}, "Use plan, publish or recover RUN_ID DRAFT_ID")
-        {"plan": plan, "publish": publish}[sys.argv[1]]()
+        commands = {"policy": policy, "plan": plan, "publish": publish}
+        require(len(sys.argv) == 2 and sys.argv[1] in commands, "Use policy, plan, publish or recover RUN_ID DRAFT_ID")
+        commands[sys.argv[1]]()

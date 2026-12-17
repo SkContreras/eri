@@ -57,12 +57,19 @@ env:
 
 jobs:
   linux-x64:
+    outputs:
+      automatic: ${{ steps.policy.outputs.automatic }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Determinar si esta versión necesita revisión manual
+        id: policy
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_publish_desktop_release.py' -v
+          python3 scripts/publish-desktop-release.py policy
       - name: Preparar dependencias nativas
         run: |
           apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
@@ -82,7 +89,7 @@ jobs:
           bash scripts/build-release.sh
           git diff --exit-code -- pubspec.lock
       - name: Verificar actualización, navegación y miniaturas
-        run: flutter test --no-pub --reporter expanded test/application_update_test.dart test/detail_navigation_regression_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart
+        run: flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_watch_page_test.dart test/anime_announcement_test.dart test/detail_navigation_regression_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart
       - name: Verificar bienvenida, comunidad, invitaciones, salas y Discord
         run: flutter test --no-pub --concurrency=2 --reporter expanded test/account_login_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
       - name: Identificar y empaquetar la actualización
@@ -228,7 +235,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar preferencias y arranque del reproductor en Windows
         run: |
-          flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
+          flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/episode_watch_page_test.dart test/anime_announcement_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar comunidad, salas y Discord en Windows
         run: |
@@ -356,7 +363,8 @@ jobs:
     needs: [linux-x64, windows-x64]
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+      ((github.event_name == 'push' && needs.linux-x64.outputs.automatic == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_release))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
