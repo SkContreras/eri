@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
@@ -32,6 +33,7 @@ class SourceIcon extends StatelessWidget {
   // Local, source-specific symbols for missing favicons, unsupported image
   // formats, slow connections and disabled providers. No third-party proxy.
   (IconData, Color)? get _symbol {
+    if (isStoreEdition) return null;
     final host = Uri.tryParse(webSite ?? '')?.host.replaceFirst(RegExp(r'^www\.'), '');
     final key = (host == null || host.isEmpty) ? name.trim().toLowerCase() : host;
     return switch (key) {

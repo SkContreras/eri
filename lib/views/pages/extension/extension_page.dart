@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
@@ -263,7 +264,7 @@ class _ExtensionPageState extends State<ExtensionPage> {
               tooltip: 'extension.import.title'.i18n,
               icon: const Icon(Icons.code),
             ),
-            IconButton(
+            if (!isStoreEdition) IconButton(
               onPressed: () {
                 Get.to<void>(
                   () => const ExtensionRepoPage(),
@@ -349,7 +350,13 @@ class _ExtensionPageState extends State<ExtensionPage> {
                       icon: Icons.extension_outlined,
                       title: 'common.no-extension'.i18n,
                       description: 'home.sources-hint'.i18n,
-                      action: OutlinedButton.icon(
+                      action: isStoreEdition
+                          ? OutlinedButton.icon(
+                              icon: const Icon(Icons.add_link, size: 18),
+                              onPressed: _addSource,
+                              label: Text('extension.add-source.title'.i18n),
+                            )
+                          : OutlinedButton.icon(
                         icon: const Icon(Icons.inventory_2_outlined, size: 18),
                         onPressed: () => router.push('/extension_repo'),
                         label: Text('common.extension-repo'.i18n),

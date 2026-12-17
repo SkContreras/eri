@@ -22,10 +22,11 @@ class DesktopPackageTest(unittest.TestCase):
         self.body = dict.fromkeys(desktop.REQUIRED, b'payload')
         self.body['build-info.json'] = json.dumps(dict(
             source_branch='main', source_commit='a' * 40, version='0.1.18+16',
-            platform='windows-x64', application='Sameeri')).encode()
+            platform='windows-x64', application='Sameeri', edition='store-generic')).encode()
         for logo, size in desktop.LOGOS.items():
             self.body['Assets/' + logo] = (
                 b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + size.to_bytes(4, 'big') * 2)
+        self.body['data/app.so'] = b'jiruhub-store'
         self.body['sameeri.exe'] = b'MZ' + bytes(58) + b'\x40\x00\x00\x00PE\x00\x00\x64\x86'
 
     def write(self):
@@ -69,6 +70,21 @@ class DesktopPackageTest(unittest.TestCase):
         self.zip.write_bytes(b'not a desktop payload')
         with self.assertRaisesRegex(ValueError, 'SHA-256'):
             self.unpack()
+
+    def test_reject_desktop_or_provider_specific_sources(self):
+        for name, body in [
+            ('data/app.so', b'desktop'),
+            ('data/app.so', b'jiruhub-store example TioAnime.com'),
+            ('data/flutter_assets/assets/js/url_source_adapter.js', b'latanime.org'),
+            ('data/flutter_assets/Index.json', b'[]'),
+            ('data/flutter_assets/extensions/catalog.js', b'code'),
+            ('data/flutter_assets/assets/desktop/site_rules.js', b'code'),
+            ('data/flutter_assets/assets/js/unreviewed.js', b'code'),
+        ]:
+            with self.subTest(name=name), patch.dict(self.body, {name:body}):
+                self.write()
+                with tempfile.TemporaryDirectory() as folder, self.assertRaises(ValueError):
+                    desktop.unpack(self.zip, Path(folder), **self.build)
 
     def test_reject_unsafe_members(self):
         for path in ('../payload.dll', 'C:/root.dll', 'data/flutter_assets/../x.js',

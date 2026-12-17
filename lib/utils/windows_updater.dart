@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -8,7 +9,7 @@ class WindowsUpdater {
   static bool busy = false;
 
   static bool get packaged =>
-      Platform.isWindows && Platform.environment['SAMEERI_MSIX'] == '1';
+      Platform.isWindows && (isStoreEdition || Platform.environment['SAMEERI_MSIX'] == '1');
 
   static bool get supported {
     if (packaged) return false;

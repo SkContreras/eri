@@ -1,0 +1,143 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/services/extension_approval.dart';
+import 'package:jiruhub/services/extension_repository.dart';
+import 'package:jiruhub/services/media/web_servers.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/url_source.dart';
+import 'package:jiruhub/utils/url_source_template.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const known = 'https://tioanime.com/';
+
+  if (!isStoreEdition) {
+    test('the desktop edition retains its bundled readers', () async {
+      expect(urlSourceAdapterAsset(Uri.parse(known)), 'extensions/tioanime.js');
+      expect((await ExtensionRepository.fromAssets()).entries, isNotEmpty);
+    });
+    return;
+  }
+
+  late Directory folder;
+  setUpAll(() async {
+    folder = await Directory.systemTemp.createTemp('eri-store-');
+    await JiruHubDirectory.ensureInitialized(
+      documentsDirectory: folder,
+      cacheDirectory: folder,
+    );
+    Hive.init(JiruHubDirectory.root);
+    JiruHubStorage.settings = await Hive.openBox('sources');
+  });
+  tearDownAll(() async {
+    await Hive.close();
+    await folder.delete(recursive: true);
+  });
+
+  test('the Store build has a separate profile and no repository', () async {
+    expect(JiruHubDirectory.root, endsWith('jiruhub-store'));
+    expect(ExtensionRepository.official, isEmpty);
+    expect((await ExtensionRepository.fromAssets()).entries, isEmpty);
+    final client = Dio()..close(force: true);
+    final result = await ExtensionRepository.load(
+      client,
+      'https://unused.example',
+      CancelToken(),
+    );
+    expect(result.entries, isEmpty);
+    expect(JiruHubStorage.getSetting(SettingKey.enableNSFW), isFalse);
+    expect(
+      () => ExtensionUtils.parseExtension(
+        '// ==JiruHubExtension==\n// @package demo\n// @nsfw true\n// ==/JiruHubExtension==',
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('only user input selects the origin, even for known hosts', () async {
+    for (final link in [known, 'https://catalog.example/series/?page=1']) {
+      final uri = Uri.parse(link);
+      expect(UrlSourceTemplate.detect(uri), UrlSourceTemplate.web);
+      expect(urlSourceAdapterAsset(uri), isNull);
+      final script = await renderUrlSource(uri);
+      expect(script, contains('const sourceUrl = "$link"'));
+      expect(script, contains('const siteRules = null;'));
+      expect(script, isNot(contains('animeflv.at')));
+      expect(script, isNot(contains('__ERI_SOURCE_URL__')));
+      final extension = ExtensionUtils.parseExtension(script);
+      expect(await ExtensionApproval.permits(extension, script), isTrue);
+      expect(
+        await ExtensionApproval.permits(extension, '$script\n// edit'),
+        isFalse,
+      );
+    }
+    for (final ext in ['m3u8', 'mp4']) {
+      final uri = Uri.parse('https://video.example/video.$ext');
+      expect(UrlSourceTemplate.detect(uri).direct, isTrue);
+    }
+  });
+
+  test('rejects empty catalogs and keeps the validated page', () async {
+    const address = 'https://catalog.example/fall';
+    final empty = UrlSourceImporter(probe: (_, _, _) async => []);
+    await expectLater(
+      empty.prepare(address),
+      throwsA(
+        isA<UrlSourceImportException>().having(
+          (e) => e.code,
+          'code',
+          'empty_catalog',
+        ),
+      ),
+    );
+    final importer = UrlSourceImporter(
+      probe: (_, _, _) async => [
+        ExtensionListItem(title: 'Orbit', url: 'https://catalog.example/orbit'),
+      ],
+    );
+    final result = await importer.prepare(address);
+    expect(result.kind, UrlSourceKind.catalog);
+    expect(result.script, contains(address));
+    expect(result.itemCount, 1);
+    expect(Directory(ExtensionUtils.extensionsDir).existsSync(), isFalse);
+  });
+
+  test('automatic ranking starts with the first eligible offered server', () {
+    const servers = [WebServer.hexLoad, WebServer.omega, WebServer.mixDrop];
+    for (final host in ['latanime.org', 'catalog.example']) {
+      expect(
+        const WebServerRanking().preferred(host, servers, startup: true),
+        WebServer.omega,
+      );
+    }
+  });
+
+  if (const bool.fromEnvironment('ERI_STAGED_ASSETS')) {
+    test(
+      'the actual Store asset bundle contains only generic readers',
+      () async {
+        final assets = (await AssetManifest.loadFromAssetBundle(
+          rootBundle,
+        )).listAssets();
+        expect(assets, contains('assets/js/url_source_adapter.js'));
+        expect(assets, contains('assets/news.json'));
+        expect(assets, isNot(contains('index.json')));
+        expect(
+          assets.where(
+            (a) =>
+                a.startsWith('extensions/') || a.startsWith('assets/desktop/'),
+          ),
+          isEmpty,
+        );
+      },
+    );
+  }
+}

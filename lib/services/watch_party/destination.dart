@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart' as hashes;
 import 'package:cryptography/cryptography.dart';
@@ -24,7 +25,8 @@ class PartyDestination {
   final String? sourceKey, episode;
   bool get home => package.isEmpty;
   bool get watching => episode != null;
-  static final _paths = <String, RegExp>{
+  // A URL-derived package never authorizes a remote party to open arbitrary links.
+  static final _paths = isStoreEdition ? const <String, RegExp>{} : <String, RegExp>{
     'animeav1.com': RegExp(r'^https://animeav1\.com/media/[\w-]+/?$'),
     'animefenix.vip': RegExp(
       r'^https://(?:ww[0-9]{1,2}\.|www\.)?animefenix\.vip/[\w-]+/?$',

@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/pages/news_page.dart';
 import 'package:jiruhub/views/community/forum.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
@@ -147,6 +148,7 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/extension_repo',
+          redirect: isStoreEdition ? (_, _) => '/extension' : null,
           pageBuilder: (context, state) => desktopTabPage(state, const ExtensionRepoPage()),
         ),
         GoRoute(

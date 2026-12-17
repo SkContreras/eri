@@ -1,7 +1,7 @@
 name: Verificar MSIX de Eri
 
-# Called only after the full Windows build has passed its installer tests.
-# No Partner Center identity, signing key, upload or alternate Flutter build.
+# Build a separate portable test ZIP. Only a temporary identity is used for
+# the MSIX comparison. No Partner Center credentials, signing or submission.
 on:
   workflow_call:
 
@@ -11,9 +11,10 @@ permissions:
 jobs:
   msix:
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 30
     env:
       PYTHONUTF8: '1'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,11 +22,50 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/flutter-desktop
+      - name: Comprobar el empaquetador y preparar el proyecto aislado
+        run: |
+          python -B -m unittest discover -s store -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B store/stage_store.py "$env:RUNNER_TEMP/eri-store"
+      - name: Verificar las plantillas y el perfil sin fuentes instaladas
+        run: |
+          Set-Location "$env:RUNNER_TEMP/eri-store"
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter test --no-pub --dart-define=ERI_MICROSOFT_STORE=true --dart-define=ERI_STAGED_ASSETS=true --reporter expanded test/store_sources_test.dart
+      - name: Compilar Windows para Microsoft Store
+        run: |
+          & "$env:RUNNER_TEMP/eri-store/scripts/build-windows.ps1" -MicrosoftStore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = New-Item -ItemType Directory -Path "$env:GITHUB_WORKSPACE/build/store-input"
+          Copy-Item "$env:RUNNER_TEMP/eri-store/build/windows/sameeri-store-windows-x86_64.zip*" $out
+      - name: Validar el contenido y comparar los archivos del MSIX por SHA-256
+        run: python -B store/local_msix.py --archive build/store-input/sameeri-store-windows-x86_64.zip --validate-only
+      - name: Comprobar el arranque y el perfil de la edición Store
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'store-smoke'
+          Expand-Archive -LiteralPath 'build/store-input/sameeri-store-windows-x86_64.zip' -DestinationPath $folder
+          $base = Join-Path $env:APPDATA 'SkContreras/Sameeri/jiruhub-store'
+          $app = Start-Process -FilePath "$folder/sameeri.exe" -WorkingDirectory $folder -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            do {
+              $app.Refresh()
+              if ($app.HasExited) { throw "Eri terminó con código $($app.ExitCode)" }
+              $ready = $app.MainWindowHandle -ne 0 -and (Test-Path "$base/default.isar") -and (Test-Path "$base/extensions")
+              if (!$ready) { Start-Sleep -Milliseconds 500 }
+            } until ($ready -or [DateTime]::UtcNow -gt $deadline)
+            if (!$ready) { throw 'No se creó el perfil independiente de la Store.' }
+            if (Get-ChildItem "$base/extensions" -Recurse -File) { throw 'El perfil contiene extensiones preinstaladas.' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+      - uses: actions/upload-artifact@v4
         with:
-          name: sameeri-windows-x86_64-test
-          path: build/store-input
-      - name: Probar detección de paquetes incompletos o modificados
-        run: python -m unittest discover -s store -v
-      - name: Comparar el ZIP del instalador con el MSIX de validación
-        run: python store/local_msix.py --archive build/store-input/sameeri-windows-x86_64.zip --validate-only
+          name: sameeri-store-windows-x86_64-test
+          path: |
+            build/store-input/sameeri-store-windows-x86_64.zip
+            build/store-input/sameeri-store-windows-x86_64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0

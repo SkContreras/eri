@@ -9,7 +9,7 @@
 
 **[Sameeri para Windows y Linux](https://github.com/SkContreras/eri/releases/latest)** incluye extensiones, descargas y el actualizador de escritorio. Aquí encontrarás las instrucciones para esta edición.
 
-El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** usa el mismo ejecutable, interfaz, reproductor y extensiones del ZIP de Windows. El canal de actualizaciones cambia según el tipo de instalación.
+El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas. Puedes añadir un catálogo autorizado por URL o crear una fuente a partir de una plantilla genérica.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 

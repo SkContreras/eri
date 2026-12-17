@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 
 import 'package:dart_discord_presence/dart_discord_presence.dart';
@@ -148,8 +149,8 @@ class DiscordEpisode {
           'cdn.myanimelist.net',
           'image.tmdb.org',
           'media.kitsu.io',
-          'cdn.animeflv.net',
-          'www3.animeflv.net',
+          if (!isStoreEdition) 'cdn.animeflv.net',
+          if (!isStoreEdition) 'www3.animeflv.net',
         }.contains(uri.host)) {
       return null;
     }

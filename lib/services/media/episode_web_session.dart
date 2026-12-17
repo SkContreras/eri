@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -341,7 +342,7 @@ class EpisodeWebSession extends ChangeNotifier {
     if (_requested != null && selected != _requested) {
       // Latanime may label a MEGA iframe as OK. Only accept a replacement
       // of that very control, never a different tab's late reply.
-      final lat = _page?.host == 'latanime.org' || _page?.host == 'www.latanime.org';
+      final lat = !isStoreEdition && (_page?.host == 'latanime.org' || _page?.host == 'www.latanime.org');
       final alias = (_requested == WebServer.ok && selected == WebServer.mega) ||
           (_requested == WebServer.mega && selected == WebServer.ok);
       if (!lat || !alias || mask & (1 << _requested!.index) != 0) return;

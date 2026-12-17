@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart';
+import 'package:jiruhub/utils/url_reader.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_parse_pool.dart';
 import 'package:quickjs_engine/quickjs_engine.dart';
@@ -15,9 +15,7 @@ abstract final class ExtensionPublicPage {
   ) async {
     if (html.length > 1200000) throw const FormatException('Page too large');
     cancellation?.throwIfCancelled();
-    final template = await rootBundle.loadString(
-      'assets/js/url_source_adapter.js',
-    );
+    final template = await loadUrlReader();
     final end = template.indexOf('export default class extends Extension');
     if (end < 0) throw StateError('Missing URL adapter');
     final code = template

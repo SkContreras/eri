@@ -13,7 +13,9 @@ const card = (title, href, image = '/covers/poster.jpg') =>
 function fixture(pages, options = {}) {
   const url = options.url || HOME;
   const name = options.name || 'Public Catalogue';
-  const script = template.replace('__ERI_SOURCE_URL__', JSON.stringify(url))
+  const reader = options.desktop ? template.replace('const siteRules = null;', () =>
+    fs.readFileSync(path.join(__dirname, '../assets/desktop/site_rules.js'), 'utf8')) : template;
+  const script = reader.replace('__ERI_SOURCE_URL__', JSON.stringify(url))
     .replace('__ERI_SOURCE_NAME__', JSON.stringify(name))
     .replace('export default class extends Extension', 'class GenericSource extends Extension');
   const Type = vm.runInNewContext(script + '\nGenericSource;', {
@@ -398,7 +400,7 @@ test('Cuevana 3 follows published seasons and keeps partial results in episode o
       + link('episodio-3x1') + '<a href="/serie/another/episodio-1x3">Otro</a>',
     [series + '/temporada-2']: link('episodio-2x4'),
     [series + '/temporada-3']: Error('timeout'),
-  }, {url});
+  }, {url, desktop: true});
   const rows = await adapter.latest(1);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].url, series);
@@ -413,13 +415,13 @@ test('Cuevana 3 movies and individual episodes use their own player, not the nex
   const url = 'https://cuevana3n.pro/';
   for (const page of [url + 'pelicula/river', url + 'serie/river/episodio-1x1']) {
     const {adapter} = fixture({[page]: '<h1>River</h1><div class="tabs-video"><button class="video-play"></button></div>'
-      + '<a href="/serie/other/episodio-2x2">Episodio 2</a>'}, {url});
+      + '<a href="/serie/other/episodio-2x2">Episodio 2</a>'}, {url, desktop: true});
     const detail = await adapter.detail(page);
     assert.equal(detail.episodes[0].urls[0].url, page);
     assert.equal((await adapter.watch(page)).type, 'browser');
   }
   const page = url + 'pelicula/upcoming';
-  const {adapter} = fixture({[page]: '<h1>Upcoming</h1>'}, {url});
+  const {adapter} = fixture({[page]: '<h1>Upcoming</h1>'}, {url, desktop: true});
   assert.equal((await adapter.detail(page)).episodes.length, 0);
 });
 
@@ -433,7 +435,7 @@ test('AnimeFLV follows the matching show only and parses published JSON links, n
       [2, 2, "https://fake.example/ver/river-2/"], [1, 1, "/ver/river-1/"],
       [4, 4, "/ver/river-4/?url=outside"], [1, 1, "/ver/river-1/"], null
     ]; throw new Error("this script must not run")</script>`,
-  }, {url});
+  }, {url, desktop: true});
   const detail = await adapter.detail((await adapter.latest(1))[0].url);
   assert.equal(detail.title, 'River');
   assert.deepEqual(plain(detail.episodes[0].urls.map(e => e.episodeNumber)), [1, 3]);
@@ -447,7 +449,7 @@ test('AnimeFLV retains the selected episode when its show page is unavailable', 
     [page]: '<h1>River 3</h1><div id="video_box"></div><a href="/anime/river/">River</a>' +
       '<a href="/ver/river-2/">Episodio 2</a>',
     [url + 'anime/river/']: Error('unavailable'),
-  }, {url});
+  }, {url, desktop: true});
   const detail = await adapter.detail(page);
   assert.equal(detail.episodes[0].urls[0].url, page);
   assert.equal((await adapter.watch(page)).type, 'browser');
@@ -653,5 +655,23 @@ test('existing domains: test generic extraction independently of the six bundled
       await assert.rejects(adapter.probeCatalog(), /ERI_NO_PUBLIC_EPISODES/);
     }
     assert.deepEqual(calls, [url, series]);
+  }
+});
+
+test('generic reader selects microdata on unrelated hosts and verifies the published episodes', async () => {
+  for (const host of ['atlas.example', 'library.example']) {
+    const url = 'https://' + host + '/directory/';
+    const show = 'https://' + host + '/title/orbit';
+    const {adapter, calls} = fixture({
+      [url]: '<article itemscope itemtype="https://schema.org/TVSeries">' +
+        '<meta itemprop="name" content="Orbit"><link itemprop="url" href="/title/orbit">' +
+        '<meta itemprop="image" content="/cover.jpg"></article>' +
+        '<article itemscope itemtype="https://schema.org/Movie" itemid="https://elsewhere.example/movie">' +
+        '<span itemprop="name">Other</span></article>',
+      [show]: '<h1>Orbit</h1><div class="episodes"><a href="/episode/1">Episode 1</a></div>',
+    }, {url});
+    const results = await adapter.probeCatalog();
+    assert.deepEqual(plain(results), [{title:'Orbit', url:show, cover:'https://' + host + '/cover.jpg'}]);
+    assert.deepEqual(calls, [url, show]);
   }
 });

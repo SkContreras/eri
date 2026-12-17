@@ -1,4 +1,4 @@
-"""Package the tested Sameeri desktop ZIP. No compilation, signing or upload."""
+"""Package only the tested Sameeri Store ZIP. No compilation, signing or upload."""
 
 import argparse
 import hashlib
@@ -18,8 +18,8 @@ from prepare import ROOT, app_version
 
 REPO = 'SkContreras/eri'
 WORKFLOW = 'build-desktop-test.yml'
-ARTIFACT = 'sameeri-windows-x86_64-test'
-ZIP = 'sameeri-windows-x86_64.zip'
+ARTIFACT = 'sameeri-store-windows-x86_64-test'
+ZIP = 'sameeri-store-windows-x86_64.zip'
 IDENTITY = Path.home() / '.config/eri-msix/identity.json'
 OUTPUT = Path.home() / 'Descargas/Eri-Partner-Center'
 LOGOS = dict(zip(package.LOGOS, (50, 150, 44)))
@@ -29,7 +29,8 @@ REQUIRED = {
     'quickjs_c_bridge_plugin.dll', 'media_kit_video_plugin.dll', 'webview_core_plugin.dll',
     'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin',
     'data/flutter_assets/assets/icon/sameeri.png', 'data/flutter_assets/assets/i18n/es.json',
-    'data/flutter_assets/extensions/eriopenanimation.js',
+    'data/flutter_assets/assets/js/url_source_adapter.js',
+    'data/flutter_assets/assets/news.json',
     *('Assets/' + logo for logo in LOGOS),
 }
 ASSET_TYPES = {
@@ -49,6 +50,30 @@ def package_version(version):
     return f'{major + 1}.{minor}.{patch}.0'
 
 
+# Check what actually ships, including release AOT strings. The Appx hash
+# comparison below also guarantees no extra assets are added during packaging.
+FORBIDDEN = (
+    b'raw.githubusercontent.com/skcontreras/eri/main', b'assets/desktop/site_rules.js',
+    b'tioanime.com', b'tiohentai.com', b'hentaila.com', b'jkanime.net', b'katanime.net',
+    b'animeav1.com', b'animefenix.vip', b'animex.one', b'1024terabox.com', b'animeyt.cc',
+    b'mangadex.org', b'anime-jl.net', b'animed23.com', b'latanime.org', b'animeflv.at',
+    b'animeflv.net', b'cuevana3n.pro',
+)
+
+
+def verify_store_files(files):
+    for name, path in files.items():
+        if name != 'data/app.so' and not name.startswith('data/flutter_assets/'):
+            continue
+        if path.suffix.lower() not in ('.so', '.js', '.json', '.html', '.bin'):
+            continue
+        data = path.read_bytes().lower()
+        if name == 'data/app.so' and b'jiruhub-store' not in data:
+            raise ValueError('El ejecutable no corresponde a la edición Store.')
+        if any(marker in data for marker in FORBIDDEN):
+            raise ValueError(f'Hay referencias a fuentes preinstaladas en {name}.')
+
+
 def checked_name(entry, seen):
     raw = entry.filename.replace('\\', '/')
     name = raw.removesuffix('/')
@@ -59,6 +84,13 @@ def checked_name(entry, seen):
                 re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:\..*)?', p, re.I)
                 for p in parts)):
         raise ValueError('Nombre de archivo no admitido o duplicado en el ZIP.')
+    relative = name.lower().removeprefix('data/flutter_assets/')
+    if (relative == 'index.json' or relative.startswith(('extensions/', 'assets/desktop/')) or
+            (relative.endswith('.js') and relative not in {
+                'assets/js/cryptojs.min.js', 'assets/js/jsencrypt.min.js',
+                'assets/js/md5.min.js', 'assets/js/url_source_adapter.js',
+            })):
+        raise ValueError(f'Componente inesperado en la edición Store: {name}')
     seen.add(name.lower())
     if raw.endswith('/'):
         if entry.file_size or parts[0] not in ('Assets', 'data'):
@@ -93,11 +125,12 @@ def unpack(archive, folder, *, version, commit, branch):
     if missing := REQUIRED - files.keys():
         raise ValueError(f'Faltan componentes de Sameeri: {sorted(missing)}')
     info = json.loads(files['build-info.json'].read_text(encoding='utf-8-sig'))
-    expected = {'application': 'Sameeri', 'platform': 'windows-x64',
+    expected = {'application': 'Sameeri', 'edition': 'store-generic', 'platform': 'windows-x64',
                 'source_commit': commit, 'source_branch': branch, 'version': version}
     if not re.fullmatch('[0-9a-f]{40}', commit) or not branch or any(
             info.get(field) != value for field, value in expected.items()):
         raise ValueError('El ZIP no coincide con la compilación de escritorio solicitada.')
+    verify_store_files(files)
     for logo, size in LOGOS.items():
         with files['Assets/' + logo].open('rb') as image:
             header = image.read(24)
@@ -133,7 +166,7 @@ def assemble(archive, work, destination, product, sdk, *, version, commit, branc
     hashes = compare(files, product, number, result)
     sha = package.digest(result)
     report = dict(version=version, source_commit=commit, source_branch=branch, msix_version=number,
-                  desktop_zip_sha256=package.digest(archive), msix_sha256=sha,
+                  store_zip_sha256=package.digest(archive), msix_sha256=sha,
                   desktop_files=len(files), files=hashes, signed=False)
     (folder / 'audit.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n',
                                        encoding='utf8')

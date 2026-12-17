@@ -1,4 +1,4 @@
-# Verify the actual Windows installer ZIP with a temporary Store identity.
+# Verify the dedicated Store ZIP with a temporary Store identity.
 # Without an archive use the most recent verified build of the main commit.
 param([string] $Archive)
 $ErrorActionPreference = 'Stop'

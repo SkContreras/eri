@@ -70,7 +70,10 @@ void main() {
     );
   });
   // Each widget test runs in a separate fake async zone.
-  setUp(() => rootBundle.evict('assets/js/url_source_adapter.js'));
+  setUp(() {
+    rootBundle.evict('assets/js/url_source_adapter.js');
+    rootBundle.evict('assets/desktop/site_rules.js');
+  });
   tearDownAll(() async => temporary.delete(recursive: true));
 
   testWidgets(

@@ -1,3 +1,4 @@
+param([switch] $MicrosoftStore)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
@@ -8,7 +9,15 @@ if ($env:OS -ne 'Windows_NT' -or
 
 flutter pub get --enforce-lockfile
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-flutter build windows --release --no-pub --verbose --dart-define=SAMEERI_YOUTUBE_APP_ID=com.skcontreras.sameeri
+$defines = @('--dart-define=SAMEERI_YOUTUBE_APP_ID=com.skcontreras.sameeri')
+if ($MicrosoftStore) {
+    if ((Test-Path 'extensions') -or (Test-Path 'index.json') -or (Test-Path 'assets/desktop') -or
+        !(Test-Path 'assets/news.json') -or (Test-Path 'build/windows/x64/runner/Release')) {
+        throw 'Usa una carpeta nueva generada por store/stage_store.py.'
+    }
+    $defines += '--dart-define=ERI_MICROSOFT_STORE=true'
+}
+flutter build windows --release --no-pub --verbose @defines
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $release = 'build/windows/x64/runner/Release'
@@ -23,7 +32,22 @@ foreach ($file in @(
 }
 Copy-Item LICENSE (Join-Path $release 'LICENSE.txt') -Force
 
-# Same app, artwork and files in the ZIP, Inno Setup and MSIX.
+if ($MicrosoftStore) {
+    $archive = 'build/windows/sameeri-store-windows-x86_64.zip'
+    $info = [ordered]@{
+        application = 'Sameeri'
+        edition = 'store-generic'
+        version = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version:\s*(\S+)').Groups[1].Value
+        source_commit = $env:GITHUB_SHA
+        source_branch = $env:GITHUB_REF_NAME
+        flutter = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
+        platform = 'windows-x64'
+        build_utc = [DateTime]::UtcNow.ToString('o')
+    }
+    $info | ConvertTo-Json | Set-Content "$release/build-info.json" -Encoding utf8
+}
+
+# The two builds share branding, never a release directory.
 Add-Type -AssemblyName System.Drawing
 $assets = New-Item -Type Directory -Path (Join-Path $release 'Assets') -Force
 $icon = [Drawing.Image]::FromFile((Resolve-Path 'assets/icon/sameeri.png').Path)

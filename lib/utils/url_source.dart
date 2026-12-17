@@ -1,3 +1,5 @@
+import 'package:jiruhub/utils/url_reader.dart';
+import 'package:jiruhub/edition.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -73,6 +75,7 @@ Uri normalizeUrlSource(String value) {
 }
 
 Future<String> resolveUrlSourceScript(String url, String fallback) async {
+  if (isStoreEdition) return fallback;
   final uri = normalizeUrlSource(url);
   final template = UrlSourceTemplate.detect(uri);
   final asset = template.asset;
@@ -109,7 +112,7 @@ Future<String> renderUrlSource(Uri uri, {String name = '', String? customCode}) 
     final fallback = buildUrlSourceScript(uri.toString(), name: name);
     var script = asset == null || direct ? fallback : await resolveUrlSourceScript(uri.toString(), fallback);
     if (!direct && asset == null) {
-      final template = await rootBundle.loadString('assets/js/url_source_adapter.js');
+      final template = await loadUrlReader();
       final metadata = ExtensionUtils.parseExtension(fallback);
       final values = <String, String>{
         '__ERI_SOURCE_URL__': uri.toString(),
@@ -166,7 +169,7 @@ class UrlSourceImporter {
     final custom = customCode != null;
     final choice = custom ? UrlSourceTemplate.web : UrlSourceTemplate.detect(uri);
     // The open-animation fixture is reserved for tests in the desktop edition.
-    if (choice == UrlSourceTemplate.openAnimation && probe == null) {
+    if (!isStoreEdition && choice == UrlSourceTemplate.openAnimation && probe == null) {
       throw const UrlSourceImportException('unsupported');
     }
     final direct = choice.direct;

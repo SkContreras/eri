@@ -1,0 +1,42 @@
+"""Prepare an isolated Flutter project for the generic Microsoft Store build."""
+
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+
+from prepare import ROOT
+
+
+def stage(destination: Path):
+    # Use tracked inputs only. Never change the original pubspec or reuse a
+    # desktop build tree, generated plugin links or an old AssetManifest.
+    destination.mkdir(parents=True, exist_ok=False)
+    names = subprocess.check_output([
+        'git', 'ls-files', '-z', '--', '.fvmrc', '.metadata', 'LICENSE',
+        'assets', 'lib', 'third_party/media_kit', 'windows', 'pubspec.lock',
+        'scripts/build-windows.ps1', 'test/store_sources_test.dart',
+    ], cwd=ROOT).decode('utf8').split('\0')
+    for name in names:
+        if not name or name.startswith('assets/desktop/'):
+            continue
+        source = ROOT / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f'Entrada de compilación no válida: {name}')
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+    # The news section uses a static configuration, unrelated to playback.
+    shutil.copyfile(ROOT / 'extensions/news.json', destination / 'assets/news.json')
+    manifest = (ROOT / 'pubspec.yaml').read_text(encoding='utf8').splitlines()
+    for entry in ('assets/desktop/site_rules.js', 'extensions/', 'index.json'):
+        manifest.remove('    - ' + entry)
+    manifest.insert(manifest.index('    - assets/js/'), '    - assets/news.json')
+    (destination / 'pubspec.yaml').write_text('\n'.join(manifest) + '\n', encoding='utf8')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('destination', type=Path, help='Nueva carpeta de compilación')
+    stage(parser.parse_args().destination)

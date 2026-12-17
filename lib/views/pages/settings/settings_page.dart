@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/views/widgets/settings/download_storage_summary.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
@@ -1266,7 +1267,13 @@ class _SettingsPageState extends State<SettingsPage> {
           buildValue: () => AnimeThemesProvider.enabled,
           onChanged: AnimeThemesProvider.setEnabled,
         ),
-        SettingsSwitchTile(
+        if (isStoreEdition)
+          SettingsTile(
+            title: _t('Condiciones del servicio', 'Terms of service'),
+            buildSubtitle: () => _t('Uso de fuentes y denuncias de contenido', 'Source rules and content reports'),
+            onTap: () => _openLink(Uri.parse('https://skcontreras.github.io/eri/condiciones/')),
+          ),
+        if (!isStoreEdition) SettingsSwitchTile(
           title: 'settings.nsfw'.i18n,
           buildSubtitle: () => "settings.nsfw-subtitle".i18n,
           buildValue: () {

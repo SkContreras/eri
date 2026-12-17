@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/views/community/social_bar.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
@@ -230,7 +231,7 @@ class DesktopSideRail extends StatelessWidget {
                           color: Colors.white.withValues(alpha: .12)),
                       const SizedBox(height: 8),
                       item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
-                      item(Icons.inventory_2_outlined, 3, 'common.extension-repo'.i18n),
+                      if (!isStoreEdition) item(Icons.inventory_2_outlined, 3, 'common.extension-repo'.i18n),
                       item(Icons.settings_outlined, 4, 'common.settings'.i18n),
                       const SizedBox(height: 10),
                     ],

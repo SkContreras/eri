@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -37,7 +38,7 @@ Uri? extensionDocument(String site, {String? detail, String query = ''}) {
     final page = episodePage(base.resolveUri(link).toString());
     return page?.origin == base.origin ? page : null;
   }
-  if (base.host != 'animeyt.cc') return base;
+  if (isStoreEdition || base.host != 'animeyt.cc') return base;
   final term = query.trim();
   return term.isEmpty ? base.resolve('/tv/') :
       episodePage(base.resolve('/').replace(queryParameters: {'s': term}).toString());
