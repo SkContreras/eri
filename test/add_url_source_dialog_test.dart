@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/utils/url_source.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 
@@ -61,6 +62,36 @@ Future<void> _openDialog(
 }
 
 void main() {
+  if (isStoreEdition) {
+    testWidgets('Store lets the user choose the local reader for homepages', (
+      tester,
+    ) async {
+      var calls = 0;
+      await _openDialog(
+        tester,
+        prepare: (url, {name = '', cancellation}) async {
+          calls++;
+          return _source;
+        },
+        install: (_, {cancellation}) async {},
+      );
+      await tester.enterText(
+        find.byKey(_urlField),
+        'https://catalogue.example.org/',
+      );
+      await tester.pumpAndSettle();
+      expect(calls, 0);
+      final lookup = find.byType(fluent.Checkbox);
+      expect(tester.widget<fluent.Checkbox>(lookup).checked, isTrue);
+      await tester.tap(lookup);
+      await tester.pumpAndSettle();
+      expect(tester.widget<fluent.Checkbox>(lookup).checked, isFalse);
+      await tester.tap(find.byKey(_submit));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+    });
+    return;
+  }
   testWidgets('suggestions update without probing until the user submits', (
     tester,
   ) async {

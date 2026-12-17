@@ -74,8 +74,8 @@ abstract final class PublicSourcePage {
 
   /// A user-requested script import uses the same public, cookie-free
   /// connection checks as a page, but only HTTPS and strict text decoding.
-  static Future<String> readScript(String address) =>
-      _read(address, script: true);
+  static Future<String> readScript(String address, {DiscoverCancellation? cancellation}) =>
+      _read(address, script: true, cancellation: cancellation);
 
   static Future<String> read(String address, {String? referer,
       DiscoverCancellation? cancellation, Duration timeout = const Duration(seconds: 8),

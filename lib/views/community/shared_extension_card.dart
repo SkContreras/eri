@@ -1,13 +1,18 @@
+import 'dart:io';
+
+import 'package:extended_image/extended_image.dart' show cacheImageFolderName;
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/services/community/extension_share.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/image_request_identity.dart';
 import 'package:jiruhub/utils/url_source.dart';
-import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart'
-    show urlSourceErrorMessage;
 import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 
 import 'forum_actions.dart' show forumError;
@@ -45,7 +50,7 @@ Future<void> shareExtension(
     notice(
       t(
         'Solo puedes compartir extensiones del catálogo o fuentes HTTPS creadas en Eri. No se envían scripts ni direcciones privadas.',
-        'Only built-in extensions and HTTPS sources created in Eri can be shared. Scripts and private addresses are blocked.',
+        'Only verified releases and HTTPS sources created in Eri can be shared. Scripts and private addresses are blocked.',
       ),
     );
     return;
@@ -58,7 +63,7 @@ Future<void> shareExtension(
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
-          child: _Preview(card, es: es),
+          child: _Preview(card: card, es: es, mine: true),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 4, 22, 10),
@@ -108,79 +113,238 @@ Future<void> shareExtension(
   }
 }
 
+/// Read only the existing disk cache for a locally verified catalog entry.
+/// A name or URL supplied by a sender must never choose a logo.
+class _CatalogLogo extends StatefulWidget {
+  const _CatalogLogo(this.card, this.size);
+  final ExtensionShare card;
+  final double size;
+  @override
+  State<_CatalogLogo> createState() => _CatalogLogoState();
+}
+
+class _CatalogLogoState extends State<_CatalogLogo> {
+  late final _file = _cached();
+
+  Future<File?> _cached() async {
+    final ext = widget.card.extension;
+    final url = ext.icon;
+    if (url == null || url.isEmpty || SourceIcon.local(ext.package)) {
+      return null;
+    }
+    try {
+      final file = File(
+        path.join(
+          (await getTemporaryDirectory()).path,
+          cacheImageFolderName,
+          imageRequestCacheKey(url, null),
+        ),
+      );
+      if (await FileSystemEntity.type(file.path, followLinks: false) ==
+              FileSystemEntityType.file &&
+          await file.length() <= 1024 * 1024) {
+        return file;
+      }
+    } catch (_) {
+      // A cache miss or cleanup leaves the built-in symbol available.
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = widget.card.extension;
+    final local = SourceIcon(
+      ext.name,
+      null,
+      enabled: false,
+      webSite: ext.webSite,
+      size: widget.size,
+    );
+    return FutureBuilder<File?>(
+      future: _file,
+      builder: (_, snapshot) {
+        final file = snapshot.data;
+        if (file == null) return local;
+        return Image.file(
+          file,
+          fit: BoxFit.contain,
+          cacheWidth: 120,
+          errorBuilder: (_, _, _) => local,
+        );
+      },
+    );
+  }
+}
+
 class _Preview extends StatelessWidget {
-  _Preview(ExtensionShare card, {required this.es})
-    : name = card.extension.name,
-      detail =
-          card.source?.toString() ??
-          '${card.extension.package} · ${card.extension.version}',
-      custom = card.source != null,
-      website = card.extension.webSite;
-
-  _Preview.catalog(SharedCatalogDraft draft, {required this.es})
-    : name = draft.identifier,
-      detail = draft.version,
-      custom = false,
-      website = null;
-
-  final String name, detail;
-  final String? website;
-  final bool custom;
-  final bool es;
+  const _Preview({
+    this.card,
+    this.draft,
+    required this.es,
+    required this.mine,
+    this.time,
+    this.footer,
+  });
+  final ExtensionShare? card;
+  final PublishedExtension? draft;
+  final bool es, mine;
+  final String? time;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (custom)
-          // The sender controls the alias. It must not select the icon of a
-          // catalog entry or trigger a remote favicon request.
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(10),
+    final colors = theme.colorScheme;
+    final ext = card?.extension;
+    final catalog = card != null && card!.source == null;
+    final accent = mine ? colors.primary : colors.secondary;
+    final title = ext?.name ?? draft!.identifier;
+    final label = catalog
+        ? (es ? 'Extensión del catálogo' : 'Catalog extension')
+        : draft != null
+        ? (es ? 'Extensión compartida' : 'Shared extension')
+        : (es ? 'Fuente personalizada' : 'Custom source');
+    final version = catalog ? ext!.version : draft?.version;
+    final subtitle = draft != null
+        ? (es ? 'Versión publicada en GitHub' : 'Release from GitHub')
+        : card!.source?.toString() ??
+              Uri.tryParse(ext!.webSite)?.host ??
+              ext!.package;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 352),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: .30)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              accent.withValues(alpha: mine ? .15 : .10),
+              colors.surfaceContainerHigh,
             ),
-            child: Icon(
-              Icons.language_rounded,
-              color: theme.colorScheme.onSecondaryContainer,
-            ),
-          )
-        else
-          SourceIcon(name, null, enabled: false, webSite: website, size: 44),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            colors.surfaceContainerHigh,
+          ],
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Text(
-                custom
-                    ? (es ? 'Fuente personalizada' : 'Custom source')
-                    : (es ? 'Extensión del catálogo' : 'Catalog extension'),
-                style: theme.textTheme.labelMedium,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                name,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              Icon(Icons.extension_rounded, size: 16, color: accent),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: accent,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 2),
-              Text(
-                detail,
-                textDirection: TextDirection.ltr,
-                style: theme.textTheme.bodySmall,
-              ),
+              if (time != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  time!,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final small = constraints.maxWidth < 245;
+              final size = small ? 42.0 : 52.0;
+              return Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(size / 4),
+                    child: Container(
+                      width: size,
+                      height: size,
+                      color: Color.alphaBlend(
+                        accent.withValues(alpha: .12),
+                        colors.surface,
+                      ),
+                      child: catalog
+                          ? _CatalogLogo(card!, size)
+                          : Icon(
+                              Icons.language_rounded,
+                              size: size * .6,
+                              color: accent,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 3,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontSize: small ? 16 : 19,
+                                height: 1.18,
+                                color: colors.onSurface,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (version != null)
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: colors.onSurface.withValues(
+                                    alpha: .09,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  child: Text(
+                                    version,
+                                    textDirection: TextDirection.ltr,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle,
+                          textDirection: TextDirection.ltr,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          if (footer != null) ...[const SizedBox(height: 13), footer!],
+        ],
+      ),
     );
   }
 }
@@ -191,22 +355,36 @@ class SharedExtensionCard extends StatefulWidget {
     required this.wire,
     required this.es,
     required this.mine,
+    this.time,
+    this.fetch = PublicSourcePage.readScript,
     this.importer = const UrlSourceImporter(),
   });
   final String wire;
   final bool es, mine;
+  final String? time;
   final UrlSourceImporter importer;
+  final ReleaseReader fetch;
 
   @override
   State<SharedExtensionCard> createState() => _SharedExtensionCardState();
 }
 
 class _SharedExtensionCardState extends State<SharedExtensionCard> {
-  late final _draft = SharedCatalogDraft.read(widget.wire);
-  late final _preview = ExtensionShare.read(widget.wire);
+  late Future<ExtensionShare?> _preview = ExtensionShare.read(widget.wire);
   DiscoverCancellation? _request;
-  String? _error, _installedPackage;
+  String? _error;
   String t(String a, String b) => widget.es ? a : b;
+
+  @override
+  void didUpdateWidget(SharedExtensionCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wire != widget.wire || oldWidget.mine != widget.mine) {
+      _request?.cancel();
+      _request = null;
+      _error = null;
+      _preview = ExtensionShare.read(widget.wire);
+    }
+  }
 
   @override
   void dispose() {
@@ -214,58 +392,8 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
     super.dispose();
   }
 
-  Future<String?> _review() async {
-    var address = '';
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text(t('Instalar una fuente', 'Install a source')),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              t(
-                'Escribe la URL de un catálogo que tengas permiso para usar. Eri comprobará sus episodios con el lector local.',
-                'Enter the URL of a catalog you have permission to use. Eri will check its episodes using the local reader.',
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              autofocus: true,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                labelText: t('URL pública del catálogo', 'Public catalog URL'),
-                hintText: 'https://…',
-              ),
-              onChanged: (value) => address = value.trim(),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(t('Cancelar', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, address),
-            child: Text(t('Comprobar e instalar', 'Check and install')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _install(ExtensionShare? card) async {
+  Future<void> _install(ExtensionShare? card, PublishedExtension? draft) async {
     if (_request != null || widget.mine) return;
-    final draft = _draft;
-    final address = draft == null ? null : await _review();
-    if (!mounted || _request != null || (draft != null && address == null)) {
-      return;
-    }
     final request = DiscoverCancellation(isCurrent: () => mounted);
     setState(() {
       _request = request;
@@ -273,138 +401,194 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
     });
     try {
       if (draft != null) {
-        _installedPackage = await draft.install(
-          address!,
-          cancellation: request,
-          importer: widget.importer,
-        );
+        await draft.install(cancellation: request, fetch: widget.fetch);
       } else {
         await card!.install(cancellation: request, importer: widget.importer);
       }
-    } on UrlSourceImportException catch (error) {
-      _error = urlSourceErrorMessage(error.code);
-    } on FormatException {
-      _error = t(
-        'Comprueba la dirección HTTPS del catálogo.',
-        'Check the catalog HTTPS address.',
-      );
-    } catch (_) {
-      _error = t(
-        'No se pudo instalar. Comprueba la fuente y si ya existe una copia.',
-        'Installation failed. Check the site and any existing copy.',
-      );
+    } catch (error) {
+      if (request.cancelled) return;
+      _error = switch (error) {
+        UrlSourceImportException(
+          code: 'empty_catalog' || 'no_episodes' || 'unsupported',
+        ) =>
+          t(
+            'Eri no pudo extraer el catálogo. Revisa la dirección.',
+            'Eri could not read the catalog. Check the address.',
+          ),
+        UrlSourceImportException(code: 'blocked') => t(
+          'El sitio ha bloqueado la consulta.',
+          'The site blocked this request.',
+        ),
+        FormatException() => t(
+          'La copia no coincide con la versión compartida. No se instaló.',
+          'The copy did not match the shared version. Nothing was installed.',
+        ),
+        ExtensionAlreadyInstalled() => t(
+          'Ya existe una copia en este equipo.',
+          'A copy already exists on this device.',
+        ),
+        _ => t(
+          'No se pudo instalar. Revisa la fuente e inténtalo de nuevo.',
+          'Installation failed. Check the source and try again.',
+        ),
+      };
     } finally {
-      if (mounted) setState(() => _request = null);
+      if (mounted && identical(_request, request)) {
+        setState(() => _request = null);
+      }
     }
   }
+
+  Widget _actions(
+    ExtensionShare? card,
+    PublishedExtension? draft,
+  ) => ValueListenableBuilder<int>(
+    valueListenable: ExtensionUtils.runtimeChanges,
+    builder: (context, _, child) {
+      final theme = Theme.of(context);
+      final colors = theme.colorScheme;
+      final package = card?.extension.package ?? draft!.identifier;
+      if (ExtensionUtils.alreadyInstalled(package)) {
+        final active = ExtensionUtils.isEnabled(package);
+        return Row(
+          children: [
+            Icon(
+              active ? Icons.check_circle_rounded : Icons.pause_circle_outline,
+              color: colors.secondary,
+              size: 18,
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                active
+                    ? t('Ya instalada', 'Installed')
+                    : t(
+                        'Ya instalada. Actívala en Extensiones.',
+                        'Installed. Enable it in Extensions.',
+                      ),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.secondary,
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+      final busy = _request != null;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (draft != null) ...[
+            Text(
+              t(
+                'Eri descargará y verificará el código de esta versión antes de activarla.',
+                'Eri will download and verify this version’s code before enabling it.',
+              ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (card?.source != null) ...[
+            Text(
+              t(
+                'Instala solo si confías en este sitio. Eri comprobará el catálogo.',
+                'Only install if you trust this site. Eri will check its catalog.',
+              ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (_error != null) ...[
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(11),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+              minimumSize: const Size(0, 40),
+            ),
+            onPressed: busy ? null : () => _install(card, draft),
+            icon: busy
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.download_rounded, size: 19),
+            label: Text(
+              busy
+                  ? t('Comprobando…', 'Checking…')
+                  : _error == null
+                  ? t('Instalar', 'Install')
+                  : t('Reintentar', 'Retry'),
+            ),
+          ),
+        ],
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) => FutureBuilder<ExtensionShare?>(
     future: _preview,
     builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const LinearProgressIndicator();
+      final draft = PublishedExtension.read(widget.wire);
+      if (draft == null && snapshot.connectionState != ConnectionState.done) {
+        return const SizedBox(
+          width: 352,
+          height: 94,
+          child: Center(child: CircularProgressIndicator()),
+        );
       }
-      final card = snapshot.data;
-      final draft = _draft;
+      final card = draft == null ? snapshot.data : null;
       if (card == null && draft == null) {
-        return Text(
-          t(
-            'Extensión no disponible o sin verificar.',
-            'Unavailable or unverified extension.',
+        return Container(
+          constraints: const BoxConstraints(maxWidth: 352),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              const Icon(Icons.extension_off_rounded, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  t(
+                    'No se pudo verificar la extensión. Pide que te la vuelvan a compartir desde Eri actualizada.',
+                    'Unable to verify this extension. Ask the sender to share it again from an updated Eri.',
+                  ),
+                ),
+              ),
+              if (widget.time != null)
+                Text(
+                  widget.time!,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+            ],
           ),
         );
       }
-      final theme = Theme.of(context);
-      final colors = theme.colorScheme;
-      return Container(
-        constraints: const BoxConstraints(maxWidth: 340),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.outlineVariant),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (draft != null)
-              _Preview.catalog(draft, es: widget.es)
-            else
-              _Preview(card!, es: widget.es),
-            if (!widget.mine) ...[
-              const Divider(height: 22),
-              ValueListenableBuilder<int>(
-                valueListenable: ExtensionUtils.runtimeChanges,
-                builder: (context, _, child) {
-                  final package = card?.extension.package ?? _installedPackage;
-                  if (package != null &&
-                      ExtensionUtils.alreadyInstalled(package)) {
-                    return Row(
-                      children: [
-                        Icon(
-                          Icons.check_circle_outline,
-                          size: 18,
-                          color: colors.primary,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(child: Text(t('Ya instalada', 'Installed'))),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (draft != null || card?.source != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            draft != null
-                                ? t(
-                                    'Esta edición requiere una URL que tú elijas.',
-                                    'Choose your own URL in this edition.',
-                                  )
-                                : t(
-                                    'Instala solo si confías en el sitio.',
-                                    'Only install if you trust this site.',
-                                  ),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            _error!,
-                            style: TextStyle(color: colors.error),
-                          ),
-                        ),
-                      FilledButton.icon(
-                        onPressed: _request == null
-                            ? () => _install(card)
-                            : null,
-                        icon: _request == null
-                            ? const Icon(Icons.download_rounded, size: 19)
-                            : const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                        label: Text(
-                          _request == null
-                              ? t('Instalar', 'Install')
-                              : t('Comprobando…', 'Checking…'),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ],
-        ),
+      return _Preview(
+        card: card,
+        draft: draft,
+        es: widget.es,
+        mine: widget.mine,
+        time: widget.time,
+        footer: widget.mine ? null : _actions(card, draft),
       );
     },
   );

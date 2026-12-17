@@ -102,6 +102,18 @@ class ExtensionShare {
       if (pinned != text && renamed != text) throw _invalid;
       return _bundled(row, pinned);
     }
+    if (isStoreEdition) {
+      // A verified installation can be forwarded, but no edited script can.
+      final wire = _encode([
+        'catalog',
+        ext.package,
+        ext.version,
+        _digest(text),
+      ]);
+      if (PublishedExtension.read(wire) != null) {
+        return ExtensionShare._(ext, wire, text);
+      }
+    }
     if (!ext.package.startsWith('urlsource.')) throw _invalid;
     final header = RegExp(
       r'^const sourceUrl = ("[^\r\n]+");\nconst sourceName = ("[^\r\n]*");',
@@ -285,15 +297,22 @@ class ExtensionShare {
   }
 }
 
-/// A desktop message cannot select a website, a display name or executable
-/// code for Store. Only an explicit URL typed by the recipient is imported.
-class SharedCatalogDraft {
-  const SharedCatalogDraft._(this.identifier, this.version);
+typedef ReleaseReader =
+    Future<String> Function(
+      String address, {
+      DiscoverCancellation? cancellation,
+    });
 
-  final String identifier, version;
+/// Store has no bundled providers. The receipt pins package, version and SHA
+/// together. It is not a URL or a signature made by the sender. Only explicit
+/// installation may retrieve the matching release file. Never follow main.
+class PublishedExtension {
+  const PublishedExtension._(this.identifier, this.version, this.digest);
 
-  // Authenticate full legacy messages only. No provider names, domains,
-  // package lookup, suggested addresses or site-specific rules are bundled.
+  final String identifier, version, digest;
+  static const _release =
+      'https://raw.githubusercontent.com/SkContreras/eri/c9a80687905f894855532d6e03fb81f912cf7ac4';
+  // Desktop 0.1.18 and 0.1.19 have identical non-adult receipts.
   static const _legacyMessages = {
     '54b06ae1626176fbd596e9bd8005df21ef7e90b531228855b5d2cc8e48d43060',
     '9bccd00a74dd3d198226f36918d1897577e98b6e2a2d50f7c2da5930309802f4',
@@ -305,49 +324,119 @@ class SharedCatalogDraft {
     '0b4ef9337412ceaf273cd73912230a8ceed7c987550ec53f1503d9407f003501',
   };
 
-  static SharedCatalogDraft? read(String wire) {
+  static PublishedExtension? read(String wire) {
     if (!isStoreEdition ||
         wire.length > 1000 ||
-        !wire.startsWith(ExtensionShare.prefix)) {
+        !_legacyMessages.contains(ExtensionShare._digest(wire)))
       return null;
-    }
     final parts = ExtensionShare._decode(wire);
     if (parts == null ||
         parts.first != 'catalog' ||
-        !_legacyMessages.contains(ExtensionShare._digest(wire))) {
+        !ExtensionUtils.validPackage(parts[1]))
       return null;
-    }
-    return SharedCatalogDraft._(parts[1], parts[2]);
+    return PublishedExtension._(parts[1], parts[2], parts[3]);
   }
 
-  Future<String> install(
-    String address, {
-    required DiscoverCancellation cancellation,
-    UrlSourceImporter importer = const UrlSourceImporter(),
+  Future<String> verifiedScript(
+    DiscoverCancellation cancellation, {
+    ReleaseReader fetch = PublicSourcePage.readScript,
   }) async {
     cancellation.throwIfCancelled();
-    final uri = ExtensionShare._publicSite(
-      normalizeUrlSource(address).toString(),
-    );
-    final canonical = Uri(scheme: 'https', host: uri.host, path: '/');
-    if (ExtensionUtils.alreadyInstalled(
-      urlSourcePackage(canonical.toString()),
-    )) {
-      throw const ExtensionAlreadyInstalled();
-    }
-    final source = await importer.prepare(
-      uri.toString(),
+    final script = await fetch(
+      '$_release/extensions/$identifier.js',
       cancellation: cancellation,
     );
-    if (source.kind != UrlSourceKind.catalog) {
-      throw const UrlSourceImportException('empty_catalog');
+    cancellation.throwIfCancelled();
+    return ExtensionRepository.verifiedScript(
+      package: identifier,
+      version: version,
+      adult: false,
+      digest: digest,
+      bytes: utf8.encode(script),
+    );
+  }
+
+  Future<void> install({
+    required DiscoverCancellation cancellation,
+    ReleaseReader fetch = PublicSourcePage.readScript,
+  }) async {
+    cancellation.throwIfCancelled();
+    if (ExtensionUtils.packageExists(identifier)) {
+      throw const ExtensionAlreadyInstalled();
     }
+    final script = await verifiedScript(cancellation, fetch: fetch);
     await ExtensionUtils.installValidatedScript(
-      source.script,
+      script,
       cancellation: cancellation,
       onlyIfAbsent: true,
       expectedDigest: null,
     );
-    return source.package;
+  }
+
+  /// Optional lookup for a manually entered homepage. Only the fixed release
+  /// manifest goes over the network. The user's URL stays local and cannot
+  /// supply a download path. Never use this for a custom chat source.
+  static bool canMatch(Uri site) =>
+      isStoreEdition &&
+      site.scheme == 'https' &&
+      !site.hasPort &&
+      !site.authority.contains('@') &&
+      !site.hasQuery &&
+      !site.hasFragment &&
+      site.path == '/' &&
+      PublicSourcePage.validUri(site);
+
+  static Future<UrlSourceImport?> forHomepage(
+    Uri site,
+    DiscoverCancellation cancellation, {
+    ReleaseReader fetch = PublicSourcePage.readScript,
+  }) async {
+    if (!canMatch(site)) return null;
+    cancellation.throwIfCancelled();
+    final index = await fetch(
+      '$_release/index.json',
+      cancellation: cancellation,
+    );
+    cancellation.throwIfCancelled();
+    if (ExtensionShare._digest(index) !=
+        '755845fecf165a13b3177aeca8686392bec94a5addcfba5ef2916f567b409803') {
+      throw const FormatException('Release manifest checksum mismatch');
+    }
+    bool matches(String address) {
+      final uri = Uri.parse(address);
+      return uri.scheme == 'https' &&
+          !uri.hasPort &&
+          (uri.host == site.host || 'www.${uri.host}' == site.host);
+    }
+
+    for (final row
+        in (jsonDecode(index) as List).cast<Map<String, dynamic>>()) {
+      if (!matches(row['webSite'] as String) ||
+          row['nsfw'].toString() == 'true')
+        continue;
+      final receipt = read(
+        ExtensionShare._encode([
+          'catalog',
+          row['package'] as String,
+          row['version'] as String,
+          row['sha256'] as String,
+        ]),
+      );
+      if (receipt == null) continue;
+      final script = await receipt.verifiedScript(cancellation, fetch: fetch);
+      final ext = ExtensionUtils.parseExtension(script);
+      if (!matches(ext.webSite)) throw ExtensionShare._invalid;
+      final existing = await ExtensionUtils.installedDigest(ext.package);
+      cancellation.throwIfCancelled();
+      return UrlSourceImport(
+        script: script,
+        name: ext.name,
+        package: ext.package,
+        kind: UrlSourceKind.catalog,
+        itemCount: 0,
+        existingDigest: existing,
+      );
+    }
+    return null;
   }
 }

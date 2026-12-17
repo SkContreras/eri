@@ -195,6 +195,7 @@ class _ConversationState extends State<Conversation>
     String message,
     bool mine,
     ColorScheme scheme,
+    String? time,
   ) sync* {
     Widget plain(String text) => SelectableText(
       text,
@@ -208,6 +209,7 @@ class _ConversationState extends State<Conversation>
       yield SharedExtensionCard(
         key: ValueKey(text),
         wire: text,
+        time: time,
         es: widget.es,
         mine: mine,
       );
@@ -296,6 +298,12 @@ class _ConversationState extends State<Conversation>
                       final time = DateTime.tryParse(
                         row['at'] as String,
                       )?.toLocal();
+                      final extension = ExtensionShare.isReference(
+                        message.trim(),
+                      );
+                      final clock = time == null
+                          ? null
+                          : TimeOfDay.fromDateTime(time).format(context);
                       return Align(
                         key: mine
                             ? null
@@ -316,26 +324,28 @@ class _ConversationState extends State<Conversation>
                                 ? Alignment.centerRight
                                 : Alignment.centerLeft,
                             child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(17),
-                                color: mine
-                                    ? scheme.primaryContainer
-                                    : scheme.surfaceContainerHighest,
-                              ),
+                              decoration: extension
+                                  ? null
+                                  : BoxDecoration(
+                                      borderRadius: BorderRadius.circular(17),
+                                      color: mine
+                                          ? scheme.primaryContainer
+                                          : scheme.surfaceContainerHighest,
+                                    ),
                               margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 9,
-                              ),
+                              padding: extension
+                                  ? EdgeInsets.zero
+                                  : const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 9,
+                                    ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  ..._message(message, mine, scheme),
-                                  if (time != null)
+                                  ..._message(message, mine, scheme, clock),
+                                  if (!extension && clock != null)
                                     Text(
-                                      TimeOfDay.fromDateTime(
-                                        time,
-                                      ).format(context),
+                                      clock,
                                       style: Theme.of(context)
                                           .textTheme
                                           .labelSmall

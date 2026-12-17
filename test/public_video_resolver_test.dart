@@ -64,6 +64,30 @@ void main() {
     );
   });
 
+  test(
+    'reads literal episode player lists without evaluating scripts or following download ads',
+    () {
+      final links = PublicVideoResolver.readPlayerLinks(
+        Uri.parse('https://tv.example/episode'),
+        r'''
+      <script>
+        var videos = [["A","https:\/\/player.example\/e\/123",0,0],
+          ["B","https://cdn.example/main.m3u8",0],["C","https://cdn.example/fallback.mp4"],
+          ["Ad","https://ad.example/download.zip"],["Local","https://127.0.0.1/embed/x"],
+          ["Bad","javascript:alert(1)"],["Private","https://me@tv.example/e/a"]];
+      </script>
+      <script>let videos = [["X", execute("https://bad.example/e/1")]];</script>
+      <script src="/external.js">var videos = [["X","https://bad.example/e/2"]];</script>
+    ''',
+      );
+      expect(links.map((u) => u.toString()), [
+        'https://player.example/e/123',
+        'https://cdn.example/main.m3u8',
+        'https://cdn.example/fallback.mp4',
+      ]);
+    },
+  );
+
   test('only desktop recognizes the MyTsumi action on its own host', () {
     const markup = '''
       <a id="mytsumi-intro-play" href="/container.php?id=1&amp;open=1">Abrir</a>
@@ -73,7 +97,9 @@ void main() {
         Uri.parse('https://mytsumi.com/container.php?id=1'),
         markup,
       ).map((uri) => uri.toString()),
-      isStoreEdition ? isEmpty : ['https://mytsumi.com/container.php?id=1&open=1'],
+      isStoreEdition
+          ? isEmpty
+          : ['https://mytsumi.com/container.php?id=1&open=1'],
     );
     expect(
       PublicVideoResolver.readPlayerLinks(
