@@ -11,6 +11,7 @@ class HlsBandwidthPolicy {
   HlsBandwidthPolicy({required this.stability});
 
   final bool stability;
+  int get upgradeReserve => stability ? 20 : 15;
   int _slow = 0, _stalls = 0, _fast = 0, _age = 0;
   int? _lastRefill;
   double? _previous, _rate;
@@ -87,7 +88,7 @@ class HlsBandwidthPolicy {
     final repeated = refill && last != null && _age - last >= 3 && _age - last <= 40;
     if (refill && (last == null || _age - last >= 3)) _lastRefill = _age;
 
-    if (seconds < (stability ? 20 : 15) || _age < (stability ? 20 : 12)) return null;
+    if (seconds < upgradeReserve || _age < (stability ? 20 : 12)) return null;
     return (fast && _fast >= 3) || repeated ? next : null;
   }
 }
@@ -108,8 +109,10 @@ class EpisodeHlsAdaptation {
   final HlsBandwidthPolicy _policy;
   final _programs = <int, _Program>{};
   int? _current, _previous;
-  Duration _switchPosition = Duration.zero;
+  Duration _switchPosition = Duration.zero, _lastProgress = Duration.zero;
   int _waiting = 0;
+  int _fullSamples = 0;
+  bool _coasting = false;
   bool _disabled = false;
   bool get ready => !_disabled && _current != null;
   bool get belowMaximum => ready && _rates.last > _current!;
@@ -147,6 +150,24 @@ class EpisodeHlsAdaptation {
     _lastSample = null;
     _previous = null;
     _waiting = 0;
+    _fullSamples = 0;
+    _coasting = false;
+  }
+
+  // Some mpv builds only honor hysteresis on the byte limit, so at the
+  // time limit they read exactly one second per second, even on a fast link.
+  // If the cache stays pinned, let it drain to the upgrade reserve, then
+  // restore the normal target and measure an actual refill. No extra requests.
+  int prefetchLimit(int target, double? ahead, double rate) {
+    final reserve = (_policy.upgradeReserve * rate).ceil();
+    if (!belowMaximum || ahead == null || ahead <= reserve + rate || target <= reserve) {
+      _fullSamples = 0;
+      _coasting = false;
+    } else if (!_coasting) {
+      _fullSamples = ahead >= target - 1.5 * rate ? _fullSamples + 1 : 0;
+      _coasting = _fullSamples >= 3;
+    }
+    return _coasting ? reserve : target;
   }
 
   Future<String> _read(String key) => native.getProperty(key, waitForInitialization: false);
@@ -259,7 +280,7 @@ class EpisodeHlsAdaptation {
     reset();
     _current = target;
     _previous = old;
-    _switchPosition = position;
+    _switchPosition = _lastProgress = position;
   }
 
   Future<void> sample(
@@ -302,7 +323,12 @@ class EpisodeHlsAdaptation {
             !state.buffering) {
           _previous = null;
         } else {
-          if (++_waiting >= 3 && active()) {
+          // Loading the new audio and video can take several samples.
+          // Only count consecutive stalls, not time spent making progress.
+          if (state.position > _lastProgress) {
+            _lastProgress = state.position;
+            _waiting = 0;
+          } else if (++_waiting >= 3 && active()) {
             // A selected track may still have unusable segments. Return to
             // the last working pair once, before normal server failover.
             _disabled = true;

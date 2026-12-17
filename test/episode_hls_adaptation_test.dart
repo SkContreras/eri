@@ -223,6 +223,54 @@ void main() {
       expect(native.writes.where((e) => e.endsWith('/vid=2')), hasLength(1));
     });
 
+    test('buffering with forward progress does not roll back a working downshift', () async {
+      await tick();
+      await tick();
+      expect(native.properties['vid'], '2');
+      for (final ms in [0, 83, 625, 625, 625, 1200]) {
+        await tick(
+          playing.copyWith(
+            position: playing.position + Duration(milliseconds: ms),
+            buffering: true,
+          ),
+        );
+      }
+      await tick(playing.copyWith(position: const Duration(seconds: 14)));
+      expect(native.properties['vid'], '2');
+      expect(native.properties['aid'], '9');
+      expect(native.writes, isNot(contains('file-local-options/vid=3')));
+    });
+
+    test('a player that continuously tops up a full cache gets distinct refill cycles', () async {
+      for (final manage in [true, false]) {
+        native = _Native();
+        session = EpisodeBufferSession(native, SourceMode.auto, manageCache: manage);
+        await tick();
+        await tick();
+        expect(native.properties['vid'], '2');
+        native.properties.addAll({'demuxer-cache-duration': '25', 'cache-speed': '120000'});
+        var second = 13;
+        Future<void> sample() => tick(playing.copyWith(position: Duration(seconds: second++)));
+        for (var cycle = 0; cycle < 2; cycle++) {
+          for (var i = 0; i < 3; i++) {
+            await sample();
+          }
+          expect(native.properties['cache-secs'], '15');
+          for (var ahead = 24; ahead >= 16; ahead--) {
+            native.properties['demuxer-cache-duration'] = '$ahead';
+            await sample();
+          }
+          expect(native.properties['cache-secs'], '25');
+          expect(native.properties['vid'], '2');
+          native.properties['demuxer-cache-duration'] = '25';
+        }
+        await sample();
+        expect(native.properties['vid'], '3');
+        expect(native.properties['aid'], '6');
+        expect(native.properties['cache-secs'], '25');
+      }
+    });
+
     test('restores a selected but frozen variant before server failover', () async {
       for (var i = 0; i < 8; i++) {
         await tick();

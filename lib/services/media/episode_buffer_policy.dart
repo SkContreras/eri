@@ -9,7 +9,7 @@ import 'package:media_kit/media_kit.dart';
 enum EpisodeLink { unknown, fast, fragile }
 
 /// Limits apply to compressed packets, not decoder or GPU surfaces.
-Map<String, String> episodeBufferPolicy(SourceMode mode, [EpisodeLink link = EpisodeLink.unknown]) {
+({int mib, int back, int target, String wait}) _cacheLimits(SourceMode mode, EpisodeLink link) {
   final (ahead, back, seconds) = switch (mode) {
     SourceMode.data => (12, 3, 10),
     SourceMode.stability => (64, 8, 45),
@@ -25,6 +25,11 @@ Map<String, String> episodeBufferPolicy(SourceMode mode, [EpisodeLink link = Epi
     ),
     EpisodeLink.unknown => (ahead, seconds, '0.75'),
   };
+  return (mib: mib, back: back, target: target, wait: wait);
+}
+
+Map<String, String> episodeBufferPolicy(SourceMode mode, [EpisodeLink link = EpisodeLink.unknown]) {
+  final (:mib, :back, :target, :wait) = _cacheLimits(mode, link);
   return {
     'cache-on-disk': 'no',
     'demuxer-max-bytes': (mib * 1024 * 1024).toString(),
@@ -284,7 +289,7 @@ class EpisodeBufferSession {
         );
       }
       if (!current()) return;
-      final seconds = _adaptive?.ready == true ? _prefetchTarget(state.rate) : null;
+      final seconds = _adaptive?.ready == true ? _prefetchTarget(state.rate, ahead) : null;
       if (seconds != _hlsSeconds || (manageCache && before != _cacheLink)) {
         _hlsSeconds = seconds;
         await _apply(current);
@@ -298,13 +303,18 @@ class EpisodeBufferSession {
 
   // Never shrink a healthy multivariant stream below the upgrade gate.
   // Targets are effective viewing seconds. Packet byte caps still apply.
-  int _prefetchTarget(double rate) {
+  int _prefetchTarget(double rate, double? ahead) {
     final seconds = switch (mode) {
       SourceMode.data => 20,
       SourceMode.stability => 30,
       _ => _bandwidth.link == EpisodeLink.fragile ? 30 : 25,
     };
-    return (seconds * rate).ceil().clamp(1, 90);
+    var target = (seconds * rate).ceil().clamp(1, 90);
+    if (manageCache) {
+      final base = _cacheLimits(mode, _cacheLink).target;
+      if (target < base) target = base;
+    }
+    return _adaptive!.prefetchLimit(target, ahead, rate);
   }
 
   EpisodeLink get _cacheLink => _bandwidth.link == EpisodeLink.fast && _adaptive?.ready == true
@@ -317,11 +327,7 @@ class EpisodeBufferSession {
     if (target != null) {
       // On platforms with engine-owned cache limits scope the time goal to
       // this file only. Desktop also keeps its longer stability preset.
-      if (!manageCache) {
-        policy['file-local-options/cache-secs'] = '$target';
-      } else if (int.parse(policy['cache-secs']!) < target) {
-        policy['cache-secs'] = '$target';
-      }
+      policy[manageCache ? 'cache-secs' : 'file-local-options/cache-secs'] = '$target';
     }
     for (final entry in policy.entries) {
       if (!current()) return;
