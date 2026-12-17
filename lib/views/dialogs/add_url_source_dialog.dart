@@ -256,11 +256,9 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(isStoreEdition
-                ? (Localizations.localeOf(context).languageCode == 'es'
-                    ? 'Pega un catálogo público o un enlace MP4 o HLS. Eri detecta el formato automáticamente. Usa solo fuentes autorizadas.'
-                    : 'Paste a public catalog or an MP4 or HLS link. Eri detects the format automatically. Use only authorized sources.')
-                : 'extension.add-source.help'.i18n),
+      Text((isStoreEdition
+          ? 'extension.add-source.store-help'
+          : 'extension.add-source.help').i18n),
       const SizedBox(height: 16),
       PlatformWidget(
         androidWidget: TextField(

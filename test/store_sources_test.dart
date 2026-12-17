@@ -73,7 +73,10 @@ void main() {
       expect(script, isNot(contains('animeflv.at')));
       expect(script, isNot(contains('__ERI_SOURCE_URL__')));
       final extension = ExtensionUtils.parseExtension(script);
+      expect(script, isNot(contains('\r')));
       expect(await ExtensionApproval.permits(extension, script), isTrue);
+      final windowsCopy = script.replaceAll('\n', '\r\n');
+      expect(await ExtensionApproval.permits(extension, windowsCopy), isTrue);
       expect(
         await ExtensionApproval.permits(extension, '$script\n// edit'),
         isFalse,

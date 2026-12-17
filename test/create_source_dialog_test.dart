@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -83,6 +84,10 @@ void main() {
       await _app(tester, const ExtensionPage());
       expect(find.text('Agregar fuente'), findsOneWidget);
       expect(find.text('Crear fuente'), findsOneWidget);
+      if (isStoreEdition) {
+        expect(find.text('Repositorio de extensiones'), findsNothing);
+        expect(find.text('Condiciones del servicio'), findsOneWidget);
+      }
       await tester.tap(find.byKey(const Key('create-source')));
       await tester.pumpAndSettle();
       final field = tester.widget<CodeField>(find.byType(CodeField));

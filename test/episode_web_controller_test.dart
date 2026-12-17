@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'dart:async';
 import 'dart:io';
@@ -57,7 +58,13 @@ void main() {
       await tester.pump();
       await tester.pump();
       final opened = calls.singleWhere((c) => c.method == 'open').arguments as Map;
-      expect(Uri.parse(opened['url'] as String).queryParameters['s'], 'One Piece');
+      final page = Uri.parse(opened['url'] as String);
+      if (isStoreEdition) {
+        // Never forward a title to a guessed search route on an external site.
+        expect(page.toString(), 'https://animeyt.cc/');
+      } else {
+        expect(page.queryParameters['s'], 'One Piece');
+      }
       expect(opened['mode'], 'temporary');
       expect(PlaybackIsolation.shared.episodeReserved, isTrue);
       Future<void> fire(String kind, String data) async {

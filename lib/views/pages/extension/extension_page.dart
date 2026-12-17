@@ -351,16 +351,18 @@ class _ExtensionPageState extends State<ExtensionPage> {
                       title: 'common.no-extension'.i18n,
                       description: 'home.sources-hint'.i18n,
                       action: isStoreEdition
-                          ? OutlinedButton.icon(
-                              icon: const Icon(Icons.add_link, size: 18),
-                              onPressed: _addSource,
-                              label: Text('extension.add-source.title'.i18n),
+                          ? TextButton.icon(
+                              icon: const Icon(Icons.policy_outlined, size: 18),
+                              onPressed: () => ExternalBrowserService.open(
+                                Uri.parse(serviceTermsUrl),
+                              ),
+                              label: Text('extension.add-source.terms'.i18n),
                             )
                           : OutlinedButton.icon(
-                        icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                        onPressed: () => router.push('/extension_repo'),
-                        label: Text('common.extension-repo'.i18n),
-                      ),
+                              icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                              onPressed: () => router.push('/extension_repo'),
+                              label: Text('common.extension-repo'.i18n),
+                            ),
                     )
                   : _installedExtensions(c.extensions.values.toList(growable: false)),
             ),

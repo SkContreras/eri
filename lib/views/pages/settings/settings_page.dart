@@ -1271,7 +1271,7 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsTile(
             title: _t('Condiciones del servicio', 'Terms of service'),
             buildSubtitle: () => _t('Uso de fuentes y denuncias de contenido', 'Source rules and content reports'),
-            onTap: () => _openLink(Uri.parse('https://skcontreras.github.io/eri/condiciones/')),
+            onTap: () => _openLink(Uri.parse(serviceTermsUrl)),
           ),
         if (!isStoreEdition) SettingsSwitchTile(
           title: 'settings.nsfw'.i18n,

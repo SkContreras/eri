@@ -1,2 +1,4 @@
 extensions/*.js text eol=lf
 index.json text eol=lf
+assets/js/url_source_adapter.js text eol=lf
+assets/desktop/site_rules.js text eol=lf
