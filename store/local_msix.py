@@ -57,7 +57,7 @@ FORBIDDEN = (
     b'tioanime.com', b'tiohentai.com', b'hentaila.com', b'jkanime.net', b'katanime.net',
     b'animeav1.com', b'animefenix.vip', b'animex.one', b'1024terabox.com', b'animeyt.cc',
     b'mangadex.org', b'anime-jl.net', b'animed23.com', b'latanime.org', b'animeflv.at',
-    b'animeflv.net', b'cuevana3n.pro', b'animed23.online', b'mytsumi.com',
+    b'animeflv.net', b'cuevana3n.pro', b'animed23.online', b'mytsumi', b'ok.ru',
 )
 
 
@@ -92,6 +92,11 @@ def checked_name(entry, seen):
             (relative.endswith('.js') and relative not in {
                 'assets/js/cryptojs.min.js', 'assets/js/jsencrypt.min.js',
                 'assets/js/md5.min.js', 'assets/js/url_source_adapter.js',
+                # Flutter bundles these runtime assets even on Windows.
+                'packages/flutter_inappwebview_web/assets/web/web_support.js',
+                'packages/media_kit/assets/web/hls1.4.10.js',
+                'packages/quickjs_engine/assets/js/fetch.js',
+                'packages/wakelock_plus/assets/no_sleep.js',
             })):
         raise ValueError(f'Componente inesperado en la edición Store: {name}')
     seen.add(name.lower())

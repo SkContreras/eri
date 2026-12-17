@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_parse_pool.dart';
@@ -63,7 +64,7 @@ void main() {
     );
   });
 
-  test('follows the public MyTsumi player action on its own host', () {
+  test('only desktop recognizes the MyTsumi action on its own host', () {
     const markup = '''
       <a id="mytsumi-intro-play" href="/container.php?id=1&amp;open=1">Abrir</a>
     ''';
@@ -72,7 +73,7 @@ void main() {
         Uri.parse('https://mytsumi.com/container.php?id=1'),
         markup,
       ).map((uri) => uri.toString()),
-      ['https://mytsumi.com/container.php?id=1&open=1'],
+      isStoreEdition ? isEmpty : ['https://mytsumi.com/container.php?id=1&open=1'],
     );
     expect(
       PublicVideoResolver.readPlayerLinks(
@@ -83,7 +84,7 @@ void main() {
     );
   });
 
-  test('reads named HLS metadata published by the OK.ru player', () {
+  test('only desktop reads the OK.ru player metadata', () {
     const stream = 'https://cdn.example/public.m3u8?video=1';
     final options = jsonEncode({
       'flashvars': {
@@ -96,7 +97,7 @@ void main() {
         Uri.parse('https://ok.ru/videoembed/1'),
         content,
       ),
-      [Uri.parse(stream)],
+      isStoreEdition ? isEmpty : [Uri.parse(stream)],
     );
     expect(
       PublicVideoResolver.readPlayerLinks(

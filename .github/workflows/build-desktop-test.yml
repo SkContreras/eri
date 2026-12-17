@@ -21,6 +21,7 @@ on:
       - 'store/episode_web_policy.h'
       - 'test/store_episode_web_policy.test.cjs'
       - 'test/store_sources_test.dart'
+      - 'test/public_video_resolver_test.dart'
       - 'store/test_desktop_msix.py'
       - 'store/package.py'
       - 'scripts/**'

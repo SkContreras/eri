@@ -6,6 +6,7 @@ import 'package:jiruhub/services/profiles/profile_sync.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'package:jiruhub/diagnostics/episode_web_probe.dart';
+import 'package:jiruhub/edition.dart';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse, AppExitType;
 import 'package:desktop_multi_window/desktop_multi_window.dart';
@@ -42,7 +43,8 @@ import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/app_resources.dart';
 
 void main(List<String> args) async {
-  if (args.contains('--episode-web-probe') && Platform.environment['SAMEERI_WEB_TEST'] == '1') {
+  if (!isStoreEdition && args.contains('--episode-web-probe') &&
+      Platform.environment['SAMEERI_WEB_TEST'] == '1') {
     WidgetsFlutterBinding.ensureInitialized();
     await runEpisodeWebProbe();
     return;

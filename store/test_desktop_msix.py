@@ -82,6 +82,8 @@ class DesktopPackageTest(unittest.TestCase):
             ('data/flutter_assets/extensions/catalog.js', b'code'),
             ('data/flutter_assets/assets/desktop/site_rules.js', b'code'),
             ('data/flutter_assets/assets/js/unreviewed.js', b'code'),
+            ('data/flutter_assets/packages/media_kit/assets/web/unreviewed.js', b'code'),
+            ('data/flutter_assets/packages/quickjs_engine/assets/js/fetch.js', b'mytsumi.com'),
         ]:
             with self.subTest(name=name), patch.dict(self.body, {name:body}):
                 self.write()
