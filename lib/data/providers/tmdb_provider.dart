@@ -7,7 +7,7 @@ import 'package:jiruhub/data/services/season_resolver.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:tmdb_api/tmdb_api.dart';
 
-enum TmdbCredentialCheck { missing, invalidFormat, accepted, rejected, rateLimited, unavailable }
+enum TmdbCredentialCheck { missing, invalidFormat, accepted, rejected, rateLimited, notConfigured, unavailable }
 
 typedef TmdbChoice=({int id,String type,String title,String? date,String? poster,int score});
 class TmdbApi {
@@ -18,7 +18,7 @@ class TmdbApi {
   ));
   static final _images = Images();
 
-  static Future<TmdbCredentialCheck> checkCredential(Object? value) async {
+  static Future<TmdbCredentialCheck> checkCredential(Object? value, {Dio? client}) async {
     if (value == null || value is String && value.trim().isEmpty) {
       return TmdbCredentialCheck.missing;
     }
@@ -26,12 +26,14 @@ class TmdbApi {
     if (credential == null) return TmdbCredentialCheck.invalidFormat;
 
     try {
-      final response = await credential.get<Map<String, dynamic>>(
-        _dio, 'configuration');
+      final response = await credential.get<dynamic>(
+        client ?? _dio, 'configuration');
+      if (response.data is! Map) return TmdbCredentialCheck.unavailable;
       return response.statusCode == 200 && response.data?['images'] is Map
           ? TmdbCredentialCheck.accepted : TmdbCredentialCheck.unavailable;
     } on DioException catch (error) {
       return switch (error.response?.statusCode) {
+        404 || 503 when value == TmdbCredential.managed => TmdbCredentialCheck.notConfigured,
         401 || 403 => TmdbCredentialCheck.rejected,
         429 => TmdbCredentialCheck.rateLimited,
         _ => TmdbCredentialCheck.unavailable,

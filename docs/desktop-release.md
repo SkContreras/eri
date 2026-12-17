@@ -1,6 +1,6 @@
 # Publicar Sameeri para Linux y Windows
 
-**0.1.19+17** usa la publicación automática al incrementar la versión estable en `main`. La excepción de publicación manual de 0.1.18 se conserva en `MANUAL_ONLY` del [script de publicación](../scripts/publish-desktop-release.py).
+**0.1.20+18** usa la publicación automática al incrementar la versión estable en `main`. La excepción de publicación manual de 0.1.18 se conserva en `MANUAL_ONLY` del [script de publicación](../scripts/publish-desktop-release.py).
 
 La validación de [Microsoft Store](microsoft-store.md) compila su propio ZIP de Windows sin extensiones preinstaladas. Comprueba el MSIX con una identidad temporal y lo elimina. La identidad del publicador permanece en su equipo.
 

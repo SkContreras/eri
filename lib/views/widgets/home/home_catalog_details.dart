@@ -15,10 +15,18 @@ import 'package:jiruhub/views/widgets/home/announced_anime_dialog.dart';
 /// and never initiate provider requests from their information card.
 class HomeCatalogDetails extends StatefulWidget {
   const HomeCatalogDetails({
-    super.key, required this.item, this.findSource, this.announcement, this.dynamicLighting = true,
+    super.key,
+    required this.item,
+    this.findSource,
+    this.onSearch,
+    this.addSource,
+    this.announcement,
+    this.dynamicLighting = true,
   });
 
   final bool dynamicLighting;
+  final VoidCallback? onSearch;
+  final Future<bool?> Function(BuildContext context)? addSource;
 
   final Featured item;
   final Map<dynamic, dynamic>? announcement;
@@ -36,6 +44,23 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
 
   DiscoverCancellation? _search;
   bool _linkFailed = false;
+  bool _addedSource = false;
+  bool get _needsSource => !_addedSource && widget.addSource != null;
+
+  void _retry() {
+    final search = DiscoverCancellation();
+    setState(() => _search = search);
+    unawaited(_resolve(search));
+  }
+
+  Future<void> _addSource() async {
+    final saved = await widget.addSource!(context);
+    if (!mounted || saved != true || ModalRoute.of(context)?.isCurrent == false)
+      return;
+    _addedSource = true;
+    _retry();
+  }
+
   bool _expandedSynopsis = false;
 
   @override
@@ -56,7 +81,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
     } catch (_) {
       // The selected work remains visible when a provider fails to respond.
     }
-    if (!current() || ModalRoute.of(context)?.isCurrent == false) return;
+    if (!mounted || !current() || ModalRoute.of(context)?.isCurrent == false) return;
     if (source != null) {
       Navigator.of(context).pop(source);
     } else {
@@ -100,10 +125,7 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
       'TV' || 'OVA' || 'ONA' => item.artworkFormat,
       _ => null,
     };
-    final meta = [
-      if (format != null) format,
-      ...item.meta,
-    ];
+    final meta = [if (format != null) format, ...item.meta];
     return Theme(
       data: colors.materialTheme(Theme.of(context)),
       child: _premiere(meta),
@@ -339,16 +361,14 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
                   ),
                 )
               else
-                Icon(
-                  Icons.info_outline_rounded,
-                  color: _accent,
-                  size: 24,
-                ),
+                Icon(Icons.info_outline_rounded, color: _accent, size: 24),
               const SizedBox(width: 14),
               Expanded(
                 child: Text(
                   (checking
                           ? 'home.checking-sources'
+                          : _needsSource
+                          ? 'home.no-source'
                           : 'home.release-unavailable')
                       .i18n,
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(
@@ -393,13 +413,24 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
                   ),
                   label: Text(link.key),
                 ),
-              if (!checking)
-                TextButton.icon(
+              if (!checking && _needsSource)
+                FilledButton.icon(
+                  onPressed: _addSource,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text('extension.add-source.title'.i18n),
+                ),
+              if (!checking && !_needsSource && widget.onSearch != null)
+                FilledButton.icon(
                   onPressed: () {
-                    final search = DiscoverCancellation();
-                    setState(() => _search = search);
-                    unawaited(_resolve(search));
+                    Navigator.of(context).pop();
+                    widget.onSearch!();
                   },
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: Text('home.search-sources'.i18n),
+                ),
+              if (!checking && !_needsSource)
+                TextButton.icon(
+                  onPressed: _retry,
                   style: TextButton.styleFrom(foregroundColor: _accent),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: Text('search.retry'.i18n),

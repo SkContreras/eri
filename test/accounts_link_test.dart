@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
+import 'package:jiruhub/data/providers/tmdb_provider.dart';
 import 'package:jiruhub/services/accounts/anilist_oauth.dart';
 import 'package:jiruhub/services/accounts/credentials.dart';
 
@@ -96,12 +97,38 @@ void main() {
     expect(ring.items.length,1);
   });
 
+  test('TMDB only enables a working connection and distinguishes absent service and throttling', () async {
+    final client = Dio(BaseOptions(baseUrl: TmdbCredential.baseUrl));
+    addTearDown(() => client.close(force: true));
+    var code = 404;
+    Object body = 'Missing route';
+    client.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      final response = Response<dynamic>(requestOptions: request, statusCode: code, data: body);
+      if (code == 200) {
+        handler.resolve(response);
+      } else {
+        handler.reject(DioException(requestOptions: request, response: response));
+      }
+    }));
+    Future<TmdbCredentialCheck> check() => TmdbApi.checkCredential(TmdbCredential.managed, client: client);
+    expect(await check(), TmdbCredentialCheck.notConfigured);
+    expect(await TmdbApi.checkCredential('x.y.z', client: client), TmdbCredentialCheck.unavailable);
+    code = 503;
+    expect(await check(), TmdbCredentialCheck.notConfigured);
+    code = 429;
+    expect(await check(), TmdbCredentialCheck.rateLimited);
+    code = 200;
+    expect(await check(), TmdbCredentialCheck.unavailable);
+    body = {'images': {'secure_base_url': 'https://images.example/'}};
+    expect(await check(), TmdbCredentialCheck.accepted);
+  });
+
   test('managed TMDB never sends a client credential or query in the URL',() async {
     final dio=Dio(BaseOptions(baseUrl:TmdbCredential.baseUrl));
     late RequestOptions seen;
     dio.interceptors.add(InterceptorsWrapper(onRequest:(request,handler) {
       seen=request;
-      handler.resolve(Response<dynamic>(requestOptions:request,statusCode:200,data:{}));
+      handler.resolve(Response<dynamic>(requestOptions:request,statusCode:200,data:<String,dynamic>{}));
     }));
     await TmdbCredential.parse(TmdbCredential.managed)!.get<dynamic>(dio,'search/tv',query:{'query':'Luna'});
     expect(seen.method,'POST');

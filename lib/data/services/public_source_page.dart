@@ -77,6 +77,21 @@ abstract final class PublicSourcePage {
   static Future<String> readScript(String address) =>
       _read(address, script: true);
 
+  static const releaseRoot =
+      'https://raw.githubusercontent.com/SkContreras/eri/c9a80687905f894855532d6e03fb81f912cf7ac4';
+
+  /// Only the fixed HTTPS release may use the environment's proxy. No user
+  /// URLs, cookies, redirects or authentication headers are accepted here.
+  static Future<String> readRelease(String address, {DiscoverCancellation? cancellation}) async {
+    const prefix = '$releaseRoot/';
+    if (!address.startsWith(prefix) || address.contains('..') ||
+        !RegExp(r'^(?:index\.json|extensions/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\.js)$')
+            .hasMatch(address.substring(prefix.length))) {
+      throw const SourcePageException('blocked');
+    }
+    return _read(address, script: true, release: true, cancellation: cancellation);
+  }
+
   static Future<String> read(String address, {String? referer,
       DiscoverCancellation? cancellation, Duration timeout = const Duration(seconds: 8),
       bool allowLoopbackForTests = false,
@@ -85,7 +100,7 @@ abstract final class PublicSourcePage {
           timeout: timeout, allowLoopbackForTests: allowLoopbackForTests,
           lookupForTests: lookupForTests);
 
-  static Future<String> _read(String address, {String? referer, bool script = false,
+  static Future<String> _read(String address, {String? referer, bool script = false, bool release = false,
       DiscoverCancellation? cancellation, Duration timeout = const Duration(seconds: 8),
       bool allowLoopbackForTests = false,
       Future<List<InternetAddress>> Function(String)? lookupForTests}) async {
@@ -103,11 +118,12 @@ abstract final class PublicSourcePage {
         throw TimeoutException('Source page request timed out', timeout);
       }
     }
-    final client = HttpClient()
-      ..connectionTimeout = timeout
-      ..connectionFactory = (uri, host, port) => _connect(uri, host, port,
+    final client = HttpClient()..connectionTimeout = timeout;
+    if (!release) {
+      client.connectionFactory = (uri, host, port) => _connect(uri, host, port,
           allowLoopbackForTests, check, lookupForTests ?? InternetAddress.lookup);
-    client.findProxy = (_) => 'DIRECT';
+      client.findProxy = (_) => 'DIRECT';
+    }
     final detach = cancellation?.onCancel((_) => client.close(force: true));
     final timer = Timer(timeout, () { timedOut = true; client.close(force: true); });
     Future<String> request() async {
@@ -129,6 +145,7 @@ abstract final class PublicSourcePage {
         final reader = StreamIterator<List<int>>(response);
         try {
           if (response.isRedirect) {
+            if (release) throw const SourcePageException('blocked');
             final location = response.headers.value(HttpHeaders.locationHeader);
             final target = location == null ? null : current.resolve(location);
             // The JS parser uses the requested URL as its relative-link base.

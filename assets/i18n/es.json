@@ -63,8 +63,10 @@
     "format-special": "Especial",
     "synopsis-more": "Leer más",
     "synopsis-less": "Leer menos",
+    "search-sources": "Buscar en mis fuentes",
     "checking-sources": "Buscando episodios en tus fuentes…",
-    "release-unavailable": "Por ahora, ninguna fuente habilitada ha confirmado episodios para este estreno.",
+    "no-source": "Agrega o activa una fuente de vídeo para consultar los episodios.",
+    "release-unavailable": "Tus fuentes activas aún no han confirmado episodios para este título.",
     "release-link-failed": "No se pudo abrir el enlace."
   },
   "search": {
@@ -140,6 +142,8 @@
     },
     "add-source": {
       "terms": "Condiciones del servicio",
+      "published": "Usar la extensión verificada de GitHub si existe para este sitio. En otro caso, usar el lector web.",
+      "release-failed": "No se pudo verificar la extensión de GitHub. Reintenta o desmarca la opción para usar el lector web.",
       "store-help": "Pega un catálogo público o un enlace MP4 o HLS. Eri detecta el formato automáticamente. Usa solo fuentes autorizadas.",
       "title": "Agregar fuente",
       "url": "URL de la fuente",

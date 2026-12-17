@@ -129,7 +129,7 @@ class _SettingsPageState extends State<SettingsPage> {
         TmdbCredentialCheck.accepted => 'TMDB aceptó la credencial.',
         TmdbCredentialCheck.rejected => 'TMDB rechazó la credencial.',
         TmdbCredentialCheck.rateLimited => 'TMDB limitó las solicitudes. Inténtalo más tarde.',
-        TmdbCredentialCheck.unavailable => 'No se pudo comprobar la credencial con TMDB.',
+        TmdbCredentialCheck.notConfigured || TmdbCredentialCheck.unavailable => 'No se pudo comprobar la credencial con TMDB.',
       };
     });
   }
@@ -998,8 +998,16 @@ class _SettingsPageState extends State<SettingsPage> {
       if (result == TmdbCredentialCheck.accepted) {
         await _saveTmdbCredential(TmdbCredential.managed);
       } else {
-        _tmdbStatus = _t('El servicio de Eri no está disponible. Puedes seguir usando el catálogo sin TMDB.',
-            'Eri service unavailable. You can continue browsing without TMDB.');
+        _tmdbStatus = switch (result) {
+          TmdbCredentialCheck.notConfigured => _t(
+            'La conexión de Eri con TMDB no está habilitada. Puedes añadir una clave personal en Avanzado → Integraciones.',
+            'TMDB access through Eri is not enabled. Add a personal key in Advanced → Integrations.'),
+          TmdbCredentialCheck.rateLimited => _t(
+            'Se alcanzó el límite de consultas de TMDB. Reintenta más tarde.',
+            'TMDB request limit reached. Try again later.'),
+          _ => _t('No se pudo conectar con TMDB. Comprueba tu conexión y vuelve a intentarlo.',
+            'Could not connect to TMDB. Check your connection and try again.'),
+        };
       }
     } finally {
       if (mounted) setState(() => _checkingTmdb = false);
@@ -1036,7 +1044,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             )),
             trailing: locked
                 ? const Icon(Icons.lock_outline)
-                : Text(value.isNotEmpty ? _t('Desactivar', 'Disable') : _t('Usar Eri', 'Use Eri')),
+                : Text(value.isNotEmpty ? _t('Desactivar', 'Disable') :
+                    _tmdbStatus == null ? _t('Usar Eri', 'Use Eri') : _t('Reintentar', 'Retry')),
             onTap: _checkingTmdb || locked ? null : _sharedTmdb,
           ),
           if (JiruHubStorage.credentialPending(SettingKey.tmdbKey))

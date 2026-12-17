@@ -96,7 +96,7 @@ En **Extensiones**, abre el menú de una fuente instalada, elige **Compartir con
 
 En la edición de GitHub, el chat también reconoce los enlaces oficiales del repositorio a archivos de extensión compatibles. Usa el nombre del archivo para identificar la fuente sin descargar el código del enlace.
 
-En Microsoft Store, al recibir una tarjeta compatible del catálogo de GitHub 0.1.18 debes escribir la dirección HTTPS pública. El campo empieza vacío y la aplicación no deduce el sitio del identificador ni descarga el archivo de GitHub. Al elegir **Comprobar e instalar**, Eri prueba esa dirección con el lector genérico de la Store. Si la comprobación falla, la fuente queda sin instalar. Las fuentes personalizadas que usan el lector genérico en ambas ediciones comparten la misma huella de la plantilla base.
+En la edición Store 0.1.20, pulsa **Instalar** para descargar la versión verificada de una extensión compatible del catálogo de GitHub 0.1.18, 0.1.19 o 0.1.20. Eri recupera una revisión fija de GitHub, comprueba la huella y activa la extensión. El destinatario no tiene que volver a escribir la URL. Las fuentes personalizadas que usan el lector genérico en ambas ediciones comparten la misma huella de la plantilla base.
 
 Las tarjetas admiten un formato cerrado. No pueden especificar un ejecutable, un repositorio de actualizaciones, una imagen remota ni un archivo de destino. El instalador respeta los filtros de contenido y conserva las extensiones que ya estén instaladas, incluso si se han desactivado. Si las versiones de las dos aplicaciones difieren, la tarjeta puede quedar sin verificar. En ese caso puedes buscar la fuente en el catálogo de tu instalación.
 

@@ -1,4 +1,5 @@
 import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'dart:async';
 
@@ -65,6 +66,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
   final _home = Get.find<HomePageController>();
   bool _savingHomeConsent = false;
   int _openGeneration = 0;
+  bool _openDialog = false;
   HomeRecommendationPlan? _warmPlan;
   List<Featured> _hero = const [];
   final _heroSources = <String, HomeAnimeSource>{};
@@ -238,6 +240,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
   }) async {
     if (!current()) return null;
     final sources = _recommendationSources();
+    if (sources.isEmpty) return null;
     final known = local ?? _heroSources[item.identity];
     if (known != null &&
         HomeRecommendationSources.selectableSource(known.package, sources, releaseId: item.anilistId) != null) {
@@ -260,42 +263,41 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       rememberIdentity: AnimeDiscovery.enabled);
   }
 
-  Future<void> _openCatalogTitle(Featured item, {Map<dynamic, dynamic>? announcement}) async {
+  Future<void> _openCatalogTitle(Featured item, {
+    Map<dynamic, dynamic>? announcement, HomeAnimeSource? local,
+  }) async {
+    if (_openDialog) return;
     final announced = announcement != null;
     if (!announced) _recordInteraction(item, 'open');
     final attempt = ++_openGeneration;
     final permission = AnimeDiscovery.recommendationPermissionEpoch;
-    bool current() => mounted && attempt == _openGeneration && AnimeDiscovery.enabled &&
+    bool current() => mounted && _foreground && attempt == _openGeneration &&
         permission == AnimeDiscovery.recommendationPermissionEpoch &&
         Get.find<MainController>().selectedTab.value == 0;
-    final source = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
-      HomeCatalogDetails(item: item, announcement: announcement,
-        dynamicLighting: HomePerformanceProfile.parse(
-          JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
-        ) != HomePerformanceProfile.economy,
-        findSource: announced ? null :
-        (active) => _findFeaturedSource(item, () => active() && current())));
+    // Present the selected work before any network request. Opening our
+    // own modal temporarily hides Home, but must not cancel its lookup.
+    _openDialog = true;
+    HomeAnimeSource? source;
+    try {
+      source = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
+        HomeCatalogDetails(item: item, announcement: announcement,
+          dynamicLighting: HomePerformanceProfile.parse(
+            JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+          ) != HomePerformanceProfile.economy,
+          findSource: announced ? null :
+            (active) => _findFeaturedSource(item, () => active() && current(), local: local),
+          onSearch: announced ? null : () {
+            if (current()) _searchTitle(item.title, animeOnly: true, animeId: item.anilistId);
+          },
+          addSource: !announced && _recommendationSources().isEmpty
+              ? (context) => showAddUrlSourceDialog(context: context) : null));
+    } finally {
+      _openDialog = false;
+    }
     if (mounted && source != null && current() && (ModalRoute.of(context)?.isCurrent ?? true)) {
       if (!_openSource(source, item: item)) {
         showPlatformSnackbar(context: context, content: 'detail.catalog-unavailable'.i18n);
       }
-    }
-  }
-
-  Future<void> _openRecommended(Featured item, {HomeAnimeSource? local}) async {
-    _recordInteraction(item, 'open');
-    final attempt = ++_openGeneration;
-    final generation = _generation;
-    bool current() => mounted && attempt == _openGeneration && generation == _generation &&
-        Get.find<MainController>().selectedTab.value == 0 &&
-        (ModalRoute.of(context)?.isCurrent ?? true);
-    final match = await _findFeaturedSource(item, current, local: local);
-    if (!mounted || !current()) return;
-    if (match == null || !_openSource(match, item: item)) {
-      showPlatformSnackbar(context: context, title: 'Disponibilidad',
-        content: 'No se pudo confirmar un destino para este anime. Puedes buscarlo en las fuentes manualmente.',
-        severity: fluent.InfoBarSeverity.warning);
-      _searchTitle(item.title, animeOnly: true, animeId: item.anilistId);
     }
   }
 
@@ -519,7 +521,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     _visible = visible;
     _catalog.setVisible(visible);
     if (!visible) {
-      ++_openGeneration;
+      if (!_openDialog) ++_openGeneration;
       ++_profileReadGeneration;
       _profileTimer?.cancel();
     } else if (_profileDirty || !DateUtils.isSameDay(_profileDate, DateTime.now())) {
@@ -648,7 +650,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
     if (!online || refresh) FeaturedSession.shared.clear();
     if (refresh && online) unawaited(_catalog.refresh());
     final generation = ++_generation;
-    ++_openGeneration;
+    if (!_openDialog) ++_openGeneration;
     final compatible = _presentationKey == presentationKey;
     final cached = online && !refresh && (!compatible || _hero.isEmpty)
         ? RecommendationPresentationCache.read(persistentProfileKey, now) : null;
@@ -810,7 +812,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
           refreshing: _loadingRecommendations,
           onView: (item) {
             _openedHero = item.identity;
-            unawaited(_openRecommended(item));
+            unawaited(_openCatalogTitle(item));
           },
         )
       else if (waitingForHero)
@@ -888,7 +890,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
                 key: ValueKey(presentationKey),
                 sequels: ready.sequels,
                 visible: _showInCatalog,
-                onOpen: (entry) => _openRecommended(entry.item, local: entry.source),
+                onOpen: (entry) => _openCatalogTitle(entry.item, local: entry.source),
               ),
               AnimeCatalogRail(
                 title: 'Para ti',
@@ -898,7 +900,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
                   final local = [item.title, ...item.artworkAliases]
                       .map((title) => ready.localSources[AnimeDiscovery.normalize(title)])
                       .whereType<HomeAnimeSource>().firstOrNull;
-                  _openRecommended(item, local: item.anilistId == null ? local : null);
+                  _openCatalogTitle(item, local: item.anilistId == null ? local : null);
                 },
               ),
             ]);
@@ -948,7 +950,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
                   title: 'En tendencia',
                   subtitle: 'Anime en emisión con más actividad en AniList',
                   items: catalog.trending.where(_showInCatalog).toList(),
-                  onOpen: _openRecommended,
+                  onOpen: _openCatalogTitle,
                 ),
               ],
             );

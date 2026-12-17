@@ -270,7 +270,51 @@ class PublicVideoResolver {
   static List<Uri> Function() _linksJob(Uri page, String body) =>
       () => readPlayerLinks(page, body);
 
-  /// Ignores navigation, download links, scripts, and hidden tracker frames.
+  /// Some players publish their server chooser as a JSON array instead of
+  /// visible iframes. Read only literal [label, URL, ...] rows, never evaluate
+  /// code, and leave every DNS/redirect check to the normal bounded reader.
+  static Iterable<Uri> _publishedPlayers(String text) sync* {
+    if (text.length > 65536) return;
+    final literal = RegExp(
+      r'(?:^|[;\n])\s*(?:var|let|const)\s+(?:videos|players|servers)\s*=\s*(\[\s*\[[^;]{1,32768}?\]\s*\])\s*;',
+    );
+    for (final match in literal.allMatches(text).take(3)) {
+      try {
+        final rows = jsonDecode(match[1]!);
+        if (rows is! List || rows.length > 40) continue;
+        for (final row in rows) {
+          if (row is! List ||
+              row.length < 2 ||
+              row.first is! String ||
+              row[1] is! String ||
+              (row[1] as String).length > 4096) {
+            continue;
+          }
+          final uri = Uri.tryParse(row[1] as String);
+          if (uri == null ||
+              uri.scheme != 'https' ||
+              !_web(uri) ||
+              uri.hasFragment ||
+              uri.host.endsWith('.local') ||
+              uri.host == 'localhost') {
+            continue;
+          }
+          final ip = InternetAddress.tryParse(uri.host);
+          if (ip != null && !_publicAddress(ip)) continue;
+          if (mediaType(uri) != null ||
+              RegExp(
+                r'^/(?:e|embed|player|videoembed)/[^/]',
+              ).hasMatch(uri.path)) {
+            yield uri;
+          }
+        }
+      } on FormatException {
+        // A JavaScript expression is not a player list.
+      }
+    }
+  }
+
+  /// Ignores navigation, download links, executable code and hidden frames.
   /// The MyTsumi link is the visible "Abrir reproductor" action on its embed.
   static List<Uri> readPlayerLinks(Uri page, String body) {
     final document = html.parse(body);
@@ -300,7 +344,8 @@ class PublicVideoResolver {
           mediaType(uri) == null) {
         continue;
       }
-      if (element.localName == 'a' && !HlsSourceManifest.sameOrigin(page, uri)) {
+      if (element.localName == 'a' &&
+          !HlsSourceManifest.sameOrigin(page, uri)) {
         continue;
       }
       if (element.localName == 'iframe' &&
@@ -312,6 +357,10 @@ class PublicVideoResolver {
         continue;
       }
       links.add(uri);
+    }
+    for (final script in document.querySelectorAll('script:not([src])')) {
+      if (links.length >= _maxStreams + _maxPages) break;
+      links.addAll(_publishedPlayers(script.text).take(_maxStreams));
     }
     if (!isStoreEdition &&
         (page.host == 'ok.ru' || page.host.endsWith('.ok.ru'))) {

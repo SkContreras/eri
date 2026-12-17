@@ -1,4 +1,5 @@
 import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/services/community/extension_share.dart';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -24,8 +25,13 @@ typedef UrlSourceInstaller =
     });
 
 String urlSourceErrorMessage(String? code) {
-  if (code == 'invalid_code') return 'extension.create-source.invalid-code'.i18n;
+  if (code == 'invalid_code') {
+    return 'extension.create-source.invalid-code'.i18n;
+  }
   if (code == 'duplicate') return 'extension.create-source.duplicate'.i18n;
+  if (code == 'release_failed') {
+    return 'extension.add-source.release-failed'.i18n;
+  }
   final key = switch (code) {
     'invalid_url' => 'invalid-url',
     'unsupported' => 'unsupported',
@@ -92,6 +98,19 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
   UrlSourceImport? _pendingReplacement;
   bool _installing = false;
   bool _dismissed = false;
+  bool _usePublished = true;
+
+  // Only offer the release lookup for an explicit homepage. A custom name,
+  // a listing path or a media link keeps the user's exact source.
+  Uri? get _homepage {
+    if (!isStoreEdition || _name.text.trim().isNotEmpty) return null;
+    try {
+      final site = normalizeUrlSource(_url.text);
+      return PublishedExtension.canMatch(site) ? site : null;
+    } on UrlSourceImportException {
+      return null;
+    }
+  }
 
   bool get _busy => _operation != null;
 
@@ -161,6 +180,19 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
       if (!isStoreEdition && template == UrlSourceTemplate.openAnimation) {
         return Text(urlSourceErrorMessage('unsupported'));
       }
+      if (_homepage != null) {
+        return fluent.Checkbox(
+          checked: _usePublished,
+          content: Flexible(child: Text('extension.add-source.published'.i18n)),
+          onChanged: _busy
+              ? null
+              : (value) => setState(() {
+                  _usePublished = value == true;
+                  _pendingReplacement = null;
+                  _errorCode = null;
+                }),
+        );
+      }
       final key = template.direct
           ? 'media'
           : template.asset == null
@@ -209,8 +241,19 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     final detach = widget.cancellation?.onCancel(operation.cancel);
 
     try {
+      final homepage = _homepage;
+      UrlSourceImport? published;
+      if (_pendingReplacement == null && _usePublished && homepage != null) {
+        try {
+          published = await PublishedExtension.forHomepage(homepage, operation);
+        } catch (_) {
+          if (!_isActive(operation)) return;
+          throw const UrlSourceImportException('release_failed');
+        }
+      }
       final source =
           _pendingReplacement ??
+          published ??
           await widget.prepareSource(
             _url.text.trim(),
             name: _name.text.trim(),
@@ -256,9 +299,12 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text((isStoreEdition
-          ? 'extension.add-source.store-help'
-          : 'extension.add-source.help').i18n),
+      Text(
+        (isStoreEdition
+                ? 'extension.add-source.store-help'
+                : 'extension.add-source.help')
+            .i18n,
+      ),
       const SizedBox(height: 16),
       PlatformWidget(
         androidWidget: TextField(

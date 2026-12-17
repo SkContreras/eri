@@ -4,7 +4,7 @@ En la aplicación de escritorio, abre **Extensiones → Agregar fuente** con el 
 
 Por ejemplo, al pegar `tioanime.com`, una ficha del mismo dominio o el enlace a `extensions/tioanime.js` en la rama `main` de este repositorio, la aplicación usa el adaptador que ya incluye. Si dejas el nombre en blanco, el archivo instalado coincide byte por byte con la copia incluida y conserva el identificador `tioanime`. El catálogo debe responder con elementos válidos para completar la operación.
 
-La [edición de Microsoft Store 0.1.19](microsoft-store.md) utiliza el lector genérico para las direcciones que escribas. Los ejemplos de proveedores y los adaptadores del registro son exclusivos de la edición de GitHub.
+La [edición de Microsoft Store 0.1.20](microsoft-store.md) empieza sin fuentes instaladas. Si pegas una página principal HTTPS y dejas el nombre vacío, puedes usar la extensión verificada de GitHub cuando exista para ese dominio. Al pulsar **Agregar fuente**, Eri compara el sitio en tu equipo con los metadatos publicados. Si hay una coincidencia descarga y verifica el código de la versión compatible. Para usar siempre la plantilla local, desmarca esa opción. Un nombre personalizado o la dirección de una sección del sitio también seleccionan el lector local.
 
 Para personalizar el lector en JavaScript, abre [**Extensiones → Crear fuente**](extension-engine.md#g-crear-una-fuente-manual). Puedes probar tu plantilla y guardarla junto a la fuente automática del mismo sitio.
 

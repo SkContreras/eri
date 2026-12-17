@@ -113,6 +113,53 @@ void main() {
     expect(selected, same(item));
   });
 
+  testWidgets('Para ti scrolls and shows the selected title without TMDB or installed sources', (tester) async {
+    var searches = 0;
+    final items = List.generate(14, (i) => Featured(title: 'Title $i', overview: 'Story $i',
+        meta: const [], backdrop: '', reason: '', match: null));
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
+      body: AnimeCatalogRail(title: 'Para ti', subtitle: '', items: items, onOpen: (item) {
+        showDialog<void>(context: context, builder: (_) => HomeCatalogDetails(
+          item: item, findSource: (_) async => null, onSearch: () => searches++));
+      }),
+    ))));
+    final rail = tester.state<ScrollableState>(find.byType(Scrollable));
+    await tester.tap(find.byTooltip('Ver más'));
+    await tester.pumpAndSettle();
+    expect(rail.position.pixels, greaterThan(0));
+    await tester.tap(find.byTooltip('Ver anteriores'));
+    await tester.pumpAndSettle();
+    expect(rail.position.pixels, 0);
+    await tester.tap(find.text('Title 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Story 0'), findsOneWidget);
+    expect(find.text('home.release-unavailable'), findsOneWidget);
+    await tester.tap(find.text('home.search-sources'));
+    await tester.pumpAndSettle();
+    expect(searches, 1);
+    expect(find.byType(HomeCatalogDetails), findsNothing);
+  });
+
+  testWidgets('adding the first source retries the same recommendation', (tester) async {
+    const item = Featured(title: 'Orbit', overview: 'A story', meta: [], backdrop: '', reason: '', match: null);
+    var added = false;
+    HomeAnimeSource? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () async {
+        result = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
+          HomeCatalogDetails(item: item,
+            addSource: (_) async => added = true,
+            findSource: (_) async => added ? (package: 'library', url: '/orbit') : null));
+      }, child: const Text('Open')),
+    ))));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('home.no-source'), findsOneWidget);
+    await tester.tap(find.text('extension.add-source.title'));
+    await tester.pumpAndSettle();
+    expect(result, (package: 'library', url: '/orbit'));
+  });
+
   testWidgets('announced anime shows information without playback or source actions', (tester) async {
     const item = Featured(title: 'Announced anime', overview: 'A forthcoming story.',
       meta: ['2027'], backdrop: '', reason: '', match: null, artworkFormat: 'TV',
