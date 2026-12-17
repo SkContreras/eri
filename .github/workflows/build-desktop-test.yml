@@ -14,6 +14,7 @@ on:
     branches: [main, 'codex/edicion-microsoft-store', 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
+      - '.github/actions/flutter-desktop/**'
       - '.github/workflows/microsoft-store.yml'
       - 'store/local_msix.py'
       - 'store/test_desktop_msix.py'
@@ -83,11 +84,8 @@ jobs:
             libgtk-3-dev libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev \
             xdg-user-dirs xvfb xauth dbus-x11 x11-utils \
             libgl1-mesa-dri libegl-mesa0 ffmpeg fonts-dejavu-core gstreamer1.0-plugins-good gstreamer1.0-plugins-base
-      - name: Preparar Flutter fijado por el proyecto
-        run: |
-          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
-          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Preparar Flutter y la caché de escritorio
+        uses: ./.github/actions/flutter-desktop
       - name: Compilar el paquete Linux
         run: |
           bash scripts/build-release.sh
@@ -225,12 +223,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Preparar Flutter fijado por el proyecto
-        run: |
-          $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
-          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+      - name: Preparar Flutter y la caché de escritorio
+        uses: ./.github/actions/flutter-desktop
       - name: Compilar el paquete Windows
         run: |
           ./scripts/build-windows.ps1
