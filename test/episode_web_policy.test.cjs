@@ -232,7 +232,7 @@ function directSite(hostname, options, source) {
     querySelector: selector => selector.includes('iframe') ? (opened ? frame : null) : (opened ? null : start),
   };
   const top = {addEventListener(_,cb) {receive = cb;}};
-  const ctx = vm.createContext({URL, document, top, window:top, location:new URL('https://' + hostname)});
+  const ctx = vm.createContext({URL, atob, document, top, window:top, location:new URL('https://' + hostname)});
   scripts.kFrameSetup.runInContext(ctx)(() => [], () => {}, () => {});
   const run = action => Array.from(document[Symbol.for('sameeri.episode.frame')](action) || []);
   const report = (origin, value, source = child) =>
@@ -314,4 +314,107 @@ test('AnimeD23 relays only from its own container and selects public server tabs
   send('sample');
   assert.deepEqual(clicks, [1]);
   assert.deepEqual(posts, [[[7,4,1,3,1280,720,500,1400000,1,0],site]]);
+});
+
+test('exposes only bounded playback counters, with at most one pending frame callback', () => {
+  const v = media({getVideoPlaybackQuality: () => ({totalVideoFrames:255, droppedVideoFrames:3})});
+  const run = page(v);
+  assert.deepEqual([...run('kSample')], [1280,720,1500,30000,1,0,255,3]);
+  delete v.getVideoPlaybackQuality;
+  const pending = [];
+  v.requestVideoFrameCallback = cb => pending.push(cb);
+  assert.equal(run('kSample').length, 6);
+  run('kSample');
+  assert.equal(pending.length, 1);
+  pending.pop()(0, {presentedFrames:254});
+  assert.deepEqual([...run('kSample')].slice(-2), [254,-1]);
+  assert.equal(pending.length, 1);
+});
+
+test('hide reduces preload and show restores it only for the player Eri paused', () => {
+  const v = media({preload:'auto'}), paused = media({preload:'metadata',paused:true});
+  const run = page(v,paused);
+  run('kHide');
+  assert.equal(v.preload, 'none');
+  assert.equal(paused.preload, 'metadata');
+  run('kShow');
+  assert.equal(v.preload, 'auto');
+  assert.equal(v.starts, 1);
+  assert.equal(paused.starts, 0);
+});
+
+test('Latanime keeps OK unless the visible frame confirms the MEGA origin', () => {
+  const p = directSite('latanime.org',['ok','mixdrop'],'https://latanime.org/reproductor');
+  p.report('https://mega.nz.invalid',[]);
+  p.report('https://mega.nz',[],{});
+  assert.deepEqual(p.run('sample'), [7,2,4,136]);
+  p.report('https://mega.nz',[1280,720,500,1400000,1,0,32,2]);
+  assert.deepEqual(p.run('sample'), [7,4,3,132,1280,720,500,1400000,1,0,32,2]);
+  p.run(4);
+  assert.deepEqual(p.clicks, []);
+});
+
+test('only AnimeD23 Epsilon accepts the new exact iframe and forwards its frame counters', () => {
+  const top = {}, posts = [], commands = [];
+  top.postMessage = (message, origin) => posts.push([...message.value]);
+  const leaf = {postMessage:(message,origin) => commands.push(origin)};
+  const frame = {src:'https://peeplayer.com/player',contentWindow:leaf,clientWidth:640,clientHeight:360};
+  const tab = {textContent:'5 Epsilon',clientWidth:60,clientHeight:20,
+    classList:{contains:name=>name==='is-active'}};
+  let receive;
+  const ctx = vm.createContext({URL,top,parent:top,location:new URL('https://animed23.online'),
+    window:{addEventListener(_,cb){receive=cb;}},setTimeout:()=>1,clearTimeout:()=>{},
+    document:{querySelectorAll:q=>q==='iframe'?[frame]:[tab],querySelector:()=>null,
+      addEventListener(){},body:{innerText:''}}});
+  scripts.kFrameSetup.runInContext(ctx)(()=>[],()=>{},()=>{});
+  receive({source:top,origin:'https://wvw.animed23.com',data:{topic:'sameeri.episode.v1',action:'sample'}});
+  assert.deepEqual(commands,['https://peeplayer.com']);
+  const value=[1920,1080,1300,900000,1,0,50,1];
+  const report=(origin,source=leaf)=>receive({source,origin,data:{topic:'sameeri.episode.v1.media',value}});
+  report('https://peeplayer.com.bad.example');
+  report('https://peeplayer.com',{});
+  report('https://ytplay.rpmvid.com');
+  assert.deepEqual(posts,[]);
+  report('https://peeplayer.com');
+  assert.deepEqual(posts,[[7,4,5,16,...value]]);
+  tab.textContent='1 Byse';
+  report('https://peeplayer.com');
+  assert.equal(posts.length,1);
+});
+
+test('uses a fixed Latanime provider prefix even when the frame never loads', () => {
+  const p=directSite('latanime.org',['ok','mixdrop'],'https://latanime.org/reproductor');
+  const set=value=>p.tabs[0].getAttribute=()=>btoa(value);
+  set('https://mega.nz.example.invalid/player');
+  assert.deepEqual(p.run('sample'),[7,2,4,136]);
+  set('https://mega.nz/embed/example');
+  assert.deepEqual(p.run('sample'),[7,2,3,132]);
+});
+
+test('recognizes the first exact SaveFiles and VOE labels but preserves numbered duplicates', () => {
+  const p = directSite('anime-jl.net',['savefiles.com','Voe','savefiles.com','voe.sx'],'https://savefiles.com/embed/video');
+  const mask=(1<<10)|(1<<11)|(1<<14)|(1<<15);
+  assert.deepEqual(p.run('sample'),[7,2,11,mask]);
+  p.run(12);
+  assert.deepEqual(p.clicks,['Voe']);
+});
+
+test('only the exact BurstCloud terminal error fails a missing player and a valid video recovers', () => {
+  const handlers = {}, messages = [];
+  const top = {postMessage:data=>messages.push([...data.value])};
+  const ctx = vm.createContext({window:{addEventListener:(n,f)=>{handlers[n]=f;}},
+    top,parent:top,document:{addEventListener(){},body:{innerText:''}},
+    location:new URL('https://www.burstcloud.co')});
+  let value=[];
+  scripts.kFrameSetup.runInContext(ctx)(()=>value,()=>{},()=>{});
+  const read=()=>handlers.message({source:top, origin:'https://www.anime-jl.net',
+    data:{topic:'sameeri.episode.v1.media',action:'sample'}});
+  handlers.error({message:'unrelated exception'});
+  read();
+  assert.deepEqual(messages,[[]]);
+  handlers.unhandledrejection({reason:{message:'File could not be reached'}});
+  assert.deepEqual(messages.at(-1),[-1]);
+  value=[1920,1080,300,1400000,1,0,7,1];
+  read();
+  assert.deepEqual(messages.at(-1),value);
 });

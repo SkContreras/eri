@@ -286,8 +286,28 @@ class EpisodeWeb : public std::enable_shared_from_this<EpisodeWeb> {
     } else if (method == "hide" || method == "show") {
       visible_ = method == "show";
       if (web_ && !visible_) web_->ExecuteScript(Wide(episode_web::kHide).c_str(), nullptr);
+      ComPtr<ICoreWebView2_3> lifecycle;
+      if (visible_ && web_ && SUCCEEDED(web_.As(&lifecycle))) lifecycle->Resume();
       SetVisible();
       if (web_ && visible_) web_->ExecuteScript(Wide(episode_web::kShow).c_str(), nullptr);
+    } else if (method == "suspend" && web_ && !visible_) {
+      ComPtr<ICoreWebView2_3> lifecycle;
+      if (FAILED(web_.As(&lifecycle))) return false;
+      const auto weak = weak_from_this();
+      const auto id = id_;
+      // A show may race the asynchronous suspension. Never resume a later page.
+      return SUCCEEDED(lifecycle->TrySuspend(
+          Callback<ICoreWebView2TrySuspendCompletedHandler>(
+              [weak, id](HRESULT result, BOOL suspended) -> HRESULT {
+                auto self = weak.lock();
+                ComPtr<ICoreWebView2_3> current;
+                if (SUCCEEDED(result) && suspended && self && self->id_ == id &&
+                    self->visible_ && self->web_ && SUCCEEDED(self->web_.As(&current))) {
+                  current->Resume();
+                  self->web_->ExecuteScript(Wide(episode_web::kShow).c_str(), nullptr);
+                }
+                return S_OK;
+              }).Get()));
     } else if (method == "back" && web_) {
       BOOL can = FALSE;
       return SUCCEEDED(web_->get_CanGoBack(&can)) && can && SUCCEEDED(web_->GoBack());

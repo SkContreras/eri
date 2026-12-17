@@ -148,8 +148,7 @@ class DownloadEntry {
     return value;
   }
 
-  static bool safeFileName(String name) =>
-    RegExp(r'^(episode\.(mp4|m3u8)|init\.mp4|audio\.m4a|seg-[0-9]{5}\.(ts|m4s)|sub-[0-9]{1,2}\.vtt)$').hasMatch(name);
+  static bool safeFileName(String name) => EpisodeDownloadTransport.safeFileName(name);
 }
 
 typedef DownloadResolver = Stream<DownloadMedia> Function(
@@ -184,6 +183,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
   final _aliases = <String, Set<String>>{};
   final _requests = <String, EpisodeDownloadRequest>{};
   final _resume = <String, Mp4Resume>{};
+  final _hls = <String, HlsResume>{};
+  bool _hasPartial(String id) => _resume.containsKey(id) || _hls[id]?.hasParts == true;
   final _queue = Queue<String>();
   final _active = <String, DownloadToken>{};
   final _stopStates = <String, DownloadState>{};
@@ -328,6 +329,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
       }
       final checkpoint = _resume[e.id]?.toCheckpoint();
       if (checkpoint != null) data['resume'] = checkpoint;
+      final hls = _hls[e.id]?.toCheckpoint();
+      if (hls != null) data['hlsResume'] = hls;
     }
     temp.writeAsStringSync(jsonEncode(data), flush: true);
     temp.renameSync(target.path);
@@ -466,12 +469,16 @@ class EpisodeDownloadManager extends ChangeNotifier {
             if (value.state == DownloadState.completed) _requests.remove(id);
           } else {
             final checkpoint = Mp4Resume.fromCheckpoint(data['resume']);
+            final hls = HlsResume.fromCheckpoint(data['hlsResume']);
             final staging = _child(child, 'staging');
             final partial = File(p.join(staging.path, 'episode.mp4'));
             if (checkpoint != null && _type(partial.path) == FileSystemEntityType.file &&
                 await partial.length() == checkpoint.bytes &&
                 await staging.list(followLinks: false).take(2).length == 1) {
               _resume[id] = checkpoint;
+            } else if (hls != null && await staging.exists()) {
+              await hls.prune(staging);
+              if (hls.hasParts) _hls[id] = hls;
             } else {
               _removeChild(child, 'staging');
             }
@@ -483,7 +490,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
               value.state = DownloadState.failed;
               value.error = 'missingFile';
             }
-            value.received = _resume[id]?.bytes ?? 0;
+            value.received = _resume[id]?.bytes ?? _hls[id]?.bytes ?? 0;
             value.total = _resume[id]?.total;
           }
           _entries[id] = value;
@@ -495,7 +502,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       storageError = null;
     } catch (_) {
       // A partial directory enumeration cannot be used as a library.
-      _entries.clear(); _aliases.clear(); _resume.clear(); _requests.clear(); _verified.clear();
+      _entries.clear(); _aliases.clear(); _resume.clear(); _hls.clear(); _requests.clear(); _verified.clear();
       storageError = 'storageError';
     }
   }
@@ -541,7 +548,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
     _requests[e.id] = request;
     e.state = DownloadState.queued;
     e.error = null;
-    if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
+    if (!_hasPartial(e.id)) { e.received = 0; e.total = null; }
     try { _persist(e); }
     catch (_) {
       e.state = DownloadState.failed; e.error = 'storageError';
@@ -651,7 +658,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       job = _job(e.id);
       _verified.remove(e.id);
       _removeChild(job, 'media');
-      if (!_resume.containsKey(e.id)) _removeChild(job, 'staging');
+      if (!_hasPartial(e.id)) _removeChild(job, 'staging');
       final limit = await _reserve(e,token);
       token.check();
       _state(e, DownloadState.resolving);
@@ -660,14 +667,15 @@ class EpisodeDownloadManager extends ChangeNotifier {
       await for (final media in _resolve(request, token)) {
         token.check();
         if (media.hls) {
-          _resume.remove(e.id);
+          if (_resume.remove(e.id) != null) _removeChild(job, 'staging');
+          _hls.putIfAbsent(e.id, HlsResume.new);
+        } else if (_hls.remove(e.id) != null) {
           _removeChild(job, 'staging');
-          e.received = 0; e.total = null;
         }
         final staging = _child(job, 'staging');
         await staging.create();
         try {
-          if (!_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
+          if (!_hasPartial(e.id)) { e.received = 0; e.total = null; }
           _state(e, DownloadState.downloading);
           final result = await _transport.transfer(media, staging, token, (n,total) {
             e.received = n; e.total = total;
@@ -675,7 +683,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
               _changed.reset(); notifyListeners();
             }
           }, verifying: () => _state(e, DownloadState.verifying),
-            resume: _resume[e.id], byteLimit: limit, onResume: (value) {
+            resume: _resume[e.id], hlsResume: _hls[e.id], byteLimit: limit, onResume: (value) {
               if (value == null) { _resume.remove(e.id); }
               else { _resume[e.id] = value; }
             });
@@ -687,7 +695,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
           // stops between rename and completion, startup can recover it.
           e.entry = result.entry; e.audio = result.audio; e.files = result.files; e.subtitles = result.subtitles;
           e.received = result.bytes; e.total = result.bytes;
-          _resume.remove(e.id);
+          _resume.remove(e.id); _hls.remove(e.id);
           _state(e, DownloadState.verifying);
           token.check();
           try {
@@ -715,13 +723,19 @@ class EpisodeDownloadManager extends ChangeNotifier {
         } catch (_) {
           token.check(); failure = 'transferError'; supported = true;
         }
-        _resume.remove(e.id);
-        _removeChild(job, 'staging');
+        // Keep the last recoverable attempt until a new candidate actually
+        // arrives. A changed representation is checked by the transport.
+        final transient = const {'httpError','transferError','incomplete','retryLater'}.contains(failure);
+        if (!transient || !_hasPartial(e.id)) {
+          _resume.remove(e.id); _hls.remove(e.id);
+          _removeChild(job, 'staging');
+        }
         _removeChild(job, 'media');
         _state(e, DownloadState.resolving);
       }
       token.check();
-      _resume.remove(e.id);
+      if (_hasPartial(e.id)) throw DownloadFailure(failure ?? 'noDownloadSource');
+      _resume.remove(e.id); _hls.remove(e.id);
       _removeChild(job, 'staging');
       _state(e, supported ? DownloadState.failed : DownloadState.unavailable,
         error: failure ?? 'noDownloadSource');
@@ -733,24 +747,36 @@ class EpisodeDownloadManager extends ChangeNotifier {
           final staging = _child(job, 'staging');
           final file = File(p.join(staging.path, 'episode.mp4'));
           var keep = false;
-          if ((_stopStates[e.id] == DownloadState.paused ||
-              (err is DownloadFailure && err.code == 'insufficientSpace')) && partial != null &&
+          final recoverable = _stopStates[e.id] == DownloadState.paused ||
+              (!token.cancelled && err is DownloadFailure && const {
+                'insufficientSpace','httpError','transferError','incomplete','retryLater','noDownloadSource',
+              }.contains(err.code));
+          final hls = _hls[e.id];
+          if (recoverable && hls != null && hls.hasParts) {
+            await hls.prune(staging);
+            e.received = hls.bytes; e.total = null;
+            keep = hls.hasParts;
+          }
+          if (recoverable && partial != null &&
               _type(file.path) == FileSystemEntityType.file &&
               staging.listSync(followLinks: false).length == 1) {
             final bytes = await file.length();
             if (bytes > 0 && bytes < partial.total && bytes == e.received) {
-              // Preserve the original digest if no transfer took place. A
-              // failed space check must never re-sign a modified partial.
-              if (partial.bytes != bytes || partial.partialDigest == null) {
+              // The transport issues a new validator once writing begins.
+              // A retry that never reached that point (e.g. low space) must
+              // never re-sign a changed file with the original validator.
+              final digest = (await sha256.bind(file.openRead()).first).toString();
+              if (partial.partialDigest == null ||
+                  (partial.partialDigest == digest && partial.bytes == bytes)) {
                 partial.bytes = bytes;
-                partial.partialDigest = (await sha256.bind(file.openRead()).first).toString();
+                partial.partialDigest = digest;
+                e.received = bytes; e.total = partial.total;
+                keep = true;
               }
-              e.received = bytes; e.total = partial.total;
-              keep = true;
             }
           }
           if (!keep) {
-            _resume.remove(e.id);
+            _resume.remove(e.id); _hls.remove(e.id);
             _removeChild(job, 'staging');
           }
           _removeChild(job, 'media');
@@ -759,13 +785,13 @@ class EpisodeDownloadManager extends ChangeNotifier {
           error: token.cancelled ? null : err is FileSystemException
             ? 'storageError' : err is DownloadFailure ? err.code : 'transferError');
       } catch (_) {
-        _resume.remove(e.id);
+        _resume.remove(e.id); _hls.remove(e.id);
         e.state = _stopStates[e.id] ?? DownloadState.failed;
         e.error = 'storageError';
       }
     } finally {
       if (e.state != DownloadState.completed) {
-        if (!e.hasManifest && !_resume.containsKey(e.id)) { e.received = 0; e.total = null; }
+        if (!e.hasManifest && !_hasPartial(e.id)) { e.received = 0; e.total = null; }
         try { _persist(e); } catch (_) { e.error = 'storageError'; }
       }
       _releaseReservation(e.id);
@@ -806,8 +832,8 @@ class EpisodeDownloadManager extends ChangeNotifier {
     } else {
       _queue.remove(id);
       try {
-        if (!pause || !_resume.containsKey(id)) {
-          _resume.remove(id);
+        if (!pause || !_hasPartial(id)) {
+          _resume.remove(id); _hls.remove(id);
           _removeChild(_job(id), 'staging');
           e.received = 0; e.total = null;
         }
@@ -825,7 +851,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       if (await dir.exists()) await dir.delete(recursive: true);
       final entry = _entries.remove(id);
       if (entry != null) _unindexEntry(entry);
-      _requests.remove(id); _resume.remove(id); _verified.remove(id);
+      _requests.remove(id); _resume.remove(id); _hls.remove(id); _verified.remove(id);
     } finally { _deleting.remove(id); notifyListeners(); }
   }
 

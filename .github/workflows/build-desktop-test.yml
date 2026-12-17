@@ -19,6 +19,8 @@ on:
       - '!lib/store/**'
       - 'third_party/media_kit/**'
       - 'test/episode_stream_native_test.dart'
+      - 'test/episode_hls_*_test.dart'
+      - 'test/hls_segment_session_test.dart'
       - 'test/home_playback_history_test.dart'
       - 'test/history_playback_test.dart'
       - 'test/detail_navigation_regression_test.dart'
@@ -121,7 +123,7 @@ jobs:
         run: |
           export XDG_CACHE_HOME="$RUNNER_TEMP/eri-media-cache"
           mkdir -p "$XDG_CACHE_HOME/fontconfig"
-          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hd_native_test.dart test/music_video_palette_native_test.dart test/desktop_room_flow_test.dart
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hls_adaptation_test.dart test/hls_segment_session_test.dart test/episode_hls_native_test.dart test/episode_hd_native_test.dart test/music_video_palette_native_test.dart test/desktop_room_flow_test.dart
       - name: Probar WebKitGTK, reproducción y aislamiento de sesiones
         run: |
           app=$PWD/build/linux/x64/release/bundle/sameeri
@@ -245,7 +247,7 @@ jobs:
           }
           $env:ERI_NATIVE_OFFLINE_TEST = '1'
           $env:ERI_TEST_LIBMPV = (Resolve-Path 'build/windows/x64/runner/Release/libmpv-2.dll').Path
-          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hls_adaptation_test.dart test/hls_segment_session_test.dart test/episode_hls_native_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Probar WebView2, reproducción y aislamiento de sesiones
         run: |

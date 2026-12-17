@@ -41,6 +41,13 @@ class WebServerRanking {
   final SourceMode mode;
   final SourceObservation Function(WebServer)? read;
 
+  bool manualOnly(WebServer server) {
+    if (server == WebServer.hexLoad) return true;
+    if (server != WebServer.epsilon) return false;
+    final row = read?.call(server);
+    return row == null || row.successes <= row.runtimeFailures;
+  }
+
   WebServer? preferred(
     String? host,
     Iterable<WebServer> offered, {
@@ -55,27 +62,46 @@ class WebServerRanking {
       'latanime.org' || 'www.latanime.org' => WebServer.mixDrop,
       _ => null,
     };
-    WebServer? best, untested;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    WebServer? best, untested, reserve, lowPriority, retry;
+    final d23 = host == 'wvw.animed23.com';
     var score = double.negativeInfinity;
     for (final server in offered) {
+      if (manualOnly(server)) continue;
       final row = server.named ? read?.call(server) : null;
+      if (row != null && row.failureStreak > 0) {
+        final age = now - row.updatedAt;
+        final wait = 60000 * (1 << (row.failureStreak - 1).clamp(0, 4));
+        if (age >= 0 && age < wait) continue;
+      }
       if (row == null || row.attempts == 0) {
         if (server == known && (!startup || mode != SourceMode.data)) {
           untested = server;
+        } else if (d23 && server == WebServer.abyss && (!startup || mode != SourceMode.data)) {
+          reserve = server;
         } else if (!startup) {
-          untested ??= server;
+          if (server == WebServer.saveFiles || server == WebServer.dsvPlay) {
+            lowPriority ??= server;
+          } else {
+            untested ??= server;
+          }
         }
         continue;
       }
       // Prefer a working mirror over a high-resolution one that keeps failing.
       final stable = row.successes - row.runtimeFailures;
-      if (stable <= 0 || stable * 2 < row.attempts) continue;
+      if (stable <= 0 || stable * 2 < row.attempts) {
+        if (!startup) retry ??= server;
+        continue;
+      }
       final value = SourceScore.evaluate(row).value(mode);
       if (value > score) {
         score = value;
         best = server;
       }
     }
-    return best ?? untested;
+    if (best != null) return best;
+    if (untested == known && known != null) return known;
+    return reserve ?? untested ?? lowPriority ?? retry;
   }
 }
