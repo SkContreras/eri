@@ -310,9 +310,8 @@ class PublishedExtension {
   const PublishedExtension._(this.identifier, this.version, this.digest);
 
   final String identifier, version, digest;
-  static const _release =
-      'https://raw.githubusercontent.com/SkContreras/eri/c9a80687905f894855532d6e03fb81f912cf7ac4';
-  // Desktop 0.1.18 and 0.1.19 have identical non-adult receipts.
+  static const _release = PublicSourcePage.releaseRoot;
+  // Desktop 0.1.18–0.1.20 share the same non-adult receipts.
   static const _legacyMessages = {
     '54b06ae1626176fbd596e9bd8005df21ef7e90b531228855b5d2cc8e48d43060',
     '9bccd00a74dd3d198226f36918d1897577e98b6e2a2d50f7c2da5930309802f4',
@@ -327,19 +326,21 @@ class PublishedExtension {
   static PublishedExtension? read(String wire) {
     if (!isStoreEdition ||
         wire.length > 1000 ||
-        !_legacyMessages.contains(ExtensionShare._digest(wire)))
+        !_legacyMessages.contains(ExtensionShare._digest(wire))) {
       return null;
+    }
     final parts = ExtensionShare._decode(wire);
     if (parts == null ||
         parts.first != 'catalog' ||
-        !ExtensionUtils.validPackage(parts[1]))
+        !ExtensionUtils.validPackage(parts[1])) {
       return null;
+    }
     return PublishedExtension._(parts[1], parts[2], parts[3]);
   }
 
   Future<String> verifiedScript(
     DiscoverCancellation cancellation, {
-    ReleaseReader fetch = PublicSourcePage.readScript,
+    ReleaseReader fetch = PublicSourcePage.readRelease,
   }) async {
     cancellation.throwIfCancelled();
     final script = await fetch(
@@ -358,7 +359,7 @@ class PublishedExtension {
 
   Future<void> install({
     required DiscoverCancellation cancellation,
-    ReleaseReader fetch = PublicSourcePage.readScript,
+    ReleaseReader fetch = PublicSourcePage.readRelease,
   }) async {
     cancellation.throwIfCancelled();
     if (ExtensionUtils.packageExists(identifier)) {
@@ -389,7 +390,7 @@ class PublishedExtension {
   static Future<UrlSourceImport?> forHomepage(
     Uri site,
     DiscoverCancellation cancellation, {
-    ReleaseReader fetch = PublicSourcePage.readScript,
+    ReleaseReader fetch = PublicSourcePage.readRelease,
   }) async {
     if (!canMatch(site)) return null;
     cancellation.throwIfCancelled();
@@ -412,8 +413,9 @@ class PublishedExtension {
     for (final row
         in (jsonDecode(index) as List).cast<Map<String, dynamic>>()) {
       if (!matches(row['webSite'] as String) ||
-          row['nsfw'].toString() == 'true')
+          row['nsfw'].toString() == 'true') {
         continue;
+      }
       final receipt = read(
         ExtensionShare._encode([
           'catalog',

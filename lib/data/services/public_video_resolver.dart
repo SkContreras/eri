@@ -287,16 +287,18 @@ class PublicVideoResolver {
               row.length < 2 ||
               row.first is! String ||
               row[1] is! String ||
-              (row[1] as String).length > 4096)
+              (row[1] as String).length > 4096) {
             continue;
+          }
           final uri = Uri.tryParse(row[1] as String);
           if (uri == null ||
               uri.scheme != 'https' ||
               !_web(uri) ||
               uri.hasFragment ||
               uri.host.endsWith('.local') ||
-              uri.host == 'localhost')
+              uri.host == 'localhost') {
             continue;
+          }
           final ip = InternetAddress.tryParse(uri.host);
           if (ip != null && !_publicAddress(ip)) continue;
           if (mediaType(uri) != null ||

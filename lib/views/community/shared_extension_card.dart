@@ -356,7 +356,7 @@ class SharedExtensionCard extends StatefulWidget {
     required this.es,
     required this.mine,
     this.time,
-    this.fetch = PublicSourcePage.readScript,
+    this.fetch = PublicSourcePage.readRelease,
     this.importer = const UrlSourceImporter(),
   });
   final String wire;

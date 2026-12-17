@@ -25,11 +25,13 @@ typedef UrlSourceInstaller =
     });
 
 String urlSourceErrorMessage(String? code) {
-  if (code == 'invalid_code')
+  if (code == 'invalid_code') {
     return 'extension.create-source.invalid-code'.i18n;
+  }
   if (code == 'duplicate') return 'extension.create-source.duplicate'.i18n;
-  if (code == 'release_failed')
+  if (code == 'release_failed') {
     return 'extension.add-source.release-failed'.i18n;
+  }
   final key = switch (code) {
     'invalid_url' => 'invalid-url',
     'unsupported' => 'unsupported',

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/community/extension_share.dart';
 import 'package:jiruhub/services/extension_approval.dart';
@@ -181,6 +182,25 @@ void main() {
       expect(ExtensionUtils.installedExtensions, isEmpty);
     },
   );
+
+  test('the release transport cannot be used to load arbitrary URLs', () async {
+    const root = PublicSourcePage.releaseRoot;
+    for (final url in [
+      'https://other.example/extensions/file.js',
+      '$root/../main/index.json',
+      '$root/extensions/../../example.js',
+      '$root/extensions/example.js?query=1',
+      '$root/extensions/%2e%2e%2fexample.js',
+      '$root/extensions/file.js#other',
+    ]) {
+      await expectLater(
+        PublicSourcePage.readRelease(url),
+        throwsA(
+          isA<SourcePageException>().having((e) => e.code, 'code', 'blocked'),
+        ),
+      );
+    }
+  });
 
   final jk = reference(
     'jkanime.net',

@@ -21,6 +21,13 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
 
+## Cambios en 0.1.20
+
+- **Para ti** muestra la ficha al seleccionar una portada. Puedes consultar la sinopsis mientras se buscan episodios o agregar tu primera fuente sin perder el título.
+- En la [edición Store](docs/microsoft-store.md), pulsa **Instalar** en una tarjeta compatible de escritorio para descargar desde GitHub la versión exacta que compartió tu amigo. Eri verifica el archivo antes de activarlo. También puedes usar una extensión verificada al [agregar una fuente](docs/url-source-imports.md) desde su página principal.
+- El reproductor reconoce más listas de servidores y busca vídeo HLS y MP4 antes de mostrar el reproductor web.
+- **Ajustes → Cuentas vinculadas → TMDB** permite usar el servicio de Eri o configurar una credencial personal.
+
 ## Cambios en 0.1.19
 
 - En **Música**, las portadas se conservan al abrir los tres puntos y el menú se cierra al cambiar de pantalla. **Compartir** permite enviar una canción por chat o copiar un enlace desde la cola, la galería, la ficha y los controles de reproducción.
