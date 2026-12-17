@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 
 /// Numeric, untrusted frame report. A fixed list avoids accepting URLs,
@@ -56,7 +57,9 @@ class WebServerRanking {
     if (startup && (mode == SourceMode.manual || mode == SourceMode.favorite)) {
       return null;
     }
-    final known = switch (host) {
+    // Start with the first eligible player for a new, user-supplied site.
+    // Subsequent choices use measured results, including the failure cooldown.
+    final known = isStoreEdition ? null : switch (host) {
       'www.anime-jl.net' || 'anime-jl.net' => WebServer.burstCloud,
       'wvw.animed23.com' => WebServer.omega,
       'latanime.org' || 'www.latanime.org' => WebServer.mixDrop,
@@ -64,7 +67,7 @@ class WebServerRanking {
     };
     final now = DateTime.now().millisecondsSinceEpoch;
     WebServer? best, untested, reserve, lowPriority, retry;
-    final d23 = host == 'wvw.animed23.com';
+    final d23 = !isStoreEdition && host == 'wvw.animed23.com';
     var score = double.negativeInfinity;
     for (final server in offered) {
       if (manualOnly(server)) continue;
@@ -79,7 +82,7 @@ class WebServerRanking {
           untested = server;
         } else if (d23 && server == WebServer.abyss && (!startup || mode != SourceMode.data)) {
           reserve = server;
-        } else if (!startup) {
+        } else if (!startup || (isStoreEdition && mode == SourceMode.auto)) {
           if (server == WebServer.saveFiles || server == WebServer.dsvPlay) {
             lowPriority ??= server;
           } else {

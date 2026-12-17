@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -70,7 +71,10 @@ void main() {
     );
   });
   // Each widget test runs in a separate fake async zone.
-  setUp(() => rootBundle.evict('assets/js/url_source_adapter.js'));
+  setUp(() {
+    rootBundle.evict('assets/js/url_source_adapter.js');
+    rootBundle.evict('assets/desktop/site_rules.js');
+  });
   tearDownAll(() async => temporary.delete(recursive: true));
 
   testWidgets(
@@ -80,6 +84,10 @@ void main() {
       await _app(tester, const ExtensionPage());
       expect(find.text('Agregar fuente'), findsOneWidget);
       expect(find.text('Crear fuente'), findsOneWidget);
+      if (isStoreEdition) {
+        expect(find.text('Repositorio de extensiones'), findsNothing);
+        expect(find.text('Condiciones del servicio'), findsOneWidget);
+      }
       await tester.tap(find.byKey(const Key('create-source')));
       await tester.pumpAndSettle();
       final field = tester.widget<CodeField>(find.byType(CodeField));

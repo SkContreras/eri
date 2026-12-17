@@ -17,6 +17,11 @@ on:
       - '.github/actions/flutter-desktop/**'
       - '.github/workflows/microsoft-store.yml'
       - 'store/local_msix.py'
+      - 'store/stage_store.py'
+      - 'store/episode_web_policy.h'
+      - 'test/store_episode_web_policy.test.cjs'
+      - 'test/store_sources_test.dart'
+      - 'test/public_video_resolver_test.dart'
       - 'store/test_desktop_msix.py'
       - 'store/package.py'
       - 'scripts/**'
@@ -377,7 +382,6 @@ jobs:
           compression-level: 0
 
   microsoft-store:
-    needs: windows-x64
     uses: ./.github/workflows/microsoft-store.yml
 
   publish:

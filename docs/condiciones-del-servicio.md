@@ -10,6 +10,8 @@ Estas condiciones se refieren a la aplicación **Eri**, distribuida también com
 
 **En Eri rechazamos el uso de contenido ilegal.** Está prohibido utilizar Eri para acceder a contenidos, reproducirlos, descargarlos o compartirlos cuando hacerlo infrinja la ley o los derechos de terceros. Esta prohibición también se aplica a los enlaces, las fuentes y las extensiones que añadas o compartas por tu cuenta. [Cómo denunciar una posible infracción](#6-contacto).
 
+**Edición para Microsoft Store.** Esta edición no incluye fuentes de reproducción preinstaladas ni un directorio de sitios para adultos. Tú eliges las fuentes externas que añades. Antes de usarlas, comprueba que tienes permiso para acceder a su contenido y que su uso cumple estas condiciones. Eri prohíbe utilizar esta edición para acceder a material pornográfico o sexualmente explícito o para compartirlo.
+
 Cada fuente determina su catálogo, los permisos de acceso y la disponibilidad de sus contenidos. Que un título aparezca en una búsqueda no implica que tengas permiso para reproducirlo, descargarlo o compartirlo.
 
 - Utiliza fuentes y contenidos para los que tengas autorización. Respeta los derechos de los autores y las condiciones de cada proveedor.

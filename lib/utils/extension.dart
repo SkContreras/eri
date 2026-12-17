@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/extension_diagnostics.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
@@ -65,7 +66,7 @@ class ExtensionUtils {
   static Future<void> ensureInitialized() async {
     // 创建目录
     await Directory(extensionsDir).create(recursive: true);
-    if (Platform.isWindows) await _seedPackagedExtensions();
+    if (!isStoreEdition && Platform.isWindows) await _seedPackagedExtensions();
     await _loadExtensions();
     // 监听目录变化
     Directory(extensionsDir).watch().listen((event) {
@@ -223,7 +224,7 @@ class ExtensionUtils {
       final script = await ExtensionRepository.importUrl(dio, url);
       if (!context.mounted) return false;
       // importUrl only returns a verified index entry for this prefix.
-      final official = url.trim().toLowerCase().startsWith(
+      final official = !isStoreEdition && url.trim().toLowerCase().startsWith(
           '${ExtensionRepository.official}/extensions/'.toLowerCase());
       return await _reviewAndInstall(script, context,
           officialIndex: official, origin: Uri.tryParse(url.trim()));
@@ -500,6 +501,7 @@ class ExtensionUtils {
     if (RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(original)) {
       throw const FormatException('Invalid extension text');
     }
+    if (isStoreEdition) return original;
     final ext = parseExtension(original);
     try {
       return await installedExtensionScript(ext, original);
@@ -648,6 +650,9 @@ class ExtensionUtils {
     }
     if (!validPackage(result['package'] as String? ?? '')) {
       throw const FormatException('Invalid extension package');
+    }
+    if (isStoreEdition && result['nsfw']?.toString().toLowerCase() == 'true') {
+      throw const FormatException('Adult sources are unavailable in this edition.');
     }
     result['nsfw'] = result['nsfw'] == "true";
     result['discoverFilters'] = result['discoverFilters'] == "true";

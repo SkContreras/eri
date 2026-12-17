@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const policy = fs.readFileSync(path.join(__dirname, '../desktop/episode_web_policy.h'), 'utf8');
+const policy = ['episode_web_media.h', 'episode_web_policy.h']
+    .map(file => fs.readFileSync(path.join(__dirname, '../desktop', file), 'utf8')).join('\n');
 const scripts = Object.fromEntries([...policy.matchAll(/char (k\w+)\[\] = R"JS\((.*?)\)JS";/gs)]
     .map(([, name, source]) => [name, new vm.Script(source)]));
 

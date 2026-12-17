@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:io';
 import 'package:jiruhub/services/profiles/profile_book.dart';
 
@@ -30,8 +31,10 @@ class JiruHubDirectory {
       else
         getTemporaryDirectory(),
     ]);
-    final profile = path.join(paths.first.path, 'jiruhub');
-    final cache = path.join(paths.last.path, 'jiruhub');
+    // Never inherit executable scripts or permissions from the desktop ZIP.
+    const folder = isStoreEdition ? 'jiruhub-store' : 'jiruhub';
+    final profile = path.join(paths.first.path, folder);
+    final cache = path.join(paths.last.path, folder);
     await Future.wait([
       for (final dir in {profile, cache})
         Directory(dir).create(recursive: true),

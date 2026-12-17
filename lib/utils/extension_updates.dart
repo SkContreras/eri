@@ -1,3 +1,4 @@
+import 'package:jiruhub/utils/url_reader.dart';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -51,13 +52,13 @@ const _previous = <String, Set<String>>{
 String _digest(String source) => sha256.convert(utf8.encode(source)).toString();
 
 const _oldTemplates = {
+  '94518a277795d7b6c43be2ed670909e68a8e5053d6e672104c6061b853c90e7e',
   '1927b57bc93194bd3e784a94bef3be96612da215d80a93985d570d20f58554f7',
   'd6df1a78023ee4631a453b75a1b582b169c8dffd32f91424db1d6c98db0ddb7e',
   'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f',
   '30fb7700e4857395c56dca0271abc6a83e66adb7f08038029d112b9e09ce84df',
 };
 
-const _templatePath = 'assets/js/url_source_adapter.js';
 const _declarations = 'const sourceUrl = __ERI_SOURCE_URL__;\n'
     'const sourceName = __ERI_SOURCE_NAME__;';
 
@@ -105,7 +106,7 @@ Future<String> installedExtensionScript(Extension ext, String original) async {
       if (host == 'animeyt.cc') return _bundled('animeyt.cc', ext);
       if (host == 'tiohentai.com') return _bundled('tiohentai', ext);
       final header = legacy.substring(0, legacy.indexOf('const title = '));
-      return header + _render(await rootBundle.loadString(_templatePath),
+      return header + _render(await loadUrlReader(),
           jsonEncode('https://$host/'), jsonEncode(ext.name));
     }
   }
@@ -123,7 +124,7 @@ Future<String> installedExtensionScript(Extension ext, String original) async {
     }
   }
   return script.substring(0, header.start) + _render(
-      await rootBundle.loadString(_templatePath), header[1]!, header[2]!);
+      await loadUrlReader(), header[1]!, header[2]!);
 }
 
 /// This optional older reader was distributed outside the bundled set. Keep
@@ -134,7 +135,7 @@ Future<String> cuevanaDetailFallback(Extension ext) async {
       !const {'https://cuevana3n.pro', 'https://cuevana3n.pro/'}.contains(ext.webSite)) {
     return '';
   }
-  final adapter = _render(await rootBundle.loadString(_templatePath),
+  final adapter = _render(await loadUrlReader(),
       '"https://cuevana3n.pro/"', '"Cuevana 3"').replaceFirst(
           'export default class extends Extension', 'class PublicReader extends Extension');
   return r'''

@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 import 'package:jiruhub/services/accounts/credentials.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
@@ -20,7 +21,7 @@ import 'package:jiruhub/utils/volume_space.dart';
 import 'package:path/path.dart' as p;
 
 class JiruHubStorage {
-  static const extensionRepository =
+  static const extensionRepository = isStoreEdition ? '' :
       'https://raw.githubusercontent.com/SkContreras/eri/main';
 
   static late final Isar database;
@@ -221,14 +222,16 @@ class JiruHubStorage {
       if (!settings.containsKey(key)) pending[key] = value;
     }
 
-    final savedUrl = settings.get(SettingKey.jiruhubRepoUrl);
-    final previous = savedUrl is String ? Uri.tryParse(savedUrl.trim()) : null;
-    if (previous?.host == 'jephersonrd.github.io' ||
-        (previous?.host == 'raw.githubusercontent.com' &&
-          previous!.path.replaceFirst(RegExp(r'/+$'), '').toLowerCase() == '/jephersonrd/jiruhub/main')) {
-      pending[SettingKey.jiruhubRepoUrl] = extensionRepository;
+    if (!isStoreEdition) {
+      final savedUrl = settings.get(SettingKey.jiruhubRepoUrl);
+      final previous = savedUrl is String ? Uri.tryParse(savedUrl.trim()) : null;
+      if (previous?.host == 'jephersonrd.github.io' ||
+          (previous?.host == 'raw.githubusercontent.com' &&
+            previous!.path.replaceFirst(RegExp(r'/+$'), '').toLowerCase() == '/jephersonrd/jiruhub/main')) {
+        pending[SettingKey.jiruhubRepoUrl] = extensionRepository;
+      }
+      _initSetting(SettingKey.jiruhubRepoUrl, extensionRepository);
     }
-    _initSetting(SettingKey.jiruhubRepoUrl, extensionRepository);
     _initSetting(SettingKey.tmdbKey, "");
     _initSetting(SettingKey.autoCheckUpdate, true);
     _initSetting(SettingKey.language, Platform.localeName.startsWith('es') ? 'es' : 'en');
@@ -329,6 +332,7 @@ class JiruHubStorage {
   }
 
   static dynamic getSetting(String key) {
+    if (isStoreEdition && key == SettingKey.enableNSFW) return false;
     if (_credentials != null && (key == SettingKey.aniListToken || key == SettingKey.tmdbKey)) {
       return _credentials!.value(key);
     }

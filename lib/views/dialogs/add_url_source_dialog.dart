@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -131,6 +132,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
 
   Widget _templateHint() {
     if (_url.text.trim().isEmpty) {
+      if (isStoreEdition) return const SizedBox.shrink();
       return Wrap(
         spacing: 8,
         runSpacing: 6,
@@ -156,7 +158,7 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     try {
       final uri = normalizeUrlSource(_url.text);
       final template = UrlSourceTemplate.detect(uri);
-      if (template == UrlSourceTemplate.openAnimation) {
+      if (!isStoreEdition && template == UrlSourceTemplate.openAnimation) {
         return Text(urlSourceErrorMessage('unsupported'));
       }
       final key = template.direct
@@ -254,7 +256,9 @@ class _AddUrlSourceDialogState extends State<AddUrlSourceDialog> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text('extension.add-source.help'.i18n),
+      Text((isStoreEdition
+          ? 'extension.add-source.store-help'
+          : 'extension.add-source.help').i18n),
       const SizedBox(height: 16),
       PlatformWidget(
         androidWidget: TextField(

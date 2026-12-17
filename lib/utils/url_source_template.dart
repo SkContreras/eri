@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/data/services/open_animation.dart';
 
 /// One decision for both the live hint and the generated extension. The
@@ -26,7 +27,7 @@ enum UrlSourceTemplate {
   final List<String> hosts;
 
   bool get direct => this == mp4 || this == hls;
-  String? get asset => id == null ? null : 'extensions/$id.js';
+  String? get asset => isStoreEdition || id == null ? null : 'extensions/$id.js';
 
   /// Pasting a link to a bundled adapter also selects the local copy. A
   /// repository fork, unknown filename or arbitrary JS file is not trusted.
@@ -34,6 +35,7 @@ enum UrlSourceTemplate {
     final path = uri.path.toLowerCase();
     if (path.endsWith('.mp4')) return mp4;
     if (path.endsWith('.m3u8')) return hls;
+    if (isStoreEdition) return web;
     if (uri.hasPort ||
         !const {'https', 'http'}.contains(uri.scheme) ||
         uri.authority.contains('@')) {
@@ -58,7 +60,7 @@ enum UrlSourceTemplate {
   }
 
   bool acceptsItem(String value) {
-    if (this == mangaDex) {
+    if (!isStoreEdition && this == mangaDex) {
       return RegExp(
         r'^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$',
         caseSensitive: false,

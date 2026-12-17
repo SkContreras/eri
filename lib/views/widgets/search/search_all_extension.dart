@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,7 +19,7 @@ class SearchAllExtSearch extends StatefulWidget {
   });
   final String kw;
   final List<SearchResult> runtimeList;
-  final Function(int) onClickMore;
+  final ValueChanged<int> onClickMore;
 
   @override
   State<SearchAllExtSearch> createState() => _SearchAllExtSearchState();
@@ -37,13 +38,13 @@ class _SearchAllExtSearchState extends State<SearchAllExtSearch> {
             Text('common.no-extension'.i18n),
             const SizedBox(height: 8),
             PlatformFilledButton(
-              child: Text("common.extension-repo".i18n),
+              child: Text((isStoreEdition ? 'common.extension' : 'common.extension-repo').i18n),
               onPressed: () {
                 if (Platform.isAndroid) {
                   Get.find<MainController>().selectedTab.value = 2;
                   return;
                 }
-                router.push('/extension_repo');
+                router.push(isStoreEdition ? '/extension' : '/extension_repo');
               },
             )
           ],

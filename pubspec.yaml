@@ -100,6 +100,7 @@ flutter:
     - assets/icon/anilist.jpg
     - assets/images/scene-example.webp
     - assets/js/
+    - assets/desktop/site_rules.js
     - extensions/
     - index.json
     - assets/html/youtube_preview.html

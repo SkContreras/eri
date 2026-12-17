@@ -185,8 +185,8 @@ extension _SettingsNavigation on _SettingsPageState {
             'network',
             'settings.network-category'.i18n,
             Icons.language_rounded,
-            () => [_networkSection(), _extensionsSection()],
-            description: _t(
+            () => [_networkSection(), if (!isStoreEdition) _extensionsSection()],
+            description: isStoreEdition ? _t('Proxy y conexiones', 'Proxy and connections') : _t(
               'Proxy, conexiones y repositorio de extensiones',
               'Proxy, connections and extension repository',
             ),

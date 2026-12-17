@@ -8,6 +8,7 @@ import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_parse_pool.dart';
 import 'package:jiruhub/data/services/extension_parser.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 
 /// Reads links published by a page or its embedded player. Each lookup is
@@ -274,7 +275,7 @@ class PublicVideoResolver {
   static List<Uri> readPlayerLinks(Uri page, String body) {
     final document = html.parse(body);
     final links = <Uri>{};
-    final ownPlayer = page.host == 'mytsumi.com'
+    final ownPlayer = !isStoreEdition && page.host == 'mytsumi.com'
         ? ', a#mytsumi-intro-play[href]'
         : '';
     for (final element in document.querySelectorAll(
@@ -312,7 +313,8 @@ class PublicVideoResolver {
       }
       links.add(uri);
     }
-    if (page.host == 'ok.ru' || page.host.endsWith('.ok.ru')) {
+    if (!isStoreEdition &&
+        (page.host == 'ok.ru' || page.host.endsWith('.ok.ru'))) {
       for (final element in document.querySelectorAll('[data-options]')) {
         try {
           final options = jsonDecode(element.attributes['data-options']!);

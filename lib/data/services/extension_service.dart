@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/server_choices.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -621,7 +622,7 @@ async function stringify(callback) {
     final ext = extScript.replaceAll(RegExp(r'export default class.*'),
         'class $className extends Extension {');
 
-    final fallback = await cuevanaDetailFallback(extension);
+    final fallback = isStoreEdition ? '' : await cuevanaDetailFallback(extension);
     final initialize = runtime.evaluate('''
       $ext
       var ${className}Instance = new $className();

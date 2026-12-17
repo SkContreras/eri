@@ -23,6 +23,7 @@ on:
       - 'test/episode_web_controller_test.dart'
       - 'test/episode_web_policy.test.cjs'
       - 'desktop/episode_web_policy.h'
+      - 'desktop/episode_web_media.h'
       - 'lib/services/media/episode_web_session.dart'
       - 'lib/services/media/episode_engines.dart'
       - 'lib/services/media/episode_buffer_policy.dart'

@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -30,7 +31,9 @@ class NewsExtension {
   final int batch;
 
   static Future<List<NewsExtension>> installed() async {
-    final raw = await rootBundle.loadString('extensions/news.json');
+    final raw = await rootBundle.loadString(
+      isStoreEdition ? 'assets/news.json' : 'extensions/news.json',
+    );
     return (jsonDecode(raw) as List).cast<Map<String, dynamic>>()
         .map(NewsExtension.fromJson).toList();
   }

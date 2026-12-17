@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -22,7 +23,7 @@ class ExtensionRepository {
   static const official = JiruHubStorage.extensionRepository;
   static final _digest = RegExp(r'^[a-fA-F0-9]{64}$');
 
-  static bool isOfficial(String url) => url == official;
+  static bool isOfficial(String url) => !isStoreEdition && url == official;
 
   static ExtensionRepository parse(
     String json,
@@ -65,6 +66,7 @@ class ExtensionRepository {
     String base,
     CancelToken token,
   ) async {
+    if (isStoreEdition) return fromAssets();
     try {
       final res = await client.get<String>(
         '$base/index.json',
@@ -83,6 +85,9 @@ class ExtensionRepository {
   }
 
   static Future<ExtensionRepository> fromAssets() async =>
+      isStoreEdition
+      ? const ExtensionRepository._([], bundled: false, officialIndex: false)
+      :
       parse(await rootBundle.loadString('index.json'), official, bundled: true);
 
   /// Without an HTTP client read the packaged script, never a remote copy.
@@ -118,7 +123,7 @@ class ExtensionRepository {
   /// offline fallback as the install button.
   static Future<String> importUrl(Dio client, String url) async {
     final source = url.trim();
-    if (source.toLowerCase().startsWith(
+    if (!isStoreEdition && source.toLowerCase().startsWith(
       '$official/extensions/'.toLowerCase(),
     )) {
       final repo = await load(client, official, CancelToken());

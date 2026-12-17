@@ -18,8 +18,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-  // One executable for both installers. Only the update channel depends
-  // on the package identity provided by Windows, never on the install path.
+  // Detect packaged installations independently of the install path.
   UINT32 package_length = 0;
   const bool packaged = ::GetCurrentPackageFullName(&package_length, nullptr) ==
                         ERROR_INSUFFICIENT_BUFFER;

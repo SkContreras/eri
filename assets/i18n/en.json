@@ -158,6 +158,8 @@
       "saved": "Source created and enabled."
     },
     "add-source": {
+      "terms": "Terms of service",
+      "store-help": "Paste a public catalog or an MP4 or HLS link. Eri detects the format automatically. Use only authorized sources.",
       "title": "Add source",
       "url": "Source URL",
       "name": "Name (optional)",
