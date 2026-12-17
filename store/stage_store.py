@@ -27,6 +27,12 @@ def stage(destination: Path):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
 
+    # Share origin checks and HTML media controls, without the desktop site's
+    # frame scripts. The Windows runner includes these paths relative to itself.
+    (destination / 'desktop').mkdir()
+    shutil.copyfile(ROOT / 'desktop/episode_web_media.h', destination / 'desktop/episode_web_media.h')
+    shutil.copyfile(ROOT / 'store/episode_web_policy.h', destination / 'desktop/episode_web_policy.h')
+
     # The news section uses a static configuration, unrelated to playback.
     shutil.copyfile(ROOT / 'extensions/news.json', destination / 'assets/news.json')
     manifest = (ROOT / 'pubspec.yaml').read_text(encoding='utf8').splitlines()

@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verificar los controles genéricos de vídeo
+        run: node --test test/store_episode_web_policy.test.cjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

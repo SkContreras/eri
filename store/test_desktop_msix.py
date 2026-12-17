@@ -73,6 +73,8 @@ class DesktopPackageTest(unittest.TestCase):
 
     def test_reject_desktop_or_provider_specific_sources(self):
         for name, body in [
+            ('sameeri.exe', self.body['sameeri.exe'] + b'AnImeYt.Cc'),
+            ('sameeri.exe', self.body['sameeri.exe'] + 'latanime.ORG'.encode('utf-16-le')),
             ('data/app.so', b'desktop'),
             ('data/app.so', b'jiruhub-store example TioAnime.com'),
             ('data/flutter_assets/assets/js/url_source_adapter.js', b'latanime.org'),

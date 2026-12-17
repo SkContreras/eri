@@ -18,6 +18,8 @@ on:
       - '.github/workflows/microsoft-store.yml'
       - 'store/local_msix.py'
       - 'store/stage_store.py'
+      - 'store/episode_web_policy.h'
+      - 'test/store_episode_web_policy.test.cjs'
       - 'test/store_sources_test.dart'
       - 'store/test_desktop_msix.py'
       - 'store/package.py'

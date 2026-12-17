@@ -57,20 +57,23 @@ FORBIDDEN = (
     b'tioanime.com', b'tiohentai.com', b'hentaila.com', b'jkanime.net', b'katanime.net',
     b'animeav1.com', b'animefenix.vip', b'animex.one', b'1024terabox.com', b'animeyt.cc',
     b'mangadex.org', b'anime-jl.net', b'animed23.com', b'latanime.org', b'animeflv.at',
-    b'animeflv.net', b'cuevana3n.pro',
+    b'animeflv.net', b'cuevana3n.pro', b'animed23.online', b'mytsumi.com',
 )
+
+
+FORBIDDEN_BYTES = FORBIDDEN + tuple(item.decode('ascii').encode('utf-16-le') for item in FORBIDDEN)
 
 
 def verify_store_files(files):
     for name, path in files.items():
-        if name != 'data/app.so' and not name.startswith('data/flutter_assets/'):
+        if name not in (package.DESKTOP_EXE, 'data/app.so') and not name.startswith('data/flutter_assets/'):
             continue
-        if path.suffix.lower() not in ('.so', '.js', '.json', '.html', '.bin'):
+        if path.suffix.lower() not in ('.exe', '.so', '.js', '.json', '.html', '.bin'):
             continue
         data = path.read_bytes().lower()
         if name == 'data/app.so' and b'jiruhub-store' not in data:
             raise ValueError('El ejecutable no corresponde a la edición Store.')
-        if any(marker in data for marker in FORBIDDEN):
+        if any(marker in data for marker in FORBIDDEN_BYTES):
             raise ValueError(f'Hay referencias a fuentes preinstaladas en {name}.')
 
 
