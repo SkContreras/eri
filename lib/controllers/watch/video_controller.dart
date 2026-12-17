@@ -1480,27 +1480,24 @@ class VideoPlayerController extends GetxController {
           subtitles: candidate.subtitles,
           audioTrack: candidate.audioTrack,
         );
-        // Overlap the existing bounded master inspection with first-frame
-        // decoding. Publish it only if this exact URL wins the opening race.
-        final early = !inspectedPrimary && identical(candidate, primary) && url == primary.url &&
-            recovery == null && !segmented && candidate.audioTrack == null &&
-            candidate.type == ExtensionWatchBangumiType.hls && UnifiedCatalogStore.qualityProbeEnabled
+        final alreadyInspected = inspectedPrimary && identical(candidate, primary) &&
+            (selectedVariant || url == primary.url);
+        final early = !alreadyInspected && !selectedVariant && _canPrepareSegments(openedWatch)
             ? _startHlsProbe(openedWatch) : null;
-        if (recovery == null) {
-          if (!await _tryOpenPlayer(url, headers, active)) {
-            early?.token.cancel('Stream did not open');
-            continue;
-          }
-        } else {
-          final opened = await reopenEpisodeStream(player, url, headers,
+        Future<bool> open(String address, Map<String, String> requestHeaders) {
+          if (recovery == null) return _tryOpenPlayer(address, requestHeaders, active);
+          return reopenEpisodeStream(player, address, requestHeaders,
               position: recovery.position, originalDuration: recovery.duration,
               resume: recovery.playing, verifyProgress: true, canResume: () => canControlPlayback,
               onSeek: _noteQualitySeek, active: active);
-          if (!opened) continue;
         }
-        if (!active()) {
-          early?.token.cancel('Selection changed');
-          return false;
+
+        final opened = early == null ? await open(url, headers)
+            : await _buffer!.openAutoHls(url, headers, early.result, active: active, open: open);
+        if (!opened || !active()) {
+          early?.token.cancel('Stream did not open or selection changed');
+          if (!active()) return false;
+          continue;
         }
         if (!selectedVariant && (url != watchData?.url || candidate != watchData)) {
           _qualityManifest = null;
@@ -1512,8 +1509,6 @@ class VideoPlayerController extends GetxController {
         _failedMirrors.remove(name);
         watchData = openedWatch;
         serverFailedMessage.value = '';
-        final alreadyInspected = inspectedPrimary && identical(candidate, primary) &&
-            (selectedVariant || url == primary.url);
         if (early != null) {
           unawaited(_publishHlsProbe(openedWatch, early));
         } else if (_qualityManifest == null && !alreadyInspected) {
@@ -1726,7 +1721,6 @@ class VideoPlayerController extends GetxController {
       error.value = '';
       _progressEpisode = index.value;
       if(raw.audioTrack!=null)await player.setAudioTrack(AudioTrack.uri(raw.audioTrack!));
-      if(!_closing&&generation==_progressLoadGeneration)unawaited(getQuality());
     }catch(_){
       if(!_closing&&generation==_progressLoadGeneration){
         if(replaced){
@@ -1735,13 +1729,16 @@ class VideoPlayerController extends GetxController {
           watchData=old;currentServerName.value=oldName;
           if(old!=null && EpisodePlaybackOptions.delivery(old) == EpisodeDelivery.direct){
             _beginQuality();_qualityServer=_serverIdentity(old.url,oldName);
+            _qualityManifest = oldManifest;
+            _qualityVariant = oldVariant;
             final restored = await _openAtPosition(oldVariant?.toString() ?? old.url,
                 old.headers,oldPosition,oldDuration,generation,resume:resume);
             if (_closing || generation != _progressLoadGeneration) return;
             if (restored) {
-              _qualityVariant = oldVariant;
-              preparedManifest = oldManifest;
-              unawaited(getQuality());
+              if (oldManifest != null) {
+                preparedManifest = oldManifest;
+                unawaited(getQuality());
+              }
               if (old.audioTrack != null) await player.setAudioTrack(AudioTrack.uri(old.audioTrack!));
             } else {
               _progressEpisode = null;
@@ -1824,6 +1821,11 @@ class VideoPlayerController extends GetxController {
   }
 
   // 获取画质
+  bool _canPrepareSegments(ExtensionBangumiWatch watch) =>
+      _buffer != null && !segmented && _party?.active != true && dlnaDevice.value == null &&
+      watch.type == ExtensionWatchBangumiType.hls && watch.audioTrack == null &&
+      UnifiedCatalogStore.qualityProbeEnabled;
+
   _HlsProbe _startHlsProbe(ExtensionBangumiWatch watch) {
     _manifestCancellation?.cancel('New manifest');
     final cached = preparedManifest;
@@ -1900,13 +1902,30 @@ class VideoPlayerController extends GetxController {
     _startupMs = null;
     _awaitingSubtitle = false;
     await _buffer?.prepare(url);
-    final opened = await reopenEpisodeStream(player, url, headers, position: position,
-        originalDuration: originalDuration, resume: resume, canResume:()=>canControlPlayback, onSeek: _noteQualitySeek,
-        active: () => !_closing && generation == _progressLoadGeneration && playbackLease.isActive);
-    if (opened && !_closing && generation == _progressLoadGeneration) {
-      _loadEpisodeSubtitles();
+    bool active() => !_closing && generation == _progressLoadGeneration && playbackLease.isActive;
+    Future<bool> open(String address, Map<String, String> requestHeaders) =>
+        reopenEpisodeStream(player, address, requestHeaders, position: position,
+            originalDuration: originalDuration, resume: resume, canResume:()=>canControlPlayback,
+            onSeek: _noteQualitySeek, active: active);
+    final watch = watchData;
+    final useMaster = watch != null && url == watch.url && _qualityVariant == null &&
+        _canPrepareSegments(watch);
+    final early = useMaster && _qualityManifest == null ? _startHlsProbe(watch) : null;
+    final opened = useMaster
+        ? await _buffer!.openAutoHls(url, headers ?? const {},
+            early?.result ?? Future.value(_qualityManifest), active: active, open: open)
+        : await open(url, headers ?? const {});
+    if (!opened || !active()) {
+      early?.token.cancel('Cancelled quality or server change');
+      return false;
     }
-    return opened;
+    if (early != null) {
+      unawaited(_publishHlsProbe(watch!, early));
+    } else if (_qualityManifest == null) {
+      unawaited(getQuality());
+    }
+    _loadEpisodeSubtitles();
+    return true;
   }
 
   Future<void> switchQuality(String qualityUrl)async{

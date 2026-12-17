@@ -61,9 +61,9 @@ Future<void> _rendition(Directory dir, String name, String size, String rate) as
   expect(result.exitCode, 0, reason: result.stderr.toString());
 }
 
-void main() {
+void _checkHlsSwitch({required bool continuous}) {
   test(
-    'libmpv moves down and back up on one HLS master as HTTP throughput changes',
+    'libmpv moves down and back up as HTTP throughput changes with ${continuous ? "buffered segments" : "native tracks"}',
     () async {
       MediaKit.ensureInitialized(libmpv: Platform.environment['ERI_TEST_LIBMPV']);
       final dir = await Directory.systemTemp.createTemp('eri-hls-');
@@ -72,7 +72,11 @@ void main() {
       final master = HlsSourceManifest.parse(_playlist, url)!;
       final player = Player(configuration: const PlayerConfiguration(vo: 'null'));
       final calls = <String>[];
-      var slow = true;
+      var slow = true, fetchedLow = false;
+      final native = player.platform as NativePlayer;
+      final buffer = EpisodeBufferSession(native, SourceMode.auto);
+      double? reserveAtUpgrade, lastReserve;
+      var worstSync = 0.0;
       final network = Stopwatch()..start();
       var availableAt = 0;
       try {
@@ -83,6 +87,10 @@ void main() {
           final response = request.response;
           final name = request.uri.pathSegments.single;
           calls.add(name);
+          if (continuous && name.startsWith('low') && name.endsWith('.ts')) fetchedLow = true;
+          if (continuous && fetchedLow && name.startsWith('high') && name.endsWith('.ts')) {
+            reserveAtUpgrade ??= lastReserve;
+          }
           try {
             if (!RegExp(r'^(master\.m3u8|(low|high)(\.m3u8|\d+\.ts))$').hasMatch(name)) {
               response.statusCode = 404;
@@ -116,46 +124,90 @@ void main() {
             // mpv cancels outstanding reads during a track switch.
           }
         });
-        final native = player.platform as NativePlayer;
+
         await native.setProperty('vid', 'auto');
         await native.setProperty('ao', 'null');
         await native.setProperty('network-timeout', '4');
         for (final option in episodeBufferPolicy(SourceMode.auto).entries) {
           await native.setProperty(option.key, option.value);
         }
-        final buffer = EpisodeBufferSession(native, SourceMode.auto);
+
         await buffer.prepare(url.toString());
-        expect(await startEpisodeStream(player, url.toString(), {}, active: () => true), isTrue);
+        Future<bool> open(String address, Map<String, String> headers) =>
+            startEpisodeStream(player, address, headers, active: () => true);
+        final started = continuous
+            ? await buffer.openAutoHls(
+                url.toString(),
+                {},
+                Future.value(master),
+                open: open,
+                active: () => true,
+                allowLoopbackForTests: true,
+              )
+            : await open(url.toString(), {});
+        expect(started, isTrue, reason: calls.toString());
         expect(player.state.videoParams.h, 180);
         final opens = calls.where((path) => path == 'master.m3u8').length;
         final clock = Stopwatch()..start();
         Duration? down, up;
-        double? reserveAtUpgrade;
-        while (clock.elapsed < const Duration(seconds: 55)) {
+        var previous = Duration.zero, previousTick = Duration.zero, longest = Duration.zero;
+        final position = player.stream.position.listen((time) {
+          if (time <= previous) return;
+          final tick = clock.elapsed;
+          if (tick - previousTick > longest) longest = tick - previousTick;
+          previousTick = tick;
+          previous = time;
+        });
+        expect(continuous ? opens == 0 : opens > 0, isTrue);
+        while (clock.elapsed < const Duration(seconds: 69)) {
           await Future<void>.delayed(const Duration(seconds: 1));
           final state = player.state;
           final height = state.videoParams.h;
           final ahead = await native.getProperty('demuxer-cache-duration');
           final speed = await native.getProperty('cache-speed');
+          lastReserve = double.tryParse(ahead);
+          final sync = double.tryParse(await native.getProperty('avsync'));
+          if (sync != null) worstSync = math.max(worstSync, sync.abs());
           // ignore: avoid_print
           print(
             '${clock.elapsed.inSeconds}s ${state.position} ${height}p ${speed}B/s buffer=$ahead',
           );
           if (height == 90 && down == null) {
             down = state.position;
-            expect(await native.getProperty('current-tracks/audio/hls-bitrate'), '340000');
+            if (continuous) {
+              expect(await native.getProperty('current-tracks/audio/codec'), 'aac');
+            } else {
+              expect(await native.getProperty('current-tracks/audio/hls-bitrate'), '340000');
+            }
           }
           if (down != null && state.position > down + const Duration(seconds: 2)) slow = false;
           if (down != null && height == 180) {
             up = state.position;
-            expect(await native.getProperty('current-tracks/audio/hls-bitrate'), '1400000');
+            if (continuous) {
+              expect(await native.getProperty('current-tracks/audio/codec'), 'aac');
+            } else {
+              expect(await native.getProperty('current-tracks/audio/hls-bitrate'), '1400000');
+            }
             break;
           }
           await buffer.sample(state, () => true, autoHls: master);
-          if (height == 90 &&
+          if (!continuous &&
+              height == 90 &&
               await native.getProperty('current-tracks/video/hls-bitrate') == '1400000') {
             reserveAtUpgrade = double.tryParse(ahead);
           }
+        }
+        await position.cancel();
+        // ignore: avoid_print
+        print('continuous=$continuous, max progress gap=$longest, maximum A/V drift=$worstSync');
+        if (continuous) {
+          expect(longest, lessThan(const Duration(milliseconds: 500)));
+          expect(worstSync, lessThan(.2));
+          final indexes = calls
+              .where((c) => c.endsWith('.ts'))
+              .map((c) => int.parse(RegExp(r'\d+').firstMatch(c)![0]!))
+              .toList();
+          expect(indexes..sort(), orderedEquals(List.generate(indexes.length, (i) => i)));
         }
         expect(down, isNotNull, reason: calls.toString());
         expect(up, greaterThan(down!), reason: calls.toString());
@@ -173,6 +225,7 @@ void main() {
         expect(await startEpisodeStream(player, single, {}, active: () => true), isTrue);
         expect(player.state.videoParams.h, 90);
       } finally {
+        buffer.cancel();
         await player.dispose();
         await MediaKit.waitForPendingDisposals();
         await server.close(force: true);
@@ -182,6 +235,11 @@ void main() {
     skip: Platform.environment['ERI_NATIVE_OFFLINE_TEST'] != '1',
     timeout: const Timeout(Duration(minutes: 2)),
   );
+}
+
+void main() {
+  _checkHlsSwitch(continuous: true);
+  _checkHlsSwitch(continuous: false);
 
   test(
     'fMP4 masters retain the active HEVC or AV1 decoder and its audio',

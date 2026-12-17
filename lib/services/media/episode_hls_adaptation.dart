@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
+import 'package:jiruhub/services/media/hls_segment_session.dart';
 import 'package:media_kit/media_kit.dart';
 
 /// One observation per active second. Rates are aggregate bits/s at normal
@@ -95,13 +96,14 @@ typedef _Program = ({String video, String? audio});
 typedef _Track = ({String id, String codec, String language});
 typedef _Key = ({int peak, String program});
 
-/// Switch mpv's tracks inside one master. No new URLs, HTTP probes, extra
-/// decoder, player.open(), manual seeks or persistent track preferences.
+/// Request future segments at a different bitrate when possible, otherwise
+/// switch native tracks. Neither path reopens the player or seeks manually.
 class EpisodeHlsAdaptation {
-  EpisodeHlsAdaptation._(this.native, this._variants, SourceMode mode)
+  EpisodeHlsAdaptation._(this.native, this._variants, SourceMode mode, this._segments)
     : _policy = HlsBandwidthPolicy(stability: mode == SourceMode.stability);
 
   final NativePlayer native;
+  final HlsSegmentSession? _segments;
   final Map<int, List<StreamQuality>> _variants;
   final HlsBandwidthPolicy _policy;
   final _programs = <int, _Program>{};
@@ -114,13 +116,15 @@ class EpisodeHlsAdaptation {
   final _clock = Stopwatch()..start();
   Duration? _lastSample;
   int _hysteresis = 0;
-  late final List<int> _rates = _programs.keys.toList()..sort();
+  late final List<int> _nativeRates = _programs.keys.toList()..sort();
+  List<int> get _rates => _segments?.rates ?? _nativeRates;
 
   static EpisodeHlsAdaptation? create(
     NativePlayer native,
     HlsSourceManifest master,
-    SourceMode mode,
-  ) {
+    SourceMode mode, {
+    HlsSegmentSession? segments,
+  }) {
     final variants = <int, List<StreamQuality>>{};
     for (final v in master.variants) {
       final peak = v.quality.bandwidth;
@@ -135,7 +139,7 @@ class EpisodeHlsAdaptation {
       choices.add(v.quality);
     }
     if (variants.length < 2) return null;
-    return EpisodeHlsAdaptation._(native, variants, mode);
+    return EpisodeHlsAdaptation._(native, variants, mode, segments);
   }
 
   void reset() {
@@ -280,6 +284,12 @@ class EpisodeHlsAdaptation {
       return;
     }
     try {
+      final segments = _segments;
+      if (segments != null && _current != segments.current) {
+        // Includes a segment that fell back to a verified rendition.
+        reset();
+        _current = segments.current;
+      }
       if (_current == null) {
         if (!await _discover(active)) {
           if (active()) _disabled = true;
@@ -304,8 +314,9 @@ class EpisodeHlsAdaptation {
       }
       final now = _clock.elapsed, last = _lastSample;
       _lastSample = now;
+      final elapsed = last == null ? 1.0 : (now - last).inMicroseconds / 1000000;
       final target = _policy.choose(
-        elapsedSeconds: last == null ? 1 : (now - last).inMicroseconds / 1000000,
+        elapsedSeconds: elapsed,
         rates: _rates,
         mediaBitrate: mediaBitrate,
         current: _current!,
@@ -315,7 +326,15 @@ class EpisodeHlsAdaptation {
         buffering: state.buffering,
       );
       if (target != null && active()) {
-        await _change(target, state.position, active);
+        if (segments == null) {
+          await _change(target, state.position, active);
+        } else {
+          // Keep vid/aid, the decoder and all buffered packets. The change
+          // becomes visible when playback reaches the next requested segment.
+          segments.select(target);
+          _current = segments.current;
+          reset();
+        }
       }
       if (active()) await _refill(state.rate);
     } catch (_) {

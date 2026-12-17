@@ -168,16 +168,18 @@ class EpisodeDownloadTransport {
     !uri.hasFragment && uri.host.toLowerCase() != 'localhost' &&
     !uri.host.toLowerCase().endsWith('.local');
 
-  HttpClient _client() {
+  /// Shared by episode downloads and same-origin HLS playback. The caller
+  /// owns the client and validates the URL and redirects before each request.
+  HttpClient openMediaClient({Duration timeout = _timeout}) {
     final client = HttpClient(context: securityContextForTests)
-      ..connectionTimeout = _timeout
+      ..connectionTimeout = timeout
       ..autoUncompress = false
       ..findProxy = ((_) => 'DIRECT');
     // Connect to the validated address itself, without resolving it again.
     // A custom connection factory must perform TLS itself: HttpClient does
     // not upgrade the socket returned by this callback for an HTTPS URL.
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
-      final ips = await InternetAddress.lookup(uri.host).timeout(_timeout);
+      final ips = await InternetAddress.lookup(uri.host).timeout(timeout);
       final allowed = ips.where((ip) => publicAddress(ip) ||
           (allowLoopbackForTests && ip.isLoopback)).toList();
       if (allowed.isEmpty || allowed.length != ips.length) {
@@ -697,7 +699,7 @@ class EpisodeDownloadTransport {
     if (media.subtitles.length > 16) {
       throw const DownloadFailure('unsupportedMedia', unsupported: true);
     }
-    final client = _client();
+    final client = openMediaClient();
     final detach = token.onCancel(() => client.close(force: true));
     final deadline = Timer(const Duration(hours: 2), () => client.close(force: true));
     try {

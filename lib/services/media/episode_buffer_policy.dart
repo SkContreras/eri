@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/services/media/episode_hls_adaptation.dart';
+import 'package:jiruhub/services/media/hls_segment_session.dart';
 import 'package:media_kit/media_kit.dart';
 
 enum EpisodeLink { unknown, fast, fragile }
@@ -86,6 +89,68 @@ class EpisodeBufferSession {
   final NativePlayer native;
   final bool manageCache;
   HlsSourceManifest? _master;
+  HlsSegmentSession? _segments;
+  final _transferClock = Stopwatch();
+
+  // Measure the upstream once for both cache sizing and bitrate selection.
+  // mpv's cache-speed only observes the final short transfer over loopback.
+  double? _upstreamSpeed(HlsSegmentSession session) {
+    final elapsed = _transferClock.elapsedMicroseconds;
+    final bytes = session.takeReceived();
+    _transferClock
+      ..reset()
+      ..start();
+    return elapsed <= 0 || elapsed > 2500000 ? null : bytes * 1000000 / elapsed;
+  }
+
+  int _source = 0;
+
+  /// Try one continuous timeline. If discovery is slow, the playlist is
+  /// incompatible or the decoder rejects it, retain the direct player path.
+  Future<bool> openAutoHls(
+    String url,
+    Map<String, String> headers,
+    Future<HlsSourceManifest?> probe, {
+    required bool Function() active,
+    required Future<bool> Function(String url, Map<String, String> headers) open,
+    bool allowLoopbackForTests = false,
+  }) async {
+    final source = _source;
+    bool current() => source == _source && active();
+    HlsSourceManifest? master;
+    try {
+      master = await probe.timeout(const Duration(milliseconds: 700), onTimeout: () => null);
+    } catch (_) {
+      // A failed inspection must not prevent a direct open.
+    }
+    if (!current()) return false;
+    if (master != null && master.master == Uri.tryParse(url)) {
+      final session = await HlsSegmentSession.open(
+        master,
+        headers,
+        active: current,
+        allowLoopbackForTests: allowLoopbackForTests,
+      );
+      if (session != null) {
+        if (!current()) {
+          await session.close();
+          return false;
+        }
+        _segments = session;
+        // The origin's headers are used exclusively on the upstream client.
+        // Never send them to the local playlist server or a different host.
+        try {
+          if (await open(session.url.toString(), const {}) && current()) return true;
+        } catch (_) {
+          // Retry with the original URL and headers below.
+        }
+        if (identical(_segments, session)) _segments = null;
+        await session.close();
+      }
+    }
+    return current() && await open(url, headers);
+  }
+
   EpisodeHlsAdaptation? _adaptive;
   final SourceMode mode;
   final Map<String, String> _applied;
@@ -98,10 +163,20 @@ class EpisodeBufferSession {
   void resetSamples() {
     ++_epoch;
     _adaptive?.reset();
+    _transferClock
+      ..stop()
+      ..reset();
   }
 
   void cancel() {
     ++_epoch;
+    ++_source;
+    _transferClock
+      ..stop()
+      ..reset();
+    final session = _segments;
+    _segments = null;
+    if (session != null) unawaited(session.close());
     _master = null;
     _adaptive = null;
     _hlsSeconds = null;
@@ -133,7 +208,9 @@ class EpisodeBufferSession {
     final before = _cacheLink;
     if (!identical(_master, autoHls)) {
       _master = autoHls;
-      _adaptive = autoHls == null ? null : EpisodeHlsAdaptation.create(native, autoHls, mode);
+      _adaptive = autoHls == null
+          ? null
+          : EpisodeHlsAdaptation.create(native, autoHls, mode, segments: _segments);
     }
     if (!manageCache && _adaptive == null) return;
     final epoch = _epoch;
@@ -153,7 +230,13 @@ class EpisodeBufferSession {
         return;
       }
       final ahead = state.buffering ? null : await read('demuxer-cache-duration');
-      final speed = state.buffering ? null : await read('cache-speed');
+      if (!current()) return;
+      final session = _segments;
+      final speed = session != null
+          ? _upstreamSpeed(session)
+          : state.buffering
+          ? null
+          : await read('cache-speed');
       final video = speed == null ? null : await read('video-bitrate');
       final audio = video == null ? null : await read('audio-bitrate');
       if (!current()) return;
