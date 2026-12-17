@@ -1,0 +1,40 @@
+RUN [xn, x, xf, xfg, justVideo, x, xn]
+size=Size(1264.0, 681.0) rect=Rect.fromLTRB(0.0, 0.0, 1280.0, 720.0) decoder=no
+xn: CPU 21.16% advanced=5000 frames=3 drops=0
+x: CPU 26.32% advanced=5041 frames=3 drops=0
+xf: CPU 16.85% advanced=5000 frames=4 drops=0
+xfg: CPU 14.84% advanced=5041 frames=3 drops=0
+justVideo: CPU 16.51% advanced=5000 frames=0 drops=0
+x: CPU 22.09% advanced=5000 frames=3 drops=0
+xn: CPU 25.23% advanced=5000 frames=3 drops=0
+done
+RUN [xn, x, xf, xfg, justVideo, x, xn]
+size=Size(1264.0, 681.0) rect=Rect.fromLTRB(0.0, 0.0, 1280.0, 720.0) decoder=no
+xn: CPU 80.30% advanced=5000 frames=2 drops=0
+x: CPU 81.46% advanced=5000 frames=4 drops=0
+xf: CPU 85.62% advanced=5000 frames=4 drops=0
+xfg: CPU 34.29% advanced=5000 frames=3 drops=0
+justVideo: CPU 26.55% advanced=5000 frames=0 drops=0
+x: CPU 80.94% advanced=5000 frames=3 drops=0
+xn: CPU 82.55% advanced=5000 frames=4 drops=0
+done
+RUN [auto, after, afterFull, after2, afterFull2]
+size=Size(1264.0, 681.0) rect=Rect.fromLTRB(0.0, 0.0, 1280.0, 720.0) hardware=false decoder=no
+after: CPU 38.92% advanced=6000 frames=0 drops=0
+afterFull: CPU 21.81% advanced=6000 frames=0 drops=0
+after2: CPU 34.50% advanced=6000 frames=0 drops=0
+afterFull2: CPU 18.94% advanced=6000 frames=0 drops=0
+done
+RUN [before, beforeFull, before2, beforeFull2]
+size=Size(1264.0, 681.0) rect=Rect.fromLTRB(0.0, 0.0, 1280.0, 720.0) hardware=false decoder=no
+before: CPU 80.59% advanced=6000 frames=2 drops=1
+beforeFull: CPU 82.49% advanced=6041 frames=1 drops=0
+before2: CPU 78.88% advanced=6000 frames=2 drops=0
+beforeFull2: CPU 80.62% advanced=6000 frames=2 drops=0
+done
+RUN [auto, radeon, radeonFull, radeon2]
+size=Size(1264.0, 681.0) rect=Rect.fromLTRB(0.0, 0.0, 1280.0, 720.0) hardware=true decoder=d3d11va-copy
+radeon: CPU 9.18% advanced=6000 frames=0 drops=0
+radeonFull: CPU 3.84% advanced=6000 frames=0 drops=0
+radeon2: CPU 10.02% advanced=6000 frames=0 drops=0
+done

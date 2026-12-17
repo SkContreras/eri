@@ -9,7 +9,6 @@ class NeonBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pc = Get.find<PaletteController>();
-    final base = Theme.of(context);
     final duration = MediaQuery.maybeDisableAnimationsOf(context) == true
         ? Duration.zero : const Duration(milliseconds: 320);
     return Stack(
@@ -40,7 +39,7 @@ class NeonBackground extends StatelessWidget {
             ]);
           }),
         )),
-        Obx(() => Theme(data: pc.palette.value.materialTheme(base), child: child)),
+        child,
       ],
     );
   }

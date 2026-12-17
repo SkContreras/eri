@@ -10,17 +10,25 @@ void main() {
       final mode = resolveEpisodeRenderMode(saved: value);
       expect(mode, EpisodeRenderMode.auto);
       expect(mode.desktopConfiguration(isLinux: true), copyBack);
-      expect(mode.desktopConfiguration(isLinux: false), copyBack);
+      expect(
+        mode.desktopConfiguration(isLinux: false, windowsHasHardware: true),
+        copyBack,
+      );
+      expect(
+        mode.desktopConfiguration(isLinux: false, windowsHasHardware: false),
+        cpu,
+      );
+      expect(mode.desktopConfiguration(isLinux: false), cpu);
     }
   });
 
   test('explicit hardware preserves the Windows platform decoder', () {
     final mode = resolveEpisodeRenderMode(saved: 'hardware');
     expect(mode.desktopConfiguration(isLinux: true), copyBack);
-    expect(
-      mode.desktopConfiguration(isLinux: false),
-      (hardware: true, hwdec: null),
-    );
+    expect(mode.desktopConfiguration(isLinux: false), (
+      hardware: true,
+      hwdec: null,
+    ));
   });
 
   test('software disables both GPU paths even with Linux acceleration on', () {
@@ -40,16 +48,33 @@ void main() {
     }
   });
 
-  test('diagnostic override takes precedence over stored mode and legacy flag', () {
-    expect(resolveEpisodeRenderMode(saved: 'software', environment: {
-      'SAMEERI_EPISODE_RENDER_MODE': 'hardware',
-      'SAMEERI_EPISODE_SOFTWARE_RENDER': '1',
-    }), EpisodeRenderMode.hardware);
-    expect(resolveEpisodeRenderMode(saved: 'hardware', environment: {
-      'SAMEERI_EPISODE_SOFTWARE_RENDER': '1',
-    }), EpisodeRenderMode.software);
-    expect(resolveEpisodeRenderMode(saved: 'hardware', environment: {
-      'SAMEERI_EPISODE_RENDER_MODE': 'invalid',
-    }), EpisodeRenderMode.hardware);
-  });
+  test(
+    'diagnostic override takes precedence over stored mode and legacy flag',
+    () {
+      expect(
+        resolveEpisodeRenderMode(
+          saved: 'software',
+          environment: {
+            'SAMEERI_EPISODE_RENDER_MODE': 'hardware',
+            'SAMEERI_EPISODE_SOFTWARE_RENDER': '1',
+          },
+        ),
+        EpisodeRenderMode.hardware,
+      );
+      expect(
+        resolveEpisodeRenderMode(
+          saved: 'hardware',
+          environment: {'SAMEERI_EPISODE_SOFTWARE_RENDER': '1'},
+        ),
+        EpisodeRenderMode.software,
+      );
+      expect(
+        resolveEpisodeRenderMode(
+          saved: 'hardware',
+          environment: {'SAMEERI_EPISODE_RENDER_MODE': 'invalid'},
+        ),
+        EpisodeRenderMode.hardware,
+      );
+    },
+  );
 }

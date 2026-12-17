@@ -18,6 +18,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+  // WARP emulates the graphics pipeline on the CPU for every video frame.
+  // Choose Skia before the engine starts, independently of mpv's decoder.
+  if (!SameeriHasHardwareVideoAdapter()) {
+    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+  }
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

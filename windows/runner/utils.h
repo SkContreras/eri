@@ -4,6 +4,9 @@
 #include <string>
 #include <vector>
 
+// Shared by the Windows engine and Automatic video playback.
+extern "C" __declspec(dllexport) int SameeriHasHardwareVideoAdapter();
+
 // Creates a console for the process, and redirects stdout and stderr to
 // it for both the runner and the Flutter library.
 void CreateAndAttachConsole();

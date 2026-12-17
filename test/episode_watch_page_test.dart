@@ -211,9 +211,20 @@ void main() {
       expect(find.text('Enable AniSkip'), findsNothing);
       expect(settings.store.containsKey(SettingKey.aniSkip), isFalse);
       final original = stage.currentContext;
+      final gradientsBehindVideo = find.ancestor(
+        of: find.byKey(stage),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).gradient is LinearGradient,
+        ),
+      );
+      expect(gradientsBehindVideo, findsOneWidget);
       c.isFullScreen.value = true;
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byKey(stage)), const Size(1400, 900));
+      expect(gradientsBehindVideo, findsNothing);
       expect(stage.currentContext, same(original));
       c.isFullScreen.value = false;
       await tester.pumpAndSettle();
@@ -230,6 +241,7 @@ void main() {
           closeTo(16 / 9, .001),
         );
         expect(stage.currentContext, same(original));
+        expect(gradientsBehindVideo, findsOneWidget);
         expect(tester.takeException(), isNull);
       }
       await tester.tap(find.byTooltip('Episode comments'));

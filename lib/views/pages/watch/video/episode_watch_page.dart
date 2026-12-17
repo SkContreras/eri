@@ -699,8 +699,10 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
           left: !full,
           right: !full,
           child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
+            // The full-screen stage already paints an opaque black surface.
+            // Keep the widget tree stable while skipping the covered gradient.
+            decoration: BoxDecoration(
+              gradient: full ? null : const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
