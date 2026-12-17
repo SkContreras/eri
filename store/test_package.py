@@ -10,7 +10,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 import zipfile
 
-import local_msix
+import legacy_library_msix as local_msix
 import package
 import prepare
 

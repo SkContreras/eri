@@ -10,6 +10,13 @@ spec.loader.exec_module(release)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_windows_review_holds_all_builds_of_the_candidate(self):
+        for build in ("16", "17", "99"):
+            self.assertFalse(release.automatic_release("version: 0.1.18+" + build))
+        self.assertTrue(release.automatic_release("version: 0.1.19+17"))
+        with self.assertRaises(RuntimeError):
+            release.automatic_release("version: invalid")
+
     def test_version_rules(self):
         self.assertTrue(release.version_advanced("version: 0.1.10+9", "version: 0.1.12+10"))
         self.assertFalse(release.version_advanced("version: 0.1.12+10", "version: 0.1.12+11"))

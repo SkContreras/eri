@@ -273,7 +273,7 @@
     "external-player-subtitle": "Currently, the preferred player is {player}",
     "external-player-builtin": "Built-in",
     "episode-render-mode": "Episode rendering",
-    "episode-render-mode-subtitle": "Automatic and Hardware try the GPU when you open an episode and can fall back to the CPU. Choose Software to always use the CPU.",
+    "episode-render-mode-subtitle": "Automatic checks the Windows graphics adapter and uses the CPU if only a software adapter is available. Hardware requests acceleration, and Software always uses the CPU.",
     "episode-acceleration-mode": "Episode acceleration",
     "episode-acceleration-mode-subtitle": "Automatic and Hardware try the GPU when you open an episode and can fall back to the CPU. Choose Software to always use the CPU.",
     "episode-acceleration-auto": "Automatic (recommended)",

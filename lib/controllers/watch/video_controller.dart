@@ -71,6 +71,12 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/unified_playback_selection.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 
+typedef _HlsProbe = ({
+  DiscoverCancellation token,
+  int generation,
+  Future<HlsSourceManifest?> result,
+});
+
 class VideoPlayerController extends GetxController {
   final String title;
   final String? cover;
@@ -299,12 +305,26 @@ class VideoPlayerController extends GetxController {
   EpisodeBufferSession? _buffer;
   int? _startupMs;
 
+  HlsSourceManifest? get _automaticMaster {
+    final watch = watchData;
+    if (segmented || _qualityVariant != null || watch?.type != ExtensionWatchBangumiType.hls ||
+        watch?.audioTrack != null || _party?.active == true ||
+        player.state.track.audio.id != 'auto' || player.state.track.video.id != 'auto') {
+      return null;
+    }
+    return _qualityManifest;
+  }
+
   void _sampleBuffer() {
+    if (_buffer == null || !_hasLocalVideo) return;
+    final watch = watchData, master = _automaticMaster;
     bool active() => _hasLocalVideo && playbackLease.isActive &&
-        player.state.playing && watchData?.type != ExtensionWatchBangumiType.torrent &&
+        player.state.playing && identical(watch, watchData) &&
+        watch?.type != ExtensionWatchBangumiType.torrent &&
+        (master == null || identical(master, _automaticMaster)) &&
         (!segmented || _windowReady && !_segmentFinishing);
-    if (_buffer == null || !active()) return;
-    unawaited(_buffer!.sample(player.state, active));
+    if (!active()) return;
+    unawaited(_buffer!.sample(player.state, active, autoHls: master));
   }
 
   HlsSourceManifest? preparedManifest;
@@ -350,7 +370,10 @@ class VideoPlayerController extends GetxController {
         (!segmented||_windowReady&&!_segmentFinishing),
       height:size?.height,width:size?.width,speed:currentSpeed.value);
   }
-  void _noteQualitySeek()=>_qualitySession?.seek(_qualityClock?.elapsedMilliseconds??0);
+  void _noteQualitySeek() {
+    _buffer?.resetSamples();
+    _qualitySession?.seek(_qualityClock?.elapsedMilliseconds ?? 0);
+  }
   Future<void> _finishQuality({bool failed=false})async{
     final session=_qualitySession;
     if(session==null)return;
@@ -951,7 +974,10 @@ class VideoPlayerController extends GetxController {
     final active = !_closing && playing && dlnaDevice.value == null;
     if (!_samplingTimers.setPlaying(active)) return;
     _stall.reset();
-    if (!active) unawaited(_flushTaste());
+    if (!active) {
+      _buffer?.resetSamples();
+      unawaited(_flushTaste());
+    }
     // Reset both sampling baselines at pause/resume boundaries. In particular,
     // a seek while paused must not be mistaken for watched progress.
     _tasteLastPosition = null;
@@ -1077,8 +1103,8 @@ class VideoPlayerController extends GetxController {
       await np.setProperty(
           'demuxer-lavf-o', 'reconnect=0,reconnect_delay_max=0');
       if (_closing || !playbackLease.isActive) return;
+      _buffer = EpisodeBufferSession(np, sourceMode, manageCache: EpisodeEngines.supported);
       if (EpisodeEngines.supported) {
-        _buffer = EpisodeBufferSession(np, sourceMode);
         _subtitleRenderer = EpisodeSubtitleRenderer(np, (visible) {
           if (!_closing) nativeStyledSubtitles.value = visible;
         });
@@ -1653,17 +1679,33 @@ class VideoPlayerController extends GetxController {
         if (!await connected || !inTime()) continue;
         await _buffer?.prepare(url);
         if (!inTime()) return false;
-        if (recovery == null) {
-          if (!await _tryOpenPlayer(url, headers, active)) continue;
-        } else {
-          final opened = await reopenEpisodeStream(player, url, headers,
+        final selectedVariant = variant != null && url == variant.toString();
+        final openedWatch = ExtensionBangumiWatch(
+          type: candidate.type,
+          url: selectedVariant ? candidate.url : url,
+          headers: headers,
+          subtitles: candidate.subtitles,
+          audioTrack: candidate.audioTrack,
+        );
+        final alreadyInspected = inspectedPrimary && identical(candidate, primary) &&
+            (selectedVariant || url == primary.url);
+        final early = !alreadyInspected && !selectedVariant && _canPrepareSegments(openedWatch)
+            ? _startHlsProbe(openedWatch) : null;
+        Future<bool> open(String address, Map<String, String> requestHeaders) {
+          if (recovery == null) return _tryOpenPlayer(address, requestHeaders, active);
+          return reopenEpisodeStream(player, address, requestHeaders,
               position: recovery.position, originalDuration: recovery.duration,
               resume: recovery.playing, verifyProgress: true, canResume: () => canControlPlayback,
               onSeek: _noteQualitySeek, active: active);
-          if (!opened) continue;
         }
-        if (!active()) return false;
-        final selectedVariant = variant != null && url == variant.toString();
+
+        final opened = early == null ? await open(url, headers)
+            : await _buffer!.openAutoHls(url, headers, early.result, active: active, open: open);
+        if (!opened || !active()) {
+          early?.token.cancel('Stream did not open or selection changed');
+          if (!active()) return false;
+          continue;
+        }
         if (!selectedVariant && (url != watchData?.url || candidate != watchData)) {
           _qualityManifest = null;
           qualityMap.clear();
@@ -1672,17 +1714,13 @@ class VideoPlayerController extends GetxController {
         _qualityServer = _serverIdentity(url, name);
         currentServerName.value = name;
         _failedMirrors.remove(name);
-        watchData = ExtensionBangumiWatch(
-          type: candidate.type,
-          url: selectedVariant ? candidate.url : url,
-          headers: headers,
-          subtitles: candidate.subtitles,
-          audioTrack: candidate.audioTrack,
-        );
+        watchData = openedWatch;
         serverFailedMessage.value = '';
-        final alreadyInspected = inspectedPrimary && identical(candidate, primary) &&
-            (selectedVariant || url == primary.url);
-        if (_qualityManifest == null && !alreadyInspected) unawaited(getQuality());
+        if (early != null) {
+          unawaited(_publishHlsProbe(openedWatch, early));
+        } else if (_qualityManifest == null && !alreadyInspected) {
+          unawaited(getQuality());
+        }
         unawaited(engines.learned(episodePage(_episodeBrowserFallback), name, EpisodeEngine.native));
         return true;
       }
@@ -1890,7 +1928,6 @@ class VideoPlayerController extends GetxController {
       error.value = '';
       _progressEpisode = index.value;
       if(raw.audioTrack!=null)await player.setAudioTrack(AudioTrack.uri(raw.audioTrack!));
-      if(!_closing&&generation==_progressLoadGeneration)unawaited(getQuality());
     }catch(_){
       if(!_closing&&generation==_progressLoadGeneration){
         if(replaced){
@@ -1899,13 +1936,16 @@ class VideoPlayerController extends GetxController {
           watchData=old;currentServerName.value=oldName;
           if(old!=null && EpisodePlaybackOptions.delivery(old) == EpisodeDelivery.direct){
             _beginQuality();_qualityServer=_serverIdentity(old.url,oldName);
+            _qualityManifest = oldManifest;
+            _qualityVariant = oldVariant;
             final restored = await _openAtPosition(oldVariant?.toString() ?? old.url,
                 old.headers,oldPosition,oldDuration,generation,resume:resume);
             if (_closing || generation != _progressLoadGeneration) return;
             if (restored) {
-              _qualityVariant = oldVariant;
-              preparedManifest = oldManifest;
-              unawaited(getQuality());
+              if (oldManifest != null) {
+                preparedManifest = oldManifest;
+                unawaited(getQuality());
+              }
               if (old.audioTrack != null) await player.setAudioTrack(AudioTrack.uri(old.audioTrack!));
             } else {
               _progressEpisode = null;
@@ -1989,24 +2029,45 @@ class VideoPlayerController extends GetxController {
   }
 
   // 获取画质
-  Future<HlsSourceManifest?> getQuality()async{
-    final watch=watchData,generation=_progressLoadGeneration;
+  bool _canPrepareSegments(ExtensionBangumiWatch watch) =>
+      _buffer != null && !segmented && _party?.active != true && dlnaDevice.value == null &&
+      watch.type == ExtensionWatchBangumiType.hls && watch.audioTrack == null &&
+      UnifiedCatalogStore.qualityProbeEnabled;
+
+  _HlsProbe _startHlsProbe(ExtensionBangumiWatch watch) {
     _manifestCancellation?.cancel('New manifest');
+    final cached = preparedManifest;
+    preparedManifest = null;
+    final token = DiscoverCancellation();
+    _manifestCancellation = token;
+    return (
+      generation: _progressLoadGeneration,
+      token: token,
+      result: cached != null && cached.master == Uri.tryParse(watch.url)
+          ? Future<HlsSourceManifest?>.value(cached)
+          : UnifiedPlaybackSelection.inspect(watch, token),
+    );
+  }
+
+  Future<HlsSourceManifest?> getQuality() async {
+    final watch = watchData;
     if (_closing) return null;
     if (watch == null || watch.type != ExtensionWatchBangumiType.hls) {
+      _manifestCancellation?.cancel('Non-HLS media');
       _qualityManifest = null;
       _qualityVariant = null;
       qualityMap.clear();
       return null;
     }
-    final uri=Uri.tryParse(watch.url);
-    final cached=preparedManifest;
-    preparedManifest=null;
-    final token=DiscoverCancellation();
-    _manifestCancellation=token;
-    final manifest=cached!=null&&cached.master==uri?cached:
-      await UnifiedPlaybackSelection.inspect(watch,token);
-    if(_closing||token.cancelled||generation!=_progressLoadGeneration||!identical(watch,watchData))return null;
+    return _publishHlsProbe(watch, _startHlsProbe(watch));
+  }
+
+  Future<HlsSourceManifest?> _publishHlsProbe(ExtensionBangumiWatch watch, _HlsProbe probe) async {
+    final manifest = await probe.result;
+    if (_closing || probe.token.cancelled || probe.generation != _progressLoadGeneration ||
+        !identical(watch, watchData)) {
+      return null;
+    }
     _qualityManifest=manifest;qualityMap.clear();
     if(manifest==null)return null;
     final independent=manifest.variants.where((v)=>v.independent).toList();
@@ -2059,13 +2120,30 @@ class VideoPlayerController extends GetxController {
     _startupMs = null;
     _awaitingSubtitle = false;
     await _buffer?.prepare(url);
-    final opened = await reopenEpisodeStream(player, url, headers, position: position,
-        originalDuration: originalDuration, resume: resume, canResume:()=>canControlPlayback, onSeek: _noteQualitySeek,
-        active: () => !_closing && generation == _progressLoadGeneration && playbackLease.isActive);
-    if (opened && !_closing && generation == _progressLoadGeneration) {
-      _loadEpisodeSubtitles();
+    bool active() => !_closing && generation == _progressLoadGeneration && playbackLease.isActive;
+    Future<bool> open(String address, Map<String, String> requestHeaders) =>
+        reopenEpisodeStream(player, address, requestHeaders, position: position,
+            originalDuration: originalDuration, resume: resume, canResume:()=>canControlPlayback,
+            onSeek: _noteQualitySeek, active: active);
+    final watch = watchData;
+    final useMaster = watch != null && url == watch.url && _qualityVariant == null &&
+        _canPrepareSegments(watch);
+    final early = useMaster && _qualityManifest == null ? _startHlsProbe(watch) : null;
+    final opened = useMaster
+        ? await _buffer!.openAutoHls(url, headers ?? const {},
+            early?.result ?? Future.value(_qualityManifest), active: active, open: open)
+        : await open(url, headers ?? const {});
+    if (!opened || !active()) {
+      early?.token.cancel('Cancelled quality or server change');
+      return false;
     }
-    return opened;
+    if (early != null) {
+      unawaited(_publishHlsProbe(watch!, early));
+    } else if (_qualityManifest == null) {
+      unawaited(getQuality());
+    }
+    _loadEpisodeSubtitles();
+    return true;
   }
 
   Future<void> switchQuality(String qualityUrl)async{

@@ -32,6 +32,12 @@ migrate_working_dir/
 .pub/
 /build/
 
+# Local Microsoft Store packaging and identity
+*.msix
+*.msixbundle
+*.pfx
+/store/identity.json
+
 # Symbolication related
 app.*.symbols
 

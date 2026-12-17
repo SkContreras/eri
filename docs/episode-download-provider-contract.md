@@ -80,7 +80,7 @@ debe verificarse por separado; una prueba local no demuestra que estén activos.
 
 ## Fuente de referencia incorporada
 
-`extensions/eriopenanimation.js` ofrece Caminandes (tres episodios con licencias abiertas). En la edición de GitHub está reservada para las pruebas. Es un catálogo de ejemplo independiente de las descargas de las demás extensiones. Intenta derivados MP4 de Wikimedia Commons y, para el episodio 3, una copia de Internet Archive; las URLs pueden dejar de estar disponibles.
+`extensions/eriopenanimation.js` ofrece Caminandes (tres episodios con licencias abiertas). En la aplicación de escritorio está reservada para las pruebas. Es un catálogo de ejemplo independiente de las descargas de las demás extensiones. Intenta derivados MP4 de Wikimedia Commons y, para el episodio 3, una copia de Internet Archive; las URLs pueden dejar de estar disponibles.
 
 Fuentes y atribución:
 

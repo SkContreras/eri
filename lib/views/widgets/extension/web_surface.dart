@@ -126,7 +126,10 @@ class WebPlaybackBar extends StatelessWidget {
     if (trying != null) {
       status = es ? 'Probando ${trying.label}…' : 'Trying ${trying.label}…';
     } else if (failed && web.automatic && web.servers.length > 1 && next == null) {
-      status = es ? '$status · No quedan servidores' : '$status · No more servers';
+      final manual = web.servers.any((s) => !web.observations.containsKey(s));
+      status = manual
+          ? (es ? '$status · Elige otro servidor' : '$status · Choose another server')
+          : (es ? '$status · No quedan servidores' : '$status · No more servers');
     } else if (web.browsing && web.servers.isEmpty && web.playback == WebPlayback.waiting) {
       status = es ? 'Página cargada' : 'Page loaded';
     }
@@ -150,7 +153,8 @@ class WebPlaybackBar extends StatelessWidget {
         for (final server in web.servers)
           Padding(padding: const EdgeInsets.symmetric(horizontal: 3),
             child: Center(child: ChoiceChip(
-              label: Text('${server.label} · ${label(web.observations[server])}'),
+              label: Text('${server.label} · ${web.observations[server] == null && web.ranking.manualOnly(server)
+                  ? 'Manual' : label(web.observations[server])}'),
               selected: (web.requested ?? web.server) == server,
               onSelected: web.requested != null ? null : (_) {
                 if (server == web.server) {

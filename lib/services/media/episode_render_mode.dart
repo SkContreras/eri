@@ -12,8 +12,16 @@ enum EpisodeRenderMode {
 
   /// Copy-back keeps decoded frames usable if a GPU texture is unavailable.
   /// Explicit Hardware on Windows still uses media_kit's native default.
-  ({bool hardware, String? hwdec}) desktopConfiguration({required bool isLinux}) {
-    if (this == EpisodeRenderMode.software) return (hardware: false, hwdec: 'no');
+  ({bool hardware, String? hwdec}) desktopConfiguration({
+    required bool isLinux,
+    bool? windowsHasHardware,
+  }) {
+    if (this == EpisodeRenderMode.software ||
+        (this == EpisodeRenderMode.auto &&
+            !isLinux &&
+            windowsHasHardware != true)) {
+      return (hardware: false, hwdec: 'no');
+    }
     final copyBack = isLinux || this == EpisodeRenderMode.auto;
     return (hardware: true, hwdec: copyBack ? 'auto-copy' : null);
   }

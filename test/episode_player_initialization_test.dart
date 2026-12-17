@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
+import 'package:jiruhub/data/services/hls_source_manifest.dart';
+import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/episode_buffer_policy.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
@@ -183,5 +185,50 @@ void main() {
     expect(lease.isActive, isFalse);
     expect(native.disposals, 1);
     isolation.dispose();
+  });
+
+  test('HLS prefetch reuses a matching manifest and discards superseded results', () async {
+    final native = _NativePlayer();
+    final isolation = PlaybackIsolation();
+    final lease = isolation.reserveEpisode();
+    final controller = _Controller(Player(platformPlayer: native), lease);
+    controller.onInit();
+    native.videoReady.complete();
+    await controller.playbackStarted.future;
+    try {
+      Future<HlsSourceManifest?> load(String episode) {
+        final url = Uri.parse('https://example.invalid/$episode/master.m3u8');
+        controller.watchData = ExtensionBangumiWatch(
+          type: ExtensionWatchBangumiType.hls, url: url.toString(),
+        );
+        controller.preparedManifest = HlsSourceManifest.parse('''#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720
+high.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+low.m3u8
+''', url);
+        return controller.getQuality();
+      }
+      final first = load('one');
+      final second = load('two');
+      expect(await first, isNull);
+      final manifest = await second;
+      expect(manifest?.variants, hasLength(2));
+      expect(controller.qualityMap.keys, contains('Auto (HLS)'));
+      expect(controller.qualityMap.values.every((v) => v.contains('/two/')), isTrue);
+      expect(controller.selectedQuality, manifest?.master.toString());
+      final stale = load('three');
+      controller.watchData = ExtensionBangumiWatch(
+        type: ExtensionWatchBangumiType.mp4, url: 'https://example.invalid/file.mp4',
+      );
+      expect(await controller.getQuality(), isNull);
+      expect(await stale, isNull);
+      expect(controller.qualityMap, isEmpty);
+      expect(controller.selectedQuality, isNull);
+    } finally {
+      controller.onClose();
+      await lease.released;
+      isolation.dispose();
+    }
   });
 }

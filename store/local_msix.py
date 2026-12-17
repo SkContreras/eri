@@ -1,183 +1,213 @@
-"""Create a private Store candidate from a verified portable kit. No uploads."""
+"""Package the tested Sameeri desktop ZIP. No compilation, signing or upload."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
-from xml.etree import ElementTree as ET
 import zipfile
 
 import package
-from prepare import PROJECT, ROOT, msix_version
+from prepare import ROOT, app_version
 
-IDENTITY = Path.home() / '.config/eri-msix/identity.json'
-LOGOS = {'Assets/' + logo for logo in package.LOGOS}
-KIT = LOGOS | {'audit.json', package.PORTABLE, package.PORTABLE + '.sha256'}
-RELEASE = package.REQUIRED | package.OPTIONAL
 REPO = 'SkContreras/eri'
-ARTIFACT = 'eri-store-portable-windows-x64'
+WORKFLOW = 'build-desktop-test.yml'
+ARTIFACT = 'sameeri-windows-x86_64-test'
+ZIP = 'sameeri-windows-x86_64.zip'
+IDENTITY = Path.home() / '.config/eri-msix/identity.json'
+OUTPUT = Path.home() / 'Descargas/Eri-Partner-Center'
+LOGOS = dict(zip(package.LOGOS, (50, 150, 44)))
+REQUIRED = {
+    package.DESKTOP_EXE, 'build-info.json', 'LICENSE.txt', 'flutter_windows.dll',
+    'vcruntime140.dll', 'msvcp140.dll', 'libmpv-2.dll', 'isar.dll',
+    'quickjs_c_bridge_plugin.dll', 'media_kit_video_plugin.dll', 'webview_core_plugin.dll',
+    'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin',
+    'data/flutter_assets/assets/icon/sameeri.png', 'data/flutter_assets/assets/i18n/es.json',
+    'data/flutter_assets/extensions/eriopenanimation.js',
+    *('Assets/' + logo for logo in LOGOS),
+}
+ASSET_TYPES = {
+    '.json', '.js', '.css', '.html', '.bin', '.Z', '.otf', '.ttf', '.frag',
+    '.png', '.webp', '.jpg',
+}
 
 
-def unpack(archive, folder, allowed, *, exact=False):
-    """Accept regular files with known relative paths. Never run downloaded code."""
+def package_version(version):
+    # A desktop app at 0.x needs a positive MSIX major. Keep the last field for Store.
+    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)\+\d+', version)
+    if not match:
+        raise ValueError('Versión de escritorio incorrecta.')
+    major, minor, patch = map(int, match.groups())
+    if max(major + 1, minor, patch) > 65535:
+        raise ValueError('Versión fuera del rango MSIX.')
+    return f'{major + 1}.{minor}.{patch}.0'
+
+
+def checked_name(entry, seen):
+    raw = entry.filename.replace('\\', '/')
+    name = raw.removesuffix('/')
+    parts = name.split('/')
+    if ('\x00' in entry.orig_filename or entry.flag_bits & 1 or
+            stat.S_ISLNK(entry.external_attr >> 16) or name.lower() in seen or
+            any(not re.fullmatch(r'[\w.-]+', p, re.ASCII) or p.endswith('.') or
+                re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:\..*)?', p, re.I)
+                for p in parts)):
+        raise ValueError('Nombre de archivo no admitido o duplicado en el ZIP.')
+    seen.add(name.lower())
+    if raw.endswith('/'):
+        if entry.file_size or parts[0] not in ('Assets', 'data'):
+            raise ValueError('Directorio inesperado.')
+        return None
+    if not entry.file_size or not (
+        name in REQUIRED or re.fullmatch(r'[\w.-]+\.dll', name, re.ASCII) or
+        (name.startswith('data/flutter_assets/') and Path(name).suffix in ASSET_TYPES)
+    ):
+        raise ValueError(f'Componente inesperado o vacío en el paquete de Windows: {name}')
+    return name
+
+
+def unpack(archive, folder, *, version, commit, branch):
+    checksum = Path(str(archive) + '.sha256').read_text(encoding='utf-8-sig').split()
+    if archive.name != ZIP or checksum != [package.digest(archive), ZIP]:
+        raise ValueError('La huella SHA-256 no corresponde al ZIP de escritorio.')
+    files, seen = {}, set()
     with zipfile.ZipFile(archive) as bundle:
-        entries = bundle.infolist()
-        if sum(item.file_size for item in entries) > 256 * 1024 * 1024:
-            raise ValueError('El contenido del ZIP supera el tamaño esperado.')
-        names = {name.casefold() for name in allowed}
-        seen = set()
-        for entry in entries:
-            name = entry.filename.replace('\\', '/')
-            key = name.casefold()
-            if key not in names or key in seen or (exact and name not in allowed):
-                raise ValueError(f'Archivo inesperado o duplicado en el ZIP: {name}')
-            seen.add(key)
+        items = bundle.infolist()
+        if len(items) > 4096 or sum(e.file_size for e in items) > 512 * 1024 * 1024:
+            raise ValueError('El tamaño excede el límite del paquete.')
+        for item in items:
+            name = checked_name(item, seen)
+            if not name:
+                continue
             target = folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            with bundle.open(entry) as source, target.open('xb') as out:
+            with bundle.open(item) as source, target.open('xb') as out:
                 shutil.copyfileobj(source, out)
-        if exact and seen != names:
-            raise ValueError('El kit de Windows está incompleto.')
+            files[name] = target
+    if missing := REQUIRED - files.keys():
+        raise ValueError(f'Faltan componentes de Sameeri: {sorted(missing)}')
+    info = json.loads(files['build-info.json'].read_text(encoding='utf-8-sig'))
+    expected = {'application': 'Sameeri', 'platform': 'windows-x64',
+                'source_commit': commit, 'source_branch': branch, 'version': version}
+    if not re.fullmatch('[0-9a-f]{40}', commit) or not branch or any(
+            info.get(field) != value for field, value in expected.items()):
+        raise ValueError('El ZIP no coincide con la compilación de escritorio solicitada.')
+    for logo, size in LOGOS.items():
+        with files['Assets/' + logo].open('rb') as image:
+            header = image.read(24)
+        if (header[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' or
+                header[16:24] != size.to_bytes(4, 'big') * 2):
+            raise ValueError(f'Dimensiones incorrectas en {logo}.')
+    with files[package.DESKTOP_EXE].open('rb') as exe:
+        header = exe.read(64)
+        exe.seek(int.from_bytes(header[60:64], 'little'))
+        if header[:2] != b'MZ' or exe.read(6) != b'PE\x00\x00\x64\x86':
+            raise ValueError('Se esperaba el ejecutable x64 de Sameeri.')
+    return files
+
+
+def compare(files, product, number, result):
+    expected = {name: package.digest(source) for name, source in files.items()}
+    xml = package.manifest(product, number, desktop=True)
+    expected['AppxManifest.xml'] = hashlib.sha256(xml).hexdigest()
+    package.verify_zip(result, expected, msix=True)
+    if package.inspect_msix(result, product, desktop=True) != number:
+        raise ValueError('La identidad o la versión del MSIX no coincide.')
+    return expected
+
+
+def assemble(archive, work, destination, product, sdk, *, version, commit, branch):
+    files = unpack(archive, work / 'desktop', version=version, commit=commit, branch=branch)
+    number = package_version(version)
+    folder = destination / number
+    folder.mkdir(parents=True, exist_ok=True)
+    result = folder / f'eri-partner-center-{number}-x64.msix'
+    if not result.exists():
+        package.write_msix(files, product, number, result, sdk, desktop=True)
+    hashes = compare(files, product, number, result)
+    sha = package.digest(result)
+    report = dict(version=version, source_commit=commit, source_branch=branch, msix_version=number,
+                  desktop_zip_sha256=package.digest(archive), msix_sha256=sha,
+                  desktop_files=len(files), files=hashes, signed=False)
+    (folder / 'audit.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n',
+                                       encoding='utf8')
+    Path(str(result) + '.sha256').write_text(f'{sha}  {result.name}\n', encoding='ascii')
+    print(f'Sameeri {version} · {commit} · MSIX {number} · {len(files)} archivos idénticos')
+    return result
 
 
 def api(path):
-    return subprocess.check_output(['gh', 'api', f'repos/{REPO}/{path}'])
+    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/{path}']))
 
 
-def fetch_kit(branch, folder):
-    # Refuse a stale build even if an older run is green.
-    commit = json.loads(api('branches/' + branch))['commit']['sha']
-    runs = json.loads(api(f'actions/runs?head_sha={commit}&per_page=100'))['workflow_runs']
-    run = next((item for item in runs if item['path'] == '.github/workflows/microsoft-store.yml'
-                and item['head_branch'] == branch and item['head_sha'] == commit
-                and item['event'] in ('push', 'workflow_dispatch')), None)
-    if not run or run['conclusion'] != 'success':
-        raise ValueError(f'La última revisión de {branch} aún no tiene una compilación correcta de Store.')
-    artifacts = json.loads(api(f"actions/runs/{run['id']}/artifacts"))['artifacts']
-    kit = [item for item in artifacts if item['name'] == ARTIFACT and not item['expired']]
-    if len(kit) != 1:
-        raise ValueError('Falta el kit de esa ejecución o ha caducado.')
-    print(f"Descargando el kit de Windows · {run['html_url']}", flush=True)
-    archive = folder / 'download.zip'
-    archive.write_bytes(api(f"actions/artifacts/{kit[0]['id']}/zip"))
-    if kit[0]['digest'] != 'sha256:' + package.digest(archive):
-        raise ValueError('El ZIP no corresponde al SHA-256 publicado por GitHub.')
-    unpack(archive, folder, KIT, exact=True)
-    record = json.loads((folder / 'audit.json').read_text(encoding='utf8'))
-    if record['commit'] != commit or record['msix_version'] != msix_version(run['run_number']):
-        raise ValueError('La versión o el commit no corresponden a la ejecución de Actions.')
-
-
-def read_kit(kit, release):
-    audit = json.loads((kit / 'audit.json').read_text(encoding='utf8'))
-    portable = kit / package.PORTABLE
-    if audit['archives_sha256'] != {package.PORTABLE: package.digest(portable)}:
-        raise ValueError('El ZIP portátil no supera la comprobación SHA-256.')
-    unpack(portable, release, RELEASE)
-    files = package.release_files(release)
-    package.verify_player(release / 'libmpv-2.dll')
-    for name in LOGOS:
-        files[name] = kit / name
-    if {k: package.digest(v) for k, v in files.items()} != audit['files_sha256']:
-        raise ValueError('Algún archivo del kit ha cambiado.')
-    revision = audit['commit']
-    if revision:
-        notice = (release / 'data/flutter_assets/assets/SOURCES.txt').read_text(encoding='utf8')
-        if not re.fullmatch('[a-f0-9]{40}', revision) or f'/{REPO}/tree/{revision}' not in notice:
-            raise ValueError('El aviso de código fuente no coincide con la compilación.')
-    return files, audit
-
-
-def check(archive, product):
-    number = package.inspect_msix(archive, product)
-    report = json.loads((archive.parent / 'audit.json').read_text(encoding='utf8'))
-    if (report['msix_version'] != number or report['package_family_name'] != product.family
-            or report['archives_sha256'].get(archive.name) != package.digest(archive)):
-        raise ValueError('El MSIX no coincide con su registro de comprobación.')
-    package.verify_zip(archive, report['files_sha256'], msix=True)
-    return number
-
-
-def create(kit, product, output, makemsix=None):
-    with tempfile.TemporaryDirectory() as tmp:
-        files, audit = read_kit(kit, Path(tmp).resolve() / 'release')
-        number = audit['msix_version']
-        package.verify_manifest(package.manifest(product, number), product)
-        name = f'eri-partner-center-{number}-x64.msix'
-        destination = output / number
-        archive = destination / name
-        if destination.exists():
-            check(archive, product)
-            previous = json.loads((destination / 'audit.json').read_text(encoding='utf8'))
-            existing = dict(previous['files_sha256'])
-            del existing['AppxManifest.xml']
-            if existing != audit['files_sha256'] or previous['commit'] != audit['commit']:
-                raise ValueError('Esa versión ya tiene otra compilación. Genera una versión más reciente.')
-            return archive
-
-        output.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=output) as staging:
-            folder = Path(staging)
-            candidate = folder / name
-            hashes = package.write_msix(files, product, number, candidate, makemsix)
-            sha = package.digest(candidate)
-            audit['files_sha256'] = hashes
-            audit['archives_sha256'][name] = sha
-            audit['package_family_name'] = product.family
-            audit['signed'] = False
-            (folder / 'audit.json').write_text(json.dumps(audit, indent=2) + '\n', encoding='utf8')
-            (folder / (name + '.sha256')).write_text(f'{sha}  {name}\n', encoding='ascii')
-            with zipfile.ZipFile(candidate) as bundle:
-                (folder / 'AppxManifest.xml').write_bytes(bundle.read('AppxManifest.xml'))
-            check(candidate, product)
-            folder.rename(destination)
-        return archive
+def fetch(run_id, dest):
+    # Only accept the verified main build. PRs use a disposable identity in CI.
+    sha = api('branches/main')['commit']['sha']
+    if not run_id:
+        runs = api(f'actions/workflows/{WORKFLOW}/runs?branch=main&head_sha={sha}')['workflow_runs']
+        run_id = next((r['id'] for r in runs if r['conclusion'] == 'success'), None)
+        if not run_id:
+            raise ValueError('Falta una compilación verificada para la punta de main.')
+    run = api(f'actions/runs/{run_id}')
+    if (run['head_branch'] != 'main' or run['head_sha'] != sha or
+            run['path'] != '.github/workflows/' + WORKFLOW or
+            run['conclusion'] != 'success' or run['event'] not in ('push', 'workflow_dispatch')):
+        raise ValueError('La ejecución no es una compilación verificada de main.')
+    subprocess.run(['gh', 'run', 'download', str(run_id), '-R', REPO, '--name', ARTIFACT,
+                    '--dir', str(dest)], check=True)
+    return dest / ZIP, sha
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Preparar el MSIX local de Eri')
+    parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument('--branch', choices=['main', 'codex/edicion-microsoft-store'])
-    source.add_argument('--kit', type=Path, default=PROJECT / 'artifacts')
-    source.add_argument('--check', type=Path, metavar='MSIX')
+    source.add_argument('--branch', choices=['main'], help=argparse.SUPPRESS)
+    source.add_argument('--run', type=int, help='Ejecución verificada de escritorio de main')
+    source.add_argument('--archive', type=Path, help='ZIP generado en la misma revisión de Git')
+    parser.add_argument('--validate-only', action='store_true', help='Identidad temporal y sin exportar')
     parser.add_argument('--identity', type=Path, default=IDENTITY)
-    parser.add_argument('--output', type=Path, default=Path.home() / 'Downloads/Eri-Partner-Center')
-    parser.add_argument('--makemsix', type=Path, help='Ruta a makemsix del SDK de Microsoft en Linux')
+    parser.add_argument('--output', type=Path, default=OUTPUT)
+    parser.add_argument('--makemsix', type=Path)
     args = parser.parse_args()
-    if os.getenv('GITHUB_ACTIONS') == 'true':
-        raise ValueError('Genera el MSIX exclusivamente en el equipo del publicador.')
-    if any(path.resolve().is_relative_to(ROOT) for path in (args.identity, args.output)):
-        raise ValueError('Mantén la identidad y el MSIX fuera del repositorio.')
+    ci = os.environ.get('GITHUB_ACTIONS') == 'true'
+    if ci and not (args.archive and args.validate_only):
+        raise ValueError('Actions solo puede verificar el ZIP local con una identidad temporal.')
     os.umask(0o077)
-    if not args.identity.is_file():
-        raise ValueError(f'Falta la identidad local de Partner Center en {args.identity}.')
-    product = package.identity(json.loads(args.identity.read_text(encoding='utf-8-sig')))
-    if args.check:
-        number = check(args.check, product)
-        print(f'MSIX verificado · {number} · {product.family} · {product.author}')
-        return
-    if sys.platform != 'win32' and not args.makemsix:
-        args.makemsix = shutil.which('makemsix')
-        if not args.makemsix:
-            raise ValueError('Indica --makemsix con la ruta al SDK de Microsoft.')
-    with tempfile.TemporaryDirectory() as tmp:
-        if args.branch:
-            args.kit = Path(tmp)
-            fetch_kit(args.branch, args.kit)
-        result = create(args.kit, product, args.output, args.makemsix)
-    print(f'MSIX local verificado · {product.title} · {product.author} · Windows.Desktop x64')
-    print(result)
-    print(f'SHA-256  {package.digest(result)}')
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        if args.validate_only:
+            product, destination = package.VALIDATION_ONLY, work / 'validation'
+        else:
+            if any(p.resolve().is_relative_to(ROOT) for p in (args.output, args.identity)):
+                raise ValueError('Mantén la identidad y el MSIX fuera del repositorio.')
+            product = package.identity(json.loads(args.identity.read_text(encoding='utf-8-sig')))
+            destination = args.output
+        if not args.makemsix and sys.platform != 'win32':
+            args.makemsix = shutil.which('makemsix') or Path.home() / '.local/share/eri-msix/bin/makemsix'
+        head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        if args.archive:
+            archive, sha = args.archive, os.environ['GITHUB_SHA'] if ci else head
+        else:
+            archive, sha = fetch(args.run, work / 'artifacts')
+        if head != sha:
+            raise ValueError('La copia local y la ejecución de GitHub tienen commits distintos.')
+        branch = os.environ['GITHUB_REF_NAME'] if ci else 'main'
+        result = assemble(archive, work, destination, product, args.makemsix,
+                          version=app_version(), commit=sha, branch=branch)
+        if not args.validate_only:
+            print(result)
+            print(f'SHA-256  {package.digest(result)}')
 
 
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, ET.ParseError,
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile,
             subprocess.CalledProcessError) as exc:
-        raise SystemExit(f'No se pudo validar el MSIX. {exc}') from exc
+        raise SystemExit(f'No se pudo validar el MSIX de escritorio. {exc}') from exc

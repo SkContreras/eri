@@ -17,6 +17,7 @@ from prepare import PROJECT, app_version, build_version
 RELEASE = PROJECT / 'build/windows/x64/runner/Release'
 OUTPUT = PROJECT / 'artifacts'
 EXE = 'eri_store.exe'
+DESKTOP_EXE = 'sameeri.exe'
 PORTABLE = 'eri-store-windows-x64.zip'
 PLAYER_SHA256 = '02294dae539c811a4439e6947f057df43fec7efe2386ce84148e91939600520c'
 IDENTITY_FIELDS = ('Name', 'Publisher', 'PublisherDisplayName', 'DisplayName')
@@ -92,7 +93,7 @@ def identity(settings):
     return product
 
 
-def verify_manifest(data, expected):
+def verify_manifest(data, expected, *, desktop=False):
     """Inspect the actual XML and compare all four fields, including case."""
     root = ET.fromstring(data)
     identities = root.findall(f'{{{XMLNS}}}Identity')
@@ -113,9 +114,18 @@ def verify_manifest(data, expected):
     if ident.get('ProcessorArchitecture') != 'x64' or (
             [item.get('Name') for item in families] != ['Windows.Desktop']):
         raise ValueError('Solo se admite Windows.Desktop x64.')
-    if len(packages) != 1 or packages[0].get('Id') != 'Eri' or packages[0].get('Executable') != EXE or (
+    executable = DESKTOP_EXE if desktop else EXE
+    if len(packages) != 1 or packages[0].get('Id') != 'Eri' or packages[0].get('Executable') != executable or (
             packages[0].get('EntryPoint') != 'Windows.FullTrustApplication'):
         raise ValueError('Ejecutable o punto de entrada de Windows incorrecto.')
+    extensions = root.findall('.//{*}Extensions/*')
+    if desktop:
+        if (len(extensions) != 1 or extensions[0].tag != f'{{{UAP}}}Extension' or
+                extensions[0].attrib != {'Category': 'windows.protocol'} or
+                [(p.tag, p.attrib) for p in extensions[0]] != [(f'{{{UAP}}}Protocol', {'Name': 'sameeri'})]):
+            raise ValueError('Se esperaba solo el protocolo sameeri.')
+    elif extensions:
+        raise ValueError('El paquete de biblioteca local no admite extensiones.')
     visual = packages[0].find(f'{{{UAP}}}VisualElements')
     if visual is None or visual.get('DisplayName') != actual[3]:
         raise ValueError('El nombre visible de la aplicación no coincide con DisplayName.')
@@ -128,14 +138,14 @@ def verify_manifest(data, expected):
     return package_version
 
 
-def inspect_msix(path, expected):
+def inspect_msix(path, expected, *, desktop=False):
     with zipfile.ZipFile(path) as bundle:
         if bundle.namelist().count('AppxManifest.xml') != 1:
             raise ValueError('Debe haber un único AppxManifest.xml en el MSIX.')
-        return verify_manifest(bundle.read('AppxManifest.xml'), expected)
+        return verify_manifest(bundle.read('AppxManifest.xml'), expected, desktop=desktop)
 
 
-def manifest(product, package_version):
+def manifest(product, package_version, *, desktop=False):
     ET.register_namespace('', XMLNS)
     ET.register_namespace('uap', UAP)
     ET.register_namespace('rescap', RESCAP)
@@ -153,12 +163,16 @@ def manifest(product, package_version):
     for language in ('es-ES', 'en-US'):
         ET.SubElement(languages, 'Resource', Language=language)
     apps = ET.SubElement(package, 'Applications')
-    app = ET.SubElement(apps, 'Application', Id='Eri', Executable=EXE,
+    app = ET.SubElement(apps, 'Application', Id='Eri', Executable=DESKTOP_EXE if desktop else EXE,
                         EntryPoint='Windows.FullTrustApplication')
     ET.SubElement(app, f'{{{UAP}}}VisualElements', DisplayName=product.title,
                   Description=product.title, BackgroundColor='#171A2D',
                   Square150x150Logo=r'Assets\Square150x150Logo.png',
                   Square44x44Logo=r'Assets\Square44x44Logo.png')
+    if desktop:
+        extensions = ET.SubElement(app, 'Extensions')
+        protocol = ET.SubElement(extensions, f'{{{UAP}}}Extension', Category='windows.protocol')
+        ET.SubElement(protocol, f'{{{UAP}}}Protocol', Name='sameeri')
     caps = ET.SubElement(package, 'Capabilities')
     ET.SubElement(caps, f'{{{RESCAP}}}Capability', Name='runFullTrust')
     ET.indent(package)
@@ -233,7 +247,7 @@ def makeappx():
     return max(candidates, key=lambda p: tuple(map(int, p.parents[1].name.split('.'))))
 
 
-def write_msix(files, product, number, destination, makemsix=None):
+def write_msix(files, product, number, destination, makemsix=None, *, desktop=False):
     """Only temporary layouts contain a manifest. Never sign or upload."""
     if destination.exists():
         raise FileExistsError(destination)
@@ -244,7 +258,7 @@ def write_msix(files, product, number, destination, makemsix=None):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, target)
         xml = layout / 'AppxManifest.xml'
-        xml.write_bytes(manifest(product, number))
+        xml.write_bytes(manifest(product, number, desktop=desktop))
         expected = {name: digest(file) for name, file in files.items()}
         expected[xml.name] = digest(xml)
         candidate = Path(temp) / 'application.msix'
@@ -254,7 +268,7 @@ def write_msix(files, product, number, destination, makemsix=None):
             command = [str(makeappx()), 'pack', '/h', 'SHA256', '/d', str(layout), '/p', str(candidate)]
         subprocess.run(command, check=True)
         verify_zip(candidate, expected, msix=True)
-        if inspect_msix(candidate, product) != number:
+        if inspect_msix(candidate, product, desktop=desktop) != number:
             raise ValueError('Cambió la versión del MSIX empaquetado.')
         with candidate.open('rb') as stream, destination.open('xb') as output:
             shutil.copyfileobj(stream, output)

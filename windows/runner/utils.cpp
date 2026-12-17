@@ -1,11 +1,58 @@
 #include "utils.h"
 
+#include <d3d11.h>
+#include <dxgi1_2.h>
 #include <flutter_windows.h>
 #include <io.h>
 #include <stdio.h>
 #include <windows.h>
+#include <wrl/client.h>
 
 #include <iostream>
+
+namespace {
+bool DetectHardwareAdapter() {
+  using Microsoft::WRL::ComPtr;
+  constexpr D3D_FEATURE_LEVEL feature_levels[] = {
+      D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0,
+      D3D_FEATURE_LEVEL_9_3,
+  };
+
+  // Match the default device requested by media_kit on Windows.
+  ComPtr<ID3D11Device> device;
+  if (FAILED(D3D11CreateDevice(
+          nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, feature_levels,
+          ARRAYSIZE(feature_levels), D3D11_SDK_VERSION, device.GetAddressOf(),
+          nullptr, nullptr))) {
+    return false;
+  }
+
+  ComPtr<IDXGIDevice> dxgi_device;
+  ComPtr<IDXGIAdapter> adapter;
+  ComPtr<IDXGIAdapter1> adapter1;
+  DXGI_ADAPTER_DESC1 description{};
+  if (FAILED(device.As(&dxgi_device)) ||
+      FAILED(dxgi_device->GetAdapter(adapter.GetAddressOf())) ||
+      FAILED(adapter.As(&adapter1)) ||
+      FAILED(adapter1->GetDesc1(&description))) {
+    return false;
+  }
+
+  constexpr UINT microsoft_vendor = 0x1414;
+  constexpr UINT basic_render_driver = 0x008c;
+  const bool is_basic_render_driver =
+      description.VendorId == microsoft_vendor &&
+      description.DeviceId == basic_render_driver;
+  return !(description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
+         !is_basic_render_driver;
+}
+}  // namespace
+
+extern "C" int SameeriHasHardwareVideoAdapter() {
+  // Keep the result, not a second D3D device, for the life of this engine.
+  static const bool has_hardware = DetectHardwareAdapter();
+  return has_hardware ? 1 : 0;
+}
 
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {

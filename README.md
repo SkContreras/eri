@@ -5,11 +5,11 @@
   <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
 
-## Elige tu edición
+## Descargas de escritorio
 
 **[Sameeri para Windows y Linux](https://github.com/SkContreras/eri/releases/latest)** incluye extensiones, descargas y el actualizador de escritorio. Aquí encontrarás las instrucciones para esta edición.
 
-**[Eri para Microsoft Store · en preparación](docs/microsoft-store.md)** ofrece una biblioteca personal para Windows con reproducción local, favoritos y tres cortos con licencia abierta. Tiene su propio perfil. Puedes probar el ZIP portátil de [GitHub Actions](https://github.com/SkContreras/eri/actions?query=workflow%3A%22Eri+para+Microsoft+Store%22) antes de que llegue a la tienda.
+El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** usa el mismo ejecutable, interfaz, reproductor y extensiones del ZIP de Windows. El canal de actualizaciones cambia según el tipo de instalación.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
@@ -21,7 +21,13 @@
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
 
-## Cambios en 0.1.17
+## 0.1.18 en pruebas
+
+- **Windows** comprueba si el adaptador gráfico es físico al arrancar. El modo Automático evita la emulación de GPU con WARP y la interfaz deja de dibujar fondos tapados durante la reproducción. [Mediciones y pruebas](docs/pruebas/cpu-windows/README.md).
+- En **Inicio → Animes anunciados**, haz clic en una portada para consultar el estreno, el reparto, la producción y los avances disponibles. Puedes compartir la ficha, añadir el anime a tu lista y activar un recordatorio.
+- La [calidad automática](docs/reproduccion-adaptativa.md) responde al ancho de banda y conserva el búfer en listas HLS compatibles. Las [descargas](docs/episode-downloads.md) verifican los fragmentos guardados antes de reanudarse.
+
+## Cambios en 0.1.17 · preliminar
 
 - La **[página del episodio](docs/reproduccion-0.1.17.md)** reúne el reproductor, las fuentes, los capítulos vistos y los comentarios. AniSkip ofrece saltos con una cuenta de cinco segundos que puedes cancelar. Puedes ajustar cada automatismo en **Ajustes → Reproducción y lectura**.
 - La **[biblioteca de música](docs/anime-detail-music.md)** incluye galerías de AnimeThemes, temporada actual, artistas, estudios, canciones relacionadas, listas y favoritos. Al cambiar de pestaña puedes seguir con vídeo flotante o solo audio, o pausar la música. Si AnimeThemes tarda, Eri consulta el respaldo y conserva las canciones reproducibles.
@@ -60,15 +66,15 @@ Para probar los paquetes antes de su publicación, abre [las compilaciones de es
 
 ## Instalación
 
-| Sistema | Descarga de la versión 0.1.17 | Cómo usarla |
+| Sistema | Última versión estable | Cómo usarla |
 | --- | --- | --- |
-| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-0.1.17-windows-x64-autosetup.exe) | Ejecuta el instalador y abre Sameeri desde Inicio. |
-| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
-| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
+| Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/latest) | Ejecuta el instalador y abre Sameeri desde Inicio. |
+| Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/latest/download/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
+| Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/latest/download/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
 
-También puedes descargar el [paquete completo de Linux x86-64](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-x86_64.tar.gz). Cada paquete incluye su archivo de comprobación por separado en [Releases](https://github.com/SkContreras/eri/releases/tag/v0.1.17).
+También puedes descargar el [paquete completo de Linux x86-64](https://github.com/SkContreras/eri/releases/latest/download/sameeri-linux-x86_64.tar.gz). Cada paquete incluye su archivo de comprobación por separado en [Releases](https://github.com/SkContreras/eri/releases/latest).
 
-**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.17/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
+**Linux.** Cierra Sameeri y descarga el kit y su [archivo SHA-256](https://github.com/SkContreras/eri/releases/latest/download/sameeri-linux-update-kit.tar.gz.sha256) en la misma carpeta. Abre una terminal allí y ejecuta sin `sudo` lo siguiente.
 
 ```bash
 sha256sum -c sameeri-linux-update-kit.tar.gz.sha256 &&
@@ -108,7 +114,7 @@ bash install.sh build/linux/x64/release/bundle
 powershell -NoProfile -File scripts/build-windows.ps1
 ```
 
-[Diagnóstico de vídeo en Linux](docs/media-kit-linux.md) · [Avances integrados](docs/webview-core.md) · [Proveedores de descargas](docs/episode-download-provider-contract.md)
+[Diagnóstico de vídeo en Linux](docs/media-kit-linux.md) · [Uso de CPU y vídeo en Windows](docs/pruebas/cpu-windows/README.md) · [Avances integrados](docs/webview-core.md) · [Proveedores de descargas](docs/episode-download-provider-contract.md)
 
 </details>
 

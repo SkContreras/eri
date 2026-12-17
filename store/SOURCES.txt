@@ -13,7 +13,7 @@ Third-party components retain their respective licenses.
 
 https://github.com/SkContreras/eri/tree/@COMMIT@
 docs/microsoft-store.md
-store/build.ps1
+store/build-legacy-library.ps1
 tools/store-sample/render.sh
 https://github.com/jephersonRD/JiruHub
 

@@ -14,11 +14,17 @@ on:
     branches: [main, 'codex/edicion-microsoft-store', 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
+      - '.github/workflows/microsoft-store.yml'
+      - 'store/local_msix.py'
+      - 'store/test_desktop_msix.py'
+      - 'store/package.py'
       - 'scripts/**'
       - 'lib/**'
       - '!lib/store/**'
       - 'third_party/media_kit/**'
       - 'test/episode_stream_native_test.dart'
+      - 'test/episode_hls_*_test.dart'
+      - 'test/hls_segment_session_test.dart'
       - 'test/home_playback_history_test.dart'
       - 'test/history_playback_test.dart'
       - 'test/detail_navigation_regression_test.dart'
@@ -55,12 +61,19 @@ env:
 
 jobs:
   linux-x64:
+    outputs:
+      automatic: ${{ steps.policy.outputs.automatic }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Determinar si esta versión necesita revisión manual
+        id: policy
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_publish_desktop_release.py' -v
+          python3 scripts/publish-desktop-release.py policy
       - name: Preparar dependencias nativas
         run: |
           apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
@@ -80,7 +93,7 @@ jobs:
           bash scripts/build-release.sh
           git diff --exit-code -- pubspec.lock
       - name: Verificar actualización, navegación y miniaturas
-        run: flutter test --no-pub --reporter expanded test/application_update_test.dart test/detail_navigation_regression_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart
+        run: flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_watch_page_test.dart test/anime_announcement_test.dart test/detail_navigation_regression_test.dart test/kitsu_episode_artwork_test.dart test/episode_artwork_widgets_test.dart
       - name: Verificar bienvenida, comunidad, invitaciones, salas y Discord
         run: flutter test --no-pub --concurrency=2 --reporter expanded test/account_login_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_integration_test.dart test/room_navigation_test.dart test/watch_party_dialog_test.dart test/watch_party_online_test.dart test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
       - name: Identificar y empaquetar la actualización
@@ -121,7 +134,7 @@ jobs:
         run: |
           export XDG_CACHE_HOME="$RUNNER_TEMP/eri-media-cache"
           mkdir -p "$XDG_CACHE_HOME/fontconfig"
-          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hd_native_test.dart test/music_video_palette_native_test.dart test/desktop_room_flow_test.dart
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hls_adaptation_test.dart test/hls_segment_session_test.dart test/episode_hls_native_test.dart test/episode_hd_native_test.dart test/music_video_palette_native_test.dart test/desktop_room_flow_test.dart
       - name: Probar WebKitGTK, reproducción y aislamiento de sesiones
         run: |
           app=$PWD/build/linux/x64/release/bundle/sameeri
@@ -226,7 +239,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar preferencias y arranque del reproductor en Windows
         run: |
-          flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
+          flutter test --no-pub --reporter expanded test/application_update_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/episode_watch_page_test.dart test/anime_announcement_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar comunidad, salas y Discord en Windows
         run: |
@@ -245,7 +258,7 @@ jobs:
           }
           $env:ERI_NATIVE_OFFLINE_TEST = '1'
           $env:ERI_TEST_LIBMPV = (Resolve-Path 'build/windows/x64/runner/Release/libmpv-2.dll').Path
-          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart
+          flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hls_adaptation_test.dart test/hls_segment_session_test.dart test/episode_hls_native_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Probar WebView2, reproducción y aislamiento de sesiones
         run: |
@@ -328,6 +341,25 @@ jobs:
           $setup = Start-Process $installer.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
           if (!$setup.WaitForExit(180000) -or $setup.ExitCode -ne 0) { throw 'La instalación no terminó correctamente.' }
           $installed = Join-Path $env:LOCALAPPDATA 'Programs/Sameeri'
+          # Compare the installed files with the very ZIP consumed by MakeAppx.
+          # The installer also creates its own uninstaller outside that payload.
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'build/windows/sameeri-windows-x86_64.zip').Path)
+          try {
+            $checked = 0
+            foreach ($entry in $zip.Entries) {
+              if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+              $file = Join-Path $installed $entry.FullName
+              $stream = $entry.Open()
+              try { $hash = (Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash }
+              finally { $stream.Dispose() }
+              if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $hash) {
+                throw "El instalador cambió $($entry.FullName)"
+              }
+              $checked++
+            }
+            if ($checked -eq 0) { throw 'El ZIP de escritorio está vacío.' }
+            Write-Host "Archivos instalados idénticos al ZIP de escritorio por SHA-256: $checked"
+          } finally { $zip.Dispose() }
           $info = Get-Content "$installed/build-info.json" -Raw | ConvertFrom-Json
           if ($info.source_commit -ne $env:GITHUB_SHA) { throw 'La instalación no contiene el commit compilado.' }
           if ((Get-Content "$dataDirectory/update-marker.txt" -Raw).Trim() -ne 'profile-preserved') { throw 'El perfil no se conservó.' }
@@ -350,11 +382,16 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  microsoft-store:
+    needs: windows-x64
+    uses: ./.github/workflows/microsoft-store.yml
+
   publish:
-    needs: [linux-x64, windows-x64]
+    needs: [linux-x64, windows-x64, microsoft-store]
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+      ((github.event_name == 'push' && needs.linux-x64.outputs.automatic == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_release))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

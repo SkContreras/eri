@@ -9,17 +9,19 @@ import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/home/announced_anime_dialog.dart';
 
 /// Shows catalog information immediately. Announced titles have no resolver
 /// and never initiate provider requests from their information card.
 class HomeCatalogDetails extends StatefulWidget {
   const HomeCatalogDetails({
-    super.key, required this.item, this.findSource, this.dynamicLighting = true,
+    super.key, required this.item, this.findSource, this.announcement, this.dynamicLighting = true,
   });
 
   final bool dynamicLighting;
 
   final Featured item;
+  final Map<dynamic, dynamic>? announcement;
   final Future<HomeAnimeSource?> Function(bool Function())? findSource;
 
   @override
@@ -81,7 +83,9 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final published = widget.findSource != null;
+    if (widget.findSource == null) {
+      return AnnouncedAnimeDialog(item: item, seed: widget.announcement);
+    }
     useArtwork(
       widget.dynamicLighting
           ? DiscoverArtworkColors.key(item.cover, item.coverHeaders)
@@ -98,69 +102,11 @@ class _HomeCatalogDetailsState extends State<HomeCatalogDetails>
     };
     final meta = [
       if (format != null) format,
-      if (!published && item.artworkYear == null) 'home.date-pending'.i18n,
       ...item.meta,
     ];
     return Theme(
       data: colors.materialTheme(Theme.of(context)),
-      child: published ? _premiere(meta) : _announcement(meta),
-    );
-  }
-
-  Widget _announcement(List<String> meta) {
-    final item = widget.item;
-    return AlertDialog(
-      title: Text(item.title),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (item.cover != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(
-                    width: 88,
-                    height: 126,
-                    child: Cover(
-                      alt: item.title,
-                      url: item.cover,
-                      headers: item.coverHeaders,
-                      thumbnail: true,
-                      onThumbnailDecoded: sampleArtwork,
-                      paletteRequest: paletteRevision,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (meta.isNotEmpty)
-                      Text(
-                        meta.join(' · '),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                    if (item.overview.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(item.overview),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(MaterialLocalizations.of(context).closeButtonLabel),
-        ),
-      ],
+      child: _premiere(meta),
     );
   }
 

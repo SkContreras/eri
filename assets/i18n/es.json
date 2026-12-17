@@ -254,7 +254,7 @@
     "external-player-subtitle": "Actualmente, el reproductor preferido es {player}",
     "external-player-builtin": "Incorporado",
     "episode-render-mode": "Renderizado de episodios",
-    "episode-render-mode-subtitle": "Automático y Hardware intentan usar la GPU al abrir un episodio y recurren a la CPU si no hay aceleración compatible. Elige Software para usar siempre la CPU.",
+    "episode-render-mode-subtitle": "Automático comprueba el adaptador de Windows y usa la CPU si solo hay un adaptador por software. Hardware solicita aceleración y Software siempre usa la CPU.",
     "episode-acceleration-mode": "Aceleración de episodios",
     "episode-acceleration-mode-subtitle": "Automático y Hardware intentan usar la GPU al abrir un episodio y recurren a la CPU si no hay aceleración compatible. Elige Software para usar siempre la CPU.",
     "episode-acceleration-auto": "Automático (recomendado)",

@@ -19,6 +19,7 @@ class _Player {
       onMeasured: (s, sample) => measured.add((s, sample)),
     );
     messenger.setMockMethodCallHandler(channel, (call) async {
+      methods.add(call.method);
       if (call.method == 'open') id = (call.arguments as Map)['id'] as String;
       if (call.method == 'server') {
         selections.add((call.arguments as Map)['server'] as int);
@@ -38,6 +39,7 @@ class _Player {
   static const channel = EpisodeWebSession.channel;
   late final EpisodeWebSession web;
   late String id;
+  final methods = <String>[];
   final selections = <int>[];
   final measured = <(WebServer, PlaybackQualityResult)>[];
   bool allowed = true, accepts = true;
@@ -284,11 +286,12 @@ void main() {
       await p.report(3, 9, 899);
       p.accepts = false;
       await p.tick(14);
-      expect(p.selections, [8, 1, 2, 10]);
+      expect(p.selections, [8, 1, 2]);
+      expect(p.web.servers, contains(WebServer.hexLoad));
       expect(p.web.observations[WebServer.mixDrop], WebPlayback.unverified);
       expect(p.web.alternative, isNull);
       await p.tick(60);
-      expect(p.selections, hasLength(4));
+      expect(p.selections, hasLength(3));
     },
   );
 
@@ -375,4 +378,140 @@ void main() {
     expect(p.web.automatic, isFalse);
     expect(p.selections, isEmpty);
   });
+  test(
+    'manual challenges, provider cooldown and a known fallback stay separate',
+    () {
+      const host = 'wvw.animed23.com';
+      const fallback = [
+        WebServer.byse,
+        WebServer.abyss,
+        WebServer.epsilon,
+        WebServer.hexLoad,
+      ];
+      const ranking = WebServerRanking();
+      expect(ranking.preferred(host, fallback), WebServer.abyss);
+      expect(
+        ranking.preferred(host, [WebServer.epsilon, WebServer.hexLoad]),
+        isNull,
+      );
+      final now = DateTime.now().millisecondsSinceEpoch;
+      SourceObservation row = const SourceObservation().record(
+        const PlaybackQualityResult(success: false, failed: true),
+        now,
+      );
+      final learned = WebServerRanking(
+        read: (s) => s == WebServer.omega ? row : const SourceObservation(),
+      );
+      expect(
+        learned.preferred(host, [
+          WebServer.omega,
+          WebServer.abyss,
+        ], startup: true),
+        WebServer.abyss,
+      );
+      expect(learned.preferred(host, [WebServer.omega]), isNull);
+      row = const SourceObservation().record(
+        const PlaybackQualityResult(success: false, failed: true),
+        now - 120000,
+      );
+      expect(learned.preferred(host, [WebServer.omega]), WebServer.omega);
+      final working = WebServerRanking(
+        read: (_) => const SourceObservation(successes: 1, attempts: 1),
+      );
+      expect(working.preferred(host, [WebServer.epsilon]), WebServer.epsilon);
+      expect(working.preferred(host, [WebServer.hexLoad]), isNull);
+      expect(
+        ranking.preferred('latanime.org', [WebServer.saveFiles, WebServer.voe]),
+        WebServer.voe,
+      );
+    },
+  );
+
+  test('invalid frame counts cannot confirm media or corrupt history', () {
+    expect(WebVideoSample.parse('[1280,720,1000,3000,1,0,4,5]'), isNull);
+    expect(WebVideoSample.parse('[1280,720,1000,3000,1,0,4,-2]'), isNull);
+    expect(WebVideoSample.parse('[1280,720,1000,3000,1,0,4,-1]')?.presented, 4);
+    final good = const SourceObservation().record(
+      const PlaybackQualityResult(success: true, frames: 300, dropped: 0),
+      100,
+    );
+    final poor = const SourceObservation().record(
+      const PlaybackQualityResult(success: true, frames: 300, dropped: 60),
+      100,
+    );
+    final restored = SourceObservation.decode(poor.toJson());
+    expect(restored.frames, 300);
+    expect(restored.dropped, 60);
+    expect(restored.reliability, lessThan(good.reliability));
+  });
+
+  testWidgets('a moving clock with frozen frames cannot confirm playback', (
+    tester,
+  ) async {
+    final p = _Player(tester);
+    await p.start('wvw.animed23.com');
+    for (var i = 1; i <= 4; i++) {
+      await p.report(4, 2, 34, [1280, 720, i * 1000, 400000, 1, 0, 120, 5]);
+    }
+    expect(p.web.confirmed, isFalse);
+    expect(p.web.playback, WebPlayback.stalled);
+    await p.tick();
+    expect(p.selections, [6]);
+    await p.report(4, 6, 34, [1280, 720, 100, 400000, 1, 0, 3, 0]);
+    await p.report(4, 6, 34, [1280, 720, 1200, 400000, 1, 0, 28, 1]);
+    expect(p.web.confirmed, isTrue);
+    await p.report(4, 6, 34, [1280, 720, 1200, 400000, 1, 0, 28, 1]);
+    await p.report(4, 6, 34, [1280, 720, 2200, 400000, 1, 0, 52, 2]);
+    await p.web.stop();
+    final sample = p.measured.last.$2;
+    expect(sample.interruptions, 1);
+    expect(sample.frames, 49);
+    expect(sample.dropped, 2);
+  });
+
+  testWidgets(
+    'muted pause backs off and audio wakes; background suspension is cancellable',
+    (tester) async {
+      final p = _Player(tester);
+      await p.start('latanime.org');
+      for (var i = 0; i < 7; i++) {
+        await p.report(4, 8, 136, [1280, 720, 90000, 400000, 0, 0]);
+        await p.tick(4);
+      }
+      // First paused check at 1s, then 5, 9, 13, 17 and 32s.
+      final samples = p.methods.where((s) => s == 'sample').length;
+      await p.tick(3);
+      expect(p.methods.where((s) => s == 'sample').length, samples);
+      await p.tick();
+      expect(p.methods.where((s) => s == 'sample').length, samples + 1);
+      await p.fire('audio', '');
+      expect(p.methods.where((s) => s == 'sample').length, samples + 2);
+      p.web.visible(false);
+      await p.tick(3);
+      p.web.visible(true);
+      await p.tick(3);
+      expect(p.methods, isNot(contains('suspend')));
+      p.web.visible(false);
+      await p.tick(6);
+      expect(p.methods.where((s) => s == 'suspend'), hasLength(1));
+      await p.web.stop();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'Latanime only remaps an OK selection to a replacement MEGA button',
+    (tester) async {
+      final p = _Player(tester);
+      await p.start('latanime.org');
+      await p.report(1, 8, 136);
+      await p.web.selectServer(WebServer.ok);
+      await p.report(2, 3, 140);
+      expect(p.web.requested, WebServer.ok);
+      await p.report(2, 3, 132);
+      expect(p.web.requested, isNull);
+      expect(p.web.server, WebServer.mega);
+      await p.web.stop();
+    },
+  );
 }

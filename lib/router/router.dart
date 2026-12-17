@@ -23,6 +23,7 @@ import 'package:jiruhub/views/pages/extension/extension_settings_page.dart';
 import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
 import 'package:jiruhub/views/pages/main_page.dart';
+import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 import 'package:jiruhub/views/pages/music_library_page.dart';
 import 'package:jiruhub/views/pages/search/extension_searcher_page.dart';
@@ -47,10 +48,14 @@ final router = GoRouter(
     ShellRoute(
       navigatorKey: _shellNavigatorKey,
       builder: (context, state, child) {
-        return DesktopMainPage(
-          shellContext: _shellNavigatorKey.currentContext,
-          state: state,
-          child: child,
+        // The root navigator can now skip the entire background once an
+        // opaque player covers the shell, including native texture frames.
+        return NeonBackground(
+          child: DesktopMainPage(
+            shellContext: _shellNavigatorKey.currentContext,
+            state: state,
+            child: child,
+          ),
         );
       },
       routes: [
