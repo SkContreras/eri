@@ -72,7 +72,6 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    // The shell inherits the single NeonBackground from the app builder.
     final palette = Get.find<PaletteController>();
     final base = Theme.of(context);
     return Material(

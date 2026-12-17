@@ -108,7 +108,7 @@ bash install.sh build/linux/x64/release/bundle
 powershell -NoProfile -File scripts/build-windows.ps1
 ```
 
-[Diagnóstico de vídeo en Linux](docs/media-kit-linux.md) · [Avances integrados](docs/webview-core.md) · [Proveedores de descargas](docs/episode-download-provider-contract.md)
+[Diagnóstico de vídeo en Linux](docs/media-kit-linux.md) · [Uso de CPU y vídeo en Windows](docs/pruebas/cpu-windows/README.md) · [Avances integrados](docs/webview-core.md) · [Proveedores de descargas](docs/episode-download-provider-contract.md)
 
 </details>
 
