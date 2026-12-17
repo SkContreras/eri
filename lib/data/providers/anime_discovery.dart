@@ -834,6 +834,62 @@ class AnimeDiscovery {
   static const _announcementFields = 'startDate{year month day} id isAdult episodes seasonYear format status '
       'description(asHtml:false) title{romaji english native userPreferred} coverImage{large}';
 
+  /// Fetch the heavier cast and production data only for the selected card.
+  /// The ID comes from the announcements rail, never a fuzzy title match.
+  static Future<Map<dynamic, dynamic>?> announcement(int id, {bool refresh = false}) async {
+    if (id <= 0) return null;
+    final result = await _cached('anime.id.announcement.v1.$id', (token) async {
+      final data = await _query(r'''
+        query($id: Int!) {
+          Media(id: $id, type: ANIME, isAdult: false) {
+            id isAdult status format source season seasonYear episodes popularity
+            title { romaji english native } synonyms
+            startDate { year month day }
+            description(asHtml: false)
+            coverImage { large extraLarge } bannerImage
+            genres trailer { id site thumbnail }
+            relations { edges { relationType node { type } } }
+            studios { nodes { name isAnimationStudio } }
+            staff(perPage: 25, sort: RELEVANCE) { edges { role node { name { full } } } }
+            characters(role: MAIN, perPage: 8, sort: RELEVANCE) {
+              edges {
+                node { name { full } image { medium } }
+                voiceActors(language: JAPANESE) { name { full } }
+              }
+            }
+          }
+        }
+      ''', {'id': id}, token, stage: 'announcement');
+      final media = data?['Media'];
+      if (media is! Map || media['id'] != id || media['isAdult'] != false) {
+        throw const FormatException('Invalid announcement');
+      }
+      return media;
+    }, recommendation: true, ttl: homeCatalogTtl, refresh: refresh);
+    return result is Map && result['id'] == id && result['isAdult'] == false ? result : null;
+  }
+
+  /// Only opted-in reminders that have rotated out of the home catalog need
+  /// an additional request. The caller batches them at most once per refresh.
+  static Future<List<Map<dynamic, dynamic>>> announcementUpdates(List<int> ids) async {
+    if (ids.isEmpty || !enabled) return const [];
+    final token = _recommendToken;
+    final result = await _query(r'''
+      query($ids: [Int]) {
+        Page(perPage: 50) {
+          media(id_in: $ids, type: ANIME, isAdult: false) {
+            id isAdult status episodes startDate { year month day }
+          }
+        }
+      }
+    ''', {'ids': ids}, token, stage: 'announcement-updates');
+    final page = result?['Page'];
+    final rows = page is Map ? page['media'] : null;
+    if (token.isCancelled || !enabled || rows is! List) return const [];
+    return rows.whereType<Map<dynamic, dynamic>>().where((m) =>
+        m['isAdult'] == false && ids.contains(m['id'])).toList();
+  }
+
   /// Public catalog queries send dates only and use the existing online permission.
   static Future<HomeCatalogData?> homeCatalog({bool refresh = false}) async {
     var stale = false;

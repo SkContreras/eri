@@ -4,7 +4,8 @@ import 'home_media_poster.dart';
 
 class AnimeCatalogRail extends StatefulWidget {
   const AnimeCatalogRail({super.key,required this.title,required this.subtitle,
-    required this.items,required this.onOpen});
+    required this.items,required this.onOpen,this.headerAction});
+  final Widget? headerAction;
   final String title,subtitle;
   final List<Featured> items;
   final ValueChanged<Featured> onOpen;
@@ -17,10 +18,14 @@ class _AnimeCatalogRailState extends State<AnimeCatalogRail> {
   void dispose(){_scroll.dispose();super.dispose();}
   @override
   Widget build(BuildContext context) {
-    if(widget.items.isEmpty)return const SizedBox.shrink();
+    if (widget.items.isEmpty) return widget.headerAction ?? const SizedBox.shrink();
+    final heading = Text(widget.title, style: const TextStyle(
+      fontSize: 21, color: Colors.white, fontWeight: FontWeight.w700));
     return Padding(padding:const EdgeInsets.only(top:24),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(widget.title,style:const TextStyle(fontSize:21,color:Colors.white,fontWeight:FontWeight.w700)),
+        if (widget.headerAction == null) heading else Wrap(
+          spacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
+          children: [heading, widget.headerAction!]),
         Text(widget.subtitle,style:const TextStyle(color:Colors.white70)),
         const SizedBox(height:10),
         HomePosterRail(controller:_scroll,navigation:true,itemCount:widget.items.length,

@@ -43,6 +43,7 @@ import 'package:jiruhub/views/widgets/home/featured_hero.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
+import 'package:jiruhub/views/widgets/home/announcement_list_button.dart';
 import 'package:jiruhub/views/widgets/home/home_catalog_details.dart';
 
 typedef _HomeCatalog = ({List<Featured> recent, List<Featured> trending, List<Featured> announced});
@@ -259,7 +260,8 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       rememberIdentity: AnimeDiscovery.enabled);
   }
 
-  Future<void> _openCatalogTitle(Featured item, {bool announced = false}) async {
+  Future<void> _openCatalogTitle(Featured item, {Map<dynamic, dynamic>? announcement}) async {
+    final announced = announcement != null;
     if (!announced) _recordInteraction(item, 'open');
     final attempt = ++_openGeneration;
     final permission = AnimeDiscovery.recommendationPermissionEpoch;
@@ -267,7 +269,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
         permission == AnimeDiscovery.recommendationPermissionEpoch &&
         Get.find<MainController>().selectedTab.value == 0;
     final source = await showDialog<HomeAnimeSource>(context: context, builder: (_) =>
-      HomeCatalogDetails(item: item,
+      HomeCatalogDetails(item: item, announcement: announcement,
         dynamicLighting: HomePerformanceProfile.parse(
           JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
         ) != HomePerformanceProfile.economy,
@@ -934,7 +936,13 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
                   title: 'home.announced-anime'.i18n,
                   subtitle: 'home.announced-anime-hint'.i18n,
                   items: catalog.announced.where(_showInCatalog).toList(),
-                  onOpen: (item) => _openCatalogTitle(item, announced: true),
+                  headerAction: AnnouncementListButton(
+                    catalog: data, loading: _catalog.loading,
+                    onOpen: (row) => _openCatalogTitle(
+                      _catalogFeature(row, 'Anunciado'), announcement: row),
+                  ),
+                  onOpen: (item) => _openCatalogTitle(item, announcement:
+                    data.announced.firstWhere((row) => row['id'] == item.anilistId)),
                 ),
                 AnimeCatalogRail(
                   title: 'En tendencia',

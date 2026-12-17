@@ -386,6 +386,7 @@ class SettingKey {
   static const introAutoSkip = 'video.aniSkip.autoIntro';
   static const creditsAutoNext = 'video.aniSkip.autoNext';
   static const autoTracking = 'AutoTracking';
+  static const announcementList = 'SameeriAnnouncementList';
   static const homeOnlineDiscovery = 'SameeriHomeOnlineDiscovery';
   static const homeTmdbArtwork = 'SameeriHomeTmdbArtwork';
   static const homeMetadata = 'SameeriHomeMetadata';

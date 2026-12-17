@@ -20,6 +20,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
     this.url, {
     super.key,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.width,
     this.height,
     this.fallback,
@@ -30,6 +31,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
   });
   final String url;
   final BoxFit fit;
+  final Alignment alignment;
   final double? width;
   final double? height;
   final Widget? fallback;
@@ -52,6 +54,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
       headers: headers,
       cacheKey: ImageDiskCache.requested(imageRequestCacheKey(url, headers)),
       fit: fit,
+      alignment: alignment,
       width: width,
       height: height,
       cache: true,
