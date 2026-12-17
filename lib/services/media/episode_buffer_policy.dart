@@ -147,6 +147,30 @@ class EpisodeBufferSession {
         if (identical(_segments, session)) _segments = null;
         await session.close();
       }
+      if (!current()) return false;
+      // mpv 0.42 groups programs into editions, hiding the other renditions.
+      // Expose them only for a verified, independently switchable HLS master.
+      // Leave external audio, other containers and subsequent episodes alone.
+      if (master.variants.length > 1 && master.variants.every((v) => v.independent)) {
+        Future<void> exposeTracks() async {
+          if (!current()) return;
+          final path = await native.getProperty('path', waitForInitialization: false);
+          if (path == url && current()) {
+            await native.setProperty(
+              'file-local-options/flatten-editions',
+              'yes',
+              waitForInitialization: false,
+            );
+          }
+        }
+
+        native.onLoadHooks.add(exposeTracks);
+        try {
+          return await open(url, headers);
+        } finally {
+          native.onLoadHooks.remove(exposeTracks);
+        }
+      }
     }
     return current() && await open(url, headers);
   }

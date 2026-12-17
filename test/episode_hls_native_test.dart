@@ -135,16 +135,17 @@ void _checkHlsSwitch({required bool continuous}) {
         await buffer.prepare(url.toString());
         Future<bool> open(String address, Map<String, String> headers) =>
             startEpisodeStream(player, address, headers, active: () => true);
-        final started = continuous
-            ? await buffer.openAutoHls(
-                url.toString(),
-                {},
-                Future.value(master),
-                open: open,
-                active: () => true,
-                allowLoopbackForTests: true,
-              )
-            : await open(url.toString(), {});
+        // Without the loopback exemption the segment proxy rejects our
+        // local server. Exercise the same native fallback as a real master.
+        final originalEditions = await native.getProperty('flatten-editions');
+        final started = await buffer.openAutoHls(
+          url.toString(),
+          {},
+          Future.value(master),
+          open: open,
+          active: () => true,
+          allowLoopbackForTests: continuous,
+        );
         expect(started, isTrue, reason: calls.toString());
         expect(player.state.videoParams.h, 180);
         final opens = calls.where((path) => path == 'master.m3u8').length;
@@ -224,6 +225,7 @@ void _checkHlsSwitch({required bool continuous}) {
         await buffer.prepare(single);
         expect(await startEpisodeStream(player, single, {}, active: () => true), isTrue);
         expect(player.state.videoParams.h, 90);
+        expect(await native.getProperty('flatten-editions'), originalEditions);
       } finally {
         buffer.cancel();
         await player.dispose();
@@ -354,13 +356,19 @@ ${codec}high.m3u8
 ''';
           final url = Uri.parse('http://127.0.0.1:${server.port}/$codec.m3u8');
           await File('${dir.path}/$codec.m3u8').writeAsString(text);
-          expect(await startEpisodeStream(player, url.toString(), {}, active: () => true), isTrue);
+          final master = HlsSourceManifest.parse(text, url)!;
+          final buffer = EpisodeBufferSession(native, SourceMode.auto);
+          final started = await buffer.openAutoHls(
+            url.toString(),
+            {},
+            Future.value(master),
+            active: () => true,
+            open: (address, headers) =>
+                startEpisodeStream(player, address, headers, active: () => true),
+          );
+          expect(started, isTrue);
           expect(player.state.videoParams.h, 144);
-          final session = EpisodeHlsAdaptation.create(
-            native,
-            HlsSourceManifest.parse(text, url)!,
-            SourceMode.auto,
-          )!;
+          final session = EpisodeHlsAdaptation.create(native, master, SourceMode.auto)!;
           // Inject a reproducible drop, keeping track discovery, switching,
           // HTTP segment delivery, decoding and presentation on real libmpv.
           for (final ahead in [6.5, 5.6]) {

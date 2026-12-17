@@ -89,7 +89,21 @@ Uint8List _packets(int index, {int shift = 0, int channel = 1, int slice = 5}) {
   return bytes;
 }
 
-class _Native extends Fake implements NativePlayer {}
+class _Native extends Fake implements NativePlayer {
+  @override
+  final List<Future<void> Function()> onLoadHooks = [];
+  String path = '';
+  final options = <String, String>{};
+
+  @override
+  Future<String> getProperty(String key, {bool waitForInitialization = true}) async =>
+      key == 'path' ? path : options[key] ?? '';
+
+  @override
+  Future<void> setProperty(String key, String value, {bool waitForInitialization = true}) async {
+    options[key] = value;
+  }
+}
 
 void main() {
   final base = Uri.parse('https://example.org/episode/top.m3u8');
@@ -321,6 +335,44 @@ void main() {
       );
       expect(opened.last, masterUrl.toString());
       await expectLater(read(Uri.parse(opened.first)), throwsA(isA<SocketException>()));
+      buffer.cancel();
+    });
+
+    test('flatten only the requested native HLS master and always remove its hook', () async {
+      final native = _Native();
+      final buffer = EpisodeBufferSession(native, SourceMode.auto);
+      final url = masterUrl.toString();
+      final external = _master.replaceFirst(
+        '#EXTM3U',
+        '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="dub",NAME="es",URI="es.m3u8"',
+      );
+      for (final independent in [true, false]) {
+        native.options.clear();
+        final manifest = independent ? master : HlsSourceManifest.parse(external, masterUrl)!;
+        await buffer.openAutoHls(
+          url,
+          headers,
+          Future.value(manifest),
+          active: () => true,
+          open: (address, _) async {
+            expect(address, url);
+            expect(native.onLoadHooks, hasLength(independent ? 1 : 0));
+            for (final hook in native.onLoadHooks) {
+              native.path = 'https://other.example/next.m3u8';
+              await hook();
+              expect(native.options, isEmpty);
+              native.path = url;
+              await hook();
+            }
+            expect(native.options, <String, String>{
+              if (independent) 'file-local-options/flatten-editions': 'yes',
+            });
+            return false;
+          },
+        );
+        expect(native.onLoadHooks, isEmpty);
+      }
+      expect(calls, isEmpty);
       buffer.cancel();
     });
 
