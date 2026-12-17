@@ -1,0 +1,58 @@
+name: Flutter para escritorio
+description: Prepara la revisión de Flutter fijada en .fvmrc y reutiliza el SDK y los paquetes de Pub.
+
+runs:
+  using: composite
+  steps:
+    - name: Obtener la revisión exacta de Flutter
+      id: sdk
+      shell: python
+      run: |
+        import json, os, pathlib, subprocess
+        root = pathlib.Path(os.environ["RUNNER_TEMP"])
+        sdk = root / "flutter"
+        version = json.loads(pathlib.Path(".fvmrc").read_text())["flutter"]
+        subprocess.run(["git", "clone", "--depth", "1", "--branch", version,
+                        "https://github.com/flutter/flutter.git", sdk], check=True)
+        sha = subprocess.check_output(["git", "-C", sdk, "rev-parse", "HEAD"], text=True).strip()
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            print(f"revision={sha}", file=f)
+        with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as f:
+            print(sdk / "bin", file=f)
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+            print(f"PUB_CACHE={root / 'eri-pub'}", file=f)
+
+    # Only SDK-generated files and public Pub packages. Keep Git, application
+    # build trees, credentials, test results and release archives out of cache.
+    - name: Reutilizar Flutter, Dart y Pub
+      id: cache
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ${{ runner.temp }}/flutter/bin/cache
+          ${{ runner.temp }}/flutter/packages/flutter_tools/.dart_tool
+          ${{ runner.temp }}/flutter/packages/flutter_tools/pubspec.lock
+          ${{ runner.temp }}/eri-pub/hosted
+          ${{ runner.temp }}/eri-pub/hosted-hashes
+        key: eri-desktop-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.revision }}-${{ hashFiles('pubspec.lock') }}
+        restore-keys: |
+          eri-desktop-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.revision }}-
+
+    # A fresh clone gives flutter_tools/pubspec.yaml today's timestamp. Its
+    # generated lock belongs to the exact same SDK revision. Without this,
+    # Flutter recompiles its CLI on every hit. Never touch the app's lock.
+    - name: Comprobar la caché de herramientas
+      shell: python
+      env:
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        import os, pathlib
+        sdk = pathlib.Path(os.environ["RUNNER_TEMP"]) / "flutter"
+        tools = sdk / "packages" / "flutter_tools"
+        lock = tools / "pubspec.lock"
+        if lock.is_file() and (tools / ".dart_tool/package_config.json").is_file():
+            lock.touch()
+        hit = os.environ["CACHE_HIT"]
+        status = {"true": "exacta", "false": "parcial"}.get(hit, "vacía")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            print(f"Caché de Flutter y Pub en {os.environ['RUNNER_OS']} · {status}", file=f)
