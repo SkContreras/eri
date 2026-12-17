@@ -13,7 +13,7 @@ El paquete local para Partner Center queda sin firmar. Para probar la aplicació
 
 ## Preparar y verificar el MSIX
 
-El [flujo de escritorio](../.github/workflows/build-desktop-test.yml) guarda el commit y la versión en `build-info.json`. Tras instalar el EXE en Windows, el [flujo de validación](../.github/workflows/microsoft-store.yml) recibe el mismo ZIP, genera un MSIX temporal con MakeAppx y compara por SHA-256 todos los archivos, incluidos `sameeri.exe`, `data/app.so`, las bibliotecas nativas, los recursos y las extensiones. La única información añadida corresponde al manifiesto y a los metadatos del contenedor. El MSIX temporal se elimina al terminar.
+El [flujo de escritorio](../.github/workflows/build-desktop-test.yml) guarda el commit y la versión en `build-info.json`. Tras instalar el EXE en Windows, el flujo compara por SHA-256 cada archivo instalado con su original en el ZIP. Después, el [flujo de validación](../.github/workflows/microsoft-store.yml) recibe el mismo ZIP, genera un MSIX temporal con MakeAppx y compara por SHA-256 todos los archivos, incluidos `sameeri.exe`, `data/app.so`, las bibliotecas nativas, los recursos y las extensiones. La única información añadida corresponde al manifiesto y a los metadatos del contenedor. El MSIX temporal se elimina al terminar.
 
 En una copia local del mismo commit de `main`, con Python 3.11 o posterior, GitHub CLI y el SDK de Windows o el [SDK MSIX de Microsoft](https://github.com/microsoft/msix-packaging), ejecuta estos comandos. Sustituye `ID` por el número de ejecución del flujo de escritorio.
 

@@ -20,6 +20,7 @@ Eri mide cada segundo la entrada de datos y el video disponible. Una media móvi
 Los tiempos representan segundos de visualización. A 2×, la subida en Automático exige al menos 30 segundos de video precargado.
 
 - Si la reserva está cayendo y cruza el umbral, Eri pide una calidad inferior en esa lectura. Al iniciar o saltar a otra posición espera a confirmar la tendencia. Busca la variante inferior más alta que quepa en el 80 % de la capacidad estimada, o el 70 % en Estabilidad. Si ninguna cabe, prueba la más ligera.
+- Si el motor mantiene el búfer lleno con lecturas pequeñas, Eri deja que baje hasta la reserva de subida y mide la velocidad al recargarlo. Esto evita confundir la velocidad de reproducción con la de la red.
 - Para subir exige tres lecturas de transferencia con margen suficiente o dos recargas rápidas separadas, además de la reserva mínima. Sube un nivel por vez. Una pausa, un salto o un cambio de velocidad reinicia las mediciones.
 - Si se usa el cambio de pistas nativo, Eri selecciona el audio y el video del mismo programa. Si el motor rechaza el cambio o la posición deja de avanzar durante tres comprobaciones, intenta restaurar las pistas anteriores y suspende los cambios automáticos en esa reproducción. La recuperación de servidores sigue disponible.
 

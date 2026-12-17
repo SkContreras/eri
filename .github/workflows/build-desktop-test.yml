@@ -341,6 +341,25 @@ jobs:
           $setup = Start-Process $installer.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
           if (!$setup.WaitForExit(180000) -or $setup.ExitCode -ne 0) { throw 'La instalación no terminó correctamente.' }
           $installed = Join-Path $env:LOCALAPPDATA 'Programs/Sameeri'
+          # Compare the installed files with the very ZIP consumed by MakeAppx.
+          # The installer also creates its own uninstaller outside that payload.
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'build/windows/sameeri-windows-x86_64.zip').Path)
+          try {
+            $checked = 0
+            foreach ($entry in $zip.Entries) {
+              if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+              $file = Join-Path $installed $entry.FullName
+              $stream = $entry.Open()
+              try { $hash = (Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash }
+              finally { $stream.Dispose() }
+              if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $hash) {
+                throw "El instalador cambió $($entry.FullName)"
+              }
+              $checked++
+            }
+            if ($checked -eq 0) { throw 'El ZIP de escritorio está vacío.' }
+            Write-Host "Archivos instalados idénticos al ZIP de escritorio por SHA-256: $checked"
+          } finally { $zip.Dispose() }
           $info = Get-Content "$installed/build-info.json" -Raw | ConvertFrom-Json
           if ($info.source_commit -ne $env:GITHUB_SHA) { throw 'La instalación no contiene el commit compilado.' }
           if ((Get-Content "$dataDirectory/update-marker.txt" -Raw).Trim() -ne 'profile-preserved') { throw 'El perfil no se conservó.' }
