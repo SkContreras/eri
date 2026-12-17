@@ -26,7 +26,7 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 - **Para ti** muestra la ficha al seleccionar una portada. Puedes consultar la sinopsis mientras se buscan episodios o agregar tu primera fuente sin perder el título.
 - En la [edición Store](docs/microsoft-store.md), pulsa **Instalar** en una tarjeta compatible de escritorio para descargar desde GitHub la versión exacta que compartió tu amigo. Eri verifica el archivo antes de activarlo. También puedes usar una extensión verificada al [agregar una fuente](docs/url-source-imports.md) desde su página principal.
 - El reproductor reconoce más listas de servidores y busca vídeo HLS y MP4 antes de mostrar el reproductor web.
-- **Ajustes → Cuentas vinculadas → TMDB** permite usar el servicio de Eri o configurar una credencial personal.
+- En **Ajustes → Cuentas vinculadas → TMDB**, pulsa **Usar Eri** para activar la información de las series. Si prefieres usar tu propia clave, puedes guardarla en **Avanzado → Integraciones**.
 
 ## Cambios en 0.1.19
 

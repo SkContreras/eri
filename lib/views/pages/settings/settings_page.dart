@@ -1000,13 +1000,13 @@ class _SettingsPageState extends State<SettingsPage> {
       } else {
         _tmdbStatus = switch (result) {
           TmdbCredentialCheck.notConfigured => _t(
-            'La conexión de Eri con TMDB no está habilitada. Puedes usar tu propia clave aquí abajo.',
-            'TMDB access through Eri is not enabled. You can use your own key below.'),
+            'La conexión de Eri con TMDB no está habilitada. Puedes añadir una clave personal en Avanzado → Integraciones.',
+            'TMDB access through Eri is not enabled. Add a personal key in Advanced → Integrations.'),
           TmdbCredentialCheck.rateLimited => _t(
             'Se alcanzó el límite de consultas de TMDB. Reintenta más tarde.',
             'TMDB request limit reached. Try again later.'),
-          _ => _t('No se pudo conectar con TMDB. Reintenta o usa tu propia clave.',
-            'Could not connect to TMDB. Retry or use your own key.'),
+          _ => _t('No se pudo conectar con TMDB. Comprueba tu conexión y vuelve a intentarlo.',
+            'Could not connect to TMDB. Check your connection and try again.'),
         };
       }
     } finally {
@@ -1048,34 +1048,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     _tmdbStatus == null ? _t('Usar Eri', 'Use Eri') : _t('Reintentar', 'Retry')),
             onTap: _checkingTmdb || locked ? null : _sharedTmdb,
           ),
-          if (!managed && !locked) _personalTmdbInput(value, false),
-          if (!managed && value.isNotEmpty)
-            SettingsTile(
-              title: _t('Comprobar conexión personal', 'Check personal connection'),
-              trailing: const Icon(Icons.refresh_rounded),
-              onTap: _checkingTmdb ? null : _checkTmdbCredential,
-            ),
           if (JiruHubStorage.credentialPending(SettingKey.tmdbKey))
             _keyringNotice(SettingKey.tmdbKey),
         ],
       ),
     );
   }
-
-  Widget _personalTmdbInput(String value, bool locked) =>
-      SettingsIntpuTile(
-        title: _t('Usar credencial personal', 'Use a personal credential'),
-        validator: (s) =>
-            s.trim().isEmpty ||
-                (s.trim() != TmdbCredential.managed && TmdbCredential.parse(s) != null)
-            ? null
-            : _t('Revisa la clave o el token de lectura.', 'Check the key or read token.'),
-        buildSubtitle: () => 'settings.tmdb-key-subtitle'.i18n,
-        obscureText: true,
-        onChanged: _saveTmdbCredential,
-        enabled: !_checkingTmdb && !locked,
-        buildText: () => value,
-      );
 
   Widget _personalTmdb() {
     final value = _setting(SettingKey.tmdbKey, '');
@@ -1093,7 +1071,19 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           if (JiruHubStorage.credentialPending(SettingKey.tmdbKey))
             _keyringNotice(SettingKey.tmdbKey),
-          _personalTmdbInput(managed ? '' : value, locked),
+          SettingsIntpuTile(
+            title: _t('Usar credencial personal', 'Use a personal credential'),
+            validator: (s) =>
+                s.trim().isEmpty ||
+                    (s.trim() != TmdbCredential.managed && TmdbCredential.parse(s) != null)
+                ? null
+                : _t('Revisa la clave o el token de lectura.', 'Check the key or read token.'),
+            buildSubtitle: () => 'settings.tmdb-key-subtitle'.i18n,
+            obscureText: true,
+            onChanged: _saveTmdbCredential,
+            enabled: !_checkingTmdb && !locked,
+            buildText: () => managed ? '' : value,
+          ),
           if (value.isNotEmpty && !managed)
             SettingsTile(
               title: _t('Conexión con TMDB', 'TMDB connection'),

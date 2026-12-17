@@ -7,7 +7,7 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 | AniList | Autoriza el acceso a la lista y al progreso. Antes de guardar el acceso, Eri comprueba la cuenta con la consulta Viewer. | Desvincular cierra el acceso local. Para revocarlo en el proveedor, revisa las aplicaciones autorizadas de AniList. |
 | Google o Discord | Permite entrar con una identidad de Comunidad a la vez. Las amistades pertenecen a esa identidad. | Cerrar sesión. La biblioteca cifrada y la actividad de Discord se configuran aparte. |
 | TMDB mediante Eri | Cuando el servicio está disponible, **Usar Eri** comprueba la conexión y la activa. Eri y TMDB reciben los títulos buscados, los identificadores, el idioma y los filtros. | Desactivar. Los permisos de catálogo e imágenes se mantienen independientes. |
-| TMDB personal | En **Ajustes → Cuentas vinculadas → TMDB** o **Avanzado → Integraciones**, guarda una clave v3 o un token de lectura v4 para conectar directamente con TMDB. | Desactivar antes de cambiar al servicio compartido. |
+| TMDB personal | En **Ajustes → Avanzado → Integraciones**, guarda una clave v3 o un token de lectura v4 para conectar directamente con TMDB. | Desactivar antes de cambiar al servicio compartido. |
 
 ## Almacenamiento por perfil
 
