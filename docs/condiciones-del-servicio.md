@@ -1,12 +1,14 @@
 # Condiciones del Servicio de Eri
 
-> **Publicado el 12 de diciembre de 2026**
+> **Actualizado el 17 de diciembre de 2026**
 >
 > Algunas funciones descritas están en desarrollo.
 
 Estas condiciones se refieren a la aplicación **Eri**, distribuida también como **Sameeri** o **サメeri** por [SkContreras](https://github.com/SkContreras/eri). Eri permite buscar, organizar y reproducir contenido de las fuentes que configures, leer manga y novelas y guardar tu progreso.
 
 ## 1. Contenido y fuentes
+
+**En Eri rechazamos el uso de contenido ilegal.** Está prohibido utilizar Eri para acceder a contenidos, reproducirlos, descargarlos o compartirlos cuando hacerlo infrinja la ley o los derechos de terceros. Esta prohibición también se aplica a los enlaces, las fuentes y las extensiones que añadas o compartas por tu cuenta. [Cómo denunciar una posible infracción](#6-contacto).
 
 Cada fuente determina su catálogo, los permisos de acceso y la disponibilidad de sus contenidos. Que un título aparezca en una búsqueda no implica que tengas permiso para reproducirlo, descargarlo o compartirlo.
 
@@ -39,6 +41,8 @@ El código de Eri se distribuye bajo la [GNU Affero General Public License v3](.
 
 ## 6. Contacto
 
-Para consultas sobre Eri o solicitudes de acceso, corrección o eliminación de datos, escribe a [sky.contrerasd@gmail.com](mailto:sky.contrerasd@gmail.com).
+**Para denunciar una posible infracción**, escribe en privado a [sky.contrerasd@gmail.com](mailto:sky.contrerasd@gmail.com). Indica el título o la fuente, dónde aparece en Eri y el motivo de la denuncia. No envíes copias del contenido, contraseñas, enlaces privados ni datos personales de terceros.
+
+También puedes escribir a esa dirección para hacer consultas sobre Eri o solicitar el acceso, la corrección o la eliminación de tus datos.
 
 Puedes informar de fallos generales en [GitHub Issues](https://github.com/SkContreras/eri/issues). Los informes son públicos. Omite datos personales, credenciales, enlaces privados y capturas que muestren cuentas o historiales.
