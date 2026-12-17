@@ -1,20 +1,18 @@
-name: Eri para Microsoft Store
+name: Verificar MSIX de Eri
 
+# Called only after the full Windows build has passed its installer tests.
+# No Partner Center identity, signing key, upload or alternate Flutter build.
 on:
-  push:
-    branches: [main, 'codex/edicion-microsoft-store']
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  windows-store:
+  msix:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 12
     env:
-      CI: 'true'
-      FLUTTER_SUPPRESS_ANALYTICS: 'true'
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
@@ -23,50 +21,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Preparar la versión de Flutter del proyecto
-        shell: pwsh
-        run: |
-          $version = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
-          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
-      - name: Compilar el kit y comprobar su estructura con MakeAppx
-        shell: pwsh
-        run: ./store/build.ps1
-      - name: Probar dos arranques del ZIP con un perfil independiente
-        shell: pwsh
-        run: ./store/smoke.ps1
-      - name: Abrir, importar y reanudar vídeo con el escritorio y el almacenamiento de Windows
-        shell: pwsh
-        working-directory: build/microsoft-store
-        timeout-minutes: 10
-        run: flutter test --no-pub --reporter expanded -d windows integration_test/windows_test.dart
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: eri-store-capturas-es-en
-          path: build/microsoft-store/previews/*.png
-          if-no-files-found: error
-      - name: Comprobar que solo se exportan los archivos del kit
-        shell: pwsh
-        run: |
-          $root = 'build/microsoft-store/artifacts'
-          $audit = Get-Content "$root/audit.json" -Raw | ConvertFrom-Json
-          $files = @(Get-ChildItem $root -Recurse -Force -File)
-          if ($files.Count -ne 6 -or ($files | Where-Object { $_.Name -match '\.msix|AppxManifest|identity\.json' })) {
-            throw 'Contenido inesperado en los archivos para descargar.'
-          }
-          "### Eri $($audit.msix_version) · Windows de escritorio x64" >> $env:GITHUB_STEP_SUMMARY
-          "El ZIP interior contiene la aplicación portátil. El MSIX se crea exclusivamente en el equipo del publicador." >> $env:GITHUB_STEP_SUMMARY
-          "Consulta [la guía de Store]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_SHA/docs/microsoft-store.md)." >> $env:GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: eri-store-portable-windows-x64
-          path: |
-            build/microsoft-store/artifacts/eri-store-windows-x64.zip
-            build/microsoft-store/artifacts/eri-store-windows-x64.zip.sha256
-            build/microsoft-store/artifacts/audit.json
-            build/microsoft-store/artifacts/Assets/StoreLogo.png
-            build/microsoft-store/artifacts/Assets/Square150x150Logo.png
-            build/microsoft-store/artifacts/Assets/Square44x44Logo.png
-          if-no-files-found: error
-          compression-level: 0
+          name: sameeri-windows-x86_64-test
+          path: build/store-input
+      - name: Probar detección de paquetes incompletos o modificados
+        run: python -m unittest discover -s store -v
+      - name: Comparar el ZIP del instalador con el MSIX de validación
+        run: python store/local_msix.py --archive build/store-input/sameeri-windows-x86_64.zip --validate-only

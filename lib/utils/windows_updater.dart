@@ -7,7 +7,11 @@ import 'release_download.dart';
 class WindowsUpdater {
   static bool busy = false;
 
+  static bool get packaged =>
+      Platform.isWindows && Platform.environment['SAMEERI_MSIX'] == '1';
+
   static bool get supported {
+    if (packaged) return false;
     final local = Platform.environment['LOCALAPPDATA'];
     if (!Platform.isWindows || local == null) return false;
     final directory = p.join(local, 'Programs', 'Sameeri');

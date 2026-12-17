@@ -1,16 +1,16 @@
 # Agregar fuentes mediante una URL
 
-En la edición de **GitHub**, abre **Extensiones → Agregar fuente** con el botón **+**. Pega una dirección o elige un ejemplo de AnimeAV1, TioAnime o MangaDex. La aplicación muestra la plantilla detectada antes de contactar al sitio. Puedes añadir un nombre y confirmar la instalación. Al cancelar, una respuesta tardía se descarta. Si hay un error puedes reintentar sin perder lo escrito.
+En la aplicación de escritorio, abre **Extensiones → Agregar fuente** con el botón **+**. Pega una dirección o elige un ejemplo de AnimeAV1, TioAnime o MangaDex. La aplicación muestra la plantilla detectada antes de contactar al sitio. Puedes añadir un nombre y confirmar la instalación. Al cancelar, una respuesta tardía se descarta. Si hay un error puedes reintentar sin perder lo escrito.
 
 Por ejemplo, al pegar `tioanime.com`, una ficha del mismo dominio o el enlace a `extensions/tioanime.js` en la rama `main` de este repositorio, la aplicación usa el adaptador que ya incluye. Si dejas el nombre en blanco, el archivo instalado coincide byte por byte con la copia incluida y conserva el identificador `tioanime`. El catálogo debe responder con elementos válidos para completar la operación.
 
-La [edición para Store](microsoft-store.md) tiene otro flujo. **Agregar fuente** reconoce únicamente las tres obras documentadas de Caminandes y guarda vídeos verificados.
+El [MSIX de prueba de la 0.1.18](microsoft-store.md) utiliza el mismo gestor de fuentes que el instalador de Windows.
 
 Para personalizar el lector en JavaScript, abre [**Extensiones → Crear fuente**](extension-engine.md#g-crear-una-fuente-manual). Puedes probar tu plantilla y guardarla junto a la fuente automática del mismo sitio.
 
 ## Detección
 
-El [registro de plantillas](../lib/utils/url_source_template.dart) controla tanto la vista previa como la creación del JS. Reconoce los dominios registrados de TioAnime, AnimeAV1, JKAnime, AnimeYT, AnimeX, AnimeFenix, Katanime, MangaDex y TioHentai. El catálogo de prueba de Caminandes queda reservado para las verificaciones y la edición de Store. Se incluyen las variantes `www` del dominio principal y los enlaces internos con parámetros. AnimeYT mantiene el identificador del importador anterior.
+El [registro de plantillas](../lib/utils/url_source_template.dart) controla tanto la vista previa como la creación del JS. Reconoce los dominios registrados de TioAnime, AnimeAV1, JKAnime, AnimeYT, AnimeX, AnimeFenix, Katanime, MangaDex y TioHentai. El catálogo de Caminandes se reserva para pruebas. Se incluyen las variantes `www` del dominio principal y los enlaces internos con parámetros. AnimeYT mantiene el identificador del importador anterior.
 
 Para los adaptadores del registro se aceptan las rutas exactas de GitHub `github.com/SkContreras/eri/blob/main/extensions/…` y `raw.githubusercontent.com/SkContreras/eri/main/extensions/…`. El importador utiliza la plantilla de la aplicación instalada incluso si la versión remota cambia. Los archivos externos `.js` se rechazan en este flujo. El botón de código mantiene la importación manual independiente. Revisa el origen y el contenido antes de instalar código de terceros.
 

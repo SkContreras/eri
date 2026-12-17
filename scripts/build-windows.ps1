@@ -22,6 +22,27 @@ foreach ($file in @(
     }
 }
 Copy-Item LICENSE (Join-Path $release 'LICENSE.txt') -Force
+
+# Same app, artwork and files in the ZIP, Inno Setup and MSIX.
+Add-Type -AssemblyName System.Drawing
+$assets = New-Item -Type Directory -Path (Join-Path $release 'Assets') -Force
+$icon = [Drawing.Image]::FromFile((Resolve-Path 'assets/icon/sameeri.png').Path)
+try {
+    $logos = @{ 'Square150x150Logo.png' = 150; 'Square44x44Logo.png' = 44; 'StoreLogo.png' = 50 }
+    foreach ($name in $logos.Keys) {
+        $size = $logos[$name]
+        $bitmap = [Drawing.Bitmap]::new($size, $size)
+        try {
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            try {
+                $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $graphics.DrawImage($icon, 0, 0, $size, $size)
+            } finally { $graphics.Dispose() }
+            $bitmap.Save((Join-Path $assets.FullName $name), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $bitmap.Dispose() }
+    }
+} finally { $icon.Dispose() }
+
 $files = Get-ChildItem -LiteralPath $release |
     Where-Object { $_.Extension -notin '.pdb', '.lib', '.exp', '.ilk' }
 Compress-Archive -LiteralPath $files.FullName -DestinationPath $archive -Force

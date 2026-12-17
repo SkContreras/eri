@@ -68,6 +68,7 @@ class ApplicationUtils {
 
   static Future<void> checkUpdate(BuildContext context,
       {bool showSnackbar = false}) async {
+    if (WindowsUpdater.packaged) return;
     try {
       final res = await dio.get<dynamic>(_releaseApi);
       final data = res.data;

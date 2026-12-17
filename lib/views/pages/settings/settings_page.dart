@@ -65,6 +65,7 @@ import 'package:jiruhub/data/services/progress_snapshot.dart';
 import 'package:jiruhub/views/widgets/settings/recommendation_evaluation_view.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/utils/application.dart';
+import 'package:jiruhub/utils/windows_updater.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
@@ -1466,23 +1467,30 @@ class _SettingsPageState extends State<SettingsPage> {
       'Versión instalada ${packageInfo.version}',
       'Installed version ${packageInfo.version}',
     ),
-    content: Column(
-      children: [
-        SettingsSwitchTile(
-          title: 'settings.auto-check-update'.i18n,
-          buildSubtitle: () => 'settings.auto-check-update-subtitle'.i18n,
-          buildValue: () => _setting(SettingKey.autoCheckUpdate, true),
-          onChanged: (value) => JiruHubStorage.setSetting(SettingKey.autoCheckUpdate, value),
-        ),
-        SettingsTile(
-          title: _t('Buscar una versión nueva', 'Check for a new version'),
-          trailing: PlatformFilledButton(
-            onPressed: _checkingUpdate ? null : _checkUpdate,
-            child: Text(_checkingUpdate ? 'settings.checking'.i18n : 'settings.check'.i18n),
+    content: WindowsUpdater.packaged
+        ? SettingsTile(
+            title: _t(
+              'Microsoft Store administra las actualizaciones de Eri.',
+              'Microsoft Store manages updates for Eri.',
+            ),
+          )
+        : Column(
+            children: [
+              SettingsSwitchTile(
+                title: 'settings.auto-check-update'.i18n,
+                buildSubtitle: () => 'settings.auto-check-update-subtitle'.i18n,
+                buildValue: () => _setting(SettingKey.autoCheckUpdate, true),
+                onChanged: (value) => JiruHubStorage.setSetting(SettingKey.autoCheckUpdate, value),
+              ),
+              SettingsTile(
+                title: _t('Buscar una versión nueva', 'Check for a new version'),
+                trailing: PlatformFilledButton(
+                  onPressed: _checkingUpdate ? null : _checkUpdate,
+                  child: Text(_checkingUpdate ? 'settings.checking'.i18n : 'settings.check'.i18n),
+                ),
+              ),
+            ],
           ),
-        ),
-      ],
-    ),
   );
 
   @override

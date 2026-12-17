@@ -14,6 +14,10 @@ on:
     branches: [main, 'codex/edicion-microsoft-store', 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
+      - '.github/workflows/microsoft-store.yml'
+      - 'store/local_msix.py'
+      - 'store/test_desktop_msix.py'
+      - 'store/package.py'
       - 'scripts/**'
       - 'lib/**'
       - '!lib/store/**'
@@ -359,8 +363,12 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  microsoft-store:
+    needs: windows-x64
+    uses: ./.github/workflows/microsoft-store.yml
+
   publish:
-    needs: [linux-x64, windows-x64]
+    needs: [linux-x64, windows-x64, microsoft-store]
     if: >-
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'push' && needs.linux-x64.outputs.automatic == 'true') ||

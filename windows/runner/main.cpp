@@ -1,6 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <appmodel.h>
 
 #include "flutter_window.h"
 #include "utils.h"
@@ -16,6 +17,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+  // One executable for both installers. Only the update channel depends
+  // on the package identity provided by Windows, never on the install path.
+  UINT32 package_length = 0;
+  const bool packaged = ::GetCurrentPackageFullName(&package_length, nullptr) ==
+                        ERROR_INSUFFICIENT_BUFFER;
+  ::SetEnvironmentVariableW(L"SAMEERI_MSIX", packaged ? L"1" : nullptr);
 
   flutter::DartProject project(L"data");
   // WARP emulates the graphics pipeline on the CPU for every video frame.
