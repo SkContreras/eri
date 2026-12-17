@@ -21,7 +21,14 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 
 ¿Solo tienes una imagen? Pégala con **Ctrl+V** en [Identificar anime](docs/anime-scene-identification.md) para buscar la serie y el episodio. Si tienes FFmpeg y ffprobe, también puedes importar un clip corto.
 
-## 0.1.18 en pruebas
+## Cambios en 0.1.19
+
+- En **Música**, las portadas se conservan al abrir los tres puntos y el menú se cierra al cambiar de pantalla. **Compartir** permite enviar una canción por chat o copiar un enlace desde la cola, la galería, la ficha y los controles de reproducción.
+- El **chat** distingue las invitaciones enviadas y recibidas y abre los enlaces de Eri dentro de la aplicación. Las extensiones compatibles tienen una tarjeta con el botón **Instalar**.
+- **Agregar fuente** reconoce más directorios y catálogos con episodios publicados en varias partes del HTML. [Consulta los formatos compatibles](docs/url-source-imports.md).
+- La [edición de Microsoft Store](docs/microsoft-store.md) usa un lector genérico y deja en blanco la dirección al revisar una tarjeta del catálogo de escritorio.
+
+## Cambios en 0.1.18
 
 - **Windows** comprueba si el adaptador gráfico es físico al arrancar. El modo Automático evita la emulación de GPU con WARP y la interfaz deja de dibujar fondos tapados durante la reproducción. [Mediciones y pruebas](docs/pruebas/cpu-windows/README.md).
 - En **Inicio → Animes anunciados**, haz clic en una portada para consultar el estreno, el reparto, la producción y los avances disponibles. Puedes compartir la ficha, añadir el anime a tu lista y activar un recordatorio.

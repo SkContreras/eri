@@ -13,6 +13,8 @@ import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/music_library_page.dart';
@@ -72,6 +74,7 @@ class _Catalog extends MusicCatalog {
       season: 'FALL',
       animeTitle: 'Horizonte ${i + 1}',
       artists: const ['Viento'],
+      artworkUrl: i == 0 ? 'https://animethemes.moe/cover/mock.jpg' : null,
       episodes: i == 0 ? '7' : '1–12',
       songId: 100 + i,
       artistLinks: const [
@@ -94,6 +97,11 @@ class _Catalog extends MusicCatalog {
     bool refresh = false,
   }) async {
     queries.add(query);
+    if (query.view == MusicView.track) {
+      return MusicPage(
+        tracks: tracks.where((t) => t.id == query.value).toList(),
+      );
+    }
     if (query.view == MusicView.artists) {
       return MusicPage(links: tracks.first.artistLinks);
     }
@@ -152,22 +160,82 @@ void main() {
       });
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1640, 1024);
-      await tester.pumpWidget(
-        MaterialApp(
-          navigatorKey: rootNavigatorKey,
-          theme: ThemeData.dark(useMaterial3: true),
-          localizationsDelegates: [I18nUtils.flutterI18nDelegate],
-          home: Scaffold(
-            body: MusicLibraryPage(catalog: catalog, player: player),
-          ),
+      Future<void> library([String? sharedTrack, int? request]) =>
+          tester.pumpWidget(
+            MaterialApp(
+              navigatorKey: rootNavigatorKey,
+              theme: ThemeData.dark(useMaterial3: true),
+              localizationsDelegates: [I18nUtils.flutterI18nDelegate],
+              home: Scaffold(
+                body: MusicLibraryPage(
+                  catalog: catalog,
+                  player: player,
+                  sharedTrack: sharedTrack,
+                  sharedRequest: request,
+                ),
+              ),
+            ),
+          );
+      // Warm the queue's 62 px portrait cover, so we can check the decoded
+      // image itself instead of the placeholder when opening the menu.
+      final provider = DiscoverThumbnail.provider(
+        catalog.tracks.first.artworkUrl!,
+        null,
+        const Size(62, 62 * 1.55),
+        1,
+      );
+      final imageKey = await provider.obtainKey(ImageConfiguration.empty);
+      final frame = await tester.runAsync(
+        () => createTestImage(width: 62, height: 97),
+      );
+      imageCache.putIfAbsent(
+        imageKey,
+        () => OneFrameImageStreamCompleter(
+          Future.value(ImageInfo(image: frame!)),
         ),
       );
+      addTearDown(() => imageCache.evict(imageKey));
+      await library();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(catalog.queries.first.view, MusicView.season);
       expect(backends, isEmpty);
       expect(find.text('Canciones relacionadas'), findsOneWidget);
       expect(find.byKey(const ValueKey('music-autoplay')), findsOneWidget);
+      final menu = find.byKey(const ValueKey('music-actions-entry:1'));
+      final cover = find.descendant(
+        of: find.byKey(const ValueKey('music-artwork-entry:1')),
+        matching: find.byType(RawImage),
+      );
+      final decoded = tester.widget<RawImage>(cover).image;
+      expect(decoded, isNotNull);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(find.text('Compartir'), findsOneWidget);
+      expect(ModalRoute.of(tester.element(menu))!.isCurrent, isTrue);
+      expect(tester.widget<RawImage>(cover).image, same(decoded));
+      String? copied;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.tap(find.text('Compartir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copiar enlace'));
+      await tester.pumpAndSettle();
+      final reference = EriLink.parse(copied!)!;
+      expect(reference.musicId, 1);
+      expect(reference.value, 'Canción 1 · Viento');
+      await tester.tap(find.byKey(const ValueKey('music-share-current')));
+      await tester.pumpAndSettle();
+      expect(find.text('Copiar enlace'), findsOneWidget);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
       final info = find.byKey(const ValueKey('music-track-details'));
       expect(info, findsNothing);
       final stage = find.byKey(const ValueKey('music-library-stage'));
@@ -269,6 +337,29 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
+      await library('8', 1);
+      await tester.pumpAndSettle();
+      expect(catalog.queries.last.view, MusicView.track);
+      expect(catalog.queries.last.value, '8');
+      expect(find.text('Canción compartida'), findsOneWidget);
+      final cardMenu = find.byKey(const ValueKey('music-card-actions-entry:8'));
+      expect(cardMenu.hitTestable(), findsOneWidget);
+      await tester.tap(cardMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Compartir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copiar enlace'));
+      await tester.pumpAndSettle();
+      expect(EriLink.parse(copied!)?.musicId, 8);
+      expect(player.playing, isFalse);
+      await tester.tap(find.byTooltip('Volver'));
+      await tester.pumpAndSettle();
+      expect(find.text('Canción compartida'), findsNothing);
+      final requests = catalog.queries.where((q) => q.view == MusicView.track);
+      await library('8', 2);
+      await tester.pumpAndSettle();
+      expect(requests, hasLength(2));
+      expect(cardMenu.hitTestable(), findsOneWidget);
       await box.put(SettingKey.animeThemesEnabled, false);
       await tester.pumpAndSettle();
       expect(player.enabled, isFalse);
@@ -312,7 +403,7 @@ void main() {
       final tracks = [
         for (var i = 0; i < 3; i++)
           AnimeTheme(
-            id: 'demo-$i',
+            id: '${170 + i}',
             entryId: 500 + i,
             aniListId: 777 + i,
             slug: 'OP',
@@ -373,9 +464,17 @@ void main() {
         await settleFrames();
       }
 
+      await tester.tap(find.byKey(const ValueKey('music-actions-entry:501')));
+      await settleFrames();
+      expect(find.text('Información del tema'), findsOneWidget);
       active.value = false;
       await settleFrames();
+      expect(
+        find.text('Información del tema', skipOffstage: false),
+        findsNothing,
+      );
       expect(mini, findsOneWidget);
+      expect(find.byKey(const ValueKey('music-mini-share')), findsOneWidget);
       expect(surface, findsOneWidget);
       expect(player.playing, isTrue);
       expect(player.currentIndex, 1);

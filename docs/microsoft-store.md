@@ -1,6 +1,6 @@
 # Eri para Microsoft Store
 
-La edición de Microsoft Store mantiene el catálogo de AniList, la biblioteca, la comunidad, el reproductor, la selección automática de servidores y HLS adaptativo. Las fuentes de reproducción las configura cada usuario. La aplicación no incluye un directorio de extensiones, accesos rápidos a proveedores ni reglas de reproducción vinculadas a su dominio.
+La edición de Microsoft Store mantiene el catálogo de AniList, la biblioteca, la comunidad, el reproductor, la selección automática de servidores y HLS adaptativo. Las fuentes de reproducción las configura cada usuario. La aplicación no incluye un directorio de extensiones, accesos rápidos a proveedores ni reglas de reproducción vinculadas a su dominio. Al recibir por chat una tarjeta compatible del catálogo de escritorio, la dirección empieza vacía. El destinatario debe escribir una URL HTTPS pública y confirmar su comprobación. La revisión del paquete también busca nombres de proveedores sin dominio en los binarios.
 
 ## Probar la candidata para Windows x64
 
@@ -36,8 +36,8 @@ python3 -B store/local_msix.py --run ID
 
 - La validación usa una identidad de prueba. El último comando lee la [identidad de Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview) desde `~/.config/eri-msix/identity.json`. Mantén el archivo en privado. Debe incluir `Name`, `Publisher`, `PublisherDisplayName`, `DisplayName` y `PackageFamilyName` de la misma reserva.
 - Para utilizar el ZIP ya descargado, sustituye `--run ID` por `--archive RUTA/sameeri-store-windows-x86_64.zip` y conserva la suma `.sha256` junto al ZIP. El empaquetador verifica la revisión, la rama, la arquitectura, la versión y los archivos requeridos. Rechaza las compilaciones normales de escritorio y las de la biblioteca antigua.
-- El resultado, la suma SHA-256 y `audit.json` quedan en `~/Descargas/Eri-Partner-Center/1.1.18.0/`. Repetir el comando comprueba el contenido de un MSIX existente. Elige `--output` con otra carpeta para conservar dos candidatas de la misma versión.
-- La aplicación informa `0.1.18+16`. Para el contenedor, la versión mayor se incrementa en uno y el cuarto campo se reserva a Microsoft. Así, `0.1.18` corresponde a `1.1.18.0` según los [requisitos de numeración](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/app-package-requirements).
+- El resultado, la suma SHA-256 y `audit.json` quedan en `~/Descargas/Eri-Partner-Center/1.1.19.0/`. Repetir el comando comprueba el contenido de un MSIX existente. Elige `--output` con otra carpeta para conservar dos candidatas de la misma versión.
+- La aplicación informa `0.1.19+17`. Para el contenedor, la versión mayor se incrementa en uno y el cuarto campo se reserva a Microsoft. Así, `0.1.19` corresponde a `1.1.19.0` según los [requisitos de numeración](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/app-package-requirements).
 
 ## Antes de un eventual envío
 

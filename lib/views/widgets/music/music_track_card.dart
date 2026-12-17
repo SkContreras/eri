@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
+import 'music_share.dart';
 
 class MusicHeart extends StatelessWidget {
   const MusicHeart({
@@ -60,51 +61,38 @@ class MusicTrackCard extends StatelessWidget {
     final artist = track.artists.join(', ');
     final name = track.displayAnimeTitle;
     String t(String a, String b) => es ? a : b;
-    final menu = PopupMenuButton<String>(
+    final menu = MusicTrackMenu(
+      key: ValueKey('music-card-actions-${track.key}'),
+      track: track,
+      es: es,
+      horizontal: true,
       tooltip: t('Opciones del tema', 'Track options'),
-      icon: const Icon(Icons.more_horiz_rounded, size: 19),
-      onSelected: (value) {
-        switch (value) {
-          case 'info':
-            showDetails();
-          case 'add':
-            queue();
-          case 'list':
-            addToList();
-          case 'remove':
-            remove?.call();
-          case 'up':
-            up?.call();
-          case 'down':
-            down?.call();
-        }
-      },
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: 'info',
+      actions: [
+        MenuItemButton(
+          onPressed: showDetails,
           child: Text(t('Información del tema', 'Track information')),
         ),
-        PopupMenuItem(
-          value: 'add',
+        MenuItemButton(
+          onPressed: queue,
           child: Text(t('Añadir a la cola', 'Add to queue')),
         ),
-        PopupMenuItem(
-          value: 'list',
+        MenuItemButton(
+          onPressed: addToList,
           child: Text(t('Añadir a una lista', 'Add to playlist')),
         ),
         if (up != null)
-          PopupMenuItem(
-            value: 'up',
+          MenuItemButton(
+            onPressed: up,
             child: Text(t('Subir en la lista', 'Move up')),
           ),
         if (down != null)
-          PopupMenuItem(
-            value: 'down',
+          MenuItemButton(
+            onPressed: down,
             child: Text(t('Bajar en la lista', 'Move down')),
           ),
         if (remove != null)
-          PopupMenuItem(
-            value: 'remove',
+          MenuItemButton(
+            onPressed: remove,
             child: Text(t('Quitar de esta lista', 'Remove from this list')),
           ),
       ],

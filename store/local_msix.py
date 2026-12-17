@@ -54,9 +54,10 @@ def package_version(version):
 # comparison below also guarantees no extra assets are added during packaging.
 FORBIDDEN = (
     b'raw.githubusercontent.com/skcontreras/eri/main', b'assets/desktop/site_rules.js',
-    b'tioanime.com', b'tiohentai.com', b'hentaila.com', b'jkanime.net', b'katanime.net',
-    b'animeav1.com', b'animefenix.vip', b'animex.one', b'1024terabox.com', b'animeyt.cc',
-    b'mangadex.org', b'anime-jl.net', b'animed23.com', b'latanime.org', b'animeflv.at',
+    # Check display names too. A preset may contain a label without its domain.
+    b'tioanime', b'tiohentai', b'hentaila', b'jkanime', b'katanime', b'jiruhub latino',
+    b'aniflix', b'animeav1', b'animefenix', b'animex', b'1024terabox.com', b'animeyt',
+    b'mangadex', b'anime-jl.net', b'animed23.com', b'latanime.org', b'animeflv.at',
     b'animeflv.net', b'cuevana3n.pro', b'animed23.online', b'mytsumi', b'ok.ru',
 )
 

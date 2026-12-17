@@ -77,6 +77,8 @@ class DesktopPackageTest(unittest.TestCase):
             ('sameeri.exe', self.body['sameeri.exe'] + 'latanime.ORG'.encode('utf-16-le')),
             ('data/app.so', b'desktop'),
             ('data/app.so', b'jiruhub-store example TioAnime.com'),
+            ('data/app.so', b'jiruhub-store AnimeAV1'),
+            ('data/app.so', b'jiruhub-store' + 'JKAnime'.encode('utf-16-le')),
             ('data/flutter_assets/assets/js/url_source_adapter.js', b'latanime.org'),
             ('data/flutter_assets/Index.json', b'[]'),
             ('data/flutter_assets/extensions/catalog.js', b'code'),

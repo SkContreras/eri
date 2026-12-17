@@ -213,6 +213,30 @@ void main() {
       expect(result.map((e) => e.id), ['3', '5']);
     },
   );
+  test(
+    'a shared theme opens by its public ID and respects content filters',
+    () {
+      MusicPage lookup(String id, {bool nsfw = false, bool spoiler = false}) {
+        final anime = _work(nsfw: nsfw, spoiler: spoiler);
+        final theme = (anime.remove('animethemes') as List).single as Map;
+        return MusicCatalog.parse(MusicQuery(MusicView.track, value: id), {
+          'data': {
+            'animethemePagination': {
+              'data': [
+                {...theme, 'anime': anime},
+              ],
+            },
+          },
+        }, allowNsfw: false);
+      }
+
+      expect(lookup('7').tracks.single.title, 'Sunset');
+      expect(lookup('24').tracks, isEmpty);
+      expect(lookup('44').tracks, isEmpty);
+      expect(lookup('7', nsfw: true).tracks, isEmpty);
+      expect(lookup('7', spoiler: true).tracks, isEmpty);
+    },
+  );
   test('seasons use the calendar and previous season crosses the year', () {
     expect(musicSeason(DateTime(2026, 12, 31)), _fall.season);
     expect(shiftSeason(_fall.season!, 1), (year: 2027, season: 'WINTER'));

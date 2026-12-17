@@ -501,7 +501,6 @@ class ExtensionUtils {
     if (RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(original)) {
       throw const FormatException('Invalid extension text');
     }
-    if (isStoreEdition) return original;
     final ext = parseExtension(original);
     try {
       return await installedExtensionScript(ext, original);

@@ -3,6 +3,7 @@ import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
+import 'music_share.dart';
 import 'music_track_card.dart';
 
 class MusicThemeInfo extends StatelessWidget {
@@ -221,6 +222,7 @@ class MusicThemeInfo extends StatelessWidget {
                 icon: const Icon(Icons.movie_outlined, size: 17),
                 label: Text(t('Ficha del anime', 'Anime details')),
               ),
+              MusicShareButton(track: theme, es: es),
               if (episode != null)
                 OutlinedButton.icon(
                   key: const ValueKey('music-anime-episode'),

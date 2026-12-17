@@ -1,6 +1,6 @@
 # Publicar Sameeri para Linux y Windows
 
-**0.1.18 está en revisión.** Los envíos a main solo dejan los artefactos de prueba en Actions. Esta versión figura en `MANUAL_ONLY` del [script de publicación](../scripts/publish-desktop-release.py). El trabajo con permiso de escritura queda desactivado para sus envíos automáticos. Una vez aprobada, la publicación requiere ejecutar el flujo de escritorio en main con `publish_release` activado. Una ejecución manual sin esa opción solo compila.
+**0.1.19+17** usa la publicación automática al incrementar la versión estable en `main`. La excepción de publicación manual de 0.1.18 se conserva en `MANUAL_ONLY` del [script de publicación](../scripts/publish-desktop-release.py).
 
 La validación de [Microsoft Store](microsoft-store.md) compila su propio ZIP de Windows sin extensiones preinstaladas. Comprueba el MSIX con una identidad temporal y lo elimina. La identidad del publicador permanece en su equipo.
 

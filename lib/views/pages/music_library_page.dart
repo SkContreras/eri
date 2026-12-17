@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/views/widgets/music/music_share.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/music_anime_navigation.dart';
 import 'package:jiruhub/models/extension.dart' show ExtensionType;
@@ -35,7 +37,15 @@ import 'package:jiruhub/views/widgets/detail/music_waveform.dart';
 import 'package:window_manager/window_manager.dart';
 
 class MusicLibraryPage extends StatefulWidget {
-  const MusicLibraryPage({super.key, this.catalog, this.player});
+  const MusicLibraryPage({
+    super.key,
+    this.catalog,
+    this.player,
+    this.sharedTrack,
+    this.sharedRequest,
+  });
+  final String? sharedTrack;
+  final int? sharedRequest;
   final MusicCatalog? catalog;
   final MusicController? player;
 
@@ -284,8 +294,29 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _resumeDiscovery();
   }
 
+  late String? _pendingTrack = widget.sharedTrack;
+
+  @override
+  void didUpdateWidget(MusicLibraryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.sharedTrack != oldWidget.sharedTrack ||
+        widget.sharedRequest != oldWidget.sharedRequest) {
+      _pendingTrack = widget.sharedTrack;
+      scheduleMicrotask(() {
+        if (mounted) _resumeDiscovery();
+      });
+    }
+  }
+
   void _resumeDiscovery() {
     if (!_visible || !_foreground || !_player.enabled) return;
+    final id = _pendingTrack;
+    _pendingTrack = null;
+    if (EriLink.parseMusicId(id) != null) {
+      _search.clear();
+      _browse(MusicTab.galleries, MusicQuery(MusicView.track, value: id));
+      return;
+    }
     if (_public &&
         !_discovery.loaded &&
         !_discovery.loading &&
@@ -1328,80 +1359,65 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                     size: 18,
                   ),
                 ),
-                PopupMenuButton<String>(
-                  padding: EdgeInsets.zero,
+                MusicTrackMenu(
                   key: ValueKey('music-actions-${theme.key}'),
+                  track: theme,
+                  es: _es,
                   tooltip: 'music.track-actions'.i18n,
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'video':
-                        _play(index, via: MusicSource.video);
-                      case 'audio':
-                        _play(index, via: MusicSource.audio);
-                      case 'youtube':
-                        if (_player.enabled &&
-                            _youtubeFits &&
-                            sources.contains(MusicSource.youtube)) {
-                          _play(index, via: MusicSource.youtube);
-                        } else {
-                          unawaited(_open(theme.youtubeUrl));
-                        }
-                      case 'youtube-search':
-                        unawaited(_open(theme.youtubeSearchUrl));
-                      case 'list':
-                        unawaited(_addToPlaylist(theme));
-                      case 'info':
-                        unawaited(_inspect(theme));
-                      case 'remove':
+                  actions: [
+                    if (_player.enabled && sources.contains(MusicSource.video))
+                      MenuItemButton(
+                        onPressed: () => _play(index, via: MusicSource.video),
+                        child: Text('music.animethemes-video'.i18n),
+                      ),
+                    if (_player.enabled && sources.contains(MusicSource.audio))
+                      MenuItemButton(
+                        onPressed: () => _play(index, via: MusicSource.audio),
+                        child: Text('music.audio-only'.i18n),
+                      ),
+                    if (theme.youtubeId != null)
+                      MenuItemButton(
+                        onPressed: () {
+                          if (_player.enabled &&
+                              _youtubeFits &&
+                              sources.contains(MusicSource.youtube)) {
+                            _play(index, via: MusicSource.youtube);
+                          } else {
+                            unawaited(_open(theme.youtubeUrl));
+                          }
+                        },
+                        child: Text('music.youtube-watch'.i18n),
+                      ),
+                    MenuItemButton(
+                      onPressed: () => _open(theme.youtubeSearchUrl),
+                      leadingIcon: const Icon(
+                        Icons.smart_display_outlined,
+                        size: 18,
+                      ),
+                      child: Text('music.youtube-search'.i18n),
+                    ),
+                    const Divider(),
+                    MenuItemButton(
+                      onPressed: () => _inspect(theme),
+                      child: Text(
+                        _t('Información del tema', 'Track information'),
+                      ),
+                    ),
+                    MenuItemButton(
+                      onPressed: () => _addToPlaylist(theme),
+                      child: Text(
+                        _t('Añadir a una playlist', 'Add to playlist'),
+                      ),
+                    ),
+                    MenuItemButton(
+                      onPressed: () {
                         _customQueue = true;
                         _player.setQueue(
                           _player.queue
                               .where((e) => e.key != theme.key)
                               .toList(),
                         );
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    if (_player.enabled && sources.contains(MusicSource.video))
-                      PopupMenuItem(
-                        value: 'video',
-                        child: Text('music.animethemes-video'.i18n),
-                      ),
-                    if (_player.enabled && sources.contains(MusicSource.audio))
-                      PopupMenuItem(
-                        value: 'audio',
-                        child: Text('music.audio-only'.i18n),
-                      ),
-                    if (theme.youtubeId != null)
-                      PopupMenuItem(
-                        value: 'youtube',
-                        child: Text('music.youtube-watch'.i18n),
-                      ),
-                    PopupMenuItem(
-                      value: 'youtube-search',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.smart_display_outlined, size: 18),
-                          const SizedBox(width: 10),
-                          Flexible(child: Text('music.youtube-search'.i18n)),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: 'info',
-                      child: Text(
-                        _t('Información del tema', 'Track information'),
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'list',
-                      child: Text(
-                        _t('Añadir a una playlist', 'Add to playlist'),
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'remove',
+                      },
                       child: Text(_t('Quitar de la cola', 'Remove from queue')),
                     ),
                   ],
@@ -1678,6 +1694,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         switch (q.view) {
           MusicView.playlists => _t('Playlists públicas', 'Public playlists'),
           MusicView.shuffle => _t('Selección aleatoria', 'Random selection'),
+          MusicView.track => _t('Canción compartida', 'Shared track'),
           MusicView.latest => _t('Galería de canciones', 'Song gallery'),
           _ => _section.label(_es),
         };
@@ -2155,6 +2172,12 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                       icon: const Icon(Icons.repeat_outlined),
                     ),
                     if (theme != null)
+                      MusicShareButton(
+                        key: const ValueKey('music-share-current'),
+                        track: theme,
+                        es: _es,
+                      ),
+                    if (theme != null)
                       MusicHeart(
                         key: const ValueKey('music-favorite-current'),
                         es: _es,
@@ -2256,7 +2279,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   Widget build(BuildContext context) {
     // The offstage library has no video widget, image grid or frame sampler.
     // The desktop mini player owns the only visible surface while away.
-    if (_shared && !_routeCurrent) return const SizedBox.shrink();
+    if (!_routeCurrent) return const SizedBox.shrink();
     final track = _selection;
     _profile = HomePerformanceProfile.parse(
       JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),

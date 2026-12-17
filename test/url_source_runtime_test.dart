@@ -514,6 +514,51 @@ void main() {
   );
 
   test(
+    'QuickJS keeps streamed links and numbered episodes across the parse worker',
+    () async {
+      const info = 'https://catalogue.example/anime/info?id=12';
+      const watch = 'https://catalogue.example/anime/watch?id=12&ep=1&lang=es';
+      const series = 'https://catalogue.example/anime/forest';
+      const pages = {
+        _source: '<template id="B:1"></template><div hidden id="S:1">'
+            '<a href="$info"><h2>River</h2></a><a href="$watch">Play</a>'
+            '<article class="card"><a href="$series"><h2>Forest</h2></a></article>'
+            '<ul class="episodes"><li><a href="/ver/a-2">Moon 2</a></li>'
+            '<li><a href="/ver/b-1">Sun 1</a></li></ul></div>'
+            r'<script>$RC("B:1","S:1");throw Error("never run");</script>',
+        info: '<h1>River</h1>',
+        watch: '<div id="player"></div>',
+        series: '<h1>Forest</h1><aside><ul class="episodes-list"></ul></aside>'
+            '<script>var anime_info=["123","forest"];var episodes=[2,1,2];</script>',
+      };
+      final imported = await _generatedSource();
+      final service = ExtensionService.deferred(
+        ExtensionUtils.parseExtension(imported.script),
+        script: imported.script,
+      );
+      addTearDown(ExtensionParsePool.shared.closeIdle);
+      addTearDown(service.retire);
+      await service.ensureReady();
+      _replaceRequestBridge(service.runtime, (dynamic args) async {
+        return '${pages[args[0]]!}<!--${"x" * 12000}-->';
+      });
+      final items = await service.probeUrlCatalog();
+      expect(items.map((item) => item.url), [info, series]);
+      final river = await service.detail(info);
+      expect(river.episodes!.single.urls.single.url, watch);
+      final player = await service.watch(watch) as ExtensionBangumiWatch;
+      expect(player.type, ExtensionWatchBangumiType.browser);
+      expect(player.url, watch);
+      final forest = await service.detail(series);
+      expect(forest.episodes!.single.urls.map((row) => row.url), [
+        'https://catalogue.example/ver/forest-1',
+        'https://catalogue.example/ver/forest-2',
+      ]);
+    },
+    skip: serviceSkip,
+  );
+
+  test(
     'large public pages keep results only and preserve detail and media',
     () async {
       final imported = await _generatedSource();

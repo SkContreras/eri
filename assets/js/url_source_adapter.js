@@ -181,6 +181,21 @@ function parseHtml(html, url) {
     }
   }
   if (offset < html.length) stack[stack.length - 1].children.push(html.slice(offset));
+  // Streamed HTML stores finished sections in hidden containers until React
+  // attaches them to a placeholder. Match the literal pair, never run the script.
+  const slots = new Set(nodes.filter(n => n.tag === 'template').map(n => n.attrs.id));
+  const sections = new Set();
+  for (const node of nodes) {
+    if (node.tag !== 'script' || 'src' in node.attrs || !node.raw) continue;
+    const pairs = /(?:^|;)\s*\$R(?:C\("(B:[\da-f]+)","(S:[\da-f]+)"\)|S\("(S:[\da-f]+)","(P:[\da-f]+)"\))/gi;
+    let pair;
+    while ((pair = pairs.exec(node.raw))) {
+      if (slots.has(pair[1] || pair[4])) sections.add(pair[2] || pair[3]);
+    }
+  }
+  for (const node of nodes) {
+    if (node.tag === 'div' && sections.has(node.attrs.id)) delete node.attrs.hidden;
+  }
   const doc = {url, base: url, nodes, root, structured: []};
   const base = nodes.find(n => n.tag === 'base' && n.attrs.href);
   if (base) doc.base = navigationUrl(base.attrs.href, url) || url;
@@ -415,7 +430,9 @@ function htmlCards(doc, add) {
     if (anchor.tag !== 'a' || !anchor.attrs.href || excluded(anchor) || visited++ >= 1600) continue;
     const container = cardContainer(anchor);
     const image = descendants(anchor, n => n.tag === 'img')[0];
-    if (container === anchor && !image && !tokenMatch(marker(anchor), 'card|tile|post|entry|result|video|series|movie|item')) continue;
+    const info = /\/info\/?\?/i.test(anchor.attrs.href) && querySeries(navigationUrl(anchor.attrs.href, doc.base));
+    if (container === anchor && !image && !(info && descendants(anchor, n => /^h[1-4]$/.test(n.tag)).length) &&
+        !tokenMatch(marker(anchor), 'card|tile|post|entry|result|video|series|movie|item')) continue;
     const numberedLink = /\/\d+\/?$/.test(anchor.attrs.href) &&
       /^(?:ep\.?|episode|episodio|cap[ií]tulo)\s*\d+|\s-\s*\d+$/i.test(textOf(anchor, 240));
     add(nodeTitle(anchor, container), anchor.attrs.href, nodeCover(container, doc), numberedLink);
@@ -442,6 +459,7 @@ function microdataCards(doc, add) {
 
 function catalogue(doc) {
   if (doc.items) return doc.items;
+  const pairedEpisodes = new Set(doc.watchLinks.map(link => link.url));
   const rows = [], releases = [], byUrl = Object.create(null);
   function add(title, rawUrl, cover, release = false) {
     title = meaningfulTitle(title);
@@ -451,7 +469,7 @@ function catalogue(doc) {
       if (!card) return;
       ({url, title} = card);
     }
-    if (!title || !url || url === withoutTracking(doc.url) || utilityUrl(url)) return;
+    if (!title || !url || url === withoutTracking(doc.url) || utilityUrl(url) || pairedEpisodes.has(url)) return;
     if (byUrl[url]) { if (!byUrl[url].cover && cover) byUrl[url].cover = cover; return; }
     const target = (release || episodeRoute(absoluteUrl(url).path)) ? releases : rows;
     if (target.length >= MAX_ITEMS) return;
@@ -462,6 +480,11 @@ function catalogue(doc) {
   if (doc.structured.length) structuredCards(doc, add);
   if (doc.nodes.some(n => 'itemscope' in n.attrs)) microdataCards(doc, add);
   htmlCards(doc, add);
+  // Prefer titles with an explicit episode over upcoming or client-only entries.
+  if (doc.watchLinks.length) {
+    const linked = new Set(doc.watchLinks.map(row => row.series));
+    rows.sort((a, b) => Number(linked.has(b.url)) - Number(linked.has(a.url)));
+  }
   const playback = player(doc), info = metadata(doc);
   if (playback.verified && info.title && rows.length < MAX_ITEMS) {
     rows.unshift({title: info.title, url: doc.url, cover: info.cover, episodeCount: 1});
@@ -573,6 +596,7 @@ function inlineEpisodes(doc) {
 function episodeLinks(doc) {
   if (doc.episodes) return doc.episodes.slice();
   const rows = [], seen = Object.create(null);
+  const series = querySeries(doc.url);
   const current = absoluteUrl(doc.url).path.replace(/\/$/, '');
   function add(rawUrl, rawName, cover, number) {
     const resolved = resolveUrl(rawUrl, doc.base);
@@ -607,6 +631,13 @@ function episodeLinks(doc) {
     const resolved = resolveUrl(anchor.attrs.href, doc.base);
     const target = absoluteUrl(resolved);
     if (!target) continue;
+    if (series && /\/watch\/?$/i.test(target.path)) {
+      const watch = queryEpisode(resolved);
+      if (watch?.series === doc.url) {
+        add(watch.url, 'Episodio ' + watch.number, nodeCover(anchor, doc), watch.number);
+      }
+      continue;
+    }
     const attrs = anchor.parent.attrs;
     const declared = anchor.attrs['data-episode-number'] || anchor.attrs['data-episodio-numero'] ||
       attrs['data-episode-number'] || attrs['data-episodio-numero'];
@@ -627,12 +658,82 @@ function episodeLinks(doc) {
   return rows;
 }
 
+// A page may publish separate detail and watch links for one ID. Keep the
+// exact advertised episode URL, including its language and source selector.
+function querySeries(url) {
+  const parsed = absoluteUrl(url);
+  return parsed && /\/info\/?$/i.test(parsed.path) &&
+    /^\?id=[1-9]\d{0,11}(?:&src=[\w-]{1,32})?$/.test(parsed.query);
+}
+
+function queryEpisode(url) {
+  const parsed = absoluteUrl(url);
+  if (!parsed || !/\/watch\/?$/i.test(parsed.path)) return null;
+  const match = /^(\?id=[1-9]\d{0,11}(?:&src=[\w-]{1,32})?)&ep=([1-9]\d{0,5})(?:&(?:lang|svr)=[\w-]{1,32})*$/.exec(parsed.query);
+  if (!match) return null;
+  const series = parsed.origin + parsed.path.replace(/\/watch\/?$/i, '/info') + match[1];
+  return {series, url, number: Number(match[2])};
+}
+
+function publishedWatchLinks(doc) {
+  const links = [], details = new Set();
+  for (const node of doc.nodes) {
+    if (node.tag !== 'a' || !/\/(?:watch|info)\/?\?/i.test(node.attrs.href || '') ||
+        excluded(node) || node.attrs['aria-disabled'] === 'true') continue;
+    const url = navigationUrl(node.attrs.href, doc.base);
+    if (querySeries(url)) details.add(url);
+    const watch = queryEpisode(url);
+    if (watch && links.length < 300) links.push(watch);
+  }
+  return links.filter(link => details.has(link.series));
+}
+
+// Numeric arrays alone are ambiguous. Require this page's own series slug,
+// an episode list, and a consistent route demonstrated by the public listing.
+function numberedList(doc) {
+  const route = /^\/(?:anime|media|show|serie|series)\/([a-z0-9][a-z0-9_-]{0,159})\/?$/i.exec(absoluteUrl(doc.url).path);
+  if (!route || !doc.nodes.some(n => /^(?:ul|ol|div)$/.test(n.tag) && !excluded(n, true) &&
+      tokenMatch(marker(n), 'episodelist|episodes-list|episode-list'))) return null;
+  for (const script of doc.nodes) {
+    if (script.tag !== 'script' || 'src' in script.attrs || !script.raw ||
+        script.raw.length > 300000 || excluded(script.parent, true)) continue;
+    const info = /\b(?:var|let|const)\s+anime_info\s*=\s*(\[[^\]]*\])\s*;/.exec(script.raw);
+    const list = info && /\b(?:var|let|const)\s+episodes\s*=\s*(\[[\d,\s]+\])\s*(?:;|$)/.exec(script.raw);
+    if (!list) continue;
+    try {
+      const identity = JSON.parse(info[1]), numbers = JSON.parse(list[1]);
+      if (identity[1] !== route[1] || !numbers.length ||
+          !numbers.every(n => Number.isInteger(n) && n > 0 && n <= 999999)) continue;
+      return {slug: route[1], numbers: [...new Set(numbers)].sort((a, b) => a - b).slice(0, 300)};
+    } catch (_) { /* Only literal JSON is supported. */ }
+  }
+  return null;
+}
+
+function episodePrefix(rows) {
+  const links = new Set();
+  let prefix;
+  for (const row of rows) {
+    const target = absoluteUrl(row.url);
+    if (!target || target.query) continue;
+    const route = /^(\/(?:ver|watch|play|episode)\/)[\w-]+-([1-9]\d{0,5})$/i.exec(target.path);
+    if (!route) continue;
+    const label = /(?:^|\s)(\d+)$/.exec(row.name);
+    if (!label || label[1] !== route[2] || (prefix && prefix !== route[1])) return null;
+    links.add(target.path);
+    prefix = route[1];
+  }
+  return links.size >= 2 ? prefix : null;
+}
+
 // Acyclic, data-only projection. DOM nodes, script bodies, parent pointers
 // and the original response do not survive in the cache.
 function summarizePage(raw, url) {
   const doc = parseHtml(raw, url);
   doc.playback = player(doc);
+  doc.watchLinks = publishedWatchLinks(doc);
   return {url, base: doc.base, playback: doc.playback, info: metadata(doc),
+    watchLinks: doc.watchLinks, numbered: numberedList(doc),
     items: catalogue(doc), search: searchSpec(doc), next: nextPage(doc), directory: directoryLink(doc),
     ...siteRules?.summary(doc, url),
     episodes: episodeLinks(doc)};
@@ -804,6 +905,24 @@ export default class extends Extension {
       return {...info, title: info.title || cleanText(sourceName), episodes: groups};
     }
     const episodes = siteRules?.episodes(doc) ?? episodeLinks(doc);
+    if (!episodes.length && !playback.verified && (doc.numbered || (info.title && querySeries(doc.url)))) {
+      const home = await this._page(sourceUrl);
+      if (doc.numbered) {
+        const prefix = episodePrefix(home.episodes);
+        if (prefix) {
+          for (const number of doc.numbered.numbers) {
+            const url = navigationUrl(prefix + doc.numbered.slug + '-' + number, doc.url);
+            if (url) episodes.push({name: 'Episodio ' + number, episodeNumber: number, url});
+          }
+        }
+      } else {
+        const matches = home.watchLinks.filter(link => link.series === doc.url);
+        const unique = new Map(matches.map(link => [link.number, link.url]));
+        for (const [number, url] of [...unique].sort((a, b) => a[0] - b[0])) {
+          episodes.push({name: 'Episodio ' + number, episodeNumber: number, url});
+        }
+      }
+    }
     for (const episode of episodes) {
       const type = mediaType(episode.url);
       if (type) this._rememberMedia(episode.url, doc.url); else this._rememberEpisode(episode.url);
@@ -839,6 +958,13 @@ export default class extends Extension {
       const result = {type: first.type, url: first.url, headers: {Referer: doc.url}};
       if (others.length) result.playbackAlternatives = others.slice(0, 7);
       return result;
+    }
+    // Restoring a title from history may skip detail() in this instance.
+    // Only the host can confirm exact membership in this source's saved list.
+    if (!playback.verified && !this._episodePages.has(doc.url) &&
+        typeof this.savedEpisodePage === 'function' &&
+        navigationUrl(await this.savedEpisodePage(doc.url), sourceUrl)) {
+      this._rememberEpisode(doc.url);
     }
     if (playback.verified || this._episodePages.has(doc.url)) return {type: 'browser', url: doc.url, headers: {}};
     throw Error('No public video or verified episode player was found on this page.');

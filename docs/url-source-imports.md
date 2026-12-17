@@ -4,7 +4,7 @@ En la aplicación de escritorio, abre **Extensiones → Agregar fuente** con el 
 
 Por ejemplo, al pegar `tioanime.com`, una ficha del mismo dominio o el enlace a `extensions/tioanime.js` en la rama `main` de este repositorio, la aplicación usa el adaptador que ya incluye. Si dejas el nombre en blanco, el archivo instalado coincide byte por byte con la copia incluida y conserva el identificador `tioanime`. El catálogo debe responder con elementos válidos para completar la operación.
 
-El [MSIX de prueba de la 0.1.18](microsoft-store.md) utiliza el mismo gestor de fuentes que el instalador de Windows.
+La [edición de Microsoft Store 0.1.19](microsoft-store.md) utiliza el lector genérico para las direcciones que escribas. Los ejemplos de proveedores y los adaptadores del registro son exclusivos de la edición de GitHub.
 
 Para personalizar el lector en JavaScript, abre [**Extensiones → Crear fuente**](extension-engine.md#g-crear-una-fuente-manual). Puedes probar tu plantilla y guardarla junto a la fuente automática del mismo sitio.
 
@@ -17,6 +17,8 @@ Para los adaptadores del registro se aceptan las rutas exactas de GitHub `github
 Los enlaces directos MP4 y HLS conservan su dirección y generan una entrada reproducible. No se descarga el video para registrarlo.
 
 Para otros sitios públicos, Eri genera una extensión a partir de la URL y de la [plantilla local](../assets/js/url_source_adapter.js). El lector identifica tarjetas, listas `ItemList` de JSON-LD, títulos, portadas, sinopsis y enlaces de episodios. Separa las fichas de las novedades por episodio y descarta enlaces de géneros y navegación. Si la portada está vacía, puede seguir un enlace explícito al directorio del mismo sitio una sola vez. Para buscar, usa el formulario GET anunciado o filtra hasta cuatro páginas del catálogo.
+
+El lector puede reconstruir secciones de HTML que llegan por partes si el documento identifica el lugar de cada sección. Cuando la portada enlaza la ficha y el reproductor por separado, Eri asocia los enlaces por serie y por fuente. Si la ficha publica una lista de números, Eri exige que coincidan el identificador de la serie y la ruta de al menos dos episodios del listado. Un contador de episodios por sí solo no basta.
 
 ## Cuándo se agrega una fuente
 
@@ -84,4 +86,6 @@ Se reprodujeron localmente las respuestas HTML públicas con QuickJS. Las cantid
 | `www.vsanime.net/` | 15 | El directorio enlazado publicó fichas. En las tres revisadas faltaban los enlaces de episodios. |
 | `aniwatchtv.ws/home` | 69 | Las tres fichas revisadas ofrecían botones de reproducción y recomendaciones sin una lista verificable de episodios. |
 
-En las muestras de control, el lector genérico recuperó episodios de AnimeAV1 y AnimeYT. En TioAnime, TioHentai, JKAnime y AnimeX, los datos disponibles no bastaron para validar los enlaces. Los seis conservan su lector específico en la aplicación.
+En otra comprobación con páginas públicas y el motor QuickJS, el lector genérico de Microsoft Store obtuvo 16 fichas en TioAnime y 22 en AnimeAV1. En la ficha de *Demons’ Crest* reconoció 7 episodios y en la de *One Piece*, 50 enlaces visibles. Los lectores específicos de GitHub devolvieron 20 fichas por catálogo.
+
+En `aniflix.uno/`, ambas ediciones leyeron 13 fichas. Para *Overgeared* la portada enlazaba el primer episodio. Eri conserva ese enlace y los parámetros de idioma y servidor. Los demás episodios que el sitio carga al ejecutar su aplicación web pueden quedar fuera de la lista.

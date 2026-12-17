@@ -79,6 +79,27 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('chat recognizes only official bundled links, offline', () async {
+    for (final link in [
+      'https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js',
+      'https://github.com/SkContreras/eri/blob/main/extensions/animeav1.com.js?raw=true',
+    ]) {
+      expect(ExtensionShare.isReference(link), isTrue);
+      expect((await ExtensionShare.read(link))!.message, official.message);
+    }
+    for (final link in [
+      'https://github.com/Other/eri/blob/main/extensions/animeav1.com.js',
+      'https://github.com/SkContreras/eri/blob/main/extensions/unknown.js',
+      'https://github.com/SkContreras/eri/blob/main/extensions/tioanime.js#other',
+      'https://tioanime.com/',
+      'https://eri-watch-party.vercel.app/sala#ERI2.example',
+    ]) {
+      expect(ExtensionShare.isReference(link), isFalse);
+      expect(await ExtensionShare.read(link), isNull);
+    }
+    expect(ExtensionUtils.installedExtensions, isEmpty);
+  });
+
   test(
     'every eligible package is pinned to the receiving app, not to a link',
     () async {
@@ -157,6 +178,21 @@ void main() {
       );
       final ref = await ExtensionShare.fromScript(source.script);
       final fields = _read(ref.message);
+      final uri = Uri.parse('https://media.example.org/es/');
+      final generic = await renderUrlSource(
+        uri,
+        name: 'Mi colección',
+        includeDesktopRules: false,
+      );
+      expect(generic, contains('const siteRules = null;'));
+      expect(
+        fields.last,
+        ExtensionApproval.digest(catalogSourceIdentity(uri, generic)),
+      );
+      expect(
+        await ExtensionShare.read(_wire([...fields]..[3] = '0' * 64)),
+        isNull,
+      );
       expect(fields.take(3), [
         'site',
         'https://media.example.org/es/',

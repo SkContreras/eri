@@ -675,3 +675,106 @@ test('generic reader selects microdata on unrelated hosts and verifies the publi
     assert.deepEqual(calls, [url, show]);
   }
 });
+
+test('numbered series use a consistent route observed on the public listing, even after reopening', async () => {
+  const series = 'https://catalogue.example/anime/river';
+  const listing = card('River', series) +
+    '<ul class="episodes"><li><a href="/watch/moon-12">Moon 12</a></li>' +
+    '<li><a href="/watch/sun-1">Sun 1</a></li></ul>';
+  const detail = '<h1>River</h1><aside><ul class="episodes-list list-unstyled"></ul></aside>' +
+    '<script>var anime_info = ["421","river","River"]; var episodes = [3,1,3,2]; throw Error("never run");</script>';
+  const pages = {[HOME]: listing, [series]: detail};
+  const {adapter, calls} = fixture(pages);
+  assert.equal((await adapter.probeCatalog()).length, 1);
+  const rows = (await adapter.detail(series)).episodes[0].urls;
+  assert.deepEqual(plain(rows.map(row => [row.episodeNumber, row.url])),
+    [1, 2, 3].map(n => [n, 'https://catalogue.example/watch/river-' + n]));
+  assert.deepEqual(calls, [HOME, series]);
+  const cold = fixture(pages);
+  assert.deepEqual(plain((await cold.adapter.detail(series)).episodes[0].urls), plain(rows));
+  assert.deepEqual(cold.calls, [series, HOME]);
+});
+
+test('numbers alone never choose a player, a foreign domain, another title or a script expression', async () => {
+  const series = 'https://catalogue.example/anime/river';
+  const first = '<a href="/ver/moon-12">Moon 12</a>';
+  const second = '<a href="/ver/sun-9">Sun 9</a>';
+  const list = '<ul class="episodes-list"></ul>';
+  const data = '<script>var anime_info=["8","river","River"]; var episodes=[2,1];</script>';
+  for (const [links, body] of [
+    [first, list+data],
+    [first+first, list+data],
+    [first+second.replace('/ver/', '/play/'), list+data],
+    [first+second.replace('Sun 9', 'Sun 8'), list+data],
+    [first+second.replace('/ver/', 'https://other.example/ver/'), list+data],
+    [first+second, data],
+    [first+second, list+data.replace('"river"', '"moon"')],
+    [first+second, list+data.replace('[2,1]', '[2,1].map(x => x)')],
+    [first+second, list+data.replace('[2,1]', '[2,0]')],
+    [first+second, list+data.replace('[2,1]', '[2,99999999]')],
+    [first+second, list+data.replace('<script>', '<script src="/unrelated.js">')],
+  ]) {
+    const {adapter, calls} = fixture({
+      [HOME]: card('River', series) + '<section class="episodes">'+links+'</section>',
+      [series]: '<h1>River</h1>'+body,
+    });
+    await assert.rejects(adapter.probeCatalog(), /ERI_NO_PUBLIC_EPISODES/);
+    assert.deepEqual(calls, [HOME, series]);
+  }
+});
+
+test('streamed cards use only published watch links for this title and source in both editions', async () => {
+  const series = 'https://catalogue.example/anime/info?id=23&src=a';
+  const episode = 'https://catalogue.example/anime/watch?id=23&src=a&ep=1&lang=eng&svr=main';
+  const future = 'https://catalogue.example/anime/info?id=89';
+  const pages = {
+    [HOME]: '<template id="B:1"></template><div hidden id="S:1">' +
+      card('Coming Soon', future) + '<template id="P:2"></template></div>' +
+      '<div hidden id="S:2"><a href="/anime/info?id=23&amp;src=a"><h2>River</h2></a>' +
+      card('Play River', episode) + '<a href="' + episode + '">Watch</a>' +
+      '<a href="/anime/watch?id=23&src=b&ep=4">Other source</a>' +
+      '<a href="/anime/watch?id=23&ep=2">Other series</a>' +
+      '<a href="/anime/watch?id=23&src=a&ep=9&redirect=bad">Redirect</a>' +
+      '<a href="https://elsewhere.example/anime/watch?id=23&src=a&ep=7">External</a></div>' +
+      '<div hidden id="S:3">' + card('Hidden', '/anime/info?id=43') + '</div>' +
+      '<script>$RS("S:2","P:2");$RC("B:1","S:1");$RC("B:3","S:3");throw Error("never run");</script>',
+    [series]: '<h1>River</h1><div class="episodes-list">Loading…</div>',
+    [future]: '<h1>Coming Soon</h1>',
+    [episode]: '<h1>River</h1>',
+  };
+  for (const desktop of [true, false]) {
+    const {adapter, calls} = fixture(pages, {desktop});
+    const items = await adapter.probeCatalog();
+    assert.deepEqual(plain(items.map(i => i.title)), ['River', 'Coming Soon']);
+    assert.deepEqual(calls, [HOME, series]);
+    const rows = (await adapter.detail(series)).episodes[0].urls;
+    assert.deepEqual(plain(rows.map(r => [r.episodeNumber, r.url])), [[1, episode]]);
+    assert.deepEqual(plain((await adapter.detail(future)).episodes), []);
+    assert.deepEqual(plain(await adapter.watch(episode)), {type: 'browser', url: episode, headers: {}});
+    const cold = fixture(pages, {desktop});
+    assert.deepEqual(plain((await cold.adapter.detail(series)).episodes[0].urls), plain(rows));
+    assert.deepEqual(cold.calls, [series, HOME]);
+  }
+});
+
+test('an info page cannot claim a different series and history restores only exact saved episodes', async () => {
+  const series = 'https://catalogue.example/anime/info?id=23';
+  const watch = 'https://catalogue.example/anime/watch?id=23&ep=2';
+  const unrelated = 'https://catalogue.example/anime/watch?id=24&ep=2';
+  const pages = {
+    [HOME]: card('River', series),
+    [series]: '<h1>River</h1><a href="' + watch + '">Play</a>' +
+      '<a href="' + unrelated + '">Episode 2</a>',
+    [watch]: '<div id="app"></div>',
+    [unrelated]: '<div id="app"></div>',
+  };
+  const {adapter} = fixture(pages);
+  const episodes = (await adapter.detail(series)).episodes[0].urls;
+  assert.deepEqual(plain(episodes.map(row => row.url)), [watch]);
+  const restored = fixture(pages).adapter;
+  restored.savedEpisodePage = async url => url === watch ? series : '';
+  assert.equal((await restored.watch(watch)).type, 'browser');
+  await assert.rejects(restored.watch(unrelated), /No public video/);
+  restored.savedEpisodePage = async () => 'https://another.example/series';
+  await assert.rejects(restored.watch(unrelated), /No public video/);
+});

@@ -6,6 +6,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
 import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'music_share.dart';
 
 /// Lives above the tab navigator. A route or a memory-pressure eviction can
 /// release the library UI without releasing the native playback lease.
@@ -348,6 +349,11 @@ class _MusicMiniPlayer extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ),
+                  MusicShareButton(
+                    key: const ValueKey('music-mini-share'),
+                    track: track,
+                    es: es,
                   ),
                   if (player.source == MusicSource.video)
                     button(

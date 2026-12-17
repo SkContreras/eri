@@ -15,7 +15,7 @@ import 'package:jiruhub/utils/url_source_template.dart';
 
 const _animeYtHome = 'https://animeyt.cc/';
 
-String _packageFor(String address) =>
+String urlSourcePackage(String address) =>
     'urlsource.${sha256.convert(utf8.encode(address))}';
 
 enum UrlSourceKind { catalog, media, page }
@@ -85,7 +85,7 @@ Future<String> resolveUrlSourceScript(String url, String fallback) async {
   return template == UrlSourceTemplate.animeYt
       ? adapter.replaceFirst(
           RegExp(r'^// @package\s+animeyt\.cc(?=\r?$)', multiLine: true),
-          '// @package ${_packageFor(_animeYtHome)}')
+          '// @package ${urlSourcePackage(_animeYtHome)}')
       : adapter;
 }
 
@@ -104,7 +104,8 @@ bool _unchangedLegacyPlaceholder(String script) {
 
 /// Builds the local adapter without visiting a site or running any code.
 /// Callers must still preflight a public catalog before installation.
-Future<String> renderUrlSource(Uri uri, {String name = '', String? customCode}) async {
+Future<String> renderUrlSource(Uri uri, {String name = '', String? customCode,
+    bool includeDesktopRules = true}) async {
     final custom = customCode != null;
     final choice = custom ? UrlSourceTemplate.web : UrlSourceTemplate.detect(uri);
     final direct = choice.direct;
@@ -112,7 +113,7 @@ Future<String> renderUrlSource(Uri uri, {String name = '', String? customCode}) 
     final fallback = buildUrlSourceScript(uri.toString(), name: name);
     var script = asset == null || direct ? fallback : await resolveUrlSourceScript(uri.toString(), fallback);
     if (!direct && asset == null) {
-      final template = await loadUrlReader();
+      final template = await loadUrlReader(includeDesktopRules: includeDesktopRules);
       final metadata = ExtensionUtils.parseExtension(fallback);
       final values = <String, String>{
         '__ERI_SOURCE_URL__': uri.toString(),
@@ -149,7 +150,7 @@ String catalogSourceIdentity(Uri uri, String script) {
     final canonical = Uri(scheme: 'https', host: uri.host,
         port: uri.hasPort ? uri.port : null, path: '/').toString();
     return script.replaceFirst(RegExp(r'^// @package\s+[^\r\n]+', multiLine: true),
-        '// @package ${_packageFor(canonical)}');
+        '// @package ${urlSourcePackage(canonical)}');
 }
 
 /// The injectable probe lets import decisions be tested without a network or
@@ -340,7 +341,7 @@ String buildUrlSourceScript(String url, {String name = ''}) {
       : String.fromCharCodes(cleanedName.runes.take(100));
 
   final address = uri.toString();
-  final package = _packageFor(address);
+  final package = urlSourcePackage(address);
   final extension = uri.path.toLowerCase().split('.').last;
   final type = switch (extension) {
     'mp4' => 'mp4',

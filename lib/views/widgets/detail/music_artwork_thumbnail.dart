@@ -185,9 +185,8 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
         ),
       ),
     );
-    final artwork = _started && widget.allowNetwork && _routeVisible
-        ? _artwork
-        : null;
+    // A dialog can cover the route without hiding its already loaded cover.
+    final artwork = _started && widget.allowNetwork ? _artwork : null;
     final fallback = artwork == null
         ? placeholder
         : Stack(

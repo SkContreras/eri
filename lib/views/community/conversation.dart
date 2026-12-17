@@ -191,6 +191,62 @@ class _ConversationState extends State<Conversation>
     super.dispose();
   }
 
+  Iterable<Widget> _message(
+    String message,
+    bool mine,
+    ColorScheme scheme,
+  ) sync* {
+    Widget plain(String text) => SelectableText(
+      text,
+      style: TextStyle(
+        color: mine ? scheme.onPrimaryContainer : scheme.onSurface,
+        height: 1.35,
+      ),
+    );
+    final text = message.trim();
+    if (ExtensionShare.isReference(text)) {
+      yield SharedExtensionCard(
+        key: ValueKey(text),
+        wire: text,
+        es: widget.es,
+        mine: mine,
+      );
+      return;
+    }
+    final destination = EriLink.parseChat(text);
+    if (destination != null) {
+      yield SharedLinkCard(link: destination, mine: mine, es: widget.es);
+      return;
+    }
+    // A caption may accompany one or more links. Match whole tokens only,
+    // preserving prose and unrelated URLs without opening a browser.
+    var offset = 0;
+    for (final token in RegExp(r'\S+').allMatches(message)) {
+      final value = token[0]!;
+      if (!value.startsWith('https://') && !value.startsWith('sameeri://')) {
+        continue;
+      }
+      final link = EriLink.parseChat(value);
+      if (link == null && !ExtensionShare.isReference(value)) continue;
+      final before = message.substring(offset, token.start).trim();
+      if (before.isNotEmpty) yield plain(before);
+      yield Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: link == null
+            ? SharedExtensionCard(
+                key: ValueKey(value),
+                wire: value,
+                mine: mine,
+                es: widget.es,
+              )
+            : SharedLinkCard(link: link, mine: mine, es: widget.es),
+      );
+      offset = token.end;
+    }
+    final rest = offset == 0 ? message : message.substring(offset).trim();
+    if (rest.isNotEmpty) yield plain(rest);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -236,7 +292,7 @@ class _ConversationState extends State<Conversation>
                     itemBuilder: (context, i) {
                       final row = rows![rows!.length - 1 - i];
                       final mine = row['mine'] == true;
-                      final link = EriLink.parse(row['text'] as String);
+                      final message = row['text'] as String;
                       final time = DateTime.tryParse(
                         row['at'] as String,
                       )?.toLocal();
@@ -274,42 +330,7 @@ class _ConversationState extends State<Conversation>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  if ((row['text'] as String).startsWith(ExtensionShare.prefix))
-                                    SharedExtensionCard(
-                                      key: ValueKey(row['text']),
-                                      wire: row['text'] as String,
-                                      es: widget.es,
-                                      mine: mine,
-                                    )
-                                  else if (link?.kind == EriDestination.anime)
-                                    SharedAnimeCard(
-                                      link: link!,
-                                      es: widget.es,
-                                      mine: mine,
-                                      open: () => Navigator.pop(context, link),
-                                    )
-                                  else if (link?.kind != EriDestination.post)
-                                    SelectableText(
-                                      row['text'] as String,
-                                      style: TextStyle(
-                                        color: mine
-                                            ? scheme.onPrimaryContainer
-                                            : scheme.onSurface,
-                                        height: 1.35,
-                                      ),
-                                    ),
-                                  if (link?.kind == EriDestination.post)
-                                    TextButton.icon(
-                                      onPressed: () =>
-                                          Navigator.pop(context, link),
-                                      icon: const Icon(
-                                        Icons.open_in_new,
-                                        size: 18,
-                                      ),
-                                      label: Text(
-                                        t('Ver publicación', 'View post'),
-                                      ),
-                                    ),
+                                  ..._message(message, mine, scheme),
                                   if (time != null)
                                     Text(
                                       TimeOfDay.fromDateTime(
@@ -375,6 +396,157 @@ class _ConversationState extends State<Conversation>
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The containing community dialog hands the validated destination to
+/// SocialBar. No URL launcher or room code is needed in the presentation.
+class SharedLinkCard extends StatelessWidget {
+  const SharedLinkCard({
+    super.key,
+    required this.link,
+    required this.mine,
+    required this.es,
+    this.inviter,
+    this.trailing,
+  });
+
+  final EriLink link;
+  final bool mine, es;
+  final String? inviter;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    String t(String a, String b) => es ? a : b;
+    void open() => Navigator.pop(context, link);
+    if (link.kind == EriDestination.anime) {
+      return SharedAnimeCard(link: link, es: es, mine: mine, open: open);
+    }
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final (icon, label, title, action) = switch (link.kind) {
+      EriDestination.room when link.value.isEmpty => (
+        Icons.live_tv_rounded,
+        t('Ver juntos', 'Watch together'),
+        t('Salas de Eri', 'Eri rooms'),
+        t('Ver salas', 'View rooms'),
+      ),
+      EriDestination.room => (
+        Icons.live_tv_rounded,
+        mine
+            ? t('Invitación enviada', 'Invitation sent')
+            : t('Invitación recibida', 'Invitation received'),
+        inviter == null
+            ? t('Sala privada', 'Private room')
+            : t('Sala de $inviter', 'Room with $inviter'),
+        mine ? t('Abrir sala', 'Open room') : t('Unirse a sala', 'Join room'),
+      ),
+      EriDestination.friend => (
+        Icons.account_circle_outlined,
+        t('Perfil compartido', 'Shared profile'),
+        link.value,
+        t('Ver perfil', 'View profile'),
+      ),
+      EriDestination.friends => (
+        Icons.people_outline_rounded,
+        t('Comunidad', 'Community'),
+        t('Amigos de Eri', 'Eri friends'),
+        t('Ver amigos', 'View friends'),
+      ),
+      EriDestination.music => (
+        Icons.library_music_rounded,
+        mine
+            ? t('Compartiste una canción', 'You shared a track')
+            : t('Canción compartida', 'Shared track'),
+        link.value,
+        t('Abrir en Música', 'Open in Music'),
+      ),
+      EriDestination.post => (
+        Icons.forum_outlined,
+        t('Foro de Eri', 'Eri forum'),
+        t('Publicación compartida', 'Shared post'),
+        t('Ver publicación', 'View post'),
+      ),
+      EriDestination.anime => throw StateError('Expected an anime card'),
+    };
+    final accent = mine ? colors.primary : colors.tertiary;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 340),
+      child: Material(
+        color: colors.surfaceContainerLow,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+          side: BorderSide(color: accent.withValues(alpha: .26)),
+        ),
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: .14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(icon, color: accent),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: accent,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (trailing != null) trailing!,
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  onPressed: open,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent.withValues(alpha: .14),
+                    foregroundColor: accent,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  icon: Icon(
+                    link.kind == EriDestination.room
+                        ? Icons.meeting_room_outlined
+                        : Icons.arrow_forward_rounded,
+                    size: 18,
+                  ),
+                  label: Text(action, textAlign: TextAlign.center),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

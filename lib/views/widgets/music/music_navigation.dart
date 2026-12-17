@@ -116,24 +116,27 @@ class MusicNavigation extends StatelessWidget {
               children: [
                 if (compact)
                   Expanded(
-                    child: PopupMenuButton<MusicTab>(
-                      tooltip: es ? 'Secciones de música' : 'Music sections',
-                      initialValue: selected,
-                      onSelected: onSelect,
-                      itemBuilder: (_) => [
+                    child: MenuAnchor(
+                      menuChildren: [
                         for (final tab in MusicTab.values)
-                          PopupMenuItem(
-                            value: tab,
-                            enabled: allowed(tab),
-                            child: Row(
-                              children: [
-                                Icon(tab.icon, size: 20),
-                                const SizedBox(width: 10),
-                                Text(tab.label(es)),
-                              ],
-                            ),
+                          MenuItemButton(
+                            onPressed: allowed(tab)
+                                ? () => onSelect(tab)
+                                : null,
+                            leadingIcon: Icon(tab.icon, size: 20),
+                            trailingIcon: tab == selected
+                                ? const Icon(Icons.check, size: 18)
+                                : null,
+                            child: Text(tab.label(es)),
                           ),
                       ],
+                      builder: (_, menu, child) => Tooltip(
+                        message: es ? 'Secciones de música' : 'Music sections',
+                        child: InkWell(
+                          onTap: () => menu.isOpen ? menu.close() : menu.open(),
+                          child: child,
+                        ),
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,

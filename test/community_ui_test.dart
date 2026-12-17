@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/community/profile_art.dart';
 import 'package:jiruhub/views/community/social_bar.dart';
@@ -144,17 +145,39 @@ void main() {
     if (_snapshot == null) return;
     final loader = FontLoader('EriTest');
     for (final weight in ['Regular', 'Bold']) {
-      loader.addFont(
-        File(
-          '/usr/share/fonts/noto/NotoSans-$weight.ttf',
-        ).readAsBytes().then((v) => ByteData.sublistView(v)),
-      );
+      final file = [
+        File('/usr/share/fonts/noto/NotoSans-$weight.ttf'),
+        File('/usr/share/fonts/truetype/noto/NotoSans-$weight.ttf'),
+      ].firstWhere((font) => font.existsSync());
+      loader.addFont(file.readAsBytes().then((v) => ByteData.sublistView(v)));
     }
     await loader.load();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+  testWidgets('private invitations in alerts keep a separate dismiss action', (
+    tester,
+  ) async {
+    final c = _Community()..fixture();
+    final room = newPartyKey();
+    c.contacts.first['room'] = room;
+    await _pump(
+      tester,
+      SocialPanel(community: c, es: true, initial: SocialPage.alerts),
+      const Size(360, 730),
+    );
+    expect(find.text('Sala de Haru'), findsOneWidget);
+    expect(find.text('Unirse a sala'), findsOneWidget);
+    expect(find.textContaining(room), findsNothing);
+    await _capture(tester, 'private-room');
+    await tester.tap(find.byTooltip('Descartar'));
+    await tester.pumpAndSettle();
+    expect(c.action?['operation'], 'dismiss');
+    expect(c.action?['room'], room);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [360.0, 1144.0]) {
     testWidgets(
       'onboarding $width offers Google and keeps the chosen display name separate from the alias',

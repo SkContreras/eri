@@ -9,6 +9,19 @@ import 'package:jiruhub/services/watch_party/cloud_config.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 
 void main() {
+  test('music links carry only a bounded caption and a public theme ID', () {
+    final link = EriLink.music('42', '春 · 🎶' * 60)!;
+    expect(link.shareUrl.length, lessThanOrEqualTo(620));
+    expect(EriLink.parseChat(link.shareUrl)?.musicId, 42);
+    expect(EriLink.parse(link.shareUrl)?.value, link.value);
+    for (final id in ['0', '01', '2147483648', 'ab', '1/2', '1#']) {
+      expect(EriLink.music(id, 'Spring'), isNull);
+      expect(EriLink.parseChat('sameeri://music/$id?q=Spring'), isNull);
+    }
+    expect(EriLink.parseChat('sameeri://music/42?q=Spring&play=1'), isNull);
+    expect(EriLink.parseChat('sameeri://music/42?q=Spring#cmd'), isNull);
+  });
+
   test(
     'Linux bundle upgrades add the protocol once without replacing custom desktop entries',
     () async {
@@ -42,6 +55,33 @@ StartupWMClass=sameeri
       }
     },
     skip: !Platform.isLinux,
+  );
+
+  test(
+    'chat recognizes copied invitations and web routes without changing OS commands',
+    () {
+      final invite = PartyInvite.internet(newPartyKey());
+      for (final value in [invite.code, invite.message]) {
+        expect(EriLink.parseChat(value)?.value, invite.code);
+        expect(EriLink.parse(value), isNull);
+      }
+      expect(
+        EriLink.parseChat('$partySite/amigos')?.kind,
+        EriDestination.friends,
+      );
+      expect(EriLink.parseChat('$partySite/sala')?.kind, EriDestination.room);
+      expect(EriLink.parseChat('$partySite/anime/123')?.animeId, 123);
+      expect(EriLink.parseChat('$partySite/anime/123/8')?.episode, 8);
+      for (final value in [
+        'https://other.example/sala#${invite.code}',
+        '$partySite/sala#${invite.code}?extra=1',
+        '$partySite/amigos?cmd=1',
+        '$partySite/anime/123/0',
+        'sameeri://sala/ERI1.${invite.room}.ws://127.0.0.1:7000/party',
+      ]) {
+        expect(EriLink.parseChat(value), isNull);
+      }
+    },
   );
 
   test('only allow explicit profile, room and catalogue links', () {

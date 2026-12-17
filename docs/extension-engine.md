@@ -90,9 +90,13 @@ En **Extensiones**, abre el menú de una fuente instalada, elige **Compartir con
 
 | Tipo de fuente | Qué lleva el mensaje | Qué sucede al pulsar **Instalar** |
 | --- | --- | --- |
-| Incluida en Eri | Identificador, versión y huella SHA-256 | Eri busca una coincidencia exacta en el catálogo incluido en el equipo receptor y valida los bytes del archivo local. |
+| Incluida en Eri | Identificador, versión y huella SHA-256 | En la edición de GitHub, Eri busca una coincidencia exacta en el catálogo del equipo receptor y valida el archivo local. |
 | Sitio personalizado creado en Eri | Dirección HTTPS pública, nombre y huella del lector | Eri reconstruye el lector con su propia plantilla, comprueba que la huella coincida y consulta el sitio sin las cookies del remitente. |
 | Archivo JavaScript externo o editado | El chat rechaza la instalación desde el mensaje | Para importar un archivo de forma manual, comprueba su contenido y procedencia antes de aprobarlo. |
+
+En la edición de GitHub, el chat también reconoce los enlaces oficiales del repositorio a archivos de extensión compatibles. Usa el nombre del archivo para identificar la fuente sin descargar el código del enlace.
+
+En Microsoft Store, al recibir una tarjeta compatible del catálogo de GitHub 0.1.18 debes escribir la dirección HTTPS pública. El campo empieza vacío y la aplicación no deduce el sitio del identificador ni descarga el archivo de GitHub. Al elegir **Comprobar e instalar**, Eri prueba esa dirección con el lector genérico de la Store. Si la comprobación falla, la fuente queda sin instalar. Las fuentes personalizadas que usan el lector genérico en ambas ediciones comparten la misma huella de la plantilla base.
 
 Las tarjetas admiten un formato cerrado. No pueden especificar un ejecutable, un repositorio de actualizaciones, una imagen remota ni un archivo de destino. El instalador respeta los filtros de contenido y conserva las extensiones que ya estén instaladas, incluso si se han desactivado. Si las versiones de las dos aplicaciones difieren, la tarjeta puede quedar sin verificar. En ese caso puedes buscar la fuente en el catálogo de tu instalación.
 

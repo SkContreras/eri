@@ -10,6 +10,7 @@ import 'package:jiruhub/utils/i18n.dart';
 
 import 'music_artwork_thumbnail.dart';
 import 'music_waveform.dart';
+import 'package:jiruhub/views/widgets/music/music_share.dart';
 
 /// Presentation only: the parent detail page owns both the permission and the
 /// controller, so changing tabs does not tear down active audio.
@@ -252,6 +253,10 @@ class DetailMusicSection extends StatelessWidget {
       runSpacing: 2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        MusicShareButton(
+          track: theme,
+          es: Localizations.localeOf(context).languageCode == 'es',
+        ),
         TextButton.icon(
           key: ValueKey('music-youtube-${theme.key}'),
           onPressed: () => unawaited(_open(context, theme.youtubeUrl)),
@@ -299,10 +304,7 @@ class DetailMusicSection extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: active
-              ? [
-                  Color.lerp(_surface, accent, .12)!,
-                  _surface,
-                ]
+              ? [Color.lerp(_surface, accent, .12)!, _surface]
               : [Color.lerp(_surface, accent, .04)!, _surface],
         ),
         borderRadius: BorderRadius.circular(16),
@@ -344,8 +346,10 @@ class DetailMusicSection extends StatelessWidget {
                   SizedBox(
                     width: artWidth,
                     child: AnimatedScale(
-                      duration: rowMotion, curve: Curves.easeOutCubic,
-                      scale: playing ? 1 : .94, child: artwork,
+                      duration: rowMotion,
+                      curve: Curves.easeOutCubic,
+                      scale: playing ? 1 : .94,
+                      child: artwork,
                     ),
                   ),
                   const SizedBox(width: 14),

@@ -20,6 +20,10 @@ En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o regi
 | Mensajes | Elige una amistad confirmada para conversar. Los mensajes son de texto y tienen un máximo de 1.000 caracteres. El servicio conserva los últimos 100 de cada conversación y retira a diario los de más de 30 días. |
 | Unirse a sala | Abre una invitación de Internet o entra desde el aviso de un amigo. Consulta [Watch Party](watch-party.md) para crear y gestionar la sesión. |
 
+En el chat, las invitaciones muestran una tarjeta de sala privada. Si la enviaste, **Abrir sala** muestra los controles de tu sala activa. Si la recibiste, **Unirse a sala** permite revisar la invitación antes de entrar. La tarjeta oculta el código privado. Los enlaces de Eri a perfiles, amigos, publicaciones, animes y episodios se abren en la aplicación, incluso si el mensaje también contiene texto.
+
+Para enviar una canción, abre los tres puntos en la cola o en una tarjeta de Música y elige **Compartir**. También puedes usar el botón de compartir del reproductor, el minirreproductor o la ficha. Selecciona a un amigo o elige **Copiar enlace**. La tarjeta **Abrir en Música** consulta el identificador de AnimeThemes con los permisos del destinatario. La reproducción empieza cuando el destinatario la elige.
+
 El [sitio de Eri](https://eri-watch-party.vercel.app/amigos) abre el perfil o tus solicitudes en la aplicación instalada. Los enlaces de perfil incluyen el alias o el código de amistad. **Guarda en privado los códigos de sincronización que empiezan por ERI-P**. Quien tenga un código válido puede acceder a la biblioteca.
 
 En **Ajustes → Cuentas vinculadas → Amigos y visibilidad** puedes activar **Mostrarme en línea**. Solo tus amistades confirmadas verán ese estado. Caduca tras unos 100 segundos sin actualización. En primer plano la barra comprueba los cambios aproximadamente cada 25 segundos. Una conversación abierta se actualiza cada cuatro segundos mientras hay conexión.

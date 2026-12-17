@@ -32,6 +32,7 @@ class _SocialBarState extends State<SocialBar> {
   PartySession get room => desktop.session;
   StreamSubscription<EriLink>? _links;
   bool _showing = false;
+  int _musicRequest = 0;
   final _pending = Queue<EriLink>();
   bool get es => JiruHubStorage.getSetting(SettingKey.language) == 'es';
   String t(String spanish, String english) => es ? spanish : english;
@@ -88,7 +89,13 @@ class _SocialBarState extends State<SocialBar> {
       if (!mounted) return;
       switch (link.kind) {
         case EriDestination.room:
-          await _room(link.value);
+          await _room(link.value.isEmpty ? null : link.value);
+        case EriDestination.music:
+          if (link.musicId != null) {
+            // Opening the same message again should reveal the song even
+            // when the retained library has moved on to another gallery.
+            router.go('/music?track=${link.musicId}', extra: ++_musicRequest);
+          }
         case EriDestination.post:
           await showForum(context, link: link, spanish: es);
         case EriDestination.anime:
@@ -145,7 +152,11 @@ class _SocialBarState extends State<SocialBar> {
   }
 
   Future<void> _room([String? invitation]) async {
-    if (invitation != null && room.matchesInvitation(invitation)) return;
+    // Opening a card for the current room shows its controls, including
+    // when the host taps an invitation they sent, without reconnecting.
+    if (invitation != null && room.matchesInvitation(invitation)) {
+      invitation = null;
+    }
     if (invitation != null && room.active) {
       final change = await showDialog<bool>(
         context: context,

@@ -29,6 +29,19 @@ enum UrlSourceTemplate {
   bool get direct => this == mp4 || this == hls;
   String? get asset => isStoreEdition || id == null ? null : 'extensions/$id.js';
 
+  /// Extract only a package identifier. The URL is never fetched and callers
+  /// must verify the identifier against their own supported references.
+  static String? repositoryPackage(Uri uri) {
+    if (uri.scheme != 'https' || uri.hasPort || uri.authority.contains('@')) return null;
+    final prefix = switch (uri.host) {
+      'raw.githubusercontent.com' => '/SkContreras/eri/main/extensions/',
+      'github.com' => '/SkContreras/eri/blob/main/extensions/',
+      _ => null,
+    };
+    if (prefix == null || !uri.path.startsWith(prefix)) return null;
+    return RegExp(r'^([a-zA-Z0-9._-]{1,128})\.js$').firstMatch(uri.path.substring(prefix.length))?[1];
+  }
+
   /// Pasting a link to a bundled adapter also selects the local copy. A
   /// repository fork, unknown filename or arbitrary JS file is not trusted.
   static UrlSourceTemplate detect(Uri uri) {
@@ -43,18 +56,13 @@ enum UrlSourceTemplate {
     }
     if (OpenAnimation.recognize(uri) != null) return openAnimation;
     final host = uri.host;
+    final package = repositoryPackage(uri);
     for (final template in values) {
       if (template.hosts.contains(host) ||
           template.hosts.isNotEmpty && host == 'www.${template.hosts.first}') {
         return template;
       }
-      if (uri.scheme != 'https' || template.asset == null) continue;
-      if (host == 'raw.githubusercontent.com' &&
-              uri.path == '/SkContreras/eri/main/${template.asset}' ||
-          host == 'github.com' &&
-              uri.path == '/SkContreras/eri/blob/main/${template.asset}') {
-        return template;
-      }
+      if (package != null && package == template.id) return template;
     }
     return web;
   }

@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/utils/url_reader.dart';
 import 'dart:convert';
 
@@ -52,12 +53,15 @@ const _previous = <String, Set<String>>{
 String _digest(String source) => sha256.convert(utf8.encode(source)).toString();
 
 const _oldTemplates = {
+  '9271472623b82bc24c4cf481fb76efeb0bf95146a3cb4ef3e2c79875231afb94', // Desktop 0.1.18
   '94518a277795d7b6c43be2ed670909e68a8e5053d6e672104c6061b853c90e7e',
   '1927b57bc93194bd3e784a94bef3be96612da215d80a93985d570d20f58554f7',
   'd6df1a78023ee4631a453b75a1b582b169c8dffd32f91424db1d6c98db0ddb7e',
   'af0dd73a084e50e19856990b50060f004cb9691be8d6b0ea3bfb2247173a1c6f',
   '30fb7700e4857395c56dca0271abc6a83e66adb7f08038029d112b9e09ce84df',
 };
+
+const _storeTemplate018 = '99bd1c0a4bb099af2aff3be4581ec269744b9b5081bf2525d079bf44beb2fde2';
 
 const _declarations = 'const sourceUrl = __ERI_SOURCE_URL__;\n'
     'const sourceName = __ERI_SOURCE_NAME__;';
@@ -80,6 +84,10 @@ Future<String> _bundled(String id, Extension ext) async {
 Future<String> installedExtensionScript(Extension ext, String original) async {
   final package = ext.package;
   final script = original.replaceAll('\r\n', '\n');
+  if (isStoreEdition) {
+    if (!package.startsWith('urlsource.')) return original;
+    return _upgradeReader(ext, script, original);
+  }
   final hashes = _previous[package];
   if (hashes != null && hashes.contains(_digest(script))) {
     return _bundled(package, ext);
@@ -110,12 +118,17 @@ Future<String> installedExtensionScript(Extension ext, String original) async {
           jsonEncode('https://$host/'), jsonEncode(ext.name));
     }
   }
+  return _upgradeReader(ext, script, original);
+}
+
+Future<String> _upgradeReader(Extension ext, String script, String original) async {
+  final package = ext.package;
   final header = RegExp(r'^const sourceUrl = (".*");\nconst sourceName = (".*");',
       multiLine: true).firstMatch(script);
   if (header == null) return original;
   final digest = _digest(_declarations + script.substring(header.end));
-  if (!_oldTemplates.contains(digest)) return original;
-  if (ext.webSite == 'https://tiohentai.com' &&
+  if (isStoreEdition ? digest != _storeTemplate018 : !_oldTemplates.contains(digest)) return original;
+  if (!isStoreEdition && ext.webSite == 'https://tiohentai.com' &&
       header[1] == '"https://tiohentai.com/"' &&
       package == 'urlsource.${_digest("https://tiohentai.com/")}') {
     final home = buildUrlSourceScript('https://tiohentai.com/', name: ext.name);

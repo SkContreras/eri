@@ -5,6 +5,9 @@ import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/url_source.dart';
+import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart'
+    show urlSourceErrorMessage;
 import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 
 import 'forum_actions.dart' show forumError;
@@ -106,14 +109,27 @@ Future<void> shareExtension(
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview(this.card, {required this.es});
-  final ExtensionShare card;
+  _Preview(ExtensionShare card, {required this.es})
+    : name = card.extension.name,
+      detail =
+          card.source?.toString() ??
+          '${card.extension.package} · ${card.extension.version}',
+      custom = card.source != null,
+      website = card.extension.webSite;
+
+  _Preview.catalog(SharedCatalogDraft draft, {required this.es})
+    : name = draft.identifier,
+      detail = draft.version,
+      custom = false,
+      website = null;
+
+  final String name, detail;
+  final String? website;
+  final bool custom;
   final bool es;
 
   @override
   Widget build(BuildContext context) {
-    final ext = card.extension;
-    final custom = card.source != null;
     final theme = Theme.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -134,13 +150,7 @@ class _Preview extends StatelessWidget {
             ),
           )
         else
-          SourceIcon(
-            ext.name,
-            null,
-            enabled: false,
-            webSite: ext.webSite,
-            size: 44,
-          ),
+          SourceIcon(name, null, enabled: false, webSite: website, size: 44),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -154,7 +164,7 @@ class _Preview extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               Text(
-                ext.name,
+                name,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -163,7 +173,7 @@ class _Preview extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                card.source?.toString() ?? '${ext.package} · ${ext.version}',
+                detail,
                 textDirection: TextDirection.ltr,
                 style: theme.textTheme.bodySmall,
               ),
@@ -181,18 +191,21 @@ class SharedExtensionCard extends StatefulWidget {
     required this.wire,
     required this.es,
     required this.mine,
+    this.importer = const UrlSourceImporter(),
   });
   final String wire;
   final bool es, mine;
+  final UrlSourceImporter importer;
 
   @override
   State<SharedExtensionCard> createState() => _SharedExtensionCardState();
 }
 
 class _SharedExtensionCardState extends State<SharedExtensionCard> {
+  late final _draft = SharedCatalogDraft.read(widget.wire);
   late final _preview = ExtensionShare.read(widget.wire);
   DiscoverCancellation? _request;
-  bool failed = false;
+  String? _error, _installedPackage;
   String t(String a, String b) => widget.es ? a : b;
 
   @override
@@ -201,17 +214,85 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
     super.dispose();
   }
 
-  Future<void> _install(ExtensionShare card) async {
-    if (_request != null) return;
+  Future<String?> _review() async {
+    var address = '';
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(t('Instalar una fuente', 'Install a source')),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              t(
+                'Escribe la URL de un catálogo que tengas permiso para usar. Eri comprobará sus episodios con el lector local.',
+                'Enter the URL of a catalog you have permission to use. Eri will check its episodes using the local reader.',
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              autofocus: true,
+              autocorrect: false,
+              keyboardType: TextInputType.url,
+              textDirection: TextDirection.ltr,
+              decoration: InputDecoration(
+                labelText: t('URL pública del catálogo', 'Public catalog URL'),
+                hintText: 'https://…',
+              ),
+              onChanged: (value) => address = value.trim(),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(t('Cancelar', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, address),
+            child: Text(t('Comprobar e instalar', 'Check and install')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _install(ExtensionShare? card) async {
+    if (_request != null || widget.mine) return;
+    final draft = _draft;
+    final address = draft == null ? null : await _review();
+    if (!mounted || _request != null || (draft != null && address == null)) {
+      return;
+    }
     final request = DiscoverCancellation(isCurrent: () => mounted);
     setState(() {
       _request = request;
-      failed = false;
+      _error = null;
     });
     try {
-      await card.install(cancellation: request);
+      if (draft != null) {
+        _installedPackage = await draft.install(
+          address!,
+          cancellation: request,
+          importer: widget.importer,
+        );
+      } else {
+        await card!.install(cancellation: request, importer: widget.importer);
+      }
+    } on UrlSourceImportException catch (error) {
+      _error = urlSourceErrorMessage(error.code);
+    } on FormatException {
+      _error = t(
+        'Comprueba la dirección HTTPS del catálogo.',
+        'Check the catalog HTTPS address.',
+      );
     } catch (_) {
-      failed = true;
+      _error = t(
+        'No se pudo instalar. Comprueba la fuente y si ya existe una copia.',
+        'Installation failed. Check the site and any existing copy.',
+      );
     } finally {
       if (mounted) setState(() => _request = null);
     }
@@ -225,7 +306,8 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
         return const LinearProgressIndicator();
       }
       final card = snapshot.data;
-      if (card == null) {
+      final draft = _draft;
+      if (card == null && draft == null) {
         return Text(
           t(
             'Extensión no disponible o sin verificar.',
@@ -233,52 +315,83 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
           ),
         );
       }
-      return ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 365),
+      final theme = Theme.of(context);
+      final colors = theme.colorScheme;
+      return Container(
+        constraints: const BoxConstraints(maxWidth: 340),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colors.outlineVariant),
+        ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Preview(card, es: widget.es),
+            if (draft != null)
+              _Preview.catalog(draft, es: widget.es)
+            else
+              _Preview(card!, es: widget.es),
             if (!widget.mine) ...[
-              const SizedBox(height: 10),
-              if (card.source != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    t(
-                      'Al instalar se comprobará este sitio con el lector de Eri. Úsalo solo si confías en el sitio.',
-                      'Installation checks this website with the built-in reader. Only use sites you trust.',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
+              const Divider(height: 22),
               ValueListenableBuilder<int>(
                 valueListenable: ExtensionUtils.runtimeChanges,
                 builder: (context, _, child) {
-                  if (ExtensionUtils.alreadyInstalled(card.extension.package)) {
+                  final package = card?.extension.package ?? _installedPackage;
+                  if (package != null &&
+                      ExtensionUtils.alreadyInstalled(package)) {
                     return Row(
                       children: [
-                        const Icon(Icons.check_circle_outline, size: 18),
+                        Icon(
+                          Icons.check_circle_outline,
+                          size: 18,
+                          color: colors.primary,
+                        ),
                         const SizedBox(width: 6),
                         Flexible(child: Text(t('Ya instalada', 'Installed'))),
                       ],
                     );
                   }
                   return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (failed)
-                        Text(
-                          t(
-                            'No se pudo instalar. Comprueba la fuente y si ya existe una copia.',
-                            'Installation failed. Check the site and any existing copy.',
+                      if (draft != null || card?.source != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            draft != null
+                                ? t(
+                                    'Esta edición requiere una URL que tú elijas.',
+                                    'Choose your own URL in this edition.',
+                                  )
+                                : t(
+                                    'Instala solo si confías en el sitio.',
+                                    'Only install if you trust this site.',
+                                  ),
+                            style: theme.textTheme.bodySmall,
                           ),
                         ),
-                      FilledButton.tonalIcon(
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            _error!,
+                            style: TextStyle(color: colors.error),
+                          ),
+                        ),
+                      FilledButton.icon(
                         onPressed: _request == null
                             ? () => _install(card)
                             : null,
-                        icon: const Icon(Icons.extension_outlined, size: 18),
+                        icon: _request == null
+                            ? const Icon(Icons.download_rounded, size: 19)
+                            : const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
                         label: Text(
                           _request == null
                               ? t('Instalar', 'Install')

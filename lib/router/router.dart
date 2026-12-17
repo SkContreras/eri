@@ -82,7 +82,13 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/music',
-          pageBuilder: (context, state) => desktopTabPage(state, const MusicLibraryPage()),
+          pageBuilder: (context, state) => desktopTabPage(
+            state,
+            MusicLibraryPage(
+              sharedTrack: state.uri.queryParameters['track'],
+              sharedRequest: state.extra is int ? state.extra as int : null,
+            ),
+          ),
         ),
         GoRoute(
           path: '/favorites',

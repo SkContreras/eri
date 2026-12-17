@@ -5,10 +5,12 @@ import 'package:crypto/crypto.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/extension_repository.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/url_source.dart';
+import 'package:jiruhub/utils/url_source_template.dart';
 import 'package:path/path.dart' as path;
 
 /// Chat may describe an extension, but never supplies an executable, an icon,
@@ -39,6 +41,26 @@ class ExtensionShare {
     if (wire.length > 1000) throw _invalid;
     return wire;
   }
+
+  // Use an official link only to identify the package locally.
+  // Never treat an arbitrary website, JS URL or room invitation as a share.
+  static String? _linkedPackage(String text) {
+    if (isStoreEdition || text.length > 1000 || !text.startsWith('https://')) {
+      return null;
+    }
+    final uri = Uri.tryParse(text);
+    if (uri == null ||
+        uri.hasFragment ||
+        (uri.hasQuery && uri.query != 'raw=true')) {
+      return null;
+    }
+    final id = UrlSourceTemplate.repositoryPackage(uri);
+    if (id == null) return null;
+    return urlSourceAdapterAsset(uri) == null ? null : id;
+  }
+
+  static bool isReference(String text) =>
+      text.startsWith(prefix) || _linkedPackage(text) != null;
 
   static bool _allowed(Extension ext) => SearchSourceAccess.allows(
     ext,
@@ -156,21 +178,31 @@ class ExtensionShare {
       throw _invalid;
     }
     final page = await renderUrlSource(uri, name: alias);
-    final catalog = catalogSourceIdentity(uri, page);
-    final script = _digest(catalog) == hash ? catalog : page;
-    if (_digest(script) != hash) throw _invalid;
-    final ext = ExtensionUtils.parseExtension(script);
-    if (!_allowed(ext)) throw _invalid;
-    return ExtensionShare._(
-      ext,
-      _encode(['site', address, alias, hash]),
-      script,
-      source: uri,
-      alias: alias,
-    );
+    // Pin the generic reader shared by both editions. Desktop still checks
+    // the exact installed bytes, including its optional local site rules.
+    final common = isStoreEdition
+        ? page
+        : await renderUrlSource(uri, name: alias, includeDesktopRules: false);
+    for (final catalog in [false, true]) {
+      final script = catalog ? catalogSourceIdentity(uri, page) : page;
+      final fingerprint = _digest(
+        catalog ? catalogSourceIdentity(uri, common) : common,
+      );
+      if (hash != fingerprint && hash != _digest(script)) continue;
+      final ext = ExtensionUtils.parseExtension(script);
+      if (!_allowed(ext)) throw _invalid;
+      return ExtensionShare._(
+        ext,
+        _encode(['site', address, alias, fingerprint]),
+        script,
+        source: uri,
+        alias: alias,
+      );
+    }
+    throw _invalid;
   }
 
-  static Future<ExtensionShare?> read(String wire) async {
+  static List<String>? _decode(String wire) {
     if (!wire.startsWith(prefix) || wire.length > 1000) return null;
     try {
       final fields = jsonDecode(
@@ -182,7 +214,23 @@ class ExtensionShare {
         return null;
       }
       final parts = fields.cast<String>();
-      if (wire != _encode(parts)) return null;
+      return wire == _encode(parts) ? parts : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static Future<ExtensionShare?> read(String wire) async {
+    try {
+      final id = _linkedPackage(wire);
+      if (id != null && !isStoreEdition) {
+        final repo = await ExtensionRepository.fromAssets();
+        final row = repo.entries.where((r) => r['package'] == id).firstOrNull;
+        if (row == null) return null;
+        return _bundled(row, await ExtensionRepository.readScript(row));
+      }
+      final parts = _decode(wire);
+      if (parts == null) return null;
       if (parts[0] == 'site') {
         return await _custom(parts[1], parts[2], parts[3]);
       }
@@ -234,5 +282,72 @@ class ExtensionShare {
       onlyIfAbsent: true,
       expectedDigest: null,
     );
+  }
+}
+
+/// A desktop message cannot select a website, a display name or executable
+/// code for Store. Only an explicit URL typed by the recipient is imported.
+class SharedCatalogDraft {
+  const SharedCatalogDraft._(this.identifier, this.version);
+
+  final String identifier, version;
+
+  // Authenticate full legacy messages only. No provider names, domains,
+  // package lookup, suggested addresses or site-specific rules are bundled.
+  static const _legacyMessages = {
+    '54b06ae1626176fbd596e9bd8005df21ef7e90b531228855b5d2cc8e48d43060',
+    '9bccd00a74dd3d198226f36918d1897577e98b6e2a2d50f7c2da5930309802f4',
+    '889337bc1ff338ee8a27b7749dc33fe77f970da255a3f1b04a67c80d38da7ddf',
+    'ac082b937800c61475b8053640ca6f5d420fa432251145122636ca9476047169',
+    '5a6adc176e687a9d826e9495d04c14fe626985b561760031edfbe0e6bf67b23b',
+    '81e63b22362295fafca0fce4e7fc45bedfb214997139e45975ba3c12d94bb42f',
+    '3d453b775c1b82732d185997c744a58600862e5d03c54c43aed7a4a318fe4bb9',
+    '0b4ef9337412ceaf273cd73912230a8ceed7c987550ec53f1503d9407f003501',
+  };
+
+  static SharedCatalogDraft? read(String wire) {
+    if (!isStoreEdition ||
+        wire.length > 1000 ||
+        !wire.startsWith(ExtensionShare.prefix)) {
+      return null;
+    }
+    final parts = ExtensionShare._decode(wire);
+    if (parts == null ||
+        parts.first != 'catalog' ||
+        !_legacyMessages.contains(ExtensionShare._digest(wire))) {
+      return null;
+    }
+    return SharedCatalogDraft._(parts[1], parts[2]);
+  }
+
+  Future<String> install(
+    String address, {
+    required DiscoverCancellation cancellation,
+    UrlSourceImporter importer = const UrlSourceImporter(),
+  }) async {
+    cancellation.throwIfCancelled();
+    final uri = ExtensionShare._publicSite(
+      normalizeUrlSource(address).toString(),
+    );
+    final canonical = Uri(scheme: 'https', host: uri.host, path: '/');
+    if (ExtensionUtils.alreadyInstalled(
+      urlSourcePackage(canonical.toString()),
+    )) {
+      throw const ExtensionAlreadyInstalled();
+    }
+    final source = await importer.prepare(
+      uri.toString(),
+      cancellation: cancellation,
+    );
+    if (source.kind != UrlSourceKind.catalog) {
+      throw const UrlSourceImportException('empty_catalog');
+    }
+    await ExtensionUtils.installValidatedScript(
+      source.script,
+      cancellation: cancellation,
+      onlyIfAbsent: true,
+      expectedDigest: null,
+    );
+    return source.package;
   }
 }

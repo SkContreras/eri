@@ -411,7 +411,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     }
   }
 
-  String? _sent;
+  final _sent = <(String, String)>{};
   Widget friends({String? roomCode}) {
     final c = Community.shared;
     return ListenableBuilder(
@@ -520,13 +520,13 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                             'room': roomCode,
                           });
                           if (ok && mounted) {
-                            setState(() => _sent = p['code'] as String);
+                            setState(() => _sent.add((roomCode, p['code'] as String)));
                           }
                         },
                   child: Text(
                     !inviting
                         ? t('Elegir', 'Select')
-                        : _sent == p['code']
+                        : _sent.contains((roomCode, p['code']))
                         ? t('Enviada', 'Sent')
                         : t('Invitar', 'Invite'),
                   ),

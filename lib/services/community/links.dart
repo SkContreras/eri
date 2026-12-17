@@ -3,13 +3,19 @@ import '../watch_party/protocol.dart';
 
 /// Only route IDs can enter through the OS. There is no arbitrary URL,
 /// extension, local relay, profile pairing or file-opening command here.
-enum EriDestination { friend, friends, room, anime, post }
+enum EriDestination { friend, friends, room, anime, post, music }
 
 class EriLink {
-  const EriLink(this.kind, this.value, {this.animeId, this.episode});
+  const EriLink(
+    this.kind,
+    this.value, {
+    this.animeId,
+    this.episode,
+    this.musicId,
+  });
   final EriDestination kind;
   final String value;
-  final int? animeId, episode;
+  final int? animeId, episode, musicId;
   bool get content =>
       kind == EriDestination.post ||
       (kind == EriDestination.anime && animeId != null);
@@ -18,9 +24,16 @@ class EriLink {
       : 'a/$animeId${episode == null ? '' : '/$episode'}';
   String get shareUrl {
     if (kind == EriDestination.post) return '$partySite/post/$value';
+    if (kind == EriDestination.music && musicId != null) {
+      return _captioned('sameeri://music/$musicId?q=');
+    }
     if (!content) throw StateError('Not a content link');
-    final prefix =
-        '$partySite/anime/$animeId${episode == null ? '' : '/$episode'}?q=';
+    return _captioned(
+      '$partySite/anime/$animeId${episode == null ? '' : '/$episode'}?q=',
+    );
+  }
+
+  String _captioned(String prefix) {
     final url = StringBuffer(prefix);
     for (final rune in value.trim().runes.take(130)) {
       final chunk = Uri.encodeComponent(String.fromCharCode(rune));
@@ -28,6 +41,22 @@ class EriLink {
       url.write(chunk);
     }
     return url.toString();
+  }
+
+  static int? parseMusicId(String? text) {
+    if (text == null || !RegExp(r'^[1-9][0-9]{0,9}$').hasMatch(text)) {
+      return null;
+    }
+    final id = int.parse(text);
+    return id <= 2147483647 ? id : null;
+  }
+
+  static EriLink? music(String id, String caption) {
+    final musicId = parseMusicId(id);
+    if (musicId == null) return null;
+    final label = caption.trim().isEmpty ? 'AnimeThemes #$id' : caption;
+    final link = EriLink(EriDestination.music, label, musicId: musicId);
+    return parse(link.shareUrl);
   }
 
   static EriLink? title(int? id, String title, [int? episode]) {
@@ -67,6 +96,38 @@ class EriLink {
     return validAlias(text) ? '@$text' : null;
   }
 
+  /// Chat also accepts the plain code and the full invitation copied by Eri.
+  /// Keep these formats out of the desktop protocol handler.
+  static EriLink? parseChat(String input) {
+    final text = input.trim();
+    final link = parse(text);
+    if (link != null || text.length > PartyInvite.maxMessageLength) return link;
+    if (text.startsWith('$partySite/')) {
+      final path = text.substring(partySite.length);
+      if (path == '/amigos' || path == '/amigos/') {
+        return const EriLink(EriDestination.friends, '');
+      }
+      if (path == '/sala' || path == '/sala/') {
+        return const EriLink(EriDestination.room, '');
+      }
+      // Public web links can omit the title. Resolve their AniList ID in Eri.
+      final anime = RegExp(
+        r'^/anime/([1-9][0-9]{0,7})(?:/([1-9][0-9]{0,4}))?$',
+      ).firstMatch(path);
+      if (anime != null) {
+        return EriLink(
+          EriDestination.anime,
+          'AniList #${anime[1]}',
+          animeId: int.parse(anime[1]!),
+          episode: int.tryParse(anime[2] ?? ''),
+        );
+      }
+    }
+    final invite = PartyInvite.parse(text);
+    if (invite == null || !invite.online) return null;
+    return EriLink(EriDestination.room, invite.code);
+  }
+
   static EriLink? parse(String input) {
     if (input.length > 620 || RegExp(r'[\x00-\x20\\]').hasMatch(input)) {
       return null;
@@ -93,9 +154,14 @@ class EriLink {
     ).firstMatch(route);
     if (post != null && int.parse(post[1]!) <= 2147483647)
       return EriLink(EriDestination.post, post[1]!);
-    if (RegExp(
-      r'^sameeri://anime/[1-9][0-9]{0,7}(/[1-9][0-9]{0,4})?\?q=[^&#]+$',
-    ).hasMatch(route)) {
+    final music = RegExp(
+      r'^sameeri://music/([1-9][0-9]{0,9})\?q=[^&#]+$',
+    ).firstMatch(input);
+    final musicId = parseMusicId(music?[1]);
+    if (musicId != null ||
+        RegExp(
+          r'^sameeri://anime/[1-9][0-9]{0,7}(/[1-9][0-9]{0,4})?\?q=[^&#]+$',
+        ).hasMatch(route)) {
       try {
         final uri = Uri.parse(route);
         final title = uri.queryParameters['q']?.trim();
@@ -105,6 +171,9 @@ class EriLink {
             !RegExp(
               r'[:][/][/]|[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]',
             ).hasMatch(title)) {
+          if (musicId != null) {
+            return EriLink(EriDestination.music, title, musicId: musicId);
+          }
           return EriLink(
             EriDestination.anime,
             title,

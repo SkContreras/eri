@@ -413,31 +413,21 @@ class _SocialPanelState extends State<SocialPanel> {
             if (c.invitations.isNotEmpty)
               _heading(t('Invitaciones a salas', 'Room invitations')),
             for (final invite in c.invitations)
-              _tile(
-                invite,
-                subtitle: t(
-                  'Te invita a ver anime',
-                  'Invited you to watch together',
-                ),
-                actions: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: t('Unirme', 'Join'),
-                      icon: const Icon(Icons.play_circle_fill_rounded),
-                      onPressed: () => Navigator.pop(
-                        context,
-                        EriLink(EriDestination.room, 'ERI2.${invite['room']}'),
-                      ),
-                    ),
-                    IconButton(
+              if (EriLink.parseChat('ERI2.${invite['room']}') case final link?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: SharedLinkCard(
+                    link: link,
+                    mine: false,
+                    es: widget.es,
+                    inviter: invite['name'] as String,
+                    trailing: IconButton(
                       tooltip: t('Descartar', 'Dismiss'),
                       icon: const Icon(Icons.close),
                       onPressed: c.busy ? null : () => _act('dismiss', invite),
                     ),
-                  ],
+                  ),
                 ),
-              ),
             if (c.requests.isNotEmpty) _heading(t('Solicitudes', 'Requests')),
             for (final item in c.requests) _request(item),
             if (alerts) ...[
@@ -554,6 +544,7 @@ class _SocialPanelState extends State<SocialPanel> {
                     inBio: true,
                     open: () => Navigator.pop(context, link),
                   ),
+                final link? => SharedLinkCard(link: link, mine: me, es: widget.es),
                 _ => Text(line, style: const TextStyle(height: 1.4)),
               },
             ),
