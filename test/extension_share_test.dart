@@ -374,6 +374,33 @@ void main() {
     },
   );
 
+  test('a bundled reader keeps its local display name when shared', () async {
+    final script = await renderUrlSource(
+      Uri.parse('https://jkanime.net/'),
+      name: 'Mi colección',
+    );
+    final ext = ExtensionUtils.parseExtension(script);
+    expect(ext.name, 'Mi colección');
+    expect(await ExtensionApproval.permits(ext, script), isTrue);
+    await ExtensionUtils.installValidatedScript(
+      script,
+      onlyIfAbsent: true,
+      expectedDigest: null,
+    );
+    final card = await ExtensionShare.fromInstalled(ext.package);
+    expect(card.attachedScript, script);
+    expect(ExtensionAttachment.read(card.message)!.name, 'Mi colección');
+    final modified = '$script\n// unrelated edit';
+    await ExtensionUtils.installValidatedScript(
+      modified,
+      expectedDigest: ExtensionApproval.digest(script),
+    );
+    await expectLater(
+      ExtensionShare.fromInstalled(ext.package),
+      throwsFormatException,
+    );
+  });
+
   test(
     'generated site readers survive the upgrade, appended code does not',
     () async {

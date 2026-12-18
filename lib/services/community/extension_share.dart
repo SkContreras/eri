@@ -427,9 +427,11 @@ class ExtensionAttachment {
         )
         .firstOrNull;
     if (row != null &&
-        (row['package'] != ext.package ||
-            row['sha256'] !=
-                ExtensionShare._digest(script.replaceAll('\r\n', '\n')))) {
+        !await ExtensionApproval.matchesBundled(
+          row,
+          ext,
+          script.replaceAll('\r\n', '\n'),
+        )) {
       throw _invalid;
     }
     return file;
