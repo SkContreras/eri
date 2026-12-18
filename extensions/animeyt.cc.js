@@ -1,12 +1,13 @@
 // ==JiruHubExtension==
 // @name         AnimeYT
-// @package      animeyt.cc
-// @version      v0.2.1
+// @package       animeyt.cc
+// @version       v0.2.2
 // @author       ERI
 // @lang         es
 // @type         bangumi
 // @license      MIT
 // @webSite      https://animeyt.cc
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeyt.cc.png
 // ==/JiruHubExtension==
 
 const base = "https://animeyt.cc";
@@ -76,6 +77,30 @@ function addEpisodes(html, episodes, page) {
   }
 }
 
+function eriIdioma(html) {
+  const text = String(html || "");
+  const tags = text.match(/<title\b[^>]*>[^<]*|<meta\b[^>]*(?:og:title|twitter:title|name="title")[^>]*>|<div\s+class="tab-item-name"[^>]*>[^<]*|data-language=["'][\w-]+|[?;]lang=[\w-]+/gi) || [];
+  const t = tags.join(" ").replace(/[_-]/g," ");
+  const labels = [];
+  if (/\b(?:sub(?:titulado|titulada|bed)?|subs)\b/i.test(t)) labels.push("Subtitulado");
+  if (/\b(?:latino|latina|lat|es 419)\b/i.test(t)) labels.push("Latino");
+  if (/\b(?:castellano|es es)\b/i.test(t)) labels.push("Castellano");
+  if (labels.length===0 && /\b(?:doblado|dub|dubbed)\b/i.test(t)) labels.push("Doblado");
+  return labels.join(" / ");
+}
+async function eriMarcar(ctx,urls,read) {
+  const known = ctx.eriIdiomas || (ctx.eriIdiomas = new Map());
+  const first = urls[0];
+  if (first && !known.has(first.url)) {
+    try { known.set(first.url,eriIdioma(await read(first.url))); } catch (_) {}
+  }
+  for (const e of urls) {
+    const label = known.get(e.url);
+    if (label && !e.name.endsWith(" · "+label)) e.name += " · "+label;
+  }
+  if (known.size>300) known.clear();
+}
+
 export default class extends Extension {
   get(url, referer = base + "/") {
     return this.request("", {
@@ -143,12 +168,19 @@ export default class extends Extension {
       return (number(a) || 0) - (number(b) || 0);
     });
     if (!urls.length && url.startsWith(base + "/pelicula/")) urls.push({ name: "Película", url });
+    await eriMarcar(this,urls,u=>this.get(u,url));
     return { title, cover, desc, episodes: urls.length ? [{ title: "Episodios", urls }] : [] };
   }
 
   async watch(url) {
     const address = siteUrl(url);
     if (!address) throw new Error("El enlace no pertenece a AnimeYT.");
+    try {
+      const html = await this.get(address);
+      (this.eriIdiomas ||= new Map()).set(address,eriIdioma(html));
+      const m = html.match(/<(?:video|source)\b[^>]*?\ssrc=["'](https:\/\/[a-z0-9.-]+\/[^"'<>\s?#]+\.(mp4|m3u8)(?:\?[^"'<>\s]*)?)["']/i);
+      if (m) return {type:m[2].toLowerCase()==="mp4"?"mp4":"hls",url:plain(m[1]),headers:{Referer:address}};
+    } catch (_) {}
     return { type: "browser", url: address, headers: {} };
   }
 }

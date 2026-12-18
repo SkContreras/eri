@@ -1,13 +1,13 @@
 // ==JiruHubExtension==
 // @name         JKAnime
-// @package      jkanime.net
-// @version      v0.2.6
+// @package       jkanime.net
+// @version       v0.2.7
 // @author       サメeri
 // @lang         es
 // @type         bangumi
 // @license      MIT
 // @webSite      https://jkanime.net
-// @icon         https://jkanime.net/favicon.ico
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/jkanime.net.png
 // ==/JiruHubExtension==
 
 const base = "https://jkanime.net";

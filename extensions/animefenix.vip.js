@@ -1,11 +1,11 @@
 // ==JiruHubExtension==
 // @name         AnimeFenix
-// @version      v0.2.4
+// @version       v0.2.6
 // @author       JiruHub
 // @lang         es
 // @license      MIT
-// @icon         https://ww1.animefenix.vip/cdn/img/favicon.ico
-// @package      animefenix.vip
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animefenix.vip.png
+// @package       animefenix.vip
 // @type         bangumi
 // @webSite      https://ww1.animefenix.vip
 // @description  Anime en español vía AnimeFenix (scraping directo)
@@ -16,17 +16,41 @@ const UA =
 
 // Orden de preferencia. Primero lo que entrega m3u8, luego mp4, Mega al final.
 const PRIORITY = [
+  /mp4upload/i, /yourupload/i,
   /voe/i,
   /ok\.?ru/i,
   /filemoon|filemoon\.sx/i,
   /streamtape/i,
-  /yourupload/i,
-  /mp4upload/i,
+
   /dood/i,
   /mixdrop/i,
   /hqq|netu/i,
   /mega/i,
 ];
+
+function eriIdioma(html) {
+  const text = String(html || "");
+  const tags = text.match(/<title\b[^>]*>[^<]*|<meta\b[^>]*(?:og:title|twitter:title|name="title")[^>]*>|<div\s+class="tab-item-name"[^>]*>[^<]*|data-language=["'][\w-]+|[?;]lang=[\w-]+/gi) || [];
+  const t = tags.join(" ").replace(/[_-]/g," ");
+  const labels = [];
+  if (/\b(?:sub(?:titulado|titulada|bed)?|subs)\b/i.test(t)) labels.push("Subtitulado");
+  if (/\b(?:latino|latina|lat|es 419)\b/i.test(t)) labels.push("Latino");
+  if (/\b(?:castellano|es es)\b/i.test(t)) labels.push("Castellano");
+  if (labels.length===0 && /\b(?:doblado|dub|dubbed)\b/i.test(t)) labels.push("Doblado");
+  return labels.join(" / ");
+}
+async function eriMarcar(ctx,urls,read) {
+  const known = ctx.eriIdiomas || (ctx.eriIdiomas = new Map());
+  const first = urls[0];
+  if (first && !known.has(first.url)) {
+    try { known.set(first.url,eriIdioma(await read(first.url))); } catch (_) {}
+  }
+  for (const e of urls) {
+    const label = known.get(e.url);
+    if (label && !e.name.endsWith(" · "+label)) e.name += " · "+label;
+  }
+  if (known.size>300) known.clear();
+}
 
 export default class extends Extension {
   async load() {
@@ -161,6 +185,7 @@ export default class extends Extension {
         ? { episodeNumber: +number } : {}),
       url: base + "/ver/" + slug + "-" + number + (code ? "-" + code : "")
     }));
+    await eriMarcar(this,urls,u=>this._get(u,pageUrl));
     return {title, cover, desc, episodes: [{title: "Episodios", urls}]};
   }
 
@@ -183,8 +208,9 @@ export default class extends Extension {
         "X-Requested-With": "XMLHttpRequest", "Content-Type": "application/x-www-form-urlencoded"},
       body: "acc=opt&i=" + id
     });
+    (this.eriIdiomas ||= new Map()).set(pageUrl,eriIdioma(html));
     const servers = this._parseServers(options);
-    if (!servers.length) return this._err("no-servers");
+    if (!servers.length) return {type:"browser",url:pageUrl};
 
     const embedUrls = {};
     const referers = {};
@@ -228,8 +254,8 @@ export default class extends Extension {
 
     // Nada extraíble: devolvemos la lista para que se elija a mano.
     return {
-      type: "hls",
-      url: "error://no-playable-server",
+      type: "browser",
+      url: pageUrl,
       headers: { ...baseHeaders, "X-Primary-Server": names[0] || "" },
     };
   }
@@ -298,7 +324,7 @@ export default class extends Extension {
       }
     }
     const mp4 =
-      html.match(/["']([^"']+\.mp4[^"']*)["']/i) ||
+      html.match(/["']([^"']+\.mp4(?:\?[^"']*)?(?=["']))["']/i) ||
       html.match(/https?:\/\/[^"'\s<>]+\.mp4[^"'\s<>]*/i);
     if (mp4) {
       const url = mp4[1] || mp4[0];
@@ -414,7 +440,7 @@ export default class extends Extension {
     const html = await this._get(embedUrl, "https://www.yourupload.com/");
     if (!html) return this._err("yourupload");
     const m =
-      (html.match(/file\s*:\s*["']?(https?:\/\/[^'"<>\s]+\.mp4[^'"<>\s]*)/i) ||
+      (html.match(/file\s*:\s*["']?(https?:\/\/[^'"<>\s]+\.mp4(?:\?[^'"<>\s]*)?(?=["']))/i) ||
       (html.match(/["'](https?:\/\/[^"'<>\s]+\.mp4[^"'<>\s]*)/i)));
     const url = m && (m[1] || m[0]);
     if (!url) return this._err("yourupload");
@@ -429,8 +455,8 @@ export default class extends Extension {
     const html = await this._get(embedUrl, "https://www.mp4upload.com/");
     if (!html) return this._err("mp4upload");
     const m =
-      (html.match(/src\s*:\s*["'](https?:\/\/[^"']+\.mp4[^"']*)/i) ||
-      (html.match(/["'](https?:\/\/[^"']+\.mp4[^"']*)/i)));
+      (html.match(/src\s*:\s*["'](https?:\/\/[^"']+\.mp4(?:\?[^"']*)?(?=["']))/i) ||
+      (html.match(/["'](https?:\/\/[^"']+\.mp4(?:\?[^"']*)?(?=["']))/i)));
     const url = m && (m[1] || m[0]);
     if (!url) return this._err("mp4upload");
     return {

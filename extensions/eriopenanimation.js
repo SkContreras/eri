@@ -1,14 +1,15 @@
 // ==MiruExtension==
 // @name         Animación libre
-// @version      v1.0.0
+// @version       v1.0.2
 // @author       Sameeri
 // @lang         es
 // @license      MIT
-// @package      eriopenanimation
+// @package       eriopenanimation
 // @type         bangumi
 // @webSite      https://commons.wikimedia.org
 // @nsfw         false
 // @description  Cortos de animación con licencia abierta y descargas autorizadas.
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/eriopenanimation.png
 // ==/MiruExtension==
 
 // Only these reviewed, openly licensed films are offered. Never use arbitrary
@@ -47,7 +48,7 @@ function mp4Sources(data, film) {
   for (const item of derivatives) {
     if (!item || typeof item.src !== "string") continue;
     const src = item.src.startsWith("//") ? "https:" + item.src : item.src;
-    if (!/^https:\/\/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/transcoded\/[a-f0-9]\/[a-f0-9]{2}\/[^?#]+\.mp4$/i.test(src)) continue;
+    if (!/^https:\/\/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/transcoded\/[a-f0-9]\/[a-f0-9]{2}\/[^?#]+\.(?:mp4|mpeg4\.mov)$/i.test(src)) continue;
     let name, basename;
     try {
       const parts=src.split("/");
@@ -59,7 +60,7 @@ function mp4Sources(data, film) {
         !basename.startsWith(film.file+".")) continue;
     // Standard muxed MP4 only; a video-only VP9 fragment can be named
     // .360p.video.vp9.mp4 and must not be offered as a complete film.
-    const quality=/^(\d+)p\.mp4$/.exec(basename.slice(film.file.length+1));
+    const quality=/^(\d+)p\.(?:mp4|mpeg4\.mov)$/.exec(basename.slice(film.file.length+1));
     if (!quality) continue;
     if (!result.some(row=>row.src===src)) result.push({src,height:Number(quality[1])});
   }
@@ -74,7 +75,7 @@ function mp4Sources(data, film) {
 function publishedMp4(film) {
   const name=encodeURIComponent(film.file);
   return "https://upload.wikimedia.org/wikipedia/commons/transcoded/"+
-    film.directory+"/"+name+"/"+name+".360p.mp4";
+    film.directory+"/"+name+"/"+name+".360p.mpeg4.mov";
 }
 
 function media(url) {

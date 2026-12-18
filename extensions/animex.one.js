@@ -1,13 +1,13 @@
 // ==JiruHubExtension==
 // @name         AnimeX
-// @package      animex.one
-// @version      v0.1.3
+// @package       animex.one
+// @version       v0.1.4
 // @author       サメeri
 // @lang         en
 // @type         bangumi
 // @license      MIT
 // @webSite      https://animex.one
-// @icon         https://animex.one/icons/ios/180.png
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animex.one.png
 // ==/JiruHubExtension==
 
 const base = "https://animex.one";

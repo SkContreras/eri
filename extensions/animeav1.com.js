@@ -1,13 +1,13 @@
 // ==JiruHubExtension==
 // @name         AnimeAV1
-// @package      animeav1.com
-// @version      v0.1.3
+// @package       animeav1.com
+// @version       v0.1.4
 // @author       サメeri
 // @lang         es
 // @type         bangumi
 // @license      MIT
 // @webSite      https://animeav1.com
-// @icon         https://animeav1.com/favicon.png
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeav1.com.png
 // ==/JiruHubExtension==
 
 const base = "https://animeav1.com";

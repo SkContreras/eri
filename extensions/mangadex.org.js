@@ -1,12 +1,12 @@
 // ==JiruHubExtension==
 // @name         MangaDex
-// @version      v0.0.7
+// @version       v0.0.9
 // @discoverFilters true
 // @author       bethro
 // @lang         all
 // @license      MIT
-// @icon         https://mangadex.org/pwa/icons/icon-180.png
-// @package      mangadex.org
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/mangadex.org.png
+// @package       mangadex.org
 // @type         manga
 // @webSite      https://api.mangadex.org
 // ==/JiruHubExtension==
@@ -32,7 +32,7 @@ function mangaCard(manga, language, thumbnail = true, statistics) {
 
 export default class extends Extension {
   async req(url, timeoutMs) {
-    return this.request(url, {
+    return this.request(url.replaceAll("[","%5B").replaceAll("]","%5D"), {
       timeoutMs,
       headers: {
         "Miru-Url": await this.getSetting("mangadex"),
@@ -136,7 +136,7 @@ export default class extends Extension {
 async detail(mangaId) {
   const mangaRes = await this.req(`/manga/${mangaId}?includes[]=cover_art`);
   const manga = mangaRes.data;
-  const preferredLang = await this.getSetting("lang"); 
+  const preferredLang = await this.getSetting("lang");
 
   const metadata = manga.attributes.tags
     .filter((tag) => tag.group === "genre")

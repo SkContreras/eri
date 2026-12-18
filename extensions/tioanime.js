@@ -1,11 +1,11 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version      v0.2.7
+// @version       v0.2.9
 // @author       JiruHub
 // @lang         es
 // @license      MIT
-// @icon         https://tioanime.com/assets/img/icon-32x32.png
-// @package      tioanime
+// @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/tioanime.png
+// @package       tioanime
 // @type         bangumi
 // @webSite      https://tioanime.com
 // @description  Anime en español Latino vía TioAnime (scraping directo)
@@ -16,17 +16,41 @@ const UA =
 
 // Orden de preferencia. Primero lo que entrega m3u8, luego mp4, Mega al final.
 const PRIORITY = [
+  /mp4upload/i, /yourupload/i,
   /voe/i,
   /ok\.?ru/i,
   /filemoon|filemoon\.sx/i,
   /streamtape/i,
-  /yourupload/i,
-  /mp4upload/i,
+
   /dood/i,
   /mixdrop/i,
   /hqq|netu/i,
   /mega/i,
 ];
+
+function eriIdioma(html) {
+  const text = String(html || "");
+  const tags = text.match(/<title\b[^>]*>[^<]*|<meta\b[^>]*(?:og:title|twitter:title|name="title")[^>]*>|<div\s+class="tab-item-name"[^>]*>[^<]*|data-language=["'][\w-]+|[?;]lang=[\w-]+/gi) || [];
+  const t = tags.join(" ").replace(/[_-]/g," ");
+  const labels = [];
+  if (/\b(?:sub(?:titulado|titulada|bed)?|subs)\b/i.test(t)) labels.push("Subtitulado");
+  if (/\b(?:latino|latina|lat|es 419)\b/i.test(t)) labels.push("Latino");
+  if (/\b(?:castellano|es es)\b/i.test(t)) labels.push("Castellano");
+  if (labels.length===0 && /\b(?:doblado|dub|dubbed)\b/i.test(t)) labels.push("Doblado");
+  return labels.join(" / ");
+}
+async function eriMarcar(ctx,urls,read) {
+  const known = ctx.eriIdiomas || (ctx.eriIdiomas = new Map());
+  const first = urls[0];
+  if (first && !known.has(first.url)) {
+    try { known.set(first.url,eriIdioma(await read(first.url))); } catch (_) {}
+  }
+  for (const e of urls) {
+    const label = known.get(e.url);
+    if (label && !e.name.endsWith(" · "+label)) e.name += " · "+label;
+  }
+  if (known.size>300) known.clear();
+}
 
 export default class extends Extension {
   async load() {
@@ -281,6 +305,7 @@ export default class extends Extension {
         }]
       : [];
 
+    if (episodeGroups.length) await eriMarcar(this,episodeGroups[0].urls,u=>this._get(u,pageUrl));
     return { title, cover, desc: description, episodes: episodeGroups,
       status: /finalizado/i.test(status) ? "FINISHED" : /en emisi[oó]n/i.test(status) ? "RELEASING" : status };
   }
@@ -299,8 +324,9 @@ export default class extends Extension {
     const html = await this._get(pageUrl, base + "/directorio");
     if (!html || typeof html !== "string") return this._err("watch-page");
 
+    (this.eriIdiomas ||= new Map()).set(pageUrl,eriIdioma(html));
     const servers = this._parseServers(html);
-    if (!servers.length) return this._err("no-servers");
+    if (!servers.length) return {type:"browser",url:pageUrl};
     // Use the episode's own language only. Recommendations and navigation
     // links elsewhere on this page can refer to other audio tracks.
     const title = html.match(/<meta\s+name=["']title["']\s+content=["']([^"']+)["']/i)?.[1] || "";
@@ -352,8 +378,8 @@ export default class extends Extension {
 
     // Nada extraíble: devolvemos la lista para que se elija a mano.
     return {
-      type: "hls",
-      url: "error://no-playable-server",
+      type: "browser",
+      url: pageUrl,
       headers: { ...baseHeaders, "X-Primary-Server": names[0] ? audio + names[0] : "" },
     };
   }
@@ -450,7 +476,7 @@ export default class extends Extension {
       }
     }
     const mp4 =
-      html.match(/["']([^"']+\.mp4[^"']*)["']/i) ||
+      html.match(/["']([^"']+\.mp4(?:\?[^"']*)?(?=["']))["']/i) ||
       html.match(/https?:\/\/[^"'\s<>]+\.mp4[^"'\s<>]*/i);
     if (mp4) {
       const url = mp4[1] || mp4[0];
@@ -566,7 +592,7 @@ export default class extends Extension {
     const html = await this._get(embedUrl, "https://www.yourupload.com/");
     if (!html) return this._err("yourupload");
     const m =
-      (html.match(/file\s*:\s*["']?(https?:\/\/[^'"<>\s]+\.mp4[^'"<>\s]*)/i) ||
+      (html.match(/file\s*:\s*["']?(https?:\/\/[^'"<>\s]+\.mp4(?:\?[^'"<>\s]*)?(?=["']))/i) ||
       (html.match(/["'](https?:\/\/[^"'<>\s]+\.mp4[^"'<>\s]*)/i)));
     const url = m && (m[1] || m[0]);
     if (!url) return this._err("yourupload");
@@ -581,8 +607,8 @@ export default class extends Extension {
     const html = await this._get(embedUrl, "https://www.mp4upload.com/");
     if (!html) return this._err("mp4upload");
     const m =
-      (html.match(/src\s*:\s*["'](https?:\/\/[^"']+\.mp4[^"']*)/i) ||
-      (html.match(/["'](https?:\/\/[^"']+\.mp4[^"']*)/i)));
+      (html.match(/src\s*:\s*["'](https?:\/\/[^"']+\.mp4(?:\?[^"']*)?(?=["']))/i) ||
+      (html.match(/["'](https?:\/\/[^"']+\.mp4(?:\?[^"']*)?(?=["']))/i)));
     const url = m && (m[1] || m[0]);
     if (!url) return this._err("mp4upload");
     return {

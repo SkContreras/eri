@@ -65,7 +65,7 @@ test('metadata API failure falls back only to known published renditions',async(
   for (let i=0;i<names.length;i++) {
     const result=await ext.downloadEpisode('caminandes/'+(i+1));
     assert.equal(result.downloadAllowed,true);
-    assert.match(result.url,/^https:\/\/upload\.wikimedia\.org\/.*\.360p\.mp4$/);
+    assert.match(result.url,/^https:\/\/upload\.wikimedia\.org\/.*\.360p\.mpeg4\.mov$/);
     assert.ok(result.url.includes(encodeURIComponent(names[i])));
     if (i===2) assert.match(result.downloadAlternatives[0].url,/^https:\/\/archive\.org\/download\/CaminandesLlamigos\//);
     else assert.equal(result.downloadAlternatives.length,0);
@@ -75,6 +75,6 @@ test('metadata API failure falls back only to known published renditions',async(
 test('wrong file metadata cannot replace the known reviewed rendition',async()=>{
   const ext=provider(()=>fixture('Different.webm',[derivative(names[0],2160)]));
   const result=await ext.downloadEpisode('caminandes/1');
-  assert.match(result.url,/\.360p\.mp4$/);
+  assert.match(result.url,/\.360p\.mpeg4\.mov$/);
   assert.equal(result.downloadAlternatives.length,0);
 });
