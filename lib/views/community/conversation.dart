@@ -196,6 +196,7 @@ class _ConversationState extends State<Conversation>
     bool mine,
     ColorScheme scheme,
     String? time,
+    int id,
   ) sync* {
     Widget plain(String text) => SelectableText(
       text,
@@ -207,7 +208,10 @@ class _ConversationState extends State<Conversation>
     final text = message.trim();
     if (ExtensionShare.isReference(text)) {
       yield SharedExtensionCard(
-        key: ValueKey(text),
+        key: ValueKey((id, text, widget.community.code)),
+        community: widget.community,
+        target: target,
+        messageId: id,
         wire: text,
         time: time,
         es: widget.es,
@@ -342,7 +346,13 @@ class _ConversationState extends State<Conversation>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  ..._message(message, mine, scheme, clock),
+                                  ..._message(
+                                    message,
+                                    mine,
+                                    scheme,
+                                    clock,
+                                    row['id'] as int,
+                                  ),
                                   if (!extension && clock != null)
                                     Text(
                                       clock,

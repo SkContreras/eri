@@ -113,7 +113,8 @@ Future<String> renderUrlSource(Uri uri, {String name = '', String? customCode,
     final fallback = buildUrlSourceScript(uri.toString(), name: name);
     var script = asset == null || direct ? fallback : await resolveUrlSourceScript(uri.toString(), fallback);
     if (!direct && asset == null) {
-      final template = await loadUrlReader(includeDesktopRules: includeDesktopRules);
+      // Creator files are portable and never embed unrelated desktop site rules.
+      final template = await loadUrlReader(includeDesktopRules: !custom && includeDesktopRules);
       final metadata = ExtensionUtils.parseExtension(fallback);
       final values = <String, String>{
         '__ERI_SOURCE_URL__': uri.toString(),

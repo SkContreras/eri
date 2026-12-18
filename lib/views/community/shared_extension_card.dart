@@ -5,7 +5,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
-import 'package:jiruhub/data/services/public_source_page.dart';
+import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:jiruhub/services/community/extension_share.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
@@ -49,8 +49,8 @@ Future<void> shareExtension(
   } catch (_) {
     notice(
       t(
-        'Solo puedes compartir extensiones del catálogo o fuentes HTTPS creadas en Eri. No se envían scripts ni direcciones privadas.',
-        'Only verified releases and HTTPS sources created in Eri can be shared. Scripts and private addresses are blocked.',
+        'Revisa que la extensión esté aprobada, use un sitio HTTPS público y no supere 512 KiB.',
+        'Check that the extension is approved, uses a public HTTPS site and is at most 512 KiB.',
       ),
     );
     return;
@@ -63,15 +63,23 @@ Future<void> shareExtension(
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
-          child: _Preview(card: card, es: es, mine: true),
+          child: SizedBox(
+            width: 352,
+            child: _Preview(
+              card: card.attachment == null ? card : null,
+              draft: card.attachment,
+              es: es,
+              mine: true,
+            ),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 4, 22, 10),
           child: Text(
-            card.source == null
+            card.attachment != null
                 ? t(
-                    'Tu amigo recibirá una referencia al catálogo. Tus cuentas y ajustes son privados.',
-                    'Your friend will receive a catalog reference. Accounts and settings stay private.',
+                    'Elige quién recibirá una copia del archivo JavaScript. Podrás revisarlo antes de enviarlo.',
+                    'Choose who will receive the JavaScript file. You can review it before sending.',
                   )
                 : t(
                     'Se enviarán el nombre y esta dirección pública. Comprueba que puedas compartirla.',
@@ -101,12 +109,68 @@ Future<void> shareExtension(
       ],
     ),
   );
-  if (!context.mounted || target == null) return;
+  if (!context.mounted || target == null || owner != c.code) return;
+  final script = card.attachedScript;
+  if (script != null) {
+    final friend = c.friends.where((f) => f['code'] == target).firstOrNull;
+    if (friend == null) return;
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(t('Enviar a ', 'Send to ') + (friend['name'] as String)),
+        content: SizedBox(
+          width: 430,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                card.extension.name,
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                t(
+                  'Se enviará el código completo por el chat de Eri. Comprueba que puedes compartirlo y que no contiene contraseñas, claves ni enlaces privados. Los ajustes y las cuentas no se adjuntan.',
+                  'The full code will be sent via Eri chat. Make sure you can share it and it contains no passwords, keys or private links. Settings and accounts are not attached.',
+                ),
+              ),
+              ExtensionCodePreview(script: script, es: es),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(t('Cancelar', 'Cancel')),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('send-extension-file'),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.send_outlined),
+            label: Text(t('Enviar archivo', 'Send file')),
+          ),
+        ],
+      ),
+    );
+    if (send != true || !context.mounted) return;
+    // Send the exact snapshot shown above, never reopen a changed file.
+  }
   try {
     if (owner != c.code || !c.friends.any((f) => f['code'] == target)) {
       throw const SyncFailure('inactive');
     }
-    await c.thread(target, send: card.message, clientId: newPartyKey());
+    if (script == null) {
+      await c.thread(target, send: card.message, clientId: newPartyKey());
+    } else {
+      await c.sendExtension(
+        target,
+        message: card.message,
+        script: script,
+        clientId: newPartyKey(),
+      );
+    }
     notice(t('Extensión compartida', 'Extension shared'));
   } catch (e) {
     notice(forumError(e, es));
@@ -187,7 +251,7 @@ class _Preview extends StatelessWidget {
     this.footer,
   });
   final ExtensionShare? card;
-  final PublishedExtension? draft;
+  final ExtensionAttachment? draft;
   final bool es, mine;
   final String? time;
   final Widget? footer;
@@ -199,7 +263,7 @@ class _Preview extends StatelessWidget {
     final ext = card?.extension;
     final catalog = card != null && card!.source == null;
     final accent = mine ? colors.primary : colors.secondary;
-    final title = ext?.name ?? draft!.identifier;
+    final title = ext?.name ?? draft!.name;
     final label = catalog
         ? (es ? 'Extensión del catálogo' : 'Catalog extension')
         : draft != null
@@ -207,7 +271,7 @@ class _Preview extends StatelessWidget {
         : (es ? 'Fuente personalizada' : 'Custom source');
     final version = catalog ? ext!.version : draft?.version;
     final subtitle = draft != null
-        ? (es ? 'Versión publicada en GitHub' : 'Release from GitHub')
+        ? '${draft!.host} · JS · ${(draft!.size / 1024).ceil()} KiB'
         : card!.source?.toString() ??
               Uri.tryParse(ext!.webSite)?.host ??
               ext!.package;
@@ -356,14 +420,18 @@ class SharedExtensionCard extends StatefulWidget {
     required this.es,
     required this.mine,
     this.time,
-    this.fetch = PublicSourcePage.readRelease,
+    this.community,
+    this.target,
+    this.messageId,
     this.importer = const UrlSourceImporter(),
   });
   final String wire;
   final bool es, mine;
   final String? time;
   final UrlSourceImporter importer;
-  final ReleaseReader fetch;
+  final Community? community;
+  final String? target;
+  final int? messageId;
 
   @override
   State<SharedExtensionCard> createState() => _SharedExtensionCardState();
@@ -378,7 +446,11 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
   @override
   void didUpdateWidget(SharedExtensionCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.wire != widget.wire || oldWidget.mine != widget.mine) {
+    if (oldWidget.wire != widget.wire ||
+        oldWidget.mine != widget.mine ||
+        oldWidget.community != widget.community ||
+        oldWidget.target != widget.target ||
+        oldWidget.messageId != widget.messageId) {
       _request?.cancel();
       _request = null;
       _error = null;
@@ -392,16 +464,46 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
     super.dispose();
   }
 
-  Future<void> _install(ExtensionShare? card, PublishedExtension? draft) async {
+  Future<void> _install(
+    ExtensionShare? card,
+    ExtensionAttachment? draft,
+  ) async {
     if (_request != null || widget.mine) return;
-    final request = DiscoverCancellation(isCurrent: () => mounted);
+    final community = widget.community;
+    final target = widget.target;
+    final messageId = widget.messageId;
+    final owner = community?.code;
+    final request = DiscoverCancellation(
+      isCurrent: () =>
+          mounted &&
+          (draft == null ||
+              (community?.code == owner &&
+                  community != null &&
+                  community.friends.any((friend) => friend['code'] == target))),
+    );
     setState(() {
       _request = request;
       _error = null;
     });
     try {
       if (draft != null) {
-        await draft.install(cancellation: request, fetch: widget.fetch);
+        if (community == null ||
+            owner == null ||
+            target == null ||
+            messageId == null) {
+          throw const SyncFailure('unavailable');
+        }
+        await draft.install(
+          cancellation: request,
+          download: () => community.readExtension(target, messageId),
+          review: (script) => reviewExtensionImport(
+            context,
+            package: draft.identifier,
+            script: script,
+            installed: false,
+            shared: true,
+          ),
+        );
       } else {
         await card!.install(cancellation: request, importer: widget.importer);
       }
@@ -418,6 +520,10 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
         UrlSourceImportException(code: 'blocked') => t(
           'El sitio ha bloqueado la consulta.',
           'The site blocked this request.',
+        ),
+        SyncFailure(reason: 'unavailable' || 'not_friends') => t(
+          'El archivo ya no está disponible. Pide que te lo reenvíen.',
+          'The file is no longer available. Ask the sender to share it again.',
         ),
         FormatException() => t(
           'La copia no coincide con la versión compartida. No se instaló.',
@@ -441,7 +547,7 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
 
   Widget _actions(
     ExtensionShare? card,
-    PublishedExtension? draft,
+    ExtensionAttachment? draft,
   ) => ValueListenableBuilder<int>(
     valueListenable: ExtensionUtils.runtimeChanges,
     builder: (context, _, child) {
@@ -481,8 +587,8 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
           if (draft != null) ...[
             Text(
               t(
-                'Eri descargará y verificará el código de esta versión antes de activarla.',
-                'Eri will download and verify this version’s code before enabling it.',
+                'Recibirás código de otra persona. Revisa el archivo e instálalo solo si confías en su origen.',
+                'This file contains code from another person. Review it and only install it if you trust its source.',
               ),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
@@ -531,7 +637,9 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
               busy
                   ? t('Comprobando…', 'Checking…')
                   : _error == null
-                  ? t('Instalar', 'Install')
+                  ? draft != null
+                        ? t('Revisar e instalar', 'Review and install')
+                        : t('Instalar', 'Install')
                   : t('Reintentar', 'Retry'),
             ),
           ),
@@ -544,7 +652,7 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
   Widget build(BuildContext context) => FutureBuilder<ExtensionShare?>(
     future: _preview,
     builder: (context, snapshot) {
-      final draft = PublishedExtension.read(widget.wire);
+      final draft = ExtensionAttachment.read(widget.wire);
       if (draft == null && snapshot.connectionState != ConnectionState.done) {
         return const SizedBox(
           width: 352,

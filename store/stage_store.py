@@ -16,7 +16,7 @@ def stage(destination: Path):
         'git', 'ls-files', '-z', '--', '.fvmrc', '.metadata', 'LICENSE',
         'assets', 'lib', 'third_party/media_kit', 'windows', 'pubspec.lock',
         'scripts/build-windows.ps1', 'test/store_sources_test.dart',
-        'test/public_video_resolver_test.dart',
+        'test/public_video_resolver_test.dart', 'test/extension_attachment_test.dart',
     ], cwd=ROOT).decode('utf8').split('\0')
     for name in names:
         if not name or name.startswith('assets/desktop/'):

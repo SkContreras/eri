@@ -4,13 +4,14 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/services/extension_repository.dart';
 
-/// Only interactive imports reach this dialog. Chat references are resolved
-/// locally and have no way to ask the recipient to approve arbitrary code.
+/// Attachments were matched against the message and package. They still
+/// need a fresh decision on the receiving device.
 Future<bool> reviewExtensionImport(
   BuildContext context, {
   required String package,
   required String script,
   required bool installed,
+  bool shared = false,
   bool activation = false,
   bool editing = false,
   Uri? origin,
@@ -23,7 +24,8 @@ Future<bool> reviewExtensionImport(
       )
       .firstOrNull;
   if (!context.mounted) return false;
-  if (row != null &&
+  if (!shared &&
+      row != null &&
       row['package'] == package &&
       row['sha256'] == fingerprint) {
     return true;
@@ -31,6 +33,7 @@ Future<bool> reviewExtensionImport(
 
   final reserved =
       !editing &&
+      !shared &&
       (row != null || package.toLowerCase().startsWith('urlsource.'));
   final es = Localizations.localeOf(context).languageCode == 'es';
   String t(String a, String b) => es ? a : b;
@@ -60,7 +63,9 @@ Future<bool> reviewExtensionImport(
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   Text(
-                    origin?.host ?? t('Archivo local', 'Local file'),
+                    shared
+                        ? t('Adjunto del chat', 'Chat attachment')
+                        : origin?.host ?? t('Archivo local', 'Local file'),
                     textDirection: TextDirection.ltr,
                   ),
                   const SizedBox(height: 16),
@@ -101,26 +106,7 @@ Future<bool> reviewExtensionImport(
                         fontFamily: 'monospace',
                       ),
                     ),
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: Text(t('Ver código', 'View code')),
-                      children: [
-                        SizedBox(
-                          height: 220,
-                          width: double.infinity,
-                          child: SingleChildScrollView(
-                            child: SelectableText(
-                              script,
-                              textDirection: TextDirection.ltr,
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    ExtensionCodePreview(script: script, es: es),
                     CheckboxListTile(
                       key: const ValueKey('extension-reviewed'),
                       contentPadding: EdgeInsets.zero,
@@ -165,4 +151,33 @@ Future<bool> reviewExtensionImport(
         ),
       ) ??
       false;
+}
+
+class ExtensionCodePreview extends StatelessWidget {
+  const ExtensionCodePreview({
+    super.key,
+    required this.script,
+    required this.es,
+  });
+  final String script;
+  final bool es;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    tilePadding: EdgeInsets.zero,
+    title: Text(es ? 'Ver código' : 'View code'),
+    children: [
+      SizedBox(
+        height: 220,
+        width: double.infinity,
+        child: SingleChildScrollView(
+          child: SelectableText(
+            script,
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          ),
+        ),
+      ),
+    ],
+  );
 }

@@ -2,7 +2,8 @@
 // as plaintext. This endpoint accepts only public app keys and authenticates
 // each operation using a device proof or a Supabase-verified social account.
 const max=2097152;
-const social=new Set(['enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send','seen']);
+const attachments=new Set(['share_extension','get_extension']);
+const social=new Set([...attachments,'enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send','seen']);
 const forum=new Set(['discuss','publish','withdraw','report','resolve','reports','rankings','rate']);
 const managed=new Set(['create','read','write','erase','ticket','enroll','revoke','rename','unlink','devices']);
 const proof=(x:unknown):x is string=>typeof x==='string' && /^[A-Za-z0-9_-]{43}$/.test(x);
@@ -81,10 +82,27 @@ function forumArgs(action:string, data:Record<string,unknown>) {
 
 export async function input(value:unknown,user?:string){
   if(!value || typeof value!=='object' || Array.isArray(value))return null;
-  const {kind,clientId,ids,stamp,v,alias:handle,bio,avatar,cover,discoverable,favorites,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
+  const {file,kind,clientId,ids,stamp,v,alias:handle,bio,avatar,cover,discoverable,favorites,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
   if(typeof action!=='string'||(!social.has(action)&&!managed.has(action)&&!forum.has(action)))return null;
   if(user && !social.has(action)&&!forum.has(action))return null;
   if(!user && (!proof(token)||!proof(device))) return null;
+  if(attachments.has(action)){
+    if(v!==2 || typeof target!=='string' || !/^[A-F0-9]{12}$/.test(target))return null;
+    const params:Record<string,unknown>={target};
+    if(action==='share_extension'){
+      if(typeof clientId!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(clientId)||
+         typeof message!=='string'||message.length>1000||
+         !/^ERIEXT1:file:[0-9a-f]{64}:[A-Za-z0-9_-]+={0,2}$/.test(message)||
+         typeof file!=='string'||file.length>699052||file.length%4!==0||
+         !/^[A-Za-z0-9+/]+={0,2}$/.test(file)||atob(file).length>524288)return null;
+      Object.assign(params,{clientId,message,file});
+    }else{
+      if(typeof id!=='number'||!Number.isSafeInteger(id)||id<1)return null;
+      params.id=id;
+    }
+    return {rpc:'eri_chat_extension',body:{p_action:action,p_handle:await digest(user?'oauth:'+user:'vault-v2:'+token),
+      p_device:user?null:await digest('device:'+device),p_args:params}};
+  }
   if(forum.has(action)){
     if(v!==2)return null;
     const params=forumArgs(action,value as Record<string,unknown>);
@@ -157,7 +175,7 @@ export async function input(value:unknown,user?:string){
       if(typeof clientId!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(clientId))return null;
       args.clientId=clientId;
     }
-    if(!description(message,1000)||!message.trim())return null;
+    if(!description(message,1000)||!message.trim()||message.trim().startsWith("ERIEXT1:file:"))return null;
     args.message=message.trim();
   }
   if(['request','accept','remove','invite','dismiss','profile','picture','chat','send','seen'].includes(action)){

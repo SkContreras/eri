@@ -142,8 +142,6 @@
     },
     "add-source": {
       "terms": "Condiciones del servicio",
-      "published": "Usar la extensión verificada de GitHub si existe para este sitio. En otro caso, usar el lector web.",
-      "release-failed": "No se pudo verificar la extensión de GitHub. Reintenta o desmarca la opción para usar el lector web.",
       "store-help": "Pega un catálogo público o un enlace MP4 o HLS. Eri detecta el formato automáticamente. Usa solo fuentes autorizadas.",
       "title": "Agregar fuente",
       "url": "URL de la fuente",
