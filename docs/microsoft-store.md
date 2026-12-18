@@ -4,10 +4,9 @@ La edición de Microsoft Store mantiene el catálogo de AniList, la biblioteca, 
 
 ### Instalación desde el chat y por URL
 
-- Una tarjeta de escritorio identifica el paquete, su versión y la huella SHA-256. Al abrir el chat, Eri valida la referencia localmente. Al pulsar **Instalar**, descarga el archivo JavaScript de la [revisión de Eri 0.1.19](https://github.com/SkContreras/eri/tree/c9a80687905f894855532d6e03fb81f912cf7ac4) en GitHub y comprueba el contenido y los metadatos antes de activarlo. Solo se admiten las referencias de esa revisión sin marca para adultos, idénticas en 0.1.18 y 0.1.20. El chat no transmite scripts ni credenciales. Una instalación existente se conserva.
-- En **Agregar fuente**, al introducir una página principal HTTPS sin nombre personalizado, puedes desmarcar la opción de usar una extensión publicada. Con la opción activa, al confirmar la instalación se consulta el manifiesto de esa misma revisión. La dirección se compara en el dispositivo. GitHub recibe la solicitud del manifiesto y, si hay coincidencia, el nombre del archivo solicitado. No se muestra el directorio. Un error de integridad detiene la instalación.
-- Si el sitio no coincide, se utiliza el lector local. Las tarjetas de fuentes web también usan el lector local y mantienen su comprobación de catálogo. No se sincronizan las preferencias de los servidores ni las sesiones de los usuarios.
-- La recuperación de scripts desde GitHub cambia el comportamiento de la edición 0.1.19. Antes de presentar una nueva candidata, revisa con Microsoft el tratamiento del código descargado bajo la política 10.2.2. El control de integridad y el consentimiento del usuario no equivalen a una certificación.
+- **Agregar fuente** usa el lector local. La edición Store ya no consulta un catálogo fijo de GitHub para instalar extensiones.
+- **Revisar e instalar** descarga un adjunto de una amistad aceptada. Eri coteja los metadatos y la huella y requiere aprobación local antes de activar el código. Consulta [cómo compartir extensiones](extension-engine.md#compartir-extensiones).
+- Antes de enviar una candidata a Microsoft, declara la descarga y ejecución de JavaScript y revisa la política 10.2.2. La comprobación de integridad y la aprobación del usuario no garantizan la certificación.
 
 ## Probar la candidata para Windows x64
 
@@ -48,6 +47,6 @@ python3 -B store/local_msix.py --run ID
 
 ## Antes de un eventual envío
 
-La preparación local no envía paquetes a Microsoft. La candidata sigue en revisión. Comprueba la versión ya registrada en la reserva, la clasificación por edades, las capturas, la [ficha propuesta](microsoft-store-listing.md), el uso de extensiones y las autorizaciones de distribución. Revisa las [políticas de Microsoft Store](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies), las [licencias](../LICENSE) y la [privacidad de la aplicación completa](politica-de-privacidad.md). El resultado de MakeAppx solo comprueba el paquete. La certificación depende de Microsoft.
+La preparación local no envía paquetes a Microsoft. Comprueba la versión ya registrada en la reserva, la clasificación por edades, las capturas, la [ficha propuesta](microsoft-store-listing.md), el uso de extensiones y las autorizaciones de distribución. Revisa las [políticas de Microsoft Store](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies), las [licencias](../LICENSE) y la [privacidad de la aplicación completa](politica-de-privacidad.md). El resultado de MakeAppx solo comprueba el paquete. La certificación depende de Microsoft.
 
 La biblioteca de demostración y sus pruebas quedan separadas en `lib/store` y `store/build-legacy-library.ps1`. Su [documentación histórica](https://github.com/SkContreras/eri/blob/1c24e562a88572379255a9d73f5f322061575645/docs/microsoft-store.md) corresponde al proyecto anterior.

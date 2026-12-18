@@ -88,19 +88,15 @@ node --test test/generic_url_source_adapter.test.cjs test/url_source_adapters.te
 
 En **Extensiones**, abre el menú de una fuente instalada, elige **Compartir con un amigo** y selecciona a tu contacto. El mensaje muestra una tarjeta con el nombre y un icono local. Abrir la conversación no instala la extensión ni contacta con el sitio sugerido.
 
-| Tipo de fuente | Qué lleva el mensaje | Qué sucede al pulsar **Instalar** |
-| --- | --- | --- |
-| Incluida en Eri | Identificador, versión y huella SHA-256 | En la edición de GitHub, Eri busca una coincidencia exacta en el catálogo del equipo receptor y valida el archivo local. |
-| Sitio personalizado creado en Eri | Dirección HTTPS pública, nombre y huella del lector | Eri reconstruye el lector con su propia plantilla, comprueba que la huella coincida y consulta el sitio sin las cookies del remitente. |
-| Archivo JavaScript externo o editado | El chat rechaza la instalación desde el mensaje | Para importar un archivo de forma manual, comprueba su contenido y procedencia antes de aprobarlo. |
+### Enviar tu propia extensión
 
-En la edición de GitHub, el chat también reconoce los enlaces oficiales del repositorio a archivos de extensión compatibles. Usa el nombre del archivo para identificar la fuente sin descargar el código del enlace.
+Ambos equipos necesitan una versión de Eri compatible con adjuntos. Desde **Crear fuente**, guarda tu lector personalizado o importa un archivo JavaScript propio con un identificador único y un sitio HTTPS público. Puedes distribuirlo entre amigos sin registrarlo en un catálogo.
 
-En la edición Store 0.1.20, pulsa **Instalar** para descargar la versión verificada de una extensión compatible del catálogo de GitHub 0.1.18, 0.1.19 o 0.1.20. Eri recupera una revisión fija de GitHub, comprueba la huella y activa la extensión. El destinatario no tiene que volver a escribir la URL. Las fuentes personalizadas que usan el lector genérico en ambas ediciones comparten la misma huella de la plantilla base.
+1. Elige **Compartir con un amigo**, selecciona a la persona y pulsa **Ver código**. Comprueba que tienes permiso para distribuirlo y elimina claves, contraseñas y enlaces privados antes de pulsar **Enviar archivo**. El límite es de 512 KiB.
+2. En el otro equipo, pulsa **Revisar e instalar**. Eri descarga la copia del chat y coteja su tamaño, sus metadatos y la huella SHA-256. Abre **Ver código**, comprueba su procedencia y confirma la instalación si confías en el archivo. La huella permite detectar cambios, pero no acredita la autoría.
+3. Busca la serie en la fuente instalada. La extensión conserva sus reglas de catálogo y reproducción. Cada persona aporta su propia sesión si el sitio la requiere.
 
-Las tarjetas admiten un formato cerrado. No pueden especificar un ejecutable, un repositorio de actualizaciones, una imagen remota ni un archivo de destino. El instalador respeta los filtros de contenido y conserva las extensiones que ya estén instaladas, incluso si se han desactivado. Si las versiones de las dos aplicaciones difieren, la tarjeta puede quedar sin verificar. En ese caso puedes buscar la fuente en el catálogo de tu instalación.
-
-Comprueba el dominio antes de instalar un sitio personalizado. **El nombre lo elige quien comparte la fuente.** Evita direcciones con información personal en la ruta. Se rechazan direcciones con credenciales, parámetros o fragmentos. El lector público comprueba los destinos de red y las redirecciones antes de conectarse. La huella asegura que el lector coincide con la versión esperada. El contenido del sitio puede cambiar.
+Eri conserva las instalaciones existentes, incluso las desactivadas. Si recibiste una tarjeta antigua sin archivo que tu edición no reconoce, pide que te reenvíen la extensión desde una versión actualizada. Las fuentes HTTPS que usan la plantilla genérica sin modificar siguen compartiendo solo los datos necesarios para reconstruirla y comprobar el catálogo en el equipo receptor.
 
 ### Archivos externos
 

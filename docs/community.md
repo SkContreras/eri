@@ -17,7 +17,7 @@ En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o regi
 | Comunidad | Abre publicaciones, debates y memes. Consulta las tendencias y las recomendaciones de la comunidad. |
 | Amigos y solicitudes | Abre el enlace del perfil o escribe su alias en la búsqueda. Revisa el perfil antes de pulsar **Enviar solicitud**. También sirven los códigos de amistad anteriores. |
 | Notificaciones | Revisa solicitudes, aceptaciones, mensajes nuevos e invitaciones. Puedes aceptar o descartar cada solicitud recibida. |
-| Mensajes | Elige una amistad confirmada para conversar. Los mensajes son de texto y tienen un máximo de 1.000 caracteres. El servicio conserva los últimos 100 de cada conversación y retira a diario los de más de 30 días. |
+| Mensajes | Elige una amistad confirmada para conversar. El texto admite 1.000 caracteres. También puedes [compartir una extensión](extension-engine.md#compartir-extensiones) de hasta 512 KiB. El servicio conserva los últimos 100 de cada conversación y retira a diario los de más de 30 días. |
 | Unirse a sala | Abre una invitación de Internet o entra desde el aviso de un amigo. Consulta [Watch Party](watch-party.md) para crear y gestionar la sesión. |
 
 En el chat, las invitaciones muestran una tarjeta de sala privada. Si la enviaste, **Abrir sala** muestra los controles de tu sala activa. Si la recibiste, **Unirse a sala** permite revisar la invitación antes de entrar. La tarjeta oculta el código privado. Los enlaces de Eri a perfiles, amigos, publicaciones, animes y episodios se abren en la aplicación, incluso si el mensaje también contiene texto.
