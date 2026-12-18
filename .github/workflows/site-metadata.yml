@@ -52,7 +52,7 @@ jobs:
             sudo apt-get install -y postgresql
           fi
           test -x "$(pg_config --bindir)/initdb"
-          node --test test/watch_party_postgres.test.cjs tools/community/test_forum.mjs test/tmdb_service.test.mjs
+          node --test test/watch_party_postgres.test.cjs tools/community/test_hub.mjs tools/community/test_forum.mjs test/tmdb_service.test.mjs
   contracts:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

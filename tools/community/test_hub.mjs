@@ -50,3 +50,25 @@ test('aliases work for lookup and invitations, never as a message identity',asyn
   for(const message of [' ','\u0000','a'.repeat(1001)])assert.equal(await input({...direct,message}),null);
   assert.deepEqual((await input({...direct,message:' Hola! '})).body.p_args,{target:direct.target,clientId:direct.clientId,message:'Hola!'});
 });
+
+test('private extension files require a signed-in friend and a bounded v2 envelope',async()=>{
+  const target='A'.repeat(12),clientId='b'.repeat(32);
+  const message='ERIEXT1:file:'+'a'.repeat(64)+':YQ==';
+  const file=Buffer.alloc(524288).toString('base64');
+  const send={action:'share_extension',v:2,clientId,message,file,target};
+  assert.equal(await input(send),null);
+  const pushed=await input({...send,device,token,author:target,headers:{cookie:'x'}});
+  assert.equal(pushed.rpc,'eri_chat_extension');
+  assert.deepEqual(pushed.body.p_args,{target,clientId,message,file});
+  for(const bad of [{v:1},{target:'@abc'},{clientId:null},{message:'txt'},
+     {file:'abc!'},{file:Buffer.alloc(524289).toString('base64')},{action:'send'}]){
+    assert.equal(await input({...send,...bad},'oauth'),null);
+  }
+  const read={action:'get_extension',v:2,target,id:37};
+  const pulled=await input({...read,file,author:target},'oauth');
+  assert.equal(pulled.rpc,'eri_chat_extension');
+  assert.deepEqual(pulled.body.p_args,{id:37,target});
+  for(const id of [null,'1',0,-5,1.5,2**54]){
+    assert.equal(await input({...read,id},'oauth'),null);
+  }
+});

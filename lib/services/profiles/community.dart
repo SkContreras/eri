@@ -114,6 +114,20 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     if (send == null && stamp != null) 'stamp': stamp,
   });
 
+  Future<void> sendExtension(String target, {
+    required String message, required String script, required String clientId,
+  }) async {
+    await _query('share_extension', {
+      'target': target, 'message': message, 'clientId': clientId,
+      'file': base64Encode(utf8.encode(script)),
+    });
+  }
+
+  Future<String> readExtension(String target, int id) async {
+    final result = await _query('get_extension', {'target': target, 'id': id});
+    return result['file'] as String;
+  }
+
   int _readVersion = 0;
   final _reads = <String, ({int version, int count})>{};
   final _readQueue = <String, Future<void>>{};

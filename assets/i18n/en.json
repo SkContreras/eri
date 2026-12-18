@@ -161,8 +161,6 @@
     },
     "add-source": {
       "terms": "Terms of service",
-      "published": "Use the verified GitHub extension if available for this site. Otherwise use the web reader.",
-      "release-failed": "Could not verify the GitHub extension. Retry or uncheck the option to use the web reader.",
       "store-help": "Paste a public catalog or an MP4 or HLS link. Eri detects the format automatically. Use only authorized sources.",
       "title": "Add source",
       "url": "Source URL",

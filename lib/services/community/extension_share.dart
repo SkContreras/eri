@@ -7,20 +7,22 @@ import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/services/extension_approval.dart';
 import 'package:jiruhub/services/extension_repository.dart';
+import 'package:jiruhub/utils/custom_source.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/url_source.dart';
 import 'package:jiruhub/utils/url_source_template.dart';
 import 'package:path/path.dart' as path;
 
-/// Chat may describe an extension, but never supplies an executable, an icon,
-/// an update repository or a filename. No OS link handler accepts this format.
-/// A card can be rendered offline, before a user opts in to visiting a site.
+/// Plain messages carry only offline references. File cards refer to a
+/// separate private attachment which requires an explicit install action.
 class ExtensionShare {
   ExtensionShare._(
     this.extension,
     this.message,
     this._script, {
+    this.attachment,
     this.source,
     this.alias = '',
   });
@@ -30,6 +32,8 @@ class ExtensionShare {
   final Uri? source;
   final String alias;
   final String _script;
+  final ExtensionAttachment? attachment;
+  String? get attachedScript => attachment == null ? null : _script;
 
   static const prefix = 'ERIEXT1:';
   static const _invalid = FormatException('Unsupported extension reference');
@@ -78,11 +82,26 @@ class ExtensionShare {
         await file.length() > 512 * 1024) {
       throw _invalid;
     }
-    final item = await fromScript(
-      await ExtensionUtils.readInstalledScript(file),
+    final script = await ExtensionUtils.readInstalledScript(file);
+    final ext = ExtensionUtils.parseExtension(script);
+    if (ext.package != package ||
+        ExtensionUtils.needsReview(package) ||
+        !await ExtensionApproval.permits(ext, script)) {
+      throw _invalid;
+    }
+    // A generated reader is always reconstructed locally. Never fall back
+    // to uploading a media link, secret query or modified generic template.
+    if (package.startsWith('urlsource.') &&
+        !package.startsWith('urlsource.custom.')) {
+      return fromScript(script);
+    }
+    final attachment = await ExtensionAttachment.describe(script);
+    return ExtensionShare._(
+      ext,
+      attachment.message,
+      script,
+      attachment: attachment,
     );
-    if (item.extension.package != package) throw _invalid;
-    return item;
   }
 
   /// An edited script cannot inherit the identity of its original package.
@@ -101,18 +120,6 @@ class ExtensionShare {
       );
       if (pinned != text && renamed != text) throw _invalid;
       return _bundled(row, pinned);
-    }
-    if (isStoreEdition) {
-      // A verified installation can be forwarded, but no edited script can.
-      final wire = _encode([
-        'catalog',
-        ext.package,
-        ext.version,
-        _digest(text),
-      ]);
-      if (PublishedExtension.read(wire) != null) {
-        return ExtensionShare._(ext, wire, text);
-      }
     }
     if (!ext.package.startsWith('urlsource.')) throw _invalid;
     final header = RegExp(
@@ -137,7 +144,7 @@ class ExtensionShare {
     );
   }
 
-  static Uri _publicSite(String address) {
+  static Uri _publicSite(String address, {bool reader = true}) {
     final uri = normalizeUrlSource(address);
     final labels = uri.host.split('.');
     if (address.length > 420 ||
@@ -147,7 +154,7 @@ class ExtensionShare {
         uri.hasQuery ||
         uri.hasFragment ||
         !PublicSourcePage.validUri(uri) ||
-        urlSourceAdapterAsset(uri) != null ||
+        (reader && urlSourceAdapterAsset(uri) != null) ||
         labels.length < 2 ||
         uri.host.length > 253 ||
         !RegExp(r'^[a-z]{2,63}$').hasMatch(labels.last) ||
@@ -270,7 +277,8 @@ class ExtensionShare {
     UrlSourceImporter importer = const UrlSourceImporter(),
   }) async {
     cancellation.throwIfCancelled();
-    if (ExtensionUtils.alreadyInstalled(extension.package) ||
+    if (attachment != null ||
+        ExtensionUtils.alreadyInstalled(extension.package) ||
         !_allowed(extension)) {
       throw _invalid;
     }
@@ -297,148 +305,171 @@ class ExtensionShare {
   }
 }
 
-typedef ReleaseReader =
-    Future<String> Function(
-      String address, {
-      DiscoverCancellation? cancellation,
-    });
+/// The digest binds a message to bytes, not to an author or a trusted origin.
+/// No URL, path, icon, settings or executable data are taken from this header.
+class ExtensionAttachment {
+  ExtensionAttachment._(
+    this.identifier,
+    this.name,
+    this.version,
+    this.host,
+    this.digest,
+    this.size,
+  );
 
-/// Store has no bundled providers. The receipt pins package, version and SHA
-/// together. It is not a URL or a signature made by the sender. Only explicit
-/// installation may retrieve the matching release file. Never follow main.
-class PublishedExtension {
-  const PublishedExtension._(this.identifier, this.version, this.digest);
+  final String identifier, name, version, host, digest;
+  final int size;
+  static const maxBytes = 512 * 1024;
+  static const prefix = 'ERIEXT1:file:';
+  static const _invalid = ExtensionShare._invalid;
+  static final _unsafe = RegExp(
+    r'[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]',
+  );
 
-  final String identifier, version, digest;
-  static const _release = PublicSourcePage.releaseRoot;
-  // Desktop 0.1.18–0.1.20 share the same non-adult receipts.
-  static const _legacyMessages = {
-    '54b06ae1626176fbd596e9bd8005df21ef7e90b531228855b5d2cc8e48d43060',
-    '9bccd00a74dd3d198226f36918d1897577e98b6e2a2d50f7c2da5930309802f4',
-    '889337bc1ff338ee8a27b7749dc33fe77f970da255a3f1b04a67c80d38da7ddf',
-    'ac082b937800c61475b8053640ca6f5d420fa432251145122636ca9476047169',
-    '5a6adc176e687a9d826e9495d04c14fe626985b561760031edfbe0e6bf67b23b',
-    '81e63b22362295fafca0fce4e7fc45bedfb214997139e45975ba3c12d94bb42f',
-    '3d453b775c1b82732d185997c744a58600862e5d03c54c43aed7a4a318fe4bb9',
-    '0b4ef9337412ceaf273cd73912230a8ceed7c987550ec53f1503d9407f003501',
-  };
-
-  static PublishedExtension? read(String wire) {
-    if (!isStoreEdition ||
-        wire.length > 1000 ||
-        !_legacyMessages.contains(ExtensionShare._digest(wire))) {
-      return null;
-    }
-    final parts = ExtensionShare._decode(wire);
-    if (parts == null ||
-        parts.first != 'catalog' ||
-        !ExtensionUtils.validPackage(parts[1])) {
-      return null;
-    }
-    return PublishedExtension._(parts[1], parts[2], parts[3]);
+  String get message {
+    final info = jsonEncode([identifier, name, version, host, size]);
+    return '$prefix$digest:${base64Url.encode(utf8.encode(info))}';
   }
 
-  Future<String> verifiedScript(
-    DiscoverCancellation cancellation, {
-    ReleaseReader fetch = PublicSourcePage.readRelease,
-  }) async {
-    cancellation.throwIfCancelled();
-    final script = await fetch(
-      '$_release/extensions/$identifier.js',
-      cancellation: cancellation,
+  static ExtensionAttachment? read(String wire) {
+    if (!wire.startsWith(prefix) || wire.length > 1000) return null;
+    try {
+      final fields = wire.substring(prefix.length).split(':');
+      if (fields.length != 2 ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(fields.first)) {
+        return null;
+      }
+      final metadata = jsonDecode(utf8.decode(base64Url.decode(fields.last)));
+      if (metadata case [
+        String id,
+        String name,
+        String version,
+        String host,
+        int size,
+      ]) {
+        if (!ExtensionUtils.validPackage(id) ||
+            ExtensionUtils.internalPackage(id) ||
+            (id.toLowerCase().startsWith('urlsource.') &&
+                !RegExp(r'^urlsource\.custom\.[0-9a-f]{64}$').hasMatch(id)) ||
+            size <= 0 ||
+            size > maxBytes ||
+            name.length > 120 ||
+            version.length > 48 ||
+            [
+              name,
+              version,
+            ].any((x) => x.trim() != x || x.isEmpty || _unsafe.hasMatch(x)) ||
+            ExtensionShare._publicSite('https://$host/', reader: false).host !=
+                host) {
+          return null;
+        }
+        final file = ExtensionAttachment._(
+          id,
+          name,
+          version,
+          host,
+          fields.first,
+          size,
+        );
+        return file.message == wire ? file : null;
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  static Future<ExtensionAttachment> describe(String script) async {
+    final bytes = utf8.encode(script);
+    if (bytes.length > maxBytes ||
+        RegExp(
+              r'^export default class\s+extends Extension\s*\{',
+              multiLine: true,
+            ).allMatches(script).length !=
+            1 ||
+        RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(script)) {
+      throw _invalid;
+    }
+    final ext = ExtensionUtils.parseExtension(script);
+    if (!ExtensionShare._allowed(ext)) throw _invalid;
+    final website = ext.webSite.endsWith('/') ? ext.webSite : '${ext.webSite}/';
+    final site = ExtensionShare._publicSite(website, reader: false);
+    if (ext.package.startsWith('urlsource.custom.')) {
+      final matches = RegExp(
+        r'^const sourceUrl = ("[^\r\n]+");\r?$',
+        multiLine: true,
+      ).allMatches(script);
+      if (matches.length != 1) throw _invalid;
+      final address = jsonDecode(matches.single[1]!);
+      if (address is! String ||
+          ExtensionShare._publicSite(address, reader: false).origin !=
+              site.origin ||
+          customSourcePackage(address, ext.name) != ext.package) {
+        throw _invalid;
+      }
+    }
+    final file = ExtensionAttachment._(
+      ext.package,
+      ext.name,
+      ext.version,
+      site.host,
+      sha256.convert(bytes).toString(),
+      bytes.length,
     );
-    cancellation.throwIfCancelled();
-    return ExtensionRepository.verifiedScript(
-      package: identifier,
-      version: version,
-      adult: false,
-      digest: digest,
-      bytes: utf8.encode(script),
-    );
+    if (read(file.message) == null) throw _invalid;
+    // A shared file cannot impersonate a bundled extension on this device.
+    final repo = await ExtensionRepository.fromAssets();
+    final row = repo.entries
+        .where(
+          (r) =>
+              (r['package'] as String).toLowerCase() ==
+              ext.package.toLowerCase(),
+        )
+        .firstOrNull;
+    if (row != null &&
+        !await ExtensionApproval.matchesBundled(
+          row,
+          ext,
+          script.replaceAll('\r\n', '\n'),
+        )) {
+      throw _invalid;
+    }
+    return file;
   }
 
   Future<void> install({
     required DiscoverCancellation cancellation,
-    ReleaseReader fetch = PublicSourcePage.readRelease,
+    required Future<String> Function() download,
+    required Future<bool> Function(String script) review,
   }) async {
     cancellation.throwIfCancelled();
     if (ExtensionUtils.packageExists(identifier)) {
       throw const ExtensionAlreadyInstalled();
     }
-    final script = await verifiedScript(cancellation, fetch: fetch);
+    final encoded = await download();
+    cancellation.throwIfCancelled();
+    if (encoded.length != ((size + 2) ~/ 3) * 4) throw _invalid;
+    final bytes = base64.decode(encoded);
+    if (bytes.length != size) throw _invalid;
+    // describe recomputes the digest and every field before any review.
+    final script = utf8.decode(bytes);
+    try {
+      if ((await describe(script)).message != message) throw _invalid;
+    } catch (_) {
+      throw _invalid;
+    }
+    cancellation.throwIfCancelled();
+    if (!await review(script)) return;
+    cancellation.throwIfCancelled();
+    if (!ExtensionShare._allowed(ExtensionUtils.parseExtension(script))) {
+      throw _invalid;
+    }
     await ExtensionUtils.installValidatedScript(
       script,
       cancellation: cancellation,
+      publicOnly: true,
       onlyIfAbsent: true,
       expectedDigest: null,
     );
-  }
-
-  /// Optional lookup for a manually entered homepage. Only the fixed release
-  /// manifest goes over the network. The user's URL stays local and cannot
-  /// supply a download path. Never use this for a custom chat source.
-  static bool canMatch(Uri site) =>
-      isStoreEdition &&
-      site.scheme == 'https' &&
-      !site.hasPort &&
-      !site.authority.contains('@') &&
-      !site.hasQuery &&
-      !site.hasFragment &&
-      site.path == '/' &&
-      PublicSourcePage.validUri(site);
-
-  static Future<UrlSourceImport?> forHomepage(
-    Uri site,
-    DiscoverCancellation cancellation, {
-    ReleaseReader fetch = PublicSourcePage.readRelease,
-  }) async {
-    if (!canMatch(site)) return null;
-    cancellation.throwIfCancelled();
-    final index = await fetch(
-      '$_release/index.json',
-      cancellation: cancellation,
-    );
-    cancellation.throwIfCancelled();
-    if (ExtensionShare._digest(index) !=
-        '755845fecf165a13b3177aeca8686392bec94a5addcfba5ef2916f567b409803') {
-      throw const FormatException('Release manifest checksum mismatch');
-    }
-    bool matches(String address) {
-      final uri = Uri.parse(address);
-      return uri.scheme == 'https' &&
-          !uri.hasPort &&
-          (uri.host == site.host || 'www.${uri.host}' == site.host);
-    }
-
-    for (final row
-        in (jsonDecode(index) as List).cast<Map<String, dynamic>>()) {
-      if (!matches(row['webSite'] as String) ||
-          row['nsfw'].toString() == 'true') {
-        continue;
-      }
-      final receipt = read(
-        ExtensionShare._encode([
-          'catalog',
-          row['package'] as String,
-          row['version'] as String,
-          row['sha256'] as String,
-        ]),
-      );
-      if (receipt == null) continue;
-      final script = await receipt.verifiedScript(cancellation, fetch: fetch);
-      final ext = ExtensionUtils.parseExtension(script);
-      if (!matches(ext.webSite)) throw ExtensionShare._invalid;
-      final existing = await ExtensionUtils.installedDigest(ext.package);
-      cancellation.throwIfCancelled();
-      return UrlSourceImport(
-        script: script,
-        name: ext.name,
-        package: ext.package,
-        kind: UrlSourceKind.catalog,
-        itemCount: 0,
-        existingDigest: existing,
-      );
-    }
-    return null;
   }
 }

@@ -113,7 +113,8 @@ Future<String> renderUrlSource(Uri uri, {String name = '', String? customCode,
     final fallback = buildUrlSourceScript(uri.toString(), name: name);
     var script = asset == null || direct ? fallback : await resolveUrlSourceScript(uri.toString(), fallback);
     if (!direct && asset == null) {
-      final template = await loadUrlReader(includeDesktopRules: includeDesktopRules);
+      // Creator files are portable and never embed unrelated desktop site rules.
+      final template = await loadUrlReader(includeDesktopRules: !custom && includeDesktopRules);
       final metadata = ExtensionUtils.parseExtension(fallback);
       final values = <String, String>{
         '__ERI_SOURCE_URL__': uri.toString(),
@@ -282,7 +283,7 @@ class UrlSourceImporter {
 
 Future<List<ExtensionListItem>> _probeUrlSource(Extension extension, String script,
     DiscoverCancellation cancellation, {required bool generic, required bool custom}) async {
-  final runtime = ExtensionService.deferred(extension, script: script);
+  final runtime = ExtensionService.deferred(extension, script: script, publicOnly: custom);
   try {
     return await DiscoverRequestScheduler.shared.schedule(runtime, cancellation,
         () => generic ? runtime.probeUrlCatalog(custom: custom) : runtime.latest(1));
@@ -300,6 +301,7 @@ Future<void> installUrlSource(UrlSourceImport source,
     await ExtensionUtils.installValidatedScript(source.script,
         cancellation: cancellation, replaceLegacy: source.replaces,
         expectedDigest: source.existingDigest,
+        publicOnly: source.package.startsWith('urlsource.custom.'),
         onlyIfAbsent: source.package.startsWith('urlsource.custom.'));
   } on ExtensionAlreadyInstalled {
     throw const UrlSourceImportException('duplicate');

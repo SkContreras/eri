@@ -12,7 +12,7 @@ Organiza tus series, continúa viendo tus episodios y comparte una sala con amig
 
 Explora fichas de anime, consulta próximos estrenos y guarda títulos para más tarde. Retoma un episodio desde el último punto que viste, administra descargas y marca capítulos como vistos. En la biblioteca de música puedes descubrir temas, crear listas y guardar favoritos.
 
-La aplicación empieza sin fuentes de reproducción preinstaladas. Agrega una fuente autorizada mediante su URL o configura una plantilla. También puedes instalar desde el chat una versión verificada de una extensión. Eri descarga su código desde GitHub al instalarla. Los catálogos, la reproducción y las descargas dependen de la fuente y de tus permisos para acceder al contenido. Algunas funciones requieren Internet, una cuenta o un servicio externo. Cada participante reproduce el vídeo desde su propia fuente durante una sesión compartida.
+La aplicación empieza sin fuentes de reproducción preinstaladas. Agrega una fuente autorizada mediante su URL o configura una plantilla. Puedes recibir extensiones JavaScript de tus amigos por chat. Revisa el código y aprueba la instalación solo si confías en su origen. Los catálogos, la reproducción y las descargas dependen de la fuente y de tus permisos para acceder al contenido. Algunas funciones requieren Internet, una cuenta o un servicio externo. Cada participante reproduce el vídeo desde su propia fuente durante una sesión compartida.
 
 ## English
 
@@ -24,7 +24,7 @@ Organize your shows, pick up where you left off, and watch with friends.
 
 Explore anime details, check upcoming premieres and save titles for later. Resume episodes, manage downloads and mark episodes as watched. Discover theme songs, build playlists and save your favorites.
 
-No playback sources are preinstalled. Add an authorized source by URL or configure a template. You can also install a verified extension version from chat. Eri downloads its code from GitHub when you install it. Catalogs, playback and downloads depend on each source and your rights to access the content. Some features require an internet connection, an account or an external service. Each participant plays video from their own source in shared rooms.
+No playback sources are preinstalled. Add an authorized source by URL or configure a template. Friends can send you JavaScript extensions in chat. Review the code and approve installation only if you trust its source. Catalogs, playback and downloads depend on each source and your rights to access the content. Some features require an internet connection, an account or an external service. Each participant plays video from their own source in shared rooms.
 
 ## Notas para la revisión técnica
 

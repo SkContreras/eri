@@ -14,10 +14,43 @@ abstract final class ExtensionApproval {
   static String digest(String script) =>
       sha256.convert(utf8.encode(script)).toString();
 
+  // Keep the network policy bound to the same bytes across restarts and
+  // activation changes. Older clients fail closed on this approval format.
+  static String publicApproval(String digest) => 'public:$digest';
+
+  static bool publicOnly(String package) {
+    final value = JiruHubStorage.settings.get(key(package));
+    return value is String && value.startsWith('public:');
+  }
+
+  /// A local approval never grants a modified script a bundled identity.
+  /// Only the display name may differ from the verified asset.
+  static Future<bool> matchesBundled(
+    Map<String, Object?> row,
+    Extension extension,
+    String normalized,
+  ) async {
+    if (row['package'] != extension.package) return false;
+    if (row['sha256'] == digest(normalized)) return true;
+    // The built-in URL importer permits a single local display name.
+    if (RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029@]').hasMatch(extension.name)) {
+      return false;
+    }
+    final original = await ExtensionRepository.readScript(row);
+    return normalized ==
+        original.replaceFirst(
+          RegExp(r'^// @name[ \t]+[^\r\n]+', multiLine: true),
+          '// @name ${extension.name}',
+        );
+  }
+
   static Future<bool> permits(Extension extension, String script) async {
     final package = extension.package;
     final approved = JiruHubStorage.settings.get(key(package));
-    if (approved is String && approved == digest(script)) return true;
+    if (approved is String) {
+      final hash = digest(script);
+      if (approved == hash || approved == publicApproval(hash)) return true;
+    }
 
     // Known historical versions have already been upgraded in memory by
     // readInstalledScript. Compare the complete result, including its header.
@@ -27,19 +60,7 @@ abstract final class ExtensionApproval {
         .where((item) => item['package'] == package)
         .firstOrNull;
     if (row != null) {
-      if (row['sha256'] == digest(normalized)) return true;
-      // The built-in URL importer permits a single local display name.
-      if (RegExp(
-        r'[\x00-\x1f\x7f-\x9f\u2028\u2029@]',
-      ).hasMatch(extension.name)) {
-        return false;
-      }
-      final original = await ExtensionRepository.readScript(row);
-      return normalized ==
-          original.replaceFirst(
-            RegExp(r'^// @name[ \t]+[^\r\n]+', multiLine: true),
-            '// @name ${extension.name}',
-          );
+      return matchesBundled(row, extension, normalized);
     }
     if (!package.startsWith('urlsource.')) return false;
     // Rebuild existing sources from the app's own templates, offline.

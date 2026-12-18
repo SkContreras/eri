@@ -374,6 +374,33 @@ void main() {
     },
   );
 
+  test('a bundled reader keeps its local display name when shared', () async {
+    final script = await renderUrlSource(
+      Uri.parse('https://jkanime.net/'),
+      name: 'Mi colección',
+    );
+    final ext = ExtensionUtils.parseExtension(script);
+    expect(ext.name, 'Mi colección');
+    expect(await ExtensionApproval.permits(ext, script), isTrue);
+    await ExtensionUtils.installValidatedScript(
+      script,
+      onlyIfAbsent: true,
+      expectedDigest: null,
+    );
+    final card = await ExtensionShare.fromInstalled(ext.package);
+    expect(card.attachedScript, script);
+    expect(ExtensionAttachment.read(card.message)!.name, 'Mi colección');
+    final modified = '$script\n// unrelated edit';
+    await ExtensionUtils.installValidatedScript(
+      modified,
+      expectedDigest: ExtensionApproval.digest(script),
+    );
+    await expectLater(
+      ExtensionShare.fromInstalled(ext.package),
+      throwsFormatException,
+    );
+  });
+
   test(
     'generated site readers survive the upgrade, appended code does not',
     () async {
@@ -400,7 +427,7 @@ void main() {
   );
 
   testWidgets(
-    'manual imports cannot impersonate a catalog package or bypass review',
+    'manual imports protect catalog IDs and require explicit installation',
     (tester) async {
       late BuildContext host;
       await tester.pumpWidget(
@@ -443,10 +470,8 @@ void main() {
         final install = find.byKey(const ValueKey('extension-install-manual'));
         if (package == 'sample.manual') {
           expect(find.text('mirror.example'), findsOneWidget);
-          expect(tester.widget<FilledButton>(install).onPressed, isNull);
           expect(accepted, isNull);
-          await tester.tap(find.byKey(const ValueKey('extension-reviewed')));
-          await tester.pumpAndSettle();
+          expect(find.text('View code'), findsOneWidget);
           expect(tester.widget<FilledButton>(install).onPressed, isNotNull);
           await tester.tap(expected ? install : find.text('Cancel'));
         } else {

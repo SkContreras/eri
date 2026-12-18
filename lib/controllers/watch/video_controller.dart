@@ -1600,9 +1600,7 @@ class VideoPlayerController extends GetxController {
 
   static Map<String, String> _mediaHeaders(ExtensionBangumiWatch watch) =>
       <String, String>{...?watch.headers}..removeWhere(
-        (key, _) => const {
-          'x-servers', 'x-server-referers', 'x-primary-server', 'x-netu-alts',
-        }.contains(key.toLowerCase()),
+        (key, _) => EpisodePlaybackOptions.internalHeader(key),
       );
 
   static bool _nativeStream(ExtensionBangumiWatch watch) =>

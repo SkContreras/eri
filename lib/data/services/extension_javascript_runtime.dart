@@ -19,6 +19,11 @@ class ExtensionJavascriptRuntime extends JavascriptRuntime {
     }
   }
 
+  factory ExtensionJavascriptRuntime.imported() => ExtensionJavascriptRuntime(
+    create: () => QuickJsRuntime2(memoryLimit: 64 * 1024 * 1024)
+      ..enableHandlePromises(),
+  );
+
   ExtensionJavascriptRuntime._(this._engine, this._timers)
     : _engineId = _engine.getEngineInstanceId();
 
