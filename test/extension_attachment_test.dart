@@ -281,7 +281,7 @@ void main() {
         );
       }
       await expectLater(
-        network.client.get('http://127.0.0.1/'),
+        network.client.get<String>('http://127.0.0.1/'),
         throwsA(
           isA<DioException>().having(
             (e) => e.error,
@@ -549,17 +549,18 @@ Future<void> _roundTrip(ExtensionShare share) async {
       'message': share.message,
       'file': base64Encode(utf8.encode(share.attachedScript!)),
     });
-    final message = (await second('chat', {
-      'target': sender,
-    }))['messages'].single;
+    final thread = await second('chat', {'target': sender});
+    final message = (thread['messages'] as List).cast<Json>().single;
     expect(message['id'], sent['id']);
     expect(message['text'], share.message);
-    await ExtensionAttachment.read(message['text'])!.install(
+    await ExtensionAttachment.read(message['text'] as String)!.install(
       cancellation: DiscoverCancellation(),
-      download: () async => (await second('get_extension', {
-        'target': sender,
-        'id': message['id'],
-      }))['file'],
+      download: () async =>
+          (await second('get_extension', {
+                'target': sender,
+                'id': message['id'],
+              }))['file']
+              as String,
       review: (script) async => script == share.attachedScript,
     );
   } on SyncFailure catch (e) {
