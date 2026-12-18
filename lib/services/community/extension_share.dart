@@ -16,7 +16,7 @@ import 'package:jiruhub/utils/url_source_template.dart';
 import 'package:path/path.dart' as path;
 
 /// Plain messages carry only offline references. File cards refer to a
-/// separate private attachment which always requires interactive review.
+/// separate private attachment which requires an explicit install action.
 class ExtensionShare {
   ExtensionShare._(
     this.extension,
@@ -382,6 +382,11 @@ class ExtensionAttachment {
   static Future<ExtensionAttachment> describe(String script) async {
     final bytes = utf8.encode(script);
     if (bytes.length > maxBytes ||
+        RegExp(
+              r'^export default class\s+extends Extension\s*\{',
+              multiLine: true,
+            ).allMatches(script).length !=
+            1 ||
         RegExp(r'[\x00\u202a-\u202e\u2066-\u2069]').hasMatch(script)) {
       throw _invalid;
     }
@@ -443,9 +448,8 @@ class ExtensionAttachment {
     cancellation.throwIfCancelled();
     if (encoded.length != ((size + 2) ~/ 3) * 4) throw _invalid;
     final bytes = base64.decode(encoded);
-    if (bytes.length != size || sha256.convert(bytes).toString() != digest) {
-      throw _invalid;
-    }
+    if (bytes.length != size) throw _invalid;
+    // describe recomputes the digest and every field before any review.
     final script = utf8.decode(bytes);
     try {
       if ((await describe(script)).message != message) throw _invalid;
@@ -461,6 +465,7 @@ class ExtensionAttachment {
     await ExtensionUtils.installValidatedScript(
       script,
       cancellation: cancellation,
+      publicOnly: true,
       onlyIfAbsent: true,
       expectedDigest: null,
     );

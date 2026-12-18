@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:jiruhub/models/extension.dart';
 
 import 'episode_download_transport.dart';
+import 'episode_playback_options.dart';
 import 'hls_source_manifest.dart';
 
 /// Enumerates the current source's media lazily. The caller asks for another
@@ -65,12 +66,6 @@ class _SourceExpansion {
   final _seenServers = <String>{};
   final _seenMedia = <String>{};
   static const _maxMedia = 64;
-  static const _internalHeaders = {
-    'x-servers',
-    'x-server-referers',
-    'x-primary-server',
-    'x-netu-alts',
-  };
   bool _failed = false;
 
   void _check() {
@@ -142,7 +137,7 @@ class _SourceExpansion {
     for (final header
         in source.headers?.entries ?? const <MapEntry<String, String>>[]) {
       final name = header.key.toLowerCase();
-      if (_internalHeaders.contains(name) ||
+      if (EpisodePlaybackOptions.internalHeader(name) ||
           header.value.contains('\r') ||
           header.value.contains('\n')) {
         continue;
@@ -318,7 +313,7 @@ class _SourceExpansion {
       _advertised(watch, copy);
       // Some existing providers advertise equivalent direct renditions here.
       // These are media URLs, never an instruction to run a browser/extractor.
-      final encoded = _header(watch, 'x-netu-alts');
+      final encoded = EpisodePlaybackOptions.alternativeHeader(watch);
       if (!_direct(copy) || encoded == null || encoded.length > 64 * 1024) {
         continue;
       }

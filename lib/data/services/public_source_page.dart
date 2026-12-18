@@ -72,6 +72,15 @@ abstract final class PublicSourcePage {
     return ConnectionTask.fromSocket(secure, () { raw.cancel(); socket?.destroy(); });
   }
 
+  /// A private connection pool for one imported script. Validate and pin
+  /// the resolved address on each new connection, including redirects.
+  static HttpClient extensionClient() => HttpClient()
+    ..connectionTimeout = const Duration(seconds: 9)
+    ..maxConnectionsPerHost = 4
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = (uri, host, port) => _connect(
+        uri, host, port, false, () {}, InternetAddress.lookup);
+
   /// A user-requested script import uses the same public, cookie-free
   /// connection checks as a page, but only HTTPS and strict text decoding.
   static Future<String> readScript(String address) =>

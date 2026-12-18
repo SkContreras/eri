@@ -33,7 +33,7 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 - En **Música**, las portadas se conservan al abrir los tres puntos y el menú se cierra al cambiar de pantalla. **Compartir** permite enviar una canción por chat o copiar un enlace desde la cola, la galería, la ficha y los controles de reproducción.
 - El **chat** distingue las invitaciones enviadas y recibidas y abre los enlaces de Eri dentro de la aplicación. Las extensiones compatibles tienen una tarjeta con el botón **Instalar**.
 - **Agregar fuente** reconoce más directorios y catálogos con episodios publicados en varias partes del HTML. [Consulta los formatos compatibles](docs/url-source-imports.md).
-- La [edición de Microsoft Store](docs/microsoft-store.md) usa un lector genérico y deja en blanco la dirección al revisar una tarjeta del catálogo de escritorio.
+- La [edición de Microsoft Store](docs/microsoft-store.md) usa un lector genérico y permite instalar archivos recibidos por chat.
 
 ## Cambios en 0.1.18
 
@@ -46,7 +46,7 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 - La **[página del episodio](docs/reproduccion-0.1.17.md)** reúne el reproductor, las fuentes, los capítulos vistos y los comentarios. AniSkip ofrece saltos con una cuenta de cinco segundos que puedes cancelar. Puedes ajustar cada automatismo en **Ajustes → Reproducción y lectura**.
 - La **[biblioteca de música](docs/anime-detail-music.md)** incluye galerías de AnimeThemes, temporada actual, artistas, estudios, canciones relacionadas, listas y favoritos. Al cambiar de pestaña puedes seguir con vídeo flotante o solo audio, o pausar la música. Si AnimeThemes tarda, Eri consulta el respaldo y conserva las canciones reproducibles.
 - Puedes abrir la **ficha del anime** desde una canción o un mensaje, compartirla en tu biografía y acceder a las plataformas oficiales disponibles. Las salas separan las acciones de unirse y crear.
-- Puedes **[compartir extensiones](docs/extension-engine.md#compartir-extensiones)** del catálogo y fuentes públicas creadas en Eri. La versión en desarrollo también admite archivos JavaScript propios con revisión previa desde el chat.
+- Puedes **[compartir extensiones](docs/extension-engine.md#compartir-extensiones)** del catálogo y fuentes públicas creadas en Eri. La compilación 19 también permite enviar un archivo JavaScript propio sin publicarlo en GitHub.
 - **Favoritos y progreso** siguen la temporada elegida. Quitar una temporada conserva las demás. Si falta el identificador, puedes confirmar el vínculo con AniList antes de agrupar las tarjetas.
 - **Inicio, Descubrir e Historial** respetan los vínculos manuales y distinguen temporadas. La vista previa y el clic usan las mismas reglas de selección. El filtro «En curso» conserva las temporadas pendientes.
 - **Descargas y reproducción** conservan el avance parcial si falta espacio al reanudar. Las mediciones recientes vuelven a influir en la selección de fuentes.

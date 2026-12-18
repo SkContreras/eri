@@ -134,7 +134,7 @@ jobs:
           cat "$RUNNER_TEMP/linux-libraries.txt"
           if grep -q 'not found' "$RUNNER_TEMP/linux-libraries.txt"; then exit 1; fi
           LIBQUICKJSC_TEST_PATH="$PWD/$bundle/lib/libquickjs_c_bridge_plugin.so" \
-            flutter test --no-pub --reporter expanded test/extension_javascript_runtime_native_test.dart
+            flutter test --no-pub --reporter expanded test/extension_javascript_runtime_native_test.dart test/extension_attachment_test.dart
       - name: Probar reproducción MP4 y HLS por HTTP local y sin conexión
         env:
           ERI_NATIVE_OFFLINE_TEST: '1'

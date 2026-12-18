@@ -283,7 +283,7 @@ class UrlSourceImporter {
 
 Future<List<ExtensionListItem>> _probeUrlSource(Extension extension, String script,
     DiscoverCancellation cancellation, {required bool generic, required bool custom}) async {
-  final runtime = ExtensionService.deferred(extension, script: script);
+  final runtime = ExtensionService.deferred(extension, script: script, publicOnly: custom);
   try {
     return await DiscoverRequestScheduler.shared.schedule(runtime, cancellation,
         () => generic ? runtime.probeUrlCatalog(custom: custom) : runtime.latest(1));
@@ -301,6 +301,7 @@ Future<void> installUrlSource(UrlSourceImport source,
     await ExtensionUtils.installValidatedScript(source.script,
         cancellation: cancellation, replaceLegacy: source.replaces,
         expectedDigest: source.existingDigest,
+        publicOnly: source.package.startsWith('urlsource.custom.'),
         onlyIfAbsent: source.package.startsWith('urlsource.custom.'));
   } on ExtensionAlreadyInstalled {
     throw const UrlSourceImportException('duplicate');

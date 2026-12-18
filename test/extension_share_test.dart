@@ -400,7 +400,7 @@ void main() {
   );
 
   testWidgets(
-    'manual imports cannot impersonate a catalog package or bypass review',
+    'manual imports protect catalog IDs and require explicit installation',
     (tester) async {
       late BuildContext host;
       await tester.pumpWidget(
@@ -443,10 +443,8 @@ void main() {
         final install = find.byKey(const ValueKey('extension-install-manual'));
         if (package == 'sample.manual') {
           expect(find.text('mirror.example'), findsOneWidget);
-          expect(tester.widget<FilledButton>(install).onPressed, isNull);
           expect(accepted, isNull);
-          await tester.tap(find.byKey(const ValueKey('extension-reviewed')));
-          await tester.pumpAndSettle();
+          expect(find.text('View code'), findsOneWidget);
           expect(tester.widget<FilledButton>(install).onPressed, isNotNull);
           await tester.tap(expected ? install : find.text('Cancel'));
         } else {

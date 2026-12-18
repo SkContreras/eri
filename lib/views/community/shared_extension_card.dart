@@ -56,6 +56,7 @@ Future<void> shareExtension(
     return;
   }
   if (!context.mounted || owner != c.code) return;
+  final script = card.attachedScript;
   final target = await showDialog<String>(
     context: context,
     builder: (ctx) => SimpleDialog(
@@ -78,8 +79,8 @@ Future<void> shareExtension(
           child: Text(
             card.attachment != null
                 ? t(
-                    'Elige quién recibirá una copia del archivo JavaScript. Podrás revisarlo antes de enviarlo.',
-                    'Choose who will receive the JavaScript file. You can review it before sending.',
+                    'Al elegir un amigo enviarás el archivo JavaScript completo. Comprueba que tienes permiso y que no incluye claves, contraseñas ni enlaces privados.',
+                    'Selecting a friend sends the entire JavaScript file. Check that you have permission and it contains no keys, passwords or private links.',
                   )
                 : t(
                     'Se enviarán el nombre y esta dirección pública. Comprueba que puedas compartirla.',
@@ -88,6 +89,11 @@ Future<void> shareExtension(
             style: Theme.of(ctx).textTheme.bodySmall,
           ),
         ),
+        if (script != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            child: ExtensionCodePreview(script: script, es: es),
+          ),
         const Divider(),
         for (final friend in c.friends)
           ListTile(
@@ -110,53 +116,6 @@ Future<void> shareExtension(
     ),
   );
   if (!context.mounted || target == null || owner != c.code) return;
-  final script = card.attachedScript;
-  if (script != null) {
-    final friend = c.friends.where((f) => f['code'] == target).firstOrNull;
-    if (friend == null) return;
-    final send = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text(t('Enviar a ', 'Send to ') + (friend['name'] as String)),
-        content: SizedBox(
-          width: 430,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                card.extension.name,
-                style: Theme.of(ctx).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                t(
-                  'Se enviará el código completo por el chat de Eri. Comprueba que puedes compartirlo y que no contiene contraseñas, claves ni enlaces privados. Los ajustes y las cuentas no se adjuntan.',
-                  'The full code will be sent via Eri chat. Make sure you can share it and it contains no passwords, keys or private links. Settings and accounts are not attached.',
-                ),
-              ),
-              ExtensionCodePreview(script: script, es: es),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(t('Cancelar', 'Cancel')),
-          ),
-          FilledButton.icon(
-            key: const ValueKey('send-extension-file'),
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.send_outlined),
-            label: Text(t('Enviar archivo', 'Send file')),
-          ),
-        ],
-      ),
-    );
-    if (send != true || !context.mounted) return;
-    // Send the exact snapshot shown above, never reopen a changed file.
-  }
   try {
     if (owner != c.code || !c.friends.any((f) => f['code'] == target)) {
       throw const SyncFailure('inactive');
@@ -466,8 +425,9 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
 
   Future<void> _install(
     ExtensionShare? card,
-    ExtensionAttachment? draft,
-  ) async {
+    ExtensionAttachment? draft, {
+    bool inspect = false,
+  }) async {
     if (_request != null || widget.mine) return;
     final community = widget.community;
     final target = widget.target;
@@ -496,13 +456,17 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
         await draft.install(
           cancellation: request,
           download: () => community.readExtension(target, messageId),
-          review: (script) => reviewExtensionImport(
-            context,
-            package: draft.identifier,
-            script: script,
-            installed: false,
-            shared: true,
-          ),
+          // Only the explicit Install button grants consent for this digest.
+          // Preview is optional and cannot authorize a later, different file.
+          review: (script) => !inspect
+              ? Future.value(true)
+              : reviewExtensionImport(
+                  context,
+                  package: draft.identifier,
+                  script: script,
+                  installed: false,
+                  shared: true,
+                ),
         );
       } else {
         await card!.install(cancellation: request, importer: widget.importer);
@@ -587,14 +551,19 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
           if (draft != null) ...[
             Text(
               t(
-                'Recibirás código de otra persona. Revisa el archivo e instálalo solo si confías en su origen.',
-                'This file contains code from another person. Review it and only install it if you trust its source.',
+                'JavaScript sin verificar. Puede enviar datos por Internet o bloquear Eri. Instala solo si confías en su origen.',
+                'Unverified JavaScript can send data over the internet or freeze Eri. Install only if you trust its source.',
               ),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 10),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => _install(card, draft, inspect: true),
+              child: Text(t('Revisar código', 'Review code')),
+            ),
           ],
           if (card?.source != null) ...[
             Text(
@@ -637,10 +606,8 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
               busy
                   ? t('Comprobando…', 'Checking…')
                   : _error == null
-                  ? draft != null
-                        ? t('Revisar e instalar', 'Review and install')
-                        : t('Instalar', 'Install')
-                  : t('Reintentar', 'Retry'),
+                  ? t('Instalar', 'Install')
+                  : t('Reintentar instalación', 'Retry installation'),
             ),
           ),
         ],

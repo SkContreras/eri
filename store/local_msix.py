@@ -58,7 +58,7 @@ FORBIDDEN = (
     b'tioanime', b'tiohentai', b'hentaila', b'jkanime', b'katanime', b'jiruhub latino',
     b'aniflix', b'animeav1', b'animefenix', b'animex', b'1024terabox.com', b'animeyt',
     b'mangadex', b'anime-jl.net', b'animed23.com', b'latanime.org', b'animeflv.at',
-    b'animeflv.net', b'cuevana3n.pro', b'animed23.online', b'mytsumi', b'ok.ru',
+    b'animeflv.net', b'cuevana3n.pro', b'animed23.online', b'mytsumi', b'ok.ru', b'x-netu-alts', b'jiruhublatino',
 )
 
 

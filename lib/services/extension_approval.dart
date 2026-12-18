@@ -14,10 +14,22 @@ abstract final class ExtensionApproval {
   static String digest(String script) =>
       sha256.convert(utf8.encode(script)).toString();
 
+  // Keep the network policy bound to the same bytes across restarts and
+  // activation changes. Older clients fail closed on this approval format.
+  static String publicApproval(String digest) => 'public:$digest';
+
+  static bool publicOnly(String package) {
+    final value = JiruHubStorage.settings.get(key(package));
+    return value is String && value.startsWith('public:');
+  }
+
   static Future<bool> permits(Extension extension, String script) async {
     final package = extension.package;
     final approved = JiruHubStorage.settings.get(key(package));
-    if (approved is String && approved == digest(script)) return true;
+    if (approved is String) {
+      final hash = digest(script);
+      if (approved == hash || approved == publicApproval(hash)) return true;
+    }
 
     // Known historical versions have already been upgraded in memory by
     // readInstalledScript. Compare the complete result, including its header.

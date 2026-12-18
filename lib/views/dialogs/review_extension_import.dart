@@ -37,6 +37,7 @@ Future<bool> reviewExtensionImport(
       (row != null || package.toLowerCase().startsWith('urlsource.'));
   final es = Localizations.localeOf(context).languageCode == 'es';
   String t(String a, String b) => es ? a : b;
+  final confirmChange = installed || activation || editing;
   bool reviewed = false;
   return await showDialog<bool>(
         context: context,
@@ -107,19 +108,20 @@ Future<bool> reviewExtensionImport(
                       ),
                     ),
                     ExtensionCodePreview(script: script, es: es),
-                    CheckboxListTile(
-                      key: const ValueKey('extension-reviewed'),
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(
-                        t(
-                          'Revisé el código y confío en su origen.',
-                          'I reviewed the code and trust its source.',
+                    if (confirmChange)
+                      CheckboxListTile(
+                        key: const ValueKey('extension-reviewed'),
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: Text(
+                          t(
+                            'Revisé el código y confío en su origen.',
+                            'I reviewed the code and trust its source.',
+                          ),
                         ),
+                        value: reviewed,
+                        onChanged: (v) => update(() => reviewed = v == true),
                       ),
-                      value: reviewed,
-                      onChanged: (v) => update(() => reviewed = v == true),
-                    ),
                   ],
                 ],
               ),
@@ -135,7 +137,7 @@ Future<bool> reviewExtensionImport(
               if (!reserved)
                 FilledButton(
                   key: const ValueKey('extension-install-manual'),
-                  onPressed: reviewed
+                  onPressed: !confirmChange || reviewed
                       ? () => Navigator.pop(dialog, true)
                       : null,
                   child: Text(

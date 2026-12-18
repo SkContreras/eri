@@ -92,9 +92,9 @@ En **Extensiones**, abre el menú de una fuente instalada, elige **Compartir con
 
 Ambos equipos necesitan una versión de Eri compatible con adjuntos. Desde **Crear fuente**, guarda tu lector personalizado o importa un archivo JavaScript propio con un identificador único y un sitio HTTPS público. Puedes distribuirlo entre amigos sin registrarlo en un catálogo.
 
-1. Elige **Compartir con un amigo**, selecciona a la persona y pulsa **Ver código**. Comprueba que tienes permiso para distribuirlo y elimina claves, contraseñas y enlaces privados antes de pulsar **Enviar archivo**. El límite es de 512 KiB.
-2. En el otro equipo, pulsa **Revisar e instalar**. Eri descarga la copia del chat y coteja su tamaño, sus metadatos y la huella SHA-256. Abre **Ver código**, comprueba su procedencia y confirma la instalación si confías en el archivo. La huella permite detectar cambios, pero no acredita la autoría.
-3. Busca la serie en la fuente instalada. La extensión conserva sus reglas de catálogo y reproducción. Cada persona aporta su propia sesión si el sitio la requiere.
+1. En **Compartir con un amigo**, comprueba que tienes permiso para distribuir el archivo. Con **Ver código** puedes revisar si contiene claves, contraseñas o enlaces privados. Al seleccionar un contacto le envías la copia completa, de hasta 512 KiB.
+2. En la tarjeta recibida, comprueba el nombre, la versión y el dominio declarado por el remitente. Si confías en el origen, pulsa **Instalar**. Si prefieres ver primero la huella y el archivo, pulsa **Revisar código**. En ambos casos Eri coteja el tamaño, los metadatos y la huella SHA-256 antes de guardar la copia. La huella detecta cambios, pero no acredita la autoría.
+3. Abre la fuente instalada, elige la serie y selecciona un episodio. El motor carga el código cuando se utiliza la fuente.
 
 Eri conserva las instalaciones existentes, incluso las desactivadas. Si recibiste una tarjeta antigua sin archivo que tu edición no reconoce, pide que te reenvíen la extensión desde una versión actualizada. Las fuentes HTTPS que usan la plantilla genérica sin modificar siguen compartiendo solo los datos necesarios para reconstruirla y comprobar el catálogo en el equipo receptor.
 
@@ -102,10 +102,20 @@ Eri conserva las instalaciones existentes, incluso las desactivadas. Si recibist
 
 El código externo puede hacer peticiones de red o bloquear la aplicación. Importa solo archivos cuya procedencia y contenido puedas comprobar. Una coincidencia de la huella que publique su autor sirve para detectar cambios en el archivo, pero por sí sola no demuestra que el código sea seguro.
 
+Los nuevos archivos importados y los lectores personalizados tienen un límite de memoria de 64 MiB por instancia de QuickJS. Las peticiones `request`, `fetch` y XHR utilizan conexiones públicas sin el almacén de cookies del perfil. El transporte admite GET, POST y HEAD y limita cada respuesta a 2 MiB. Un servicio que dependa de una sesión del navegador puede requerir otra integración. Las comprobaciones de enlaces de reproducción no aíslan el proceso del reproductor ni controlan todos los destinos de una lista HLS. Sigue vigente el límite de los bucles síncronos descrito arriba.
+
 Un script desconocido que se copie a la carpeta de extensiones queda inactivo hasta que alguien lo revise y apruebe en el dispositivo. Eri conserva la huella del contenido aprobado. Si cambian los bytes, se exige una revisión nueva. Los identificadores del catálogo y de los lectores generados se reservan para sus respectivos mecanismos de instalación.
 
 Puedes comprobar este comportamiento sin enviar mensajes reales.
 
 ```sh
 flutter test --no-pub test/extension_share_test.dart test/extension_repository_test.dart test/extension_lifecycle_test.dart test/public_source_page_test.dart
+```
+
+### Verificar el envío y la reproducción en línea
+
+Con Linux x64, libmpv, Isar y `LIBQUICKJSC_TEST_PATH` configurado según la sección A, la siguiente prueba crea dos bibliotecas temporales, establece la amistad y transfiere un lector de prueba mediante el servicio de Comunidad. Comprueba la eliminación de ambas bibliotecas y utiliza QuickJS y el reproductor nativo para reproducir dos vídeos públicos de prueba. Repite la orden con `--dart-define=ERI_MICROSOFT_STORE=true` para comprobar esa configuración del motor.
+
+```sh
+ERI_LIVE_EXTENSION_TEST=1 flutter test --no-pub -r expanded test/extension_attachment_test.dart
 ```

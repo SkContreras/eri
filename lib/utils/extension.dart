@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/services/extension_repository.dart';
 import 'package:jiruhub/services/extension_approval.dart';
 import 'package:jiruhub/data/services/public_source_page.dart';
+import 'package:jiruhub/data/services/imported_extension.dart';
 import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -171,7 +172,9 @@ class ExtensionUtils {
           if (!context.mounted || script != await readInstalledScript(file)) {
             throw StateError('Extension changed while reviewing');
           }
-          await JiruHubStorage.setSetting(ExtensionApproval.key(package), digest.toString());
+          ImportedExtension.validateSource(extension);
+          await JiruHubStorage.setSetting(ExtensionApproval.key(package),
+              ExtensionApproval.publicApproval(digest.toString()));
         }
       }
       await JiruHubStorage.setSetting(_enabledKey(package), enabled);
@@ -179,7 +182,7 @@ class ExtensionUtils {
       _retireRuntime(package);
       if (script != null) {
         _pendingReview.remove(package);
-        runtimes[package] = ExtensionService.deferred(extension, script: script);
+        runtimes[package] = ExtensionService.deferred(extension, script: script, publicOnly: ExtensionApproval.publicOnly(package));
       }
       _safeReloadPage();
     } finally {
@@ -203,8 +206,8 @@ class ExtensionUtils {
     ExtensionService? service;
     if (approved && JiruHubStorage.getSetting(_enabledKey(package)) != false) {
       service = deferRuntime
-          ? ExtensionService.deferred(extension, script: script)
-          : await ExtensionService().initRuntime(extension, script: script);
+          ? ExtensionService.deferred(extension, script: script, publicOnly: ExtensionApproval.publicOnly(package))
+          : await ExtensionService(publicOnly: ExtensionApproval.publicOnly(package)).initRuntime(extension, script: script);
     }
     // A new or changed file may be listed for review but has no runtime
     // and cannot run a startup hook until its contents are approved.
@@ -300,7 +303,7 @@ class ExtensionUtils {
       throw const FormatException('A package with this name already exists');
     }
     await installValidatedScript(script, onlyIfAbsent: !installed, preserveEnabled: true,
-        expectedDigest: snapshot);
+        expectedDigest: snapshot, publicOnly: !officialIndex);
     return true;
   }
 
@@ -374,13 +377,14 @@ class ExtensionUtils {
   /// are ready. Until the synchronous commit, the old file/runtime stay intact.
   static Future<void> installValidatedScript(String script, {
     DiscoverCancellation? cancellation, Map<String, String> replaceLegacy = const {},
-    bool onlyIfAbsent = false, bool preserveEnabled = false,
+    bool onlyIfAbsent = false, bool preserveEnabled = false, bool publicOnly = false,
     required String? expectedDigest,
   }) async {
     cancellation?.throwIfCancelled();
     final extension = parseExtension(script);
     final package = extension.package;
     if (internalPackage(package)) throw StateError('Reserved test provider');
+    if (publicOnly) ImportedExtension.validateSource(extension);
     if (onlyIfAbsent && (packageExists(package) || replaceLegacy.isNotEmpty)) {
       throw const ExtensionAlreadyInstalled();
     }
@@ -404,9 +408,10 @@ class ExtensionUtils {
         await JiruHubStorage.setSetting(enabledKey, true);
       }
       cancellation?.throwIfCancelled();
-      if (previousApproval != digest) {
+      final approval = publicOnly ? ExtensionApproval.publicApproval(digest) : digest;
+      if (previousApproval != approval) {
         approvalChanged = true;
-        await JiruHubStorage.setSetting(approvalKey, digest);
+        await JiruHubStorage.setSetting(approvalKey, approval);
       }
       cancellation?.throwIfCancelled();
       final destination = File(path.join(extensionsDir, '$package.js'));
@@ -425,7 +430,7 @@ class ExtensionUtils {
         throw StateError('Source changed while importing');
       }
       final runtime = preserveEnabled && previousEnabled == false
-          ? null : ExtensionService.deferred(extension, script: script);
+          ? null : ExtensionService.deferred(extension, script: script, publicOnly: publicOnly);
       // No awaits from the last cancellation check through publication. The
       // source cannot be installed later by an abandoned dialog continuation.
       if (onlyIfAbsent) {

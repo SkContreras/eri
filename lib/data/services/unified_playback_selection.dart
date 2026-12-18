@@ -28,7 +28,7 @@ abstract final class UnifiedPlaybackSelection {
       final response=await _http.get<ResponseBody>(watch.url,cancelToken:token,
         options:Options(responseType:ResponseType.stream,followRedirects:false,headers:<String,String>{
           for(final e in (watch.headers??const <String,String>{}).entries)
-            if(!const {'x-servers','x-server-referers','x-primary-server','x-netu-alts'}.contains(e.key.toLowerCase()))
+            if(!EpisodePlaybackOptions.internalHeader(e.key))
               e.key:e.value,
         }));
       final body=response.data;

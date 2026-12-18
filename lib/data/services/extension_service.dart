@@ -13,6 +13,7 @@ import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/data/services/extension_http.dart';
+import 'package:jiruhub/data/services/imported_extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
@@ -25,11 +26,14 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/extension_updates.dart';
 
 class ExtensionService {
-  ExtensionService();
+  ExtensionService({this.publicOnly = false});
+
+  final bool publicOnly;
+  ImportedExtension? _imported;
 
   /// Register metadata without constructing a QuickJS VM. The script snapshot
   /// matches the installed version even if a watcher update is still pending.
-  ExtensionService.deferred(Extension ext, {required String script})
+  ExtensionService.deferred(Extension ext, {required String script, this.publicOnly = false})
       : _deferredScript = script, _deferred = true {
     _configure(ext);
   }
@@ -64,6 +68,7 @@ class ExtensionService {
   }
 
   void _configure(Extension ext) {
+    if (publicOnly) ImportedExtension.validateSource(ext);
     extension = ext;
     className = extension.package.replaceAll('.', '');
     // example: if the package name is com.example.extension the class name will be comexampleextension
@@ -88,7 +93,7 @@ class ExtensionService {
     _checkActive();
     // 初始化runtime
     // Experimental branch: use the same QuickJS-NG engine and direct bridge.
-    runtime = ExtensionJavascriptRuntime();
+    runtime = publicOnly ? ExtensionJavascriptRuntime.imported() : ExtensionJavascriptRuntime();
     _runtimeCreated = true;
     final initialization = DiscoverCancellation(
         background: DiscoverCancellation.current?.background ?? false);
@@ -106,7 +111,7 @@ class ExtensionService {
       initialization.cancel('Extension initialization failed');
       if (!_deferred) _retired = true;
       isinit = false;
-      try { await runtime.close(); } catch (_) {}
+      try { await _closeRuntime(); } catch (_) {}
       _runtimeCreated = false;
       rethrow;
     } finally {
@@ -118,7 +123,12 @@ class ExtensionService {
   }
 
   Future<void> _initializeRuntime(String content) async {
-    await runtime.enableFetch();
+    if (publicOnly) {
+      _imported = ImportedExtension();
+      await _imported!.enableFetch(runtime);
+    } else {
+      await runtime.enableFetch();
+    }
 
     jsLog(dynamic args) {
       logger.info(args[0]);
@@ -142,7 +152,7 @@ class ExtensionService {
       }
 
       return requestExtension(
-        client: dio,
+        client: publicOnly ? _imported!.client : dio,
         extension: extension,
         url: url,
         headers: headers,
@@ -722,6 +732,8 @@ async function stringify(callback) {
     if (!_runtimeCreated) return;
     _runtimeCreated = false;
     isinit = false;
+    _imported?.close();
+    _imported = null;
     await runtime.close();
   }
 
@@ -738,7 +750,7 @@ async function stringify(callback) {
     return {
       "Referer": _cuurentRequestUrl,
       "User-Agent": JiruHubStorage.getUASetting().toString(),
-      "Cookie": await listCookie(),
+      if (!publicOnly) "Cookie": await listCookie(),
     };
   }
 
@@ -773,6 +785,15 @@ async function stringify(callback) {
     final clock = Stopwatch()..start();
     try {
       final items = await _documents.decode(payload, ExtensionParser.catalog);
+      if (publicOnly) {
+        // Missing or unusable artwork must not hide a valid catalogue.
+        for (var i = 0; i < items.length; i++) {
+          final item = items[i];
+          if (item.cover != null && !ImportedExtension.web(item.cover!)) {
+            items[i] = ExtensionListItem.fromJson(item.toJson()..remove('cover'));
+          }
+        }
+      }
       _preparePublicCovers(items);
       return items;
     } finally {
@@ -903,6 +924,7 @@ async function stringify(callback) {
       switch (extension.type) {
         case ExtensionType.bangumi:
           final result = ExtensionBangumiWatch.fromJson(data);
+          if (publicOnly) ImportedExtension.validatePlayback(result);
           if (!forDownload && result.type == ExtensionWatchBangumiType.browser) {
             final resolved = await PublicVideoResolver.resolve(
               result.url,
@@ -910,6 +932,10 @@ async function stringify(callback) {
               cancellation: _activeOperation,
             );
             if (resolved != null && resolved.type != ExtensionWatchBangumiType.browser) {
+              if (publicOnly) {
+                ImportedExtension.validatePlayback(resolved);
+                resolved.publicStreams = resolved.publicStreams.where((w) => ImportedExtension.web(w.url)).toList();
+              }
               return resolved;
             }
           }
@@ -925,6 +951,9 @@ async function stringify(callback) {
           } else {
             result.serverChoices = ServerChoices.read(data['serverChoices']);
             EpisodePlaybackOptions.attachAlternatives(result, data['playbackAlternatives']);
+            if (publicOnly) {
+              result.publicStreams = result.publicStreams.where((w) => ImportedExtension.web(w.url)).toList();
+            }
             result.headers ??= await _defaultHeaders;
           }
           return result;

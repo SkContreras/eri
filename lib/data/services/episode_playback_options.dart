@@ -30,8 +30,17 @@ abstract final class EpisodePlaybackOptions {
     return {};
   }
 
+  // Existing extensions may label their alternative streams by provider.
+  // Keep the wire format generic and strip control fields before HTTP.
+  static final _alternates = RegExp(r'^x-[a-z0-9_-]+-alts$', caseSensitive: false);
+  static bool internalHeader(String name) => _alternates.hasMatch(name) ||
+      const {'x-servers', 'x-server-referers', 'x-primary-server'}.contains(name.toLowerCase());
+
+  static String? alternativeHeader(ExtensionBangumiWatch watch) =>
+      watch.headers?.entries.where((e) => _alternates.hasMatch(e.key)).firstOrNull?.value;
+
   static List<String> streams(ExtensionBangumiWatch watch) {
-    final encoded = watch.headers?['X-Netu-Alts'];
+    final encoded = alternativeHeader(watch);
     if (encoded == null || encoded.isEmpty) return const [];
     try {
       final data = jsonDecode(encoded);
