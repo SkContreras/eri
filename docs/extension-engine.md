@@ -1,5 +1,7 @@
 # Motor de extracción y extensiones de Eri
 
+Para empezar, consulta [cómo añadir, crear y probar una extensión](extensiones.md). El [lector de ejemplo](ejemplos/mi-estudio.js) funciona como archivo independiente. El [prompt para adaptar una web](prompt-extension.txt) incluye el formato de los datos que espera Eri.
+
 ## A. Cómo medir el costo local
 
 La referencia es [main en 50475d8](https://github.com/SkContreras/eri/commit/50475d89fd611384e7856a6385f5904f93fccc07). Se usaron Linux x64, Flutter 3.50.1 en modo de pruebas, QuickJS nativo y una base temporal Isar. El catálogo contiene 80 tarjetas en 135 843 unidades UTF-16. La respuesta se entrega desde una función local. El tiempo incluye el puente, la extracción y la construcción de los modelos. La red externa y la reproducción quedan fuera de la prueba.

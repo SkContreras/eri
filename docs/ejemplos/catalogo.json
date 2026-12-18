@@ -1,0 +1,31 @@
+[
+  {
+    "title": "Muestras de vídeo",
+    "url": "https://studio.example.org/series/muestras/",
+    "desc": "Dos temporadas de prueba, con un vídeo público en cada una.",
+    "episodes": [
+      {
+        "title": "Temporada 1",
+        "seasonNumber": 1,
+        "urls": [
+          {
+            "name": "Episodio 1 · Flor",
+            "episodeNumber": 1,
+            "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+          }
+        ]
+      },
+      {
+        "title": "Temporada 2",
+        "seasonNumber": 2,
+        "urls": [
+          {
+            "name": "Episodio 1 · Prueba HLS",
+            "episodeNumber": 1,
+            "url": "https://test-streams.mux.dev/x36xhzz/url_2/193039199_mp4_h264_aac_ld_7.m3u8"
+          }
+        ]
+      }
+    ]
+  }
+]

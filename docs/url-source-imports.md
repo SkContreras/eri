@@ -1,18 +1,22 @@
 # Agregar fuentes mediante una URL
 
-En la aplicación de escritorio, abre **Extensiones → Agregar fuente** con el botón **+**. Pega una dirección o elige un ejemplo de AnimeAV1, TioAnime o MangaDex. La aplicación muestra la plantilla detectada antes de contactar al sitio. Puedes añadir un nombre y confirmar la instalación. Al cancelar, una respuesta tardía se descarta. Si hay un error puedes reintentar sin perder lo escrito.
+Abre **Extensiones → Agregar fuente** con el botón **+**. Pega la dirección del directorio de series de una web pública o un enlace directo a un MP4 o una lista HLS. Comprueba el formato detectado, añade un nombre si quieres y pulsa **Agregar fuente**. Si hay un error puedes reintentar sin perder lo escrito.
 
-Por ejemplo, al pegar `tioanime.com`, una ficha del mismo dominio o el enlace a `extensions/tioanime.js` en la rama `main` de este repositorio, la aplicación usa el adaptador que ya incluye. Si dejas el nombre en blanco, el archivo instalado coincide byte por byte con la copia incluida y conserva el identificador `tioanime`. El catálogo debe responder con elementos válidos para completar la operación.
+La [edición de Microsoft Store](microsoft-store.md) comienza sin fuentes instaladas y usa el lector genérico local para los catálogos web. En la edición de escritorio con adaptadores incluidos, Eri también puede reconocer una plantilla específica para el sitio.
 
-La [edición de Microsoft Store 0.1.20](microsoft-store.md) empieza sin fuentes instaladas. Si pegas una página principal HTTPS y dejas el nombre vacío, puedes usar la extensión verificada de GitHub cuando exista para ese dominio. Al pulsar **Agregar fuente**, Eri compara el sitio en tu equipo con los metadatos publicados. Si hay una coincidencia descarga y verifica el código de la versión compatible. Para usar siempre la plantilla local, desmarca esa opción. Un nombre personalizado o la dirección de una sección del sitio también seleccionan el lector local.
-
-Para personalizar el lector en JavaScript, abre [**Extensiones → Crear fuente**](extension-engine.md#g-crear-una-fuente-manual). Puedes probar tu plantilla y guardarla junto a la fuente automática del mismo sitio.
+Si tienes un archivo JavaScript, una tarjeta de chat o quieres adaptar el lector a tu propia web, consulta [cómo añadir extensiones](extensiones.md).
 
 ## Detección
 
+### Adaptadores incluidos en la edición de escritorio
+
 El [registro de plantillas](../lib/utils/url_source_template.dart) controla tanto la vista previa como la creación del JS. Reconoce los dominios registrados de TioAnime, AnimeAV1, JKAnime, AnimeYT, AnimeX, AnimeFenix, Katanime, MangaDex y TioHentai. El catálogo de Caminandes se reserva para pruebas. Se incluyen las variantes `www` del dominio principal y los enlaces internos con parámetros. AnimeYT mantiene el identificador del importador anterior.
 
-Para los adaptadores del registro se aceptan las rutas exactas de GitHub `github.com/SkContreras/eri/blob/main/extensions/…` y `raw.githubusercontent.com/SkContreras/eri/main/extensions/…`. El importador utiliza la plantilla de la aplicación instalada incluso si la versión remota cambia. Los archivos externos `.js` se rechazan en este flujo. El botón de código mantiene la importación manual independiente. Revisa el origen y el contenido antes de instalar código de terceros.
+Si al elegir un adaptador incluido dejas el nombre en blanco, Eri conserva el identificador y el archivo original. El catálogo debe responder con elementos válidos para completar la operación.
+
+Para los adaptadores del registro se aceptan las rutas exactas de GitHub `github.com/SkContreras/eri/blob/main/extensions/…` y `raw.githubusercontent.com/SkContreras/eri/main/extensions/…`. El importador utiliza la plantilla de la aplicación instalada incluso si la versión remota cambia. Los archivos externos `.js` se rechazan en este flujo. Para instalar un archivo externo, usa **Importar archivo JavaScript**. Revisa el origen y el contenido antes de instalar código de terceros.
+
+### Vídeos y catálogos genéricos en ambas ediciones
 
 Los enlaces directos MP4 y HLS conservan su dirección y generan una entrada reproducible. No se descarga el video para registrarlo.
 
@@ -49,7 +53,7 @@ Cuando el archivo existente es distinto, el diálogo solicita confirmación para
 
 ## Reproducción y cambio de servidor
 
-En Windows y Linux, la barra del reproductor web integrado muestra los servidores reconocidos de AnimeYT, Anime-JL, AnimeD23 y Latanime. **Automático** está activado al abrir el reproductor de episodios. Se puede desactivar para elegir cada servidor a mano. Al navegar por el catálogo, los cambios siempre son manuales.
+En la edición de escritorio con adaptadores incluidos, la barra del reproductor web integrado muestra los servidores reconocidos de AnimeYT, Anime-JL, AnimeD23 y Latanime. **Automático** está activado al abrir el reproductor de episodios. Se puede desactivar para elegir cada servidor a mano. Al navegar por el catálogo, los cambios siempre son manuales.
 
 Al abrir un episodio, Eri comprueba si el reproductor inicial ya tiene video. Si sigue cargando después de una segunda lectura, puede elegir otra opción antes de que se agote el tiempo de espera. El servidor inicial queda disponible como alternativa. En Latanime, Eri espera a que aparezca el reproductor antes de cambiar de pestaña.
 
@@ -86,6 +90,6 @@ Se reprodujeron localmente las respuestas HTML públicas con QuickJS. Las cantid
 | `www.vsanime.net/` | 15 | El directorio enlazado publicó fichas. En las tres revisadas faltaban los enlaces de episodios. |
 | `aniwatchtv.ws/home` | 69 | Las tres fichas revisadas ofrecían botones de reproducción y recomendaciones sin una lista verificable de episodios. |
 
-En otra comprobación con páginas públicas y el motor QuickJS, el lector genérico de Microsoft Store obtuvo 16 fichas en TioAnime y 22 en AnimeAV1. En la ficha de *Demons’ Crest* reconoció 7 episodios y en la de *One Piece*, 50 enlaces visibles. Los lectores específicos de GitHub devolvieron 20 fichas por catálogo.
+En otra comprobación con páginas públicas y el motor QuickJS, el lector genérico obtuvo 16 y 22 fichas en dos catálogos. Las dos fichas revisadas ofrecían 7 y 50 enlaces de episodios visibles, respectivamente. Los lectores específicos de escritorio devolvieron 20 fichas por catálogo.
 
 En `aniflix.uno/`, ambas ediciones leyeron 13 fichas. Para *Overgeared* la portada enlazaba el primer episodio. Eri conserva ese enlace y los parámetros de idioma y servidor. Los demás episodios que el sitio carga al ejecutar su aplicación web pueden quedar fuera de la lista.

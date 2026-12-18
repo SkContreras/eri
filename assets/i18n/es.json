@@ -96,6 +96,11 @@
     "retry": "Volver a intentar",
     "clear-query": "Borrar búsqueda",
     "discover": "Descubrir",
+    "collapse-source": "Plegar fuente",
+    "expand-source": "Desplegar fuente",
+    "collapse-all": "Plegar todas",
+    "expand-all": "Desplegar todas",
+    "open-source": "Abrir fuente",
     "by-source": "Por fuente",
     "unified-hint": "Buscar en todas las fuentes",
     "available": "Fuentes disponibles",
@@ -452,6 +457,7 @@
     "music-unsafe": "Este tema no tiene un enlace de audio válido."
   },
   "video": {
+    "internal-only": "Usa el reproductor integrado para este vídeo.",
     "startup": "Inicio",
     "buffered": "Búfer",
     "decoder-drops": "Descartes al decodificar",

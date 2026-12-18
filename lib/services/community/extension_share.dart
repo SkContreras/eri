@@ -32,6 +32,7 @@ class ExtensionShare {
   final Uri? source;
   final String alias;
   final String _script;
+  late final String scriptDigest = _digest(_script);
   final ExtensionAttachment? attachment;
   String? get attachedScript => attachment == null ? null : _script;
 

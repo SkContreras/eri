@@ -1499,6 +1499,11 @@ class VideoPlayerController extends GetxController {
         if (_closing || progressGeneration != _progressLoadGeneration) return;
         playTorrentFile(torrentMediaFileList.first);
       } else {
+        if (dlnaDevice.value != null && EpisodePlaybackOptions.alternateMp4(watchData!.url)) {
+          await disconnectDLNADevice();
+          if (!current()) return;
+          sendMessage(Message(Text('video.internal-only'.i18n)));
+        }
         if (dlnaDevice.value != null) {
           if (_closing) return;
           await connectDLNADevice(dlnaDevice.value!);
@@ -1638,6 +1643,16 @@ class VideoPlayerController extends GetxController {
         (throw StateError('Server unavailable'));
   }
 
+  Future<bool> _openDirect(
+    String url, Map<String, String> headers, bool Function() active,
+    Future<bool> Function(String, Map<String, String>) open,
+  ) async {
+    if (!EpisodePlaybackOptions.alternateMp4(url)) return open(url, headers);
+    final buffer = _buffer;
+    if (buffer == null || !active()) return false;
+    return buffer.openGuardedMp4(url, headers, active: active, open: open);
+  }
+
   Future<bool> _openEpisodeServers(String episodeUrl, int generation, {
     ({Duration position, Duration duration, bool playing})? recovery,
   }) async {
@@ -1697,7 +1712,7 @@ class VideoPlayerController extends GetxController {
               onSeek: _noteQualitySeek, active: active);
         }
 
-        final opened = early == null ? await open(url, headers)
+        final opened = early == null ? await _openDirect(url, headers, active, open)
             : await _buffer!.openAutoHls(url, headers, early.result, active: active, open: open);
         if (!opened || !active()) {
           early?.token.cancel('Stream did not open or selection changed');
@@ -1853,7 +1868,8 @@ class VideoPlayerController extends GetxController {
     for (final item in data.serverChoices.entries) {
       availableServers.putIfAbsent(item.key, () => item.value);
     }
-    if (_nativeStream(data) && (data.browserFallbackUrl != null || data.publicStreams.isNotEmpty)) {
+    if (_nativeStream(data) && ((data.browserFallbackUrl != null && availableServers.isEmpty) ||
+        data.publicStreams.isNotEmpty)) {
       _addPublicServers([data, ...data.publicStreams]);
       if (currentServerName.value.isEmpty) {
         currentServerName.value = availableServers.entries
@@ -2130,7 +2146,7 @@ class VideoPlayerController extends GetxController {
     final opened = useMaster
         ? await _buffer!.openAutoHls(url, headers ?? const {},
             early?.result ?? Future.value(_qualityManifest), active: active, open: open)
-        : await open(url, headers ?? const {});
+        : await _openDirect(url, headers ?? const {}, active, open);
     if (!opened || !active()) {
       early?.token.cancel('Cancelled quality or server change');
       return false;
@@ -2360,6 +2376,10 @@ class VideoPlayerController extends GetxController {
       return;
     }
     final url = watchData!.url;
+    if (EpisodePlaybackOptions.alternateMp4(url)) {
+      sendMessage(Message(Text('video.internal-only'.i18n)));
+      return;
+    }
     final generation = ++_dlnaGeneration;
     _dlnaPoller.stop();
     unawaited(_discord.close());
@@ -2432,6 +2452,8 @@ class VideoPlayerController extends GetxController {
   // Dart maneja EHOSTUNREACH (errno 113) limpiamente;
   // libmpv/libavformat tienen un bug que causa SIGSEGV con ese errno.
   Future<bool> _isHostReachable(String url) async {
+    // The guarded media session performs the actual pinned TLS connection.
+    if (EpisodePlaybackOptions.alternateMp4(url)) return true;
     try {
       final uri = Uri.parse(url);
       if (!uri.hasAuthority || uri.host.isEmpty) return true;

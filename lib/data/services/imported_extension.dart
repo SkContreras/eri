@@ -45,11 +45,16 @@ class ImportedExtension {
     extension.url = null;
   }
 
+  static bool playable(ExtensionBangumiWatch item) =>
+      web(item.url) ||
+      (item.type == ExtensionWatchBangumiType.mp4 &&
+          EpisodePlaybackOptions.alternateMp4(item.url));
+
   static void validatePlayback(ExtensionBangumiWatch watch) {
     for (final item in [watch, ...watch.downloadAlternatives]) {
       final headers = item.headers ?? const <String, String>{};
       // Some readers return an unavailable primary with playable alternatives.
-      if (!web(item.url) &&
+      if (!(identical(item, watch) ? playable(item) : web(item.url)) &&
           !(item.url.startsWith('error://') &&
               EpisodePlaybackOptions.delivery(item) ==
                   EpisodeDelivery.alternatives)) {

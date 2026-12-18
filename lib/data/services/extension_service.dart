@@ -535,6 +535,7 @@ async function stringify(callback) {
             sendMessage("log", JSON.stringify([message.toString()]));
           };
           class Extension {
+            get supportsGuardedMp4() { return true; }
             package = ${jsonEncode(extension.package)};
             name = ${jsonEncode(extension.name)};
             // 在 load 中注册的 keys
@@ -924,6 +925,9 @@ async function stringify(callback) {
       switch (extension.type) {
         case ExtensionType.bangumi:
           final result = ExtensionBangumiWatch.fromJson(data);
+          if (forDownload && EpisodePlaybackOptions.alternateMp4(result.url)) {
+            return null;
+          }
           if (publicOnly) ImportedExtension.validatePlayback(result);
           if (!forDownload && result.type == ExtensionWatchBangumiType.browser) {
             final resolved = await PublicVideoResolver.resolve(
@@ -934,7 +938,7 @@ async function stringify(callback) {
             if (resolved != null && resolved.type != ExtensionWatchBangumiType.browser) {
               if (publicOnly) {
                 ImportedExtension.validatePlayback(resolved);
-                resolved.publicStreams = resolved.publicStreams.where((w) => ImportedExtension.web(w.url)).toList();
+                resolved.publicStreams = resolved.publicStreams.where(ImportedExtension.playable).toList();
               }
               return resolved;
             }
@@ -949,10 +953,17 @@ async function stringify(callback) {
               alternative.headers ??= Map.of(defaults);
             }
           } else {
+            // A runtime may only fall back to the episode the user opened.
+            if (result.type == ExtensionWatchBangumiType.mp4 &&
+                data['browserFallbackUrl'] == url && ImportedExtension.web(url) &&
+                ImportedExtension.web(extension.webSite) &&
+                Uri.parse(url).origin == Uri.parse(extension.webSite).origin) {
+              result.browserFallbackUrl = url;
+            }
             result.serverChoices = ServerChoices.read(data['serverChoices']);
             EpisodePlaybackOptions.attachAlternatives(result, data['playbackAlternatives']);
             if (publicOnly) {
-              result.publicStreams = result.publicStreams.where((w) => ImportedExtension.web(w.url)).toList();
+              result.publicStreams = result.publicStreams.where(ImportedExtension.playable).toList();
             }
             result.headers ??= await _defaultHeaders;
           }

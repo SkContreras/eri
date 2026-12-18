@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -63,6 +64,8 @@ class _Chat extends Community {
   }
   String? message, script;
   int reads = 0;
+  Completer<void>? pending;
+  bool followup = false;
   @override
   Future<void> sendExtension(
     String target, {
@@ -85,6 +88,13 @@ class _Chat extends Community {
   }) async => {
     'messages': [
       {'id': 47, 'text': message, 'mine': false, 'at': '2026-12-18T01:02:03Z'},
+      if (followup)
+        {
+          'id': 48,
+          'text': 'Hello',
+          'mine': false,
+          'at': '2026-12-18T01:02:05Z',
+        },
     ],
   };
   @override
@@ -94,6 +104,7 @@ class _Chat extends Community {
     expect(target, _friend['code']);
     expect(id, 47);
     reads++;
+    await pending?.future;
     return base64Encode(utf8.encode(script!));
   }
 }
@@ -351,7 +362,16 @@ void main() {
       expect(chat.reads, 0);
       expect(find.text('Review code'), findsOneWidget);
       await tester.ensureVisible(find.text('Install'));
+      chat.pending = Completer<void>();
       await tester.runAsync(() => tester.tap(find.text('Install')));
+      await tester.pump();
+      expect(find.text('Checking…'), findsOneWidget);
+      chat.followup = true;
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      expect(find.text('Hello'), findsOneWidget);
+      expect(find.text('Checking…'), findsOneWidget);
+      await tester.runAsync(() async => chat.pending!.complete());
       await waitFor(find.text('Installed'));
       expect(chat.reads, 1);
       expect(find.text('Installed'), findsOneWidget);
@@ -362,6 +382,36 @@ void main() {
         await ExtensionUtils.setEnabled('studio.orbita', true);
       });
       expect(ExtensionUtils.runtimes['studio.orbita']?.publicOnly, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a different file with the same ID cannot claim to be installed',
+    (tester) async {
+      final incoming = await tester.runAsync(() async {
+        await installLocal(_script);
+        return ExtensionAttachment.describe('$_script\n// changed');
+      });
+      final chat = _Chat()..message = incoming!.message;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Conversation(
+              community: chat,
+              target: _friend,
+              es: false,
+              openProfile: () {},
+              draft: ChatDraft(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('different copy'), findsOneWidget);
+      expect(find.text('Installed'), findsNothing);
+      expect(find.text('Install'), findsNothing);
+      expect(chat.reads, 0);
       await tester.pumpWidget(const SizedBox());
     },
   );

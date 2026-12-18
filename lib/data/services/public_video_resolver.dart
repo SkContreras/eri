@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:html/parser.dart' as html;
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
+import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/data/services/extension_parse_pool.dart';
 import 'package:jiruhub/data/services/extension_parser.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
@@ -85,7 +86,10 @@ class PublicVideoResolver {
     bool active() =>
         cancellation?.cancelled != true && (isActive?.call() ?? true);
     final root = Uri.tryParse(address);
-    if (!active() || root == null || !_web(root)) return null;
+    if (!active() || root == null ||
+        (!_web(root) && !EpisodePlaybackOptions.alternateMp4(address))) {
+      return null;
+    }
     final direct = mediaType(root);
     if (direct != null) {
       return ExtensionBangumiWatch(type: direct, url: address, headers: {});
@@ -339,9 +343,10 @@ class PublicVideoResolver {
       final parsed = Uri.tryParse(raw.trim());
       if (parsed == null) continue;
       final uri = page.resolveUri(parsed);
-      if (uri == page || !_web(uri)) continue;
-      if ((element.localName == 'video' || element.localName == 'source') &&
-          mediaType(uri) == null) {
+      final media = element.localName == 'video' || element.localName == 'source';
+      if (uri == page || (media && mediaType(uri) == null)) continue;
+      if (!_web(uri) && !(media && raw == element.attributes['src'] &&
+          EpisodePlaybackOptions.alternateMp4(uri.toString()))) {
         continue;
       }
       if (element.localName == 'a' &&

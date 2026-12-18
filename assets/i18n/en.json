@@ -115,6 +115,11 @@
     "retry": "Try again",
     "clear-query": "Clear search",
     "discover": "Discover",
+    "collapse-source": "Collapse source",
+    "expand-source": "Expand source",
+    "collapse-all": "Collapse all",
+    "expand-all": "Expand all",
+    "open-source": "Open source",
     "by-source": "By source",
     "unified-hint": "Search across sources",
     "available": "Available sources",
@@ -471,6 +476,7 @@
     "music-unsafe": "This theme has no valid audio link."
   },
   "video": {
+    "internal-only": "Use the built-in player for this video.",
     "startup": "Startup",
     "buffered": "Buffered",
     "decoder-drops": "Decoder drops",

@@ -1468,6 +1468,9 @@ class DetailPageController extends GetxController {
         }
         try {
           if (!targetAvailable() || !current()) return null;
+          if (EpisodePlaybackOptions.alternateMp4(watchData.url)) {
+            throw StateError(FlutterI18n.translate(currentContext, 'video.internal-only'));
+          }
           final delivery = EpisodePlaybackOptions.delivery(watchData);
           if (delivery == EpisodeDelivery.unavailable || delivery == EpisodeDelivery.alternatives) {
             throw StateError('La fuente no entregó un enlace para el reproductor externo.');

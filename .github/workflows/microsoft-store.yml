@@ -35,7 +35,7 @@ jobs:
           Set-Location "$env:RUNNER_TEMP/eri-store"
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          flutter test --no-pub --dart-define=ERI_MICROSOFT_STORE=true --dart-define=ERI_STAGED_ASSETS=true --reporter expanded test/store_sources_test.dart test/extension_attachment_test.dart test/public_video_resolver_test.dart
+          flutter test --no-pub --dart-define=ERI_MICROSOFT_STORE=true --dart-define=ERI_STAGED_ASSETS=true --reporter expanded test/store_sources_test.dart test/extension_attachment_test.dart test/chat_web_link_test.dart test/discover_source_section_test.dart test/guarded_mp4_session_test.dart test/public_video_resolver_test.dart
       - name: Compilar Windows para Microsoft Store
         run: |
           & "$env:RUNNER_TEMP/eri-store/scripts/build-windows.ps1" -MicrosoftStore

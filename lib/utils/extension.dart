@@ -51,6 +51,10 @@ class ExtensionUtils {
   static bool alreadyInstalled(String package) =>
       installedExtensions.keys.any((k) => k.toLowerCase() == package.toLowerCase());
 
+  /// Compare with the indexed local script without reading files during build.
+  static bool matchesInstalledScript(String package, String digest) =>
+      installedExtensions.containsKey(package) && _scriptDigests[package]?.toString() == digest;
+
   static Map<String, ExtensionService> runtimes = {};
   static final installedExtensions = <String, Extension>{};
   static final runtimeChanges = ValueNotifier<int>(0);

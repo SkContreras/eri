@@ -22,6 +22,12 @@ En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o regi
 
 En el chat, las invitaciones muestran una tarjeta de sala privada. Si la enviaste, **Abrir sala** muestra los controles de tu sala activa. Si la recibiste, **Unirse a sala** permite revisar la invitación antes de entrar. La tarjeta oculta el código privado. Los enlaces de Eri a perfiles, amigos, publicaciones, animes y episodios se abren en la aplicación, incluso si el mensaje también contiene texto.
 
+Para una página HTTPS externa, el chat muestra el dominio y la dirección. Puedes copiar el enlace, pulsar **Vista previa** para consultar el título y la miniatura, o elegir **Abrir en el navegador**. Recibir el mensaje y copiar el enlace no contactan con el sitio. Eri muestra hasta tres tarjetas web distintas por mensaje y conserva el resto como texto seleccionable.
+
+La vista previa lee hasta 128 KiB de HTML y admite una imagen JPEG, PNG o WebP de hasta 2 MiB. Puede mostrar solo el título si el sitio carece de una imagen compatible. Eri admite hasta dos redirecciones dentro del mismo origen por recurso. El navegador gestiona sus propias redirecciones cuando decides abrir la página.
+
+Un enlace externo no instala código. Para compartir un lector propio, usa **Extensiones → Compartir con un amigo**. La tarjeta comprueba si la huella coincide con la copia local. Si otra copia usa el mismo identificador, se conserva el archivo instalado.
+
 Para enviar una canción, abre los tres puntos en la cola o en una tarjeta de Música y elige **Compartir**. También puedes usar el botón de compartir del reproductor, el minirreproductor o la ficha. Selecciona a un amigo o elige **Copiar enlace**. La tarjeta **Abrir en Música** consulta el identificador de AnimeThemes con los permisos del destinatario. La reproducción empieza cuando el destinatario la elige.
 
 El [sitio de Eri](https://eri-watch-party.vercel.app/amigos) abre el perfil o tus solicitudes en la aplicación instalada. Los enlaces de perfil incluyen el alias o el código de amistad. **Guarda en privado los códigos de sincronización que empiezan por ERI-P**. Quien tenga un código válido puede acceder a la biblioteca.
@@ -62,7 +68,7 @@ Las descargas anteriores que carecen de clasificación de origen quedan excluida
 ## Pruebas
 
 ```sh
-flutter test test/community_integration_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_wall_test.dart test/community_chat_test.dart test/community_forum_test.dart
+flutter test test/community_integration_test.dart test/community_links_test.dart test/community_ui_test.dart test/community_wall_test.dart test/community_chat_test.dart test/chat_web_link_test.dart test/extension_attachment_test.dart test/community_forum_test.dart
 flutter test test/viewer_panel_test.dart test/discord_playback_test.dart test/discord_ipc_test.dart
 node --test test/watch_party_postgres.test.cjs
 node --test tools/community/test_hub.mjs tools/community/test_forum.mjs tools/watch_party/test_share.mjs tools/watch_party/test_invite.mjs tools/watch_party/test_party_api.mjs tools/profiles/profiles_test.mjs

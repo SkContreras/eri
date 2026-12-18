@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/services/media/episode_hls_adaptation.dart';
+import 'package:jiruhub/services/media/guarded_mp4_session.dart';
 import 'package:jiruhub/services/media/hls_segment_session.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -95,6 +96,34 @@ class EpisodeBufferSession {
   final bool manageCache;
   HlsSourceManifest? _master;
   HlsSegmentSession? _segments;
+  GuardedMp4Session? _mp4;
+
+  Future<bool> openGuardedMp4(
+    String url,
+    Map<String, String> headers, {
+    required bool Function() active,
+    required Future<bool> Function(String, Map<String, String>) open,
+  }) async {
+    final source = _source;
+    bool current() => source == _source && active();
+    GuardedMp4Session? session;
+    var opened = false;
+    try {
+      session = await GuardedMp4Session.bind(url, headers);
+      if (!current()) return false;
+      _mp4 = session;
+      opened = await open(session.url.toString(), const {}) && current();
+      return opened;
+    } catch (_) {
+      return false;
+    } finally {
+      if (!opened && session != null) {
+        if (identical(_mp4, session)) _mp4 = null;
+        await session.close();
+      }
+    }
+  }
+
   final _transferClock = Stopwatch();
 
   // Measure the upstream once for both cache sizing and bitrate selection.
@@ -203,6 +232,9 @@ class EpisodeBufferSession {
     _transferClock
       ..stop()
       ..reset();
+    final media = _mp4;
+    _mp4 = null;
+    if (media != null) unawaited(media.close());
     final session = _segments;
     _segments = null;
     if (session != null) unawaited(session.close());

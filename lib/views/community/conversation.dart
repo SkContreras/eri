@@ -4,6 +4,8 @@ import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/services/community/chat_web_link.dart';
+import 'chat_web_card.dart';
 import 'profile_art.dart';
 import 'shared_anime_card.dart';
 import 'shared_extension_card.dart';
@@ -42,6 +44,19 @@ class _ConversationState extends State<Conversation>
   final _viewport = GlobalKey();
   final _incoming = <int, GlobalKey>{};
   final _seen = <int>{};
+  final _positions = <int, int>{};
+
+  void _setRows(List<Json>? messages) {
+    rows = messages;
+    _positions.clear();
+    if (messages == null) return;
+    for (var i = 0; i < messages.length; i++) {
+      _positions[messages[i]['id'] as int] = messages.length - 1 - i;
+    }
+    _incoming.removeWhere((id, _) => !_positions.containsKey(id));
+    _seen.removeWhere((id) => !_positions.containsKey(id));
+  }
+
   bool _checking = false, _scheduled = false;
   int _quiet = 0;
   String get target => widget.target['code'] as String;
@@ -96,7 +111,7 @@ class _ConversationState extends State<Conversation>
     WidgetsBinding.instance.addObserver(this);
     final state = WidgetsBinding.instance.lifecycleState;
     _visible = state == null || state == AppLifecycleState.resumed;
-    rows = widget.draft.rows;
+    _setRows(widget.draft.rows);
     input.addListener(() => widget.draft.text = input.text);
     _load();
   }
@@ -151,10 +166,8 @@ class _ConversationState extends State<Conversation>
       if (issue != null || result != null) {
         setState(() {
           if (result != null) {
-            draft.rows = rows = result;
-            final ids = result.map((m) => m['id']).toSet();
-            _incoming.removeWhere((id, _) => !ids.contains(id));
-            _seen.removeWhere((id) => !ids.contains(id));
+            draft.rows = result;
+            _setRows(result);
           }
           issue = null;
         });
@@ -224,30 +237,56 @@ class _ConversationState extends State<Conversation>
       yield SharedLinkCard(link: destination, mine: mine, es: widget.es);
       return;
     }
-    // A caption may accompany one or more links. Match whole tokens only,
-    // preserving prose and unrelated URLs without opening a browser.
+    // Typed destinations always take precedence. Unknown scripts, invalid
+    // invitations and arbitrary schemes stay selectable text.
     var offset = 0;
+    final webLinks = <Uri>{};
     for (final token in RegExp(r'\S+').allMatches(message)) {
-      final value = token[0]!;
+      var value = token[0]!;
       if (!value.startsWith('https://') && !value.startsWith('sameeri://')) {
         continue;
       }
-      final link = EriLink.parseChat(value);
-      if (link == null && !ExtensionShare.isReference(value)) continue;
+      var link = EriLink.parseChat(value);
+      var extension = ExtensionShare.isReference(value);
+      if (link == null && !extension) {
+        // A trailing comma or full stop is often part of the caption.
+        final trimmed = value.replaceFirst(RegExp(r'[.,!;]+$'), '');
+        if (trimmed != value) {
+          link = EriLink.parseChat(trimmed);
+          extension = ExtensionShare.isReference(trimmed);
+          if (link != null || extension || !value.contains(RegExp(r'[?#]'))) {
+            value = trimmed;
+          }
+        }
+      }
+      final Widget card;
+      if (link != null) {
+        card = SharedLinkCard(link: link, mine: mine, es: widget.es);
+      } else if (extension) {
+        card = SharedExtensionCard(
+          key: ValueKey((id, token.start, value)),
+          wire: value,
+          mine: mine,
+          es: widget.es,
+        );
+      } else {
+        final web = ChatWebLink.parse(value);
+        if (web == null || webLinks.length >= 3 || !webLinks.add(web.uri)) {
+          continue;
+        }
+        card = ChatWebCard(
+          key: ValueKey((widget.community.code, target, id, web.uri)),
+          link: web,
+          es: widget.es,
+        );
+      }
       final before = message.substring(offset, token.start).trim();
       if (before.isNotEmpty) yield plain(before);
       yield Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: link == null
-            ? SharedExtensionCard(
-                key: ValueKey(value),
-                wire: value,
-                mine: mine,
-                es: widget.es,
-              )
-            : SharedLinkCard(link: link, mine: mine, es: widget.es),
+        child: card,
       );
-      offset = token.end;
+      offset = token.start + value.length;
     }
     final rest = offset == 0 ? message : message.substring(offset).trim();
     if (rest.isNotEmpty) yield plain(rest);
@@ -295,6 +334,10 @@ class _ConversationState extends State<Conversation>
                     reverse: true,
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                     itemCount: rows!.length,
+                    // New messages shift every visible index in a reversed list.
+                    // Preserve pending installations and previews by message ID.
+                    findChildIndexCallback: (key) =>
+                        key is ValueKey<int> ? _positions[key.value] : null,
                     itemBuilder: (context, i) {
                       final row = rows![rows!.length - 1 - i];
                       final mine = row['mine'] == true;
@@ -309,16 +352,17 @@ class _ConversationState extends State<Conversation>
                           ? null
                           : TimeOfDay.fromDateTime(time).format(context);
                       return Align(
-                        key: mine
-                            ? null
-                            : _incoming.putIfAbsent(
-                                row['id'] as int,
-                                () => GlobalKey(),
-                              ),
+                        key: ValueKey(row['id'] as int),
                         alignment: mine
                             ? Alignment.centerRight
                             : Alignment.centerLeft,
                         child: FractionallySizedBox(
+                          key: mine
+                              ? null
+                              : _incoming.putIfAbsent(
+                                  row['id'] as int,
+                                  () => GlobalKey(),
+                                ),
                           widthFactor: .87,
                           alignment: mine
                               ? Alignment.centerRight

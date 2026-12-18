@@ -14,6 +14,25 @@ abstract final class EpisodePlaybackOptions {
         !uri.authority.contains('@') && !RegExp(r'[\s\\]').hasMatch(value);
   }
 
+  /// A narrow exception for progressive video. Never use for navigation,
+  /// extension requests, playlists, downloads, or arbitrary server URLs.
+  static bool alternateMp4(String value) {
+    if (value.length > 8192 || !value.startsWith('https://') ||
+        RegExp(r'[\x00-\x20\x7f"\\]').hasMatch(value)) {
+      return false;
+    }
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.port != 183 ||
+        uri.hasFragment || uri.authority.contains('@') ||
+        !uri.path.toLowerCase().endsWith('.mp4')) {
+      return false;
+    }
+    final host = uri.host;
+    return host.length <= 253 &&
+        RegExp(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$').hasMatch(host) &&
+        !const ['.local', '.localhost', '.lan', '.home', '.internal', '.arpa'].any(host.endsWith);
+  }
+
   static Map<String, String> serverMap(String? encoded) {
     if (encoded == null || encoded.isEmpty) return {};
     try {

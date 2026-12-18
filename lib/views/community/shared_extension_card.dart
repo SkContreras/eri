@@ -519,18 +519,31 @@ class _SharedExtensionCardState extends State<SharedExtensionCard> {
       final colors = theme.colorScheme;
       final package = card?.extension.package ?? draft!.identifier;
       if (ExtensionUtils.alreadyInstalled(package)) {
-        final active = ExtensionUtils.isEnabled(package);
+        final matches = ExtensionUtils.matchesInstalledScript(
+          package,
+          draft?.digest ?? card!.scriptDigest,
+        );
+        final active = matches && ExtensionUtils.isEnabled(package);
         return Row(
           children: [
             Icon(
-              active ? Icons.check_circle_rounded : Icons.pause_circle_outline,
+              !matches
+                  ? Icons.info_outline_rounded
+                  : active
+                  ? Icons.check_circle_rounded
+                  : Icons.pause_circle_outline,
               color: colors.secondary,
               size: 18,
             ),
             const SizedBox(width: 7),
             Flexible(
               child: Text(
-                active
+                !matches
+                    ? t(
+                        'Ya tienes otra copia de esta extensión. Se conserva tu archivo.',
+                        'You have a different copy of this extension. Your file is unchanged.',
+                      )
+                    : active
                     ? t('Ya instalada', 'Installed')
                     : t(
                         'Ya instalada. Actívala en Extensiones.',

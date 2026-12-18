@@ -26,6 +26,7 @@ import 'discover_grid_layout.dart';
 import 'discover_glass_theme.dart';
 import 'discover_lighting.dart';
 import 'discover_motion.dart';
+import 'discover_source_section.dart';
 import 'discover_effects.dart';
 
 const _muted = DiscoverGlassTheme.muted;
@@ -84,6 +85,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   int? year;
   CatalogOrder order = CatalogOrder.relevance;
   bool bySource = false, filtersOpen = false, preferencesOpen = false;
+  final _collapsedSources = <String>{};
   bool _opening = false;
   final scroll = ScrollController();
   final _catalogCache = CatalogResultsCache();
@@ -377,7 +379,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     },
   );
 
-  Widget _header(double width, ColorScheme scheme) {
+  Widget _header(double width, ColorScheme scheme, List<SearchResult> sources) {
+    final packages = sources.map((s) => s.runitme.extension.package);
+    final allCollapsed = bySource && packages.every(_collapsedSources.contains);
     final types = Wrap(spacing: 8, runSpacing: 6, children: [
       for (final choice in const <ExtensionType?, String>{
         null: 'search.all', ExtensionType.bangumi: 'extension-type.video',
@@ -393,6 +397,16 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
             filtersOpen = !filtersOpen;
             if (filtersOpen) preferencesOpen = false;
           }), icon: Icons.tune_rounded),
+      if (bySource && sources.length > 1)
+        _pill((allCollapsed ? 'search.expand-all' : 'search.collapse-all').i18n, false, () {
+          setState(() {
+            if (allCollapsed) {
+              _collapsedSources.removeAll(packages);
+            } else {
+              _collapsedSources.addAll(packages);
+            }
+          });
+        }, icon: allCollapsed ? Icons.unfold_more_rounded : Icons.unfold_less_rounded),
       _pill('search.by-source'.i18n, bySource, () => setState(() => bySource = !bySource),
         icon: Icons.layers_outlined),
     ]);
@@ -604,6 +618,33 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     }, childCount: groups.length, addAutomaticKeepAlives: false),
   );
 
+  Widget _sourceSection(SearchResult source, List<CatalogDisplayGroup>? groups,
+      SliverGridDelegate delegate, double inset) {
+    final extension = source.runitme.extension;
+    final package = extension.package;
+    return DiscoverSourceSection(
+      key: ValueKey(package),
+      package: package,
+      name: extension.name,
+      count: groups?.length ?? 0,
+      inset: inset,
+      expanded: !_collapsedSources.contains(package),
+      toggle: () => setState(() {
+        if (!_collapsedSources.remove(package)) _collapsedSources.add(package);
+      }),
+      open: () {
+        if (_allowed(extension)) widget.onSource(package);
+      },
+      body: groups != null && groups.isNotEmpty
+          ? SliverPadding(padding: EdgeInsets.fromLTRB(inset, 0, inset, 12), sliver: _grid(groups, delegate))
+          : source.completed && source.error == null
+              ? SliverToBoxAdapter(child: Padding(
+                  padding: EdgeInsets.fromLTRB(inset + 12, 0, inset, 12),
+                  child: Text('common.no-result'.i18n, style: const TextStyle(color: _muted))))
+              : const SliverToBoxAdapter(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final changes = widget.accessChanges;
@@ -686,7 +727,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           return CustomScrollView(controller: scroll, scrollCacheExtent: ScrollCacheExtent.pixels(_effects.cacheExtent), slivers: [
             SliverPadding(padding: EdgeInsets.fromLTRB(inset, 14, inset, 12), sliver: SliverToBoxAdapter(
               child: _themedControls(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Builder(builder: (context) => _header(width, Theme.of(context).colorScheme)),
+                Builder(builder: (context) => _header(width, Theme.of(context).colorScheme, sources)),
                 if (_hasPreferences && preferencesOpen) _preferencePanel(),
                 if (widget.onEpisodeEngineChanged!=null&&!widget.episodeEngineEnabled&&
                     (widget.type==null||widget.type==ExtensionType.bangumi))
@@ -753,19 +794,8 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
               SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset),
                 sliver: _grid(projection.groups, delegate))
             else
-              for (final source in sources) ...[
-                  SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset), sliver: SliverToBoxAdapter(
-                    child: Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-                      onPressed: () {
-                         if (_allowed(source.runitme.extension)) widget.onSource(source.runitme.extension.package);
-                       },
-                      label: Text(source.runitme.extension.name), icon: const Icon(Icons.chevron_right))))),
-                  if (sections[source.runitme.extension.package] case final groups?)
-                    SliverPadding(padding: EdgeInsets.fromLTRB(inset, 0, inset, 12), sliver: _grid(groups, delegate))
-                  else if (source.completed && source.error == null)
-                    SliverPadding(padding: EdgeInsets.fromLTRB(inset + 12, 0, inset, 12),
-                      sliver: SliverToBoxAdapter(child: Text('common.no-result'.i18n, style: const TextStyle(color: _muted)))),
-                ],
+              for (final source in sources)
+                _sourceSection(source, sections[source.runitme.extension.package], delegate, inset),
             if (hasMore)
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(16),
                 child: Center(child: OutlinedButton(onPressed: canLoadMore ? widget.onMore : null,

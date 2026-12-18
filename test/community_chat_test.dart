@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/community/conversation.dart';
+import 'package:jiruhub/views/community/chat_web_card.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 
@@ -206,6 +207,36 @@ void main() {
         if (kind == EriDestination.music) expect(result.musicId, 123);
         if (kind == EriDestination.anime) expect(result.episode, 4);
       }
+    },
+  );
+
+  testWidgets(
+    'external cards keep typed invitations, captions and installation separate',
+    (tester) async {
+      const site = 'https://studio.example.org/series';
+      const script = 'https://studio.example.org/reader.js';
+      final room = PartyInvite.internet(newPartyKey());
+      final chat = _Chat()
+        ..messages = [
+          {..._row(1), 'text': 'Mira $site, sala ${room.shareable} y $script'},
+        ];
+      await tester.pumpWidget(_view(chat, ChatDraft()));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatWebCard), findsOneWidget);
+      expect(find.text('Mira'), findsOneWidget);
+      expect(find.text(site), findsOneWidget);
+      expect(find.text('Vista previa'), findsOneWidget);
+      expect(find.text('Abrir en el navegador'), findsOneWidget);
+      expect(find.text('Unirse a sala'), findsOneWidget);
+      expect(find.textContaining(room.room), findsNothing);
+      expect(find.text('Instalar'), findsNothing);
+      expect(find.text('y $script'), findsOneWidget);
+      final card = tester.state(find.byType(ChatWebCard));
+      chat.messages.add(_row(2));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(ChatWebCard)), same(card));
+      await tester.pumpWidget(const SizedBox());
     },
   );
 

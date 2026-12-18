@@ -2,20 +2,28 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/extensiones.md">Añadir extensiones</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
 
 ## Descargas de escritorio
 
 **[Sameeri para Windows y Linux](https://github.com/SkContreras/eri/releases/latest)** incluye extensiones, descargas y el actualizador de escritorio. Aquí encontrarás las instrucciones para esta edición.
 
-El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas. Puedes añadir un catálogo autorizado por URL o crear una fuente a partir de una plantilla genérica.
+El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
+## Añadir extensiones
+
+- **Por chat**, comprueba quién te envió la tarjeta. Puedes pulsar **Revisar código** antes de **Instalar**.
+- **Con una web o un vídeo**, abre **Extensiones → Agregar fuente** y pega la URL de un catálogo público, un vídeo MP4 o una lista HLS.
+- **Con un archivo `.js`**, abre **Extensiones → Importar archivo JavaScript**. Elige el archivo local o importa su URL HTTPS directa.
+
+Si publicas tus propias series, consulta la [guía para crear y compartir extensiones](docs/extensiones.md). Incluye un [ejemplo con dos temporadas](docs/ejemplos/mi-estudio.js) y un [prompt para adaptar el lector a tu web](docs/prompt-extension.txt).
+
 ## De la búsqueda al siguiente episodio
 
-1. En **Descubrir**, escribe un título y filtra por formato o fuente. Para añadir un sitio compatible, abre **Extensiones → Agregar fuente** y [pega su dirección](docs/url-source-imports.md).
+1. En **Descubrir**, escribe un título y filtra por formato o fuente.
 2. Abre la ficha para elegir temporada, consultar episodios o guardar la serie en **Mi biblioteca**. Puedes ocultar las miniaturas que revelen detalles de la historia.
 3. Vuelve a **Inicio → Continuar viendo** para retomar la reproducción. Si la fuente cambió y Sameeri no puede confirmar el episodio, te llevará a la ficha para elegirlo.
 
@@ -24,7 +32,7 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 ## Cambios en 0.1.20
 
 - **Para ti** muestra la ficha al seleccionar una portada. Puedes consultar la sinopsis mientras se buscan episodios o agregar tu primera fuente sin perder el título.
-- En la [edición Store](docs/microsoft-store.md), pulsa **Instalar** en una tarjeta compatible de escritorio para descargar desde GitHub la versión exacta que compartió tu amigo. Eri verifica el archivo antes de activarlo. También puedes usar una extensión verificada al [agregar una fuente](docs/url-source-imports.md) desde su página principal.
+- Desde la compilación 19 puedes [compartir tu archivo JavaScript por chat](docs/extensiones.md#compartir-por-chat) sin publicarlo en GitHub. En ambas ediciones, el destinatario puede revisar el código e instalarlo desde la tarjeta. Eri verifica la integridad del archivo antes de guardarlo.
 - El reproductor reconoce más listas de servidores y busca vídeo HLS y MP4 antes de mostrar el reproductor web.
 - En **Ajustes → Cuentas vinculadas → TMDB**, pulsa **Usar Eri** para activar la información de las series. Si prefieres usar tu propia clave, puedes guardarla en **Avanzado → Integraciones**.
 
@@ -46,7 +54,7 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 - La **[página del episodio](docs/reproduccion-0.1.17.md)** reúne el reproductor, las fuentes, los capítulos vistos y los comentarios. AniSkip ofrece saltos con una cuenta de cinco segundos que puedes cancelar. Puedes ajustar cada automatismo en **Ajustes → Reproducción y lectura**.
 - La **[biblioteca de música](docs/anime-detail-music.md)** incluye galerías de AnimeThemes, temporada actual, artistas, estudios, canciones relacionadas, listas y favoritos. Al cambiar de pestaña puedes seguir con vídeo flotante o solo audio, o pausar la música. Si AnimeThemes tarda, Eri consulta el respaldo y conserva las canciones reproducibles.
 - Puedes abrir la **ficha del anime** desde una canción o un mensaje, compartirla en tu biografía y acceder a las plataformas oficiales disponibles. Las salas separan las acciones de unirse y crear.
-- Puedes **[compartir extensiones](docs/extension-engine.md#compartir-extensiones)** del catálogo y fuentes públicas creadas en Eri. La compilación 19 también permite enviar un archivo JavaScript propio sin publicarlo en GitHub.
+- Puedes **[compartir extensiones](docs/extension-engine.md#compartir-extensiones)** del catálogo y fuentes públicas creadas en Eri.
 - **Favoritos y progreso** siguen la temporada elegida. Quitar una temporada conserva las demás. Si falta el identificador, puedes confirmar el vínculo con AniList antes de agrupar las tarjetas.
 - **Inicio, Descubrir e Historial** respetan los vínculos manuales y distinguen temporadas. La vista previa y el clic usan las mismas reglas de selección. El filtro «En curso» conserva las temporadas pendientes.
 - **Descargas y reproducción** conservan el avance parcial si falta espacio al reanudar. Las mediciones recientes vuelven a influir en la selección de fuentes.
