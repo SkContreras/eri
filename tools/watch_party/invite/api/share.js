@@ -1,4 +1,4 @@
-import { animeLink, releases } from '../links.js';
+import { animeLink } from '../links.js';
 
 // An external link is a hand-off only. Never load post content, account info
 // or a remote image for a crawler, and never redirect automatically.
@@ -31,6 +31,7 @@ export function GET(request) {
     href = 'sameeri://post/' + post[1];
   }
   if (href?.length > 620) href = null;
+  const action = !href || post ? 'Abrir en Eri' : anime[2] ? 'Ver episodio en Eri' : 'Ver anime en Eri';
   const heading = !href ? 'Enlace no válido' : post ? 'Publicación de la comunidad'
     : anime[2] ? 'Episodio ' + anime[2] : 'Anime compartido';
   const safe = value => value.replaceAll('&','&amp;').replaceAll('<','&lt;')
@@ -45,8 +46,11 @@ export function GET(request) {
   <img class="invite-hero" src="/images/city.webp" alt=""><section class="invite-info">
   <span class="eyebrow">Comunidad · Eri</span><h1>${heading}</h1>
   ${href ? `<p>${anime ? safe([...title].slice(0,130).join('')) : 'Abre Eri con tu perfil de Comunidad para leer el debate.'}</p>
-  <a class="button solid launch" href="${safe(href)}">Abrir en Eri ↗</a>` : ''}
-  <p><a class="link" href="${releases}">Descargar Eri</a></p>
+  <div class="hero-actions">
+    <a class="button solid launch" href="${safe(href)}">${action} ↗</a>
+    ${anime?.[2] ? `<a class="button quiet" href="${safe(link)}">Ver anime</a>` : ''}
+  </div>` : ''}
+  <p class="small">¿Aún no tienes Eri? <a class="link" href="/instalar" rel="noreferrer">Instalar Eri</a></p>
   </section></div></main></body></html>`;
   return new Response(html,{status:href?200:404,headers:{'Content-Type':'text/html; charset=utf-8',
     'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer'}});

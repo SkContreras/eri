@@ -3,6 +3,7 @@ import { readFile, mkdir, cp, writeFile, rm, copyFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { installation } from './invite/lib/install.js';
 import { page } from './invite/lib/page.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -14,6 +15,7 @@ await rm(out, { force: true, recursive: true });
 await mkdir(to(''), { recursive: true });
 await cp(files, out, { recursive: true });
 await Promise.all([
+  writeFile(join(out, 'instalar.html'), installation(process.env.ERI_DISCORD_READY === '1')),
   writeFile(join(out, 'sala.html'), page('room')),
   writeFile(join(out, 'amigos.html'), page('friends')),
   copyFile(join(assets, 'welcome.webp'), to('welcome.webp')),

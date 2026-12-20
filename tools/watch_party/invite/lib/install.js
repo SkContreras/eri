@@ -1,0 +1,59 @@
+import { installer, releases, store } from '../links.js';
+import { addDiscord } from './discord.js';
+
+// An installation is always a deliberate click. No external scripts,
+// analytics or redirects run on pages that can receive invitation links.
+export function installation(discordReady = false) {
+  return `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10101b">
+  <meta name="referrer" content="no-referrer">
+  <title>Descargar Eri para Windows y Linux</title>
+  <meta name="description" content="Instala Eri, añade tus fuentes y disfruta del anime con tus amigos en una sala sincronizada.">
+  <meta property="og:title" content="Eri · Anime en compañía">
+  <meta property="og:image" content="https://eri-watch-party.vercel.app/images/invite.jpg">
+  <meta property="og:description" content="Descarga Eri para Windows o Linux y únete a una sala desde Discord.">
+  <link rel="icon" href="/images/eri.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="landing">
+  <header class="shell top">
+    <a class="brand" href="/" aria-label="Eri, inicio"><img src="/mark.svg" width="43" height="24" alt="">eri</a>
+    <a class="link" href="/">Explorar el catálogo ↗</a>
+  </header>
+  <main class="shell setup">
+    <div class="invite-card">
+      <img class="invite-hero" src="/images/coast.webp" alt="">
+      <section class="invite-info">
+        <span class="eyebrow"><i></i>Aplicación de escritorio</span>
+        <h1>Descarga <em>Eri para Windows</em></h1>
+        <p>Instala Eri, añade tus fuentes de vídeo y comparte el episodio con tus amigos.</p>
+        <div class="hero-actions">
+          <a class="button solid" href="${installer}" rel="noreferrer" id="windows">
+            <svg class="icon" aria-hidden="true"><use href="/icons.svg#download"/></svg>Descargar para Windows</a>
+          <a class="link" href="${store.replaceAll('&','&amp;')}" rel="noreferrer" id="store">Microsoft Store ↗</a>
+        </div>
+        <p class="small">Microsoft proporciona el instalador web (.exe). Si la descarga falla, abre la ficha de la tienda.</p>
+      </section>
+    </div>
+    <div class="setup-options">
+      <section>
+        <h2>Linux y otras versiones</h2>
+        <p>Elige el kit de Linux, el instalador clásico de Windows o la edición portátil.</p>
+        <a class="link" href="${releases}" rel="noreferrer" id="releases">Ver descargas en GitHub ↗</a>
+      </section>
+      <section id="discord">
+        <h2>Eri en Discord</h2>
+        ${discordReady ? `<p>Usa <strong>/eri</strong> para buscar un anime, abrir un episodio o consultar cómo entrar a una sala.</p>
+        <a class="button quiet" href="${addDiscord.replaceAll('&','&amp;')}" rel="noreferrer">Añadir a Discord ↗</a>` :
+        `<p>Activa la actividad de Discord en los ajustes de Eri para compartir lo que ves desde el reproductor.</p>
+        <a class="link" href="/sala">Abrir una invitación ↗</a>`}
+      </section>
+    </div>
+  </main>
+</body>
+</html>`;
+}

@@ -1,4 +1,4 @@
-import { origin, profileName, releases } from '../links.js';
+import { origin, profileName } from '../links.js';
 const nameFor = (name) => (/^[A-F0-9]{12}$/.test(name) ? 'este perfil' : '@' + name);
 export function page(kind, raw = '') {
   const name = profileName(raw);
@@ -12,7 +12,7 @@ export function page(kind, raw = '') {
         ? 'Encuentra a tus amigos en Eri'
         : 'Enlace no válido · Eri';
   const description = party
-    ? 'Abre la sala privada en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.'
+    ? 'Abre la sala en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.'
     : 'Abre el perfil en Eri para ver sus animes favoritos y enviar una solicitud de amistad.';
   const path = party ? '/sala' : name ? '/u/' + name : '/amigos';
   return `<!doctype html>
@@ -61,14 +61,14 @@ export function page(kind, raw = '') {
           ${
             party
               ? `<button id="copy" class="button quiet" type="button">Copiar invitación</button>
-          <details><summary>Usar el código en una versión anterior</summary><label for="code">Código de la sala</label><input id="code" autocomplete="off" readonly></details>`
+          <details id="legacy"><summary>Usar el código en una versión anterior</summary><label for="code">Código de la sala</label><input id="code" autocomplete="off" readonly></details>`
               : '<a class="button quiet" href="/amigos">Buscar otro perfil</a>'
           }
         </div>
         ${party ? '' : '<a class="link manage" href="sameeri://amigos/">Abrir mis solicitudes en Eri ↗</a>'}
         <div id="notice" role="status" aria-live="polite"></div>
-        <p class="small">${party ? 'Comparte este enlace solo con quienes quieras invitar.' : 'Las solicitudes se confirman en la aplicación de escritorio.'}</p>
-        <p class="small">¿Todavía no tienes Eri? <a href="${releases}" rel="noreferrer">Descargar para Windows o Linux</a></p>
+        <p class="small" id="hint">${party ? 'Comparte este enlace solo con quienes quieras invitar.' : 'Las solicitudes se confirman en la aplicación de escritorio.'}</p>
+        <p class="small">¿Todavía no tienes Eri? <a href="/instalar" rel="noreferrer">Descargar para Windows o Linux</a></p>
         <noscript>Activa JavaScript o abre el enlace directamente en Eri.</noscript>
       </section>
     </div>

@@ -43,7 +43,7 @@ const policy = JSON.parse(await read('vercel.json')).headers[0].headers
 function html(text) {
   return text
     .replace(/<head>/, '<head>\n    <meta http-equiv="Content-Security-Policy" content="' + policy + '">')
-    .replace(/(href|src)="\/(listas|sala|amigos|extensiones)"/g, '$1="' + base + '$2/"')
+    .replace(/(href|src)="\/(listas|sala|amigos|extensiones|instalar)"/g, '$1="' + base + '$2/"')
     .replace(/(href|src)="\/(?!eri\/)/g, '$1="' + base)
     .replaceAll(origin + '/images/', site + 'images/')
     .replaceAll(origin + '/sala"', site + 'sala/"')
@@ -57,7 +57,7 @@ await write('index.html', index);
 await write('extensiones/index.html', html(await read('extensions.html')));
 await write('extensions.css', rewrite(await read('extensions.css'), [['url(/fonts/', 'url(' + base + 'fonts/']]));
 await write('listas/index.html', index);
-for (const route of ['sala', 'amigos']) {
+for (const route of ['sala', 'amigos', 'instalar']) {
   await write(route + '/index.html', html(await read(route + '.html')));
 }
 await write('style.css', rewrite(await read('style.css'), [['url(/fonts/', 'url(' + base + 'fonts/']]));

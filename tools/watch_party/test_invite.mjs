@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { GET } from './invite/api/profile.js';
 import { page } from './invite/lib/page.js';
-import { roomCode, profileName, origin, animeLink } from './invite/links.js';
+import { roomCode, lobbyMode, profileName, origin, animeLink } from './invite/links.js';
 import { catalogue, record, posterUrl, selection, selectionFor } from './invite/catalog.js';
 
 const code = 'ERI2.' + 'A'.repeat(32);
@@ -39,6 +39,7 @@ function browser(fragment, deny = false) {
   let copied;
   runInNewContext(source, {
     profileName,
+    lobbyMode,
     roomCode,
     origin,
     location,

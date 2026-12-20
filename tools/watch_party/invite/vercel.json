@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/instalar",
+      "destination": "/instalar.html"
+    },
+    {
       "source": "/extensiones",
       "destination": "/extensions.html"
     },
