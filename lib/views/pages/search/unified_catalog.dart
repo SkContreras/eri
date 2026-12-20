@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
@@ -720,7 +721,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       child: DiscoverGlassPanel(ambient: _ambient, child: LayoutBuilder(
         builder: (context, box) {
           final layout = DiscoverGridLayout.resolve(box.maxWidth,
-            textScaler: MediaQuery.textScalerOf(context));
+            preferredColumns: CatalogDensity.of(context), textScaler: MediaQuery.textScalerOf(context));
           final inset = layout.inset;
           final width = layout.contentWidth;
           final delegate = layout.delegate;

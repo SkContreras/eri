@@ -44,6 +44,15 @@ extension _SettingsNavigation on _SettingsPageState {
         ],
       ),
       SettingsCategory(
+        'appearance',
+        _t('Apariencia', 'Appearance'),
+        Icons.palette_outlined,
+        () => [AppearanceSettings(es: _spanish)],
+        group: preferences,
+        description: _t('Columnas del catálogo y paleta de colores', 'Catalog columns and color palette'),
+        keywords: 'personalización acento colores cuadrícula densidad portadas columns grid colors customization',
+      ),
+      SettingsCategory(
         'playback',
         _t('Reproducción', 'Playback'),
         Icons.play_circle_outline_rounded,
@@ -118,8 +127,8 @@ extension _SettingsNavigation on _SettingsPageState {
         () => [ProfileSettings(es: _spanish)],
         group: personal,
         description: _t(
-          'Perfil local, biblioteca cifrada y dispositivos',
-          'Local profile, sync and devices',
+          'Perfil y biblioteca de tu cuenta',
+          'Profile and account library',
         ),
         keywords:
             'nombre color avatar crear editar transferencia código privado biblioteca cifrada encrypted library device pairing profile',

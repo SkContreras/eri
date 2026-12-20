@@ -274,14 +274,18 @@ class CommunitySettings extends StatelessWidget {
     final service = AccountPreferences.shared;
     return ListenableBuilder(
       listenable: service,
-      builder: (context, _) => SwitchListTile(
+      builder: (context, _) => ListTile(
         contentPadding: EdgeInsets.zero,
-        title: Text(t('Guardar en mi cuenta', 'Save to my account')),
-        value: service.enabled,
+        leading: Icon(
+          service.otherOwner || service.failed
+              ? Icons.cloud_off_outlined
+              : Icons.cloud_done_outlined,
+        ),
+        title: Text(t('Guardado automático', 'Automatic saving')),
         subtitle: Text(
           service.otherOwner
               ? t(
-                  'Este perfil está asociado a otra cuenta. Crea otro perfil en Ajustes → Perfiles.',
+                  'Este perfil pertenece a otra cuenta. Crea otro en Ajustes → Perfiles para usar esta sesión.',
                   'This profile belongs to another account. Create a new one under Profiles.',
                 )
               : service.failed
@@ -289,29 +293,22 @@ class CommunitySettings extends StatelessWidget {
                   'No se pudo actualizar. Eri volverá a intentarlo automáticamente.',
                   'Could not update. Eri will retry automatically.',
                 )
+              : service.paused
+              ? t(
+                  'Has pausado los ajustes y servicios. Tu biblioteca se sigue guardando.',
+                  'Preferences and services are paused. Your library is still saved.',
+                )
               : t(
-                  'Ajustes, servicios vinculados y extensiones oficiales instaladas. Las descargas se quedan en este equipo.',
-                  'Preferences, linked services and installed official extensions. Downloads stay on this device.',
+                  'Tus ajustes, servicios vinculados y extensiones oficiales se guardan en tu cuenta. Las descargas se quedan en este equipo.',
+                  'Preferences, linked services and official extensions are saved to your account. Downloads stay on this device.',
                 ),
         ),
-        onChanged: service.otherOwner || c.busy
-            ? null
-            : (save) async {
-                if (!save) {
-                  await service.pause();
-                  return;
-                }
-                if (await confirm(
-                  context,
-                  t('Guardar en mi cuenta', 'Save to my account'),
-                  t(
-                    'Eri guardará automáticamente tus ajustes y la lista de extensiones oficiales de este equipo. Los accesos a AniList, TMDB y AnimeThemes se cifran en Supabase Vault. Los equipos que conectes podrán usarlos. Si ya hay datos en tu cuenta, tendrán prioridad. Al cerrar sesión se detiene el guardado y se conserva el perfil local.',
-                    'Eri will automatically save preferences and official extensions on this device. AniList, TMDB and AnimeThemes access is encrypted in Supabase Vault and available to linked devices. Existing account data takes priority. Signing out stops saving and keeps your local profile.',
-                  ),
-                )) {
-                  await service.enable(owner);
-                }
-              },
+        trailing: service.paused && !service.otherOwner
+            ? TextButton(
+                onPressed: () => service.enable(owner),
+                child: Text(t('Reanudar', 'Resume')),
+              )
+            : null,
       ),
     );
   }
@@ -321,8 +318,8 @@ class CommunitySettings extends StatelessWidget {
     title: t('Cuenta de Eri', 'Eri account'),
     subTitle: c.provider == null
         ? t(
-            'Usa la misma cuenta en la web y en la aplicación. Las descargas siempre se quedan en este equipo.',
-            'Use the same account on the web and in the app. Downloads stay on this device.',
+            'Al iniciar sesión se guardan tu biblioteca, ajustes y extensiones. Los accesos a AniList, TMDB y AnimeThemes se cifran en Supabase Vault y estarán disponibles en tus dispositivos. Las descargas se quedan en este equipo.',
+            'Signing in saves your library, preferences and extensions. AniList, TMDB and AnimeThemes access is encrypted in Supabase Vault for your devices. Downloads stay here.',
           )
         : t(
             'Sesión con ${c.provider}. La actividad de Discord se configura por separado.',

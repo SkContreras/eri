@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -10,6 +11,13 @@ Future<void> openFavorite(
   Favorite item,
   FavoriteReleases releases,
 ) async {
+  if (item.package == 'eri.anilist') {
+    final id = int.tryParse(
+      Uri.tryParse(item.url)?.pathSegments.lastOrNull ?? '',
+    );
+    await SearchPage.openWork(item.title, type: item.type, mediaId: id);
+    return;
+  }
   final target = await releases.availableDestination(item);
   if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
   if (target != null) {

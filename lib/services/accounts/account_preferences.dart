@@ -111,6 +111,7 @@ class AccountPreferences extends ChangeNotifier with WidgetsBindingObserver {
   int _epoch = 0;
   String? _lastInventory;
   bool failed = false;
+  bool get paused => _box.get(_paused) == true;
   bool get enabled => _active != null;
   bool get otherOwner =>
       _box.get(_owner) != null && _box.get(_owner) != _community.accountId;
@@ -167,6 +168,16 @@ class AccountPreferences extends ChangeNotifier with WidgetsBindingObserver {
 
   void _identity() {
     final owner = _community.accountId;
+    // The first authenticated session claims this local profile. Keep an
+    // existing opt-out, and never send another account's cached credentials.
+    if (owner != null && !otherOwner && !_box.containsKey(_device) &&
+        _box.get(_paused) != true) {
+      unawaited(enable(owner).catchError((Object _) {
+        failed = true;
+        notifyListeners();
+      }));
+      return;
+    }
     final next = owner == _box.get(_owner) && _box.get(_paused) != true
         ? owner
         : null;

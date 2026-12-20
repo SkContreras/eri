@@ -1,4 +1,5 @@
 import 'package:jiruhub/edition.dart';
+import 'appearance_settings.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/views/widgets/settings/download_storage_summary.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';

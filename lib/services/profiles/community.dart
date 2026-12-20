@@ -22,12 +22,18 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   String? get provider => _account.provider;
   String? get accountId => _account.id;
 
-  Future<Json> accountState(String owner, Json patch) async {
+  Future<Json> accountState(String owner, Json patch) =>
+      _request(owner, 'eri_account_state', patch);
+
+  Future<Json> accountLibrary(String owner, Json patch) =>
+      _request(owner, 'eri_library_state', patch);
+
+  Future<Json> _request(String owner, String rpc, Json patch) async {
     if (_account.id != owner) throw const SyncFailure('login');
     final token = await _account.access();
     if (_account.id != owner) throw const SyncFailure('login');
     final data = await apiJson(
-      'rest/v1/rpc/eri_account_state',
+      'rest/v1/rpc/$rpc',
       patch,
       bearer: token,
     );

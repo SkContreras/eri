@@ -1,4 +1,6 @@
 import 'package:jiruhub/services/accounts/account_preferences.dart';
+import 'package:jiruhub/services/accounts/account_library.dart';
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/linux_links.dart';
@@ -172,14 +174,17 @@ void main(List<String> args) async {
       SystemChrome.setSystemUIOverlayStyle(style);
     }
 
+    Appearance.shared.restore();
     Get.put(PaletteController(), permanent: true);
     stderr.writeln('サメeri: starting interface');
     runApp(MainApp(budget: budget));
     // Let the interactive shell build before starting optional maintenance.
     await WidgetsBinding.instance.endOfFrame;
     AnimeThemesSync.shared.start();
-    unawaited(ProfileSync.shared.start());
-    unawaited(Community.shared.start());
+    unawaited(Community.shared.start().then((_) {
+      AccountLibrary.shared.start();
+      return ProfileSync.shared.start();
+    }));
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
     unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
@@ -283,6 +288,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    AccountLibrary.shared.stop();
     AccountPreferences.shared.stop();
     Community.shared.stop();
     ProfileSync.shared.stop();
@@ -308,6 +314,14 @@ class _MainAppState extends State<MainApp> {
       themeMode: c.theme,
       theme: _buildTheme(Brightness.light, cjkFontFallback),
       darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
+      builder: (_, child) => Obx(() {
+        final style = Appearance.shared;
+        final palette = style.palette;
+        final content = CatalogDensity(columns: style.values.value['columns'] as int,
+          child: child ?? const SizedBox());
+        return palette == null ? content : Theme(
+          data: palette.materialTheme(ThemeData.dark(useMaterial3:true)),child:content);
+      }),
       home: const AndroidMainPage(),
       localizationsDelegates: [
         I18nUtils.flutterI18nDelegate,
@@ -385,8 +399,9 @@ class _MainAppState extends State<MainApp> {
                 ],
               ),
               child: Obx(() => Theme(
-                data: Get.find<PaletteController>().palette.value.materialTheme(desktopMaterialTheme),
-                child: child ?? const SizedBox(),
+                data: Get.find<PaletteController>().current.materialTheme(desktopMaterialTheme),
+                child: CatalogDensity(columns: Appearance.shared.values.value['columns'] as int,
+                  child: child ?? const SizedBox()),
               )),
             ),
         ));

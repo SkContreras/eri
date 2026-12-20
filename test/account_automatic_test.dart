@@ -141,11 +141,12 @@ void main() {
         await community.start();
         service.start();
         expect(community.accountId, 'subject');
-        expect(service.enabled, false);
+        await nextExchange(); // First automatic claim completes after Hive commits.
+        expect(service.enabled, true);
+        expect(box.get('eri-linked-owner-v1'), 'subject');
         await service.enable('unrelated');
-        expect(service.enabled, false);
+        expect(box.get('eri-linked-owner-v1'), 'subject');
         expect(calls, isEmpty);
-        await service.enable('subject');
         expect(service.enabled, true);
         await nextExchange();
         expect(service.failed, false);

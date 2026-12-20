@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/services/accounts/account_library.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/profiles/profile_book.dart';
@@ -463,8 +464,9 @@ class ProfileSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: sync,
+    listenable: Listenable.merge([sync, AccountLibrary.shared]),
     builder: (context, _) {
+      final library = AccountLibrary.shared;
       final book = sync.book;
       final active = book.active;
       final last = sync.lastSync;
@@ -530,95 +532,141 @@ class ProfileSettings extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          SettingsSection(
-            icon: sync.enabled
-                ? Icons.cloud_done_outlined
-                : Icons.cloud_outlined,
-            title: t('Biblioteca cifrada', 'Encrypted library'),
-            subTitle: status,
-            content: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (sync.busy) const LinearProgressIndicator(),
-                Text(_scope),
-                if (sync.enabled && sync.code != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
+          if (library.bound)
+            SettingsSection(
+              icon: library.active && library.problem == null
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_off_outlined,
+              title: t('Biblioteca de tu cuenta', 'Account library'),
+              subTitle: library.mismatch
+                  ? t(
+                      'Este perfil pertenece a otra cuenta. Crea un perfil para la nueva sesión.',
+                      'This profile belongs to another account. Create a profile for the new session.',
+                    )
+                  : !library.active
+                  ? t(
+                      'Inicia sesión con la misma cuenta en Cuentas vinculadas.',
+                      'Sign in with the same account under Linked accounts.',
+                    )
+                  : library.problem != null
+                  ? (library.problem == 'size' || library.problem == 'corrupt'
+                        ? _error(library.problem!)
+                        : t(
+                            'Cambios pendientes. Eri volverá a intentarlo.',
+                            'Changes pending. Eri will retry.',
+                          ))
+                  : library.pending || library.busy
+                  ? t('Actualizando…', 'Updating…')
+                  : t('Al día', 'Up to date'),
+              content: Text(
+                t(
+                  'Tus favoritos, historial y progreso se recuperan al iniciar sesión. Las descargas solo están en este dispositivo.',
+                  'Favorites, history and progress are restored on sign-in. Downloads stay on this device.',
+                ),
+              ),
+            )
+          else
+            SettingsSection(
+              icon: sync.enabled
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_outlined,
+              title: t('Biblioteca cifrada', 'Encrypted library'),
+              subTitle: status,
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (sync.busy) const LinearProgressIndicator(),
+                  if (!sync.enabled)
+                    Text(
                       t(
-                        'Usa «Ver código» para vincular otro dispositivo. Cada código nuevo sustituye al anterior.',
-                        'Use “Show code” to link another device. Each new code replaces the previous one.',
+                        'Inicia sesión en Cuentas vinculadas para guardar tu biblioteca automáticamente. Los códigos son opcionales.',
+                        'Sign in under Linked accounts to restore your library automatically. Codes are optional for profiles without an account.',
                       ),
                     ),
-                  ),
-                if (sync.problem != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      _error(sync.problem!),
-                      style: TextStyle(color: colors.error),
-                    ),
-                  ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (!sync.ready)
-                      TextButton(
-                        onPressed: sync.busy ? null : sync.start,
-                        child: Text(t('Reintentar', 'Retry')),
-                      )
-                    else if (!sync.enabled) ...[
-                      FilledButton(
-                        onPressed: sync.busy
-                            ? null
-                            : () => _connect(context, link: false),
-                        child: Text(t('Activar sincronización', 'Enable sync')),
-                      ),
-                      OutlinedButton(
-                        onPressed: sync.busy
-                            ? null
-                            : () => _connect(context, link: true),
-                        child: Text(t('Vincular con código', 'Link with code')),
-                      ),
-                    ] else ...[
-                      if (sync.problem != null)
-                        FilledButton(
-                          onPressed: sync.busy ? null : () => sync.syncNow(),
-                          child: Text(t('Reintentar', 'Retry')),
+                  else
+                    Text(_scope),
+                  if (sync.enabled && sync.code != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        t(
+                          'Usa «Ver código» para vincular otro dispositivo. Cada código nuevo sustituye al anterior.',
+                          'Use “Show code” to link another device. Each new code replaces the previous one.',
                         ),
-                      if (sync.code != null)
+                      ),
+                    ),
+                  if (sync.problem != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        _error(sync.problem!),
+                        style: TextStyle(color: colors.error),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (!sync.ready)
+                        TextButton(
+                          onPressed: sync.busy ? null : sync.start,
+                          child: Text(t('Reintentar', 'Retry')),
+                        )
+                      else if (!sync.enabled) ...[
+                        FilledButton(
+                          onPressed: sync.busy
+                              ? null
+                              : () => _connect(context, link: false),
+                          child: Text(
+                            t('Activar sincronización', 'Enable sync'),
+                          ),
+                        ),
                         OutlinedButton(
                           onPressed: sync.busy
                               ? null
-                              : () => _showCode(context),
-                          child: Text(t('Ver código', 'Show code')),
+                              : () => _connect(context, link: true),
+                          child: Text(
+                            t('Vincular con código', 'Link with code'),
+                          ),
                         ),
-                      TextButton(
-                        onPressed: sync.busy
-                            ? null
-                            : () => _disconnect(context, erase: false),
-                        child: Text(t('Desvincular', 'Unlink')),
-                      ),
-                      if (sync.canErase)
+                      ] else ...[
+                        if (sync.problem != null)
+                          FilledButton(
+                            onPressed: sync.busy ? null : () => sync.syncNow(),
+                            child: Text(t('Reintentar', 'Retry')),
+                          ),
+                        if (sync.code != null)
+                          OutlinedButton(
+                            onPressed: sync.busy
+                                ? null
+                                : () => _showCode(context),
+                            child: Text(t('Ver código', 'Show code')),
+                          ),
                         TextButton(
                           onPressed: sync.busy
                               ? null
-                              : () => _disconnect(context, erase: true),
-                          style: TextButton.styleFrom(
-                            foregroundColor: colors.error,
-                          ),
-                          child: Text(
-                            t('Borrar copia de la nube', 'Delete cloud copy'),
-                          ),
+                              : () => _disconnect(context, erase: false),
+                          child: Text(t('Desvincular', 'Unlink')),
                         ),
+                        if (sync.canErase)
+                          TextButton(
+                            onPressed: sync.busy
+                                ? null
+                                : () => _disconnect(context, erase: true),
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.error,
+                            ),
+                            child: Text(
+                              t('Borrar copia de la nube', 'Delete cloud copy'),
+                            ),
+                          ),
+                      ],
                     ],
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
-          ),
           if (sync.managed) ...[
             const SizedBox(height: 12),
             SettingsSection(

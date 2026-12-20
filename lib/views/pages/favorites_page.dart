@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
@@ -440,7 +441,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
         builder: (context, constraints) {
           final layout = DiscoverGridLayout.resolve(
             constraints.maxWidth,
-            textScaler: MediaQuery.textScalerOf(context),
+            preferredColumns: CatalogDensity.of(context), textScaler: MediaQuery.textScalerOf(context),
           );
           final inset = desktop ? layout.inset : 16.0;
           final captions = localLinks.isNotEmpty || imported.isNotEmpty;
