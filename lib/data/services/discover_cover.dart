@@ -1,4 +1,5 @@
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
@@ -72,7 +73,8 @@ class DiscoverCover {
             ? 'medium'
             : 'large';
         url = url.replaceFirst(_aniListSize, '/cover/$size/');
-      } else if (uri.host == 'uploads.mangadex.org' &&
+      } else if (!isStoreEdition &&
+          uri.host == 'uploads.mangadex.org' &&
           _mangaDex.hasMatch(uri.path)) {
         final size = economy || pixelWidth <= 256 ? 256 : 512;
         url = url.replaceFirst(_mangaDexSize, '.$size.jpg');

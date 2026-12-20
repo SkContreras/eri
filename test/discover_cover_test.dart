@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/discover_cover.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/views/pages/search/unified_catalog.dart';
@@ -60,8 +61,11 @@ void main() {
       expect(plan(large, 256, economy: true)!.primary.url, medium);
       expect(plan(manga, 256)!.primary.url, manga);
       final high = plan(manga, 257)!;
-      expect(high.primary.url, endsWith('.jpg.512.jpg'));
-      expect(high.fallback?.url, manga);
+      expect(
+        high.primary.url,
+        isStoreEdition ? manga : endsWith('.jpg.512.jpg'),
+      );
+      expect(high.fallback?.url, isStoreEdition ? isNull : manga);
       expect(plan(high.primary.url, 150)!.primary.url, manga);
       expect(plan(high.primary.url, 320, economy: true)!.primary.url, manga);
     },
