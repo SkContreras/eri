@@ -83,6 +83,16 @@ try {
   await page.fill('#filter',first.name);
   assert.equal(await cards.count(),1);
   assert.equal(await page.getAttribute('.install','href'),'sameeri://extension/'+first.package+'/'+first.sha256);
+  const fileURL = await page.locator('.download').evaluate(link => link.href);
+  let unexpected = false;
+  const recordDownload = () => { unexpected = true; };
+  page.on('download',recordDownload);
+  await page.route(fileURL, route => route.fulfill({body:'modified'}));
+  await page.click('.download');
+  await page.getByText('El archivo no coincide',{exact:false}).waitFor();
+  assert.equal(unexpected,false);
+  page.off('download',recordDownload);
+  await page.unroute(fileURL);
   const [file] = await Promise.all([page.waitForEvent('download'),page.click('.download')]);
   assert.equal(file.suggestedFilename(),first.package+'.js');
   assert.equal(createHash('sha256').update(await readFile(await file.path())).digest('hex'),first.sha256);
