@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { installer, store, releases } from './invite/links.js';
+import { addDiscord } from './invite/lib/discord.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const browser = await chromium.launch({ executablePath: process.env.ERI_CHROMIUM });
@@ -46,6 +47,7 @@ try {
   assert.equal(await href('#windows'),installer);
   assert.equal(await href('#store'),store);
   assert.equal(await href('#releases'),releases);
+  if (process.env.ERI_DISCORD_READY !== '0') assert.equal(await href('#add-discord'),addDiscord);
   assert.equal(await page.locator('script').count(),0);
   await layouts('instalar');
   for (const [mode,label] of [['R','Solicitar unirse'],['P','Unirme en Eri']]) {

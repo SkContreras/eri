@@ -47,8 +47,8 @@ export function installation(discordReady = false) {
       </section>
       <section id="discord">
         <h2>Eri en Discord</h2>
-        ${discordReady ? `<p>Usa <strong>/eri</strong> para buscar un anime, abrir un episodio o consultar cómo entrar a una sala.</p>
-        <a class="button quiet" href="${addDiscord.replaceAll('&','&amp;')}" rel="noreferrer">Añadir a Discord ↗</a>` :
+        ${discordReady ? `<p>Escribe <strong>/eri</strong> para buscar anime, abrir episodios o entrar a una sala. Solo necesitas el permiso de comandos.</p>
+        <a class="button quiet" href="${addDiscord.replaceAll('&','&amp;')}" id="add-discord" rel="noreferrer">Añadir Eri a Discord ↗</a>` :
         `<p>Activa la actividad de Discord en los ajustes de Eri para compartir lo que ves desde el reproductor.</p>
         <a class="link" href="/sala">Abrir una invitación ↗</a>`}
       </section>

@@ -43,7 +43,7 @@ const policy = JSON.parse(await read('vercel.json')).headers[0].headers
 function html(text) {
   return text
     .replace(/<head>/, '<head>\n    <meta http-equiv="Content-Security-Policy" content="' + policy + '">')
-    .replace(/(href|src)="\/(listas|sala|amigos|extensiones|instalar)"/g, '$1="' + base + '$2/"')
+    .replace(/(href|src)="\/(listas|sala|amigos|extensiones|instalar)(?=["#])/g, '$1="' + base + '$2/')
     .replace(/(href|src)="\/(?!eri\/)/g, '$1="' + base)
     .replaceAll(origin + '/images/', site + 'images/')
     .replaceAll(origin + '/sala"', site + 'sala/"')
