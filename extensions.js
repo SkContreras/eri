@@ -25,7 +25,7 @@ const choices = {
   AutoTracking: ['Actualizar progreso en AniList',true],
   SameeriAnimeThemesEnabled: ['Permitir consultas a AnimeThemes',false],
 };
-let catalog, state, kind = '', installed = false, busy = false;
+let catalog, state, kind = '', installed = false, busy = false, signedOut = false;
 const dialog = document.querySelector('dialog');
 const element = (name, title) => {
   const el = document.createElement(name);
@@ -65,6 +65,7 @@ function reset() {
   render();
 }
 $('logout').onclick = async () => {
+  signedOut = true;
   dialog.close();
   reset();
   $('status').textContent = '';
@@ -86,7 +87,7 @@ async function refresh(changes) {
     if (dialog.open && !$('profile').hidden) profile();
     render();
   } catch (error) {
-    if (!account.signedIn() && !state && !dialog.open) return;
+    if (signedOut) return;
     if (!account.signedIn()) {
       reset();
       if (dialog.open) showLogin();
@@ -148,6 +149,32 @@ function profile() {
     $('settings').append(row);
   }
 }
+// The static host can override download= with the name of the inert .txt
+// resource. Offer a local .js file only after checking the published bytes.
+async function savePackage(link, digest) {
+  if (link.hasAttribute('aria-busy')) return;
+  link.setAttribute('aria-busy','true');
+  $('status').textContent = '';
+  try {
+    const response = await fetch(link.href, {redirect:'error',signal:AbortSignal.timeout(20000)});
+    if (!response.ok) throw Error('unavailable');
+    const bytes = await response.arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    const actual = Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('');
+    if (actual !== digest) throw Error('digest');
+    const file = element('a');
+    file.download = link.download;
+    file.href = URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+    file.click();
+    setTimeout(() => URL.revokeObjectURL(file.href),60000);
+  } catch (error) {
+    $('status').textContent = error.message === 'digest'
+      ? 'El archivo no coincide con el catálogo. Recarga la página antes de volver a intentarlo.'
+      : 'No se pudo descargar la extensión. Comprueba la conexión e inténtalo de nuevo.';
+  } finally {
+    link.removeAttribute('aria-busy');
+  }
+}
 function render() {
   if (!catalog) return;
   const device = state?.devices.find(d => d.id === $('devices').value);
@@ -188,6 +215,10 @@ function render() {
     const download = find('.download');
     download.href = new URL('packages/'+id+'.txt',base);
     download.download = id+'.js';
+    download.onclick = event => {
+      event.preventDefault();
+      void savePackage(download,ext.sha256);
+    };
     download.title = 'Descargar '+ext.name+' (.js)';
     download.setAttribute('aria-label',download.title);
     $('cards').append(tile);
