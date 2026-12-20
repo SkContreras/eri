@@ -10,6 +10,7 @@ import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/services/watch_party/room_link.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
@@ -162,6 +163,18 @@ class _SocialBarState extends State<SocialBar> {
     if (invitation != null && room.matchesInvitation(invitation)) {
       invitation = null;
     }
+    final door = RoomLink.parse(invitation ?? '');
+    var admitted = false;
+    if (door != null) {
+      if (room.lobby.link?.code == door.code) {
+        invitation = null;
+      } else {
+        invitation = await requestRoomAccess(context, door, es: es);
+        if (!mounted || invitation == null) return;
+        admitted = true;
+      }
+    }
+    // Keep the current room until after an approval and a confirmed switch.
     if (invitation != null && room.active) {
       final change = await showDialog<bool>(
         context: context,
@@ -194,6 +207,11 @@ class _SocialBarState extends State<SocialBar> {
       await room.leave();
     }
     if (!mounted) return;
+    if (admitted && invitation != null && room.canStart) {
+      await room.join(invitation);
+      if (!mounted || room.active) return;
+      invitation = null;
+    }
     await showDialog<void>(
       context: context,
       builder: (_) => WatchPartyDialog(

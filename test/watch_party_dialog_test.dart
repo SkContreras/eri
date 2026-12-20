@@ -4,9 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
+import 'package:jiruhub/services/watch_party/room_lobby.dart';
 import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
 
 class _Hosting extends Fake implements PartySession {
+  @override
+  final lobby = RoomLobby(invitation: () => null, changed: () {});
+  @override
+  bool get sharingPlayback => false;
   @override
   bool get active => true;
   @override

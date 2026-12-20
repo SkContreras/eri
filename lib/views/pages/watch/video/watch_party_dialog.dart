@@ -12,6 +12,9 @@ import 'package:flutter/services.dart';
 import 'package:jiruhub/services/watch_party/cloud_config.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
+import 'package:jiruhub/services/watch_party/lobby_socket.dart';
+import 'package:jiruhub/services/watch_party/room_link.dart';
+import 'package:jiruhub/services/watch_party/room_lobby.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart'
@@ -19,6 +22,7 @@ import 'package:jiruhub/views/pages/settings/profile_settings.dart'
 import 'package:share_plus/share_plus.dart';
 
 part 'watch_party_layout.dart';
+part 'watch_party_access.dart';
 
 class WatchPartyButton extends StatelessWidget {
   const WatchPartyButton({super.key, required this.session});
@@ -71,10 +75,18 @@ class WaitingForRoom extends StatelessWidget {
   Widget build(BuildContext context) => StreamBuilder<void>(
     stream: session.changes,
     builder: (context, _) {
-      if (!session.active || !session.holding) return const SizedBox.shrink();
+      if (!session.active) return const SizedBox.shrink();
+      final requests = session.online && !session.following
+          ? session.lobby.pending.length
+          : 0;
+      if (!session.holding && requests == 0) return const SizedBox.shrink();
       final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
       final count = session.waitingFor;
-      final text = count == 0
+      final text = requests > 0
+          ? (es
+                ? 'Solicitudes · $requests · Revisar'
+                : 'Requests · $requests · Review')
+          : count == 0
           ? (es ? 'Preparando tu episodio…' : 'Preparing your episode…')
           : es
           ? 'Esperando a $count ${count == 1 ? "invitado" : "invitados"}…'
@@ -94,13 +106,20 @@ class WaitingForRoom extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Color(0xff74e4ce),
+                if (requests > 0)
+                  const Icon(
+                    Icons.person_add_alt_1_rounded,
+                    color: Color(0xff78e6d5),
+                    size: 18,
+                  )
+                else
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xff74e4ce),
+                    ),
                   ),
-                ),
                 const SizedBox(width: 12),
                 Flexible(
                   child: Text(
@@ -155,6 +174,19 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   String? warning;
   bool copied = false, reveal = false, shareProfile = false;
   bool _fromInvitation = false;
+  RoomLink? _copiedAccess;
+  bool get _gated => room.online && room.lobby.mode != RoomVisibility.hidden;
+
+  void _selectAccess(RoomVisibility mode) {
+    if (room.lobby.mode == mode) return;
+    setState(() {
+      _copiedAccess = null;
+      copied = reveal = false;
+      warning = null;
+    });
+    room.lobby.select(mode);
+  }
+
   String t(String es, String en) => widget.es ? es : en;
 
   @override
@@ -253,6 +285,11 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       case _Mode.local:
         unawaited(createLocal());
       case _Mode.join:
+        final link = RoomLink.parse(input.text);
+        if (link != null) {
+          unawaited(_askForAccess(link));
+          return;
+        }
         final invite = PartyInvite.parse(input.text);
         if (invite != null && invite.online && !partyOnline) {
           setState(
@@ -333,10 +370,33 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     PartyPhase.idle => '',
   };
 
+  Future<void> _askForAccess(RoomLink link) async {
+    final approved = await requestRoomAccess(
+      context,
+      link,
+      es: widget.es,
+      connect: room.lobbyConnect,
+    );
+    if (!mounted ||
+        approved == null ||
+        !room.canStart ||
+        mode != _Mode.join ||
+        RoomLink.parse(input.text)?.code != link.code) {
+      return;
+    }
+    await _join(approved);
+  }
+
   Future<void> pasteInvite() async {
     try {
       final value = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       if (!mounted || room.active || mode != _Mode.join) return;
+      final link = RoomLink.parse(value ?? '');
+      if (link != null) {
+        input.text = link.url;
+        setState(() => warning = null);
+        return;
+      }
       final invite = PartyInvite.parse(value ?? '');
       if (invite != null) {
         input.text = invite.shareable;
@@ -365,6 +425,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
           PartyInvite.parse(room.invitation ?? '')?.shareable == code) {
         setState(() {
           copied = true;
+          _copiedAccess = null;
           warning = null;
         });
       }
@@ -381,6 +442,29 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     }
   }
 
+  Future<void> _copyAccessLink() async {
+    final link = room.lobby.link;
+    if (link == null) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: link.url));
+      if (!mounted || room.lobby.link != link) return;
+      setState(() {
+        _copiedAccess = link;
+        copied = false;
+        warning = null;
+      });
+    } catch (_) {
+      if (mounted && room.lobby.link == link) {
+        setState(
+          () => warning = t(
+            'No se pudo copiar el enlace. Prueba desde la actividad en Discord.',
+            'Could not copy the link. Try using the activity on Discord.',
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> inviteOnDiscord() async {
     final invite = PartyInvite.parse(room.invitation ?? '');
     if (invite == null) return;
@@ -390,10 +474,28 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
         await Share.share(invite.message);
         return;
       }
-      // Keep room information out of URLs, browser history and Rich Presence.
-      await Clipboard.setData(ClipboardData(text: invite.message));
-      if (!mounted || room.invitation != invite.code) return;
-      setState(() => copied = true);
+      // Never bypass an active admission policy with a private invite.
+      final link = room.lobby.link;
+      final access = _gated ? link?.url : invite.message;
+      if (access == null) {
+        setState(
+          () => warning = t(
+            'El acceso de Discord todavía no está disponible.',
+            'Access from Discord is not available yet.',
+          ),
+        );
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: access));
+      if (!mounted ||
+          room.invitation != invite.code ||
+          link != room.lobby.link) {
+        return;
+      }
+      setState(() {
+        copied = link == null;
+        _copiedAccess = link;
+      });
       final opened = await widget.openExternal(
         Uri.https('discord.com', '/channels/@me'),
       );
@@ -520,7 +622,9 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                             'room': roomCode,
                           });
                           if (ok && mounted) {
-                            setState(() => _sent.add((roomCode, p['code'] as String)));
+                            setState(
+                              () => _sent.add((roomCode, p['code'] as String)),
+                            );
                           }
                         },
                   child: Text(
@@ -960,6 +1064,52 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     );
   }
 
+  List<Widget> _privateInvitation(String code) => [
+    if (!_gated || reveal)
+      Text(
+        t(
+          'La invitación privada permite entrar directamente. Compártela solo con personas de confianza.',
+          'Private invitations allow direct entry. Share them only with people you trust.',
+        ),
+      ),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: () => setState(() => reveal = !reveal),
+        icon: Icon(
+          reveal ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+          size: 18,
+        ),
+        label: Text(
+          reveal
+              ? t('Ocultar código', 'Hide code')
+              : _gated
+              ? t('Mostrar invitación privada', 'Show private invitation')
+              : t('Mostrar código', 'Show code'),
+        ),
+      ),
+    ),
+    if (reveal) ...[
+      SelectableText(
+        PartyInvite.parse(code)?.shareable ?? code,
+        style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+      ),
+      const SizedBox(height: 8),
+    ],
+    if (!_gated || reveal)
+      FilledButton.icon(
+        onPressed: copyCode,
+        icon: Icon(copied ? Icons.check : Icons.copy),
+        label: Text(
+          copied
+              ? t('Código copiado', 'Copied')
+              : _gated
+              ? t('Copiar invitación privada', 'Copy private invitation')
+              : t('Copiar invitación', 'Copy invitation'),
+        ),
+      ),
+  ];
+
   List<Widget> connected() => [
     if (room.phase == PartyPhase.reconnecting) ...[
       Text(t('Intento ${room.attempt}', 'Attempt ${room.attempt}')),
@@ -995,47 +1145,30 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
         ],
       ),
     if (room.invitation case final code?) ...[
+      if (room.online && (Platform.isLinux || Platform.isWindows))
+        _DiscordRoomControls(room: room, es: widget.es, select: _selectAccess),
       if (room.online) friends(roomCode: PartyInvite.parse(code)?.room),
       const SizedBox(height: 12),
-      Text(
-        t(
-          'Comparte la invitación solo con personas de confianza.',
-          'Share the invitation only with people you trust.',
-        ),
-      ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => setState(() => reveal = !reveal),
+      if (_gated) ...[
+        FilledButton.icon(
+          onPressed: room.lobby.link == null ? null : _copyAccessLink,
           icon: Icon(
-            reveal ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-            size: 18,
+            _copiedAccess != null && _copiedAccess == room.lobby.link
+                ? Icons.check
+                : Icons.link_rounded,
           ),
           label: Text(
-            reveal
-                ? t('Ocultar código', 'Hide code')
-                : t('Mostrar código', 'Show code'),
+            _copiedAccess != null && _copiedAccess == room.lobby.link
+                ? t('Enlace copiado', 'Link copied')
+                : room.lobby.mode == RoomVisibility.request
+                ? t('Copiar enlace con solicitud', 'Copy request link')
+                : t('Copiar enlace público', 'Copy public link'),
           ),
         ),
-      ),
-      if (reveal) ...[
-        SelectableText(
-          PartyInvite.parse(code)?.shareable ?? code,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-        ),
-        const SizedBox(height: 8),
-      ],
-      FilledButton.icon(
-        onPressed: copyCode,
-        icon: Icon(copied ? Icons.check : Icons.copy),
-        label: Text(
-          copied
-              ? t('Código copiado', 'Copied')
-              : t('Copiar invitación', 'Copy invitation'),
-        ),
-      ),
+      ] else
+        ..._privateInvitation(code),
       OutlinedButton.icon(
-        onPressed: inviteOnDiscord,
+        onPressed: _gated && room.lobby.link == null ? null : inviteOnDiscord,
         icon: const Icon(Icons.share_outlined),
         label: Text(t('Invitar por Discord', 'Invite via Discord')),
       ),
@@ -1051,6 +1184,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
               ),
         style: const TextStyle(fontSize: 13, color: Colors.white70),
       ),
+      if (_gated) ..._privateInvitation(code),
     ],
     if (room.following && room.phase == PartyPhase.synced) ...[
       const SizedBox(height: 8),

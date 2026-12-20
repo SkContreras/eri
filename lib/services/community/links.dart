@@ -1,5 +1,6 @@
 import '../watch_party/cloud_config.dart';
 import '../watch_party/protocol.dart';
+import '../watch_party/room_link.dart';
 
 /// Only route IDs can enter through the OS. There is no arbitrary URL,
 /// script, local relay, profile pairing or file-opening command here.
@@ -136,6 +137,8 @@ class EriLink {
         );
       }
     }
+    final lobby = RoomLink.parse(text);
+    if (lobby != null) return EriLink(EriDestination.room, lobby.code);
     final invite = PartyInvite.parse(text);
     if (invite == null || !invite.online) return null;
     return EriLink(EriDestination.room, invite.code);
@@ -159,6 +162,8 @@ class EriLink {
     if (accounts != null) return EriLink(EriDestination.accounts, accounts[1]!);
     if (input.startsWith('sameeri://sala/') ||
         input.startsWith('$partySite/')) {
+      final lobby = RoomLink.parse(input);
+      if (lobby != null) return EriLink(EriDestination.room, lobby.code);
       final room = PartyInvite.parse(input);
       if (room != null && room.online) {
         return EriLink(EriDestination.room, room.code);

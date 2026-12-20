@@ -2,14 +2,16 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/extensiones.md">Añadir extensiones</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://eri-watch-party.vercel.app/instalar">Descargar para Windows y Linux</a></strong> · <a href="docs/discord.md">Eri en Discord</a> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/extensiones.md">Añadir extensiones</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
 
 ## Descargas de escritorio
 
 **[Sameeri para Windows y Linux](https://github.com/SkContreras/eri/releases/latest)** incluye extensiones, descargas y el actualizador de escritorio. Aquí encontrarás las instrucciones para esta edición.
 
-El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas.
+La **[edición de Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas. En Windows puedes usar el [instalador web de Microsoft](https://eri-watch-party.vercel.app/instalar) o consultar la [ficha en Microsoft Store](https://apps.microsoft.com/detail/9nsmfghqb282?hl=es-ES&gl=US).
+
+Puedes [añadir Eri a tu cuenta de Discord](https://discord.com/oauth2/authorize?client_id=1581540769599193150&integration_type=1&scope=applications.commands) y probar `/eri ayuda`. La [guía de Discord](docs/discord.md) explica cómo abrir una serie, probar la vista previa y elegir quién puede entrar en tu sala. Los controles nuevos de Watch Party requieren una compilación compatible en ambos equipos.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 

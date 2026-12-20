@@ -91,9 +91,9 @@ class VideoPlayerController extends GetxController {
         i < 0 || i >= playList.length || runtime.extension.nsfw) return;
     _discord.attach(player, () => discordEpisodeFor?.call(i) ?? DiscordEpisode.online(
       title: title, cover: cover, source: playList[i],
-      key: canonicalKeys[i], window: playbackWindow,
+      key: canonicalKeys[i], window: playbackWindow, animeId: int.tryParse(anilistID),
     ),playbackSpeed:()=>currentSpeed.value,
-      roomChanges:_party?.changes,waiting:()=>_party?.holding==true ||
+      room:_party,waiting:()=>_party?.holding==true ||
         (_following && (_party?.phase==PartyPhase.waiting||_party?.waitingForPlayback==true)));
   }
   final List<ExtensionEpisode> playList;

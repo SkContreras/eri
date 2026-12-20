@@ -4,14 +4,20 @@ import 'dart:convert';
 import 'package:dart_discord_presence/dart_discord_presence.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/services/watch_party/cloud_config.dart';
+import 'package:jiruhub/services/watch_party/room_link.dart';
 
 /// A single Hive value makes changes to consent and application ID atomic.
 /// A distributor may supply the public ID in a build without enabling sharing.
 class DiscordOptions {
   // Public Discord application identifier. It does not authorize sharing.
+  static const eriId = '1581540769599193150';
+  static const installUrl =
+      'https://discord.com/oauth2/authorize?client_id=$eriId&integration_type=1&scope=applications.commands';
   static const buildId = String.fromEnvironment(
     'ERI_DISCORD_APPLICATION_ID',
-    defaultValue: '1581540769599193150',
+    defaultValue: eriId,
   );
 
   const DiscordOptions({
@@ -19,11 +25,12 @@ class DiscordOptions {
     this.enabled = false,
     this.details = true,
     this.artwork = true,
+    this.links = true,
     this.downloads = false,
   });
 
   final String applicationId;
-  final bool enabled, details, artwork, downloads;
+  final bool enabled, details, artwork, links, downloads;
   static bool validId(String id) =>
       RegExp(r'^[1-9][0-9]{16,19}$').hasMatch(id) &&
       BigInt.parse(id).bitLength <= 64;
@@ -40,6 +47,7 @@ class DiscordOptions {
       enabled: id.isNotEmpty && value['enabled'] == true,
       details: value['details'] == true,
       artwork: value['artwork'] == true,
+      links: value['links'] != false,
       downloads: value['downloads'] == true,
     );
   }
@@ -49,6 +57,7 @@ class DiscordOptions {
     'enabled': active,
     'details': details,
     'artwork': artwork,
+    'links': links,
     'downloads': downloads,
   };
 
@@ -57,6 +66,7 @@ class DiscordOptions {
     bool? enabled,
     bool? details,
     bool? artwork,
+    bool? links,
     bool? downloads,
   }) => DiscordOptions(
     applicationId: applicationId ?? this.applicationId,
@@ -65,6 +75,7 @@ class DiscordOptions {
         : enabled ?? this.enabled,
     details: details ?? this.details,
     artwork: artwork ?? this.artwork,
+    links: links ?? this.links,
     downloads: downloads ?? this.downloads,
   );
 }
@@ -76,12 +87,16 @@ class DiscordEpisode {
     required this.title,
     required this.episode,
     this.season,
+    this.animeId,
+    this.episodeNumber,
+    this.canSearch = false,
     this.cover,
     this.window,
   });
 
   final String title, episode;
-  final int? season;
+  final int? season, animeId, episodeNumber;
+  final bool canSearch;
   final String? cover;
   final EpisodePlaybackWindow? window;
 
@@ -101,6 +116,7 @@ class DiscordEpisode {
     ExtensionEpisodeGroup? group,
     UnifiedEpisodeCatalog? catalog,
     CanonicalEpisodeKey? key,
+    int? animeId,
     EpisodePlaybackWindow? window,
   }) {
     final verified = window?.key ?? key;
@@ -108,12 +124,23 @@ class DiscordEpisode {
     final section = mapped == null
         ? null
         : catalog?.sections.where((s) => s.id == mapped.section).firstOrNull;
-    final number = verified == null
-        ? EpisodeOrdinal.read(source)?.label
-        : EpisodeOrdinal.fromKey(verified.number)?.label;
+    final ordinal = verified == null
+        ? EpisodeOrdinal.read(
+            source,
+            specialGroup:
+                group?.seasonNumber == 0 ||
+                RegExp(
+                  r'\b(?:specials?|especiales?|ova|oad)\b',
+                  caseSensitive: false,
+                ).hasMatch(group?.title ?? ''),
+          )
+        : EpisodeOrdinal.fromKey(verified.number);
     return DiscordEpisode(
       title: title,
-      episode: mapped?.displayNumber ?? number ?? source.name,
+      episode: mapped?.displayNumber ?? ordinal?.label ?? source.name,
+      animeId: verified?.releaseId ?? animeId,
+      episodeNumber: ordinal?.regularNumber,
+      canSearch: true,
       season:
           section?.season ??
           group?.seasonNumber ??
@@ -166,7 +193,7 @@ class DiscordEpisode {
   static String _safe(String text, int limit) {
     final trimmed = text.trim().replaceAll(RegExp(r'[\x00-\x1f\x7f\s]+'), ' ');
     if (RegExp(
-      r'://|www\.|^/|\\|[?&]\w+=',
+      r'://|www\.|^/|\\|[?&]\w+=|ERI(?:D?1|2)\.|[\u202a-\u202e\u2066-\u2069]',
       caseSensitive: false,
     ).hasMatch(trimmed)) {
       return '';
@@ -190,10 +217,62 @@ class DiscordEpisode {
   static String _clock(int seconds) =>
       '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, "0")}';
 
+  bool canLink(DiscordOptions options) =>
+      options.active &&
+      options.details &&
+      options.links &&
+      _safe(title, 120).isNotEmpty &&
+      (canSearch || animeId != null) &&
+      partySite.startsWith('https://');
+
+  List<DiscordButton> _actions(String caption, RoomActivity? room, bool es) {
+    final anime = EriLink.title(animeId, caption);
+    final part = episodeNumber == null
+        ? null
+        : EriLink.title(animeId, caption, episodeNumber);
+    final available = room != null && room.people > 0 && room.people < 11;
+    // In a room the episode hand-off also has a "Ver anime" action. This
+    // keeps the two Discord buttons useful without publishing a private code.
+    final result = <DiscordButton>[
+      if (available)
+        DiscordButton(
+          label: room.link.approval
+              ? (es ? 'Solicitar unirse' : 'Request to join')
+              : (es ? 'Unirse a la sala' : 'Join room'),
+          url: room.link.url,
+        ),
+      if ((!available || part == null) && anime != null)
+        DiscordButton(
+          label: es ? 'Ver anime' : 'View anime',
+          url: anime.shareUrl,
+        ),
+      if (part != null)
+        DiscordButton(
+          label: es ? 'Ver episodio' : 'Watch episode',
+          url: part.shareUrl,
+        ),
+      if (anime == null && canSearch)
+        DiscordButton(
+          label: es ? 'Buscar anime' : 'Find anime',
+          url: '$partySite/?q=${Uri.encodeComponent(caption)}',
+        ),
+    ]..removeWhere((button) => button.url.length > 512);
+    if (result.length < 2 && '$partySite/instalar'.length <= 512) {
+      result.add(
+        DiscordButton(
+          label: es ? 'Instalar Eri' : 'Install Eri',
+          url: '$partySite/instalar',
+        ),
+      );
+    }
+    return result;
+  }
+
   DiscordPresence render(
     DiscordOptions options,
     PresenceTime time, {
     required bool es,
+    RoomActivity? room,
   }) {
     final safeTitle = options.details ? _safe(title, 120) : '';
     final show = safeTitle.isNotEmpty;
@@ -217,12 +296,21 @@ class DiscordEpisode {
       if (show && !time.playing && time.total > 0)
         '${_clock(time.position)} / ${_clock(time.total)}',
     ];
+    final actions = canLink(options) ? _actions(safeTitle, room, es) : null;
+    if (room != null &&
+        actions?.any((button) => button.url == room.link.url) == true) {
+      final count = '${es ? "Sala" : "Room"} ${room.people}/11';
+      if (utf8.encode([...pieces, count].join(' · ')).length <= 128) {
+        pieces.add(count);
+      }
+    }
     return DiscordPresence(
+      buttons: actions?.isNotEmpty == true ? actions : null,
       type: DiscordActivityType.watching,
       details: show
           ? safeTitle
           : (es ? 'Viendo un episodio' : 'Watching an episode'),
-      state: pieces.join(' · '),
+      state: _safe(pieces.join(' · '), 128),
       largeAsset: image == null
           ? null
           : DiscordAsset.fromUrl(image, text: safeTitle),
@@ -259,8 +347,9 @@ class PresenceTime {
   bool sameDisplay(PresenceTime other, {required bool details}) {
     if (playing != other.playing ||
         buffering != other.buffering ||
-        waiting != other.waiting)
+        waiting != other.waiting) {
       return false;
+    }
     if (!details) return true;
     if (total != other.total || rate != other.rate) return false;
     return playing

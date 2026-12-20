@@ -14,7 +14,7 @@ En Windows y Linux, actualicen todos a **0.1.14 o posterior** y cuenten con la m
 
 El panel indica cuántas personas hay de 11 plazas y muestra el tipo de conexión. El código está oculto al abrir el panel. **Mostrar código** permite revisarlo. En **Unirme**, usa **Pegar invitación** para leer el portapapeles y comprueba el destino antes de pulsar **Unirme a la sala**.
 
-La [página de invitación](https://eri-watch-party.vercel.app/sala) lee el código en el fragmento del enlace y lo elimina de la barra de direcciones. El código no forma parte de la petición HTTP a Vercel. El destinatario y la aplicación de mensajería elegida sí reciben el enlace. Cualquier persona que conozca ese código puede solicitar acceso mientras haya plazas.
+La [página de invitación](https://eri-watch-party.vercel.app/sala) lee el código en el fragmento del enlace y lo elimina de la barra de direcciones. El código no forma parte de la petición HTTP a Vercel. El destinatario y la aplicación de mensajería elegida sí reciben el enlace. Cualquier persona que conozca el código privado de una sala activa puede entrar mientras haya plazas.
 
 Los clientes usan identificadores aleatorios por sesión. **Mostrar mi perfil en la sala** permite compartir el nombre y el color del avatar con los demás participantes. De forma predeterminada entras sin mostrar el perfil. En una sala de Internet, puedes [invitar a tus amigos](community.md) desde el reproductor.
 
@@ -63,9 +63,19 @@ La conexión local usa WebSocket sin cifrar en una dirección IPv4 privada. El c
 
 ## Invitar por Discord
 
-En una sala que hayas creado, pulsa **Invitar por Discord**. En Android, elige Discord en el menú de compartir y selecciona el chat privado. En escritorio, Eri copia el mensaje y abre los mensajes directos de Discord en el navegador. Pégalo en el chat y confirma el envío. En salas de Internet la persona invitada puede pulsar el enlace. También puede pegar el mensaje completo o el código en **Unirme**.
+Para compartir una sala desde tu actividad, usa Eri con los [controles de Discord](discord.md) en ambos equipos. Abre Discord de escritorio y activa **Mostrar actividad en Discord**, **Mostrar título, episodio y progreso** y **Mostrar botones en Discord**. Crea una sala de Internet y reproduce un episodio compatible. En el reproductor, abre **Watch Party → Acceso desde Discord**.
 
-La invitación contiene el código de acceso y, en red local, la IP del anfitrión. Compártela solo con las personas que quieras invitar. Eri no publica el código en tu perfil ni lo añade a la URL de Discord. Esta opción funciona independientemente de Rich Presence.
+| Modo | Qué verá la otra persona |
+| --- | --- |
+| **Oculta** | Es el inicio de cada sala. La actividad puede mostrar la serie y el episodio. La sala queda fuera del perfil. |
+| **Con solicitud** | **Solicitar unirse** abre Eri y permite escribir un nombre. El anfitrión acepta o rechaza la petición en Watch Party. Discord no verifica el nombre. |
+| **Pública** | **Unirse a la sala** permite entrar tras confirmar en Eri, mientras haya plazas. Cualquiera que tenga el enlace puede usarlo. |
+
+Con el acceso activo, el botón para copiar el enlace y **Invitar por Discord** respetan el modo elegido. El enlace cambia al cambiar de modo. Se retira al llenar la sala, ocultarla o dejar de compartir la reproducción. Las personas que ya obtuvieron acceso pueden volver mientras la sala siga activa. **Finalizar sala** cierra el acceso para todos.
+
+**Mostrar invitación privada** permite ver y copiar el código de entrada directa. Compártelo solo con personas de confianza, pues evita la solicitud. Con la sala oculta, **Invitar por Discord** usa la invitación privada. En red local esta incluye la IP del anfitrión.
+
+Para enviar una invitación manual en escritorio, Eri copia el enlace y abre tus mensajes directos de Discord. Tú eliges el chat, pegas el enlace y confirmas el envío. En Android, elige Discord en el menú de compartir. El destinatario también puede pegar la invitación en **Unirme** dentro de Eri.
 
 ## Coincidencia de episodios
 

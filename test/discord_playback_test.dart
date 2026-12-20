@@ -10,6 +10,8 @@ import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:jiruhub/services/watch_party/room_link.dart';
+import 'lobby_fixture.dart';
 
 const options = DiscordOptions(
   applicationId: '123456789012345678',
@@ -344,6 +346,72 @@ void main() {
       expect(late.disposed, isTrue);
     },
     timeout: const Timeout(Duration(seconds: 25)),
+  );
+
+  test(
+    'room changes replace buttons even while playback stays paused',
+    () async {
+      Future<void> settled(bool Function() ready) async {
+        final clock = Stopwatch()..start();
+        while (!ready()) {
+          if (clock.elapsed.inSeconds >= 9) {
+            fail('Timed out waiting for a Discord write');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+      }
+
+      final hub = LobbyHub(), room = onlineFixture(hub);
+      await room.hostOnline();
+      const episode = DiscordEpisode(
+        title: 'Serie',
+        episode: '4',
+        animeId: 123,
+        episodeNumber: 4,
+      );
+      final rpc = _Rpc();
+      final states = <DiscordActivity>[];
+      final sender = DiscordSender(
+        options,
+        episode,
+        es: true,
+        room: room,
+        create: () => rpc,
+        notify: states.add,
+      );
+      final paused = time(10, playing: false);
+      final subscription = room.changes.listen((_) => sender.update(paused));
+      sender.update(paused);
+      await settled(() => rpc.sent.isNotEmpty);
+      expect(rpc.sent.last.buttons!.first.label, 'Ver anime');
+      expect(hub.sockets, isEmpty);
+      room.lobby.select(RoomVisibility.request);
+      await settled(() => rpc.sent.length >= 2);
+      expect(hub.sockets, hasLength(1));
+      expect(rpc.sent.last.buttons!.first.label, 'Solicitar unirse');
+      expect(states.last.buttons, ['Solicitar unirse', 'Ver episodio']);
+      final old = rpc.sent.last.buttons!.first.url;
+      room.lobby.select(RoomVisibility.public);
+      await settled(() => rpc.sent.length >= 3);
+      expect(rpc.sent.last.buttons!.first.label, 'Unirse a la sala');
+      expect(rpc.sent.last.buttons!.first.url, isNot(old));
+      expect(
+        rpc.sent.last.buttons!.first.url,
+        isNot(contains(room.invitation!)),
+      );
+      room.lobby.select(RoomVisibility.hidden);
+      expect(hub.sockets, isEmpty);
+      await settled(() => rpc.sent.length >= 4);
+      expect(rpc.sent.last.buttons!.first.label, 'Ver anime');
+      room.lobby.select(RoomVisibility.public);
+      await settled(() => hub.sockets.isNotEmpty);
+      expect(hub.sockets, hasLength(1));
+      await sender.close().timeout(const Duration(seconds: 2));
+      expect(hub.sockets, isEmpty);
+      await subscription.cancel();
+      await room.dispose().timeout(const Duration(seconds: 5));
+    },
+    timeout: const Timeout(Duration(seconds: 45)),
   );
 
   testWidgets('Discord IPC rejection stops retries for this activity', (

@@ -7,6 +7,81 @@ import 'package:jiruhub/views/widgets/settings/settings_input_tile.dart';
 import 'package:jiruhub/views/widgets/settings/settings_switch_tile.dart';
 
 void main() {
+  testWidgets(
+    'preview changes the example locally even if sharing is disabled',
+    (tester) async {
+      var saves = 0;
+      await tester.pumpWidget(
+        fluent.FluentApp(
+          home: SingleChildScrollView(
+            child: DiscordSettings(
+              options: const DiscordOptions(),
+              es: true,
+              openPortal: () async {},
+              save: (_) async {
+                saves++;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Vista previa de Discord'));
+      await tester.tap(find.text('Vista previa de Discord'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ver anime'), findsOneWidget);
+      expect(find.text('Ver episodio'), findsOneWidget);
+      await tester.tap(find.text('Con solicitud'));
+      await tester.pumpAndSettle();
+      expect(find.text('Solicitar unirse'), findsOneWidget);
+      await tester.tap(find.text('Pública'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unirse a la sala'), findsOneWidget);
+      await tester.tap(find.text('Cerrar'));
+      await tester.pumpAndSettle();
+      expect(saves, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'install is a user-only command grant and does not change sharing',
+    (tester) async {
+      Uri? url;
+      var writes = 0;
+      await tester.pumpWidget(
+        fluent.FluentApp(
+          home: SingleChildScrollView(
+            child: DiscordSettings(
+              options: const DiscordOptions(
+                applicationId: DiscordOptions.eriId,
+              ),
+              es: true,
+              openPortal: () async {},
+              openExternal: (destination) async {
+                url = destination;
+                return true;
+              },
+              save: (_) async {
+                writes++;
+              },
+            ),
+          ),
+        ),
+      );
+      expect(url, isNull);
+      await tester.ensureVisible(find.text('Añadir Eri a Discord'));
+      await tester.tap(find.text('Añadir Eri a Discord'));
+      await tester.pumpAndSettle();
+      expect(url!.origin, 'https://discord.com');
+      expect(url!.path, '/oauth2/authorize');
+      expect(url!.queryParameters, {
+        'client_id': DiscordOptions.eriId,
+        'scope': 'applications.commands',
+        'integration_type': '1',
+      });
+      expect(writes, 0);
+    },
+  );
+
   testWidgets('a completed save still wins before the next widget build', (
     tester,
   ) async {

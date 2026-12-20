@@ -1572,7 +1572,8 @@ class DetailPageController extends GetxController {
                 discordEpisodeFor:(i) => DiscordEpisode.online(
                   title:selectedDetail.title,cover:selectedDetail.cover,source:rows[i],
                   group:groups != null && group >= 0 && group < groups.length ? groups[group] : null,
-                  catalog:catalog,key:keys[i],window:playbackWindow,
+                  catalog:unifiedCatalog.value ?? catalog,key:keyAt(i),window:playbackWindow,
+                  animeId:releaseNeedsConfirmation ? null : bound,
                 ),
                 cover:selectedDetail.cover,playList:rows,package:selectedPackage,
                 playerIndex:start,title:selectedDetail.title,episodeGroupId:group,detailUrl:selectedUrl,

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
 
+import 'discord_preview.dart';
 import 'settings_input_tile.dart';
 import 'settings_switch_tile.dart';
 import 'settings_tile.dart';
@@ -16,6 +20,7 @@ class DiscordSettings extends StatefulWidget {
     required this.save,
     required this.openPortal,
     this.panel = DiscordPanel.all,
+    this.openExternal = ExternalBrowserService.open,
   });
 
   final DiscordPanel panel;
@@ -23,6 +28,7 @@ class DiscordSettings extends StatefulWidget {
   final bool es;
   final Future<void> Function(DiscordOptions) save;
   final Future<void> Function() openPortal;
+  final Future<bool> Function(Uri) openExternal;
 
   @override
   State<DiscordSettings> createState() => _DiscordSettingsState();
@@ -157,6 +163,53 @@ class _DiscordSettingsState extends State<DiscordSettings> {
               buildValue: () => options.artwork,
               onChanged: (value) =>
                   _edit((current) => current.copyWith(artwork: value)),
+            ),
+          if (options.details)
+            SettingsSwitchTile(
+              title: _t(
+                'Mostrar botones en Discord',
+                'Show buttons on Discord',
+              ),
+              buildSubtitle: () => _t(
+                'Permite abrir la ficha, ver el episodio o instalar Eri. Decide el acceso a cada sala en Watch Party.',
+                'Open the anime or episode, or install Eri. Choose room access in Watch Party.',
+              ),
+              buildValue: () => options.links,
+              onChanged: (value) =>
+                  _edit((current) => current.copyWith(links: value)),
+            ),
+          SettingsTile(
+            title: _t('Vista previa de Discord', 'Discord preview'),
+            buildSubtitle: () => _t(
+              'Prueba los botones con un ejemplo sin compartir actividad.',
+              'Preview the buttons with an example without sharing activity.',
+            ),
+            trailing: const Icon(FluentIcons.preview),
+            onTap: () {
+              unawaited(
+                showDialog<void>(
+                  context: context,
+                  builder: (_) =>
+                      DiscordPreview(options: options, es: widget.es),
+                ),
+              );
+            },
+          ),
+          if (id == DiscordOptions.eriId)
+            SettingsTile(
+              title: _t('Añadir Eri a Discord', 'Add Eri to Discord'),
+              buildSubtitle: () => _t(
+                'Usa /eri para buscar anime y abrir episodios desde Discord. Solo solicita el permiso de comandos.',
+                'Use /eri to search for anime and open episodes from Discord. Only commands are requested.',
+              ),
+              trailing: const Icon(FluentIcons.open_in_new_tab),
+              onTap: () async {
+                if (!await widget.openExternal(
+                  Uri.parse(DiscordOptions.installUrl),
+                )) {
+                  throw StateError('Discord unavailable');
+                }
+              },
             ),
           SettingsSwitchTile(
             title: _t(

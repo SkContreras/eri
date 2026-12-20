@@ -125,7 +125,13 @@ void main() {
       );
       final sender = DiscordSender(
         options,
-        const DiscordEpisode(title: 'Río', season: 2, episode: '5'),
+        const DiscordEpisode(
+          title: 'Río',
+          season: 2,
+          episode: '5',
+          animeId: 154587,
+          episodeNumber: 5,
+        ),
         es: true,
       );
       try {
@@ -159,6 +165,18 @@ void main() {
           'details': 'Río',
           'state': 'T2 · Ep. 5 · Reproduciendo',
           'timestamps': {'start': 11900, 'end': 13340},
+          'buttons': [
+            {
+              'label': 'Ver anime',
+              'url':
+                  'https://eri-watch-party.vercel.app/anime/154587?q=R%C3%ADo',
+            },
+            {
+              'label': 'Ver episodio',
+              'url':
+                  'https://eri-watch-party.vercel.app/anime/154587/5?q=R%C3%ADo',
+            },
+          ],
         });
         expect(updates.last['args']['activity'], isNull);
       } finally {

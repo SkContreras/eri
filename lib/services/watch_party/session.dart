@@ -5,6 +5,9 @@ import 'dart:io';
 import 'cloud.dart';
 import 'destination.dart';
 import 'protocol.dart';
+import 'lobby_socket.dart';
+import 'room_link.dart';
+import 'room_lobby.dart';
 import 'relay.dart';
 import 'tempo.dart';
 
@@ -48,6 +51,7 @@ class PartySession {
     this.player, {
     this.cloudRequest,
     this.cloudListen,
+    this.lobbyConnect,
     this.location,
     this.browse,
     this.prepared,
@@ -363,6 +367,44 @@ class PartySession {
 
   final PartyRequest? cloudRequest;
   final PartyListen? cloudListen;
+  final LobbyConnect? lobbyConnect;
+  Object? _discordPublisher;
+  bool get sharingPlayback => _discordPublisher != null;
+  bool get spaceAvailable => people > 0 && people < 11;
+  String? get _admissionCode =>
+      sharingPlayback &&
+          online &&
+          spaceAvailable &&
+          phase == PartyPhase.hosting &&
+          !_disposed
+      ? invitation
+      : null;
+
+  late final lobby = RoomLobby(
+    connect: lobbyConnect,
+    invitation: () => _admissionCode,
+    changed: () {
+      if (!_disposed) _events.add(null);
+    },
+  );
+
+  RoomActivity? get discordActivity {
+    final link = lobby.link;
+    return link == null ? null : (link: link, people: people);
+  }
+
+  /// Only the current player can revoke its advertising lease. Visibility
+  /// belongs to this room and returns to hidden whenever the host leaves.
+  void discordPlayback(Object publisher, bool visible) {
+    if (_disposed || (!visible && !identical(publisher, _discordPublisher))) {
+      return;
+    }
+    if (visible && identical(publisher, _discordPublisher)) return;
+    _discordPublisher = visible ? publisher : null;
+    lobby.refresh();
+    if (active) _events.add(null);
+  }
+
   PartyCloud? _cloud;
   String? _cloudToken;
   bool get online => _invite?.online ?? false;
@@ -413,6 +455,7 @@ class PartySession {
   void _set(PartyPhase next) {
     if (_disposed || _phase == next) return;
     _phase = next;
+    lobby.refresh();
     _events.add(null);
   }
 
@@ -614,6 +657,7 @@ class PartySession {
             _holdForGuest();
           }
           _people = n;
+          lobby.refresh();
           _events.add(null);
         }
       case 'sync':
@@ -938,6 +982,7 @@ class PartySession {
     _delay = 0;
     _liveSample = false;
     _people = 0;
+    lobby.refresh();
     _badges = const [];
     _socket?.close().ignore();
     _socket = null;
@@ -977,6 +1022,7 @@ class PartySession {
   }
 
   Future<void> leave([PartyPhase result = PartyPhase.idle]) async {
+    lobby.close();
     final returnHome =
         following &&
         navigates &&

@@ -5,6 +5,8 @@ import 'package:dart_discord_presence/dart_discord_presence.dart';
 import 'package:hive/hive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/services/watch_party/room_link.dart';
+import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'desktop_ipc.dart';
@@ -15,7 +17,13 @@ enum DiscordLink { idle, connecting, sent, unavailable, rejected }
 /// A local receipt for the last IPC write. Never keep the source media,
 /// account data, error payloads or a previously disabled title here.
 class DiscordActivity {
-  const DiscordActivity(this.link, [this.title, this.state]);
+  const DiscordActivity(
+    this.link, [
+    this.title,
+    this.state,
+    this.buttons = const [],
+  ]);
+  final List<String> buttons;
   final DiscordLink link;
   final String? title, state;
 }
@@ -28,11 +36,14 @@ class DiscordSender {
     this.episode, {
     required this.es,
     this.notify,
+    this.room,
     DiscordRPC Function()? create,
   }) : _create = create ?? DiscordRPC.new;
 
   final DiscordOptions options;
   final DiscordEpisode episode;
+  final PartySession? room;
+  RoomActivity? _sentRoom;
   final bool es;
   final void Function(DiscordActivity)? notify;
   StreamSubscription<DiscordErrorEvent>? _errors;
@@ -58,6 +69,7 @@ class DiscordSender {
   bool get _unchanged =>
       _sent != null &&
       _latest != null &&
+      _sentRoom == room?.discordActivity &&
       _sent!.sameDisplay(_latest!, details: options.details);
 
   void _schedule(Duration delay) {
@@ -95,12 +107,18 @@ class DiscordSender {
       }
       final state = _latest!;
       if (_closed || !identical(_rpc, rpc)) return;
-      final presence = episode.render(options, state, es: es);
+      final activity = room?.discordActivity;
+      final presence = episode.render(options, state, es: es, room: activity);
       await rpc.setPresence(presence).timeout(const Duration(seconds: 2));
       if (_closed || !identical(_rpc, rpc)) return;
       _sent = state;
+      _sentRoom = activity;
+      room?.discordPlayback(this, episode.canLink(options));
       notify?.call(
-        DiscordActivity(DiscordLink.sent, presence.details, presence.state),
+        DiscordActivity(DiscordLink.sent, presence.details, presence.state, [
+          for (final button in presence.buttons ?? const <DiscordButton>[])
+            button.label,
+        ]),
       );
       _sinceUpdate
         ..reset()
@@ -125,6 +143,8 @@ class DiscordSender {
   }
 
   Future<void> _release({required bool clear}) async {
+    _sentRoom = null;
+    room?.discordPlayback(this, false);
     final rpc = _rpc;
     _rpc = null;
     _errors?.cancel().ignore();
@@ -187,6 +207,7 @@ class DiscordPlayback {
     double Function()? playbackSpeed,
     bool Function()? waiting,
     Stream<void>? roomChanges,
+    PartySession? room,
   }) {
     if (!supported) return;
     final previous = _owner;
@@ -212,7 +233,8 @@ class DiscordPlayback {
           es,
           playbackSpeed,
           waiting,
-          roomChanges,
+          roomChanges ?? room?.changes,
+          download ? null : room,
         );
       } catch (_) {
         unawaited(_stop());
@@ -240,6 +262,7 @@ class DiscordPlayback {
     double Function()? playbackSpeed,
     bool Function()? waiting,
     Stream<void>? roomChanges,
+    PartySession? room,
   ) {
     final revision = ++_revision;
     int? lastSecond;
@@ -261,6 +284,7 @@ class DiscordPlayback {
         episode,
         es: es,
         create: _create,
+        room: room,
         notify: (update) {
           if (revision == _revision && _sender != null) activity.value = update;
         },
