@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141213">
+  <meta name="referrer" content="no-referrer">
+  <title>Extensiones · Eri</title>
+  <meta name="description" content="Encuentra, descarga e instala extensiones de anime y manga para Eri. Consulta las que ya tienes y gestiona tu cuenta.">
+  <link rel="icon" href="/images/eri.png">
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans.woff2" crossorigin>
+  <link rel="stylesheet" href="/extensions.css">
+  <script type="module" src="/extensions.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <a class="brand" href="/" aria-label="Eri, inicio"><img src="/mark.svg" width="44" height="24" alt="">eri</a>
+    <nav aria-label="Navegación principal">
+      <a href="/">Descubrir</a><a href="/listas">Mis listas</a><a href="/extensiones" aria-current="page">Extensiones</a><a href="/amigos">Amigos</a>
+    </nav>
+    <button id="account" class="primary"><svg><use href="/icons.svg#user"/></svg><span>Iniciar sesión</span></button>
+  </div></header>
+  <main class="wrap">
+    <section class="banner">
+      <img src="/images/coast.webp" fetchpriority="high" alt="">
+      <div>
+        <h1>Extensiones</h1>
+        <p>Añade nuevas fuentes de anime y manga a Eri.</p>
+        <button id="guide"><svg><use href="/icons.svg#help"/></svg>Cómo instalar</button>
+      </div>
+    </section>
+    <div class="toolbar">
+      <div class="tabs">
+        <button aria-pressed="true" id="all"><svg><use href="/icons.svg#grid"/></svg>Catálogo</button>
+        <button aria-pressed="false" id="installed"><svg><use href="/icons.svg#check"/></svg>Instaladas</button>
+      </div>
+      <label class="search"><svg><use href="/icons.svg#search"/></svg>
+        <input type="search" id="filter" placeholder="Buscar extensiones" aria-label="Buscar extensiones" maxlength="90"><kbd>/</kbd>
+      </label>
+    </div>
+    <div class="filters">
+      <div id="types" role="group" aria-label="Tipo de extensión">
+        <button aria-pressed="true" data-kind="">Todas</button>
+        <button aria-pressed="false" data-kind="bangumi">Anime</button>
+        <button aria-pressed="false" data-kind="manga">Manga</button>
+      </div>
+      <div class="options">
+        <select id="language" aria-label="Idioma de las extensiones">
+          <option value="">Todos los idiomas</option><option value="es">Español</option><option value="en">Inglés</option><option value="all">Multilingüe</option>
+        </select>
+        <button id="more" aria-expanded="false" aria-controls="advanced" aria-label="Más filtros" title="Más filtros"><svg><use href="/icons.svg#tune"/></svg></button>
+      </div>
+    </div>
+    <div id="advanced" hidden><label><input type="checkbox" id="adult"> Mostrar fuentes para mayores de 18 años</label></div>
+    <div id="machines" hidden><label>Equipo <select id="devices"></select></label><small id="updated"></small></div>
+    <p id="status" role="status"></p>
+    <div id="cards" aria-label="Extensiones disponibles"></div>
+    <div id="empty" hidden><p></p><button class="secondary">Limpiar filtros</button></div>
+    <template id="tile">
+      <article>
+        <div class="identity">
+          <img alt="" width="56" height="56">
+          <div><h2></h2><small></small></div>
+        </div>
+        <div class="meta"><span></span><span></span><span></span></div>
+        <div class="actions">
+          <a class="install"><svg><use href="/icons.svg#plus"/></svg><span>Instalar en Eri</span></a>
+          <a class="download"><svg><use href="/icons.svg#download"/></svg></a>
+        </div>
+      </article>
+    </template>
+  </main>
+  <footer class="wrap"><span>サメeri</span><a href="https://github.com/SkContreras/eri/releases/latest">Descargar Eri ↗</a><a href="https://skcontreras.github.io/eri/privacidad/">Privacidad</a></footer>
+  <dialog aria-labelledby="dialog-title">
+    <button id="close" aria-label="Cerrar"><svg><use href="/icons.svg#dismiss"/></svg></button>
+    <h2 id="dialog-title"></h2>
+    <div id="help" hidden>
+      <ol>
+        <li><a href="https://github.com/SkContreras/eri/releases/latest">Descarga Eri</a> para Windows o Linux y abre la aplicación.</li>
+        <li>Elige <b>Instalar en Eri</b>, permite abrir la aplicación y confirma la instalación en ella.</li>
+        <li>Si tu versión no admite el enlace, pulsa la flecha de descarga. En Eri, abre <b>Extensiones → Importar archivo JavaScript → Elegir archivo</b>, revisa el código y pulsa <b>Instalar</b>.</li>
+      </ol>
+      <p>Para ver tus instalaciones, usa la misma cuenta en la web y en la app. En la app activa <b>Ajustes → Cuentas vinculadas → Guardar en mi cuenta</b>. Las descargas se quedan en tu equipo.</p>
+    </div>
+    <div id="login" hidden>
+      <p>Usa la misma cuenta que en Eri para ver tus extensiones instaladas, gestionar tus servicios y guardar tus ajustes.</p>
+      <button class="provider" data-provider="google">Continuar con Google</button>
+      <button class="provider" data-provider="discord">Continuar con Discord</button>
+      <small>Puedes explorar e instalar sin iniciar sesión.</small>
+    </div>
+    <div id="profile" hidden>
+      <p id="identity"></p>
+      <section id="connections"></section>
+      <p>Vincula los servicios en la aplicación y activa «Guardar en mi cuenta» para compartirlos entre equipos. Las descargas son locales.</p>
+      <h3>Preferencias de la aplicación</h3>
+      <div id="settings"></div>
+      <button id="logout" class="secondary">Cerrar sesión</button>
+    </div>
+    <p role="status" id="feedback"></p>
+  </dialog>
+</body>
+</html>

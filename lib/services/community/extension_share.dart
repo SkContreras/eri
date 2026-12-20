@@ -240,6 +240,22 @@ class ExtensionShare {
     }
   }
 
+  static Future<String?> catalogWire(String reference) async {
+    if (isStoreEdition) return null;
+    final repo = await ExtensionRepository.fromAssets();
+    for (final row in repo.entries) {
+      if ("${row['package']}/${row['sha256']}" == reference) {
+        return _encode([
+          'catalog',
+          row['package'] as String,
+          row['version'] as String,
+          row['sha256'] as String,
+        ]);
+      }
+    }
+    return null;
+  }
+
   static Future<ExtensionShare?> read(String wire) async {
     try {
       final id = _linkedPackage(wire);

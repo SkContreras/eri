@@ -5,6 +5,8 @@ import 'package:jiruhub/controllers/tracking_page_controller.dart';
 import 'package:jiruhub/data/providers/aniskip_provider.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'package:jiruhub/views/dialogs/anilist_login_dialog.dart';
+import 'package:jiruhub/views/dialogs/anime_themes_login_dialog.dart';
+import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/data/services/detail_crosswalk.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
@@ -74,7 +76,8 @@ import 'package:jiruhub/services/external_browser_service.dart';
 part 'settings_categories.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.account = false});
+  final bool account;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -1014,6 +1017,34 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Widget _themesAccount() {
+    final sync = AnimeThemesSync.shared;
+    return ListenableBuilder(
+      listenable: sync,
+      builder: (context, _) => SettingsSection(
+        icon: Icons.library_music_outlined,
+        title: 'AnimeThemes',
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SettingsSwitchTile(
+              title: _t('Permitir consultas a AnimeThemes', 'Allow AnimeThemes requests'),
+              buildValue: () => AnimeThemesProvider.enabled,
+              onChanged: AnimeThemesProvider.setEnabled,
+            ),
+            if (AnimeThemesProvider.enabled)
+              TextButton(
+                onPressed: sync.busy ? null : sync.account != null ? sync.disconnect : () =>
+                    showDialog<void>(context: context, builder: (_) => AnimeThemesLoginDialog(sync: sync)),
+                child: Text(sync.account == null ? _t('Vincular', 'Link') :
+                  "${_t('Desvincular', 'Unlink')} · ${sync.account!.name}"),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _metadataAccount() {
     final value = _setting(SettingKey.tmdbKey, '');
     final managed = value == TmdbCredential.managed;
@@ -1514,6 +1545,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final content = StreamBuilder<BoxEvent>(
       stream: _changes,
       builder: (context, _) => SettingsCategoryLayout(
+        initialCategory: widget.account ? 'account' : null,
         title: 'common.settings'.i18n,
         searchHint: _t('Buscar en ajustes', 'Search settings'),
         noResults: _t(

@@ -1,4 +1,5 @@
-import { mkdir, cp, writeFile, rm, copyFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, mkdir, cp, writeFile, rm, copyFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -27,4 +28,17 @@ for (const [source, format, size, quality] of [
 ]) {
   execFileSync('magick', [source, '-resize', size, '-strip', '-quality', quality, to(format)]);
 }
+// Publish inert text downloads only. Verify the exact bytes from this checkout.
+await copyFile(join(assets, 'c0.webp'), to('coast.webp'));
+const packages = join(out, 'packages');
+await mkdir(packages);
+const catalog = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'));
+for (const { package: id, sha256 } of catalog) {
+  if (!/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(id)) throw Error('Invalid package');
+  const bytes = await readFile(join(root, 'extensions', id + '.js'));
+  if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw Error('Digest: ' + id);
+  await writeFile(join(packages, id + '.txt'), bytes);
+  await copyFile(join(root, 'icons', 'extensions', id + '.png'), join(packages, id + '.png'));
+}
+await writeFile(join(packages, 'index.json'), JSON.stringify(catalog));
 console.log('Eri web → ' + out);

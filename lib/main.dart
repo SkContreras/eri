@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/linux_links.dart';
@@ -184,6 +185,7 @@ void main(List<String> args) async {
     unawaited(Future<void>(() async {
       try {
         await ExtensionUtils.ensureInitialized();
+        AccountPreferences.shared.start();
       } catch (error, stack) {
         logger.severe('Extension initialization failed', error, stack);
         stderr.writeln('サメeri: extension initialization failed: $error');
@@ -281,6 +283,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    AccountPreferences.shared.stop();
     Community.shared.stop();
     ProfileSync.shared.stop();
     _resources.dispose();

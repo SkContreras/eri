@@ -15,6 +15,7 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 
 ## Añadir extensiones
 
+- **Desde el [catálogo de Eri](https://eri-watch-party.vercel.app/extensiones)**, elige **Instalar en Eri** o descarga el archivo. En **Instaladas** puedes consultar el último informe de cada equipo si activaste [Guardar en mi cuenta](docs/cuentas-vinculadas.md).
 - **Por chat**, comprueba quién te envió la tarjeta. Puedes pulsar **Revisar código** antes de **Instalar**.
 - **Con una web o un vídeo**, abre **Extensiones → Agregar fuente** y pega la URL de un catálogo público, un vídeo MP4 o una lista HLS.
 - **Con un archivo `.js`**, abre **Extensiones → Importar archivo JavaScript**. Elige el archivo local o importa su URL HTTPS directa.

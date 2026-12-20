@@ -118,7 +118,7 @@ extension _SettingsNavigation on _SettingsPageState {
         () => [ProfileSettings(es: _spanish)],
         group: personal,
         description: _t(
-          'Perfil local, sincronización y dispositivos',
+          'Perfil local, biblioteca cifrada y dispositivos',
           'Local profile, sync and devices',
         ),
         keywords:
@@ -132,11 +132,12 @@ extension _SettingsNavigation on _SettingsPageState {
           CommunitySettings(es: _spanish, panel: CommunityPanel.account),
           _trackingSection(),
           _metadataAccount(),
+          _themesAccount(),
         ],
         group: personal,
         description: _t(
-          'Google, Discord, AniList y TMDB',
-          'Google, Discord, AniList and TMDB',
+          'Google, Discord, AniList, TMDB y AnimeThemes',
+          'Google, Discord, AniList, TMDB and AnimeThemes',
         ),
         keywords:
             'sesión cuenta social comunidad vincular progreso automatico sincronizar lista tracking login logout progress',

@@ -31,7 +31,7 @@ function rewrite(text, pairs) {
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await write('.nojekyll', '');
-for (const name of ['fonts', 'images', 'icons.svg', 'mark.svg', 'catalog.js']) {
+for (const name of ['fonts', 'images', 'icons.svg', 'mark.svg', 'catalog.js', 'packages', 'extensions.js', 'account.js']) {
   await cp(join(source, name), join(out, name), { recursive: true });
 }
 
@@ -43,7 +43,7 @@ const policy = JSON.parse(await read('vercel.json')).headers[0].headers
 function html(text) {
   return text
     .replace(/<head>/, '<head>\n    <meta http-equiv="Content-Security-Policy" content="' + policy + '">')
-    .replace(/(href|src)="\/(listas|sala|amigos)"/g, '$1="' + base + '$2/"')
+    .replace(/(href|src)="\/(listas|sala|amigos|extensiones)"/g, '$1="' + base + '$2/"')
     .replace(/(href|src)="\/(?!eri\/)/g, '$1="' + base)
     .replaceAll(origin + '/images/', site + 'images/')
     .replaceAll(origin + '/sala"', site + 'sala/"')
@@ -54,6 +54,8 @@ const index = html(rewrite(await read('index.html'), [
   ['</footer>', '  <a href="/condiciones/">Condiciones</a>\n    </footer>'],
 ]));
 await write('index.html', index);
+await write('extensiones/index.html', html(await read('extensions.html')));
+await write('extensions.css', rewrite(await read('extensions.css'), [['url(/fonts/', 'url(' + base + 'fonts/']]));
 await write('listas/index.html', index);
 for (const route of ['sala', 'amigos']) {
   await write(route + '/index.html', html(await read(route + '.html')));

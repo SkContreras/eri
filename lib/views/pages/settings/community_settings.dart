@@ -1,5 +1,6 @@
 import 'package:jiruhub/services/community/links.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
@@ -269,13 +270,59 @@ class CommunitySettings extends StatelessWidget {
     );
   }
 
+  Widget _automatic(BuildContext context, String owner) {
+    final service = AccountPreferences.shared;
+    return ListenableBuilder(
+      listenable: service,
+      builder: (context, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(t('Guardar en mi cuenta', 'Save to my account')),
+        value: service.enabled,
+        subtitle: Text(
+          service.otherOwner
+              ? t(
+                  'Este perfil está asociado a otra cuenta. Crea otro perfil en Ajustes → Perfiles.',
+                  'This profile belongs to another account. Create a new one under Profiles.',
+                )
+              : service.failed
+              ? t(
+                  'No se pudo actualizar. Eri volverá a intentarlo automáticamente.',
+                  'Could not update. Eri will retry automatically.',
+                )
+              : t(
+                  'Ajustes, servicios vinculados y extensiones oficiales instaladas. Las descargas se quedan en este equipo.',
+                  'Preferences, linked services and installed official extensions. Downloads stay on this device.',
+                ),
+        ),
+        onChanged: service.otherOwner || c.busy
+            ? null
+            : (save) async {
+                if (!save) {
+                  await service.pause();
+                  return;
+                }
+                if (await confirm(
+                  context,
+                  t('Guardar en mi cuenta', 'Save to my account'),
+                  t(
+                    'Eri guardará automáticamente tus ajustes y la lista de extensiones oficiales de este equipo. Los accesos a AniList, TMDB y AnimeThemes se cifran en Supabase Vault. Los equipos que conectes podrán usarlos. Si ya hay datos en tu cuenta, tendrán prioridad. Al cerrar sesión se detiene el guardado y se conserva el perfil local.',
+                    'Eri will automatically save preferences and official extensions on this device. AniList, TMDB and AnimeThemes access is encrypted in Supabase Vault and available to linked devices. Existing account data takes priority. Signing out stops saving and keeps your local profile.',
+                  ),
+                )) {
+                  await service.enable(owner);
+                }
+              },
+      ),
+    );
+  }
+
   Widget _account(BuildContext context) => SettingsSection(
     icon: Icons.account_circle_outlined,
-    title: t('Cuenta social', 'Social account'),
+    title: t('Cuenta de Eri', 'Eri account'),
     subTitle: c.provider == null
         ? t(
-            'Inicia sesión para conectar con amigos. Tu biblioteca se sincroniza por separado en Perfiles.',
-            'Sign in to connect with friends. Sync your library separately under Profiles.',
+            'Usa la misma cuenta en la web y en la aplicación. Las descargas siempre se quedan en este equipo.',
+            'Use the same account on the web and in the app. Downloads stay on this device.',
           )
         : t(
             'Sesión con ${c.provider}. La actividad de Discord se configura por separado.',
@@ -285,6 +332,7 @@ class CommunitySettings extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (c.busy) const LinearProgressIndicator(),
+        if (c.accountId case final id?) _automatic(context, id),
         if (c.problem != null)
           Text(
             contactProblem(c.problem, es),

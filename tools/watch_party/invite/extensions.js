@@ -1,0 +1,239 @@
+import * as account from './account.js';
+
+const $ = id => document.getElementById(id);
+const base = new URL('.', import.meta.url);
+const languages = { es:'Español', en:'Inglés', all:'Multilingüe' };
+const services = { anilist:'AniList', tmdb:'TMDB', animethemes:'AnimeThemes' };
+const choices = {
+  Language: ['Idioma', {es:'Español',en:'English',be:'Беларуская',fr:'Français',hu:'Magyar',hi:'हिन्दी',id:'Indonesia',ja:'日本語',pl:'Polski',ru:'Русский',ryu:'琉球',uk:'Українська',zh:'简体中文',zhHant:'繁體中文'}],
+  Theme: ['Tema en Android',{system:'Del sistema',light:'Claro',dark:'Oscuro',black:'Negro'}],
+  ListMode: ['Episodios',{grid:'Cuadrícula',list:'Lista'}],
+  ReadingMode: ['Lectura de manga',{ standard:'Estándar',rightToLeft:'Derecha a izquierda',webTonn:'Vertical' }],
+  SameeriHomeRotation: ['Rotar el carrusel',true],
+  SameeriHomeRotationSeconds: ['Intervalo del carrusel',{8:'8 s',12:'12 s',20:'20 s'}],
+  SameeriHomeRecommendationCount: ['Recomendaciones',{3:'3',6:'6',8:'8'}],
+  SameeriHomeAnimations: ['Animaciones de inicio',true],
+  SameeriHomeAutoplay: ['Avances en inicio',true],
+  SameeriHomeFullPreview: ['Avances completos',false],
+  SameeriHomePreviewSeconds: ['Duración máxima del avance',{0:'Según perfil',10:'10 s',15:'15 s',20:'20 s',30:'30 s'}],
+  SameeriMusicAutoplay: ['Reproducción automática de música',false],
+  detailAutoplay: ['Avances en fichas',true],
+  detailHideSpoilers: ['Ocultar spoilers',false],
+  'video.aniSkip.enabled': ['Detectar introducciones y créditos',true],
+  'video.aniSkip.autoIntro': ['Saltar introducciones',true],
+  'video.aniSkip.autoNext': ['Siguiente episodio automático',true],
+  AutoTracking: ['Actualizar progreso en AniList',true],
+  SameeriAnimeThemesEnabled: ['Permitir consultas a AnimeThemes',false],
+};
+let catalog, state, kind = '', installed = false, busy = false;
+const dialog = document.querySelector('dialog');
+const element = (name, title) => {
+  const el = document.createElement(name);
+  if (title) el.textContent = title;
+  return el;
+};
+function modal(id, title) {
+  for (const name of ['help','login','profile']) $(name).hidden = name !== id;
+  $('dialog-title').textContent = title;
+  $('feedback').textContent = '';
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
+function showLogin() { modal('login', 'Iniciar sesión'); }
+$('guide').onclick = () => modal('help','Cómo instalar');
+$('close').onclick = () => dialog.close();
+$('account').onclick = () => {
+  if (!account.signedIn()) return showLogin();
+  modal('profile', 'Mi cuenta');
+  profile();
+  void refresh();
+};
+for (const button of document.querySelectorAll('[data-provider]')) {
+  button.onclick = () => account.login(button.dataset.provider).catch(() => {
+    $('feedback').textContent = 'Permite el almacenamiento en esta pestaña para iniciar sesión.';
+  });
+}
+function reset() {
+  state = null;
+  installed = false;
+  $('identity').textContent = '';
+  $('settings').replaceChildren();
+  $('connections').replaceChildren();
+  $('devices').replaceChildren();
+  $('updated').textContent = '';
+  $('account').querySelector('span').textContent = 'Iniciar sesión';
+  render();
+}
+$('logout').onclick = async () => {
+  dialog.close();
+  reset();
+  $('status').textContent = '';
+  try { await account.logout(); }
+  catch { $('status').textContent = 'Se cerró la sesión en esta pestaña. No se pudo confirmar el cierre en el servidor.'; }
+};
+async function refresh(changes) {
+  if (!account.signedIn() || busy) return;
+  busy = true;
+  $('account').querySelector('span').textContent = 'Mi cuenta';
+  $('settings').inert = $('connections').inert = true;
+  try {
+    state = await account.exchange(changes);
+    const previous = $('devices').value;
+    $('devices').replaceChildren(...state.devices.map(d => new Option(d.platform+' · '+d.id.slice(0,4),d.id)));
+    if (state.devices.some(d => d.id === previous)) $('devices').value = previous;
+    $('status').textContent = '';
+    $('feedback').textContent = changes ? 'Cambios guardados' : '';
+    if (dialog.open && !$('profile').hidden) profile();
+    render();
+  } catch (error) {
+    if (!account.signedIn() && !state && !dialog.open) return;
+    if (!account.signedIn()) {
+      reset();
+      if (dialog.open) showLogin();
+    }
+    const conflict = error.message === 'conflict';
+    const target = dialog.open ? $('feedback') : $('status');
+    target.textContent = conflict ? 'Hay cambios en otro dispositivo. Se actualizaron los datos. Vuelve a intentarlo.'
+      : !account.signedIn() ? 'Vuelve a iniciar sesión para acceder a tu cuenta.'
+      : 'No se pudo actualizar la cuenta. Comprueba la conexión e inténtalo de nuevo.';
+    if (conflict) {
+      try { state = await account.exchange(); } catch { /* retry on focus */ }
+    }
+    if (state && dialog.open && !$('profile').hidden) profile();
+  } finally {
+    $('settings').inert = $('connections').inert = busy = false;
+  }
+}
+function profile() {
+  $('identity').textContent = account.identity();
+  if (!state) return;
+  $('connections').replaceChildren(element('h3','Cuentas vinculadas'));
+  for (const [key, name] of Object.entries(services)) {
+    const linked = state.linked[key];
+    const row = element('div');
+    row.className = 'row';
+    const label = element('span',name);
+    label.append(element('small', linked ? (key === 'tmdb' ? linked : 'ID '+linked) : 'Sin vincular'));
+    const action = element(linked ? 'button' : 'a',linked ? 'Desvincular' : 'Vincular en Eri ↗');
+    if (linked) {
+      action.onclick = () => {
+        if (confirm('¿Desvincular '+name+' de tu cuenta y de los equipos conectados?')) {
+          void refresh({expected:state.revision,links:{[key]:null}});
+        }
+      };
+    } else action.href = 'sameeri://accounts/'+key;
+    row.append(label,action);
+    $('connections').append(row);
+  }
+  $('settings').replaceChildren();
+  for (const [key,[label,values]] of Object.entries(choices)) {
+    const row = element('label',label);
+    row.className = 'row';
+    const toggle = typeof values === 'boolean';
+    const input = element(toggle ? 'input' : 'select');
+    if (toggle) {
+      input.type = 'checkbox';
+      input.checked = state.settings[key] ?? values;
+    } else {
+      input.append(new Option('Sin definir','',false,false));
+      input.firstChild.disabled = true;
+      for (const [v,name] of Object.entries(values)) input.append(new Option(name,v));
+      input.value = state.settings[key] ?? '';
+    }
+    input.onchange = () => {
+      const value = toggle ? input.checked : ['SameeriHomeRotationSeconds','SameeriHomeRecommendationCount','SameeriHomePreviewSeconds'].includes(key) ? Number(input.value) : input.value;
+      void refresh({expected:state.revision,prefs:{[key]:value}});
+    };
+    row.append(input);
+    $('settings').append(row);
+  }
+}
+function render() {
+  if (!catalog) return;
+  const device = state?.devices.find(d => d.id === $('devices').value);
+  $('machines').hidden = !device;
+  if (device) $('updated').textContent = 'Último informe · '+new Date(device.updated).toLocaleString('es');
+  $('all').setAttribute('aria-pressed', String(!installed));
+  $('installed').setAttribute('aria-pressed', String(installed));
+  const term = $('filter').value.trim().toLowerCase();
+  const language = $('language').value;
+  $('cards').replaceChildren();
+  for (const ext of catalog) {
+    const id = ext.package;
+    const present = device?.packages[id];
+    if ((installed && !present) || (kind && kind !== ext.type) || (language && language !== ext.lang) ||
+        (String(ext.nsfw)==='true' && !$('adult').checked) ||
+        ![ext.name,id,ext.author].join(' ').toLowerCase().includes(term)) continue;
+    const tile = $('tile').content.cloneNode(true);
+    const find = selector => tile.querySelector(selector);
+    find('img').src = new URL('packages/'+id+'.png',base);
+    find('h2').textContent = ext.name;
+    find('small').textContent = new URL(ext.webSite).hostname;
+    const [type,lang,ver] = tile.querySelectorAll('.meta span');
+    type.textContent = (ext.type === 'manga' ? 'Manga' : 'Anime')+(String(ext.nsfw)==='true' ? ' · +18' : '');
+    lang.textContent = languages[ext.lang];
+    ver.textContent = ext.version;
+    const install = find('.install');
+    install.href = 'sameeri://extension/'+id+'/'+ext.sha256;
+    install.setAttribute('aria-label','Instalar '+ext.name+' en Eri');
+    if (present) {
+      install.classList.add('present');
+      install.querySelector('span').textContent = 'Instalada · '+present;
+      install.querySelector('use').setAttribute('href',new URL('icons.svg#check',base));
+      install.setAttribute('aria-label',ext.name+' instalada en '+device.platform+'. Abrir en Eri');
+    }
+    install.onclick = () => {
+      $('status').textContent = 'Confirma en Eri. Si la aplicación no se abre, usa la flecha para descargar el archivo.';
+    };
+    const download = find('.download');
+    download.href = new URL('packages/'+id+'.txt',base);
+    download.download = id+'.js';
+    download.title = 'Descargar '+ext.name+' (.js)';
+    download.setAttribute('aria-label',download.title);
+    $('cards').append(tile);
+  }
+  $('empty').hidden = !!$('cards').childElementCount;
+  const missing = installed && !device;
+  $('empty').querySelector('p').textContent = missing
+    ? 'Entra con esta cuenta en Eri y activa el guardado en Ajustes → Cuentas vinculadas para ver tus equipos.'
+    : installed ? 'No hay extensiones instaladas que coincidan con estos filtros.' : 'No se encontraron extensiones.';
+  $('empty').querySelector('button').textContent = missing ? 'Abrir Eri' : 'Limpiar filtros';
+}
+function setKind(value) {
+  kind = value;
+  for (const button of $('types').children) button.setAttribute('aria-pressed',String(button.dataset.kind === kind));
+  render();
+}
+for (const button of $('types').children) button.onclick = () => setKind(button.dataset.kind);
+$('empty').querySelector('button').onclick = () => {
+  if (installed && !state?.devices.length) return location.assign('sameeri://accounts/eri');
+  $('filter').value = $('language').value = '';
+  installed = false;
+  setKind('');
+};
+$('all').onclick = () => { installed = false; render(); };
+$('installed').onclick = () => {
+  if (!account.signedIn()) return showLogin();
+  installed = true;
+  render();
+  void refresh();
+};
+$('more').onclick = () => {
+  $('advanced').hidden = !$('advanced').hidden;
+  $('more').setAttribute('aria-expanded',String(!$('advanced').hidden));
+};
+$('filter').oninput = $('language').onchange = $('adult').onchange = $('devices').onchange = render;
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || dialog.open || event.target === $('filter')) return;
+  event.preventDefault();
+  $('filter').focus();
+});
+window.addEventListener('focus', () => void refresh());
+setInterval(() => { if (!document.hidden && !dialog.open) void refresh(); }, 30000);
+fetch(new URL('packages/index.json',base)).then(response => response.json()).then(data => {
+  catalog = data;
+  render();
+}).catch(() => { $('status').textContent = 'No se pudo cargar el catálogo. Recarga la página.'; });
+account.start().then(() => refresh()).catch(() => {
+  $('status').textContent = 'No se completó el inicio de sesión. Vuelve a intentarlo.';
+});

@@ -5,9 +5,22 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 | Opción | Qué hace | Cómo se desactiva |
 | --- | --- | --- |
 | AniList | Autoriza el acceso a la lista y al progreso. Antes de guardar el acceso, Eri comprueba la cuenta con la consulta Viewer. | Desvincular cierra el acceso local. Para revocarlo en el proveedor, revisa las aplicaciones autorizadas de AniList. |
+| AnimeThemes | Activa las consultas y vincula el servicio para compartir el acceso a tus favoritos musicales. | Desvincula la cuenta o desactiva las consultas. |
 | Google o Discord | Permite entrar con una identidad de Comunidad a la vez. Las amistades pertenecen a esa identidad. | Cerrar sesión. La biblioteca cifrada y la actividad de Discord se configuran aparte. |
 | TMDB mediante Eri | Cuando el servicio está disponible, **Usar Eri** comprueba la conexión y la activa. Eri y TMDB reciben los títulos buscados, los identificadores, el idioma y los filtros. | Desactivar. Los permisos de catálogo e imágenes se mantienen independientes. |
 | TMDB personal | En **Ajustes → Avanzado → Integraciones**, guarda una clave v3 o un token de lectura v4 para conectar directamente con TMDB. | Desactivar antes de cambiar al servicio compartido. |
+
+## Guardar en mi cuenta
+
+1. Entra con Google o Discord y activa **Guardar en mi cuenta** en este perfil. Hazlo una vez en cada equipo que quieras conectar. Si otra persona usa el equipo, crea un perfil separado para su cuenta.
+2. Vincula AniList, TMDB o AnimeThemes en la app. Para TMDB se guarda la elección de servicio o la credencial de lectura que ya admite Eri. Si un proveedor caduca tu sesión, vuelve a autorizarla.
+3. Entra con la misma cuenta en el [catálogo de extensiones](https://eri-watch-party.vercel.app/extensiones). En **Instaladas** elige un equipo y en **Mi cuenta** revisa los servicios o cambia los ajustes. Las nuevas vinculaciones se autorizan en la app. Al desvincular desde la web, los equipos conectados retiran el acceso en su próxima actualización. Si necesitas revocar una autorización en el proveedor, hazlo también en ese servicio.
+
+Al conectar un equipo por primera vez tienen prioridad los datos de la cuenta. Mientras está en primer plano, la aplicación agrupa los cambios durante dos segundos, consulta la cuenta cada minuto y vuelve a comprobarla al regresar. Si se edita el mismo ajuste en paralelo, se conserva el cambio que ya se guardó en la cuenta. El catálogo muestra el último informe de cada equipo, con las extensiones que coinciden con el catálogo oficial incluido en esa versión.
+
+Se guardan el idioma, el tema de Android, el formato de la lista de episodios, la lectura de manga, la rotación y el intervalo del carrusel, el número de recomendaciones, las animaciones, la reproducción y duración de avances, los spoilers, las opciones de AniSkip, el seguimiento de AniList, el permiso de AnimeThemes y la reproducción automática de música. Las descargas, las rutas, la configuración de red y las fuentes personalizadas son locales.
+
+Al pausar el guardado o cerrar sesión se conserva el perfil local, incluidos los accesos de terceros. Desvincula los servicios antes de dejar un equipo compartido. El borrado de la biblioteca cifrada es independiente de los datos de cuenta.
 
 ## Almacenamiento por perfil
 

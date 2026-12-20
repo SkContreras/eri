@@ -20,6 +20,24 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     'eri-social-v1-${JiruHubDirectory.profileId}',
   );
   String? get provider => _account.provider;
+  String? get accountId => _account.id;
+
+  Future<Json> accountState(String owner, Json patch) async {
+    if (_account.id != owner) throw const SyncFailure('login');
+    final token = await _account.access();
+    if (_account.id != owner) throw const SyncFailure('login');
+    final data = await apiJson(
+      'rest/v1/rpc/eri_account_state',
+      patch,
+      bearer: token,
+    );
+    if (_account.id != owner) throw const SyncFailure('login');
+    if (data['status'] != 'ok') {
+      throw SyncFailure(data['status'] as String? ?? 'offline');
+    }
+    return data;
+  }
+
   String? get _identity => _account.id ?? _sync.vaultId;
   String? _current;
   bool get available => _identity != null;

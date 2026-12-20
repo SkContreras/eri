@@ -135,8 +135,8 @@ class ProfileSettings extends StatelessWidget {
     'Anyone with your code can read, edit or delete the cloud copy. Keep it private. Eri cannot recover it.',
   );
   String get _scope => t(
-    'Eri cifra tu nombre, color, favoritos, historial y avance antes de enviarlos a la nube. Las descargas y los ajustes se quedan en este dispositivo.',
-    'Eri encrypts your name, color, favorites, history and progress before sending them to the cloud. Downloads and settings stay on this device.',
+    'Eri cifra tu perfil, favoritos, historial y avance. Las descargas se quedan en este equipo. Gestiona tus ajustes en Cuentas vinculadas.',
+    'Eri encrypts your profile, favorites, history and progress. Downloads stay here. Manage settings in Linked accounts.',
   );
   Future<void> _edit(BuildContext context, {required bool add}) async {
     final current = sync.book.active;
@@ -534,7 +534,7 @@ class ProfileSettings extends StatelessWidget {
             icon: sync.enabled
                 ? Icons.cloud_done_outlined
                 : Icons.cloud_outlined,
-            title: t('Sincronización', 'Sync'),
+            title: t('Biblioteca cifrada', 'Encrypted library'),
             subTitle: status,
             content: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -583,10 +583,11 @@ class ProfileSettings extends StatelessWidget {
                         child: Text(t('Vincular con código', 'Link with code')),
                       ),
                     ] else ...[
-                      FilledButton(
-                        onPressed: sync.busy ? null : () => sync.syncNow(),
-                        child: Text(t('Sincronizar ahora', 'Sync now')),
-                      ),
+                      if (sync.problem != null)
+                        FilledButton(
+                          onPressed: sync.busy ? null : () => sync.syncNow(),
+                          child: Text(t('Reintentar', 'Retry')),
+                        ),
                       if (sync.code != null)
                         OutlinedButton(
                           onPressed: sync.busy

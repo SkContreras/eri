@@ -2,6 +2,8 @@
 
 La biblioteca que ya tenías sigue en el perfil original. Puedes usar Eri sin conexión y sin activar la sincronización.
 
+Para que tus ajustes, los servicios vinculados y la lista de extensiones oficiales estén disponibles en la web, activa [Guardar en mi cuenta](cuentas-vinculadas.md). Esta opción funciona sin código. La biblioteca cifrada conserva su propio mecanismo de vinculación y recuperación.
+
 ## Usar más de un perfil
 
 En **Ajustes → Perfiles**, elige **Editar** para cambiar tu nombre y el color del avatar o **Nuevo perfil** para crear una biblioteca vacía. Con varios perfiles, cierra y vuelve a abrir Eri para elegir uno antes de que se carguen las bases de datos. Los perfiles locales comparten la instalación y las extensiones. Quien use la misma sesión del sistema puede abrir cualquiera de ellos. El selector no pide PIN.
@@ -12,7 +14,7 @@ En **Ajustes → Perfiles**, elige **Editar** para cambiar tu nombre y el color 
 2. Pulsa **Ver código**. Los perfiles nuevos generan un código privado de un solo uso (`ERI-P2`). Al generar otro, el anterior queda invalidado. **Quien use el código puede leer, cambiar o borrar la copia en la nube.** No lo uses como código de amistad. Si lo copias, ten en cuenta el historial del portapapeles.
 3. En el segundo dispositivo, selecciona el perfil local de destino. Si prefieres mantener separada una biblioteca que ya existe, crea un perfil vacío y vuelve a abrir la aplicación.
 4. Elige **Vincular con código**, introduce el código y confirma la combinación. Eri adopta el nombre y color de la nube y combina las bibliotecas. Si un título necesita una extensión, tendrás que tenerla disponible en ambos dispositivos.
-5. **Sincronizar ahora** comprueba inmediatamente si hay cambios. Eri también comprueba el perfil vinculado al iniciar y al regresar del segundo plano. En primer plano agrupa los cambios durante 30 segundos y consulta la versión cada cinco minutos cuando no hay cambios. Si falla la conexión, conserva las ediciones locales y vuelve a intentarlo. Si el sistema no permite acceder al almacén seguro, la sincronización se pausa.
+5. Eri comprueba automáticamente el perfil vinculado al iniciar y al regresar del segundo plano. En primer plano agrupa los cambios durante 30 segundos y consulta la versión cada cinco minutos cuando no hay cambios. Si falla la conexión, conserva las ediciones locales y vuelve a intentarlo. También puedes pulsar **Reintentar**. Si el sistema no permite acceder al almacén seguro, la sincronización se pausa.
 
 ### Gestionar los equipos
 

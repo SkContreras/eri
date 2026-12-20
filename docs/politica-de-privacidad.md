@@ -1,6 +1,6 @@
 # Política de Privacidad de Eri
 
-> **Actualizado el 16 de diciembre de 2026**
+> **Actualizado el 20 de diciembre de 2026**
 >
 > Algunas funciones descritas están en desarrollo.
 
@@ -37,6 +37,16 @@ La sincronización se activa por perfil en **Ajustes → Perfiles**. Al confirma
 Supabase conserva la copia cifrada, su versión, fechas, identificadores derivados y, en la versión con gestión de dispositivos, el nombre de cada equipo y su última conexión. El almacén seguro del sistema guarda el material de acceso local. Eri conserva la copia compartida hasta que se elimine. Al vincular un perfil se combinan los datos y las eliminaciones pueden propagarse a los demás dispositivos.
 
 Quien reciba un **código de sincronización** válido puede vincular un dispositivo, leer, cambiar o borrar la copia. Los códigos nuevos de tipo ERI-P2 se usan una vez y se sustituyen al generar otro. Los códigos anteriores de tipo ERI-P1 siguen siendo reutilizables. Si copias un código, el sistema puede conservarlo en el portapapeles. Revocar un dispositivo corta sus futuras conexiones a esa biblioteca y deja intactos sus datos locales. Desvincular mantiene la copia remota. **Borrar copia de la nube** la elimina junto con los dispositivos y los contactos vinculados directamente a ella.
+
+## Guardado automático y extensiones
+
+Si activas «Guardar en mi cuenta» en Ajustes → Cuentas vinculadas, Eri guarda en Supabase tus preferencias de idioma, presentación, lectura, reproducción y seguimiento, el permiso de AnimeThemes y los servicios asociados. El catálogo puede mostrar los últimos doce informes de equipos. Cada uno contiene un identificador aleatorio, el sistema operativo, la fecha y los identificadores y versiones de extensiones que coinciden con el catálogo oficial de la aplicación. Las descargas, sus rutas y el código de tus fuentes locales quedan en tu dispositivo.
+
+Los accesos de AniList y AnimeThemes y la clave personal de TMDB, si la usas, se cifran en reposo en Supabase Vault. Para TMDB mediante Eri se guarda la elección del servicio. Eri no guarda tu contraseña de AnimeThemes. El servidor puede descifrar estos accesos para restaurarlos en equipos que inicien sesión con tu cuenta. Este almacenamiento es independiente de la biblioteca cifrada en el dispositivo.
+
+Puedes consultar y modificar los ajustes y desvincular servicios desde la web. Cerrar sesión o pausar el guardado detiene el intercambio en ese equipo y conserva los datos locales y la copia de la cuenta. Desvincular elimina el acceso guardado en la cuenta y se propaga a los equipos conectados. Para revocar el permiso original, usa también los controles del proveedor. Al eliminar el registro de autenticación de Eri se eliminan los ajustes, informes y accesos asociados.
+
+Vercel y GitHub Pages reciben la ruta del catálogo o del archivo solicitado y los datos de conexión. Si inicias sesión, el navegador guarda la sesión de Eri en el almacenamiento de la pestaña hasta que cierres sesión o termine la sesión de la pestaña. Al abrir la app, los enlaces de instalación llevan el identificador y la huella del paquete. Los de vinculación solo identifican el servicio.
 
 ## Cuenta social, amigos e invitaciones
 

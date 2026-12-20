@@ -5,6 +5,7 @@ Entra en [eri-watch-party.vercel.app](https://eri-watch-party.vercel.app/) desde
 | Página | Función |
 | --- | --- |
 | [Explorar](https://eri-watch-party.vercel.app/) | Busca un título, filtra por género o recorre tendencias, populares, emisiones, películas y la selección de Eri. Abre una ficha para ver la sinopsis, el año y los episodios disponibles en el catálogo. El botón de escritorio busca el título en tus fuentes de Eri. |
+| [Extensiones](https://eri-watch-party.vercel.app/extensiones) | Busca por nombre, autor o dominio y filtra por idioma o tipo. Instala desde la app o descarga el archivo sin registrarte. Inicia sesión para consultar **Instaladas** y **Mi cuenta**. |
 | [Mis listas](https://eri-watch-party.vercel.app/listas) | La marca de guardado conserva los identificadores en este navegador. Puedes quitar títulos con el mismo botón. También puedes consultar una lista pública de AniList por nombre y estado. La biblioteca cifrada y el historial de la aplicación se mantienen separados. |
 | Enlaces compartidos | Las rutas `/anime/<id>?q=<título>`, `/anime/<id>/<episodio>?q=<título>` y `/post/<id>` abren una página intermedia. Pulsa **Abrir en Eri** para continuar en la aplicación. |
 | [Amigos](https://eri-watch-party.vercel.app/amigos) | Escribe el alias o usa un enlace de perfil. La aplicación de escritorio resuelve el perfil y te pide que confirmes el envío de una solicitud. |
@@ -12,16 +13,22 @@ Entra en [eri-watch-party.vercel.app](https://eri-watch-party.vercel.app/) desde
 
 Los títulos y portadas del catálogo provienen de AniList. Algunas sinopsis están en inglés. Si el proveedor no responde, la selección de Eri permite seguir explorando y la web ofrece reintentar. Consulta [la política de privacidad](politica-de-privacidad.md).
 
+## Cuenta y extensiones
+
+Entra con Google o Discord en el [catálogo](https://eri-watch-party.vercel.app/extensiones) o en [GitHub Pages](https://skcontreras.github.io/eri/extensiones/). Usa la misma cuenta en la app y activa **Ajustes → Cuentas vinculadas → Guardar en mi cuenta**. La web muestra las versiones reconocidas por el último informe de cada equipo. Para instalar, Eri coteja el identificador y la huella SHA-256 con su catálogo local y pide confirmación. Si tienes una versión anterior, sigue la [guía para importar el archivo](extensiones.md).
+
+**Mi cuenta** permite editar preferencias, ver los servicios asociados y desvincularlos. Para autorizar un servicio nuevo se abre la aplicación. El acceso a la cuenta de Eri dura la sesión de la pestaña. Los archivos descargados se quedan en cada equipo.
+
 ## Enlaces compartidos
 
 - Un perfil tiene la ruta `/u/alias`. El servidor prepara las etiquetas Open Graph con el alias validado y arte de Eri. La existencia de la cuenta, sus fotos y sus contactos se consultan en la aplicación con acceso a Comunidad.
 - Una sala por Internet utiliza `/sala#ERI2.…`. El navegador extrae el fragmento, lo retira de la barra de direcciones y prepara el enlace de escritorio. El sitio acepta también el formato anterior `/#ERI2.…`. La tarjeta pública es común a las salas para que las vistas previas no divulguen el código ni el episodio.
-- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas admitidas son `u`, `amigos`, `sala` y `anime`. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
+- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas admitidas incluyen `u`, `amigos`, `sala`, `anime`, `extension` y `accounts`. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
 - La edición portátil puede utilizar las opciones de pegado en la aplicación. En Linux la migración automática de accesos directos conserva cualquier lanzador modificado a mano.
 
 ## Publicación en GitHub Pages
 
-La [web del repositorio](https://skcontreras.github.io/eri/) incluye el catálogo, Mis listas, Amigos y Unirse a sala. Los guardados locales pertenecen al navegador y al sitio donde se crearon. Para compartir perfiles, salas, títulos, episodios y publicaciones, la aplicación conserva los enlaces de Vercel.
+La [web del repositorio](https://skcontreras.github.io/eri/) incluye el catálogo, Extensiones, Mis listas, Amigos y Unirse a sala. Los guardados locales pertenecen al navegador y al sitio donde se crearon. Para compartir perfiles, salas, títulos, episodios y publicaciones, la aplicación conserva los enlaces de Vercel.
 
 Para actualizar la web del repositorio con los mismos recursos, ejecuta `node tools/watch_party/build_pages.mjs` desde la raíz. El resultado queda en `build/eri-pages`. Copia su contenido sobre la raíz de la rama `gh-pages` sin borrar los directorios `privacidad`, `condiciones` y `legal` ni los recursos de esos documentos. Comprueba las rutas bajo `/eri/` antes de publicar. Las funciones de servidor se despliegan por separado en Vercel.
 
@@ -39,7 +46,15 @@ La vista local está en `http://127.0.0.1:4318`. Para la comprobación de extrem
 
 Con el mismo servidor local, ejecuta `node tools/watch_party/test_catalog_browser.mjs` para comprobar los guardados simultáneos en dos pestañas, la paginación, el historial, la recuperación tras un error y las tres rutas compartidas. Esta prueba usa un contexto de navegador temporal y respuestas simuladas de AniList.
 
-Publica **solo el contenido de** `build/eri-web` como raíz del proyecto de Vercel sin plantilla de framework. Incluye los recursos optimizados, rutas, cabeceras y la función de vista previa de perfil. Prueba primero las rutas de la tabla y una ruta de alias en una vista previa. En un dominio distinto, ajusta `origin` en [links.js](../tools/watch_party/invite/links.js), las URLs de las etiquetas sociales de [index.html](../tools/watch_party/invite/index.html) y `ERI_PARTY_SITE` en la compilación de escritorio. El sitio no necesita credenciales de Supabase.
+Publica **solo el contenido de** `build/eri-web` como raíz del proyecto de Vercel sin plantilla de framework. Incluye los recursos optimizados, rutas, cabeceras y la función de vista previa de perfil. Prueba primero las rutas de la tabla y una ruta de alias en una vista previa. En un dominio distinto, ajusta `origin` en [links.js](../tools/watch_party/invite/links.js), las URLs de las etiquetas sociales de [index.html](../tools/watch_party/invite/index.html) y `ERI_PARTY_SITE` en la compilación de escritorio. El catálogo usa la URL del proyecto y la clave publicable de Supabase en `account.js`. Actualiza también la política de contenido de `vercel.json` si cambias de proyecto. Mantén las claves privadas fuera de la web.
+
+Para habilitar las cuentas en una instancia propia usa Supabase Auth con Google y Discord, habilita Vault y aplica en orden las migraciones [de cuenta](../supabase/migrations/20261220050217_account_preferences.sql) y [de preferencias de pantalla](../supabase/migrations/20261220051959_portable_display_settings.sql). En **Authentication → URL Configuration** permite las direcciones de retorno exactas de los dos catálogos y del cliente de escritorio.
+
+- `https://eri-watch-party.vercel.app/extensiones`
+- `https://skcontreras.github.io/eri/extensiones/`
+- `http://127.0.0.1:49327/eri/auth`
+
+Ejecuta `node tools/watch_party/test_extensions_browser.mjs` con el servidor local en marcha. Usa `ERI_EXTENSIONS_URL` para probar otra copia. La prueba intercepta las solicitudes de Supabase y comprueba el flujo PKCE, el archivo descargado y la cuenta con dos equipos ficticios. Para probar el aislamiento de usuarios y la revocación de sesiones en una base de prueba usa [account_test.sql](../tools/community/account_test.sql).
 
 ## Recursos
 

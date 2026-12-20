@@ -42,10 +42,12 @@ class SettingsCategoryLayout extends StatefulWidget {
     required this.title,
     this.description = '',
     required this.categories,
+    this.initialCategory,
     this.searchHint,
     this.noResults = '',
   });
   final String title, description, noResults;
+  final String? initialCategory;
   final String? searchHint;
   final List<SettingsCategory> categories;
 
@@ -57,7 +59,7 @@ class _SettingsCategoryLayoutState extends State<SettingsCategoryLayout> {
   final _storage = PageStorageBucket();
   final _search = TextEditingController();
   final _contentFocus = FocusNode(skipTraversal: true);
-  String? _selected;
+  late String? _selected = widget.initialCategory;
 
   @override
   void dispose() {

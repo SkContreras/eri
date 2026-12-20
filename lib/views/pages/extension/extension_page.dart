@@ -21,6 +21,7 @@ import 'package:jiruhub/views/widgets/button.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/services/watch_party/cloud_config.dart';
 
 class ExtensionPage extends StatefulWidget {
   const ExtensionPage({super.key});
@@ -328,6 +329,13 @@ class _ExtensionPageState extends State<ExtensionPage> {
               children: [
                 SectionHeading('common.extension'.i18n),
                 _sourceActions(trailing: [
+                  if (!isStoreEdition)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: Text(Localizations.localeOf(context).languageCode == 'es'
+                          ? 'Catálogo web' : 'Web catalog'),
+                      onPressed: () => ExternalBrowserService.open(Uri.parse('$partySite/extensiones')),
+                    ),
                   if (c.errors.isNotEmpty)
                     fluent.IconButton(
                       icon: const Icon(fluent.FluentIcons.error),
