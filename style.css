@@ -1193,3 +1193,15 @@ details input {
     scroll-behavior: auto !important;
   }
 }
+
+@media (min-width:821px) and (max-width:1120px) {
+  .top:not(.landing .top) {gap:14px}
+  .top nav {gap:13px}
+  .top nav a,.top .room {font-size:.8rem}
+  #search {min-width:110px}
+}
+@media(max-width:460px) {
+  .top nav {gap:6px;justify-content:space-between}
+  .top nav a {font-size:clamp(10px,3.2vw,13px)}
+  .top nav .icon {display:none}
+}

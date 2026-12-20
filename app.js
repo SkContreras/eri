@@ -295,12 +295,12 @@ async function load(append = false) {
       context(message);
       return;
     }
-    const fallback = isList() || term || section === 'airing' ? [] : selectionFor(config);
+    const fallback = section === 'public' || section === 'airing' ? [] : selectionFor(config);
     if (!fallback.length) {
       empty('No pudimos cargar los títulos', message, true);
     } else {
       results.replaceChildren(...fallback.map(card));
-      context(message + ' Mientras tanto, puedes explorar la selección de Eri.');
+      context(message + (section === 'saved' ? ' Solo se muestran guardados disponibles en la selección de Eri.' : ' Mientras tanto, puedes explorar la selección de Eri.'));
       const retry = make('button', 'tab', 'Volver a intentar');
       retry.addEventListener('click', () => load());
       $('context').append(' ', retry);
