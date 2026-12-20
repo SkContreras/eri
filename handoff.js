@@ -13,7 +13,7 @@ function recognized(href) {
   return !!link && href === (route[2] ? link.replace('?q=', '/' + route[2] + '?q=') : link);
 }
 
-export function handoff(button, message) {
+export function handoff(button, message, instruction) {
   const href = button?.getAttribute('href');
   if (!href || previous === href || window.top !== window || !recognized(href)) return;
   pending?.abort();
@@ -32,7 +32,7 @@ export function handoff(button, message) {
     document.removeEventListener('visibilitychange', open);
     if (signal.aborted || button.getAttribute('href') !== href) return;
     pending.abort();
-    message.textContent = 'Acepta el aviso del navegador para abrir Eri. Si no aparece, usa el botón de arriba.';
+    message.textContent = instruction || 'Acepta el aviso del navegador para abrir Eri. Si no aparece, usa el botón de arriba.';
     try { window.location.assign(href); } catch { /* The manual link stays visible. */ }
   }
   button.addEventListener('click', () => pending.abort(), { once: true, signal });
