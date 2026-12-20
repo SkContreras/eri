@@ -9,6 +9,7 @@ import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/views/dialogs/review_extension_import.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/community/extension_share.dart';
+import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/extension_repository.dart';
 import 'package:jiruhub/services/extension_approval.dart';
 import 'package:jiruhub/utils/extension.dart';
@@ -586,6 +587,72 @@ void main() {
         isFalse,
       );
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Web handoff asks for confirmation and installs the exact package',
+    (tester) async {
+      final input =
+          'sameeri://extension/${official.extension.package}/${official.scriptDigest}';
+      final parsed = EriLink.parse(input)!;
+      expect(parsed.kind, EriDestination.catalog);
+      late BuildContext host;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              host = context;
+              return const Scaffold(body: Text('home'));
+            },
+          ),
+        ),
+      );
+      late Future<void> completion;
+      await tester.runAsync(() async {
+        completion = openCatalogExtension(host, parsed.value, es: true);
+        for (var i = 0; i < 120 && !Navigator.canPop(host); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pump(const Duration(milliseconds: 500));
+      await waitForInstall(tester);
+      expect(find.text('Extensiones de Eri'), findsOneWidget);
+      expect(find.text(official.extension.name), findsOneWidget);
+      expect(find.text('Instalar'), findsOneWidget);
+      expect(ExtensionUtils.installedExtensions, isEmpty);
+      expect(find.text(official.message), findsNothing);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Instalar'));
+        for (
+          int i = 0;
+          i < 100 && ExtensionUtils.installedExtensions.isEmpty;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Ya instalada'), findsOneWidget);
+      expect(find.text('Instalar'), findsNothing);
+      expect(
+        ExtensionUtils.runtimes[official.extension.package]?.isinit,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        ExtensionUtils.matchesInstalledScript(
+          official.extension.package,
+          official.scriptDigest,
+        ),
+        isTrue,
+      );
+      await tester.tap(find.text('Cerrar'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => completion.timeout(const Duration(seconds: 2)),
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );

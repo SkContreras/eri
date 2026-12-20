@@ -18,6 +18,7 @@ import 'forum.dart';
 import 'profile_art.dart';
 import 'social_panel.dart';
 import 'shared_anime_card.dart';
+import 'shared_extension_card.dart';
 import 'welcome.dart';
 
 class SocialBar extends StatefulWidget {
@@ -88,6 +89,10 @@ class _SocialBarState extends State<SocialBar> {
       } catch (_) {}
       if (!mounted) return;
       switch (link.kind) {
+        case EriDestination.accounts:
+          router.go('/settings?section=account', extra: ++_musicRequest);
+        case EriDestination.catalog:
+          await openCatalogExtension(context, link.value, es: es);
         case EriDestination.room:
           await _room(link.value.isEmpty ? null : link.value);
         case EriDestination.music:

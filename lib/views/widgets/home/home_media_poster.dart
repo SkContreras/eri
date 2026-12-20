@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/stored_artwork_headers.dart';
@@ -205,7 +206,7 @@ class HomePosterRail extends StatelessWidget {
     if (itemCount == 0) return const SizedBox.shrink();
     return LayoutBuilder(builder:(context,constraints) {
       final scaler = MediaQuery.textScalerOf(context);
-      final layout = DiscoverGridLayout.resolve(constraints.maxWidth,textScaler:scaler);
+      final layout = DiscoverGridLayout.resolve(constraints.maxWidth,preferredColumns: CatalogDensity.of(context), textScaler:scaler);
       final width = layout.cardWidth.clamp(108.0,220.0).toDouble();
       final height = width * DiscoverGridLayout.posterRatio +
         (scaler.scale(14)-14).clamp(0.0,40.0).toDouble()*3 +

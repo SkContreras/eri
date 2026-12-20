@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/theme/artwork_colors.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
@@ -7,7 +8,8 @@ class PaletteController extends GetxController {
   final palette = SameeriPalette.fallback.obs;
   final _overlay = Rxn<SameeriPalette>();
   Object? _owner;
-  SameeriPalette get chrome => _overlay.value ?? palette.value;
+  SameeriPalette get chrome => Appearance.shared.palette ?? _overlay.value ?? palette.value;
+  SameeriPalette get current => Appearance.shared.palette ?? palette.value;
 
   void showArtwork(Object owner, SameeriPalette? colors) {
     if (colors == null && !identical(_owner, owner)) return;

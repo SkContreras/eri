@@ -1,4 +1,7 @@
-import { hasOwn, catalogue, genres, sections, validId, selectionFor } from './catalog.js';
+import * as account from './account.js';
+import * as library from './library.js';
+import { setupSettings } from './settings.js';
+import { hasOwn, catalogue, genres, sections, validId, selectionFor, selection } from './catalog.js';
 import { animeLink, roomCode } from './links.js';
 
 const $ = (id) => document.getElementById(id);
@@ -57,7 +60,11 @@ function readSaved() {
   }
 }
 
-let ids = readSaved();
+account.restore();
+setupSettings();
+const items = new Map(selection.map(item => [item.id,item]));
+const changes = new Set();
+let ids = account.signedIn() ? [] : readSaved();
 let saved = new Set(ids);
 let dirty = false;
 let page = 1,
@@ -66,7 +73,12 @@ let page = 1,
   user = '',
   filter = 'CURRENT';
 let pending, toastTimer, detail;
-const lists = { saved: 'Guardados', public: 'Listas de AniList' };
+const guestLists = {saved:'Guardados',public:'Listas de AniList'};
+const accountLists = {saved:'Favoritos',history:'Historial',progress:'Progreso',public:'Listas de AniList'};
+let lists = account.signedIn() ? accountLists : guestLists;
+let collection = library.collection();
+let libraryError = false;
+const privateView = () => account.signedIn() && ['saved','history','progress'].includes(section);
 const isList = () => hasOwn(lists, section);
 const results = $('results');
 const dialog = $('details');
@@ -97,14 +109,28 @@ function refreshSaved(next) {
     if (previous.has(id) !== saved.has(id)) stateOf(btn, id);
   }
   if (detail) stateOf($('save'), detail.id, true);
-  if (section === 'saved') {
+  if (section === 'saved' || privateView()) {
     if (dialog.open) dirty = true;
     else load();
   }
 }
-function toggle(id) {
+async function toggle(id) {
   if (!validId(id)) return;
   const remove = saved.has(id);
+  if (account.signedIn()) {
+    if (!library.ready()) return say('Espera a que se abra tu biblioteca.');
+    if (changes.has(id)) return;
+    changes.add(id);
+    try {
+      await library.changeFavorite(items.get(id), remove);
+      if (!dialog.open) say(remove ? 'Se quitó de tus favoritos' : 'Guardado en tu cuenta');
+    } catch {
+      const message = 'No se pudo guardar. Revisa la conexión y vuelve a intentarlo.';
+      if (dialog.open) $('open-note').textContent = message;
+      else say(message);
+    } finally { changes.delete(id); }
+    return;
+  }
   try {
     // A zero overrides an ID inherited from the previous list format.
     localStorage.setItem(prefix + id, remove ? '0' : String(Date.now()));
@@ -160,6 +186,7 @@ function show(item) {
 }
 
 function card(item, index) {
+  items.set(item.id,item);
   const box = make('article', 'card');
   const main = make('button', 'card-body');
   main.type = 'button';
@@ -246,7 +273,18 @@ async function load(append = false) {
     $('empty').hidden = true;
   }
   $('more').hidden = true;
-  context(section === 'saved' ? 'Tus favoritos web se guardan solo en este navegador.' : '');
+  context('');
+  if (privateView()) {
+    results.setAttribute('aria-busy', String(!library.ready() && !libraryError));
+    renderLibrary();
+    return;
+  }
+  if (section === 'saved') {
+    context('Guardados en este navegador. ');
+    const button = make('button','','Inicia sesión para tenerlos en tus dispositivos');
+    button.onclick = openAccount;
+    $('context').append(button);
+  }
   results.setAttribute('aria-busy', 'false');
   if (section === 'public' && !user) return;
   if (section === 'saved' && !ids.length) {
@@ -295,12 +333,12 @@ async function load(append = false) {
       context(message);
       return;
     }
-    const fallback = isList() || term || section === 'airing' ? [] : selectionFor(config);
+    const fallback = section === 'public' || section === 'airing' ? [] : selectionFor(config);
     if (!fallback.length) {
       empty('No pudimos cargar los títulos', message, true);
     } else {
       results.replaceChildren(...fallback.map(card));
-      context(message + ' Mientras tanto, puedes explorar la selección de Eri.');
+      context(message + (section === 'saved' ? ' Solo se muestran guardados disponibles en la selección de Eri.' : ' Mientras tanto, puedes explorar la selección de Eri.'));
       const retry = make('button', 'tab', 'Volver a intentar');
       retry.addEventListener('click', () => load());
       $('context').append(' ', retry);
@@ -355,6 +393,7 @@ for (const link of document.querySelectorAll('[data-view]')) {
 }
 window.addEventListener('popstate', route);
 window.addEventListener('storage', (event) => {
+  if (account.signedIn()) return;
   if (event.key === savedKey || event.key === null || event.key.startsWith(prefix)) {
     refreshSaved(readSaved());
   }
@@ -374,7 +413,7 @@ $('q').addEventListener('input', () => {
 window.addEventListener('keydown', (event) => {
   if (
     event.key === '/' &&
-    !dialog.open &&
+    !document.querySelector('dialog[open]') &&
     !event.ctrlKey &&
     !event.metaKey &&
     !event.altKey &&
@@ -401,7 +440,7 @@ $('genre').addEventListener('change', () => {
   remember();
   load();
 });
-$('retry').addEventListener('click', () => load());
+$('retry').addEventListener('click', () => privateView() ? refreshLibrary() : load());
 $('more').addEventListener('click', () => load(true));
 $('close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', (event) => {
@@ -417,7 +456,7 @@ dialog.addEventListener('click', (event) => {
 });
 dialog.addEventListener('close', () => {
   detail = null;
-  if (dirty && section === 'saved') load();
+  if (dirty && (section === 'saved' || privateView())) load();
   dirty = false;
 });
 $('open-episode').addEventListener('click', () => {
@@ -427,4 +466,154 @@ $('open-episode').addEventListener('click', () => {
 $('save').addEventListener('click', () => {
   if (detail) toggle(detail.id);
 });
+
+function renderLibrary() {
+  if (!library.ready() && libraryError) {
+    empty('No se pudo abrir la biblioteca', 'Tu copia se conserva. Comprueba la conexión.', true);
+    return;
+  }
+  if (!library.ready()) {
+    context('Abriendo tu biblioteca…');
+    for (let i = 0; i < 6; i++) results.append(make('div', 'placeholder'));
+    return;
+  }
+  const entries = collection[section];
+  const notes = {
+    saved:'Los favoritos de la app y la web se guardan en tu cuenta.',
+    history:'Tus títulos más recientes en Eri.',
+    progress:'El último episodio que viste de cada título.',
+  };
+  context(libraryError ? 'Sin conexión. Estás viendo la última copia disponible.' : notes[section]);
+  if (!entries.length) {
+    empty(section==='saved'?'Todavía no tienes favoritos':'Sin actividad por ahora',
+      section==='saved'?'Usa el marcador de una portada para guardarla.':'Empieza a ver una serie en Eri con esta cuenta.');
+    return;
+  }
+  const date = new Intl.DateTimeFormat('es',{day:'numeric',month:'short',year:'numeric'});
+  for (const entry of entries) {
+    if (entry.id && section==='saved') {
+      const item = items.get(entry.id) || {...entry, search:entry.title, genres:[],language:'es',format:'Anime'};
+      const node = card(item,results.children.length);
+      results.append(node);
+      continue;
+    }
+    const node = make('article','card');
+    const button = make('button','card-body');
+    button.setAttribute('aria-label','Buscar '+entry.title);
+    button.onclick = () => navigate('/?q='+encodeURIComponent(entry.title.slice(0,90)));
+    const picture = make('span','picture');
+    if (entry.cover) {
+      const img = make('img');
+      img.loading = 'lazy';
+      photo(img,entry.cover,'/images/shark.webp');
+      picture.append(img);
+    } else {
+      picture.classList.add('no-cover');
+      picture.append(make('span','',entry.title.slice(0,55)));
+    }
+    button.append(picture,make('strong','',entry.title));
+    if (entry.percent != null) {
+      const bar = make('progress');
+      bar.max = 100;
+      bar.value = entry.percent;
+      bar.setAttribute('aria-label','Progreso de '+entry.title);
+      button.append(bar);
+    }
+    const caption = [entry.episode,entry.percent!=null?entry.percent+' %':null,date.format(entry.time)];
+    button.append(make('span','activity',caption.filter(Boolean).join(' · ')));
+    node.append(button);
+    results.append(node);
+  }
+}
+
+const sessionDialog = make('dialog');
+sessionDialog.id = 'session-dialog';
+sessionDialog.setAttribute('aria-labelledby','session-heading');
+document.body.append(sessionDialog);
+function openAccount() {
+  const logged = account.signedIn();
+  const header = make('div','sheet-top');
+  const title = make('h2','',logged?'Mi cuenta':'Iniciar sesión');
+  title.id = 'session-heading';
+  const close = make('button','sheet-close','×');
+  close.setAttribute('aria-label','Cerrar');
+  close.onclick = () => sessionDialog.close();
+  header.append(title,close);
+  sessionDialog.replaceChildren(header);
+  if (!logged) {
+    sessionDialog.append(make('p','','Recupera tus favoritos, historial, progreso y ajustes con la misma cuenta que usas en Eri. Los guardados de este navegador se incorporarán a tu cuenta. Las descargas se quedan en tu dispositivo.'));
+    for (const name of ['Google','Discord']) {
+      const button = make('button',name==='Google'?'signin':'','Continuar con '+name);
+      button.onclick = () => account.login(name.toLowerCase(),isList()?'lists':'home')
+        .catch(()=>sessionDialog.append(make('p','','Permite el almacenamiento en esta pestaña e inténtalo de nuevo.')));
+      sessionDialog.append(button);
+    }
+  } else {
+    const link = make('a','','Servicios y extensiones');
+    link.href = account.site('extensiones')+'?cuenta=1';
+    const logout = make('button','','Cerrar sesión');
+    logout.onclick = async () => {
+      sessionDialog.close();
+      try { await account.logout(); }
+      catch { say('Sesión cerrada en esta pestaña. No se pudo confirmar el cierre en el servidor.'); }
+    };
+    sessionDialog.append(make('p','',account.identity()),link,logout);
+  }
+  sessionDialog.showModal();
+}
+function viewer() {
+  const label = account.signedIn()?'Mi cuenta':'Iniciar sesión';
+  $('viewer').classList.toggle('connected',account.signedIn());
+  $('viewer').setAttribute('aria-label',label);
+  $('viewer').title = label;
+  $('viewer').onclick = openAccount;
+}
+let refreshing = false;
+async function refreshLibrary() {
+  if (!account.signedIn() || refreshing || document.hidden) return;
+  refreshing = true;
+  const wasOffline = libraryError;
+  libraryError = false;
+  try {
+    await library.refresh();
+    if (!account.signedIn()) return;
+    const guest = readSaved();
+    if (guest.length && account.signedIn()) {
+      await library.importSaved(guest,items);
+      if (account.signedIn()) {
+        for (const id of guest) localStorage.setItem(prefix+id,'0');
+        localStorage.removeItem(savedKey);
+      }
+    }
+    if (wasOffline && privateView()) load();
+  } catch {
+    libraryError = true;
+    if (privateView()) load();
+  } finally { refreshing = false; }
+}
+window.addEventListener('eri-library',()=>{
+  collection = library.collection();
+  refreshSaved(collection.saved.map(item=>item.id).filter(validId));
+});
+window.addEventListener('eri-signout',()=>{
+  if (sessionDialog.open) sessionDialog.close();
+  if (dialog.open) dialog.close();
+  lists = guestLists;
+  collection = library.collection();
+  for (const [id, item] of items) { if (item.time != null) items.delete(id); }
+  $('views').replaceChildren();
+  viewer();
+  if (!isList()) view();
+  if (section==='history' || section==='progress') section='saved';
+  refreshSaved(readSaved());
+  if (section==='public') load();
+});
+window.addEventListener('pageshow',event => {
+  if (event.persisted) location.reload();
+});
+window.addEventListener('online',refreshLibrary);
+document.addEventListener('visibilitychange',refreshLibrary);
+setInterval(refreshLibrary,45000);
+viewer();
 route();
+if (account.signedIn() && !location.hash) void refreshLibrary();

@@ -8,6 +8,7 @@ Esta guía cubre vídeo en Eri 0.1.20, compilación 20. Para probarla sin tener 
 
 | ¿Qué tienes? | Qué hacer |
 | --- | --- |
+| Una ficha del [catálogo web](https://eri-watch-party.vercel.app/extensiones) | En la edición de escritorio compatible, pulsa **Instalar en Eri** y confirma en la aplicación. Si tu versión no reconoce la extensión, guarda el archivo con la flecha y sigue los pasos para archivos locales. |
 | Una tarjeta de extensión en un mensaje | Comprueba el remitente. Si confías en la fuente, pulsa **Instalar**. En los adjuntos puedes pulsar **Revisar código** antes. |
 | La dirección de un catálogo público | En **Extensiones → Agregar fuente**, pega la URL del directorio de series, elige un nombre opcional y pulsa **Agregar fuente**. |
 | Un vídeo MP4 o una lista HLS `.m3u8` | Usa **Agregar fuente** con la URL directa. Eri crea una entrada para ese vídeo. |

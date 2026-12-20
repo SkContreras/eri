@@ -533,7 +533,9 @@ class SharedLinkCard extends StatelessWidget {
         t('Publicación compartida', 'Shared post'),
         t('Ver publicación', 'View post'),
       ),
-      EriDestination.anime => throw StateError('Expected an anime card'),
+      EriDestination.catalog ||
+      EriDestination.accounts ||
+      EriDestination.anime => throw StateError('Not a chat destination'),
     };
     final accent = mine ? colors.primary : colors.tertiary;
     return ConstrainedBox(

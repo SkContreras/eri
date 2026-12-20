@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/extensiones",
+      "destination": "/extensions.html"
+    },
+    {
       "source": "/anime/:id/:episode",
       "destination": "/api/share?route=anime/:id/:episode"
     },
@@ -35,7 +39,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; img-src 'self' https://s4.anilist.co https://s.anilist.co; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self' https://graphql.anilist.co; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"
+          "value": "default-src 'none'; img-src 'self' https://s4.anilist.co https://s.anilist.co; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self' https://graphql.anilist.co https://dowlhrdalbgfyjymtbmn.supabase.co; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"
         },
         {
           "key": "Referrer-Policy",

@@ -52,7 +52,10 @@ class MergePlan {
               : null);
       final unchanged = candidate == null || candidate.same(old);
       LibraryRow? winner;
-      if (id == 'profile' && old == null && remote != null) {
+      if (id == 'profile' &&
+          old == null &&
+          remote != null &&
+          remote.time != 0) {
         winner = remote;
       } else if (remote == null) {
         winner = candidate ?? old;

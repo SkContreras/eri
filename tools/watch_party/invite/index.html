@@ -31,7 +31,9 @@
       crossorigin
     />
     <link rel="icon" href="/images/eri.png" />
+    <script src="/appearance.js"></script>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/appearance.css">
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -42,6 +44,7 @@
       <nav aria-label="Navegación principal">
         <a href="/" data-view="home" aria-current="page">Descubrir</a>
         <a href="/listas" data-view="lists">Mis listas</a>
+        <a href="/extensiones">Extensiones</a>
         <a href="/amigos"
           ><svg class="icon" aria-hidden="true"><use href="/icons.svg#friends" /></svg>Amigos</a
         >
@@ -63,6 +66,11 @@
       <a href="/sala" class="button room"
         ><svg class="icon" aria-hidden="true"><use href="/icons.svg#room" /></svg>Unirse a sala</a
       >
+      <div class="header-actions"><button id="customize" type="button" aria-label="Configuración" title="Configuración y apariencia" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8m5 0h3M4 17h3m5 0h8"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+      </button>
+        <button type="button" id="viewer" aria-label="Iniciar sesión" title="Iniciar sesión" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#user"/></svg></button>
+      </div>
     </header>
 
     <main class="shell">
@@ -161,7 +169,7 @@
         >Proyecto en GitHub ↗</a
       >
       <a
-        href="https://github.com/SkContreras/eri/blob/main/docs/politica-de-privacidad.md"
+        href="https://skcontreras.github.io/eri/privacidad/"
         rel="noreferrer"
         target="_blank"
         >Privacidad</a

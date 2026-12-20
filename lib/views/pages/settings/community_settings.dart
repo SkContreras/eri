@@ -1,5 +1,6 @@
 import 'package:jiruhub/services/community/links.dart';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
@@ -269,13 +270,56 @@ class CommunitySettings extends StatelessWidget {
     );
   }
 
+  Widget _automatic(BuildContext context, String owner) {
+    final service = AccountPreferences.shared;
+    return ListenableBuilder(
+      listenable: service,
+      builder: (context, _) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          service.otherOwner || service.failed
+              ? Icons.cloud_off_outlined
+              : Icons.cloud_done_outlined,
+        ),
+        title: Text(t('Guardado automático', 'Automatic saving')),
+        subtitle: Text(
+          service.otherOwner
+              ? t(
+                  'Este perfil pertenece a otra cuenta. Crea otro en Ajustes → Perfiles para usar esta sesión.',
+                  'This profile belongs to another account. Create a new one under Profiles.',
+                )
+              : service.failed
+              ? t(
+                  'No se pudo actualizar. Eri volverá a intentarlo automáticamente.',
+                  'Could not update. Eri will retry automatically.',
+                )
+              : service.paused
+              ? t(
+                  'Has pausado los ajustes y servicios. Tu biblioteca se sigue guardando.',
+                  'Preferences and services are paused. Your library is still saved.',
+                )
+              : t(
+                  'Tus ajustes, servicios vinculados y extensiones oficiales se guardan en tu cuenta. Las descargas se quedan en este equipo.',
+                  'Preferences, linked services and official extensions are saved to your account. Downloads stay on this device.',
+                ),
+        ),
+        trailing: service.paused && !service.otherOwner
+            ? TextButton(
+                onPressed: () => service.enable(owner),
+                child: Text(t('Reanudar', 'Resume')),
+              )
+            : null,
+      ),
+    );
+  }
+
   Widget _account(BuildContext context) => SettingsSection(
     icon: Icons.account_circle_outlined,
-    title: t('Cuenta social', 'Social account'),
+    title: t('Cuenta de Eri', 'Eri account'),
     subTitle: c.provider == null
         ? t(
-            'Inicia sesión para conectar con amigos. Tu biblioteca se sincroniza por separado en Perfiles.',
-            'Sign in to connect with friends. Sync your library separately under Profiles.',
+            'Al iniciar sesión se guardan tu biblioteca, ajustes y extensiones. Los accesos a AniList, TMDB y AnimeThemes se cifran en Supabase Vault y estarán disponibles en tus dispositivos. Las descargas se quedan en este equipo.',
+            'Signing in saves your library, preferences and extensions. AniList, TMDB and AnimeThemes access is encrypted in Supabase Vault for your devices. Downloads stay here.',
           )
         : t(
             'Sesión con ${c.provider}. La actividad de Discord se configura por separado.',
@@ -285,6 +329,7 @@ class CommunitySettings extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (c.busy) const LinearProgressIndicator(),
+        if (c.accountId case final id?) _automatic(context, id),
         if (c.problem != null)
           Text(
             contactProblem(c.problem, es),

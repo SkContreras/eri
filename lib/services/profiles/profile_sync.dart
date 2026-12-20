@@ -71,7 +71,21 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
   bool busy = false, _dirty = true, _visible = true, _started = false;
   String? problem;
   DateTime? lastSync;
-  bool get enabled => _box?.containsKey('vault') ?? false;
+  bool _accountBound = false;
+  bool get enabled => !_accountBound && (_box?.containsKey('vault') ?? false);
+
+  // Keep the old encrypted backup intact, but never forward account data to
+  // previously paired devices, even after signing out of this local profile.
+  void suspendLegacy() {
+    if (_accountBound) return;
+    _accountBound = true;
+    _timer?.cancel();
+    for (final sub in _watches) {
+      unawaited(sub.cancel());
+    }
+    _watches.clear();
+    notifyListeners();
+  }
   bool get ready => _box != null;
   bool get pending => _dirty && enabled;
   String? get code => _key?.code;
@@ -207,7 +221,7 @@ class ProfileSync extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> connect({String? existing}) => _run(() async {
-    if (enabled || !ready) return;
+    if (_accountBound || enabled || !ready) return;
     final pairing = existing?.trim().startsWith('ERI-P2.') == true
         ? await ManagedVault.parse(existing!)
         : null;

@@ -2,8 +2,17 @@ import '../watch_party/cloud_config.dart';
 import '../watch_party/protocol.dart';
 
 /// Only route IDs can enter through the OS. There is no arbitrary URL,
-/// extension, local relay, profile pairing or file-opening command here.
-enum EriDestination { friend, friends, room, anime, post, music }
+/// script, local relay, profile pairing or file-opening command here.
+enum EriDestination {
+  friend,
+  friends,
+  room,
+  anime,
+  post,
+  music,
+  catalog,
+  accounts,
+}
 
 class EriLink {
   const EriLink(
@@ -100,6 +109,10 @@ class EriLink {
   /// Keep these formats out of the desktop protocol handler.
   static EriLink? parseChat(String input) {
     final text = input.trim();
+    if (text.startsWith('sameeri://extension/') ||
+        text.startsWith('sameeri://accounts/')) {
+      return null;
+    }
     final link = parse(text);
     if (link != null || text.length > PartyInvite.maxMessageLength) return link;
     if (text.startsWith('$partySite/')) {
@@ -132,6 +145,18 @@ class EriLink {
     if (input.length > 620 || RegExp(r'[\x00-\x20\\]').hasMatch(input)) {
       return null;
     }
+    final package = RegExp(
+      r'^sameeri://extension/([a-zA-Z0-9][a-zA-Z0-9._-]{0,99})/([a-f0-9]{64})$',
+    ).firstMatch(input);
+    if (package != null &&
+        !package[1]!.contains('..') &&
+        !package[1]!.endsWith('.')) {
+      return EriLink(EriDestination.catalog, '${package[1]}/${package[2]}');
+    }
+    final accounts = RegExp(
+      r'^sameeri://accounts/(eri|anilist|tmdb|animethemes)$',
+    ).firstMatch(input);
+    if (accounts != null) return EriLink(EriDestination.accounts, accounts[1]!);
     if (input.startsWith('sameeri://sala/') ||
         input.startsWith('$partySite/')) {
       final room = PartyInvite.parse(input);
