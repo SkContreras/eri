@@ -2,18 +2,26 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiruhub/data/services/anime_character_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_lookup.dart';
+import 'package:jiruhub/data/services/anime_scene_sources.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/views/dialogs/anime_scene_sources_dialog.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
 
+import 'anime_scene_lookup_test.dart' show StubHttpAdapter, jsonResponse;
+
+const _viewer = MethodChannel('sameeri/scene_search_web');
+const _character = Key('scene-identify-character');
 const _channel = MethodChannel('sameeri/anime_scene_clipboard');
 const _preview = Key('scene-image-preview');
 const _identify = Key('scene-identify');
@@ -97,14 +105,16 @@ Map<String, Object?> _response() => {
   ],
 };
 
-Future<Uint8List> _image() async {
+Future<Uint8List> _image([int color = 0xff336699]) async {
   final recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawColor(const ui.Color(0xff336699), ui.BlendMode.src);
+  ui.Canvas(recorder).drawColor(ui.Color(color), ui.BlendMode.src);
   final picture = recorder.endRecording();
   final image = await picture.toImage(64, 36);
   try {
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    return Uint8List.fromList(data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    return Uint8List.fromList(
+      data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
   } finally {
     image.dispose();
     picture.dispose();
@@ -114,6 +124,9 @@ Future<Uint8List> _image() async {
 Future<void> _show(
   WidgetTester tester, {
   AnimeSceneLookup? lookup,
+  AnimeCharacterLookup? characters,
+  AnimeSceneSources? sources,
+  Future<void> Function(String title)? openSearch,
   ScenePlaybackResolver? resolve,
   ScenePlaybackNavigation? open,
   GlobalKey<NavigatorState>? navigatorKey,
@@ -128,12 +141,19 @@ Future<void> _show(
     MaterialApp(
       navigatorKey: navigatorKey,
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(scale)),
         child: child!,
       ),
       home: Scaffold(
         body: IdentifyAnimePage(
-          lookup: lookup ?? AnimeSceneLookup(transport: (_, __) async => _response()),
+          lookup:
+              lookup ??
+              AnimeSceneLookup(transport: (_, __) async => _response()),
+          characterLookup: characters,
+          sourceLookup: sources,
+          openSearch: openSearch,
           resolvePlayback: resolve,
           openPlayback: open,
         ),
@@ -197,7 +217,364 @@ void main() {
   tearDown(() {
     FilePicker.platform = originalPicker;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_viewer, null);
   });
+
+  Future<void> press(WidgetTester tester, Key key) async {
+    final button = find.byKey(key);
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pump();
+    // The HTTP adapter drains a multipart stream on the real event loop.
+    // Yield to it before advancing only the simulated animation clock.
+    for (var i = 0; i < 100; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+    }
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 4),
+    );
+  }
+
+  AnimeCharacterLookup byCharacter(
+    List<String> calls, {
+    String work = 'Public show',
+    bool empty = false,
+    int status = 200,
+  }) => AnimeCharacterLookup(
+    adapter: StubHttpAdapter((options, body, _) async {
+      calls.add(options.method);
+      if (options.method == 'GET') {
+        return jsonResponse({
+          'code': 0,
+          'data': [
+            {'id': 'example', 'enabled': true},
+          ],
+        });
+      }
+      if (body != null) await body.drain<void>();
+      return jsonResponse({
+        'code': 0,
+        'data': [
+          if (!empty)
+            {
+              'not_confident': false,
+              'character': [
+                {'work': work, 'character': 'A character'},
+              ],
+            },
+        ],
+      }, status: status);
+    }),
+  );
+
+  testWidgets(
+    'a character search works inside Eri without trace, credentials or an external page',
+    (tester) async {
+      final calls = <String>[];
+      final titles = <String>[];
+      await _show(
+        tester,
+        characters: byCharacter(calls),
+        lookup: AnimeSceneLookup(
+          transport: (_, __) async => fail('unexpected trace upload'),
+        ),
+        openSearch: (title) async {
+          titles.add(title);
+        },
+      );
+      expect(
+        tester.widget<FilledButton>(find.byKey(_character)).onPressed,
+        isNull,
+      );
+      await _paste(tester);
+      expect(calls, isEmpty);
+      await press(tester, _character);
+      expect(calls, ['GET', 'POST']);
+      expect(find.text('Public show'), findsOneWidget);
+      expect(find.text('A character'), findsOneWidget);
+      expect(find.textContaining('Episode '), findsNothing);
+      expect(find.text('Watch episode'), findsNothing);
+      expect(find.text('API key'), findsNothing);
+      expect(titles, isEmpty);
+      await press(tester, const Key('scene-character-search-0'));
+      expect(titles, ['Public show']);
+      await _paste(tester);
+      expect(find.text('A character'), findsNothing);
+      expect(calls, ['GET', 'POST']);
+    },
+  );
+
+  testWidgets(
+    'character results reuse exact local aliases and keep the scene result',
+    (tester) async {
+      final calls = <String>[];
+      final titles = <String>[];
+      await _show(
+        tester,
+        characters: byCharacter(calls, work: 'アニメ'),
+        openSearch: (title) async {
+          titles.add(title);
+        },
+      );
+      await _recognize(tester);
+      expect(calls, isEmpty);
+      await press(tester, _character);
+      expect(find.text('A character'), findsOneWidget);
+      expect(find.text('Recognized anime'), findsOneWidget);
+      await press(tester, const Key('scene-character-search-0'));
+      expect(titles, ['Anime romaji']);
+      expect(calls, ['GET', 'POST']);
+    },
+  );
+
+  testWidgets('failure is actionable and never retries with another engine', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    var traces = 0;
+    await _show(
+      tester,
+      characters: byCharacter(calls, status: 429),
+      lookup: AnimeSceneLookup(
+        transport: (_, __) async {
+          traces++;
+          return _response();
+        },
+      ),
+    );
+    await _paste(tester);
+    await press(tester, _character);
+    expect(
+      find.textContaining('The service reached its limit'),
+      findsOneWidget,
+    );
+    expect(calls, ['GET', 'POST']);
+    expect(traces, 0);
+    await press(tester, _identify);
+    expect(traces, 1);
+    expect(find.text('Recognized anime'), findsOneWidget);
+  });
+
+  testWidgets(
+    'empty character response shows a useful message on narrow layouts',
+    (tester) async {
+      await _show(
+        tester,
+        width: 360,
+        scale: 1.5,
+        characters: byCharacter([], empty: true),
+      );
+      await _paste(tester);
+      await press(tester, _character);
+      expect(find.textContaining('No characters recognized'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'IQDB can search and edit a title without credentials or leaving Eri',
+    (tester) async {
+      final titles = <String>[];
+      final calls = <String>[];
+      final lookup = AnimeSceneSources(
+        adapter: StubHttpAdapter((options, body, _) async {
+          calls.add(options.uri.host);
+          if (body != null) await body.drain<void>();
+          return ResponseBody.fromString('''
+        <div id="pages"><table><tr><td><a href="https://example.org/1">
+        <img title="Rating: s Tags: person_(a_show) a_show"></a>
+        </td></tr><tr><td>94% similarity</td></tr></table></div>''', 200);
+        }),
+      );
+      await _show(
+        tester,
+        sources: lookup,
+        openSearch: (title) async {
+          titles.add(title);
+        },
+      );
+      await _paste(tester);
+      await press(tester, const Key('scene-source-iqdb'));
+      expect(calls, isEmpty);
+      expect(find.text('API key'), findsNothing);
+      await press(tester, const Key('scene-source-submit'));
+      expect(calls, ['iqdb.org']);
+      final field = find.byKey(const Key('scene-source-title'));
+      expect(tester.widget<TextField>(field).controller?.text, 'a show');
+      await tester.enterText(field, 'Updated show');
+      await press(tester, const Key('scene-source-catalog'));
+      expect(titles, ['Updated show']);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(_preview), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Linux opens public sites only by explicit choice and returns their typed title',
+    (tester) async {
+      final titles = <String>[];
+      final calls = <String>[];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(_viewer, (
+        call,
+      ) async {
+        expect(call.method, 'open');
+        final arguments = call.arguments as Map<Object?, Object?>;
+        expect(arguments.keys, unorderedEquals(['source', 'frame', 'spanish']));
+        expect((arguments['frame'] as Uint8List).take(4), [137, 80, 78, 71]);
+        calls.add(arguments['source'] as String);
+        return '  Example show  ';
+      });
+      await _show(
+        tester,
+        openSearch: (title) async {
+          titles.add(title);
+        },
+      );
+      await _paste(tester);
+      for (final source in ['sauce', 'yandex']) {
+        await press(tester, Key('scene-source-$source'));
+        expect(calls, hasLength(titles.length));
+        expect(find.text('API key'), findsNothing);
+        expect(find.text('Open in external browser'), findsNothing);
+        await press(tester, const Key('scene-source-embedded'));
+        expect(calls.last, source);
+        expect(titles.last, 'Example show');
+        expect(find.byType(AlertDialog), findsNothing);
+      }
+      expect(calls, ['sauce', 'yandex']);
+      expect(titles, hasLength(2));
+    },
+    skip: !Platform.isLinux,
+  );
+
+  testWidgets(
+    'web view cancellation and a missing plugin keep the preview and do not navigate',
+    (tester) async {
+      await _show(
+        tester,
+        openSearch: (title) async => fail('unexpected search'),
+      );
+      await _paste(tester);
+      await press(tester, const Key('scene-source-sauce'));
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _viewer,
+        (_) async => null,
+      );
+      await press(tester, const Key('scene-source-embedded'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(_viewer, null);
+      await press(tester, const Key('scene-source-embedded'));
+      expect(find.textContaining('Could not open the viewer'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_preview), findsOneWidget);
+    },
+    skip: !Platform.isLinux,
+  );
+
+  testWidgets(
+    'the Linux viewer receives only the selected frame for this clip',
+    (tester) async {
+      final second = await tester.runAsync(() => _image(0xff119922));
+      final frames = [png, second!];
+      final sent = <Uint8List>[];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(_viewer, (
+        call,
+      ) async {
+        final args = call.arguments as Map<Object?, Object?>;
+        expect(args['spanish'], isTrue);
+        sent.add(args['frame'] as Uint8List);
+        return null;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AnimeSceneSourcesDialog(
+              source: SceneSource.yandex,
+              frames: frames,
+              initialFrame: 1,
+              spanish: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(sent, isEmpty);
+      await press(tester, const Key('scene-source-embedded'));
+      await press(tester, const Key('source-frame-0'));
+      expect(sent, hasLength(1));
+      await press(tester, const Key('scene-source-embedded'));
+      expect(sent, hasLength(2));
+      expect(sent.first, orderedEquals(second));
+      expect(sent.last, orderedEquals(png));
+    },
+    skip: !Platform.isLinux,
+  );
+
+  testWidgets(
+    'a cancelled character lookup cannot replace the scene with a late answer',
+    (tester) async {
+      final started = Completer<void>();
+      final result = Completer<ResponseBody>();
+      final characters = AnimeCharacterLookup(
+        adapter: StubHttpAdapter((options, body, _) async {
+          if (options.method == 'GET') {
+            return jsonResponse({
+              'code': 0,
+              'data': [
+                {'id': 'example', 'enabled': true},
+              ],
+            });
+          }
+          if (body != null) await body.drain<void>();
+          started.complete();
+          return result.future;
+        }),
+      );
+      await _show(tester, characters: characters);
+      await _recognize(tester);
+      await tester.ensureVisible(find.byKey(_character));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_character));
+      for (var i = 0; i < 100 && !started.isCompleted; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(started.isCompleted, isTrue);
+      await tester.ensureVisible(find.byKey(const Key('scene-cancel')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('scene-cancel')));
+      result.complete(
+        jsonResponse({
+          'code': 0,
+          'data': [
+            {
+              'not_confident': false,
+              'character': [
+                {'work': 'Stale', 'character': 'Too late'},
+              ],
+            },
+          ],
+        }),
+      );
+      await _finishInput(tester);
+      expect(find.text('Too late'), findsNothing);
+      expect(find.text('Recognized anime'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byKey(_character)).onPressed,
+        isNotNull,
+      );
+    },
+  );
 
   testWidgets('reverse engines are opt-in and leave trace results intact', (tester) async {
     var sent = 0;
