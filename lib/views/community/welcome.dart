@@ -222,8 +222,8 @@ class _EriWelcomeState extends State<EriWelcome> {
               Text(
                 connected
                     ? t(
-                        'Así te verán tus amigos. Tu biblioteca y tu historial se mantienen separados.',
-                        'Friends will see this name. Your library and history stay separate.',
+                        'Así te verán tus amigos. Tu biblioteca y tu historial son privados.',
+                        'Friends will see this name. Your library and history are private.',
                       )
                     : t(
                         'Encuentra tu próxima serie, invita a tus amigos y vean cada episodio al mismo tiempo.',
@@ -324,8 +324,8 @@ class _EriWelcomeState extends State<EriWelcome> {
                 const SizedBox(height: 10),
                 Text(
                   t(
-                    'Inicia sesión o crea tu cuenta.',
-                    'Sign in or create an account.',
+                    'Al entrar se guardan tu biblioteca, ajustes y servicios vinculados. Las descargas se quedan en este equipo.',
+                    'Signing in saves your library, preferences and linked services. Downloads stay on this device.',
                   ),
                   style: bodyStyle.copyWith(fontSize: 13),
                   textAlign: TextAlign.center,
