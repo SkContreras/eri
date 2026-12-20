@@ -58,6 +58,21 @@ class ExtensionUtils {
   static Map<String, ExtensionService> runtimes = {};
   static final installedExtensions = <String, Extension>{};
   static final runtimeChanges = ValueNotifier<int>(0);
+  static final _adultPackages = <String>{};
+  static bool _initialScanComplete = false;
+
+  /// Saved entries can outlive their runtime. Until the first local scan
+  /// finishes, an unclassified package is not safe to show on the home screen.
+  static bool? savedSourceIsAdult(String package) {
+    final installed = installedExtensions[package];
+    final active = runtimes[package]?.extension;
+    if (installed?.nsfw == true || active?.nsfw == true ||
+        _adultPackages.contains(package.toLowerCase())) {
+      return true;
+    }
+    if (!_initialScanComplete && installed == null && active == null) return null;
+    return false;
+  }
   static Map<String, String> extensionErrorMap = {};
   static final _scriptDigests = <String, Digest>{};
   static final _fileChanges = ExtensionFileDebouncer(_applyFileChange);
@@ -123,6 +138,20 @@ class ExtensionUtils {
   }
 
   static Future<void> _loadExtensions() async {
+    // Synced history may refer to a bundled source that is not installed on
+    // this device. Classify it from the local index without starting a runtime.
+    if (!isStoreEdition) {
+      try {
+        final repo = await ExtensionRepository.fromAssets();
+        for (final row in repo.entries) {
+          if (row['nsfw'].toString() == 'true') {
+            _adultPackages.add((row['package'] as String).toLowerCase());
+          }
+        }
+      } catch (_) {
+        // Locally installed metadata is still available without the index.
+      }
+    }
     // 获取扩展列表
     final extensionsList = await Directory(extensionsDir).list().toList();
     // 遍历扩展列表
@@ -130,6 +159,7 @@ class ExtensionUtils {
       await installByPath(extension.path, deferRuntime: true);
     }
 
+    _initialScanComplete = true;
     _reloadPage();
   }
 
@@ -567,6 +597,10 @@ class ExtensionUtils {
   }
 
   static void _reloadPage() {
+    // Removing a source must not make its old thumbnails public.
+    for (final source in installedExtensions.values) {
+      if (source.nsfw) _adultPackages.add(source.package.toLowerCase());
+    }
     runtimeChanges.value++;
     // 重载扩展页面
     if (Get.isRegistered<ExtensionPageController>()) {
