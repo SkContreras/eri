@@ -30,7 +30,8 @@ La web lee los ajustes de `localStorage` antes del primer renderizado y los actu
 
 - Un perfil tiene la ruta `/u/alias`. El servidor prepara las etiquetas Open Graph con el alias validado y arte de Eri. La existencia de la cuenta, sus fotos y sus contactos se consultan en la aplicación con acceso a Comunidad.
 - Una sala por Internet utiliza `/sala#ERI2.…`. El navegador extrae el fragmento, lo retira de la barra de direcciones y prepara el enlace de escritorio. El sitio acepta también el formato anterior `/#ERI2.…`. La tarjeta pública es común a las salas para que las vistas previas no divulguen el código ni el episodio.
-- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas admitidas incluyen `u`, `amigos`, `sala`, `anime`, `extension` y `accounts`. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
+- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas admitidas incluyen `u`, `amigos`, `sala`, `anime`, `extension`, `discord` y `accounts`. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
+- Los botones de [Discord](discord.md) abren una página HTTPS. Una ficha de anime con `abrir=1`, un acceso temporal `ERID1` o una vinculación `ERIG1` intentan abrir Eri una vez y conservan el botón manual. El navegador puede pedir confirmación. Las invitaciones privadas `ERI2` siempre esperan una pulsación. La vinculación de un servidor requiere confirmación en la aplicación.
 - La edición portátil puede utilizar las opciones de pegado en la aplicación. En Linux la migración automática de accesos directos conserva cualquier lanzador modificado a mano.
 
 ## Publicación en GitHub Pages

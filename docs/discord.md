@@ -10,13 +10,25 @@ Abre **Añadir Eri a Discord**, elige tu cuenta y autoriza `applications.command
 
 | Comando | Qué hace |
 | --- | --- |
-| `/eri anime` | Escribe tres letras en **anime** para ver sugerencias. Elige la serie y abre su ficha. |
+| `/eri anime` | Escribe tres letras en **anime** para ver sugerencias. Elige la serie para ver la portada, la imagen panorámica y la sinopsis disponibles. Pulsa **Ver anime** para abrirla. |
 | `/eri episodio` | Elige el anime y escribe **numero**, por ejemplo `4`. El resultado ofrece la ficha y el episodio. |
-| `/eri sala` | Abre la página de salas. Para entrar a una sala concreta, pulsa el botón de la actividad del anfitrión. Pega los códigos privados solo en Eri. |
+| `/eri sala` | En un servidor muestra las salas públicas o con solicitud que tienen lugar. Elige **Unirse** o **Solicitar unirse** junto al número de sala. En mensajes directos ofrece la página de salas. |
 | `/eri instalar` | Ofrece el instalador web, Microsoft Store y las versiones de Linux. |
 | `/eri ayuda` | Explica los pasos para abrir una serie y compartir una sala. |
 
-Para evitar confundir temporadas, elige una sugerencia con su año. Si escribes el título libremente, Eri informa cuando usa la primera de varias coincidencias. La ficha web te permite confirmar que quieres abrir la aplicación instalada. La reproducción depende de la disponibilidad de ese episodio en tus fuentes.
+Para evitar confundir temporadas, elige una sugerencia con su año. Si escribes el título libremente, Eri informa cuando usa la primera de varias coincidencias. Cuando coincide el título original y el año, Eri busca la sinopsis en español en TMDB. Si falta, usa la descripción de AniList en el idioma disponible. Las imágenes dependen de cada ficha.
+
+Al pulsar el enlace de Discord, el navegador intenta abrir Eri una sola vez. Puede pedir confirmación. Si se queda en la web, pulsa el botón de apertura o **Instalar Eri**. La reproducción depende de la disponibilidad de ese episodio en tus fuentes.
+
+## Vincular un servidor
+
+1. Escribe `/eri sala` en el servidor donde quieras compartir tus salas y pulsa **Vincular servidor**. Hazlo desde tu propia respuesta privada.
+2. Confirma en Eri que los cuatro dígitos coinciden. Puedes guardar un nombre local. Si han pasado diez minutos, vuelve a ejecutar el comando.
+3. Eri recuerda un servidor por perfil en este equipo. Vincular otro reemplaza la selección. Para retirarla, ve a **Ajustes → Cuentas vinculadas → Actividad en Discord → Desvincular servidor**.
+4. Con tu actividad de Discord activa, abre una sala por Internet y reproduce un episodio. En **Watch Party → Acceso desde Discord**, elige **Pública** o **Con solicitud**. Comprueba que se muestre **Visible en /eri sala**.
+5. Los participantes usan `/eri sala` dentro del mismo servidor. **Actualizar** vuelve a consultar a los anfitriones. El listado muestra cuatro salas por página, hasta cuarenta por consulta. Una sala cerrada, llena u oculta deja de responder. Los enlaces anteriores pueden seguir visibles en Discord, pero dejan de admitir visitas.
+
+Cada anfitrión vincula su propio perfil. Los invitados solo necesitan el comando y una versión compatible de Eri. El directorio muestra las salas de Eri que sus anfitriones deciden compartir. La actividad de Discord y los enlaces que alguien reenvíe también pueden verse fuera del servidor. Para decidir quién entra, usa **Con solicitud**. Guarda las invitaciones privadas para personas de confianza.
 
 ## Probar la actividad sin publicarla
 
@@ -54,11 +66,17 @@ El [servidor de Vercel](../tools/watch_party/invite/api/discord.js) valida la fi
 3. Ejecuta `node tools/discord/configure.mjs`. Escribe el token del bot únicamente en el indicador oculto. El asistente comprueba la aplicación y su destino, configura la instalación personal y registra solo `/eri`. El token queda fuera del sitio y del repositorio.
 4. Usa `node tools/discord/configure.mjs --check` para una verificación de solo lectura. Con la instalación lista, genera las dos webs sin `ERI_DISCORD_READY=0`.
 
+El directorio necesita `ERI_DISCORD_DIRECTORY_KEY` en el servidor de Vercel. Usa una variable sensible con 32 bytes aleatorios codificados como 64 dígitos hexadecimales, diferente en producción y pruebas. No la incluyas en el cliente. Rotarla invalida los vínculos anteriores. `/api/discord-room` canjea las vinculaciones confirmadas y el cliente guarda la credencial en el llavero del sistema. Si el llavero no está disponible, Eri avisa cuando el vínculo solo podrá usarse durante la sesión.
+
+Cada consulta usa el servidor indicado por la interacción firmada de Discord. En un canal temporal de Supabase Realtime, los anfitriones responden a una consulta autenticada con un identificador de un solo uso. La ficha incluye el título, el número de episodio si se conoce, la ocupación y el acceso público temporal `ERID1`. Quedan fuera el código de entrada directa `ERI2`, los mensajes del canal y los datos de cuenta. Se aplica el mismo control de admisión que en la actividad. El directorio usa el socket del anfitrión y se desactiva al ocultar la sala.
+
 ## Verificar cambios
 
 ```sh
 node --test tools/discord/test_configure.mjs tools/watch_party/test_discord.mjs
-flutter test test/discord_actions_test.dart test/discord_ipc_test.dart test/discord_playback_test.dart test/discord_settings_test.dart test/room_lobby_test.dart test/discord_room_ui_test.dart
+flutter test test/discord_guild_test.dart test/discord_actions_test.dart test/discord_ipc_test.dart test/discord_playback_test.dart test/discord_settings_test.dart test/room_lobby_test.dart test/discord_room_ui_test.dart
 ```
+
+La prueba opcional `node tools/watch_party/verify_directory.mjs --online` usa dos anfitriones sintéticos y dos servidores aislados en Supabase Realtime. Verifica las dos modalidades de acceso y la retirada de salas sin enviar mensajes a Discord.
 
 Con el [sitio local](web.md) en marcha, `node tools/watch_party/test_discord_browser.mjs` comprueba las páginas y los enlaces. `dart run tools/watch_party/verify_discord.dart --online` usa dos clientes temporales en Supabase Realtime para comprobar entrada libre, aceptación y rechazo. Añadir `--room` crea una sola sala de prueba, sincroniza dos reproductores simulados, oculta el enlace y cierra la sala. Ninguna de estas pruebas publica actividad en una cuenta de Discord.

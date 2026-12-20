@@ -31,7 +31,7 @@ function rewrite(text, pairs) {
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await write('.nojekyll', '');
-for (const name of ['fonts', 'images', 'icons.svg', 'mark.svg', 'catalog.js', 'packages', 'extensions.js', 'account.js', 'appearance.js', 'appearance.css', 'settings.js', 'library.js']) {
+for (const name of ['fonts', 'images', 'icons.svg', 'mark.svg', 'catalog.js', 'packages', 'extensions.js', 'account.js', 'cloud.js', 'handoff.js', 'appearance.js', 'appearance.css', 'settings.js', 'library.js']) {
   await cp(join(source, name), join(out, name), { recursive: true });
 }
 

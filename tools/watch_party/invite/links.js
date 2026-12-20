@@ -46,6 +46,12 @@ export function lobbyMode(code) {
   return match && !/^A+$/.test(match[2]) ? match[1] : null;
 }
 
+// A pairing ticket is deliberately distinct from any invitation.
+export function guildTicket(value) {
+  return typeof value === 'string' && value.length === 109 &&
+    /^ERIG1\.\d{4}\.[1-9]\d{9}\.[\w-]{43}\.[\w-]{43}$/.test(value);
+}
+
 export function animeLink(id, title) {
   if (!/^[1-9]\d{0,7}$/.test(String(id)) || typeof title !== 'string') return null;
   const clean = title.trim().normalize('NFC');

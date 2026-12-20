@@ -535,6 +535,7 @@ class SharedLinkCard extends StatelessWidget {
       ),
       EriDestination.catalog ||
       EriDestination.accounts ||
+      EriDestination.discordGuild ||
       EriDestination.anime => throw StateError('Not a chat destination'),
     };
     final accent = mine ? colors.primary : colors.tertiary;

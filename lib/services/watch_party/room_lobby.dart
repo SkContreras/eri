@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 
+import 'guild_directory.dart';
 import 'lobby_socket.dart';
 import 'protocol.dart';
 import 'room_link.dart';
@@ -115,6 +116,7 @@ class RoomLobby {
     required this.invitation,
     required this.changed,
     LobbyConnect? connect,
+    this.directory,
     this.requestTimeout = const Duration(seconds: 55),
   }) : _connect = connect ?? LobbySocket.connect;
 
@@ -122,6 +124,10 @@ class RoomLobby {
   final void Function() changed;
   final LobbyConnect _connect;
   final Duration requestTimeout;
+  final GuildIndex? Function()? directory;
+  GuildStatus _status = GuildStatus.offline;
+  GuildStatus get directoryStatus =>
+      link == null ? GuildStatus.offline : _status;
   RoomVisibility _mode = RoomVisibility.hidden;
   RoomVisibility get mode => _mode;
   RoomLink? _link;
@@ -184,6 +190,26 @@ class RoomLobby {
       _link = handle;
       _connecting = false;
       refresh();
+      final index = directory?.call();
+      if (index != null && link != null && socket is DirectorySocket) {
+        (socket as DirectorySocket).listenForRooms(
+          GuildDirectory(
+            index.server,
+            () => generation == _generation && link != null
+                ? index.current()
+                : null,
+            (status) {
+              if (generation != _generation ||
+                  link == null ||
+                  status == _status) {
+                return;
+              }
+              _status = status;
+              changed();
+            },
+          ),
+        );
+      }
       changed();
     } catch (_) {
       _lost(generation);
@@ -305,8 +331,15 @@ class RoomLobby {
     }
   }
 
+  void republish() {
+    _stop();
+    refresh();
+    changed();
+  }
+
   void _stop() {
     ++_generation;
+    _status = GuildStatus.offline;
     _link = null;
     _connecting = _failed = false;
     _socket?.close();

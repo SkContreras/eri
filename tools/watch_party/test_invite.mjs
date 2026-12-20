@@ -4,12 +4,12 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { GET } from './invite/api/profile.js';
 import { page } from './invite/lib/page.js';
-import { roomCode, lobbyMode, profileName, origin, animeLink } from './invite/links.js';
+import { roomCode, lobbyMode, guildTicket, profileName, origin, animeLink } from './invite/links.js';
 import { catalogue, record, posterUrl, selection, selectionFor } from './invite/catalog.js';
 
 const code = 'ERI2.' + 'A'.repeat(32);
 const source = (await readFile(new URL('./invite/invite.js', import.meta.url), 'utf8')).replace(
-  /^import .+?;\s*/,
+  /^(?:import .+?;\s*)+/,
   '',
 );
 function browser(fragment, deny = false) {
@@ -39,6 +39,8 @@ function browser(fragment, deny = false) {
   let copied;
   runInNewContext(source, {
     profileName,
+    guildTicket,
+    handoff() {},
     lobbyMode,
     roomCode,
     origin,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'cloud_config.dart';
+import 'guild_directory.dart';
 import 'protocol.dart';
 import 'room_link.dart';
 
@@ -54,7 +55,13 @@ abstract interface class LobbySocket {
   }
 }
 
-class _Broadcast implements LobbySocket {
+/// Optional second topic on the same socket. Guests and hidden rooms
+/// never join it. A directory outage must not interrupt admissions.
+abstract interface class DirectorySocket {
+  void listenForRooms(GuildDirectory directory);
+}
+
+class _Broadcast implements LobbySocket, DirectorySocket {
   _Broadcast(this.socket, this.client, this.topic, this.receive, this.lost);
   final WebSocket socket;
   final HttpClient client;
@@ -64,6 +71,10 @@ class _Broadcast implements LobbySocket {
   final _ready = Completer<void>();
   Timer? _heartbeat;
   int _ref = 0;
+  GuildDirectory? _directory;
+  String? _guildTopic, _guildJoin;
+  Timer? _guildTimer;
+  bool _listed = false;
   bool _closed = false, _awaitingReply = false;
   late final StreamSubscription<dynamic> _stream;
 
@@ -95,16 +106,71 @@ class _Broadcast implements LobbySocket {
     }
   }
 
-  void _write(String event, Map<String, dynamic> payload) {
+  @override
+  void listenForRooms(GuildDirectory directory) {
+    if (_closed || _directory != null) return;
+    _directory = directory;
+    _guildTopic = directory.server.topic;
+    _guildJoin = '${_ref + 1}';
+    directory.changed(GuildStatus.connecting);
+    _guildTimer = Timer(const Duration(seconds: 6), _guildFailed);
+    _write('phx_join', {
+      'config': {
+        'broadcast': {'ack': false, 'self': false},
+        'presence': {'enabled': false},
+        'postgres_changes': <Object>[],
+        'private': false,
+      },
+    }, guild: true);
+  }
+
+  void _guildFailed() {
+    _guildTimer?.cancel();
+    _listed = false;
+    if (!_closed) _directory?.changed(GuildStatus.unavailable);
+  }
+
+  void _guildMessage(Map<Object?, Object?> message) {
+    final event = message['event'], payload = message['payload'];
+    if (event == 'phx_error' || event == 'phx_close') return _guildFailed();
+    if (payload is! Map) return;
+    if (event == 'phx_reply' && message['ref'] == _guildJoin) {
+      if (payload['status'] != 'ok') return _guildFailed();
+      _guildTimer?.cancel();
+      _listed = true;
+      _directory?.changed(GuildStatus.listed);
+    } else if (_listed &&
+        event == 'broadcast' &&
+        payload['event'] == 'discover') {
+      final response = _directory?.answer(payload['payload']);
+      if (response == null || _closed) return;
+      _write('broadcast', {
+        'type': 'broadcast',
+        'event': 'room',
+        'payload': response,
+      }, guild: true);
+    }
+  }
+
+  void _write(
+    String event,
+    Map<String, dynamic> payload, {
+    bool guild = false,
+  }) {
     if (_closed) return;
     try {
       socket.add(
         jsonEncode({
-          'topic': event == 'heartbeat' ? 'phoenix' : topic,
+          'topic': event == 'heartbeat'
+              ? 'phoenix'
+              : guild
+              ? _guildTopic
+              : topic,
           'event': event,
           'payload': payload,
           'ref': '${++_ref}',
-          if (event == 'phx_join') 'join_ref': '1',
+          if (guild || event == 'phx_join')
+            'join_ref': guild ? _guildJoin : '1',
         }),
       );
     } catch (_) {
@@ -121,6 +187,9 @@ class _Broadcast implements LobbySocket {
       if (message['topic'] == 'phoenix' && event == 'phx_reply') {
         _awaitingReply = false;
         return;
+      }
+      if (_directory != null && message['topic'] == _guildTopic) {
+        return _guildMessage(message);
       }
       if (message['topic'] != topic) return;
       if (event == 'phx_error' || event == 'phx_close') return _fail();
@@ -168,6 +237,8 @@ class _Broadcast implements LobbySocket {
       _ready.completeError(StateError('Room access unavailable'));
     }
     _heartbeat?.cancel();
+    _guildTimer?.cancel();
+    _directory = null;
     _stream.cancel().ignore();
     socket.close().ignore();
     client.close(force: true);

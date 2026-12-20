@@ -23,12 +23,22 @@ try {
   await context.route('**/*', async route => {
     const req = route.request();
     if (new URL(req.url()).origin !== new URL(base).origin ||
-        req.url().split('#')[0].includes('ERID1.') || req.postData()?.includes('ERID1.')) {
+        /ERI(?:[DG]1|2)\./.test(req.url().split('#')[0]) || /ERI(?:[DG]1|2)\./.test(req.postData() ?? '')) {
       errors.push('Unexpected external request or room ID');
       return route.abort();
     }
     return route.continue();
   });
+  // Use the real launch guard, but intercept its final OS call. The headless
+  // suite must never start an installed application or join a real room.
+  await context.addInitScript(() => { window.__attempts = []; });
+  await context.route('**/handoff.js', async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    assert.ok(source.includes('window.location.assign(href)'));
+    await route.fulfill({ response, body: source.replace('window.location.assign(href)', 'window.__attempts.push(href)') });
+  });
+  const attempts = () => page.evaluate(() => window.__attempts);
   const href = target => page.locator(target).getAttribute('href');
   const widths = [1440, 1024, 820, 540, 390, 320];
   async function layouts(name) {
@@ -56,11 +66,26 @@ try {
     await page.locator('#open').waitFor();
     await page.waitForURL(url('sala'));
     assert.equal(await href('#open'),'sameeri://sala/'+code);
+    assert.equal((await attempts()).at(-1), 'sameeri://sala/'+code);
     assert.ok((await page.locator('#open').textContent()).includes(label));
     assert.equal(await page.locator('#legacy').isVisible(),false);
     assert.equal(await page.locator('a[href*="instalar"]').evaluate(a=>a.href),url('instalar'));
     await layouts('sala-'+mode);
   }
+  const ticket = 'ERIG1.2389.1777777777.'+'a'.repeat(43)+'.'+'b'.repeat(43);
+  await page.goto(url('sala')+'#'+ticket);
+  await page.waitForURL(url('sala'));
+  assert.equal(await href('#open'),'sameeri://discord/'+ticket);
+  assert.equal((await attempts()).at(-1), 'sameeri://discord/'+ticket);
+  assert.equal((await attempts()).length, 3);
+  assert.equal(await page.locator('#copy').isVisible(), false);
+  assert.equal(await page.locator('#legacy').isVisible(), false);
+  await layouts('vincular');
+  await page.reload();
+  assert.deepEqual(await attempts(), []);
+  await page.goto(url('sala')+'#ERI2.'+'d'.repeat(32));
+  await page.waitForURL(url('sala'));
+  assert.deepEqual(await attempts(), []);
   await page.goto(url('sala')+'#ERID1.R.invalid');
   await page.locator('#entry').waitFor();
   assert.equal(await href('#open'),null);
@@ -69,7 +94,19 @@ try {
     await page.goto(base+'anime/154587/4?q=Sousou%20no%20Frieren');
     assert.equal(await href('.launch'),'sameeri://anime/154587/4?q=Sousou%20no%20Frieren');
     assert.equal(await href('.quiet'),'sameeri://anime/154587?q=Sousou%20no%20Frieren');
+    assert.deepEqual(await attempts(), []);
+    await page.goto(base+'anime/154587/4?q=Sousou%20no%20Frieren&abrir=1');
+    assert.deepEqual(await attempts(), ['sameeri://anime/154587/4?q=Sousou%20no%20Frieren']);
+    assert.equal(new URL(page.url()).searchParams.has('abrir'),false);
+    assert.equal(await href('.launch'),'sameeri://anime/154587/4?q=Sousou%20no%20Frieren');
     await layouts('episodio');
+    await page.reload();
+    assert.deepEqual(await attempts(), []);
+    for (const path of ['post/4?abrir=1','anime/7?q=Test&abrir=0','anime/7?q=Test&abrir=1&abrir=1']) {
+      const result = await page.goto(base+path);
+      assert.equal(result.status(),404);
+      assert.deepEqual(await attempts(),[]);
+    }
   }
   assert.deepEqual(errors,[]);
   console.log('PASS · installer, public room, approval, URL cleanup, private fragments and responsive layout',base);

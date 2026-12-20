@@ -10,6 +10,7 @@ import 'package:jiruhub/views/pages/settings/community_settings.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/watch_party/cloud_config.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/services/watch_party/lobby_socket.dart';

@@ -71,6 +71,8 @@ Para compartir una sala desde tu actividad, usa Eri con los [controles de Discor
 | **Con solicitud** | **Solicitar unirse** abre Eri y permite escribir un nombre. El anfitrión acepta o rechaza la petición en Watch Party. Discord no verifica el nombre. |
 | **Pública** | **Unirse a la sala** permite entrar tras confirmar en Eri, mientras haya plazas. Cualquiera que tenga el enlace puede usarlo. |
 
+Para que las personas del servidor encuentren tu sala, [vincula el servidor desde `/eri sala`](discord.md#vincular-un-servidor) una vez por perfil. La sala solo aparece mientras tenga lugares y se comparta desde el reproductor. Cada nueva sala empieza oculta. Pulsa **Actualizar** en Discord para consultar los cambios.
+
 Con el acceso activo, el botón para copiar el enlace y **Invitar por Discord** respetan el modo elegido. El enlace cambia al cambiar de modo. Se retira al llenar la sala, ocultarla o dejar de compartir la reproducción. Las personas que ya obtuvieron acceso pueden volver mientras la sala siga activa. **Finalizar sala** cierra el acceso para todos.
 
 **Mostrar invitación privada** permite ver y copiar el código de entrada directa. Compártelo solo con personas de confianza, pues evita la solicitud. Con la sala oculta, **Invitar por Discord** usa la invitación privada. En red local esta incluye la IP del anfitrión.

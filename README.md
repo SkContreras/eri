@@ -11,7 +11,7 @@
 
 La **[edición de Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas. En Windows puedes usar el [instalador web de Microsoft](https://eri-watch-party.vercel.app/instalar) o consultar la [ficha en Microsoft Store](https://apps.microsoft.com/detail/9nsmfghqb282?hl=es-ES&gl=US).
 
-Puedes [añadir Eri a tu cuenta de Discord](https://discord.com/oauth2/authorize?client_id=1581540769599193150&integration_type=1&scope=applications.commands) y probar `/eri ayuda`. La [guía de Discord](docs/discord.md) explica cómo abrir una serie, probar la vista previa y elegir quién puede entrar en tu sala. Los controles nuevos de Watch Party requieren una compilación compatible en ambos equipos.
+Puedes [añadir Eri a tu cuenta de Discord](https://discord.com/oauth2/authorize?client_id=1581540769599193150&integration_type=1&scope=applications.commands) y probar `/eri ayuda`. Con `/eri anime` y `/eri episodio` puedes consultar una ficha ilustrada y abrir Eri. Usa `/eri sala` en tu servidor para encontrar salas activas o [vincular las tuyas](docs/discord.md#vincular-un-servidor). Los controles nuevos de Watch Party requieren una compilación compatible en ambos equipos.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 

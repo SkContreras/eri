@@ -4,6 +4,8 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 import 'discord_preview.dart';
 import 'settings_input_tile.dart';
@@ -178,6 +180,83 @@ class _DiscordSettingsState extends State<DiscordSettings> {
               onChanged: (value) =>
                   _edit((current) => current.copyWith(links: value)),
             ),
+          ValueListenableBuilder<GuildBinding?>(
+            valueListenable: JiruHubStorage.discordGuild,
+            builder: (context, server, _) {
+              final pending = JiruHubStorage.credentialPending(
+                SettingKey.discordGuild,
+              );
+              if (server == null && !pending) {
+                return SettingsTile(
+                  title: _t('Salas de tu servidor', 'Server rooms'),
+                  buildSubtitle: () => _t(
+                    'Usa /eri sala → Vincular servidor en Discord para listar tus salas públicas o con solicitud en un servidor.',
+                    'Use /eri sala → Link server on Discord to list public or approval rooms on one server.',
+                  ),
+                );
+              }
+              return SettingsTile(
+                title: server == null
+                    ? _t('Servidor de Discord', 'Discord server')
+                    : _t(
+                        'Servidor · ${server.label}',
+                        'Server · ${server.label}',
+                      ),
+                buildSubtitle: () => [
+                  if (pending)
+                    server == null
+                        ? _t(
+                            'Desbloquea el llavero y reinicia Eri para recuperar el vínculo.',
+                            'Unlock the keyring and restart Eri to restore the link.',
+                          )
+                        : _t(
+                            'Vinculado solo durante esta sesión.',
+                            'Linked for this session only.',
+                          ),
+                  if (id != DiscordOptions.eriId ||
+                      !options.active ||
+                      !options.details ||
+                      !options.links)
+                    _t(
+                      'Para publicar salas, usa la aplicación de Eri con actividad, título y botones activados.',
+                      'To list rooms, use the Eri application with activity, title and buttons enabled.',
+                    ),
+                  _t('Desvincular servidor', 'Unlink server'),
+                ].join(' '),
+                trailing: const Icon(FluentIcons.remove_link),
+                onTap: () async {
+                  final unlink = await showDialog<bool>(
+                    context: context,
+                    builder: (dialog) => ContentDialog(
+                      title: Text(
+                        _t('¿Desvincular servidor?', 'Unlink server?'),
+                      ),
+                      content: Text(
+                        _t(
+                          'Tus salas dejarán de aparecer en /eri sala. Podrás vincular otro servidor desde Discord.',
+                          'Your rooms will disappear from /eri sala. You can link another server from Discord.',
+                        ),
+                      ),
+                      actions: [
+                        Button(
+                          onPressed: () => Navigator.pop(dialog, false),
+                          child: Text(_t('Cancelar', 'Cancel')),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(dialog, true),
+                          child: Text(_t('Desvincular', 'Unlink')),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (unlink == true &&
+                      identical(server, JiruHubStorage.discordGuild.value)) {
+                    await JiruHubStorage.saveDiscordGuild(null);
+                  }
+                },
+              );
+            },
+          ),
           SettingsTile(
             title: _t('Vista previa de Discord', 'Discord preview'),
             buildSubtitle: () => _t(

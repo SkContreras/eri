@@ -5,6 +5,7 @@ import 'package:dart_discord_presence/dart_discord_presence.dart';
 import 'package:hive/hive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
 import 'package:jiruhub/services/watch_party/room_link.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:media_kit/media_kit.dart';
@@ -37,12 +38,14 @@ class DiscordSender {
     required this.es,
     this.notify,
     this.room,
+    this.guild,
     DiscordRPC Function()? create,
   }) : _create = create ?? DiscordRPC.new;
 
   final DiscordOptions options;
   final DiscordEpisode episode;
   final PartySession? room;
+  final GuildBinding? guild;
   RoomActivity? _sentRoom;
   final bool es;
   final void Function(DiscordActivity)? notify;
@@ -113,7 +116,13 @@ class DiscordSender {
       if (_closed || !identical(_rpc, rpc)) return;
       _sent = state;
       _sentRoom = activity;
-      room?.discordPlayback(this, episode.canLink(options));
+      room?.discordPlayback(
+        this,
+        episode.canLink(options),
+        guild: options.applicationId == DiscordOptions.eriId ? guild : null,
+        title: presence.details,
+        episode: episode.episodeNumber,
+      );
       notify?.call(
         DiscordActivity(DiscordLink.sent, presence.details, presence.state, [
           for (final button in presence.buttons ?? const <DiscordButton>[])
@@ -185,6 +194,7 @@ class DiscordPlayback {
   static bool get supported => Platform.isLinux || Platform.isWindows;
   final DiscordRPC Function()? _create;
   StreamSubscription<BoxEvent>? _settings;
+  VoidCallback? _guildChange;
   final _events = <StreamSubscription<dynamic>>[];
   DiscordSender? _sender;
   int _generation = 0, _revision = 0;
@@ -242,6 +252,10 @@ class DiscordPlayback {
     }
 
     try {
+      if (!download && room != null) {
+        _guildChange = () => unawaited(configure());
+        JiruHubStorage.discordGuild.addListener(_guildChange!);
+      }
       _settings = JiruHubStorage.settings
           .watch(key: SettingKey.discordPresence)
           .listen(
@@ -285,6 +299,7 @@ class DiscordPlayback {
         es: es,
         create: _create,
         room: room,
+        guild: room == null ? null : JiruHubStorage.discordGuild.value,
         notify: (update) {
           if (revision == _revision && _sender != null) activity.value = update;
         },
@@ -345,6 +360,10 @@ class DiscordPlayback {
     if (identical(_owner, this)) _owner = null;
     final settings = _settings;
     _settings = null;
+    if (_guildChange != null) {
+      JiruHubStorage.discordGuild.removeListener(_guildChange!);
+      _guildChange = null;
+    }
     final stop = _stop();
     return Future.wait<void>([
       stop,

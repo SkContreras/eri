@@ -1,6 +1,7 @@
 import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 import 'package:jiruhub/services/accounts/credentials.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'dart:ffi' show Abi;
 import 'dart:io';
@@ -92,8 +93,10 @@ class JiruHubStorage {
       _credentials = vault;
       await Future.wait([
         vault.restore(SettingKey.aniListToken),
+        vault.restore(SettingKey.discordGuild),
         vault.restore(SettingKey.tmdbKey, publicOption: TmdbCredential.managed),
       ]);
+      discordGuild.value = GuildBinding.read(vault.value(SettingKey.discordGuild));
       try {
         await progress.sweep();
       } on FormatException {
@@ -313,6 +316,16 @@ class JiruHubStorage {
   };
 
   static AccountCredentials? _credentials;
+
+  // Only a random OS-keyring reference goes into this profile's Hive box.
+  static final discordGuild = ValueNotifier<GuildBinding?>(null);
+  static Future<void> saveDiscordGuild(GuildBinding? server) async {
+    final vault = _credentials;
+    if (vault == null) throw StateError('Profile not ready');
+    await vault.save(SettingKey.discordGuild, server?.credential ?? '');
+    discordGuild.value = server;
+  }
+
   static bool credentialPending(String key) => _credentials?.pending.contains(key) ?? false;
   static Future<void> saveAniListSession(String token, {String? userId}) {
     final extra = {if (userId != null) SettingKey.aniListUserId:userId};
@@ -385,6 +398,7 @@ class SettingKey {
   static const aniListToken = 'AniListToken';
   static const aniListUserId = 'AniListUserId';
   static const discordPresence = 'discord.presence.v1';
+  static const discordGuild = 'discord.guild.v1';
   static const viewerOptions = 'video.viewer.v1';
   static const aniSkip = 'video.aniSkip.enabled';
   static const introAutoSkip = 'video.aniSkip.autoIntro';

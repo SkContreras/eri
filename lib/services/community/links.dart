@@ -1,4 +1,5 @@
 import '../watch_party/cloud_config.dart';
+import '../watch_party/guild_directory.dart';
 import '../watch_party/protocol.dart';
 import '../watch_party/room_link.dart';
 
@@ -13,6 +14,7 @@ enum EriDestination {
   music,
   catalog,
   accounts,
+  discordGuild,
 }
 
 class EriLink {
@@ -110,7 +112,8 @@ class EriLink {
   /// Keep these formats out of the desktop protocol handler.
   static EriLink? parseChat(String input) {
     final text = input.trim();
-    if (text.startsWith('sameeri://extension/') ||
+    if (text.startsWith('sameeri://discord/') ||
+        text.startsWith('sameeri://extension/') ||
         text.startsWith('sameeri://accounts/')) {
       return null;
     }
@@ -147,6 +150,18 @@ class EriLink {
   static EriLink? parse(String input) {
     if (input.length > 620 || RegExp(r'[\x00-\x20\\]').hasMatch(input)) {
       return null;
+    }
+    const discord = 'sameeri://discord/';
+    if (input.startsWith(discord)) {
+      final ticket = GuildTicket.parse(input.substring(discord.length));
+      return ticket == null
+          ? null
+          : EriLink(EriDestination.discordGuild, ticket.ticket);
+    }
+    // Only HTTPS anime links from the official site may carry the Discord
+    // browser hint. The desktop protocol stays identical to shared links.
+    if (input.startsWith('$partySite/anime/') && input.endsWith('&abrir=1')) {
+      input = input.substring(0, input.length - '&abrir=1'.length);
     }
     final package = RegExp(
       r'^sameeri://extension/([a-zA-Z0-9][a-zA-Z0-9._-]{0,99})/([a-f0-9]{64})$',

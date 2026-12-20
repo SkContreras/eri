@@ -169,12 +169,12 @@ void main() {
             {
               'label': 'Ver anime',
               'url':
-                  'https://eri-watch-party.vercel.app/anime/154587?q=R%C3%ADo',
+                  'https://eri-watch-party.vercel.app/anime/154587?q=R%C3%ADo&abrir=1',
             },
             {
               'label': 'Ver episodio',
               'url':
-                  'https://eri-watch-party.vercel.app/anime/154587/5?q=R%C3%ADo',
+                  'https://eri-watch-party.vercel.app/anime/154587/5?q=R%C3%ADo&abrir=1',
             },
           ],
         });

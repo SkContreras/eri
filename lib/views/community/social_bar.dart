@@ -10,12 +10,14 @@ import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
 import 'package:jiruhub/services/watch_party/room_link.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
 import 'package:window_manager/window_manager.dart';
 import 'forum.dart';
+import 'link_discord_guild.dart';
 import 'profile_art.dart';
 import 'social_panel.dart';
 import 'shared_anime_card.dart';
@@ -90,6 +92,9 @@ class _SocialBarState extends State<SocialBar> {
       } catch (_) {}
       if (!mounted) return;
       switch (link.kind) {
+        case EriDestination.discordGuild:
+          final ticket = GuildTicket.parse(link.value);
+          if (ticket != null) await linkDiscordGuild(context, ticket, es: es);
         case EriDestination.accounts:
           router.go('/settings?section=account', extra: ++_musicRequest);
         case EriDestination.catalog:

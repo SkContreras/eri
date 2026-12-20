@@ -256,6 +256,40 @@ class _DiscordRoomControls extends StatelessWidget {
                 child: Text(t('Reintentar', 'Retry')),
               ),
             if (active && lobby.link != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                switch (lobby.directoryStatus) {
+                  GuildStatus.listed => t(
+                    'Visible en /eri sala · ${room.guildLabel}',
+                    'Listed in /eri sala · ${room.guildLabel}',
+                  ),
+                  GuildStatus.connecting => t(
+                    'Conectando con el directorio de salas…',
+                    'Connecting to the room directory…',
+                  ),
+                  GuildStatus.unavailable => t(
+                    'El directorio no respondió. El enlace de actividad sigue disponible.',
+                    'Directory unavailable. Your activity link still works.',
+                  ),
+                  GuildStatus.offline => t(
+                    'Para aparecer en el directorio, usa /eri sala → Vincular servidor en Discord.',
+                    'To list your room, use /eri sala → Link server in Discord.',
+                  ),
+                },
+                style: TextStyle(
+                  color: lobby.directoryStatus == GuildStatus.listed
+                      ? const Color(0xff74e4ce)
+                      : _partyQuiet,
+                  fontSize: 13,
+                ),
+              ),
+              if (lobby.directoryStatus == GuildStatus.unavailable)
+                TextButton(
+                  onPressed: lobby.republish,
+                  child: Text(
+                    t('Renovar enlace y reintentar', 'Renew link and retry'),
+                  ),
+                ),
               const SizedBox(height: 6),
               Text(
                 t(

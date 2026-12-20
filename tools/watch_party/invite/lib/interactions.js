@@ -2,6 +2,9 @@ import { createPublicKey, verify } from 'node:crypto';
 import { origin, releases, store } from '../links.js';
 import { applicationId, verificationKey } from './discord.js';
 
+import { guildDirectory, discover } from './directory.js';
+import { cardDetails, mediaCard } from './media-card.js';
+
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 const respond = data => Response.json(data, { headers });
 const fail = status => new Response(null, { status, headers });
@@ -10,28 +13,75 @@ const button = (label, path) => ({
 });
 const download = button('Instalar Eri', '/instalar');
 const room = button('Abrir salas', '/sala');
-const privateReply = (content, ...buttons) => respond({
-  type: 4, data: { flags: 64, allowed_mentions: { parse: [] }, content,
-    components: [{ type: 1, components: buttons }] },
+const row = (...components) => ({ type: 1, components });
+const reply = (content, components, embeds = [], update = false) => respond({
+  type: update ? 7 : 4,
+  data: { ...(update ? {} : { flags:64 }), allowed_mentions: { parse: [] },
+    content, components, embeds },
 });
+const privateReply = (content, ...buttons) => reply(content, [row(...buttons)]);
+const pageButton = (label, page, style = 2) => ({
+  type: 2, style, label, custom_id: 'eri:salas:' + page,
+});
+
+async function rooms(body, read, page = 0) {
+  const update = body.type === 3;
+  if (!body.guild_id) return privateReply(
+    'Usa **/eri sala** dentro de un servidor para ver sus salas o vincularlo con Eri. ' +
+    'Si tienes una invitación privada, abre el enlace o pégalo en Eri.', room, download);
+  const guild = guildDirectory(body.guild_id);
+  if (!guild) return privateReply('El directorio no está disponible. Puedes entrar desde la actividad del anfitrión.', room, download);
+  const bind = button('Vincular servidor', '/sala#' + guild.ticket);
+  let list;
+  try { list = await read(guild.key); } catch { /* Keep the pairing action usable offline. */ }
+  const count = list?.length ?? 0;
+  const pages = Math.max(1, Math.ceil(count / 4));
+  page = Math.min(page, pages - 1);
+  const offset = page * 4;
+  const current = list?.slice(offset, offset + 4) ?? [];
+  const label = count ? (count === 1 ? '1 sala activa' : count + ' salas activas') :
+    list ? 'Sin salas activas' : 'No se pudo consultar el servidor';
+  const description = current.length ? current.map((item, i) =>
+    '**' + (offset + i + 1) + '. ' + item.title + '**' + (item.episode ? ' · Ep. ' + item.episode : '') +
+    '\n' + (item.approval ? 'Con solicitud' : 'Pública') + '   ·   ' + item.people + '/11 personas'
+  ).join('\n\n') : list
+    ? 'Todavía no hay salas abiertas con lugares disponibles. Puedes crear una desde Watch Party en Eri.'
+    : 'Pulsa **Actualizar** para volver a buscar salas o abre la actividad del anfitrión.';
+  const controls = [
+    ...(page > 0 ? [pageButton('Anterior', page - 1)] : []),
+    pageButton('Actualizar', page, 1),
+    ...(page + 1 < pages ? [pageButton('Siguiente', page + 1)] : []),
+    bind, download,
+  ];
+  const links = current.map((item,i) => button(
+    (offset + i + 1) + (item.approval ? ' · Solicitar unirse' : ' · Unirse'), '/sala#' + item.code));
+  return reply('', [...(links.length ? [row(...links)] : []), row(...controls)], [{
+    author: { name: 'Watch Party   ·   Servidor •' + guild.suffix },
+    title: label, color: 0x9274f9, description,
+    fields: [{ name: 'Para anfitriones',
+      value: 'Vincula este servidor una vez. Al elegir **Pública** o **Con solicitud** en Eri, tu sala aparecerá aquí. Las privadas quedan ocultas.' }],
+    footer: { text: (pages > 1 ? 'Página ' + (page+1) + ' de ' + pages + '   ·   ' : '') +
+      'El enlace de vinculación dura 10 min. No lo compartas.' },
+  }], update);
+}
 const help = () => privateReply(
   'Usa **/eri anime** para abrir una ficha o **/eri episodio** para elegir el número. ' +
-  'En la actividad del anfitrión pulsa **Unirse a la sala** o **Solicitar unirse**. ' +
-  'Para compartir tu sala, elige su visibilidad en Eri mientras reproduces un episodio.',
+  'En un servidor, usa **/eri sala** para unirte a una sala o solicitar acceso. ' +
+  'Para publicar tus salas, pulsa **Vincular servidor** y elige su visibilidad en Watch Party.',
   button('Explorar anime', '/'), room, download,
 );
 
 const validTitle = value => typeof value === 'string' && value.trim().length >= 2 &&
-  value.length <= 90 && !/ERI(?:D?1|2)\.|:\/\/|www\.|[\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/i.test(value);
+  value.length <= 90 && !/ERI(?:[DG]?1|2)\.|:\/\/|www\.|[\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/i.test(value);
 
 function choice(row) {
   const title = row?.title?.romaji || row?.title?.english || row?.title?.native;
   if (row?.isAdult !== false || !Number.isInteger(row.id) || row.id < 1 ||
       row.id > 99999999 || typeof title !== 'string' ||
-      !title.trim() || /:\/\/|[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(title)) return null;
+      !title.trim() || /ERI(?:[DG]?1|2)\.|:\/\/|[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(title)) return null;
   const year = Number.isInteger(row.seasonYear) ? ' · ' + row.seasonYear : '';
   const name = Array.from(title.trim()).slice(0, 45).join('') + year;
-  return { name, value: 'al:' + row.id, id: row.id, title: title.trim().slice(0, 160) };
+  return { name, value: 'al:' + row.id, id: row.id, title: [...title.trim()].slice(0, 120).join(''), card: cardDetails(row) };
 }
 
 // Cache only public catalogue rows by ID. Never record typed searches, Discord
@@ -41,7 +91,8 @@ async function lookup(input, fetcher) {
   const id = /^al:([1-9]\d{0,7})$/.exec(input)?.[1];
   const cached = id && catalogue.get(Number(id));
   if (cached && cached.expires > Date.now()) return [cached.item];
-  const fields = 'id title { romaji english native } isAdult seasonYear';
+  const fields = 'id title { romaji english native } isAdult seasonYear format episodes genres ' +
+    'description(asHtml:false) coverImage { large extraLarge color } bannerImage';
   const query = id
     ? 'query($id:Int!){Media(id:$id,type:ANIME,isAdult:false){' + fields + '}}'
     : 'query($term:String!){Page(page:1,perPage:6){media(search:$term,type:ANIME,isAdult:false,sort:SEARCH_MATCH){' + fields + '}}}';
@@ -68,14 +119,19 @@ function mediaButton(item, episode) {
   let query = '';
   for (const point of [...item.title].slice(0, 130)) {
     const next = encodeURIComponent(point);
-    if (origin.length + path.length + query.length + next.length > 512) break;
+    if (origin.length + path.length + query.length + next.length + '&abrir=1'.length > 512) break;
     query += next;
   }
-  return button(episode ? 'Ver episodio ' + episode : 'Ver anime', path + query);
+  return button(episode ? 'Ver episodio ' + episode : 'Ver anime', path + query + '&abrir=1');
 }
 
-async function dispatch(body, fetcher) {
+async function dispatch(body, fetcher, read) {
   if (body.type === 1) return respond({ type: 1 });
+  if (body.type === 3 && body.application_id === applicationId && body.data?.component_type === 2) {
+    const page = /^eri:salas:([0-9])$/.exec(body.data.custom_id);
+    if (!page || !body.guild_id || !(body.message?.flags & 64)) return fail(400);
+    return rooms(body, read, Number(page[1]));
+  }
   if (![2, 4].includes(body.type) || body.data?.name !== 'eri' ||
       body.application_id !== applicationId) return fail(400);
   const sub = body.data.options?.[0];
@@ -88,10 +144,7 @@ async function dispatch(body, fetcher) {
       ? await lookup(title.trim(), fetcher) : [];
     return respond({ type: 8, data: { choices: items.map(({ name, value }) => ({ name, value })) } });
   }
-  if (sub?.name === 'sala') return privateReply(
-    'Abre la actividad de quien organiza la sala para entrar o pedir acceso. ' +
-    'Si recibiste un código privado, pégalo solo en Eri.', room, download,
-  );
+  if (sub?.name === 'sala') return rooms(body, read);
   if (sub?.name === 'instalar') return privateReply(
     'Elige tu sistema. En Windows puedes usar el instalador web oficial de Microsoft.',
     button('Descargar Eri', '/instalar'), button('Microsoft Store', store), button('Linux', releases),
@@ -106,16 +159,13 @@ async function dispatch(body, fetcher) {
     'No encontré una coincidencia. Busca el título en el catálogo o vuelve a probar con una sugerencia.',
     button('Buscar en Eri', input.startsWith('al:') ? '/' : '/?q=' + encodeURIComponent(input)), download,
   );
-  const label = item.name.replace(/[\\*_~\x60|<>\[\]@]/g, '');
-  return privateReply(
-    '**' + label + '**' + (numbered ? ' · Episodio ' + episode : '') + '\n' +
-    (results.length > 1 ? 'Primera coincidencia. Elige una sugerencia para precisar la serie.\n' : '') +
-    'Eri utilizará tus propias fuentes compatibles.',
-    ...(numbered ? [mediaButton(item, episode)] : []), mediaButton(item), download,
-  );
+  const buttons = [...(numbered ? [mediaButton(item, episode)] : []), mediaButton(item), download];
+  const card = await mediaCard(item, buttons[0].url, numbered ? episode : null, fetcher);
+  return reply(results.length > 1 ? 'Primera coincidencia. Elige una sugerencia para precisar la serie.' : '',
+    [row(...buttons)], [card]);
 }
 
-export function interactions(publicKey = verificationKey, fetcher = fetch) {
+export function interactions(publicKey = verificationKey, fetcher = fetch, read = discover) {
   const key = createPublicKey({ format: 'jwk', key: {
     kty: 'OKP', crv: 'Ed25519', x: Buffer.from(publicKey, 'hex').toString('base64url'),
   } });
@@ -141,7 +191,7 @@ export function interactions(publicKey = verificationKey, fetcher = fetch) {
     try {
       const body = JSON.parse(bytes.toString('utf8'));
       if (body?.application_id !== undefined && body.application_id !== applicationId) return fail(401);
-      return await dispatch(body, fetcher);
+      return await dispatch(body, fetcher, read);
     } catch { return fail(400); }
   };
 }

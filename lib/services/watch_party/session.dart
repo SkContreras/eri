@@ -5,6 +5,7 @@ import 'dart:io';
 import 'cloud.dart';
 import 'destination.dart';
 import 'protocol.dart';
+import 'guild_directory.dart';
 import 'lobby_socket.dart';
 import 'room_link.dart';
 import 'room_lobby.dart';
@@ -369,6 +370,27 @@ class PartySession {
   final PartyListen? cloudListen;
   final LobbyConnect? lobbyConnect;
   Object? _discordPublisher;
+  GuildBinding? _guild;
+  String? _title;
+  int? _episode;
+  String? get guildLabel => _guild?.label;
+  GuildRoom? _listing() {
+    final activity = discordActivity;
+    final title = _title;
+    if (activity == null ||
+        title == null ||
+        _admissionCode == null ||
+        _guild == null) {
+      return null;
+    }
+    return (
+      link: activity.link,
+      title: title,
+      episode: _episode,
+      people: activity.people,
+    );
+  }
+
   bool get sharingPlayback => _discordPublisher != null;
   bool get spaceAvailable => people > 0 && people < 11;
   String? get _admissionCode =>
@@ -383,6 +405,8 @@ class PartySession {
   late final lobby = RoomLobby(
     connect: lobbyConnect,
     invitation: () => _admissionCode,
+    directory: () =>
+        _guild == null ? null : (server: _guild!, current: _listing),
     changed: () {
       if (!_disposed) _events.add(null);
     },
@@ -395,13 +419,33 @@ class PartySession {
 
   /// Only the current player can revoke its advertising lease. Visibility
   /// belongs to this room and returns to hidden whenever the host leaves.
-  void discordPlayback(Object publisher, bool visible) {
+  void discordPlayback(
+    Object publisher,
+    bool visible, {
+    GuildBinding? guild,
+    String? title,
+    int? episode,
+  }) {
     if (_disposed || (!visible && !identical(publisher, _discordPublisher))) {
       return;
     }
-    if (visible && identical(publisher, _discordPublisher)) return;
+    if (visible &&
+        identical(publisher, _discordPublisher) &&
+        identical(guild, _guild) &&
+        title == _title &&
+        episode == _episode) {
+      return;
+    }
+    final rotate = visible && sharingPlayback && !identical(guild, _guild);
     _discordPublisher = visible ? publisher : null;
-    lobby.refresh();
+    _guild = visible ? guild : null;
+    _title = visible ? title : null;
+    _episode = visible ? episode : null;
+    if (rotate) {
+      lobby.republish();
+    } else {
+      lobby.refresh();
+    }
     if (active) _events.add(null);
   }
 

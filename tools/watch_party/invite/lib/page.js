@@ -68,7 +68,7 @@ export function page(kind, raw = '') {
         ${party ? '' : '<a class="link manage" href="sameeri://amigos/">Abrir mis solicitudes en Eri ↗</a>'}
         <div id="notice" role="status" aria-live="polite"></div>
         <p class="small" id="hint">${party ? 'Comparte este enlace solo con quienes quieras invitar.' : 'Las solicitudes se confirman en la aplicación de escritorio.'}</p>
-        <p class="small">¿Todavía no tienes Eri? <a href="/instalar" rel="noreferrer">Descargar para Windows o Linux</a></p>
+        <p class="small">¿Todavía no tienes Eri? <a href="/instalar" rel="noreferrer">Instalar Eri para Windows o Linux</a></p>
         <noscript>Activa JavaScript o abre el enlace directamente en Eri.</noscript>
       </section>
     </div>

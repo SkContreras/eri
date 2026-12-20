@@ -193,7 +193,7 @@ class DiscordEpisode {
   static String _safe(String text, int limit) {
     final trimmed = text.trim().replaceAll(RegExp(r'[\x00-\x1f\x7f\s]+'), ' ');
     if (RegExp(
-      r'://|www\.|^/|\\|[?&]\w+=|ERI(?:D?1|2)\.|[\u202a-\u202e\u2066-\u2069]',
+      r'://|www\.|^/|\\|[?&]\w+=|ERI(?:[DG]?1|2)\.|[\u202a-\u202e\u2066-\u2069]',
       caseSensitive: false,
     ).hasMatch(trimmed)) {
       return '';
@@ -244,12 +244,12 @@ class DiscordEpisode {
       if ((!available || part == null) && anime != null)
         DiscordButton(
           label: es ? 'Ver anime' : 'View anime',
-          url: anime.shareUrl,
+          url: '${anime.shareUrl}&abrir=1',
         ),
       if (part != null)
         DiscordButton(
           label: es ? 'Ver episodio' : 'Watch episode',
-          url: part.shareUrl,
+          url: '${part.shareUrl}&abrir=1',
         ),
       if (anime == null && canSearch)
         DiscordButton(
