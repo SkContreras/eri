@@ -15,6 +15,9 @@ class DiscoverCover {
   static final _aniListSize = RegExp(
     r'/cover/(small|medium|large|extraLarge)/',
   );
+  // Standard b/n artwork can have the same medium URL for both API sizes.
+  // Only upgrade bx/nx files, or keep a large URL the source already gave us.
+  static final _standardAniList = RegExp(r'/cover/(?:small|medium)/[bn][0-9]');
   static const _uuid = r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
   static final _mangaDex = RegExp(
     '^/covers/$_uuid/$_uuid'
@@ -63,7 +66,9 @@ class DiscoverCover {
       if (DiscoverIdentityIndex.artworkAniListId(url) != null) {
         final size = pixelWidth <= 100
             ? 'small'
-            : economy || pixelWidth <= 230
+            : economy ||
+                  pixelWidth <= 230 ||
+                  _standardAniList.hasMatch(uri.path)
             ? 'medium'
             : 'large';
         url = url.replaceFirst(_aniListSize, '/cover/$size/');

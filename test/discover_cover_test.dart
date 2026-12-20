@@ -67,6 +67,25 @@ void main() {
     },
   );
 
+  test('do not probe unadvertised large covers for standard AniList files', () {
+    for (final prefix in ['b', 'n']) {
+      final standard = medium.replaceFirst('bx42', '${prefix}42');
+      final small = standard.replaceFirst('/medium/', '/small/');
+      final explicit = standard.replaceFirst('/medium/', '/large/');
+      final card = plan(standard, 320)!;
+      expect(card.primary.url, standard);
+      expect(card.fallback, isNull);
+      expect(plan(small, 320)!.primary.url, standard);
+      expect(plan(standard, 100)!.primary.url, small);
+      expect(plan(explicit, 320)!.primary.url, explicit);
+      expect(plan(null, 320, verified: standard)!.primary.url, standard);
+      expect(
+        plan(medium.replaceFirst('bx42', '${prefix}x42'), 320)!.primary.url,
+        large.replaceFirst('bx42', '${prefix}x42'),
+      );
+    }
+  });
+
   test('unknown, signed and non-canonical addresses are not rewritten', () {
     for (final url in [
       '$medium?token=abc',

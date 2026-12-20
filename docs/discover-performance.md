@@ -51,6 +51,10 @@ escala 1 y la de 460 px a escala 2. En el segundo caso se decodifica hasta
 | AniList | 100, 230 o 460 px | 230 px |
 | MangaDex | 256 o 512 px | 256 px |
 
+Cuando AniList solo ofrece la portada estándar (nombres como `b20605-…`
+o `n20605-…`), Eri conserva el tamaño medio sin consultar una ruta grande
+que podría no existir. Respeta una dirección grande explícita de la fuente.
+
 Eri reconoce las rutas públicas de esos dos proveedores. Conserva las
 direcciones firmadas y las de otros sitios sin cambiar su ruta. Si falla
 una variante, intenta la imagen original. La alternativa solo se monta tras
