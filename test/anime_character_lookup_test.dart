@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -132,7 +133,8 @@ void main() {
       addTearDown(lookup.close);
       expect(calls, isEmpty);
       for (var i = 0; i < 2; i++) {
-        final hits = await lookup.search(png, CancelToken());
+        final frame = Uint8List.fromList(png)..last += i;
+        final hits = await lookup.search(frame, CancelToken());
         expect(hits.single.work, 'Example');
       }
       expect(calls.map((call) => call.uri.path), [
@@ -268,6 +270,144 @@ void main() {
           failure('providerResponse'),
         );
       }
+    },
+  );
+
+  test(
+    'a result is reused for five minutes without a second POST, including empty hits',
+    () async {
+      var now = DateTime.utc(2026, 1, 2);
+      var posts = 0;
+      final lookup = AnimeCharacterLookup(
+        clock: () => now,
+        adapter: StubHttpAdapter((options, body, _) async {
+          if (options.method == 'GET') return jsonResponse(_models);
+          posts++;
+          return jsonResponse({'code': 0, 'data': <Object?>[]});
+        }),
+      );
+      addTearDown(lookup.close);
+      expect(await lookup.search(png, CancelToken()), isEmpty);
+      now = now.add(const Duration(minutes: 4));
+      expect(
+        await lookup.search(Uint8List.fromList(png), CancelToken()),
+        isEmpty,
+      );
+      expect(posts, 1);
+      now = now.add(const Duration(minutes: 1));
+      expect(await lookup.search(png, CancelToken()), isEmpty);
+      expect(posts, 2);
+    },
+  );
+
+  for (final format in ['seconds', 'date', 'missing', 'invalid', 'body']) {
+    test(
+      'AnimeTrace cooldown with $format Retry-After preserves prior hits',
+      () async {
+        var now = DateTime.utc(2026, 1, 2);
+        final delay = switch (format) {
+          'seconds' || 'date' || 'body' => 120,
+          _ => 60,
+        };
+        final retry = now.add(Duration(seconds: delay));
+        final header = switch (format) {
+          'date' => HttpDate.format(retry),
+          'seconds' || 'body' => '120',
+          'invalid' => 'unknown',
+          _ => null,
+        };
+        var posts = 0;
+        final lookup = AnimeCharacterLookup(
+          clock: () => now,
+          adapter: StubHttpAdapter((options, body, _) async {
+            if (options.method == 'GET') return jsonResponse(_models);
+            posts++;
+            if (posts != 2) return jsonResponse(_result);
+            return ResponseBody.fromString(
+              '{"code":17728}',
+              format == 'body' ? 200 : 429,
+              headers: {
+                if (header != null) 'retry-after': [header],
+              },
+            );
+          }),
+        );
+        addTearDown(lookup.close);
+        await lookup.search(png, CancelToken());
+        final other = Uint8List.fromList(png)..last = 91;
+        await expectLater(
+          lookup.search(other, CancelToken()),
+          failure('quota'),
+        );
+        expect(lookup.reportedWait, delay == 120);
+        expect(lookup.retryAt!.isAtSameMomentAs(retry), isTrue);
+        expect(
+          (await lookup.search(png, CancelToken())).single.work,
+          'Example',
+        );
+        now = retry.subtract(const Duration(seconds: 1));
+        await expectLater(
+          lookup.search(other, CancelToken()),
+          failure('quota'),
+        );
+        expect(posts, 2);
+        now = retry;
+        expect(
+          (await lookup.search(other, CancelToken())).single.work,
+          'Example',
+        );
+        expect(posts, 3);
+        expect(lookup.retryAt, isNull);
+      },
+    );
+  }
+
+  test(
+    'an application quota at model discovery prevents all uploads; busy is distinct',
+    () async {
+      var calls = 0;
+      final lookup = AnimeCharacterLookup(
+        adapter: StubHttpAdapter((options, body, _) async {
+          calls++;
+          expect(options.method, 'GET');
+          return jsonResponse({'code': 17728});
+        }),
+      );
+      addTearDown(lookup.close);
+      for (var i = 0; i < 2; i++) {
+        await expectLater(lookup.search(png, CancelToken()), failure('quota'));
+      }
+      expect(calls, 1);
+      expect(
+        () => AnimeCharacterLookup.parse({'code': 17731}),
+        failure('providerBusy'),
+      );
+    },
+  );
+
+  test(
+    'overlapping taps cannot duplicate a request; cancelled results are not cached',
+    () async {
+      final cache = CharacterResultCache();
+      final token = CancelToken();
+      final pending = Completer<List<CharacterMatch>>();
+      final done = expectLater(
+        cache.lookup(png, token, () => pending.future),
+        failure('cancelled'),
+      );
+      await expectLater(
+        cache.lookup(png, CancelToken(), () async => fail('duplicate')),
+        failure('busy'),
+      );
+      token.cancel();
+      pending.complete([]);
+      await done;
+      final hits = await cache.lookup(
+        png,
+        CancelToken(),
+        () async => AnimeCharacterLookup.parse(_result),
+      );
+      expect(hits.single.work, 'Example');
     },
   );
 

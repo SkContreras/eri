@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/data/services/anime_character_lookup.dart';
+import 'package:jiruhub/data/services/local_character_lookup.dart';
+import 'package:jiruhub/views/dialogs/anime_scene_crop_dialog.dart';
 import 'package:jiruhub/data/services/anime_scene_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_titles.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
@@ -43,11 +45,14 @@ typedef ScenePlaybackNavigation =
       ScenePlaybackDestination destination,
     );
 
+enum _CharacterOption { device, animeTrace, remove }
+
 class IdentifyAnimePage extends StatefulWidget {
   const IdentifyAnimePage({
     super.key,
     this.lookup,
     this.characterLookup,
+    this.localCharacterLookup,
     this.sourceLookup,
     this.openSearch,
     this.resolvePlayback,
@@ -60,6 +65,7 @@ class IdentifyAnimePage extends StatefulWidget {
   /// The page owns the supplied lookups and closes them on disposal.
   final AnimeSceneLookup? lookup;
   final AnimeCharacterLookup? characterLookup;
+  final LocalCharacterLookup? localCharacterLookup;
   final AnimeSceneSources? sourceLookup;
   final Future<void> Function(String title)? openSearch;
   final ScenePlaybackResolver? resolvePlayback;
@@ -72,6 +78,11 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
   static const _clipboard = MethodChannel('sameeri/anime_scene_clipboard');
   late final AnimeSceneLookup _lookup;
   AnimeCharacterLookup? _characters;
+  late final LocalCharacterLookup? _local;
+  final _uncropped = <int, Uint8List>{};
+  bool _onDevice = false, _hasModel = false, _localHits = false;
+  bool _downloading = false;
+  int _downloadPercent = 0;
   final _scroll = ScrollController();
   final _anchor = GlobalKey();
   List<CharacterMatch>? _characterHits;
@@ -103,6 +114,28 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     super.initState();
     _lookup = widget.lookup ?? AnimeSceneLookup();
     _characters = widget.characterLookup;
+    _local = widget.localCharacterLookup ?? LocalCharacterLookup.available();
+    _onDevice = _local != null;
+    _hasModel = _local?.installed ?? false;
+  }
+
+  String _limitMessage() {
+    final retry = _characters?.retryAt?.toLocal();
+    if (retry == null || !(_characters?.reportedWait ?? false)) {
+      return _t(
+        'AnimeTrace alcanzó su límite y no indicó cuándo se renueva. Eri pausa los nuevos envíos un minuto.',
+        'AnimeTrace reached its limit without a reset time. Eri pauses new uploads for one minute.',
+      );
+    }
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(retry),
+      alwaysUse24HourFormat: true,
+    );
+    final date = MaterialLocalizations.of(context).formatShortDate(retry);
+    return _t(
+      'AnimeTrace alcanzó su límite. Vuelve a intentar a partir del $date a las $time.',
+      'AnimeTrace reached its limit. Try again after $time on $date.',
+    );
   }
 
   String _message(String code) => switch (code) {
@@ -151,8 +184,41 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
       'Video import requires FFmpeg (ffmpeg and ffprobe on PATH). Screenshots work without it.',
     ),
     'quota' => _t(
-      'Se alcanzó el límite del servicio. Prueba otro buscador o inténtalo más tarde.',
-      'The service reached its limit. Try another provider or retry later.',
+      'trace.moe ha limitado la búsqueda de escenas. Puedes identificar el personaje con esta captura.',
+      'trace.moe limited scene searches. You can identify a character using this frame.',
+    ),
+    'characterQuota' => _limitMessage(),
+    'characterOffline' => _t(
+      'No se pudo conectar con AnimeTrace. Comprueba tu conexión o prueba otra opción.',
+      'Could not connect to AnimeTrace. Check your connection or try another option.',
+    ),
+    'characterUnavailable' => _t(
+      'AnimeTrace no pudo procesar la captura. Prueba otra opción o inténtalo más tarde.',
+      'AnimeTrace could not process the frame. Try another option or retry later.',
+    ),
+    'providerBusy' => _t(
+      'AnimeTrace está ocupado. Inténtalo más tarde.',
+      'AnimeTrace is busy. Try again later.',
+    ),
+    'modelDownload' => _t(
+      'No se pudo descargar el modelo. Comprueba tu conexión e inténtalo de nuevo.',
+      'Could not download the model. Check your connection and try again.',
+    ),
+    'modelStorage' => _t(
+      'No se pudo guardar el cambio. Comprueba el espacio libre y los permisos.',
+      'Could not save the change. Check free space and permissions.',
+    ),
+    'modelIntegrity' => _t(
+      'El modelo local está incompleto o dañado. Descárgalo de nuevo.',
+      'The local model is incomplete or damaged. Download it again.',
+    ),
+    'localTimeout' => _t(
+      'El análisis local tardó demasiado. Prueba recortar la imagen.',
+      'Local analysis timed out. Try cropping the image.',
+    ),
+    'localUnavailable' => _t(
+      'No se pudo analizar la captura en este equipo. La imagen no se envió a ningún servicio.',
+      'This device could not analyze the frame. No image was uploaded.',
     ),
     'timeout' => _t(
       'La búsqueda tardó demasiado. Inténtalo de nuevo.',
@@ -187,9 +253,11 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
   };
 
   void _replaceFrames(List<Uint8List> frames) {
-    for (final old in _frames) {
+    for (final old in [..._frames, ..._uncropped.values]) {
       unawaited(MemoryImage(old).evict());
     }
+    _uncropped.clear();
+    if (_frames.isNotEmpty || frames.isEmpty) _onDevice = _local != null;
     _frames = frames;
     _result = null;
     _frame = 0;
@@ -197,9 +265,44 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     _charactersFirst = false;
   }
 
+  void _changeCrop(Uint8List? cropped) {
+    final previous = _frames[_frame];
+    if (cropped != null) _uncropped.putIfAbsent(_frame, () => previous);
+    _frames = List.of(_frames)
+      ..[_frame] = cropped ?? _uncropped.remove(_frame)!;
+    unawaited(MemoryImage(previous).evict());
+    _result = null;
+    _characterHits = null;
+    _error = null;
+    _charactersFirst = false;
+    _onDevice = _local != null;
+  }
+
+  Future<void> _crop() async {
+    if (_busy || _frames.isEmpty) return;
+    final original = _frames[_frame];
+    final rect = await showDialog<Rect>(
+      context: context,
+      builder: (_) =>
+          AnimeSceneCropDialog(png: original, spanish: _t('es', 'en') == 'es'),
+    );
+    if (rect == null ||
+        !mounted ||
+        _busy ||
+        _frames.isEmpty ||
+        !identical(_frames[_frame], original)) {
+      return;
+    }
+    await _prepare(
+      (_) async => [await cropSceneFrame(original, rect)],
+      crop: true,
+    );
+  }
+
   Future<void> _prepare(
-    Future<List<Uint8List>> Function(CancelToken) load,
-  ) async {
+    Future<List<Uint8List>> Function(CancelToken) load, {
+    bool crop = false,
+  }) async {
     if (_busy) return;
     final token = CancelToken();
     setState(() {
@@ -211,7 +314,9 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
       final frames = await load(token);
       checkSceneCancellation(token);
       if (!_current(token) || frames.isEmpty) return;
-      setState(() => _replaceFrames(frames));
+      setState(
+        () => crop ? _changeCrop(frames.single) : _replaceFrames(frames),
+      );
     } on SceneLookupFailure catch (e) {
       if (mounted && !token.isCancelled) setState(() => _error = e.code);
     } catch (_) {
@@ -314,6 +419,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
 
   Widget _sources(BuildContext context) {
     final lowConfidence =
+        !_charactersFirst &&
         _result != null &&
         (_result!.matches.isEmpty || _result!.matches.first.similarity < .90);
     return Padding(
@@ -426,24 +532,134 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     });
   }
 
+  Future<void> _installModel() async {
+    final local = _local;
+    if (_busy || local == null) return;
+    final token = CancelToken();
+    setState(() {
+      _operation = token;
+      _downloading = true;
+      _onDevice = true;
+      _downloadPercent = 0;
+      _error = null;
+    });
+    try {
+      await local.install(token, (received, total) {
+        final percent = received * 100 ~/ total;
+        if (percent != _downloadPercent && _current(token)) {
+          setState(() => _downloadPercent = percent);
+        }
+      });
+    } on SceneLookupFailure catch (e) {
+      if (_current(token)) setState(() => _error = e.code);
+    } catch (_) {
+      if (_current(token)) setState(() => _error = 'modelDownload');
+    } finally {
+      if (mounted && identical(_operation, token)) {
+        setState(() {
+          _operation = null;
+          _downloading = false;
+          _hasModel = local.installed && _error != 'modelIntegrity';
+        });
+      }
+    }
+  }
+
+  Future<void> _chooseEngine(_CharacterOption option) async {
+    if (_busy || _local == null) return;
+    if (option != _CharacterOption.remove) {
+      setState(() {
+        _onDevice = option == _CharacterOption.device;
+        _error = null;
+      });
+      return;
+    }
+    final remove = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          _t('¿Eliminar el modelo local?', 'Remove the local model?'),
+        ),
+        content: Text(
+          _t(
+            'Liberarás 200 MiB. Para volver a identificar personajes sin conexión tendrás que descargar el modelo otra vez.',
+            'Free up 200 MiB. Download the model again to identify characters offline.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_t('Cancelar', 'Cancel')),
+          ),
+          FilledButton(
+            key: const Key('scene-confirm-remove-model'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_t('Eliminar', 'Remove')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || _busy || remove != true) return;
+    setState(() {
+      _operation = CancelToken();
+      _error = null;
+    });
+    try {
+      await _local.remove();
+    } catch (_) {
+      if (mounted) setState(() => _error = 'modelStorage');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _operation = null;
+          _hasModel = _local.installed;
+        });
+      }
+    }
+  }
+
   Future<void> _identifyCharacters() async {
     if (_busy || _frames.isEmpty) return;
     final token = CancelToken();
+    final device = _onDevice;
     setState(() {
       _operation = token;
       _findingCharacters = true;
       _charactersFirst = true;
-      _characterHits = null;
       _error = null;
     });
     try {
-      final engine = _characters ??= AnimeCharacterLookup();
-      final hits = await engine.search(_frames[_frame], token);
-      if (_current(token)) setState(() => _characterHits = hits);
+      final hits = device
+          ? await _local!.search(_frames[_frame], token)
+          : await (_characters ??= AnimeCharacterLookup()).search(
+              _frames[_frame],
+              token,
+            );
+      if (_current(token)) {
+        setState(() {
+          _characterHits = hits;
+          _localHits = device;
+        });
+      }
     } on SceneLookupFailure catch (e) {
-      if (_current(token)) setState(() => _error = e.code);
+      if (_current(token)) {
+        setState(() {
+          if (e.code == 'modelIntegrity') _hasModel = false;
+          _error = switch (e.code) {
+            'quota' => 'characterQuota',
+            'network' || 'timeout' => 'characterOffline',
+            'providerUnavailable' ||
+            'providerResponse' => 'characterUnavailable',
+            _ => e.code,
+          };
+        });
+      }
     } catch (_) {
-      if (_current(token)) setState(() => _error = 'network');
+      if (_current(token)) {
+        setState(
+          () => _error = device ? 'localUnavailable' : 'characterOffline',
+        );
+      }
     } finally {
       if (mounted && identical(_operation, token)) {
         setState(() {
@@ -453,6 +669,62 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
         if (!token.isCancelled) _showResults();
       }
     }
+  }
+
+  Widget _errorPanel(BuildContext context) {
+    final message = _error!;
+    final theme = Theme.of(context);
+    final limited = message == 'characterQuota' || message == 'providerBusy';
+    final canTryLocal =
+        _local != null &&
+        (limited ||
+            message == 'characterOffline' ||
+            message == 'characterUnavailable');
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _message(message),
+              style: TextStyle(
+                color: limited
+                    ? theme.colorScheme.onSurface
+                    : theme.colorScheme.error,
+              ),
+            ),
+          ),
+          if (canTryLocal)
+            TextButton.icon(
+              key: const Key('scene-local-after-limit'),
+              icon: const Icon(Icons.computer_rounded),
+              onPressed: _busy
+                  ? null
+                  : () {
+                      setState(() => _onDevice = true);
+                      if (_hasModel) {
+                        unawaited(_identifyCharacters());
+                      } else {
+                        unawaited(_installModel());
+                      }
+                    },
+              label: Text(
+                _hasModel
+                    ? _t(
+                        'Identificar en este equipo',
+                        'Identify on this device',
+                      )
+                    : _t(
+                        'Descargar modelo local · 200 MiB',
+                        'Download local model · 200 MiB',
+                      ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _searchTitle(String title, {bool character = false}) async {
@@ -567,6 +839,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     _operation?.cancel();
     _lookup.close();
     _characters?.close();
+    _local?.close();
     widget.sourceLookup?.close();
     _scroll.dispose();
     _pasteFocus.dispose();
@@ -581,7 +854,9 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
     return [
       const SizedBox(height: 20),
       Text(
-        _t('Personajes · AnimeTrace', 'Characters · AnimeTrace'),
+        _localHits
+            ? _t('Resultado en este equipo', 'On-device result')
+            : _t('Personajes · AnimeTrace', 'Characters · AnimeTrace'),
         style: theme.textTheme.titleLarge?.copyWith(
           fontWeight: FontWeight.w700,
         ),
@@ -594,42 +869,96 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
             'No characters recognized. Try a larger face or identify the scene.',
           ),
         ),
-      for (final (i, hit) in hits.indexed)
-        Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          color: theme.colorScheme.surfaceContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  hit.work,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(hit.character),
-                if (hit.uncertain)
-                  Text(
-                    _t('Coincidencia incierta', 'Uncertain match'),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                const SizedBox(height: 8),
-                FilledButton.tonalIcon(
-                  key: Key('scene-character-search-$i'),
-                  onPressed: _busy
-                      ? null
-                      : () => _searchTitle(hit.work, character: true),
-                  icon: const Icon(Icons.search),
-                  label: Text(_t('Buscar en Eri', 'Search in Eri')),
-                ),
-              ],
-            ),
+      for (final (i, hit) in hits.indexed) _characterCard(hit, i),
+    ];
+  }
+
+  Widget _characterCard(CharacterMatch hit, int index) {
+    final theme = Theme.of(context);
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          hit.character.isNotEmpty ? hit.character : hit.work,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
           ),
         ),
-    ];
+        if (hit.work.isNotEmpty && hit.character.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            hit.work,
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
+        if (hit.uncertain)
+          Text(
+            hit.character.isEmpty
+                ? _t(
+                    'Posible serie. Recorta el rostro para identificar al personaje.',
+                    'Possible series. Crop the face to identify the character.',
+                  )
+                : hit.work.isEmpty
+                ? _t(
+                    'Posible personaje. No se pudo identificar la serie.',
+                    'Possible character. The series could not be identified.',
+                  )
+                : _t('Coincidencia incierta', 'Uncertain match'),
+            style: theme.textTheme.bodySmall,
+          ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        if (_localHits && hit.uncertain)
+          TextButton.icon(
+            onPressed: _busy ? null : _crop,
+            icon: const Icon(Icons.crop),
+            label: Text(_t('Recortar captura', 'Crop frame')),
+          ),
+        if (hit.work.isNotEmpty)
+          FilledButton.tonalIcon(
+            key: Key('scene-character-search-$index'),
+            onPressed: _busy
+                ? null
+                : () => _searchTitle(hit.work, character: true),
+            icon: const Icon(Icons.search),
+            label: Text(_t('Buscar en Eri', 'Search in Eri')),
+          ),
+      ],
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      color: theme.colorScheme.surfaceContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 680 ||
+                MediaQuery.textScalerOf(context).scale(14) > 18) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [details, const SizedBox(height: 10), actions],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: details),
+                const SizedBox(width: 18),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * .48,
+                  ),
+                  child: actions,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Widget _match(SceneMatch match, int index) {
@@ -899,6 +1228,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                           : () => setState(() {
                               if (index == _frame) return;
                               _frame = index;
+                              _onDevice = _local != null;
                               _characterHits = null;
                               _error = null;
                             }),
@@ -955,8 +1285,17 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
   }
 
   Widget _operationStatus(BuildContext context) {
-    final message = _searching
+    final message = _downloading
+        ? _downloadPercent == 100
+              ? _t('Verificando modelo…', 'Verifying model…')
+              : _t(
+                  'Descargando modelo · $_downloadPercent %',
+                  'Downloading model · $_downloadPercent%',
+                )
+        : _searching
         ? '${_t('Buscando escena', 'Searching frame')} $_done/$_total'
+        : _findingCharacters && _onDevice
+        ? _t('Analizando en este equipo…', 'Analyzing on this device…')
         : _findingCharacters
         ? _t(
             'Buscando personajes en AnimeTrace…',
@@ -975,7 +1314,11 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
       children: [
         const SizedBox(height: 12),
         LinearProgressIndicator(
-          value: _searching && _total > 0 ? _done / _total : null,
+          value: _downloading
+              ? _downloadPercent / 100
+              : _searching && _total > 0
+              ? _done / _total
+              : null,
           borderRadius: BorderRadius.circular(6),
         ),
         Wrap(
@@ -989,6 +1332,134 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
               child: Text(_t('Cancelar', 'Cancel')),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  String _disclosure() {
+    final multiple = _frames.length > 1;
+    final scene = multiple
+        ? _t(
+            'Para buscar el episodio, Eri envía las capturas a trace.moe.',
+            'Scene lookup sends all frames to trace.moe to find the episode.',
+          )
+        : _t(
+            'Para buscar el episodio, Eri envía la imagen a trace.moe.',
+            'Scene lookup sends the image to trace.moe to find the episode.',
+          );
+    if (_onDevice && !_hasModel) {
+      return _t(
+        'Descarga Camie una vez para reconocer personajes sin conexión. $scene',
+        'Download Camie once to identify characters offline. $scene',
+      );
+    }
+    final character = _onDevice
+        ? multiple
+              ? _t(
+                  'Eri analiza la captura ${_frame + 1} sin subirla.',
+                  'Eri analyzes frame ${_frame + 1} offline.',
+                )
+              : _t(
+                  'Eri reconoce al personaje sin subir la imagen.',
+                  'Eri identifies characters without uploading the image.',
+                )
+        : multiple
+        ? _t(
+            'AnimeTrace recibe solo la captura ${_frame + 1}.',
+            'AnimeTrace receives only frame ${_frame + 1}.',
+          )
+        : _t(
+            'AnimeTrace recibe la imagen al identificar al personaje.',
+            'Character lookup sends the image to AnimeTrace.',
+          );
+    return '$character $scene';
+  }
+
+  Widget _engineSelector(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (_local == null) {
+      return Text(
+        _t('Identifica sin clave', 'Identify without a key'),
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      );
+    }
+    final device = _t('En este equipo', 'On this device');
+    return Wrap(
+      spacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          _t('Personajes', 'Characters'),
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        PopupMenuButton<_CharacterOption>(
+          key: const Key('scene-character-engine'),
+          enabled: !_busy,
+          tooltip: _t(
+            'Elegir cómo identificar personajes',
+            'Choose character recognition method',
+          ),
+          initialValue: _onDevice
+              ? _CharacterOption.device
+              : _CharacterOption.animeTrace,
+          onSelected: _chooseEngine,
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              value: _CharacterOption.device,
+              key: const Key('scene-engine-local'),
+              child: Text(device),
+            ),
+            PopupMenuItem(
+              value: _CharacterOption.animeTrace,
+              key: const Key('scene-engine-animetrace'),
+              child: Text(_t('AnimeTrace · en línea', 'AnimeTrace · online')),
+            ),
+            if (_hasModel) ...[
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: _CharacterOption.remove,
+                key: const Key('scene-remove-model'),
+                child: Text(
+                  _t('Eliminar modelo · 200 MiB', 'Remove model · 200 MiB'),
+                ),
+              ),
+            ],
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              color: colors.secondaryContainer,
+            ),
+            child: IconTheme(
+              data: IconThemeData(size: 17, color: colors.onSecondaryContainer),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _onDevice ? Icons.computer_rounded : Icons.cloud_outlined,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      _onDevice ? device : 'AnimeTrace',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.expand_more_rounded),
+                ],
+              ),
+            ),
+          ),
         ),
       ],
     );
@@ -1014,7 +1485,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
         const SizedBox(height: 8),
         Text(
           _t(
-            'Elige un fotograma nítido o una imagen donde se vea bien el rostro.',
+            'Elige una escena nítida o un rostro en primer plano.',
             'Choose a clear scene or an image with a visible face.',
           ),
           style: theme.textTheme.bodyMedium?.copyWith(
@@ -1065,6 +1536,23 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                 label: Text(_t('Importar vídeo corto', 'Import short video')),
               ),
             if (hasFrames)
+              TextButton.icon(
+                key: const Key('scene-crop'),
+                onPressed: _busy ? null : _crop,
+                icon: const Icon(Icons.crop, size: 18),
+                label: Text(_t('Recortar', 'Crop')),
+              ),
+            if (_uncropped.containsKey(_frame))
+              IconButton(
+                key: const Key('scene-undo-crop'),
+                tooltip: _t('Restaurar original', 'Restore original'),
+                color: colors.primary,
+                onPressed: _busy
+                    ? null
+                    : () => setState(() => _changeCrop(null)),
+                icon: const Icon(Icons.undo_rounded, size: 19),
+              ),
+            if (hasFrames)
               TextButton(
                 onPressed: _busy
                     ? null
@@ -1077,23 +1565,10 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
           ],
         ),
         const SizedBox(height: 12),
-        Text(
-          _t('Identifica sin clave', 'Identify without a key'),
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        _engineSelector(context),
         const SizedBox(height: 6),
         Text(
-          _frames.length > 1
-              ? _t(
-                  'Escena envía las capturas a trace.moe. Personaje envía solo la captura ${_frame + 1} a AnimeTrace. Pulsa otra para cambiarla.',
-                  'Scene sends the frames to trace.moe. Character sends only frame ${_frame + 1} to AnimeTrace. Select a frame to change it.',
-                )
-              : _t(
-                  'Escena busca el episodio en trace.moe. Personaje busca la serie en AnimeTrace. Solo el servicio que elijas recibirá la captura.',
-                  'Scene finds episodes on trace.moe. Character finds shows on AnimeTrace. Only the service you choose receives the frame.',
-                ),
+          _disclosure(),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
             height: 1.4,
@@ -1104,20 +1579,30 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            FilledButton.icon(
+            if (_onDevice && !_hasModel)
+              FilledButton.icon(
+                key: const Key('scene-download-model'),
+                onPressed: _busy ? null : _installModel,
+                icon: const Icon(Icons.download_rounded, size: 19),
+                label: Text(
+                  _t('Descargar modelo · 200 MiB', 'Download model · 200 MiB'),
+                ),
+              )
+            else
+              FilledButton.icon(
+                key: const Key('scene-identify-character'),
+                onPressed: _busy || !hasFrames ? null : _identifyCharacters,
+                icon: const Icon(
+                  Icons.face_retouching_natural_outlined,
+                  size: 19,
+                ),
+                label: Text(_t('Identificar personaje', 'Identify character')),
+              ),
+            FilledButton.tonalIcon(
               key: const Key('scene-identify'),
               onPressed: _busy || !hasFrames ? null : _identify,
               icon: const Icon(Icons.movie_outlined, size: 19),
               label: Text(_t('Identificar escena', 'Identify scene')),
-            ),
-            FilledButton.tonalIcon(
-              key: const Key('scene-identify-character'),
-              onPressed: _busy || !hasFrames ? null : _identifyCharacters,
-              icon: const Icon(
-                Icons.face_retouching_natural_outlined,
-                size: 19,
-              ),
-              label: Text(_t('Identificar personaje', 'Identify character')),
             ),
           ],
         ),
@@ -1188,16 +1673,8 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                           : const EdgeInsets.all(16),
                       children: [
                         _composer(context, wide: wide),
-                        if (_frames.isNotEmpty) _sources(context),
                         SizedBox(key: _anchor, height: 1),
-                        if (_error != null)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              _message(_error!),
-                              style: TextStyle(color: colors.error),
-                            ),
-                          ),
+                        if (_error != null) _errorPanel(context),
                         if (_charactersFirst) ...characters,
                         if (result != null) ...[
                           const SizedBox(height: 24),
@@ -1237,6 +1714,7 @@ class _IdentifyAnimePageState extends State<IdentifyAnimePage> {
                             ),
                         ],
                         if (!_charactersFirst) ...characters,
+                        if (_frames.isNotEmpty) _sources(context),
                       ],
                     );
                   },

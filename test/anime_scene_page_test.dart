@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/anime_character_lookup.dart';
+import 'package:jiruhub/data/services/character_model_store.dart';
+import 'package:jiruhub/data/services/local_character_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_lookup.dart';
 import 'package:jiruhub/data/services/anime_scene_sources.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
@@ -25,6 +27,47 @@ const _character = Key('scene-identify-character');
 const _channel = MethodChannel('sameeri/anime_scene_clipboard');
 const _preview = Key('scene-image-preview');
 const _identify = Key('scene-identify');
+
+class _Device extends LocalCharacterLookup {
+  _Device({this.ready = true, this.failureCode})
+    : super(File('unused'), CharacterModelStore(Directory('unused')));
+  bool ready;
+  String? failureCode;
+  int installs = 0;
+  final frames = <Uint8List>[];
+
+  @override
+  bool get installed => ready;
+
+  @override
+  Future<void> install(
+    CancelToken token,
+    void Function(int, int) progress,
+  ) async {
+    installs++;
+    progress(1, 2);
+    ready = true;
+    progress(2, 2);
+  }
+
+  @override
+  Future<void> remove() async {
+    ready = false;
+  }
+
+  @override
+  Future<List<CharacterMatch>> search(Uint8List png, CancelToken token) async {
+    frames.add(png);
+    if (failureCode != null) throw SceneLookupFailure(failureCode!);
+    return const [
+      CharacterMatch(
+        work: 'Local series',
+        character: 'Local character',
+        uncertain: false,
+      ),
+    ];
+  }
+}
 
 class _Picker extends FilePicker {
   FilePickerResult? result;
@@ -125,6 +168,7 @@ Future<void> _show(
   WidgetTester tester, {
   AnimeSceneLookup? lookup,
   AnimeCharacterLookup? characters,
+  LocalCharacterLookup? device,
   AnimeSceneSources? sources,
   Future<void> Function(String title)? openSearch,
   ScenePlaybackResolver? resolve,
@@ -152,6 +196,7 @@ Future<void> _show(
               lookup ??
               AnimeSceneLookup(transport: (_, __) async => _response()),
           characterLookup: characters,
+          localCharacterLookup: device,
           sourceLookup: sources,
           openSearch: openSearch,
           resolvePlayback: resolve,
@@ -275,6 +320,174 @@ void main() {
   );
 
   testWidgets(
+    'local is the default, AnimeTrace is opt-in per image and result labels follow the source',
+    (tester) async {
+      final calls = <String>[], titles = <String>[];
+      final device = _Device();
+      await _show(
+        tester,
+        device: device,
+        characters: byCharacter(calls),
+        lookup: AnimeSceneLookup(
+          transport: (_, _) async => fail('unexpected trace upload'),
+        ),
+        openSearch: (title) async => titles.add(title),
+      );
+      expect(find.text('On this device'), findsOneWidget);
+      await _paste(tester);
+      expect(device.frames, isEmpty);
+      await press(tester, _character);
+      expect(device.frames, hasLength(1));
+      expect(find.text('On-device result'), findsOneWidget);
+      expect(find.text('Local character'), findsOneWidget);
+      expect(find.textContaining('Episode '), findsNothing);
+      expect(calls, isEmpty);
+      await press(tester, const Key('scene-character-search-0'));
+      expect(titles, ['Local series']);
+      await press(tester, const Key('scene-character-engine'));
+      await press(tester, const Key('scene-engine-animetrace'));
+      expect(calls, isEmpty);
+      expect(find.text('On-device result'), findsOneWidget);
+      await press(tester, _character);
+      expect(calls, ['GET', 'POST']);
+      expect(find.text('Characters · AnimeTrace'), findsOneWidget);
+      expect(find.text('On-device result'), findsNothing);
+      await _paste(tester);
+      expect(find.text('On this device'), findsOneWidget);
+      await press(tester, _character);
+      expect(device.frames, hasLength(2));
+      expect(calls, ['GET', 'POST']);
+    },
+  );
+
+  testWidgets('choosing the provider before pasting is explicit and offline recovery stays in Eri',
+    (tester) async {
+      final calls = <String>[];
+      final device = _Device();
+      await _show(tester, device: device, characters: byCharacter(calls, status: 503));
+      await press(tester, const Key('scene-character-engine'));
+      await press(tester, const Key('scene-engine-animetrace'));
+      await _paste(tester);
+      expect(calls, isEmpty);
+      await press(tester, _character);
+      expect(find.textContaining('AnimeTrace could not process'), findsOneWidget);
+      expect(calls, ['GET', 'POST']);
+      expect(device.frames, isEmpty);
+      await press(tester, const Key('scene-local-after-limit'));
+      expect(find.text('Local character'), findsOneWidget);
+      expect(device.frames, hasLength(1));
+      expect(calls, ['GET', 'POST']);
+    },
+  );
+
+  testWidgets(
+    'an AnimeTrace limit keeps the local hit and offers an explicit local retry',
+    (tester) async {
+      final calls = <String>[];
+      final device = _Device();
+      await _show(
+        tester,
+        device: device,
+        characters: byCharacter(calls, status: 429),
+      );
+      await _paste(tester);
+      await press(tester, _character);
+      await press(tester, const Key('scene-character-engine'));
+      await press(tester, const Key('scene-engine-animetrace'));
+      await press(tester, _character);
+      expect(
+        find.textContaining('AnimeTrace reached its limit'),
+        findsOneWidget,
+      );
+      expect(find.text('Local character'), findsOneWidget);
+      await press(tester, _character);
+      expect(calls, ['GET', 'POST']);
+      expect(device.frames, hasLength(1));
+      await press(tester, const Key('scene-local-after-limit'));
+      expect(device.frames, hasLength(2));
+      expect(find.textContaining('AnimeTrace reached its limit'), findsNothing);
+      expect(find.text('On this device'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'model install does not analyze or upload, uninstall asks before removing',
+    (tester) async {
+      final device = _Device(ready: false);
+      final calls = <String>[];
+      await _show(tester, device: device, characters: byCharacter(calls));
+      await _paste(tester);
+      expect(device.installs, 0);
+      expect(find.byKey(_character), findsNothing);
+      await press(tester, const Key('scene-download-model'));
+      expect(device.installs, 1);
+      expect(device.frames, isEmpty);
+      expect(find.byKey(_character), findsOneWidget);
+      await press(tester, const Key('scene-character-engine'));
+      await press(tester, const Key('scene-remove-model'));
+      expect(device.installed, isTrue);
+      await press(tester, const Key('scene-confirm-remove-model'));
+      expect(device.installed, isFalse);
+      expect(find.byKey(const Key('scene-download-model')), findsOneWidget);
+      expect(calls, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a failed local search never silently falls back to the network on narrow screens',
+    (tester) async {
+      final calls = <String>[];
+      final device = _Device(failureCode: 'localUnavailable');
+      await _show(
+        tester,
+        device: device,
+        width: 360,
+        scale: 1.5,
+        characters: byCharacter(calls),
+      );
+      await _paste(tester);
+      await press(tester, _character);
+      expect(find.textContaining('No image was uploaded'), findsOneWidget);
+      expect(device.frames, hasLength(1));
+      expect(calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'crop and undo affect only the visible frame, drop stale results and never upload',
+    (tester) async {
+      final device = _Device();
+      final calls = <String>[];
+      await _show(tester, device: device, characters: byCharacter(calls));
+      await _paste(tester);
+      await press(tester, _character);
+      expect(find.text('Local character'), findsOneWidget);
+      await press(tester, const Key('scene-crop'));
+      final area = tester.getRect(find.byKey(const Key('scene-crop-area')));
+      final apply = find.byKey(const Key('scene-crop-apply'));
+      expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+      await tester.dragFrom(
+        area.topLeft + Offset(area.width * .2, area.height * .2),
+        Offset(area.width * .5, area.height * .5),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(apply);
+      await _finishInput(tester);
+      expect(find.text('Local character'), findsNothing);
+      await press(tester, _character);
+      final dims = ByteData.sublistView(device.frames.last);
+      expect(dims.getUint32(16), inInclusiveRange(31, 34));
+      expect(dims.getUint32(20), inInclusiveRange(17, 20));
+      await press(tester, const Key('scene-undo-crop'));
+      await press(tester, _character);
+      expect(device.frames.last, same(device.frames.first));
+      expect(calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'a character search works inside Eri without trace, credentials or an external page',
     (tester) async {
       final calls = <String>[];
@@ -352,7 +565,7 @@ void main() {
     await _paste(tester);
     await press(tester, _character);
     expect(
-      find.textContaining('The service reached its limit'),
+      find.textContaining('AnimeTrace reached its limit'),
       findsOneWidget,
     );
     expect(calls, ['GET', 'POST']);

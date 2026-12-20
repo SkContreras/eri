@@ -11,12 +11,12 @@ los resultados de la escena.
 | Si tienes… | Pulsa | Qué obtienes |
 | --- | --- | --- |
 | Un fotograma del episodio | **Identificar escena** | trace.moe busca el anime, el episodio y el minuto a partir de las capturas visibles. |
-| Una cara reconocible, incluso en un dibujo | **Identificar personaje** | AnimeTrace propone personajes y obras a partir de la captura seleccionada. |
+| Una cara reconocible, incluso en un dibujo | **Identificar personaje** | En Linux x86-64, Eri busca el personaje y la serie en tu equipo. Puedes elegir AnimeTrace en el menú **Personajes**. |
 | Una ilustración o un fondo | **IQDB → Buscar con IQDB** | Pistas sobre la obra o la publicación de origen. Puedes corregir el título y pulsar **Buscar en Eri**. |
 
 Estas tres búsquedas funcionan en la aplicación sin configurar claves. Al
 importar un clip, pulsa una miniatura para elegir qué fotograma usar con
-AnimeTrace, IQDB o el visor. El marco y el número indican la selección.
+el reconocimiento local, AnimeTrace, IQDB o el visor. El marco y el número indican la selección.
 Solo **Identificar escena** consulta varios fotogramas.
 
 En una coincidencia de escena, pulsa **Ver episodio** para buscarlo en las
@@ -31,6 +31,51 @@ reconocidos o del índice local. Si activaste los metadatos de Descubrir,
 también puede consultar el nombre de la obra en AniList. Si hay varias
 coincidencias o la consulta falla, conserva el texto original. Una pista de
 personaje o ilustración nunca inicia un episodio ni vincula una ficha por sí sola.
+
+## Reconocimiento de personajes sin conexión
+
+1. Pega la imagen o selecciona un fotograma. Si hay márgenes, menús o varias
+   caras, pulsa **Recortar**, arrastra sobre el personaje y ajusta las esquinas.
+   **Aplicar recorte** cambia la vista previa. La flecha **Restaurar original**
+   recupera la captura completa. El archivo y el portapapeles no cambian.
+2. En **Personajes**, selecciona **En este equipo**. En una instalación nueva,
+   pulsa **Descargar modelo · 200 MiB** una vez. Puedes cancelar la descarga.
+   Eri verifica los archivos y reutiliza los que estén completos al repararlos.
+3. Pulsa **Identificar personaje**. El análisis local no envía la imagen a
+   internet. Si solo hay indicios de una serie, Eri muestra el título y te
+   propone recortar el rostro. **Buscar en Eri** consulta el título en las
+   extensiones, así que ese paso puede necesitar conexión.
+4. Para otra opinión, elige **AnimeTrace · en línea** y pulsa **Identificar
+   personaje** de nuevo. Cambiar el menú no sube la captura. Al reemplazar
+   una imagen, Eri vuelve al modo local. La opción **Eliminar modelo** pide
+   confirmación y libera el espacio sin borrar tu biblioteca.
+
+El reconocimiento local de esta versión está disponible en las compilaciones
+Linux x86-64 que incluyen el motor de CPU. En otras plataformas se mantiene
+AnimeTrace. Un error del análisis local nunca inicia una búsqueda en internet.
+Para buscar un episodio y un minuto, **Identificar escena** usa trace.moe por
+separado. Si aplicaste un recorte, los buscadores usan la vista previa visible.
+
+### Modelo y compilación
+
+El motor utiliza [Camie Tagger v2 en formato QUINT8 móvil](https://huggingface.co/Smashinfries/camie-tagger-v2-onnx-mobile)
+(GPL-3.0) y [ONNX Runtime para CPU](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0).
+La versión del modelo y las sumas SHA-256 están en
+`lib/data/services/character_model_store.dart`. Eri guarda los archivos en
+`$XDG_DATA_HOME/sameeri-models/camie-v2/`. Con el lanzador de Linux este
+directorio está en `sameeri-profile/data/`, separado de la base de datos.
+El proceso recibe un PNG por la entrada estándar, usa dos hilos de cálculo
+y se cierra al terminar o al cancelar. Solo se muestran etiquetas de
+personaje y obra. Las puntuaciones internas no son probabilidades de acierto.
+
+En Linux x86-64, CMake verifica el archivo de ONNX Runtime antes de
+extraerlo. Para compilar sin descargarlo, coloca
+`onnxruntime-linux-x64-1.32.0.tgz` en `build/eri-ort/`. Si el servidor no
+responde y no hay una copia local, el resto de la aplicación puede compilarse
+sin el motor. La opción CMake `ERI_LOCAL_CHARACTERS=OFF` lo excluye.
+Comprueba que el paquete con reconocimiento local contiene
+`lib/eri_character`, `lib/libonnxruntime.so.1` y las licencias en
+`data/licenses/onnxruntime/`. Los pesos y las capturas quedan fuera del paquete.
 
 ## Visor de Linux
 
@@ -90,8 +135,13 @@ integrado de estas webs está disponible en Linux.
 - Cada consulta se inicia por separado. Las búsquedas directas no comparten
   claves de la cuenta, cookies de reproducción ni el vídeo original. La
   memoria de resultados de trace.moe tiene un límite de doce entradas y dos
-  minutos. AnimeTrace conserva en Eri solo el identificador del modelo activo
-  durante treinta minutos para reutilizarlo entre consultas de esa pantalla.
+  minutos. Cada motor de personajes conserva hasta doce resultados en memoria
+  durante cinco minutos, con una huella de la imagen. Eri reutiliza el nombre
+  del modelo activo de AnimeTrace durante treinta minutos en esa pantalla.
+- Si AnimeTrace alcanza su límite, Eri respeta la espera indicada por el
+  proveedor. Si no hay un plazo, pausa los envíos nuevos durante un minuto.
+  Ese minuto no garantiza que se haya renovado la cuota. Eri conserva los
+  resultados anteriores y ofrece usar el mismo fotograma en el equipo.
 - Abrir el visor conecta con la web sin incluir la captura en la URL. El
   botón **Adjuntar captura** comparte el PNG con el formulario de esa web.
   Los servicios externos aplican sus propias condiciones, filtros y cuotas.
@@ -116,7 +166,7 @@ episodios con extensiones de prueba. Los tests nativos de clip generan
 material sintético y comprueban la extracción local con FFmpeg.
 
 ```sh
-flutter test --no-pub test/anime_scene_*test.dart test/anime_character_lookup_test.dart
+flutter test --no-pub test/anime_scene_*test.dart test/anime_character_lookup_test.dart test/local_character_lookup_test.dart
 node --test test/scene_search_web.test.cjs
 ```
 
@@ -135,6 +185,19 @@ petición binaria y respuesta HTTP 200. La primera coincidencia fue
 **99,22 % de similitud**. El resultado corresponde a esa comprobación puntual.
 La cuota y el índice del proveedor pueden cambiar. Esta consulta no forma
 parte de CI ni demuestra disponibilidad de ese episodio en cada extensión.
+
+Sin acceso a la red, la compilación Linux reconoció **Tedeza Rize** y
+**Gochuumon wa Usagi Desu Ka?** en esa misma imagen y tras recortar el rostro.
+La identificación de personaje no distingue temporadas ni episodios.
+Para repetir la prueba local, usa la compilación de Linux en modo release,
+guarda la referencia pública como `Reference.jpg` y apunta al directorio
+que contiene `camie.onnx` y `tags.json`. La prueba no descarga archivos.
+
+```sh
+ERI_CHARACTER_SAMPLE="$PWD/Reference.jpg" \
+ERI_CHARACTER_MODEL_DIR="$HOME/.local/share/sameeri-profile/data/sameeri-models/camie-v2" \
+flutter test --no-pub test/local_character_lookup_test.dart
+```
 
 Con la misma imagen de referencia, AnimeTrace identificó a Rize Tedeza de
 **Gochuumon wa Usagi desu ka?** e IQDB devolvió una pista con ese título.

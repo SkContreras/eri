@@ -4,6 +4,8 @@ on:
     branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/data/services/anime_scene*.dart'
+      - 'lib/data/services/*character*.dart'
+      - 'lib/views/dialogs/anime_scene*.dart'
       - 'lib/views/pages/identify_anime_page.dart'
       - 'lib/views/pages/detail_page.dart'
       - 'lib/controllers/detail_controller.dart'
@@ -12,14 +14,18 @@ on:
       - 'lib/controllers/search_controller.dart'
       - 'lib/router/**'
       - 'linux/my_application.cc'
+      - 'linux/character_lookup.*'
       - 'windows/runner/flutter_window.*'
       - 'test/anime_scene*'
+      - 'test/*character*test.dart'
       - '.github/workflows/verify-anime-scene.yml'
       - 'pubspec*'
   pull_request:
     branches: [main, 'feat/episode-downloads', 'fix/bugs-and-stability']
     paths:
       - 'lib/data/services/anime_scene*.dart'
+      - 'lib/data/services/*character*.dart'
+      - 'lib/views/dialogs/anime_scene*.dart'
       - 'lib/views/pages/identify_anime_page.dart'
       - 'lib/views/pages/detail_page.dart'
       - 'lib/controllers/detail_controller.dart'
@@ -28,8 +34,10 @@ on:
       - 'lib/controllers/search_controller.dart'
       - 'lib/router/**'
       - 'linux/my_application.cc'
+      - 'linux/character_lookup.*'
       - 'windows/runner/flutter_window.*'
       - 'test/anime_scene*'
+      - 'test/*character*test.dart'
       - '.github/workflows/verify-anime-scene.yml'
       - 'pubspec*'
   workflow_dispatch:
@@ -57,7 +65,21 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - name: Pruebas de identificación
-        run: flutter test --no-pub --reporter expanded test/anime_scene_lookup_test.dart test/anime_scene_playback_test.dart test/anime_scene_page_test.dart
+        run: >-
+          flutter test --no-pub --reporter expanded
+          test/anime_scene_lookup_test.dart test/anime_scene_playback_test.dart
+          test/anime_scene_page_test.dart test/anime_character_lookup_test.dart
+          test/local_character_lookup_test.dart
       - name: Analizar integración
         if: success() || failure()
-        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/data/services/anime_scene_lookup.dart lib/data/services/anime_scene_playback.dart lib/views/pages/identify_anime_page.dart lib/views/pages/detail_page.dart lib/views/pages/main_page.dart lib/views/pages/search/search_page.dart lib/controllers/detail_controller.dart lib/controllers/search_controller.dart lib/router/router.dart test/anime_scene_lookup_test.dart test/anime_scene_playback_test.dart test/anime_scene_page_test.dart test/anime_scene_clip_test.dart
+        run: >-
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+          lib/data/services/anime_scene_lookup.dart lib/data/services/anime_scene_playback.dart
+          lib/data/services/anime_character_lookup.dart lib/data/services/local_character_lookup.dart
+          lib/data/services/character_model_store.dart lib/views/dialogs/anime_scene_crop_dialog.dart
+          lib/views/pages/identify_anime_page.dart lib/views/pages/detail_page.dart
+          lib/views/pages/main_page.dart lib/views/pages/search/search_page.dart
+          lib/controllers/detail_controller.dart lib/controllers/search_controller.dart
+          lib/router/router.dart test/anime_scene_lookup_test.dart test/anime_scene_playback_test.dart
+          test/anime_scene_page_test.dart test/anime_scene_clip_test.dart
+          test/anime_character_lookup_test.dart test/local_character_lookup_test.dart
