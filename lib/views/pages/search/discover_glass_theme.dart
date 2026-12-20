@@ -13,7 +13,7 @@ abstract final class DiscoverGlassTheme {
   static const panelRadius = 20.0;
   static const posterRadius = 13.0;
   static const posterInset = 2.0;
-  static const pillRadius = 28.0;
+  static const pillRadius = 13.0;
   static const _accents = [cyan, pink, violet];
 
   /// Stable, inexpensive accents until artwork palette extraction in H3.
@@ -38,14 +38,13 @@ abstract final class DiscoverGlassTheme {
     ],
   );
 
-  static ShapeDecoration pill(bool selected, {ColorScheme? scheme}) => ShapeDecoration(
-    shape: StadiumBorder(side: BorderSide(
-      color: selected ? const Color(0xDCF0E7FF) : const Color(0x668F95BA))),
-    gradient: selected
-      ? LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
-          colors: [scheme?.primary ?? cyan, scheme?.secondary ?? pink])
-      : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0x773B3457), Color(0x99202B40)]),
+  static ShapeDecoration pill(bool selected, {ColorScheme? scheme, bool accent = false}) => ShapeDecoration(
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(pillRadius),
+      side: BorderSide(color: selected ? (scheme?.primary ?? cyan)
+        : accent ? (scheme?.primary ?? cyan).withValues(alpha: .52) : Colors.white24)),
+    color: selected ? (scheme?.primary ?? cyan)
+      : accent ? (scheme?.primary ?? cyan).withValues(alpha: .13) : const Color(0x45111528),
   );
 
   static BoxDecoration pillHalo(bool selected, {bool shadows = true, ColorScheme? scheme}) => BoxDecoration(
@@ -58,14 +57,13 @@ abstract final class DiscoverGlassTheme {
 
   static final searchSurface = BoxDecoration(
     borderRadius: BorderRadius.circular(pillRadius),
-    gradient: const LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
-      colors: [Color(0x80382B4B), Color(0x90203045), Color(0x70244657)]),
+    color: const Color(0x55111528),
   );
 
   static OutlineInputBorder searchBorder({bool focused = false, Color focusColor = cyan}) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(pillRadius),
     borderSide: BorderSide(
-      color: focused ? focusColor : const Color(0xAA8C91BF),
+      color: focused ? focusColor : Colors.white24,
       width: focused ? 1.5 : 1,
     ),
   );

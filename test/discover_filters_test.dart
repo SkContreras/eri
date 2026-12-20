@@ -114,7 +114,7 @@ void main() {
     controller.onClose();
   });
 
-  test('selected filters restart native and local sources; pagination preserves mapped values', () async {
+  test('native filters restart only affected sources and preserve mapped values', () async {
     final native = _Source('native', native: true);
     final local = _Source('local');
     final broken = _Source('broken', native: true, failSchema: true);
@@ -135,14 +135,38 @@ void main() {
     expect(controller.searchResultList.first.nativeSelection, (tag: 'fantasy', year: 2024));
     expect(local.calls.last.filter, isNull);
     expect(broken.calls.last.filter, isNull);
+    expect(local.calls, hasLength(1));
+    expect(broken.calls, hasLength(1));
     expect(controller.searchResultList.every((s) => s.error == null), isTrue);
     await controller.loadMore();
     expect(native.calls.last.page, 2);
     expect(native.calls.last.filter, {'genre': ['g1'], 'year': ['2024']});
+    final loaded = controller.searchResultList[1].result;
+    controller.setFilters((tag: 'drama', year: 2024));
+    await tick();
+    expect(native.calls.last.filter, {'genre': ['g2'], 'year': ['2024']});
+    expect(local.calls, hasLength(2));
+    expect(controller.searchResultList[1].result, same(loaded));
+    expect(controller.searchResultList[1].page, 2);
     controller.getRuntime(type: ExtensionType.manga);
     expect(controller.filterSelection, DiscoverFilters.empty);
     expect(controller.searchResultList, isEmpty);
     controller.onClose();
+  });
+
+  test('type and facets submit together without a preliminary unfiltered request', () async {
+    final video = _Source('video', native: true);
+    final book = _Source('book', native: true, type: ExtensionType.manga);
+    final controller = SearchPageController(adultPermission: () => false,
+      permissionChanges: const Stream<void>.empty(), runtimes: () => [video, book],
+      scheduler: DiscoverRequestScheduler());
+    controller.onInit();
+    addTearDown(controller.onClose);
+    controller.getRuntime(type: ExtensionType.manga, filters: (tag: 'drama', year: 2023));
+    await tick();
+    expect(video.calls, isEmpty);
+    expect(book.calls.single.filter, {'genre': ['g2'], 'year': ['2023']});
+    expect(controller.filterSelection, (tag: 'drama', year: 2023));
   });
 
   test('results retain native evidence for missing metadata and reject conflicts', () {
@@ -215,7 +239,7 @@ void main() {
       controller: text, onSearch: (_) {}, onType: (_) {}, onMore: () => more++, onSource: (_) {},
       filterSelection: (tag: 'fantasy', year: null),
     ))));
-    expect(find.text('search.local-filter-scope'), findsOneWidget);
+    expect(find.byTooltip('search.local-filter-scope'), findsOneWidget);
     expect(find.text('search.no-loaded-matches'), findsOneWidget);
     expect(find.byType(DiscoverPoster), findsNothing);
     await tester.ensureVisible(find.text('search.more-filtered'));
@@ -236,17 +260,22 @@ void main() {
       onMore: () {}, onSource: (_) {},
     )));
     await tester.pumpWidget(screen(ExtensionType.bangumi));
-    await tester.tap(find.text('search.filter'));
+    await tester.tap(find.text('search.filter (1)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('search.tag · search.any'));
+    await tester.tap(find.byTooltip('search.tag'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Drama'));
     await tester.pumpAndSettle();
-    expect(find.text('search.filter (1)'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('discover-apply')));
+    await tester.tap(find.byKey(const ValueKey('discover-apply')));
+    await tester.pumpAndSettle();
+    expect(find.text('search.filter (2)'), findsOneWidget);
     await tester.pumpWidget(screen(ExtensionType.manga));
     await tester.pumpAndSettle();
     expect(find.text('Comic'), findsOneWidget);
-    expect(find.text('search.filter (1)'), findsNothing);
+    expect(find.text('search.filter (1)'), findsOneWidget);
+    expect(find.text('extension-type.comic'), findsOneWidget);
+    expect(find.text('Drama'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

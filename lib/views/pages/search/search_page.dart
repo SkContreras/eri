@@ -206,11 +206,11 @@ class _SearchPageState extends State<SearchPage> {
         }
         c.search.value=query;
       },
-      onType: (type) {
-        if (type != null && type != widget.initialType && _preferredMediaId != null) {
+      onType: (selection) {
+        if (selection.type != widget.initialType && _preferredMediaId != null) {
           setState(() => _preferredMediaId = null);
         }
-        c.getRuntime(type:type);
+        c.getRuntime(type: selection.type, filters: selection.filters);
       },
       onMore: c.loadMore,
       onRetry: c.retryFailed,

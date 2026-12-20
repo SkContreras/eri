@@ -92,6 +92,17 @@ class DiscoverIdentityIndex {
     return key != null && key.startsWith('anilist:') ? int.tryParse(key.substring(8)) : null;
   }
 
+  /// The URL must corroborate the selected release, not just its series.
+  String? coverFor(int release) {
+    final artwork = _byId[release]?['coverImage'];
+    if (artwork is! Map) return null;
+    for (final size in const ['extraLarge', 'large', 'medium']) {
+      final url = artwork[size];
+      if (url is String && artworkAniListId(url) == release) return url.trim();
+    }
+    return null;
+  }
+
   static String visualTitleKey(ExtensionListItem item) {
     final year = suffixYear(item.title);
     final title = titleKey(year != null && year == itemYear(item)

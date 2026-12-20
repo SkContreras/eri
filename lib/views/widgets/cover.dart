@@ -14,6 +14,7 @@ class Cover extends StatelessWidget {
     this.noText = false,
     this.thumbnail = false,
     this.onThumbnailDecoded,
+    this.thumbnailFallback,
     this.paletteRequest = 0,
     this.fit = BoxFit.cover,
     required this.headers,
@@ -23,6 +24,7 @@ class Cover extends StatelessWidget {
   final bool noText, thumbnail;
   final Map<String, String>? headers;
   final ValueChanged<ui.Image>? onThumbnailDecoded;
+  final Widget? thumbnailFallback;
   final int paletteRequest;
   final BoxFit fit;
 
@@ -31,8 +33,11 @@ class Cover extends StatelessWidget {
     final address = PublicCoverRequest.url(url);
     if (address != null) {
       final safeHeaders = PublicCoverRequest.headers(address, headers);
-      if (thumbnail) return DiscoverThumbnail(url: address, headers: safeHeaders,
-        onDecoded: onThumbnailDecoded, paletteRequest: paletteRequest);
+      if (thumbnail) {
+        return DiscoverThumbnail(url: address, headers: safeHeaders,
+          onDecoded: onThumbnailDecoded, paletteRequest: paletteRequest,
+          errorFallback: thumbnailFallback);
+      }
       return CacheNetWorkImagePic(
         address,
         width: double.infinity,

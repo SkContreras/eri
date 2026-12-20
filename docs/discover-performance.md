@@ -38,6 +38,45 @@ celda de 150 × 220 a escala 1 solicita hasta 150 × 220 píxeles. Si la proporc
 es distinta, `ResizeImagePolicy.fit` puede producir una dimensión menor.
 Las imágenes de detalle a resolución completa conservan su cargador.
 
+### Tamaño de descarga en Descubrir
+
+La cuadrícula usa el ancho físico interior de la tarjeta, con el límite del
+perfil, para elegir una variante antes de pedir la imagen. Una tarjeta de
+170 píxeles lógicos en Equilibrado usa la variante de 230 px de AniList a
+escala 1 y la de 460 px a escala 2. En el segundo caso se decodifica hasta
+320 px de ancho. Cambiar las columnas en Apariencia también ajusta la elección.
+
+| Origen | Ancho de la variante | Tope en Económico |
+| --- | --- | --- |
+| AniList | 100, 230 o 460 px | 230 px |
+| MangaDex | 256 o 512 px | 256 px |
+
+Eri reconoce las rutas públicas de esos dos proveedores. Conserva las
+direcciones firmadas y las de otros sitios sin cambiar su ruta. Si falla
+una variante, intenta la imagen original. La alternativa solo se monta tras
+el fallo. Se mantienen la caché de disco y los límites de decodificación.
+
+Si la fuente carece de portada, los metadatos de AniList pueden aportar una
+cuando el usuario los ha habilitado y coinciden el estreno verificado y el
+identificador de la imagen. Una coincidencia solo por nombre es insuficiente.
+Una miniatura con dimensiones explícitas en el nombre puede sustituirse si
+queda pequeña. Una portada normal se mantiene cuando llegan metadatos tarde.
+
+### Filtros y carga
+
+**Filtros** reúne tipo de contenido, categoría, año y orden. **Aplicar**
+confirma todos los cambios a la vez. Cerrar el panel descarta el borrador.
+El orden se aplica a la lista cargada. Cuando se cambia de categoría o de
+año, las fuentes que filtran localmente conservan sus páginas completadas.
+Las etiquetas bajo la búsqueda permiten retirar un criterio individual.
+
+Un fallo parcial deja el catálogo visible. **Por fuente** mantiene el acceso
+al reintento. Si la lista queda vacía tras un fallo, también se puede
+reintentar desde la vista principal. En Preferencias se puede consultar el
+estado de la carga de metadatos.
+
+### Uso de memoria y paletas
+
 Cuando se desconecta el último oyente de una miniatura, se libera solo su
 entrada de `ImageCache`. Si hay una descarga en curso, el oyente de la caché
 puede recibir el primer cuadro y liberarlo al terminar. Otra tarjeta que usa la

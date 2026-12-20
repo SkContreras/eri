@@ -91,7 +91,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: UnifiedCatalog(
       sources: [result('Fixture', [ExtensionListItem(title: 'A', url: '/a')])],
       query: '', type: null, controller: controller,
-      onSearch: queries.add, onType: types.add, onMore: () {}, onSource: (_) {},
+      onSearch: queries.add, onType: (selection) => types.add(selection.type), onMore: () {}, onSource: (_) {},
     ))));
     expect(find.byType(DiscoverGlassPanel), findsOneWidget);
     expect(find.byType(BackdropFilter), findsNothing);
@@ -116,7 +116,15 @@ void main() {
     await tester.tap(find.byTooltip('search.clear-query'));
     await tester.pumpAndSettle();
     expect(queries, ['Hoshi','']);
+    expect(find.text('extension-type.video'), findsNothing);
+    await tester.tap(find.text('search.filter'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('extension-type.video'));
+    await tester.pumpAndSettle();
+    expect(types, isEmpty);
+    await tester.ensureVisible(find.byKey(const ValueKey('discover-apply')));
+    await tester.tap(find.byKey(const ValueKey('discover-apply')));
+    await tester.pumpAndSettle();
     expect(types, [ExtensionType.bangumi]);
     expect(tester.takeException(), isNull);
   });

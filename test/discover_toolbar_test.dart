@@ -12,6 +12,107 @@ void main() {
   final preferences = find.byKey(const ValueKey('discover-preferences-panel'));
   final filters = find.byKey(const ValueKey('discover-filters-panel'));
 
+  testWidgets('cancel discards a draft and one Apply commits type, tag, year and sort', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1806, 980);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    ExtensionType? type;
+    var selection = DiscoverFilters.empty;
+    final rows = [result('A', [
+      ExtensionListItem(title: 'Demo', url: '/a', tags: ['Drama'], releaseDate: '2024'),
+    ])];
+    var commits = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (context, setState) => UnifiedCatalog(
+        sources: rows, controller: controller, type: type, query: '', filterSelection: selection,
+        onSearch: (_) {}, onMore: () {}, onSource: (_) {},
+        onFiltersChanged: (value) => setState(() { selection = value; commits++; }),
+        onType: (value) => setState(() {
+          type = value.type;
+          selection = value.filters;
+          commits++;
+        }),
+      ),
+    ))));
+    Future<void> press(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    final video = find.byKey(const ValueKey('discover-type-bangumi'));
+    final apply = find.byKey(const ValueKey('discover-apply'));
+    expect(video, findsNothing);
+    await press(find.text('search.filter'));
+    await press(video);
+    await press(find.byTooltip('common.close'));
+    expect(commits, 0);
+    expect(find.byType(InputChip), findsNothing);
+    await press(find.text('search.filter'));
+    await press(video);
+    await press(find.byTooltip('search.tag'));
+    await press(find.widgetWithText(CheckedPopupMenuItem<String>, 'Drama'));
+    await press(find.byTooltip('search.year'));
+    await press(find.widgetWithText(CheckedPopupMenuItem<int>, '2024'));
+    await press(find.byTooltip('search.sort'));
+    await press(find.text('search.newest'));
+    expect(commits, 0);
+    await press(apply);
+    expect(commits, 1);
+    expect(type, ExtensionType.bangumi);
+    expect(selection, (tag: 'drama', year: 2024));
+    expect(find.text('search.filter (4)'), findsOneWidget);
+    expect(find.byType(InputChip), findsNWidgets(4));
+    tester.widget<InputChip>(find.widgetWithText(InputChip, 'extension-type.video')).onDeleted!();
+    await tester.pumpAndSettle();
+    expect(commits, 2);
+    expect(type, isNull);
+    expect(selection, (tag: 'drama', year: 2024));
+    await press(find.text('search.reset'));
+    expect(commits, 3);
+    expect(selection, DiscoverFilters.empty);
+    expect(find.byType(InputChip), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a partial outage is silent in the grid and retry remains available', (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    var retries = 0;
+    final failed = result('AnimeD23', [])..error = 'Timeout';
+    Future<void> show({required bool allFailed}) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: UnifiedCatalog(
+        sources: [
+          failed,
+          if (!allFailed) result('A', [ExtensionListItem(title: 'Available', url: '/a')]),
+        ], query: '', type: null, controller: controller,
+        onSearch: (_) {}, onType: (_) {}, onMore: () {}, onSource: (_) {},
+        onRetry: () => retries++, metadataLoading: true, metadataEnabled: true,
+        onMetadataChanged: (_) {},
+      ))));
+    }
+    await show(allFailed: false);
+    expect(find.byType(DiscoverPoster), findsOneWidget);
+    expect(find.textContaining('AnimeD23'), findsNothing);
+    expect(find.textContaining('search.unavailable'), findsNothing);
+    expect(find.text('search.retry'), findsNothing);
+    expect(find.text('search.metadata-loading'), findsNothing);
+    await tester.tap(find.text('search.by-source'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('search.retry'));
+    expect(retries, 1);
+    await tester.tap(find.text('search.by-source'));
+    await tester.pumpAndSettle();
+    await show(allFailed: true);
+    expect(find.text('search.incomplete-results'), findsOneWidget);
+    expect(find.textContaining('AnimeD23'), findsNothing);
+    await tester.tap(find.text('search.retry'));
+    expect(retries, 2);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [1648.0, 390.0]) {
     testWidgets('compact toolbar and opt-in preferences at width $width', (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -80,18 +181,20 @@ void main() {
     await tester.tap(find.text('search.filter'));
     await tester.pumpAndSettle();
     expect(filters,findsOneWidget);
-    await tester.tap(find.text('search.tag · search.any'));
+    await tester.tap(find.byTooltip('search.tag'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>,'Drama'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('discover-apply')));
+    await tester.tap(find.byKey(const ValueKey('discover-apply')));
+    await tester.pumpAndSettle();
     expect(changes,[(tag:'drama',year:null)]);
     expect(find.byType(DiscoverPoster),findsOneWidget);
-    await tester.tap(find.text('search.filter (1)'));
-    await tester.pumpAndSettle();
+    expect(find.text('search.filter (1)'),findsOneWidget);
     expect(filters,findsNothing);
     expect(find.byType(InputChip),findsOneWidget);
     expect(find.byType(DiscoverPoster),findsOneWidget);
-    expect(find.text('search.local-filter-scope'),findsOneWidget);
+    expect(find.byTooltip('search.local-filter-scope'),findsOneWidget);
     tester.widget<InputChip>(find.byType(InputChip)).onDeleted!();
     await tester.pumpAndSettle();
     expect(changes.last,DiscoverFilters.empty);
@@ -129,7 +232,7 @@ void main() {
     expect(tester.takeException(),isNull);
   });
 
-  testWidgets('metadata errors remain visible and retryable when preferences are closed', (tester) async {
+  testWidgets('metadata recovery lives in preferences without shifting the results', (tester) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     var retries = 0;
@@ -140,6 +243,9 @@ void main() {
       onMetadataChanged:(_) {},onMetadataRetry:() => retries++,
     ))));
     expect(preferences,findsNothing);
+    expect(find.text('search.metadata-unavailable'),findsNothing);
+    await tester.tap(find.byTooltip('search.preferences'));
+    await tester.pumpAndSettle();
     expect(find.text('search.metadata-unavailable'),findsOneWidget);
     await tester.tap(find.text('search.retry'));
     expect(retries,1);

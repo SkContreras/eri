@@ -165,9 +165,12 @@ void main() {
       expect(find.byType(DiscoverPoster), findsNWidgets(2));
       await tester.tap(find.text('search.filter'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('search.tag · search.any'));
+      await tester.tap(find.byTooltip('search.tag'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Drama'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('discover-apply')));
+      await tester.tap(find.byKey(const ValueKey('discover-apply')));
       await tester.pumpAndSettle();
       expect(find.byType(DiscoverPoster), findsOneWidget);
       await tester.tap(find.text('search.by-source'));

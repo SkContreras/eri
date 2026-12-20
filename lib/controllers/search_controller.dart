@@ -43,7 +43,26 @@ class SearchPageController extends GetxController {
   void setFilters(DiscoverFilterSelection selection) {
     if (_closed || filterSelection == selection) return;
     filterSelection = selection;
-    unawaited(getResult(_nextGeneration()));
+    // Filtering a local list must not discard later pages or interrupt a
+    // pending request. Only restart sources whose native query changes.
+    if (!searchResultList.any(_needsNativeUpdate)) {
+      searchResultList.refresh();
+      return;
+    }
+    unawaited(getResult(_nextGeneration(), filtersOnly: true));
+  }
+
+  bool _needsNativeUpdate(SearchResult source) {
+    if (!source.runitme.extension.discoverFilters) return false;
+    final schema = source.nativeSchema;
+    if (schema == null) {
+      return DiscoverFilters.active(filterSelection) || !source.completed;
+    }
+    final next = DiscoverFilters.native(schema, filterSelection);
+    return source.nativeSelection != (
+      tag: next.containsKey('genre') ? filterSelection.tag : null,
+      year: next.containsKey('year') ? filterSelection.year : null,
+    );
   }
 
   final _preconnect = DiscoverPreconnect();
@@ -126,14 +145,19 @@ class SearchPageController extends GetxController {
 
   // A deep link supplies its type and text together. Do not run a first
   // query against the old category while switching to the requested one.
-  void getRuntime({ExtensionType? type, bool resetFilters = false, String? query}) {
+  void getRuntime({ExtensionType? type, bool resetFilters = false, String? query,
+      DiscoverFilterSelection? filters}) {
     if (_closed) return;
     final generation = _nextGeneration();
     if (query != null) {
       _submittedQuery = query.trim();
       search.value = query;
     }
-    if (resetFilters || cuurentExtensionType.value != type) filterSelection = DiscoverFilters.empty;
+    // The filter panel commits the type and both facets in one request.
+    // A deep link without explicit facets still clears incompatible filters.
+    if (filters != null || resetFilters || cuurentExtensionType.value != type) {
+      filterSelection = filters ?? DiscoverFilters.empty;
+    }
     cuurentExtensionType.value = type;
     final exts = _runtimes().toList();
     _pageCache.retainRuntimes(exts);
@@ -157,12 +181,13 @@ class SearchPageController extends GetxController {
     needRefresh = false;
   }
 
-  Future<void> getResult(int generation) async {
+  Future<void> getResult(int generation, {bool filtersOnly = false}) async {
     if (_closed || generation != _generation) return;
     searchResultList.removeWhere((source) => !_allowed(source.runitme));
     final query = search.value.trim();
     _submittedQuery = query;
-    final sources = searchResultList.toList();
+    final sources = searchResultList.where((source) =>
+        !filtersOnly || !source.completed || _needsNativeUpdate(source)).toList();
     for (final source in sources) {
       source.page = 0;
       source.hasMore = source.resultLimit > 0;
@@ -233,8 +258,8 @@ class SearchPageController extends GetxController {
         final filters = source.nativeApplied;
         // Keep only successful, unfiltered first pages in the short-lived
         // session cache. Pagination and explicit retries always hit the source.
-        final cacheable=next==1&&!DiscoverFilters.active(selection)&&
-          !source.runitme.extension.nsfw;
+        final cacheable = next == 1 && filters.isEmpty &&
+            !source.runitme.extension.nsfw;
         final cacheRevision=_pageCache.revision;
         final hit=cacheable?_pageCache.read(source.runitme,query):null;
         final batch = hit ?? await _scheduler.schedule<List<ExtensionListItem>>(source.runitme, request, () =>
