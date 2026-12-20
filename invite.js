@@ -1,4 +1,4 @@
-import { profileName, roomCode, origin } from './links.js';
+import { profileName, roomCode, lobbyMode, origin } from './links.js';
 
 const byId = (id) => document.getElementById(id);
 const form = byId('entry');
@@ -18,8 +18,14 @@ if (isRoom) {
   const codeField = byId('code');
   const copy = byId('copy');
   const initialText = byId('intro').textContent;
+  const initialHint = byId('hint').textContent;
   function show(value) {
     const code = roomCode(value, location.origin);
+    const mode = lobbyMode(code);
+    byId('legacy').hidden = !!mode;
+    byId('hint').textContent = mode
+      ? 'El enlace caduca cuando el anfitrión deja de compartir. Usa una versión de Eri compatible con salas de Discord.'
+      : initialHint;
     notice.textContent =
       code || !value ? '' : 'La invitación no es válida. Pide un enlace nuevo al anfitrión.';
     if (!code) {
@@ -32,8 +38,12 @@ if (isRoom) {
     }
     codeField.value = code;
     open.href = 'sameeri://sala/' + code;
-    byId('intro').textContent =
-      'Te invitaron a una sala privada. Sigue al anfitrión al cambiar de anime o episodio. La reproducción esperará hasta que todos estén listos.';
+    open.textContent = mode === 'R' ? 'Solicitar unirse ↗' : 'Unirme en Eri ↗';
+    byId('intro').textContent = mode === 'R'
+      ? 'Abre Eri y elige un nombre para enviar tu solicitud. El anfitrión decide quién entra.'
+      : mode === 'P'
+        ? 'La sala está abierta. Confirma en Eri para seguir el episodio con tus propias fuentes.'
+        : 'Te invitaron a una sala privada. Sigue al anfitrión al cambiar de anime o episodio. La reproducción esperará hasta que todos estén listos.';
     input.value = '';
     byId('invite').hidden = false;
     form.hidden = true;
@@ -56,6 +66,8 @@ if (isRoom) {
       await navigator.clipboard.writeText(origin + '/sala#' + code);
       notice.textContent = 'Invitación copiada.';
     } catch {
+      codeField.closest('details').hidden = false;
+      codeField.closest('details').querySelector?.('summary')?.replaceChildren('Copiar el código');
       codeField.closest('details').open = true;
       codeField.select();
       notice.textContent = 'Copia el código seleccionado y compártelo en privado.';

@@ -2,6 +2,8 @@
 // A room is never sent to the catalogue, analytics or server-side metadata.
 export const origin = 'https://eri-watch-party.vercel.app';
 export const releases = 'https://github.com/SkContreras/eri/releases/latest';
+export const store = 'https://apps.microsoft.com/detail/9nsmfghqb282?hl=es-ES&gl=US';
+export const installer = 'https://get.microsoft.com/installer/download/9NSMFGHQB282';
 
 export function profileName(input) {
   let value = String(input ?? '').trim();
@@ -36,7 +38,15 @@ export function roomCode(input, host = origin) {
       break;
     }
   }
+  // ERID1 contains a temporary public key, never the invitation itself.
+  if (lobbyMode(value)) return value;
   return /^ERI2\.[\w-]{32}$/.test(value) ? value : null;
+}
+
+export function lobbyMode(code) {
+  // Canonical base64url encoding of a 32-byte X25519 public key.
+  const match = /^ERID1\.([PR])\.([\w-]{42}[AEIMQUYcgkosw048])$/.exec(code);
+  return match && !/^A+$/.test(match[2]) ? match[1] : null;
 }
 
 export function animeLink(id, title) {

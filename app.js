@@ -27,7 +27,7 @@ function routeInvitation() {
   const raw = location.hash.slice(1);
   if (!raw) return false;
   const code = roomCode(raw);
-  if (code || raw.startsWith('ERI2.')) {
+  if (code || raw.startsWith('ERI2.') || raw.startsWith('ERID1.')) {
     location.replace('/eri/sala/#' + (code ?? 'invalid'));
     return true;
   }

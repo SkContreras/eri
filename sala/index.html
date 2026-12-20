@@ -8,12 +8,12 @@
   <meta name="theme-color" content="#10101b">
   <meta name="referrer" content="no-referrer">
   <title>Te invitaron a ver anime en Eri</title>
-  <meta name="description" content="Abre la sala privada en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.">
+  <meta name="description" content="Abre la sala en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="es_MX">
   <meta property="og:site_name" content="サメeri">
   <meta property="og:title" content="Te invitaron a ver anime en Eri">
-  <meta property="og:description" content="Abre la sala privada en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.">
+  <meta property="og:description" content="Abre la sala en Eri y sigue el episodio con tus amigos. La reproducción empieza cuando todos están listos.">
   <meta property="og:url" content="https://skcontreras.github.io/eri/sala/">
   <meta property="og:image" content="https://skcontreras.github.io/eri/images/invite.jpg">
   <meta property="og:image:alt" content="Dos amigos comparten palomitas mientras ven anime al atardecer">
@@ -43,12 +43,12 @@
         <div id="invite" hidden>
           <a class="button solid launch" href="sameeri://amigos/" id="open">Unirme en Eri <span aria-hidden="true">↗</span></a>
           <button id="copy" class="button quiet" type="button">Copiar invitación</button>
-          <details><summary>Usar el código en una versión anterior</summary><label for="code">Código de la sala</label><input id="code" autocomplete="off" readonly></details>
+          <details id="legacy"><summary>Usar el código en una versión anterior</summary><label for="code">Código de la sala</label><input id="code" autocomplete="off" readonly></details>
         </div>
 
         <div id="notice" role="status" aria-live="polite"></div>
-        <p class="small">Comparte este enlace solo con quienes quieras invitar.</p>
-        <p class="small">¿Todavía no tienes Eri? <a href="https://github.com/SkContreras/eri/releases/latest" rel="noreferrer">Descargar para Windows o Linux</a></p>
+        <p class="small" id="hint">Comparte este enlace solo con quienes quieras invitar.</p>
+        <p class="small">¿Todavía no tienes Eri? <a href="/eri/instalar/" rel="noreferrer">Descargar para Windows o Linux</a></p>
         <noscript>Activa JavaScript o abre el enlace directamente en Eri.</noscript>
       </section>
     </div>
