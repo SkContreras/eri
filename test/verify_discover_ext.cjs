@@ -106,11 +106,16 @@ function extension(file) {
   };
   await flaky.load();
   assert.equal(calls,0,'initialization works offline');
-  await assert.rejects(flaky.latest(1), /offline/);
-  assert.equal(flaky.animeList,null);
-  await assert.rejects(flaky.latest(1), /retry shortly/);
+  // Since v0.3.12 an initial outage returns the packaged selection. It
+  // remains usable for the catalog TTL, before retrying the remote source.
+  const offline = await flaky.latest(1);
+  assert.ok(offline.length > 0 && offline.every(card => card.title && card.url));
+  assert.equal(flaky.catalogFailures,1);
+  assert.equal(flaky.catalogRetryAt,now + 2000);
+  now += 599999;
+  assert.deepEqual(await flaky.latest(1),offline);
   assert.equal(calls,1);
-  now += 2000;
+  now += 1;
   const recovered = await Promise.all([flaky.latest(1),flaky.search('Drama',1)]);
   assert.equal(calls,2,'concurrent catalog fetch is shared');
   assert.equal(recovered[0][0].title,'A');
@@ -118,13 +123,17 @@ function extension(file) {
   now += 600001;
   assert.equal((await flaky.latest(1))[0].title,'A','stale successful catalog survives outage');
   assert.equal(calls,3);
-  now += 2000;
+  now += 1999;
+  assert.equal((await flaky.latest(1))[0].title,'A');
+  assert.equal(calls,3,'a failed refresh should respect the retry delay');
+  now += 1;
   assert.equal((await flaky.latest(1))[0].title,'A');
   assert.equal(calls,4,'catalog retries after cooldown');
   const malformed = extension('jiruhublatino');
   malformed.request = async () => ({unexpected: []});
-  await assert.rejects(malformed.latest(1), /Invalid catalog/);
-  assert.equal(malformed.animeList,null);
+  assert.equal(JSON.stringify(await malformed.latest(1)),JSON.stringify(offline),
+    'an invalid response must not replace the packaged selection');
+  assert.equal(malformed.catalogFailures,1);
   const full = extension('jiruhublatino');
   full._catalog = async () => [
     ...Array.from({length: 25}, (_, i) => ({id:'d'+i,title:'Drama '+i,genres:'Drama',year:2021})),
