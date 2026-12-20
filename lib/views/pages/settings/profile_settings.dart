@@ -582,7 +582,7 @@ class ProfileSettings extends StatelessWidget {
                         'Inicia sesión en Cuentas vinculadas para guardar tu biblioteca automáticamente. Los códigos son opcionales.',
                         'Sign in under Linked accounts to restore your library automatically. Codes are optional for profiles without an account.',
                       ),
-                    ),
+                    )
                   else
                     Text(_scope),
                   if (sync.enabled && sync.code != null)
