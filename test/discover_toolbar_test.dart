@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/views/pages/search/catalog_results.dart' show CatalogOrder;
 import 'package:jiruhub/views/pages/search/discover_poster.dart';
 import 'package:jiruhub/views/pages/search/unified_catalog.dart';
 
@@ -57,7 +58,7 @@ void main() {
     await press(find.byTooltip('search.year'));
     await press(find.widgetWithText(CheckedPopupMenuItem<int>, '2024'));
     await press(find.byTooltip('search.sort'));
-    await press(find.text('search.newest'));
+    await press(find.widgetWithText(CheckedPopupMenuItem<CatalogOrder>, 'search.newest'));
     expect(commits, 0);
     await press(apply);
     expect(commits, 1);
@@ -65,11 +66,13 @@ void main() {
     expect(selection, (tag: 'drama', year: 2024));
     expect(find.text('search.filter (4)'), findsOneWidget);
     expect(find.byType(InputChip), findsNWidgets(4));
+    expect(find.widgetWithText(InputChip, 'search.newest'), findsOneWidget);
     tester.widget<InputChip>(find.widgetWithText(InputChip, 'extension-type.video')).onDeleted!();
     await tester.pumpAndSettle();
     expect(commits, 2);
     expect(type, isNull);
     expect(selection, (tag: 'drama', year: 2024));
+    expect(find.widgetWithText(InputChip, 'search.newest'), findsOneWidget);
     await press(find.text('search.reset'));
     expect(commits, 3);
     expect(selection, DiscoverFilters.empty);
