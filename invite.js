@@ -1,4 +1,5 @@
-import { profileName, roomCode, lobbyMode, origin } from './links.js';
+import { handoff } from './handoff.js';
+import { profileName, roomCode, lobbyMode, guildTicket, origin } from './links.js';
 
 const byId = (id) => document.getElementById(id);
 const form = byId('entry');
@@ -19,7 +20,22 @@ if (isRoom) {
   const copy = byId('copy');
   const initialText = byId('intro').textContent;
   const initialHint = byId('hint').textContent;
+  const title = byId('title');
+  const initialTitle = title.innerHTML;
   function show(value) {
+    if (guildTicket(value)) {
+      title.textContent = 'Vincular servidor •' + value.split('.')[1];
+      byId('intro').textContent = 'Confirma en Eri para que tus salas públicas o con solicitud aparezcan en /eri sala de este servidor.';
+      byId('hint').textContent = 'Enlace personal. Caduca en 10 minutos. Si expiró, usa /eri sala otra vez en Discord.';
+      byId('invite').hidden = false;
+      byId('legacy').hidden = copy.hidden = form.hidden = true;
+      codeField.value = input.value = notice.textContent = '';
+      open.href = 'sameeri://discord/' + value;
+      open.textContent = 'Vincular en Eri ↗';
+      return;
+    }
+    title.innerHTML = initialTitle;
+    copy.hidden = false;
     const code = roomCode(value, location.origin);
     const mode = lobbyMode(code);
     byId('legacy').hidden = !!mode;
@@ -52,6 +68,7 @@ if (isRoom) {
     const fragment = location.hash.slice(1);
     if (fragment || location.search) history.replaceState(null, '', '/eri/sala/');
     show(fragment);
+    if (guildTicket(fragment) || lobbyMode(fragment)) handoff(open, notice);
   }
   consumeFragment();
   window.addEventListener('hashchange', consumeFragment);

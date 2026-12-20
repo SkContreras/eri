@@ -1,7 +1,6 @@
 // Same Supabase project and PKCE flow as AccountLogin on desktop.
 // Keep the browser session tab-local. Never persist OAuth provider tokens.
-const origin = 'https://dowlhrdalbgfyjymtbmn.supabase.co';
-const apikey = 'sb_publishable_NwGy-AvRCXQPomXd6j3yrw_5oAo5Owb';
+import { origin, apikey } from './cloud.js';
 const slot = 'eri.account.v1';
 const proof = slot + '.pkce';
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '');
