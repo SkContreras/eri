@@ -9,8 +9,10 @@
   <meta name="description" content="Encuentra, descarga e instala extensiones de anime y manga para Eri. Consulta las que ya tienes y gestiona tu cuenta.">
   <link rel="icon" href="/images/eri.png">
   <link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans.woff2" crossorigin>
-  <link rel="stylesheet" href="/extensions.css">
-  <script type="module" src="/extensions.js"></script>
+  <script src="/appearance.js"></script>
+    <link rel="stylesheet" href="/extensions.css">
+  <link rel="stylesheet" href="/appearance.css">
+    <script type="module" src="/extensions.js"></script>
 </head>
 <body>
   <header><div class="wrap bar">
@@ -19,6 +21,9 @@
       <a href="/">Descubrir</a><a href="/listas">Mis listas</a><a href="/extensiones" aria-current="page">Extensiones</a><a href="/amigos">Amigos</a>
     </nav>
     <button id="account" class="primary"><svg><use href="/icons.svg#user"/></svg><span>Iniciar sesión</span></button>
+    <button id="customize" type="button" aria-label="Configuración" title="Configuración y apariencia" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8m5 0h3M4 17h3m5 0h8"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+      </button>
   </div></header>
   <main class="wrap">
     <section class="banner">
@@ -80,10 +85,10 @@
         <li>Elige <b>Instalar en Eri</b>, permite abrir la aplicación y confirma la instalación en ella.</li>
         <li>Si tu versión no admite el enlace, pulsa la flecha de descarga. En Eri, abre <b>Extensiones → Importar archivo JavaScript → Elegir archivo</b>, revisa el código y pulsa <b>Instalar</b>.</li>
       </ol>
-      <p>Para ver tus instalaciones, usa la misma cuenta en la web y en la app. En la app activa <b>Ajustes → Cuentas vinculadas → Guardar en mi cuenta</b>. Las descargas se quedan en tu equipo.</p>
+      <p>Para ver tus instalaciones, usa la misma cuenta en la web y en la app. En Eri 0.1.22 o posterior basta con iniciar sesión en <b>Ajustes → Cuentas vinculadas</b>. Las descargas se quedan en tu equipo.</p>
     </div>
     <div id="login" hidden>
-      <p>Usa la misma cuenta que en Eri para ver tus extensiones instaladas, gestionar tus servicios y guardar tus ajustes.</p>
+      <p>Usa la misma cuenta que en Eri para recuperar tu biblioteca, favoritos, historial, progreso y ajustes. Los títulos guardados en este navegador se incorporarán a tu biblioteca al abrir Mis listas o Descubrir. Las descargas se quedan en tu equipo.</p>
       <button class="provider" data-provider="google">Continuar con Google</button>
       <button class="provider" data-provider="discord">Continuar con Discord</button>
       <small>Puedes explorar e instalar sin iniciar sesión.</small>
@@ -91,7 +96,7 @@
     <div id="profile" hidden>
       <p id="identity"></p>
       <section id="connections"></section>
-      <p>Vincula los servicios en la aplicación y activa «Guardar en mi cuenta» para compartirlos entre equipos. Las descargas son locales.</p>
+      <p>Vincula los servicios en la aplicación. Se guardan automáticamente al iniciar sesión. Las descargas son locales.</p>
       <h3>Preferencias de la aplicación</h3>
       <div id="settings"></div>
       <button id="logout" class="secondary">Cerrar sesión</button>

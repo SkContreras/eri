@@ -4,7 +4,7 @@
 
 En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o registrarte. Confirma en tu navegador y vuelve a Eri. Si prefieres empezar por el catálogo, elige **Explorar sin cuenta**. Puedes volver a entrar desde el avatar de la barra superior. También puedes activar Comunidad desde una [biblioteca sincronizada con gestión de dispositivos](profiles.md). Cada identidad mantiene sus propias amistades.
 
-1. Elige tu nombre visible al crear el perfil. Eri conserva el nombre de una cuenta existente. El acceso con Google y la vinculación de tu biblioteca se gestionan por separado.
+1. Elige tu nombre visible al crear el perfil. Eri conserva el nombre de una cuenta existente. Al iniciar sesión también se recupera tu biblioteca privada. Solo tú puedes verla.
 2. Abre **Mi perfil → Editar perfil**. Elige una de seis imágenes de avatar y tres portadas o pulsa **Subir foto**. La app recorta en el dispositivo imágenes de hasta 12 MiB, con un límite de 40 megapíxeles. Para un buen resultado usa un cuadrado para el avatar y un formato de 3 a 1 para la portada.
 3. Escribe tu biografía de hasta 200 caracteres. Destaca hasta ocho animes escritos a mano o seleccionados entre las sugerencias de tu biblioteca. Solo los títulos que guardes aquí se incorporan a tu perfil social.
 4. En **Alias para compartir** elige de 3 a 24 letras latinas sin acentos, números o guiones bajos. Empieza con una letra o número. Eri usa minúsculas y reserva los códigos de 12 dígitos hexadecimales. Guarda los cambios y pulsa **Copiar enlace**. Si cambias tu alias, comparte el enlace nuevo.

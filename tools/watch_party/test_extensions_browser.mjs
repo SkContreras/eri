@@ -46,6 +46,10 @@ try {
         logout = true;
         return route.fulfill({status:204});
       }
+      if (url.pathname==='/rest/v1/rpc/eri_library_state') {
+        assert.ok(!body.unlock && !body.payload);
+        return route.fulfill({json:{status:'ok',revision:0,appearance:{columns:8,palette:'neon'}}});
+      }
       assert.equal(url.pathname,'/rest/v1/rpc/eri_account_state');
       assert.ok(!body.restore && !body.inventory);
       if (body.prefs || body.links) {
@@ -100,6 +104,7 @@ try {
   await page.click('[data-provider=google]');
   await page.waitForSelector('#machines:not([hidden])');
   assert.equal(page.url(),target);
+  await page.waitForSelector('html[data-palette=neon]');
   assert.ok(!await page.evaluate(() => JSON.stringify(sessionStorage).includes('discard-me')));
   await page.click('#installed');
   assert.equal(await cards.count(),1);

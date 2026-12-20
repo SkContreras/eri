@@ -13,9 +13,15 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
+## Tu cuenta y la apariencia en 0.1.22
+
+Inicia sesión con Google o Discord en la app y en [Mis listas](https://eri-watch-party.vercel.app/listas). Eri recupera tu biblioteca, favoritos, historial y progreso automáticamente. Las descargas quedan en el equipo. Si otra persona usa el dispositivo, crea un perfil separado.
+
+En escritorio abre **Ajustes → Apariencia**. La vista previa te permite comparar 4, 6 y 8 columnas, probar una paleta y elegir un acento sin salir de Ajustes. El catálogo web incluye los mismos controles en **Configuración**.
+
 ## Añadir extensiones
 
-- **Desde el [catálogo de Eri](https://eri-watch-party.vercel.app/extensiones)**, elige **Instalar en Eri** o descarga el archivo. En **Instaladas** puedes consultar el último informe de cada equipo si activaste [Guardar en mi cuenta](docs/cuentas-vinculadas.md).
+- **Desde el [catálogo de Eri](https://eri-watch-party.vercel.app/extensiones)**, elige **Instalar en Eri** o descarga el archivo. En **Instaladas** puedes consultar el último informe de cada equipo al [iniciar sesión](docs/cuentas-vinculadas.md).
 - **Por chat**, comprueba quién te envió la tarjeta. Puedes pulsar **Revisar código** antes de **Instalar**.
 - **Con una web o un vídeo**, abre **Extensiones → Agregar fuente** y pega la URL de un catálogo público, un vídeo MP4 o una lista HLS.
 - **Con un archivo `.js`**, abre **Extensiones → Importar archivo JavaScript**. Elige el archivo local o importa su URL HTTPS directa.

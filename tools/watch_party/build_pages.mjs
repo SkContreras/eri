@@ -31,7 +31,7 @@ function rewrite(text, pairs) {
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await write('.nojekyll', '');
-for (const name of ['fonts', 'images', 'icons.svg', 'mark.svg', 'catalog.js', 'packages', 'extensions.js', 'account.js']) {
+for (const name of ['fonts', 'images', 'icons.svg', 'mark.svg', 'catalog.js', 'packages', 'extensions.js', 'account.js', 'appearance.js', 'appearance.css', 'settings.js', 'library.js']) {
   await cp(join(source, name), join(out, name), { recursive: true });
 }
 
@@ -50,7 +50,7 @@ function html(text) {
     .replaceAll(origin + '/amigos"', site + 'amigos/"');
 }
 const index = html(rewrite(await read('index.html'), [
-  ['https://github.com/SkContreras/eri/blob/main/docs/politica-de-privacidad.md', '/privacidad/'],
+  ['https://skcontreras.github.io/eri/privacidad/', '/privacidad/'],
   ['</footer>', '  <a href="/condiciones/">Condiciones</a>\n    </footer>'],
 ]));
 await write('index.html', index);
