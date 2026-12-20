@@ -32,7 +32,9 @@
       crossorigin
     />
     <link rel="icon" href="/eri/images/eri.png" />
+    <script src="/eri/appearance.js"></script>
     <link rel="stylesheet" href="/eri/style.css" />
+    <link rel="stylesheet" href="/eri/appearance.css">
     <script type="module" src="/eri/app.js"></script>
   </head>
   <body>
@@ -65,6 +67,11 @@
       <a href="/eri/sala/" class="button room"
         ><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#room" /></svg>Unirse a sala</a
       >
+      <div class="header-actions"><button id="customize" type="button" aria-label="Configuración" title="Configuración y apariencia" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8m5 0h3M4 17h3m5 0h8"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+      </button>
+        <button type="button" id="viewer" aria-label="Iniciar sesión" title="Iniciar sesión" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="/eri/icons.svg#user"/></svg></button>
+      </div>
     </header>
 
     <main class="shell">

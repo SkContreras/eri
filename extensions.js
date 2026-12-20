@@ -1,3 +1,4 @@
+import { setupSettings, syncAppearance } from './settings.js';
 import * as account from './account.js';
 
 const $ = id => document.getElementById(id);
@@ -79,6 +80,7 @@ async function refresh(changes) {
   $('settings').inert = $('connections').inert = true;
   try {
     state = await account.exchange(changes);
+    if (!changes) void syncAppearance();
     const previous = $('devices').value;
     $('devices').replaceChildren(...state.devices.map(d => new Option(d.platform+' · '+d.id.slice(0,4),d.id)));
     if (state.devices.some(d => d.id === previous)) $('devices').value = previous;
@@ -226,7 +228,7 @@ function render() {
   $('empty').hidden = !!$('cards').childElementCount;
   const missing = installed && !device;
   $('empty').querySelector('p').textContent = missing
-    ? 'Entra con esta cuenta en Eri y activa el guardado en Ajustes → Cuentas vinculadas para ver tus equipos.'
+    ? 'Inicia sesión con esta cuenta en Eri 0.1.22 o posterior para ver tus equipos.'
     : installed ? 'No hay extensiones instaladas que coincidan con estos filtros.' : 'No se encontraron extensiones.';
   $('empty').querySelector('button').textContent = missing ? 'Abrir Eri' : 'Limpiar filtros';
 }
@@ -255,7 +257,7 @@ $('more').onclick = () => {
 };
 $('filter').oninput = $('language').onchange = $('adult').onchange = $('devices').onchange = render;
 document.addEventListener('keydown', event => {
-  if (event.key !== '/' || dialog.open || event.target === $('filter')) return;
+  if (event.key !== '/' || document.querySelector('dialog[open]') || event.target === $('filter')) return;
   event.preventDefault();
   $('filter').focus();
 });
@@ -265,6 +267,17 @@ fetch(new URL('packages/index.json',base)).then(response => response.json()).the
   catalog = data;
   render();
 }).catch(() => { $('status').textContent = 'No se pudo cargar el catálogo. Recarga la página.'; });
-account.start().then(() => refresh()).catch(() => {
+setupSettings();
+window.addEventListener('eri-signout', () => {
+  reset();
+  if (dialog.open) showLogin();
+});
+account.start().then(() => {
+  if (new URLSearchParams(location.search).get('cuenta') === '1') {
+    history.replaceState(null,'',location.pathname);
+    if (account.signedIn()) { modal('profile','Mi cuenta'); } else showLogin();
+  }
+  return refresh();
+}).catch(() => {
   $('status').textContent = 'No se completó el inicio de sesión. Vuelve a intentarlo.';
 });
