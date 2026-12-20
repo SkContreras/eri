@@ -80,9 +80,19 @@ try {
   assert.equal((await attempts()).length, 3);
   assert.equal(await page.locator('#copy').isVisible(), false);
   assert.equal(await page.locator('#legacy').isVisible(), false);
+  assert.match(await page.locator('#intro').textContent(), /Vincular servidor/);
+  assert.match(await page.locator('#notice').textContent(), /Cuando veas «Servidor vinculado» en la aplicación/);
+  assert.match(await page.locator('#open').textContent(), /Abrir Eri para confirmar/);
+  await page.locator('#open').evaluate(button => {
+    button.addEventListener('click', e => e.preventDefault(), {once:true});
+    button.click();
+  });
+  assert.match(await page.locator('#notice').textContent(), /Servidor vinculado/);
+  assert.equal((await attempts()).length,3);
   await layouts('vincular');
   await page.reload();
   assert.deepEqual(await attempts(), []);
+  assert.doesNotMatch(await page.locator('#notice').textContent(), /Servidor vinculado/);
   await page.goto(url('sala')+'#ERI2.'+'d'.repeat(32));
   await page.waitForURL(url('sala'));
   assert.deepEqual(await attempts(), []);
