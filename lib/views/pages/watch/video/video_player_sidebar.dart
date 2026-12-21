@@ -15,6 +15,7 @@ enum SidebarTab {
   qualitys,
   torrentFiles,
   tracks,
+  audio,
   settings,
 }
 

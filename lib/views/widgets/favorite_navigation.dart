@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
@@ -23,6 +24,7 @@ Future<void> openFavorite(
       content: Text('home.saved-season-unavailable'.i18n),
       actions: [
         TextButton(
+          autofocus: isTvEdition,
           onPressed: () => Navigator.of(dialog).pop(),
           child: Text('common.close'.i18n),
         ),

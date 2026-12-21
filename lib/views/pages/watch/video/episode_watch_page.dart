@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -12,6 +13,7 @@ import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/community/forum.dart';
+import 'package:jiruhub/views/tv/tv_player_panel.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'episode_cue_controls.dart';
@@ -237,7 +239,8 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
       final web = c.browserPlaybackUrl.value != null;
       final sidebar = c.showSidebar.value && !web;
       final message = c.cuurentMessageWidget.value;
-      final sideWidth = sidebar && bounds.maxWidth > 850 ? 300.0 : 0.0;
+      // A TV panel overlays the picture without resizing its native surface.
+      final sideWidth = !isTvEdition && sidebar && bounds.maxWidth > 850 ? 300.0 : 0.0;
       final size = Size(bounds.maxWidth - sideWidth, bounds.maxHeight);
       return ClipRRect(
         borderRadius: BorderRadius.circular(full || web ? 0 : 16),
@@ -253,7 +256,12 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                 width: size.width,
                 child: MediaQuery(
                   data: MediaQuery.of(context).copyWith(size: size),
-                  child: widget.video,
+                  child: isTvEdition
+                      ? ExcludeFocus(
+                          excluding: sidebar,
+                          child: IgnorePointer(ignoring: sidebar, child: widget.video),
+                        )
+                      : widget.video,
                 ),
               ),
               if (message != null && !web)
@@ -275,7 +283,7 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                     ),
                   ),
                 ),
-              if (!web &&
+              if (!isTvEdition && !web &&
                   !sidebar &&
                   c.skipEnabled.value &&
                   c.canControlPlayback &&
@@ -292,8 +300,12 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                   top: 0,
                   bottom: 0,
                   right: 0,
-                  width: math.min(300, bounds.maxWidth),
-                  child: VideoPlayerSidebar(controller: c),
+                  width: isTvEdition
+                      ? math.min(360.0, bounds.maxWidth * .55)
+                      : math.min(300.0, bounds.maxWidth),
+                  child: isTvEdition
+                      ? TvPlayerPanel(controller: c)
+                      : VideoPlayerSidebar(controller: c),
                 ),
             ],
           ),
@@ -685,6 +697,16 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
 
   @override
   Widget build(BuildContext context) => Obx(() {
+    if (isTvEdition) {
+      final sidebar = c.showSidebar.value;
+      return PopScope(
+        canPop: !sidebar,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && sidebar) c.showSidebar.value = false;
+        },
+        child: Scaffold(backgroundColor: Colors.black, body: _stage(true)),
+      );
+    }
     final full = c.isFullScreen.value;
     return PopScope(
       canPop: !full,
@@ -829,7 +851,7 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                         const SizedBox(height: 23),
                         const Divider(color: Colors.white12),
                         const SizedBox(height: 10),
-                        if (!c.runtime.extension.nsfw) _discussion(),
+                        if (!isTvEdition && !c.runtime.extension.nsfw) _discussion(),
                         const SizedBox(height: 38),
                       ],
                     ),

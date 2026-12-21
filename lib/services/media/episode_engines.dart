@@ -59,6 +59,10 @@ class EpisodeEngines {
 
   factory EpisodeEngines.load(String package, String site) {
     final key = scope(package, site);
+    if (isTvEdition) {
+      return EpisodeEngines(key, preferred: EpisodeEngine.native,
+          sessions: EpisodeSessionMode.disabled);
+    }
     final item = EpisodeEngines(key);
     if (!supported) return item;
     final raw = JiruHubStorage.settings.get('episode-engine-$key');
@@ -151,7 +155,7 @@ class EpisodeEngines {
 
   EpisodeEngine choose({required bool direct, required bool webPage, required bool segmented,
       EpisodeEngine? last, EpisodeEngine? override, bool? desktop}) {
-    if (segmented) return EpisodeEngine.native;
+    if (isTvEdition || segmented) return EpisodeEngine.native;
     if (!(desktop ?? supported)) return direct ? EpisodeEngine.native : EpisodeEngine.browser;
     final target = override ?? preferred;
     if (target == EpisodeEngine.native) return EpisodeEngine.native;

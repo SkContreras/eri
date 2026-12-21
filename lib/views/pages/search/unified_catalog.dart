@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/tv/tv_search.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'package:jiruhub/services/media/episode_engines.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
@@ -309,7 +311,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   Widget _pill(String label, bool selected, VoidCallback action, {IconData? icon}) =>
       DiscoverMotionPill(label: label, selected: selected, onTap: action, icon: icon);
 
-  Widget _search(ColorScheme scheme) => DecoratedBox(
+  Widget _search(ColorScheme scheme) => isTvEdition
+      ? TvSearch(controller:widget.controller,onSearch:widget.onSearch)
+      : DecoratedBox(
     decoration: DiscoverGlassTheme.searchSurface,
     child: TextField(
     controller: widget.controller, textInputAction: TextInputAction.search,

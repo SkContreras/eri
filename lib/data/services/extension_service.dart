@@ -1,3 +1,6 @@
+import 'package:jiruhub/services/media/tv_playback.dart';
+import 'package:quickjs_engine/quickjs_engine.dart' show JsEvalResult;
+import 'tv_extension_worker.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/server_choices.dart';
 import 'dart:async';
@@ -46,6 +49,47 @@ class ExtensionService {
 
   static const bool _useLegacyJscBridge = false;
   late ExtensionJavascriptRuntime runtime;
+  TvExtensionWorker? _tv;
+  Timer? _idle;
+
+  void _cancel(Object reason) {
+    final worker = _tv;
+    if (worker != null) {
+      worker.cancelPending(reason);
+    } else {
+      runtime.cancelPending(reason);
+    }
+  }
+
+  Future<JsEvalResult> evaluateScript(String code, {Duration? timeout, bool bootstrap = false}) async {
+    final limit = timeout ?? _promiseTimeout;
+    final worker = _tv;
+    if (worker != null) return worker.evaluate(code, limit, bootstrap: bootstrap);
+    if (bootstrap) return runtime.evaluate(code);
+    return runtime.handlePromise(await runtime.evaluateAsync(code), timeout: limit);
+  }
+
+  // The TV has little RAM. Release idle worker VMs, keeping the original
+  // approved script for the next visit. Never retire one during playback work.
+  void _releaseWhenIdle() {
+    if (_tv == null || _retired || _deferredScript == null) return;
+    _idle?.cancel();
+    _idle = Timer(const Duration(seconds: 40), releaseIdleTvWorker);
+  }
+
+  // A search may have created a VM for each provider. A new operation
+  // replaces the idle timer, so a queued trim cannot close a reused worker.
+  void releaseIdleTvWorker() {
+    final idle = _idle;
+    if (!isTvEdition || idle == null || _tv == null || _retired) return;
+    idle.cancel();
+    // Cleanup must not inherit a cancelled search zone.
+    unawaited(DiscoverCancellation().run(() => _operations.run(() async {
+      if (!identical(idle, _idle) || _retired || _deferredScript == null) return;
+      _deferred = true;
+      await _closeRuntime();
+    })));
+  }
   late Extension extension;
   String _cuurentRequestUrl = '';
   String evalString = '';
@@ -93,17 +137,26 @@ class ExtensionService {
     _checkActive();
     // 初始化runtime
     // Experimental branch: use the same QuickJS-NG engine and direct bridge.
-    runtime = publicOnly ? ExtensionJavascriptRuntime.imported() : ExtensionJavascriptRuntime();
+    // Imported sources retain their existing restricted network bridge.
+    if (isTvEdition && !publicOnly) {
+      _tv = TvExtensionWorker();
+    } else {
+      runtime = publicOnly ? ExtensionJavascriptRuntime.imported() : ExtensionJavascriptRuntime();
+    }
     _runtimeCreated = true;
     final initialization = DiscoverCancellation(
         background: DiscoverCancellation.current?.background ?? false);
     _activeOperation = initialization;
     _discovery = true;
-    initialization.onCancel(runtime.cancelPending);
+    initialization.onCancel(_cancel);
     final detach = DiscoverCancellation.current?.onCancel(initialization.cancel);
     try {
       initialization.throwIfCancelled();
-      await runtime.run(() => _initializeRuntime(content));
+      if (_tv != null) {
+        await _initializeRuntime(content);
+      } else {
+        await runtime.run(() => _initializeRuntime(content));
+      }
       initialization.throwIfCancelled();
     } catch (_) {
       // No caller owns this runtime until initialization succeeds. Cancel any
@@ -126,8 +179,17 @@ class ExtensionService {
     if (publicOnly) {
       _imported = ImportedExtension();
       await _imported!.enableFetch(runtime);
-    } else {
+    } else if (_tv == null) {
       await runtime.enableFetch();
+    }
+
+    void channel(String name, dynamic Function(dynamic) callback) {
+      final worker = _tv;
+      if (worker != null) {
+        worker.onMessage(name, callback);
+      } else {
+        runtime.onMessage(name, callback);
+      }
     }
 
     jsLog(dynamic args) {
@@ -203,37 +265,42 @@ class ExtensionService {
     Future<String?> jsQuerySelectorAll(dynamic args) async =>
       _documents.query(DomAction.all,args['content'] as String,args['selector'] as String);
 
-    if (extension.package.startsWith('urlsource.')) {
-      runtime.onMessage('parsePublicPage',(dynamic args) {
+    final urlSource = extension.package.startsWith('urlsource.');
+    // AnimeD23 also ships the bounded public HTML adapter. Its parser gets
+    // only a page projection, never access to saved pages or user data.
+    if (urlSource || extension.package == 'animed23.com') {
+      channel('parsePublicPage',(dynamic args) {
         _checkActive();
         return ExtensionPublicPage.parse(this,args[0] as String,args[1] as String,
             args[2] as String,_activeOperation);
       });
-      runtime.onMessage('savedEpisodePage', (dynamic args) async {
+    }
+    if (urlSource) {
+      channel('savedEpisodePage', (dynamic args) async {
         _checkActive();
         final url = args[0] as String;
         if (url.length > 4096) return '';
         return await DatabaseService.savedEpisodePage(extension.package, url) ?? '';
       });
     }
-    runtime.onMessage('getSetting', (dynamic args) => jsGetMessage(args));
+    channel('getSetting', (dynamic args) => jsGetMessage(args));
     // 日志
-    runtime.onMessage('log', (args) => jsLog(args));
+    channel('log', (args) => jsLog(args));
     // 请求
-    runtime.onMessage('request', (args) => jsRequest(args));
+    channel('request', (args) => jsRequest(args));
     // 设置
-    runtime.onMessage('registerSetting', (args) => jsRegisterSetting(args));
+    channel('registerSetting', (args) => jsRegisterSetting(args));
     // 清理扩展设置
-    runtime.onMessage('cleanSettings', (dynamic args) => jsCleanSettings(args));
+    channel('cleanSettings', (dynamic args) => jsCleanSettings(args));
     // xpath 选择器
-    runtime.onMessage('queryXPath', (arg) => jsQueryXPath(arg));
-    runtime.onMessage('removeSelector', (args) => jsRemoveSelector(args));
+    channel('queryXPath', (arg) => jsQueryXPath(arg));
+    channel('removeSelector', (args) => jsRemoveSelector(args));
     // 获取标签属性
-    runtime.onMessage('getAttributeText', (args) => jsGetAttributeText(args));
-    runtime.onMessage(
+    channel('getAttributeText', (args) => jsGetAttributeText(args));
+    channel(
         'querySelectorAll', (dynamic args) => jsQuerySelectorAll(args));
     // css 选择器
-    runtime.onMessage('querySelector', (arg) => jsQuerySelector(arg));
+    channel('querySelector', (arg) => jsQuerySelector(arg));
     if (_useLegacyJscBridge) {
       handleDartBridge(String channelName, Function fn) {
         jsBridge.setHandler(channelName, (message) async {
@@ -268,8 +335,13 @@ class ExtensionService {
   }
 
   Future<void> _initRunExtension(String extScript) async {
-    await ExtensionLibraries.install(runtime);
-    final bootstrap = runtime.evaluate(_useLegacyJscBridge
+    final worker = _tv;
+    if (worker != null) {
+      await worker.start();
+    } else {
+      await ExtensionLibraries.install(runtime);
+    }
+    final bootstrap = await evaluateScript(_useLegacyJscBridge
         ? '''
 class Element {
   constructor(content, selector) {
@@ -627,14 +699,14 @@ async function stringify(callback) {
               Element.reads = null;
             }
           }
-    ''');
+    ''', bootstrap: true);
 
     if (bootstrap.isError) throw StateError(bootstrap.stringResult);
     final ext = extScript.replaceAll(RegExp(r'export default class.*'),
         'class $className extends Extension {');
 
     final fallback = isStoreEdition ? '' : await cuevanaDetailFallback(extension);
-    final initialize = runtime.evaluate('''
+    final completed = await evaluateScript('''
       $ext
       var ${className}Instance = new $className();
       (async () => {
@@ -644,9 +716,7 @@ async function stringify(callback) {
         await sendMessage("cleanSettings", JSON.stringify([${className}Instance.settingKeys]));
         return "initialized";
       })();
-    ''');
-    final completed = await runtime.handlePromise(initialize,
-      timeout: const Duration(seconds: 10));
+    ''', timeout: const Duration(seconds: 10));
     if (completed.isError || completed.stringResult != 'initialized') {
       throw StateError('Extension initialization failed: ${completed.stringResult}');
     }
@@ -673,6 +743,8 @@ async function stringify(callback) {
     final scope = DiscoverCancellation.current;
     final wait = Stopwatch()..start();
     return _operations.run(() async {
+      _idle?.cancel();
+      _idle = null;
       _queueWait = (scope?.queueWait ?? Duration.zero) + wait.elapsed;
       _checkActive();
       scope?.throwIfCancelled();
@@ -689,7 +761,7 @@ async function stringify(callback) {
         scope?.throwIfCancelled();
         _discovery = scope != null;
         _activeOperation = operation;
-        if (_runtimeCreated) operation.onCancel(runtime.cancelPending);
+        if (_runtimeCreated) operation.onCancel(_cancel);
         detach = scope?.onCancel(operation.cancel);
         final result = await fun();
         _checkActive();
@@ -711,6 +783,8 @@ async function stringify(callback) {
           // Recreate lazily for the next caller, never replay this operation.
           _deferred = !_retired && _deferredScript != null;
           await _closeRuntime();
+        } else {
+          _releaseWhenIdle();
         }
       }
     });
@@ -735,7 +809,15 @@ async function stringify(callback) {
     isinit = false;
     _imported?.close();
     _imported = null;
-    await runtime.close();
+    _idle?.cancel();
+    _idle = null;
+    final worker = _tv;
+    _tv = null;
+    if (worker != null) {
+      await worker.close();
+    } else {
+      await runtime.close();
+    }
   }
 
   void _checkActive() {
@@ -824,12 +906,9 @@ async function stringify(callback) {
 
   Future<List<ExtensionListItem>> _catalogCall(String expression) {
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
+      final jsResult = await evaluateScript(_useLegacyJscBridge
             ? expression
-            : 'stringify(()=>$expression)'),
-        timeout: _promiseTimeout,
-      );
+            : 'stringify(()=>$expression)');
 
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       return _parseCatalog(jsResult.stringResult);
@@ -842,12 +921,9 @@ async function stringify(callback) {
     Map<String, List<String>>? filter,
   }) async {
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
+      final jsResult = await evaluateScript(_useLegacyJscBridge
             ? '${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)})'
-            : 'stringify(()=>${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)}))'),
-        timeout: _promiseTimeout,
-      );
+            : 'stringify(()=>${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)}))');
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       return _parseCatalog(jsResult.stringResult);
     });
@@ -867,10 +943,7 @@ async function stringify(callback) {
           : 'stringify(()=>${className}Instance.createFilter(${jsonEncode(filter)}))';
     }
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(eval),
-        timeout: _promiseTimeout,
-      );
+      final jsResult = await evaluateScript(eval);
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       final result = await _documents.decode<Object?>(jsResult.stringResult,jsonDecode) as Map<String, dynamic>;
       return result.map(
@@ -884,12 +957,9 @@ async function stringify(callback) {
 
   Future<ExtensionDetail> detail(String url) async {
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
+      final jsResult = await evaluateScript(_useLegacyJscBridge
             ? '${className}Instance.detail("$url")'
-            : 'stringify(()=>${className}Instance.detail(${jsonEncode(url)}))'),
-        timeout: _promiseTimeout,
-      );
+            : 'stringify(()=>${className}Instance.detail(${jsonEncode(url)}))');
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       final result = await _documents.decode(jsResult.stringResult,ExtensionParser.detail);
       result.headers ??= await _defaultHeaders;
@@ -897,26 +967,36 @@ async function stringify(callback) {
     });
   }
 
-  Future<Object?> watch(String url) => _watch(url);
+  Future<Object?> watch(String url) async {
+    final result = await _watch(url);
+    if (!isTvEdition) return result;
+    if (result is! ExtensionBangumiWatch) throw const TvVideoUnavailable();
+    return TvPlayback.select(result, _watch, episode: url, active: () => !_retired);
+  }
+
+  /// Resolve one advertised server without recursively probing nested lists.
+  Future<ExtensionBangumiWatch> nativeMirror(String url) async {
+    if (!isTvEdition) throw const TvVideoUnavailable();
+    final result = await _watch(url);
+    if (result is! ExtensionBangumiWatch) throw const TvVideoUnavailable();
+    return TvPlayback.onlyNative(result);
+  }
 
   /// Prefer a provider's download endpoint when supplied. Its null/false result
   /// means unavailable and never falls back to watch(). Older extensions can
   /// return direct media through watch(), retaining any explicit opt-out.
   /// Neither path invokes the browser-only playback extractor for downloads.
-  Future<Object?> watchForDownload(String url) => _watch(url, forDownload: true);
+  Future<Object?> watchForDownload(String url) => isTvEdition ? Future.value() : _watch(url, forDownload: true);
 
   Future<Object?> _watch(String url, {bool forDownload = false}) async {
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
+      final jsResult = await evaluateScript(_useLegacyJscBridge
             ? '${className}Instance.watch(${jsonEncode(url)})'
             : forDownload && extension.type == ExtensionType.bangumi
               ? 'stringify(()=>typeof ${className}Instance.downloadEpisode === "function"'
                 '? ${className}Instance.downloadEpisode(${jsonEncode(url)})'
                 ': ${className}Instance.watch(${jsonEncode(url)}))'
-              : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
-        timeout: _promiseTimeout,
-      );
+              : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))');
       if (jsResult.isError) throw StateError(jsResult.stringResult);
       final decoded = await _documents.decode<Object?>(jsResult.stringResult,jsonDecode);
       if (forDownload && (decoded == null || decoded == false)) return null;
@@ -929,7 +1009,7 @@ async function stringify(callback) {
             return null;
           }
           if (publicOnly) ImportedExtension.validatePlayback(result);
-          if (!forDownload && result.type == ExtensionWatchBangumiType.browser) {
+          if (!isTvEdition && !forDownload && result.type == ExtensionWatchBangumiType.browser) {
             final resolved = await PublicVideoResolver.resolve(
               result.url,
               isActive: () => !_retired,
@@ -954,14 +1034,16 @@ async function stringify(callback) {
             }
           } else {
             // A runtime may only fall back to the episode the user opened.
-            if (result.type == ExtensionWatchBangumiType.mp4 &&
+            if (!isTvEdition && result.type == ExtensionWatchBangumiType.mp4 &&
                 data['browserFallbackUrl'] == url && ImportedExtension.web(url) &&
                 ImportedExtension.web(extension.webSite) &&
                 Uri.parse(url).origin == Uri.parse(extension.webSite).origin) {
               result.browserFallbackUrl = url;
             }
             result.serverChoices = ServerChoices.read(data['serverChoices']);
-            EpisodePlaybackOptions.attachAlternatives(result, data['playbackAlternatives']);
+            EpisodePlaybackOptions.attachAlternatives(
+              result, data['playbackAlternatives'], metadata: data,
+            );
             if (publicOnly) {
               result.publicStreams = result.publicStreams.where(ImportedExtension.playable).toList();
             }
@@ -980,11 +1062,8 @@ async function stringify(callback) {
 
   Future<String> checkUpdate(Object? url) async {
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(
-            'stringify(()=>${className}Instance.checkUpdate(${jsonEncode(url)}))'),
-        timeout: _promiseTimeout,
-      );
+      final jsResult = await evaluateScript(
+            'stringify(()=>${className}Instance.checkUpdate(${jsonEncode(url)}))');
       return jsResult.stringResult;
     });
   }

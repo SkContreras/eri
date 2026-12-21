@@ -93,7 +93,7 @@ class PlaybackSamplingTimers {
   PlaybackSamplingTimers({required this.onQuality, required this.onTaste});
 
   final void Function() onQuality;
-  final void Function() onTaste;
+  final void Function()? onTaste;
   Timer? _qualityTimer;
   Timer? _tasteTimer;
   bool _playing = false;
@@ -105,7 +105,10 @@ class PlaybackSamplingTimers {
     _playing = playing;
     if (playing) {
       _qualityTimer = Timer.periodic(const Duration(seconds: 1), (_) => onQuality());
-      _tasteTimer = Timer.periodic(const Duration(seconds: 2), (_) => onTaste());
+      final sample = onTaste;
+      if (sample != null) {
+        _tasteTimer = Timer.periodic(const Duration(seconds: 2), (_) => sample());
+      }
     } else {
       _cancel();
     }

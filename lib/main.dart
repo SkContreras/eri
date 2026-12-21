@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/tv/tv_navigation.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/linux_links.dart';
@@ -61,6 +62,10 @@ void main(List<String> args) async {
 
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    if (isTvEdition) {
+      FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
     MiruLog.ensureInitialized();
     FlutterError.onError = (FlutterErrorDetails details) {
       FlutterError.presentError(details);
@@ -126,7 +131,7 @@ void main(List<String> args) async {
       ResourceBudget.linuxMemory().then<void>((value) => linuxMiB = value),
       if (!Platform.isAndroid) windowManager.ensureInitialized(),
     ]);
-    final budget = ResourceBudget.forDevice(
+    final budget = isTvEdition ? const ResourceBudget(12, 1) : ResourceBudget.forDevice(
       processors: Platform.numberOfProcessors,
       memoryMiB: Platform.isWindows ? windowsDeviceInfo.systemMemoryInMegabytes
           : Platform.isAndroid ? androidDeviceInfo.physicalRamSize : linuxMiB,
@@ -176,11 +181,13 @@ void main(List<String> args) async {
     runApp(MainApp(budget: budget));
     // Let the interactive shell build before starting optional maintenance.
     await WidgetsBinding.instance.endOfFrame;
-    AnimeThemesSync.shared.start();
-    unawaited(ProfileSync.shared.start());
-    unawaited(Community.shared.start());
+    if (!isTvEdition) {
+      AnimeThemesSync.shared.start();
+      unawaited(ProfileSync.shared.start());
+      unawaited(Community.shared.start());
+      unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
+    }
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
-    unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
       try {
         await ExtensionUtils.ensureInitialized();
@@ -302,11 +309,19 @@ class _MainAppState extends State<MainApp> {
     return Obx(()=>GetMaterialApp(
       title: "サメeri",
       debugShowCheckedModeBanner: false,
-      themeMode: c.theme,
+      themeMode: isTvEdition ? ThemeMode.dark : c.theme,
+      locale: isTvEdition ? const Locale('es') : null,
+      supportedLocales: isTvEdition ? const [Locale('es'), Locale('en')] : const [Locale('en', 'US')],
+      builder: isTvEdition ? (context, child) => TvFocusFrame(child: child ?? const SizedBox.shrink()) : null,
       theme: _buildTheme(Brightness.light, cjkFontFallback),
       darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
       home: const AndroidMainPage(),
       localizationsDelegates: [
+        if (isTvEdition) ...[
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         I18nUtils.flutterI18nDelegate,
       ],
     ));
@@ -316,6 +331,18 @@ class _MainAppState extends State<MainApp> {
     final base = brightness == Brightness.dark 
         ? ThemeData.dark(useMaterial3: true) 
         : ThemeData.light(useMaterial3: true);
+    if (isTvEdition) {
+      return ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(seedColor: tvAccent,brightness:Brightness.dark)
+          .copyWith(primary:tvAccent,surface:tvCanvas),
+        scaffoldBackgroundColor: tvCanvas,
+        focusColor: const Color(0x663c3782),
+        appBarTheme: const AppBarTheme(backgroundColor:tvCanvas,toolbarHeight:48),
+        visualDensity: VisualDensity.standard,
+      );
+    }
     return base.copyWith(
       textTheme: _buildTextTheme(brightness, fallback),
       scaffoldBackgroundColor:black?Colors.black:null,

@@ -1,4 +1,5 @@
 import 'package:cookie_jar/cookie_jar.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:flutter_socks_proxy/socks_proxy.dart';
@@ -41,12 +42,14 @@ class MiruRequest {
       _direct &&
       JiruHubStorage.getSetting(SettingKey.discoverPreconnect) == true;
 
-  static void refreshConcurrency() {
+  static int get discoveryLimit {
     final value = JiruHubStorage.getSetting(SettingKey.discoverConcurrency);
-    DiscoverRequestScheduler.shared.setConcurrency(
-      value is int && const {3, 5, 6}.contains(value) ? value : 5,
-    );
+    if (isTvEdition) return value == 1 ? 1 : 2;
+    return value is int && const {3, 5, 6}.contains(value) ? value : 5;
   }
+
+  static void refreshConcurrency() =>
+      DiscoverRequestScheduler.shared.setConcurrency(discoveryLimit);
 
   static bool _isInitialized = false;
 

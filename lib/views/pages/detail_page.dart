@@ -1,3 +1,5 @@
+import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/views/tv/tv_detail.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/watch_party/destination.dart';
 import 'package:jiruhub/services/watch_party/playlist.dart';
@@ -1045,7 +1047,7 @@ class _DetailPageState extends State<DetailPage> {
                           },
                         ),
                       ],
-                      expandedHeight: 400,
+                      expandedHeight: isTvEdition ? 224 : 400,
                     ),
                     if(c.type==ExtensionType.bangumi)
                       SliverToBoxAdapter(child:_matches()),
@@ -1689,6 +1691,26 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (isTvEdition) {
+      return Obx(() {
+        final loading = c.isLoading.value;
+        final detail = c.detail;
+        final history = c.history.value;
+        return TvDetail(
+          loading: loading,
+          detail: c.error.value.isEmpty && c.sourceAvailable ? detail : null,
+          source: c.extension?.name ?? '',
+          saved: c.isFavorite.value,
+          groupIndex: c.selectEpGroup.value,
+          lastGroup: history?.episodeGroupId,
+          lastIndex: history?.episodeId,
+          retry: c.onRefresh,
+          save: _favorite,
+          selectGroup: (group) => c.selectEpGroup.value = group,
+          play: _playEpisode,
+        );
+      });
+    }
     return PlatformBuildWidget(
       androidBuilder: _buildAndroidDetail,
       desktopBuilder: _buildDesktopDetail,

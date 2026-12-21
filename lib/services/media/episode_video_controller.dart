@@ -1,7 +1,9 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
+import 'package:jiruhub/services/media/tv_video_policy.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
@@ -24,6 +26,9 @@ bool _detectWindowsHardware() {
 }
 
 VideoController createEpisodeVideoController(Player player) {
+  if (isTvEdition && Platform.isAndroid) {
+    return VideoController(player, configuration: TvVideoPolicy.video);
+  }
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
   final mode = resolveEpisodeRenderMode(
     saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),

@@ -1,4 +1,6 @@
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/views/tv/tv_navigation.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/media/episode_context.dart';
 import 'package:flutter/material.dart';
@@ -147,6 +149,15 @@ class _VideoPlayerState extends State<VideoPlayer> {
 
   Widget _buildContent() {
     if (!_initialized) {
+      if (isTvEdition) {
+        return TvNotice(
+          message: _openingError ?? 'Preparando el reproductor…',
+          retry: _openingError == null ? null : () {
+            setState(() => _openingError = null);
+            _openWhenExclusive();
+          },
+        );
+      }
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (_openingError == null) ...[
           const CircularProgressIndicator(),

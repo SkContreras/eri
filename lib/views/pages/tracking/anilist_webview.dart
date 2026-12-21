@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
@@ -18,12 +19,13 @@ class _AnilistWebViewPageState extends State<AnilistWebViewPage> {
 
   @override
   void dispose() {
-    CookieManager.instance().deleteCookies(url: WebUri(widget.url));
+    if (!isTvEdition) CookieManager.instance().deleteCookies(url: WebUri(widget.url));
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (isTvEdition) return const SizedBox.shrink();
     return Scaffold(
       appBar: AppBar(
         title: const Text("Anilist Login"),

@@ -1,3 +1,6 @@
+import 'package:jiruhub/views/tv/tv_sections.dart';
+import 'package:jiruhub/views/tv/tv_catalog.dart';
+import 'package:jiruhub/views/tv/tv_navigation.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/views/community/social_bar.dart';
@@ -354,7 +357,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
   @override
   void initState() {
     c = Get.put(MainController());
-    if (JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
+    if (!isTvEdition && JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
       ApplicationUtils.checkUpdate(context);
     }
     super.initState();
@@ -362,11 +365,25 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
 
   Widget _body() {
     final index = c.selectedTab.value;
+    if (isTvEdition) {
+      final section = switch (index) {
+        1 => const TvCatalog(),
+        2 => const TvSources(),
+        3 => const TvSettings(),
+        6 => const TvLibrary(),
+        _ => const HomePage(),
+      };
+      // Reload favorites on each visit. Only keep the two frequently used tabs.
+      return RetainedTabs(index: index, retain: const {0, 1}, child: section);
+    }
     return RetainedTabs(index: index, retain: const {0, 1, 6}, child: pages[index]);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (isTvEdition) {
+      return Obx(() => TvShell(index: c.selectedTab.value, onSelect: c.changeTab, child: _body()));
+    }
     List<_Destination> destinations = <_Destination>[
       _Destination(Icons.home_outlined, Icons.home, 'common.home'.i18n),
       _Destination(Icons.search_outlined, Icons.search, 'common.search'.i18n),

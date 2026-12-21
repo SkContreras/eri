@@ -836,8 +836,8 @@ class _SettingsPageState extends State<SettingsPage> {
             SettingsRadiosTile<int>(
               title: 'settings.discover-concurrency'.i18n,
               buildSubtitle: () => 'settings.discover-concurrency-subtitle'.i18n,
-              itemNameValue: const {'3': 3, '5': 5, '6': 6},
-              buildGroupValue: () => _setting(SettingKey.discoverConcurrency, 5),
+              itemNameValue: isTvEdition ? const {'1': 1, '2': 2} : const {'3': 3, '5': 5, '6': 6},
+              buildGroupValue: () => MiruRequest.discoveryLimit,
               applyValue: (value) async {
                 await JiruHubStorage.setSetting(SettingKey.discoverConcurrency, value);
                 MiruRequest.refreshConcurrency();

@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:io';
 
 import 'package:url_launcher/url_launcher.dart';
@@ -60,6 +61,7 @@ class ExternalBrowserService {
   }
 
   static Future<bool> open(Uri uri) async {
+    if (isTvEdition) return false;
     // HTTP(S) links and local file/directory actions use the desktop handler.
     if (!const {'http', 'https', 'file'}.contains(uri.scheme)) return false;
     if ((uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isEmpty) {

@@ -234,7 +234,7 @@ class JiruHubStorage {
     }
     _initSetting(SettingKey.tmdbKey, "");
     _initSetting(SettingKey.autoCheckUpdate, true);
-    _initSetting(SettingKey.language, Platform.localeName.startsWith('es') ? 'es' : 'en');
+    _initSetting(SettingKey.language, isTvEdition || Platform.localeName.startsWith('es') ? 'es' : 'en');
     _initSetting(SettingKey.novelFontSize, 18.0);
     _initSetting(SettingKey.theme, 'system');
     _initSetting(SettingKey.enableNSFW, false);
@@ -263,7 +263,7 @@ class JiruHubStorage {
     _initSetting(SettingKey.homeFullPreview, false);
     _initSetting(SettingKey.homePerformanceProfile, 'balanced');
     _initSetting(SettingKey.homeRotation, true);
-    _initSetting(SettingKey.homeAnimations, true);
+    _initSetting(SettingKey.homeAnimations, !isTvEdition);
     _initSetting(SettingKey.homeRecommendationCount, 6);
     _initSetting(SettingKey.homeRotationSeconds, 12);
     _initSetting(SettingKey.windowSize, "1280,720");
@@ -272,11 +272,11 @@ class JiruHubStorage {
     _initSetting(SettingKey.windowsWebviewUA,
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0");
     _initSetting(SettingKey.discoverPreconnect, false);
-    _initSetting(SettingKey.discoverConcurrency, 5);
+    _initSetting(SettingKey.discoverConcurrency, isTvEdition ? 2 : 5);
     _initSetting(SettingKey.proxy, '');
     _initSetting(SettingKey.proxyType, 'DIRECT');
     _initSetting(SettingKey.saveLog, true);
-    _initSetting(SettingKey.subtitleFontSize, 46.0);
+    _initSetting(SettingKey.subtitleFontSize, isTvEdition ? 30.0 : 46.0);
     _initSetting(SettingKey.subtitleFontColor, Colors.white.value);
     _initSetting(SettingKey.subtitleFontWeight, 'bold');
     _initSetting(SettingKey.subtitleBackgroundColor, Colors.black.value);

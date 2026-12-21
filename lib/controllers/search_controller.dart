@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/discover_preconnect.dart';
 import 'package:jiruhub/utils/extension_transport.dart';
@@ -18,6 +19,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 class SearchPageController extends GetxController {
   SearchPageController({
+    this.waitForQuery = isTvEdition,
     bool Function()? adultPermission,
     Stream<dynamic>? permissionChanges,
     Iterable<ExtensionService> Function()? runtimes,
@@ -28,6 +30,7 @@ class SearchPageController extends GetxController {
        _scheduler = scheduler ?? DiscoverRequestScheduler.shared,
        _pageCache = runtimes==null?CatalogPageCache.shared:CatalogPageCache();
 
+  final bool waitForQuery;
   final bool Function() _readAdultPermission;
   final Stream<dynamic>? _permissionChanges;
   final Iterable<ExtensionService> Function() _runtimes;
@@ -95,6 +98,12 @@ class SearchPageController extends GetxController {
   set isPageOpen(bool value) {
     _isPageOpen = value;
     if (!value) _preconnect.cancel();
+    if ((waitForQuery || isTvEdition) && !value && !_closed) {
+      // A retained TV tab may be hidden while other sources are still loading.
+      // Stop consuming the CPU and network until the user comes back.
+      if (searchResultList.any((source) => !source.completed)) needRefresh = true;
+      _nextGeneration();
+    }
   }
   String? _submittedQuery;
   // 是否打开了这个页面
@@ -146,6 +155,10 @@ class SearchPageController extends GetxController {
         SearchResult(runitme: exts[i], resultLimit: DiscoverPagination.quota(i, exts.length)),
     ]);
     getResult(generation);
+    if (waitForQuery || isTvEdition) {
+      needRefresh = false;
+      return;
+    }
     _preconnect.start(
       sources: exts.where((runtime) => runtime.isAvailable).map((runtime) => runtime.extension),
       scheduler: _scheduler,
@@ -163,16 +176,21 @@ class SearchPageController extends GetxController {
     final query = search.value.trim();
     _submittedQuery = query;
     final sources = searchResultList.toList();
+    final idle = waitForQuery && query.isEmpty;
     for (final source in sources) {
       source.page = 0;
-      source.hasMore = source.resultLimit > 0;
+      source.hasMore = !idle && source.resultLimit > 0;
       source.noProgress = 0;
-      source.endReason = source.hasMore ? null : DiscoverPageEnd.memoryLimit;
+      source.endReason = idle || source.hasMore ? null : DiscoverPageEnd.memoryLimit;
       source.completed = !source.hasMore;
       source.error = null;
       source.result = null;
       source.nativeApplied = const {};
       source.nativeSelection = DiscoverFilters.empty;
+    }
+    if (idle) {
+      searchResultList.refresh();
+      return;
     }
     await _loadPage(sources.where((source) => source.hasMore).toList(), query, generation);
   }
@@ -261,7 +279,7 @@ class SearchPageController extends GetxController {
         }
       }
     }));
-    if(!DiscoverFilters.active(selection)&&!request.cancelled){
+    if(!isTvEdition&&!waitForQuery&&!DiscoverFilters.active(selection)&&!request.cancelled){
       for(final source in firstPages){
         if(source.error==null&&current(source))unawaited(loadSchema(source,optional:true));
       }

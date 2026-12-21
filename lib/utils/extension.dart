@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/media/tv_playback.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/extension_diagnostics.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
@@ -39,7 +40,9 @@ class ExtensionAlreadyInstalled extends FileSystemException {
 class ExtensionUtils {
   // Bundled for CI only. Ignore legacy installations without deleting files.
   static bool internalPackage(String package) =>
-      package.trim().toLowerCase() == 'eriopenanimation';
+      package.trim().toLowerCase() == 'eriopenanimation' ||
+      (isTvEdition && (TvPlayback.browserOnly.contains(package.trim().toLowerCase()) ||
+          package.toLowerCase() == 'mangadex.org'));
 
   /// Package IDs are filenames on all platforms, never relative paths.
   static bool validPackage(String value) =>
@@ -71,7 +74,17 @@ class ExtensionUtils {
   static Future<void> ensureInitialized() async {
     // 创建目录
     await Directory(extensionsDir).create(recursive: true);
-    if (!isStoreEdition && Platform.isWindows) await _seedPackagedExtensions();
+    if (isTvEdition) {
+      // Migrate the previous build without deleting any user-edited source.
+      final old = File(path.join(extensionsDir, 'animex.one.js'));
+      if (await FileSystemEntity.type(old.path, followLinks: false) == FileSystemEntityType.file &&
+          await old.length() == 7325 &&
+          sha256.convert(await old.readAsBytes()).toString() ==
+              'f789f8b0a916e9249de838540dfaaa2c4d329c0e2154051d2a876ee36ffc4bd3') {
+        await old.delete();
+      }
+    }
+    if (!isStoreEdition && (Platform.isWindows || isTvEdition)) await _seedPackagedExtensions();
     await _loadExtensions();
     // 监听目录变化
     Directory(extensionsDir).watch().listen((event) {
@@ -110,10 +123,11 @@ class ExtensionUtils {
   }
 
   static Future<void> _seedPackagedExtensions() async {
-    const key = 'sameeri.windows.packagedExtensionsInstalled';
+    const key = isTvEdition ? 'eri.tv.packagedExtensionsInstalled' : 'sameeri.windows.packagedExtensionsInstalled';
     if (JiruHubStorage.getSetting(key) == true) return;
     final repo = await ExtensionRepository.fromAssets();
     for (final row in repo.entries) {
+      if (isTvEdition && (row['type'] != 'bangumi' || internalPackage(row['package'] as String))) continue;
       final file = File(path.join(extensionsDir, '${row['package']}.js'));
       if (await file.exists()) continue;
       final script = await ExtensionRepository.readScript(row);

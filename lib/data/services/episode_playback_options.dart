@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
@@ -70,10 +71,40 @@ abstract final class EpisodePlaybackOptions {
     return const [];
   }
 
+  // A height is useful only inside the group that advertised it. Never rank
+  // unrelated servers, cuts or languages against one another by URL text.
+  static final _renditions = Expando<({Object group, int height})>();
+
+  static ({Object group, int height})? rendition(ExtensionBangumiWatch watch) =>
+      _renditions[watch];
+
+  static int? _height(Map<dynamic, dynamic> data) {
+    for (final key in const ['height', 'resolution', 'quality']) {
+      final value = data[key];
+      if (value is int && value >= 100 && value <= 4320) return value;
+      if (value is! String || value.length > 24) continue;
+      final match = RegExp(r'^(?:\d{3,5}x)?(\d{3,4})p?$', caseSensitive: false)
+          .firstMatch(value.trim());
+      final height = int.tryParse(match?.group(1) ?? '');
+      if (height != null && height >= 100 && height <= 4320) return height;
+    }
+    return null;
+  }
+
   /// HTML5 players may offer several encodings. Keep these for playback only,
   /// with their public page referer and without copying any provider cookies.
-  static void attachAlternatives(ExtensionBangumiWatch primary, Object? alternatives) {
-    if (alternatives is! List || delivery(primary) != EpisodeDelivery.direct) return;
+  static void attachAlternatives(
+    ExtensionBangumiWatch primary,
+    Object? alternatives, {
+    Map<String, dynamic>? metadata,
+  }) {
+    if (alternatives is! List || (!isTvEdition && delivery(primary) != EpisodeDelivery.direct)) return;
+    final height = isTvEdition && metadata != null &&
+        primary.type == ExtensionWatchBangumiType.mp4 && web(primary.url) &&
+        primary.audioTrack == null && (primary.subtitles?.isEmpty ?? true)
+        ? _height(metadata) : null;
+    final group = Object();
+    if (height != null) _renditions[primary] = (group: group, height: height);
     final seen = {primary.url};
     final referer = primary.headers?['Referer'];
     final items = <ExtensionBangumiWatch>[];
@@ -87,16 +118,28 @@ abstract final class EpisodePlaybackOptions {
         _ => null,
       };
       if (type == null || !seen.add(url)) continue;
-      items.add(ExtensionBangumiWatch(
+      final stream = ExtensionBangumiWatch(
         type: type,
         url: url,
         headers: {if (referer != null && web(referer)) 'Referer': referer},
-      ));
+      );
+      if (height != null && metadata != null &&
+          type == ExtensionWatchBangumiType.mp4 &&
+          HlsSourceManifest.sameOrigin(Uri.parse(primary.url), Uri.parse(url)) &&
+          entry['audioTrack'] == null && entry['subtitles'] == null &&
+          const ['language', 'audio', 'edition', 'dub', 'server']
+              .every((key) => entry[key] == metadata[key])) {
+        final size = _height(entry);
+        if (size != null) _renditions[stream] = (group: group, height: size);
+      }
+      items.add(stream);
     }
     primary.publicStreams = List.unmodifiable(items);
   }
 
   static EpisodeDelivery delivery(ExtensionBangumiWatch watch) {
+    if (isTvEdition && (watch.type == ExtensionWatchBangumiType.browser ||
+        watch.type == ExtensionWatchBangumiType.torrent)) return EpisodeDelivery.unavailable;
     switch (watch.type) {
       case ExtensionWatchBangumiType.browser:
         return web(watch.url) ? EpisodeDelivery.browser : EpisodeDelivery.unavailable;

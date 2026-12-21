@@ -7,7 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:image_gallery_saver/image_gallery_saver.dart';
+import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:jiruhub/data/services/image_disk_cache.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/image_request_identity.dart';
@@ -136,7 +136,7 @@ class _ThumnailPageState extends State<_ThumnailPage> {
       return;
     }
     if (Platform.isAndroid) {
-      final Object? result = await ImageGallerySaver.saveImage(
+      final Object? result = await ImageGallerySaverPlus.saveImage(
         bytes,
         name: fileName,
       );

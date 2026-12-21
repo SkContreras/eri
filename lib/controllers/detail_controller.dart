@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/episode_sources.dart';
 import 'package:jiruhub/views/pages/watch/episode_source_host.dart';
 import 'package:dio/dio.dart' show CancelToken;
@@ -1441,7 +1442,7 @@ class DetailPageController extends GetxController {
       SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
     if (!targetAvailable()) return null;
     if (type == ExtensionType.bangumi) {
-      final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
+      final player = isTvEdition ? 'built-in' : JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
 
       if (player != 'built-in'&&playbackWindow==null&&!DesktopRoom.shared.session.active) {
         showPlatformSnackbar(
