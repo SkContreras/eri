@@ -7,6 +7,7 @@ import 'package:jiruhub/services/community/linux_links.dart';
 import 'dart:async';
 import 'package:jiruhub/services/profiles/profile_sync.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/views/pages/settings/link_tv_dialog.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'package:jiruhub/diagnostics/episode_web_probe.dart';
 import 'package:jiruhub/edition.dart';
@@ -183,6 +184,21 @@ void main(List<String> args) async {
     AnimeThemesSync.shared.start();
     unawaited(Community.shared.start().then((_) {
       AccountLibrary.shared.start();
+      // Open the same entry point as Settings after the desktop identity is
+      // restored. Never accept a TV code or initiate consent from arguments.
+      if (args.contains('--link-tv') &&
+          (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+        final context = rootNavigatorKey.currentState?.overlay?.context;
+        if (context != null && context.mounted) {
+          unawaited(showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => LinkTvDialog(
+              es: JiruHubStorage.getSetting(SettingKey.language) == 'es',
+            ),
+          ));
+        }
+      }
       return ProfileSync.shared.start();
     }));
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
