@@ -1,9 +1,12 @@
+import 'dart:io' show Platform;
+
 import 'package:jiruhub/services/community/links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/widgets/settings/settings_category_layout.dart';
+import 'link_tv_dialog.dart';
 import 'profile_settings.dart' show profileColors;
 
 String contactProblem(String? key, bool es) {
@@ -309,6 +312,19 @@ class CommunitySettings extends StatelessWidget {
               TextButton(
                 onPressed: c.busy ? null : c.logout,
                 child: Text(t('Cerrar sesión', 'Sign out')),
+              ),
+            if (!c.signingIn &&
+                (Platform.isLinux || Platform.isWindows || Platform.isMacOS))
+              OutlinedButton.icon(
+                icon: const Icon(Icons.tv_rounded),
+                label: Text(t('Vincular TV', 'Link TV')),
+                onPressed: c.busy
+                    ? null
+                    : () => showDialog<void>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => LinkTvDialog(es: es),
+                      ),
               ),
           ],
         ),

@@ -139,7 +139,7 @@ extension _SettingsNavigation on _SettingsPageState {
           'Google, Discord, AniList and TMDB',
         ),
         keywords:
-            'sesión cuenta social comunidad vincular progreso automatico sincronizar lista tracking login logout progress',
+            'sesión cuenta social comunidad vincular tv televisor código link progreso automatico sincronizar lista tracking login logout progress',
         children: [
           SettingsCategory(
             'friends',

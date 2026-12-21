@@ -6,11 +6,13 @@ import 'package:jiruhub/data/services/favorite_releases.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/favorite.dart';
+import 'package:jiruhub/services/accounts/tv_account.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/views/widgets/favorite_navigation.dart';
 
+import 'tv_account_page.dart';
 import 'tv_catalog.dart';
 import 'tv_navigation.dart';
 
@@ -329,6 +331,34 @@ class _TvSettingsState extends State<TvSettings> {
         30;
     final network = MiruRequest.discoveryLimit;
     final options = [
+      ListenableBuilder(
+        listenable: TvAccount.shared,
+        builder: (context, _) {
+          final account = TvAccount.shared;
+          return TvButton(
+            key: const ValueKey('tv-account'),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const TvAccountPage()),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(Icons.account_circle_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    account.connected ? 'Cuenta de Eri · ${account.label}' : 'Iniciar sesión',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(account.connected ? 'Administrar' : 'Con tu PC'),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+          );
+        },
+      ),
       flag(
         Icons.skip_next_rounded,
         'Saltar la introducción',

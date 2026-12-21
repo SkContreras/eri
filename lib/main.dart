@@ -4,6 +4,8 @@ import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/linux_links.dart';
 import 'dart:async';
 import 'package:jiruhub/services/profiles/profile_sync.dart';
+import 'package:jiruhub/services/accounts/tv_account.dart';
+import 'package:jiruhub/services/accounts/tv_library.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'package:jiruhub/diagnostics/episode_web_probe.dart';
@@ -186,6 +188,9 @@ void main(List<String> args) async {
       unawaited(ProfileSync.shared.start());
       unawaited(Community.shared.start());
       unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
+    } else {
+      TvLibrarySync.shared.start();
+      unawaited(TvAccount.shared.start());
     }
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
     unawaited(Future<void>(() async {
@@ -288,6 +293,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    if (isTvEdition) TvLibrarySync.shared.stop();
     Community.shared.stop();
     ProfileSync.shared.stop();
     _resources.dispose();

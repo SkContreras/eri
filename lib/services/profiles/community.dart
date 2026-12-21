@@ -20,6 +20,7 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     'eri-social-v1-${JiruHubDirectory.profileId}',
   );
   String? get provider => _account.provider;
+  String? get accountId => _account.id;
   String? get _identity => _account.id ?? _sync.vaultId;
   String? _current;
   bool get available => _identity != null;
