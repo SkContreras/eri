@@ -18,6 +18,7 @@ Al conectarse a Internet, cada proveedor puede recibir tu dirección IP, la fech
 
 | Cuando utilizas | Datos y finalidad |
 | --- | --- |
+| Repositorios de extensiones | Al abrir un repositorio en Eri o solicitar actualizaciones, el servidor recibe tu dirección IP y la ruta del índice. Al elegir extensiones para revisión, también recibe las rutas de los archivos. Los enlaces de la tienda consultan GitHub. Guardar u olvidar la dirección se realiza en tu equipo. |
 | Fuentes y extensiones | Las fuentes consultadas reciben búsquedas, identificadores y solicitudes de fichas, imágenes, episodios o descargas. Sus servidores pueden usar cookies o sesiones. En una reproducción entre pares, otros participantes pueden ver tu dirección IP. |
 | Catálogo y recomendaciones | Para identificar obras y completar fichas, Eri puede consultar títulos e identificadores en AniList, Jikan, TMDB o Kitsu. Si faltan miniaturas, Eri puede consultar el identificador de AniList en ani.zip y cargar las imágenes del episodio desde TheTVDB. Con las recomendaciones en línea activadas, AniList puede recibir hasta veinte títulos del historial o la biblioteca, identificadores y hasta tres géneros o etiquetas derivados de tus preferencias. |
 | Seguimiento y música | Si vinculas tu cuenta de AniList, Eri puede leer tu lista y sincronizar favoritos y progreso. Al habilitar AnimeThemes se consultan los identificadores de las obras, filtros, búsquedas, canciones, imágenes y recursos de audio y vídeo que utilices. Vincular esa cuenta permite sincronizar favoritos musicales. |

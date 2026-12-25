@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0c0d17" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Extensiones · Eri</title>
+    <meta name="description" content="Encuentra extensiones de anime y manga. Añade una a Eri o elige varias desde un repositorio en la versión de Microsoft Store." />
+    <link rel="icon" href="/images/eri.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/extensiones.css" />
+    <script src="/extensiones.js" defer></script>
+  </head>
+  <body>
+    <header class="shell top">
+      <a class="brand" href="/" aria-label="Eri, inicio"><img src="/mark.svg" width="43" height="24" alt="" />eri</a>
+      <nav aria-label="Navegación principal">
+        <a href="/">Descubrir</a>
+        <a href="/listas">Mis listas</a>
+        <a href="/extensiones" aria-current="page">Extensiones</a>
+        <a href="/amigos"><svg class="icon" aria-hidden="true"><use href="/icons.svg#friends" /></svg>Amigos</a>
+      </nav>
+      <label id="search">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#search" /></svg>
+        <input id="q" type="search" placeholder="Buscar extensiones" aria-label="Buscar extensiones" maxlength="90" />
+        <kbd>/</kbd>
+      </label>
+      <a href="/sala" class="button room"><svg class="icon" aria-hidden="true"><use href="/icons.svg#room" /></svg>Unirse a sala</a>
+    </header>
+    <main class="shell">
+      <section class="store-hero">
+        <img src="/images/train.webp" alt="" fetchpriority="high" />
+        <div>
+          <span class="eyebrow"><i></i>Microsoft Store</span>
+          <h1>Tienda de <em>extensiones</em></h1>
+          <p>Elige una extensión o añade el repositorio para instalar varias y consultar actualizaciones en Eri.</p>
+          <div class="repo-actions">
+            <a class="button solid" href="{{repository}}"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus" /></svg>Añadir repositorio</a>
+            <button type="button" class="copy" data-url="{{index}}"><svg class="icon" aria-hidden="true"><use href="/icons.svg#copy" /></svg>Copiar URL</button>
+          </div>
+        </div>
+      </section>
+      <div class="catalog-head">
+        <div class="filters" role="group" aria-label="Filtrar por categoría">
+          <button data-type="" aria-pressed="true">Todas</button>
+          <button data-type="bangumi" aria-pressed="false">Anime</button>
+          <button data-type="manga" aria-pressed="false">Manga</button>
+        </div>
+        <span id="total" aria-live="polite">{{count}} extensiones</span>
+        <button id="help" type="button">¿Cómo instalar?</button>
+      </div>
+      <section class="extensions" aria-label="Extensiones disponibles">{{cards}}</section>
+      <p id="empty" hidden>No encontramos esa extensión. <button type="button">Borrar filtros</button></p>
+      <details id="instructions">
+        <summary>¿Eri no se abre?</summary>
+        <p>En Windows, permite que el navegador abra Eri y elige la edición de Microsoft Store. Revisa el origen y el código antes de instalar. Las extensiones ejecutan JavaScript y pueden conectarse a Internet.</p>
+        <p>Si prefieres hacerlo en la aplicación, pulsa <b>Copiar URL</b> y pega el enlace en <b>Extensiones → Repositorios</b>. Selecciona las que quieras y confirma la instalación.</p>
+        <p>Si aún no aparece Repositorios, usa el icono de copia de una tarjeta. En <b>Extensiones</b>, pulsa el icono de importación junto a <b>Crear fuente</b>, pega el enlace y elige la importación por URL.</p>
+      </details>
+      <div id="notice" role="status" hidden><span></span><button type="button">Ver ayuda</button></div>
+      <label id="manual" hidden>Copia este enlace para pegarlo en Eri<input readonly /></label>
+    </main>
+    <footer class="shell"><a href="/">Volver a Eri</a><a href="https://github.com/SkContreras/eri/blob/main/docs/politica-de-privacidad.md">Privacidad</a></footer>
+  </body>
+</html>

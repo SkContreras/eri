@@ -2,6 +2,7 @@ import { mkdir, cp, writeFile, rm, copyFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { buildExtensions } from './build_extensions.mjs';
 import { page } from './invite/lib/page.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -19,6 +20,7 @@ await Promise.all([
   copyFile(join(assets, 'c1.webp'), to('city.webp')),
   copyFile(join(assets, 'a2.webp'), to('shark.webp')),
 ]);
+await buildExtensions(root, out);
 // Provide JPEG previews for messaging clients that do not render WebP.
 for (const [source, format, size, quality] of [
   [to('welcome.webp'), 'invite.jpg', '1200x', '86'],

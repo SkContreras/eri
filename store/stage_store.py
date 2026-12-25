@@ -16,6 +16,7 @@ def stage(destination: Path):
         'git', 'ls-files', '-z', '--', '.fvmrc', '.metadata', 'LICENSE',
         'assets', 'lib', 'third_party/media_kit', 'windows', 'pubspec.lock',
         'scripts/build-windows.ps1', 'test/store_sources_test.dart',
+        'test/user_repository_test.dart',
         'test/public_video_resolver_test.dart', 'test/extension_attachment_test.dart',
         'test/chat_web_link_test.dart', 'test/guarded_mp4_session_test.dart',
         'test/discover_source_section_test.dart', 'test/discover_catalog_test.dart',

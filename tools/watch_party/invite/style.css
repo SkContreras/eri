@@ -1184,6 +1184,11 @@ details input {
     display: none;
   }
 }
+@media (max-width: 460px) {
+  .top nav { gap: 5px; justify-content: space-between; }
+  .top nav .icon { display: none; }
+  .top nav a { font-size: clamp(.7rem, 3.3vw, .85rem); }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

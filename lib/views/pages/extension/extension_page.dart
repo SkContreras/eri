@@ -11,10 +11,12 @@ import 'package:jiruhub/controllers/extension/extension_controller.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
 import 'package:jiruhub/views/dialogs/create_source_dialog.dart';
+import 'package:jiruhub/views/dialogs/extension_repositories.dart';
 import 'package:jiruhub/views/widgets/extension/extension_tile.dart';
 import 'package:jiruhub/views/pages/extension/extension_repo_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/router.dart';
 import 'package:jiruhub/views/widgets/button.dart';
@@ -239,6 +241,14 @@ class _ExtensionPageState extends State<ExtensionPage> {
         icon: const Icon(Icons.code, size: 18),
         label: Text('extension.create-source.title'.i18n),
       ),
+      if (isStoreEdition)
+        OutlinedButton.icon(
+          key: const Key('extension-repositories'),
+          icon: const Icon(Icons.inventory_2_outlined, size: 18),
+          onPressed: () => showExtensionRepositories(context),
+          label: Text(JiruHubStorage.getSetting(SettingKey.language) == 'es'
+              ? 'Repositorios' : 'Repositories'),
+        ),
       ...trailing,
     ],
   );

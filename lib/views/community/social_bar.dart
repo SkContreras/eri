@@ -7,6 +7,8 @@ import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
+import 'package:jiruhub/services/repository_link.dart';
+import 'package:jiruhub/views/dialogs/extension_repositories.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
@@ -31,9 +33,10 @@ class _SocialBarState extends State<SocialBar> {
   final desktop = DesktopRoom.shared;
   PartySession get room => desktop.session;
   StreamSubscription<EriLink>? _links;
+  StreamSubscription<RepositoryLink>? _repositories;
   bool _showing = false;
   int _musicRequest = 0;
-  final _pending = Queue<EriLink>();
+  final _pending = Queue<Future<void> Function()>();
   bool get es => JiruHubStorage.getSetting(SettingKey.language) == 'es';
   String t(String spanish, String english) => es ? spanish : english;
   static const _welcomed = 'eri-welcome-v2';
@@ -42,7 +45,11 @@ class _SocialBarState extends State<SocialBar> {
   void initState() {
     super.initState();
     _links = DesktopLinks.shared.links.listen((link) {
-      _pending.add(link);
+      _pending.add(() => _openLink(link));
+      if (mounted) unawaited(_handlePending());
+    });
+    _repositories = DesktopLinks.shared.repositories.listen((link) {
+      _pending.add(() => showExtensionRepositories(context, link: link));
       if (mounted) unawaited(_handlePending());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -79,7 +86,7 @@ class _SocialBarState extends State<SocialBar> {
 
   Future<void> _handlePending() async {
     if (_showing || _pending.isEmpty || !mounted) return;
-    final link = _pending.removeFirst();
+    final open = _pending.removeFirst();
     _showing = true;
     try {
       try {
@@ -87,39 +94,43 @@ class _SocialBarState extends State<SocialBar> {
         await windowManager.focus();
       } catch (_) {}
       if (!mounted) return;
-      switch (link.kind) {
-        case EriDestination.room:
-          await _room(link.value.isEmpty ? null : link.value);
-        case EriDestination.music:
-          if (link.musicId != null) {
-            // Opening the same message again should reveal the song even
-            // when the retained library has moved on to another gallery.
-            router.go('/music?track=${link.musicId}', extra: ++_musicRequest);
-          }
-        case EriDestination.post:
-          await showForum(context, link: link, spanish: es);
-        case EriDestination.anime:
-          if (link.animeId != null) {
-            await openSharedAnime(context, link, es: es);
-            break;
-          }
-          router.go(
-            DiscoverNavigation.searchLocation(
-              link.value,
-              type: ExtensionType.bangumi,
-              mediaId: link.animeId,
-            ),
-          );
-        case EriDestination.friends:
-        case EriDestination.friend:
-          await _panel(
-            SocialPage.friends,
-            target: link.kind == EriDestination.friend ? link.value : null,
-          );
-      }
+      await open();
     } finally {
       _showing = false;
       unawaited(_handlePending());
+    }
+  }
+
+  Future<void> _openLink(EriLink link) async {
+    switch (link.kind) {
+      case EriDestination.room:
+        await _room(link.value.isEmpty ? null : link.value);
+      case EriDestination.music:
+        if (link.musicId != null) {
+          // Opening the same message again should reveal the song even
+          // when the retained library has moved on to another gallery.
+          router.go('/music?track=${link.musicId}', extra: ++_musicRequest);
+        }
+      case EriDestination.post:
+        await showForum(context, link: link, spanish: es);
+      case EriDestination.anime:
+        if (link.animeId != null) {
+          await openSharedAnime(context, link, es: es);
+          break;
+        }
+        router.go(
+          DiscoverNavigation.searchLocation(
+            link.value,
+            type: ExtensionType.bangumi,
+            mediaId: link.animeId,
+          ),
+        );
+      case EriDestination.friends:
+      case EriDestination.friend:
+        await _panel(
+          SocialPage.friends,
+          target: link.kind == EriDestination.friend ? link.value : null,
+        );
     }
   }
 
@@ -148,7 +159,7 @@ class _SocialBarState extends State<SocialBar> {
         );
       },
     );
-    if (result != null) _pending.add(result);
+    if (result != null) _pending.add(() => _openLink(result));
   }
 
   Future<void> _room([String? invitation]) async {
@@ -218,6 +229,7 @@ class _SocialBarState extends State<SocialBar> {
   @override
   void dispose() {
     _links?.cancel();
+    _repositories?.cancel();
     super.dispose();
   }
 

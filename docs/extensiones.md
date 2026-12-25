@@ -2,12 +2,14 @@
 
 Una **fuente** conecta Eri con un catálogo o un vídeo. Una **extensión** es el archivo JavaScript que le enseña a Eri cómo leer esa fuente. Puedes añadir una web sin programar, instalar un archivo que recibiste o preparar tu propio lector.
 
-Esta guía cubre vídeo en Eri 0.1.20, compilación 20. Para probarla sin tener una web, salta al [ejemplo con dos temporadas](#probar-el-ejemplo).
+Las opciones de repositorios para Microsoft Store requieren una versión de Eri posterior a 0.1.20 que incluya **Repositorios**. Para probarla sin tener una web, salta al [ejemplo con dos temporadas](#probar-el-ejemplo).
 
 ## Elige cómo empezar
 
 | ¿Qué tienes? | Qué hacer |
 | --- | --- |
+| Una tarjeta en la tienda web | Pulsa **Añadir a Eri**, permite abrir la aplicación de Microsoft Store, comprueba la fuente y pulsa **Instalar**. |
+| Un repositorio | Pulsa **Añadir repositorio** en la web o pega su URL en **Extensiones → Repositorios**. Selecciona una o varias extensiones y pulsa **Revisar**. |
 | Una tarjeta de extensión en un mensaje | Comprueba el remitente. Si confías en la fuente, pulsa **Instalar**. En los adjuntos puedes pulsar **Revisar código** antes. |
 | La dirección de un catálogo público | En **Extensiones → Agregar fuente**, pega la URL del directorio de series, elige un nombre opcional y pulsa **Agregar fuente**. |
 | Un vídeo MP4 o una lista HLS `.m3u8` | Usa **Agregar fuente** con la URL directa. Eri crea una entrada para ese vídeo. |
@@ -18,6 +20,18 @@ Esta guía cubre vídeo en Eri 0.1.20, compilación 20. Para probarla sin tener 
 En escritorio, el botón **Importar archivo JavaScript** tiene un icono de subida junto a **Crear fuente**. Si ves el **Repositorio de extensiones**, también puedes elegir una tarjeta del repositorio y pulsar **Instalar**. La edición de Microsoft Store tiene un perfil separado, comienza sin fuentes y permite añadir las tuyas con las opciones de la tabla.
 
 Después de instalar, comprueba que la fuente está activa en **Extensiones**. En **Descubrir**, selecciona esa fuente, busca un título y abre su ficha para elegir temporada y episodio.
+
+## Repositorios en Microsoft Store
+
+Un repositorio es una lista de extensiones disponibles. Puedes abrirla, buscar un nombre o autor y elegir una categoría. Pulsa **Guardar** si quieres volver al repositorio desde la aplicación. **Olvidar** elimina el enlace y conserva tus extensiones.
+
+Antes de instalar, comprueba el origen, el paquete y la versión de cada archivo. **Ver código** muestra el JavaScript que se guardará. La huella SHA-256 permite detectar cambios respecto al índice. El autor del índice también controla las huellas, así que instala únicamente código de confianza. Puedes revisar hasta 20 extensiones por lote, según el tamaño de los archivos.
+
+Para consultar cambios, vuelve a abrir el repositorio guardado o pulsa el botón de actualizar y filtra por **Actualizaciones**. Una versión superior requiere aprobar el reemplazo. Una copia local distinta con la misma versión o una más reciente se conserva. Si la instalación falla para algún archivo, Eri muestra el resultado y conserva los que sí consiguió instalar.
+
+### Formato del índice
+
+Se admite la dirección de un proyecto público de GitHub en la rama `main`, un directorio HTTPS o la URL completa de su `index.json`. El índice es una lista de hasta 300 objetos con `name`, `author`, `package`, `version` (por ejemplo `v1.0.0`), `type` (`bangumi`, `manga` o `fikushon`), `sha256` y `url`. La URL debe ser `extensions/PAQUETE.js` o su equivalente absoluto dentro del mismo directorio. El código debe estar en UTF-8 sin BOM y su cabecera debe coincidir con el índice. Las fuentes para adultos y los identificadores internos quedan excluidos.
 
 ## Probar el ejemplo
 

@@ -21,6 +21,10 @@
       "destination": "/amigos.html"
     },
     {
+      "source": "/extensiones",
+      "destination": "/extensiones.html"
+    },
+    {
       "source": "/listas",
       "destination": "/index.html"
     },
