@@ -26,6 +26,11 @@ const choices = {
   AutoTracking: ['Actualizar progreso en AniList',true],
   SameeriAnimeThemesEnabled: ['Permitir consultas a AnimeThemes',false],
 };
+const editionKey = 'eri.extension-edition';
+let store = true;
+try { store = localStorage.getItem(editionKey) !== 'desktop'; } catch {}
+const requested = new URL(location.href).searchParams.get('edicion');
+if (requested === 'store' || requested === 'desktop') store = requested === 'store';
 let catalog, state, kind = '', installed = false, busy = false, signedOut = false;
 const dialog = document.querySelector('dialog');
 const element = (name, title) => {
@@ -41,6 +46,40 @@ function modal(id, title) {
   dialog.scrollTop = 0;
 }
 function showLogin() { modal('login', 'Iniciar sesión'); }
+function chooseEdition(useStore, remember = true) {
+  store = useStore;
+  if (remember) {
+    try { localStorage.setItem(editionKey, store ? 'store' : 'desktop'); } catch {}
+  }
+  $('store').setAttribute('aria-pressed', String(store));
+  $('desktop').setAttribute('aria-pressed', String(!store));
+  $('repository').hidden = $('copy-repository').hidden = $('store-help').hidden = !store;
+  $('more').hidden = $('desktop-help').hidden = store;
+  $('repo-fallback').hidden = $('advanced').hidden = true;
+  $('more').setAttribute('aria-expanded', 'false');
+  $('adult').checked = false;
+  $('tagline').textContent = store ? 'Elige una extensión o añade el repositorio para instalar varias.' : 'Añade nuevas fuentes de anime y manga a Eri.';
+  $('edition-info').textContent = store ? 'Revisa el código y autoriza la instalación en Eri.' : 'Para la versión de Windows o Linux descargada desde GitHub.';
+  $('status').textContent = '';
+  render();
+}
+$('store').onclick = () => chooseEdition(true);
+$('desktop').onclick = () => chooseEdition(false);
+$('repository').onclick = () => {
+  $('edition-info').textContent = 'Permite abrir Eri. Si no se abre, copia la URL en Extensiones → Repositorios.';
+};
+$('copy-repository').onclick = async () => {
+  const field = $('repo-fallback').querySelector('input');
+  try {
+    await navigator.clipboard.writeText(field.value);
+    $('edition-info').textContent = 'URL copiada. Pégala en Extensiones → Repositorios de Eri.';
+  } catch {
+    $('repo-fallback').hidden = false;
+    field.focus();
+    field.select();
+  }
+};
+chooseEdition(store, false);
 $('guide').onclick = () => modal('help','Cómo instalar');
 $('close').onclick = () => dialog.close();
 $('account').onclick = () => {
@@ -191,28 +230,37 @@ function render() {
     const id = ext.package;
     const present = device?.packages[id];
     if ((installed && !present) || (kind && kind !== ext.type) || (language && language !== ext.lang) ||
-        (String(ext.nsfw)==='true' && !$('adult').checked) ||
+        (store ? ![undefined,false,'false'].includes(ext.nsfw) : String(ext.nsfw)==='true' && !$('adult').checked) ||
+        (store && (!/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(id) || id.includes('..') ||
+          id === 'eriopenanimation' || !/^[a-f0-9]{64}$/.test(ext.sha256))) ||
         ![ext.name,id,ext.author].join(' ').toLowerCase().includes(term)) continue;
     const tile = $('tile').content.cloneNode(true);
     const find = selector => tile.querySelector(selector);
     find('img').src = new URL('packages/'+id+'.png',base);
     find('h2').textContent = ext.name;
-    find('small').textContent = new URL(ext.webSite).hostname;
+    find('small').textContent = (store ? ext.author+' · ' : '') + new URL(ext.webSite).hostname;
     const [type,lang,ver] = tile.querySelectorAll('.meta span');
     type.textContent = (ext.type === 'manga' ? 'Manga' : 'Anime')+(String(ext.nsfw)==='true' ? ' · +18' : '');
     lang.textContent = languages[ext.lang];
     ver.textContent = ext.version;
     const install = find('.install');
-    install.href = 'sameeri://extension/'+id+'/'+ext.sha256;
-    install.setAttribute('aria-label','Instalar '+ext.name+' en Eri');
-    if (present) {
+    const action = store ? $('repository').getAttribute('href')+'/' : 'sameeri://extension/';
+    install.href = action+id+'/'+ext.sha256;
+    install.querySelector('span').textContent = store ? 'Añadir a Eri' : 'Instalar en Eri';
+    install.setAttribute('aria-label',store ? 'Añadir a Eri, '+ext.name : 'Instalar '+ext.name+' en Eri');
+    if (present && store) {
+      ver.textContent += ' · En equipo '+present;
+    }
+    if (present && !store) {
       install.classList.add('present');
       install.querySelector('span').textContent = 'Instalada · '+present;
       install.querySelector('use').setAttribute('href',new URL('icons.svg#check',base));
       install.setAttribute('aria-label',ext.name+' instalada en '+device.platform+'. Abrir en Eri');
     }
     install.onclick = () => {
-      $('status').textContent = 'Confirma en Eri. Si la aplicación no se abre, usa la flecha para descargar el archivo.';
+      $('status').textContent = store
+        ? 'Confirma en la edición de Microsoft Store. Si no se abre, pulsa Cómo instalar.'
+        : 'Confirma en Eri. Si la aplicación no se abre, usa la flecha para descargar el archivo.';
     };
     const download = find('.download');
     download.href = new URL('packages/'+id+'.txt',base);

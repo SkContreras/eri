@@ -30,6 +30,34 @@ h1{font-size:clamp(36px,4.3vw,62px);line-height:1.15;letter-spacing:-.055em;font
 #guide,.secondary,.provider,.download,#more,select{background:#ffffff06;border:1px solid #ffffff24}
 #guide{border-color:#ffffff45;border-radius:21px;padding:0 15px;font-size:13px;background:#1f17176b}
 #guide:hover,.secondary:hover,.provider:hover,.download:hover,#more:hover,select:hover{background:#ffffff10;border-color:#ffffff42}
+.repo-links,.edition,.edition [role=group],#repository{display:flex;align-items:center}
+.repo-links,.edition{gap:10px;flex-wrap:wrap}
+#repository,#copy-repository{border-radius:22px;padding:0 16px;font-size:13px;min-height:40px;font-weight:750;gap:7px;justify-content:center}
+#repository{background:var(--accent);color:var(--on-accent,#27170a)}
+#repository:hover{background:var(--peach)}
+#copy-repository{background:#17141ba8;border:1px solid #ffffff50;color:white}
+#copy-repository:hover{background:#17141b}
+#repo-fallback{display:block;font-size:14px;margin-top:12px}
+#repo-fallback input{width:100%;display:block;padding:9px;background:var(--tile);border-radius:8px}
+.edition{margin:0 0 12px;font-size:14px;font-weight:700}
+.edition [role=group]{background:#ffffff09;border-radius:24px;border:1px solid var(--edge);padding:4px;gap:4px}
+.edition button{color:var(--muted);font-size:13px;border-radius:18px;padding:0 16px;min-height:34px}
+.edition button[aria-pressed=true]{color:var(--accent);background:var(--active,#ffab6924)}
+.edition small{font-weight:500;margin-left:auto}
+.meta{flex-wrap:wrap;row-gap:4px}
+@media(max-width:740px){
+  .edition small{margin:0;width:100%}
+  .repo-links{gap:8px}
+  #repository,#copy-repository,#guide{padding-inline:11px;font-size:12px}
+  #repository svg{width:16px}
+}
+@media(max-width:420px){
+  .edition>span{display:none}
+  .edition [role=group]{width:100%}
+  .edition button{flex:auto;padding:0 8px}
+  #repository,#copy-repository,#guide{flex:auto}
+  .banner>div{padding-inline:16px}
+}
 .toolbar,.filters,.row{justify-content:space-between;gap:14px}
 .toolbar{border-bottom:1px solid var(--edge);align-items:stretch}
 .tabs{gap:28px;color:var(--muted)}
@@ -114,7 +142,7 @@ button:disabled{opacity:.5;cursor:wait}
   footer{gap:13px;font-size:12px}
 }
 @media(max-width:570px){
-  #cards{grid-template-columns:1fr}
+  #cards{grid-template-columns:minmax(0,1fr)}
   .banner:after{background:linear-gradient(90deg,#211315ee,#36181c99 55%,#36181c33)}
   .banner img{object-position:62% 50%}
   .options{margin-left:auto}

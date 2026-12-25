@@ -31,10 +31,23 @@
       <img src="/eri/images/coast.webp" fetchpriority="high" alt="">
       <div>
         <h1>Extensiones</h1>
-        <p>Añade nuevas fuentes de anime y manga a Eri.</p>
-        <button id="guide"><svg><use href="/eri/icons.svg#help"/></svg>Cómo instalar</button>
+        <p id="tagline">Elige una extensión o añade el repositorio para instalar varias.</p>
+        <div class="repo-links">
+          <a id="repository" href="sameeri://extensiones/SkContreras/eri"><svg><use href="/eri/icons.svg#plus"/></svg>Añadir repositorio</a>
+          <button id="copy-repository" type="button">Copiar URL</button>
+          <button id="guide"><svg><use href="/eri/icons.svg#help"/></svg>Cómo instalar</button>
+        </div>
+        <label id="repo-fallback" hidden>Copia esta dirección en Eri<input readonly value="https://raw.githubusercontent.com/SkContreras/eri/main/index.json"></label>
       </div>
     </section>
+    <div class="edition">
+      <span>Versión de Eri</span>
+      <div role="group" aria-label="Versión de Eri">
+        <button type="button" id="store" aria-pressed="true">Microsoft Store</button>
+        <button type="button" id="desktop" aria-pressed="false">Escritorio</button>
+      </div>
+      <small id="edition-info">Revisa el código y autoriza la instalación en Eri.</small>
+    </div>
     <div class="toolbar">
       <div class="tabs">
         <button aria-pressed="true" id="all"><svg><use href="/eri/icons.svg#grid"/></svg>Catálogo</button>
@@ -54,7 +67,7 @@
         <select id="language" aria-label="Idioma de las extensiones">
           <option value="">Todos los idiomas</option><option value="es">Español</option><option value="en">Inglés</option><option value="all">Multilingüe</option>
         </select>
-        <button id="more" aria-expanded="false" aria-controls="advanced" aria-label="Más filtros" title="Más filtros"><svg><use href="/eri/icons.svg#tune"/></svg></button>
+        <button hidden id="more" aria-expanded="false" aria-controls="advanced" aria-label="Más filtros" title="Más filtros"><svg><use href="/eri/icons.svg#tune"/></svg></button>
       </div>
     </div>
     <div id="advanced" hidden><label><input type="checkbox" id="adult"> Mostrar fuentes para mayores de 18 años</label></div>
@@ -81,7 +94,12 @@
     <button id="close" aria-label="Cerrar"><svg><use href="/eri/icons.svg#dismiss"/></svg></button>
     <h2 id="dialog-title"></h2>
     <div id="help" hidden>
-      <ol>
+      <ol id="store-help">
+        <li>Si instalaste Eri desde Microsoft Store, elige <b>Añadir a Eri</b> en una tarjeta. Permite abrir la aplicación y revisa el origen y el código antes de instalar.</li>
+        <li>Para elegir varias, pulsa <b>Añadir repositorio</b>. En Eri puedes guardar el enlace, seleccionar las extensiones y pulsar <b>Revisar</b>. Usa el filtro de actualizaciones para consultar versiones nuevas.</li>
+        <li>Si Windows abre otra edición, pulsa <b>Copiar URL</b> y pégala en <b>Extensiones → Repositorios</b> de Microsoft Store. Si no aparece esa opción, descarga el archivo con la flecha e impórtalo desde <b>Extensiones → Importar archivo JavaScript</b>.</li>
+      </ol>
+      <ol id="desktop-help" hidden>
         <li><a href="/eri/instalar/">Descarga Eri</a> para Windows o Linux y abre la aplicación.</li>
         <li>Elige <b>Instalar en Eri</b>, permite abrir la aplicación y confirma la instalación en ella.</li>
         <li>Si tu versión no admite el enlace, pulsa la flecha de descarga. En Eri, abre <b>Extensiones → Importar archivo JavaScript → Elegir archivo</b>, revisa el código y pulsa <b>Instalar</b>.</li>
