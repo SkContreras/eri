@@ -700,6 +700,30 @@ class _SettingsPageState extends State<SettingsPage> {
             ).name,
             applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeAnime4K, value),
           ),
+        if (Platform.isLinux || Platform.isWindows)
+          SettingsRadiosTile<String>(
+            key: const ValueKey('settings-episode-video-detail'),
+            title: _t('Detalle de vídeo', 'Video detail'),
+            buildSubtitle: () => _t(
+              'Para Alta calidad y Ultra, hasta 1440p a 30 fps. CfL mejora los bordes de color. '
+              'El acabado usa SSIM al reducir o CAS a 2×. ArtCNN sustituye a Anime4K al ampliar '
+              'más de 1,3×. Se aplica al abrir el reproductor.',
+              'For High quality and Ultra, up to 1440p at 30 fps. CfL refines color edges. '
+              'Finishing uses SSIM on reduction or CAS at 2×. ArtCNN replaces Anime4K '
+              'above 1.3×. Applies when opening the player.',
+            ),
+            itemNameValue: {
+              _t('Estándar', 'Standard'): EpisodeVideoDetail.standard.name,
+              _t('Color · CfL', 'Color · CfL'): EpisodeVideoDetail.chroma.name,
+              _t('Acabado · SSIM o CAS', 'Finish · SSIM or CAS'): EpisodeVideoDetail.perceptual.name,
+              _t('Adaptativo · color y acabado', 'Adaptive · color and finish'): EpisodeVideoDetail.adaptive.name,
+              'ArtCNN C4F16 · experimental': EpisodeVideoDetail.artCnn.name,
+            },
+            buildGroupValue: () => EpisodeVideoDetail.fromSetting(
+              JiruHubStorage.getSetting(SettingKey.episodeVideoDetail),
+            ).name,
+            applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeVideoDetail, value),
+          ),
         SettingsTile(
           title: 'settings.bt-server'.i18n,
           buildSubtitle: () => "settings.bt-server-subtitle".i18n,

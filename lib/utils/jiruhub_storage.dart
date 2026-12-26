@@ -241,6 +241,7 @@ class JiruHubStorage {
     _initSetting(SettingKey.videoPlayer, 'built-in');
     _initSetting(SettingKey.episodeRenderMode, 'auto');
     _initSetting(SettingKey.episodeAnime4K, 'off');
+    _initSetting(SettingKey.episodeVideoDetail, 'standard');
     _initSetting(SettingKey.listMode, "grid");
     _initSetting(SettingKey.keyI, 10.0);
     _initSetting(SettingKey.keyJ, -10.0);
@@ -374,6 +375,7 @@ class SettingKey {
   static const extensionEnabledPrefix = 'ExtensionEnabled:';
   static const videoPlayer = 'VideoPlayer';
   static const episodeRenderMode = 'SameeriEpisodeRenderMode';
+  static const episodeVideoDetail = 'SameeriEpisodeVideoDetail';
   static const episodeAnime4K = 'SameeriEpisodeAnime4K';
   static const databaseVersion = 'DatabaseVersion';
   static const detailSpoilers = 'detailHideSpoilers';

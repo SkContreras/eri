@@ -75,6 +75,9 @@ VideoController createEpisodeVideoController(
           native,
           video,
           preset,
+          detail: EpisodeVideoDetail.fromSetting(
+            JiruHubStorage.getSetting(SettingKey.episodeVideoDetail),
+          ),
           viewport: viewport,
           onNotice: onAnime4KNotice,
         ),

@@ -128,6 +128,7 @@ void main() {
   });
   Future<void> apply(
     EpisodeAnime4K mode, {
+    EpisodeVideoDetail detail = EpisodeVideoDetail.standard,
     AssetBundle? assets,
     EpisodeViewport? viewport,
   }) =>
@@ -135,6 +136,7 @@ void main() {
         player,
         video,
         mode,
+        detail: detail,
         assets: assets,
         viewport: viewport,
         checks: checks.stream,
@@ -787,5 +789,174 @@ void main() {
     await sample(8, 10);
     await sample(10, 10);
     expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+  });
+
+  const yuv = VideoParams(dw: 1280, dh: 720, pixelformat: 'yuv420p');
+  Anime4KPlan detailPlan({
+    VideoParams params = yuv,
+    VideoSize? output = (width: 1920, height: 1080),
+    EpisodeVideoDetail detail = EpisodeVideoDetail.adaptive,
+    EpisodeAnime4K level = EpisodeAnime4K.high,
+    double? fps = 24,
+    bool compressed = false,
+  }) {
+    return planAnime4K(
+      input: (width: 1280, height: 720),
+      output: output,
+      level: level,
+      params: params,
+      compressed: compressed,
+      detail: detail,
+      effectiveFps: fps,
+    );
+  }
+
+  test('optional shaders are packaged for the mpv hooks they require', () async {
+    for (final entry in {
+      'CfL_Lite': 'CHROMA',
+      'ArtCNN_C4F16': 'LUMA',
+      'SSIM_Downscale': 'POSTKERNEL',
+      'CAS': 'SCALED',
+    }.entries) {
+      final source = await rootBundle.loadString('assets/anime4k/${entry.key}.glsl');
+      expect(source, contains('//!HOOK ${entry.value}'));
+      expect(source, isNot(contains('//!COMPUTE')));
+      if (entry.key == 'CAS') expect(source, isNot(contains('//!WIDTH')));
+    }
+    expect(EpisodeVideoDetail.fromSetting('unknown'), EpisodeVideoDetail.standard);
+    expect(EpisodeVideoDetail.fromSetting('adaptive'), EpisodeVideoDetail.adaptive);
+  });
+
+  test('CfL recognises 4:2:0 surfaces only and can run without upscaling', () {
+    final p010 = detailPlan(
+      params: const VideoParams(pixelformat: 'd3d11', hwPixelformat: 'p010le'),
+      output: null,
+    );
+    expect(p010.cfl, isTrue);
+    expect(p010.deband, isFalse);
+    expect(p010.finish, VideoFinish.none);
+    expect(anime4KShaders(p010).first, 'CfL_Lite.glsl');
+    for (final format in ['yuv444p', 'yuv422p', 'rgb24', 'unknown']) {
+      expect(detailPlan(params: VideoParams(pixelformat: format)).cfl, isFalse);
+    }
+    final chroma = detailPlan(detail: EpisodeVideoDetail.chroma);
+    expect(chroma.cfl, isTrue);
+    expect(chroma.finish, VideoFinish.none);
+  });
+
+  test('SSIM corrects a reduction and CAS only sharpens exact 2x', () {
+    final partial = detailPlan();
+    expect(anime4KShaders(partial).last, 'SSIM_Downscale.glsl');
+    expect(anime4KShaders(partial), isNot(contains('CAS.glsl')));
+    expect(anime4KOptions(partial)['dscale'], 'mitchell');
+    final exact = detailPlan(
+      detail: EpisodeVideoDetail.perceptual,
+      output: (width: 2560, height: 1440),
+    );
+    expect(exact.cfl, isFalse);
+    expect(anime4KShaders(exact).last, 'CAS.glsl');
+    expect(anime4KShaders(exact), isNot(contains('SSIM_Downscale.glsl')));
+    expect(anime4KOptions(exact)['dscale'], 'catmull_rom');
+  });
+
+  test('ArtCNN is exclusive and needs strictly more than 1.3x on each axis', () {
+    Anime4KPlan art(VideoSize? out) =>
+        detailPlan(output: out, detail: EpisodeVideoDetail.artCnn);
+    expect(art(null).artCnn, isFalse);
+    expect(art((width: 1664, height: 937)).artCnn, isFalse);
+    expect(art((width: 1665, height: 936)).artCnn, isFalse);
+    final eligible = art((width: 1665, height: 937));
+    expect(anime4KShaders(eligible), ['ArtCNN_C4F16.glsl']);
+    expect(eligible.matchesPasses('ArtCNN C4F16 (Conv2D)'), isFalse);
+    expect(eligible.matchesPasses('ArtCNN C4F16 (Depth-To-Space)'), isTrue);
+  });
+
+  test('extra detail never overrides budget, geometry or source guards', () {
+    for (final plan in [
+      detailPlan(detail: EpisodeVideoDetail.standard),
+      detailPlan(level: EpisodeAnime4K.balanced),
+      detailPlan(params: const VideoParams(pixelformat: 'nv12', gamma: 'hlg')),
+      detailPlan(params: const VideoParams(pixelformat: 'nv12', rotate: 90)),
+      detailPlan(params: const VideoParams(pixelformat: 'nv12', w: 1440)),
+      detailPlan(params: hd),
+      detailPlan(output: (width: 3840, height: 2160)),
+      detailPlan(compressed: true),
+      detailPlan(fps: null),
+      detailPlan(fps: 48),
+    ]) {
+      expect(plan.enhanced, isFalse);
+    }
+  });
+
+  test('sustained pressure removes detail before lowering the base profile',
+      () async {
+    display = const Size(1920, 1080);
+    player.data.change(yuv);
+    player.props.addAll({
+      'container-fps': '24',
+      'dscale': 'bilinear',
+      'vo-passes': '{"fresh":[{"desc":"EriCfL (Upscaling Chroma)","avg":18000000},'
+          '{"desc":"EriSSIM (contrast)","avg":14000000}]}',
+    });
+    await apply(EpisodeAnime4K.high, detail: EpisodeVideoDetail.adaptive);
+    expect(player.shaders, endsWith('SSIM_Downscale.glsl'));
+    expect(player.props['dscale'], 'mitchell');
+    await sample(2, 0);
+    await sample(4, 0);
+    expect(notices, isEmpty);
+    await sample(6, 0);
+    await qualityReduced.future.timeout(const Duration(seconds: 3));
+    expect(player.props['dscale'], 'catmull_rom');
+    expect(player.shaders, isNot(contains('CfL')));
+    expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+    player.props['vo-passes'] = '{"fresh":[{"avg":5000000}]}';
+    await sample(8, 0);
+    expect(video.sizes, [(1920, 1080)]);
+    expect(notices, [Anime4KNotice.reduced]);
+  });
+
+  test('inactive GPU hooks revert once without changing the texture', () async {
+    player.data.change(yuv);
+    player.props.addAll({
+      'container-fps': '24',
+      'vo-passes': '{"fresh":[{"desc":"output","avg":3000000}]}',
+    });
+    await apply(EpisodeAnime4K.high, detail: EpisodeVideoDetail.artCnn);
+    expect(player.shaders, endsWith('ArtCNN_C4F16.glsl'));
+    await sample(2, 0);
+    await sample(4, 0, buffering: true);
+    await sample(6, 0);
+    expect(notices, isEmpty);
+    await sample(8, 0);
+    await qualityReduced.future.timeout(const Duration(seconds: 3));
+    await sample(10, 0);
+    expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+    expect(video.sizes, [(2560, 1440)]);
+    expect(player.writes.where((key) => key == 'glsl-shaders'), hasLength(2));
+  });
+
+  test('a rejected optional chain retries the normal profile only once', () async {
+    player.data.change(yuv);
+    player.props['container-fps'] = '24';
+    player.reject = true;
+    player.onShaderWrite = () => player.reject = false;
+    await apply(EpisodeAnime4K.ultra, detail: EpisodeVideoDetail.adaptive);
+    expect(player.shaders, endsWith('Upscale_CNN_x2_L.glsl'));
+    expect(player.writes.where((key) => key == 'glsl-shaders'), hasLength(2));
+    expect(video.sizes, [(2560, 1440)]);
+    expect(notices, [Anime4KNotice.reduced]);
+  });
+
+  test('overloaded ArtCNN drops to Balanced without stacking models', () async {
+    player.data.change(yuv);
+    player.props['container-fps'] = '24';
+    await apply(EpisodeAnime4K.ultra, detail: EpisodeVideoDetail.artCnn);
+    await sample(2, 0);
+    await sample(4, 5);
+    await sample(6, 10);
+    await qualityReduced.future.timeout(const Duration(seconds: 3));
+    expect(player.shaders, isNot(contains('ArtCNN')));
+    expect(player.shaders, endsWith('Upscale_CNN_x2_S.glsl'));
+    expect(video.sizes, [(2560, 1440)]);
   });
 }
