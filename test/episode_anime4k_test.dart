@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
-import 'package:flutter/services.dart';
 import 'package:flutter/painting.dart' show BoxFit;
-import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
-import 'package:jiruhub/services/media/episode_video_viewport.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
+import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
+import 'package:jiruhub/services/media/episode_video_viewport.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
@@ -44,6 +44,7 @@ class _Player extends Fake implements NativePlayer {
   final writes = <String>[];
   final reads = <String>[];
   final rejected = <String>{};
+  void Function()? onShaderWrite;
 
   @override
   Future<String> getProperty(
@@ -70,6 +71,7 @@ class _Player extends Fake implements NativePlayer {
     writes.add(key);
     if (key == 'glsl-shaders') {
       if (!reject) shaders = value;
+      onShaderWrite?.call();
     } else if (!rejected.contains(key)) {
       props[key] = value;
     }
@@ -678,9 +680,7 @@ void main() {
       () async {
     player.props.addAll({
       'container-fps': '24',
-      'vo-passes/fresh/count': '2',
-      'vo-passes/fresh/0/avg': '19000000',
-      'vo-passes/fresh/1/avg': '13000000',
+      'vo-passes': '{"fresh":[{"avg":19000000},{"avg":13000000}],"redraw":[]}',
       'dither': 'no',
     });
     await apply(EpisodeAnime4K.balanced);
@@ -693,6 +693,7 @@ void main() {
     final lighter = video.changes.stream.first;
     await sample(12, 0);
     await lighter.timeout(const Duration(seconds: 3));
+    expect(player.reads.where((key) => key == 'vo-passes'), hasLength(5));
     expect(player.props['dither'], 'ordered');
     expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
     expect(video.sizes, [(3840, 2160), (null, null)]);
@@ -707,7 +708,7 @@ void main() {
     await sample(2, 0);
     await sample(4, 0);
     await sample(6, 0);
-    expect(player.reads.where((k) => k == 'vo-passes/fresh/count'), hasLength(1));
+    expect(player.reads.where((k) => k == 'vo-passes'), hasLength(1));
     expect(video.sizes, hasLength(1));
   });
 
@@ -721,5 +722,67 @@ void main() {
     expect(player.shaders, 'custom.glsl');
     expect(video.sizes.last, (null, null));
     expect(checks.hasListener, isFalse);
+  });
+
+  test('redraw timings and malformed averages never trigger a false reduction',
+      () async {
+    player.props.addAll({
+      'container-fps': '24',
+      'vo-passes': '{"fresh":[{"avg":1000000}],"redraw":[{"avg":99000000}]}',
+    });
+    await apply(EpisodeAnime4K.high);
+    for (final second in [2, 4, 6]) {
+      await sample(second, 0);
+    }
+    player.props['vo-passes'] = '{"fresh":[{"avg":99000000},{"avg":-1}]}';
+    await sample(8, 0);
+    await sample(10, 0);
+    player.props['vo-passes'] = 'unsupported';
+    await sample(12, 0);
+    await sample(14, 0);
+    expect(player.reads.where((key) => key == 'vo-passes'), hasLength(6));
+    expect(notices, isEmpty);
+    expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+    expect(video.sizes, hasLength(1));
+  });
+
+  test('a source replaced during a shader write can return to its prior plan',
+      () async {
+    await apply(EpisodeAnime4K.high);
+    final original = player.shaders;
+    final restored = Completer<void>();
+    player.onShaderWrite = () {
+      if (player.shaders == original) {
+        if (!restored.isCompleted) restored.complete();
+      } else {
+        player.data.change(fullHD);
+      }
+    };
+    player.data.change(hd);
+    await restored.future.timeout(const Duration(seconds: 3));
+    await pumpEventQueue();
+    expect(player.shaders, original);
+    expect(video.sizes, [(3840, 2160)]);
+    expect(notices, isEmpty);
+  });
+
+  test('Ultra drops to High without replacing an unchanged texture', () async {
+    await apply(EpisodeAnime4K.ultra);
+    final reduced = Completer<void>();
+    player.onShaderWrite = () {
+      if (player.shaders.endsWith('Upscale_CNN_x2_M.glsl') && !reduced.isCompleted) {
+        reduced.complete();
+      }
+    };
+    await sample(2, 0);
+    await sample(4, 5);
+    await sample(6, 10);
+    await reduced.future.timeout(const Duration(seconds: 3));
+    await pumpEventQueue();
+    expect(video.sizes, [(3840, 2160)]);
+    expect(notices, [Anime4KNotice.reduced]);
+    await sample(8, 10);
+    await sample(10, 10);
+    expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
   });
 }

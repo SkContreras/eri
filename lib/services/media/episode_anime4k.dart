@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher, Size;
@@ -155,6 +156,9 @@ class _Session {
   final _paths = <String, String>{};
   String? _installed;
   Anime4KPlan? _active;
+  // A source can change during a property write and then return to the
+  // previous dimensions. Reconcile any partially installed chain as well.
+  bool _reconcile = false;
   bool _waitingForTexture = false;
   bool _closed = false;
   bool get _stopped => _closed || native.disposed;
@@ -247,20 +251,31 @@ class _Session {
         state.buffering || state.completed || state.position <= Duration.zero) {
       return null;
     }
-    const key = 'vo-passes/fresh';
-    final count = (await _number('$key/count'))?.toInt();
-    if (count == null || count > 64) {
+    // MPV_FORMAT_STRING serializes a node as JSON. Query once, as each
+    // per-pass property call would ask the VO to rebuild the entire report.
+    try {
+      final raw = await _read('vo-passes');
+      if (raw.isEmpty || raw.length > 262144) {
+        _timingsUnavailable = true;
+        return null;
+      }
+      final report = jsonDecode(raw);
+      final passes = report is Map ? report['fresh'] : null;
+      if (passes is! List || passes.length > 64) {
+        _timingsUnavailable = true;
+        return null;
+      }
+      var totalNs = 0.0;
+      for (final pass in passes) {
+        final avg = pass is Map ? pass['avg'] : null;
+        if (avg is! num || !avg.isFinite || avg < 0) return null;
+        totalNs += avg;
+      }
+      return totalNs > 0 ? totalNs * fps * state.rate / 1e9 : null;
+    } catch (_) {
       _timingsUnavailable = true;
       return null;
     }
-    if (count <= 0) return null;
-    var totalNs = 0.0;
-    for (var i = 0; i < count; i++) {
-      final avg = await _number('$key/$i/avg');
-      if (avg == null || avg < 0) return null;
-      totalNs += avg;
-    }
-    return totalNs > 0 ? totalNs * fps * state.rate / 1e9 : null;
   }
 
   VideoTrack _track(VideoParams params) {
@@ -308,7 +323,10 @@ class _Session {
       _sourceFps = await _number('container-fps');
       if (_stale(params)) return;
     }
-    final reported = track.fps ?? _sourceFps;
+    final trackFps = track.fps;
+    final reported = trackFps != null && trackFps >= 1 && trackFps <= 240
+        ? trackFps
+        : _sourceFps;
     final fps = reported != null && reported >= 1 && reported <= 240
         ? reported
         : null;
@@ -328,8 +346,11 @@ class _Session {
     );
     // The periodic checker can run in the middle of a resize. Only use
     // settled bounds, but never postpone a source/format transition.
-    if (_resize != null && _active?.input == size && _active != plan) return;
-    if (plan != _active) return _apply(plan, params);
+    if (_resize != null && _active?.input == size &&
+        _active?.output != plan.output && _active?.level == level) {
+      return;
+    }
+    if (plan != _active || _reconcile) return _apply(plan, params);
     if (!check) return;
 
     final rect = video.rect.value;
@@ -349,10 +370,15 @@ class _Session {
     final reason = _playback.sample(native.state, count, sync, load);
     if (reason == null) return;
     if (level != EpisodeAnime4K.light &&
-        (reason == 'sustained frame drops' || reason == 'render budget exceeded')) {
+        (reason == _PlaybackMonitor.drops || reason == _PlaybackMonitor.budget)) {
       // A measured overload lowers the session ceiling, never the setting.
-      // Skip an identical chain (e.g. High -> Balanced at native size).
+      // Skip levels that would repeat the same CNN at this resolution.
       _ceiling = level.lower;
+      if (_ceiling == EpisodeAnime4K.high &&
+          (plan.content == Anime4KContent.denoise ||
+              (output == null && plan.content == Anime4KContent.soft))) {
+        _ceiling = EpisodeAnime4K.balanced;
+      }
       if (_ceiling == EpisodeAnime4K.balanced && output == null) {
         _ceiling = EpisodeAnime4K.light;
       }
@@ -374,6 +400,11 @@ class _Session {
     if (current != (_installed ?? '')) {
       return _disable('existing shader chain');
     }
+    final refreshOptions = _reconcile ||
+        previous?.level != plan.level ||
+        previous?.content != plan.content ||
+        previous?.deband != plan.deband;
+    _reconcile = true;
     if (chain != _installed) {
       await native.setProperty(_key, chain, waitForInitialization: false);
       if (_stopped) return;
@@ -385,9 +416,12 @@ class _Session {
       }
     }
     if (_stale(params)) return;
-    await _options.apply(anime4KOptions(plan));
+    if (refreshOptions) {
+      await _options.apply(anime4KOptions(plan));
+    }
     if (_stale(params)) return;
     _active = plan;
+    _reconcile = false;
     _playback.reset();
     if (output != previous?.output || plan.input != previous?.input) {
       _waitingForTexture = output != null;
@@ -418,6 +452,7 @@ class _Session {
     if (_stopped) return;
     final previous = _active;
     _active = null;
+    _reconcile = false;
     _sampledInput = null;
     _playback.reset();
     try {
@@ -470,6 +505,8 @@ class _Session {
 /// A frozen output can leave mpv's drop counter unchanged. Sample the
 /// playback clock and A/V drift independently of the optional counter.
 class _PlaybackMonitor {
+  static const drops = 'sustained frame drops';
+  static const budget = 'render budget exceeded';
   int? _previous;
   Duration? _position;
   int _drops = 0, _stalls = 0, _drift = 0, _overBudget = 0;
@@ -514,8 +551,8 @@ class _PlaybackMonitor {
         : 0;
     if (_stalls >= 2) return 'playback clock stalled';
     if (_drift >= 2) return 'sustained audio/video desync';
-    if (_drops >= 2) return 'sustained frame drops';
-    if (_overBudget >= 2) return 'render budget exceeded';
+    if (_drops >= 2) return drops;
+    if (_overBudget >= 2) return budget;
     return null;
   }
 }
