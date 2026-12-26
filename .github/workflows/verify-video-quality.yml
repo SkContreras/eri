@@ -15,11 +15,17 @@ jobs:
   shaders:
     runs-on: ubuntu-24.04
     # Keep the classic libmpv GPU path on a reproducible Mesa stack.
-    container: debian:bookworm-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        vo: [gpu, gpu-next]
+        os: [bookworm, trixie]
+    container: debian:${{ matrix.os }}-slim
     timeout-minutes: 12
     env:
       DEBIAN_FRONTEND: noninteractive
       ERI_BENCH_XVFB: '1'
+      TEST_VO: ${{ matrix.vo }}
       LP_NUM_THREADS: '1'
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
@@ -45,6 +51,6 @@ jobs:
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py
       - uses: actions/upload-artifact@v7
         with:
-          name: sameeri-video-mesa
+          name: sameeri-video-mesa-${{ strategy.job-index }}
           path: video-results/
           if-no-files-found: error
