@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
+import 'package:jiruhub/services/media/episode_anime4k.dart';
+import 'package:jiruhub/views/pages/watch/video/anime4k_badge.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as paths;
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -802,6 +804,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Timer? saveTimer;
   final _discord = DiscordPlayback();
   bool loading = true, failed = false, closing = false, opened = false;
+  Anime4KStatus _anime4K = anime4KOff;
 
   @override
   void initState() {
@@ -831,7 +834,11 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing || lease.shutdown.isShuttingDown) return;
       final p = player = Player(configuration:const PlayerConfiguration(
         protocolWhitelist:['file','data']));
-      video = createEpisodeVideoController(p, onAnime4KNotice: (notice) {
+      video = createEpisodeVideoController(p, onAnime4KStatus: (status) {
+        if (mounted && !closing && status != _anime4K) {
+          setState(() => _anime4K = status);
+        }
+      }, onAnime4KNotice: (notice) {
         if (!mounted || closing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(downloadsText(context, notice.es, notice.en)),
@@ -913,7 +920,12 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Widget build(BuildContext context) {
     final p = player;
     return Scaffold(backgroundColor: Colors.black, appBar: AppBar(
-      title: Text(widget.entry.title + ' · ' + widget.entry.episode)),
+      title: Row(children: [
+        Expanded(child: Text('${widget.entry.title} · ${widget.entry.episode}',
+            overflow: TextOverflow.ellipsis)),
+        if (!failed && !loading && (Platform.isWindows || Platform.isLinux))
+          Flexible(child: Anime4KBadge(status: _anime4K)),
+      ])),
       body: failed ? Center(child: Text(downloadsText(context, 'No se pudo reproducir el archivo local.', 'Could not play the local file.'),
         style: const TextStyle(color: Colors.white)))
       : loading || p == null || video == null ? const Center(child: CircularProgressIndicator())

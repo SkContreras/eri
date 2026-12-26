@@ -28,6 +28,23 @@ enum EpisodeAnime4K {
 typedef _Size = ({int width, int height});
 typedef _Plan = ({_Size input, _Size? output});
 
+const _detailShader = 'Sameeri_Detail.glsl';
+
+enum Anime4KMode {
+  off,
+  checking,
+  restore,
+  detail,
+  upscale,
+  noGpu,
+  paused,
+  unavailable,
+}
+
+typedef Anime4KStatus = ({Anime4KMode mode, int? height});
+
+const anime4KOff = (mode: Anime4KMode.off, height: null);
+
 enum Anime4KNotice {
   restoreOnly(
     'Anime4K · Solo restauración para esta pantalla',
@@ -94,8 +111,14 @@ Future<void> attachEpisodeAnime4K(
   Stream<void>? checks,
   Size? Function() displaySize = _displaySize,
   void Function(Anime4KNotice)? onNotice,
+  void Function(Anime4KStatus)? onStatus,
 }) async {
-  if (preset == EpisodeAnime4K.off || native.disposed) return;
+  if (native.disposed) return;
+  if (preset == EpisodeAnime4K.off) {
+    onStatus?.call(anime4KOff);
+    return;
+  }
+  onStatus?.call((mode: Anime4KMode.checking, height: null));
   try {
     // Wait for media_kit_video to publish the first non-empty texture ID.
     // Requesting 2x during registration can retire a surface still in use.
@@ -107,6 +130,7 @@ Future<void> attachEpisodeAnime4K(
     final existing = await native.getProperty(_key);
     if (native.disposed) return;
     if (existing.isNotEmpty) {
+      onStatus?.call((mode: Anime4KMode.unavailable, height: null));
       onNotice?.call(Anime4KNotice.unavailable);
       return;
     }
@@ -117,13 +141,17 @@ Future<void> attachEpisodeAnime4K(
       assets ?? rootBundle,
       displaySize,
       onNotice,
+      onStatus,
     );
     native.release.add(session.dispose);
     await session.start(
       checks ?? Stream<void>.periodic(const Duration(seconds: 2)),
     );
   } catch (error) {
-    if (!native.disposed) onNotice?.call(Anime4KNotice.unavailable);
+    if (!native.disposed) {
+      onStatus?.call((mode: Anime4KMode.unavailable, height: null));
+      onNotice?.call(Anime4KNotice.unavailable);
+    }
     logger.warning(
       '[Anime4K] Unavailable (${error.runtimeType}), using original video.',
     );
@@ -140,6 +168,7 @@ class _Session {
     this.assets,
     this.displaySize,
     this.onNotice,
+    this.onStatus,
   );
 
   final NativePlayer native;
@@ -148,6 +177,9 @@ class _Session {
   final AssetBundle assets;
   final Size? Function() displaySize;
   final void Function(Anime4KNotice)? onNotice;
+  final void Function(Anime4KStatus)? onStatus;
+  Anime4KStatus _status = (mode: Anime4KMode.checking, height: null);
+  String? _loadedShaders;
   Anime4KNotice? _lastNotice;
   final _playback = _PlaybackMonitor();
   final _separator = Platform.isWindows ? ';' : ':';
@@ -170,7 +202,34 @@ class _Session {
   Future<String> _read(String key) =>
       native.getProperty(key, waitForInitialization: false);
 
+  void _report(Anime4KMode mode, [int? height]) {
+    final status = (mode: mode, height: height);
+    if (_stopped || _status == status) return;
+    _status = status;
+    onStatus?.call(status);
+  }
+
+  // A requested preset does not imply that the new surface exists yet.
+  bool _confirmTexture(_Plan plan) {
+    final target = plan.output ?? plan.input;
+    final rect = video.rect.value;
+    if (rect?.width != target.width || rect?.height != target.height) {
+      _report(Anime4KMode.checking);
+      return false;
+    }
+    final mode = plan.output != null
+        ? Anime4KMode.upscale
+        : preset == EpisodeAnime4K.high
+        ? Anime4KMode.detail
+        : Anime4KMode.restore;
+    _report(mode, target.height);
+    return true;
+  }
+
   void _notify(Anime4KNotice? value) {
+    if (value == Anime4KNotice.noGpu) _report(Anime4KMode.noGpu);
+    if (value == Anime4KNotice.unavailable) _report(Anime4KMode.unavailable);
+    if (value == Anime4KNotice.performance) _report(Anime4KMode.paused);
     if (_stopped || value == _lastNotice) return;
     _lastNotice = value;
     if (value != null) onNotice?.call(value);
@@ -199,7 +258,10 @@ class _Session {
       throw const FormatException('Invalid shader path');
     }
     final files = <String>[];
-    for (final name in preset.shaders) {
+    for (final name in [
+      ...preset.shaders,
+      if (preset == EpisodeAnime4K.high) _detailShader,
+    ]) {
       final data = await assets.load('assets/anime4k/$name');
       final file = File(p.join(dir.path, name));
       await file.writeAsBytes(
@@ -215,6 +277,7 @@ class _Session {
     // stop() and open() publish empty parameters. The last texture may be
     // retiring. Do not ask Windows to resize it during this transition.
     if ((params.dw ?? 0) <= 0 || (params.dh ?? 0) <= 0) {
+      _report(Anime4KMode.checking);
       _playback.reset();
       return;
     }
@@ -243,10 +306,15 @@ class _Session {
       return; // The decoder may still be starting. Retry on a later sample.
     }
     if (plan == _active) {
+      if (await _read(_key) != _loadedShaders) {
+        // Never erase a replacement shader chain set elsewhere.
+        _loadedShaders = null;
+        return _disable('shader chain changed');
+      }
+      if (_stopped || native.state.videoParams != params) return;
+      final ready = _confirmTexture(plan);
       if (!check) return;
-      final rect = video.rect.value;
-      if (output != null &&
-          (rect?.width != output.width || rect?.height != output.height)) {
+      if (output != null && !ready) {
         // setSize completes before Flutter receives the resized texture.
         // A periodic check can coincide with an adaptive stream switch.
         if (_waitingForTexture) {
@@ -266,11 +334,19 @@ class _Session {
     }
 
     final previous = _active;
+    _report(Anime4KMode.checking);
     if (previous == null || (previous.output == null) != (output == null)) {
       final files = _paths ??= await _copyShaders();
-      final paths = output == null ? files.take(1) : files;
+      final paths = [
+        files.first,
+        if (output != null)
+          files[1]
+        else if (preset == EpisodeAnime4K.high)
+          files.last,
+      ];
       if (_stopped || native.state.videoParams != params) return;
-      if (previous == null && (await _read(_key)).isNotEmpty) {
+      if (await _read(_key) != (_loadedShaders ?? '')) {
+        _loadedShaders = null;
         return _disable('existing shader chain');
       }
       if (_stopped || native.state.videoParams != params) return;
@@ -283,8 +359,9 @@ class _Session {
       _active = plan;
       // NativePlayer.setProperty does not return mpv's error code.
       final loaded = await _read(_key);
+      _loadedShaders = loaded;
       if (!paths.every(loaded.contains) ||
-          (output == null && files.skip(1).any(loaded.contains))) {
+          files.where((file) => !paths.contains(file)).any(loaded.contains)) {
         return _disable('shader list rejected');
       }
     }
@@ -304,8 +381,12 @@ class _Session {
     } else if (previous?.output != null) {
       await video.setSize();
     }
+    if (_stopped || native.state.videoParams != params) return;
+    _confirmTexture(plan);
     _notify(
-      preset.upscale && output == null ? Anime4KNotice.restoreOnly : null,
+      preset == EpisodeAnime4K.balanced && output == null
+          ? Anime4KNotice.restoreOnly
+          : null,
     );
     final target = output ?? size;
     logger.info(
@@ -319,8 +400,13 @@ class _Session {
     _active = null;
     _playback.reset();
     try {
-      await native.setProperty(_key, '', waitForInitialization: false);
+      if (_loadedShaders != null &&
+          await _read(_key) == _loadedShaders &&
+          !_stopped) {
+        await native.setProperty(_key, '', waitForInitialization: false);
+      }
     } finally {
+      _loadedShaders = null;
       if (active.output != null &&
           !_stopped &&
           (native.state.videoParams.dw ?? 0) > 0) {

@@ -93,12 +93,15 @@ void main() {
   late StreamController<void> checks;
   late Size? display;
   late List<Anime4KNotice> notices;
+  late List<Anime4KStatus> states;
   setUp(() {
     display = const Size(3840, 2160);
     notices = [];
+    states = [];
     checks = StreamController<void>.broadcast();
     player = _Player();
     video = _Video();
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
     player.data.change(fullHD);
   });
   tearDown(() async {
@@ -118,6 +121,7 @@ void main() {
         checks: checks.stream,
         displaySize: () => display,
         onNotice: notices.add,
+        onStatus: states.add,
       );
 
   Future<void> sample(
@@ -137,6 +141,11 @@ void main() {
   }
 
   test('the Flutter bundle contains the expected mpv shaders', () async {
+    final detail = await rootBundle.loadString(
+      'assets/anime4k/Sameeri_Detail.glsl',
+    );
+    expect(detail, contains('//!HOOK MAIN'));
+    expect(detail, contains('//!BIND HOOKED'));
     for (final file in EpisodeAnime4K.values.expand((e) => e.shaders).toSet()) {
       final source = await rootBundle.loadString('assets/anime4k/$file');
       expect(source, contains('//!HOOK MAIN'));
@@ -159,10 +168,12 @@ void main() {
       expect(EpisodeAnime4K.fromSetting(null), EpisodeAnime4K.off);
       expect(EpisodeAnime4K.fromSetting('unknown'), EpisodeAnime4K.off);
       await apply(EpisodeAnime4K.off);
+      expect(states, [anime4KOff]);
       expect(player.shaders, isEmpty);
       player.shaders = 'custom.glsl';
       await apply(EpisodeAnime4K.high);
       expect(player.shaders, 'custom.glsl');
+      expect(states.last.mode, Anime4KMode.unavailable);
       expect(video.sizes, isEmpty);
       expect(player.release, isEmpty);
     },
@@ -202,25 +213,38 @@ void main() {
 
   test('Light restores without changing the texture size', () async {
     await apply(EpisodeAnime4K.light);
+    expect(states.last, (mode: Anime4KMode.restore, height: 1080));
     expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
     expect(video.sizes, isEmpty);
     expect(notices, isEmpty);
   });
 
   test(
-    'a 1080p display restores 1080p without resizing or repeating notices',
+    'High enhances native 1080p and replaces Detail with Upscale for 720p',
     () async {
       display = const Size(1920, 1080);
       await apply(EpisodeAnime4K.high);
       await sample(2, 0);
       await sample(4, 0);
       expect(video.sizes, isEmpty);
-      expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
-      expect(notices, [Anime4KNotice.restoreOnly]);
+      expect(
+        player.shaders.split(Platform.isWindows ? ';' : ':').map(p.basename),
+        ['Anime4K_Restore_CNN_M.glsl', 'Sameeri_Detail.glsl'],
+      );
+      expect(notices, isEmpty);
+      expect(states.map((s) => s.mode), [
+        Anime4KMode.checking,
+        Anime4KMode.detail,
+      ]);
+      expect(states.last.height, 1080);
       final next = video.changes.stream.first;
       player.data.change(hd);
       expect(await next.timeout(const Duration(seconds: 2)), (1920, 1080));
+      // The stream reports the resize before the setSize future resumes.
+      await pumpEventQueue();
       expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+      expect(player.shaders, isNot(contains('Sameeri_Detail')));
+      expect(states.last, (mode: Anime4KMode.upscale, height: 1080));
     },
   );
 
@@ -251,7 +275,7 @@ void main() {
     'unknown display and exactly 1.2x on either axis never load Upscale',
     () async {
       display = null;
-      await apply(EpisodeAnime4K.high);
+      await apply(EpisodeAnime4K.balanced);
       expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
       display = const Size(2304, 2160);
       await sample(2, 0);
@@ -262,7 +286,7 @@ void main() {
       display = const Size(2320, 1305);
       await sample(6, 0);
       expect(video.sizes, [(2320, 1305)]);
-      expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+      expect(player.shaders, endsWith('Upscale_CNN_x2_S.glsl'));
     },
   );
 
@@ -284,7 +308,7 @@ void main() {
     () async {
       display = const Size(1920, 1080);
       player.data.change(const VideoParams(dw: 1280, dh: 720, w: 1600, h: 720));
-      await apply(EpisodeAnime4K.high);
+      await apply(EpisodeAnime4K.balanced);
       expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
       expect(video.sizes, isEmpty);
       expect(notices, [Anime4KNotice.restoreOnly]);
@@ -296,6 +320,7 @@ void main() {
     final shaders = player.shaders;
     player.data.change(const VideoParams());
     await sample(0, 0, playing: false);
+    expect(states.last.mode, Anime4KMode.checking);
     expect(video.sizes, [(3840, 2160)]);
     expect(player.shaders, shaders);
     player.data.change(fullHD);
@@ -307,6 +332,25 @@ void main() {
     await player.release.single();
     expect(video.sizes, hasLength(1));
   });
+
+  test(
+    'the status follows the confirmed texture and preserves an external chain',
+    () async {
+      await apply(EpisodeAnime4K.high);
+      expect(states.last, (mode: Anime4KMode.upscale, height: 2160));
+      video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+      await sample(2, 0);
+      expect(states.last.mode, Anime4KMode.checking);
+      video.rect.value = const Rect.fromLTWH(0, 0, 3840, 2160);
+      await sample(4, 0);
+      expect(states.last.mode, Anime4KMode.upscale);
+      player.shaders = 'other.glsl';
+      await sample(6, 0);
+      expect(states.last.mode, Anime4KMode.unavailable);
+      expect(player.shaders, 'other.glsl');
+      expect(checks.hasListener, isFalse);
+    },
+  );
 
   test(
     'each shader is copied byte-for-byte and removed when the player closes',
@@ -347,6 +391,7 @@ void main() {
       expect(player.shaders, isEmpty);
       expect(video.sizes.last, (null, null));
       expect(notices, [Anime4KNotice.noGpu]);
+      expect(states.last.mode, Anime4KMode.noGpu);
       player.decoder = 'd3d11va-copy';
       await sample(6, 0);
       expect(checks.hasListener, isFalse);
@@ -363,6 +408,7 @@ void main() {
     expect(player.shaders, isEmpty);
     expect(video.sizes.last, (null, null));
     expect(notices, [Anime4KNotice.unavailable]);
+    expect(states.last.mode, Anime4KMode.unavailable);
     expect(checks.hasListener, isFalse);
   });
 
@@ -376,6 +422,7 @@ void main() {
       await sample(2, null);
       expect(player.shaders, isEmpty);
       expect(notices, [Anime4KNotice.performance]);
+      expect(states.last.mode, Anime4KMode.paused);
       expect(video.sizes, [(3840, 2160), (null, null)]);
       expect(checks.hasListener, isFalse);
       expect(player.data.watchingVideo, isFalse);

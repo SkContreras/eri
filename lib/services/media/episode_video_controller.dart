@@ -28,6 +28,7 @@ bool _detectWindowsHardware() {
 VideoController createEpisodeVideoController(
   Player player, {
   void Function(Anime4KNotice)? onAnime4KNotice,
+  void Function(Anime4KStatus)? onAnime4KStatus,
 }) {
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
   final mode = resolveEpisodeRenderMode(
@@ -60,17 +61,28 @@ VideoController createEpisodeVideoController(
     final preset = EpisodeAnime4K.fromSetting(
       JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
     );
-    if (preset == EpisodeAnime4K.off) return video;
+    logger.info('[Anime4K] requested=${preset.name}');
+    if (preset == EpisodeAnime4K.off) {
+      onAnime4KStatus?.call(anime4KOff);
+      return video;
+    }
     if (hardware &&
         (!Platform.isWindows || _windowsHasHardware) &&
         (!Platform.isLinux ||
             Platform.environment['LIBGL_ALWAYS_SOFTWARE'] != '1')) {
       unawaited(
-        attachEpisodeAnime4K(native, video, preset, onNotice: onAnime4KNotice),
+        attachEpisodeAnime4K(
+          native,
+          video,
+          preset,
+          onNotice: onAnime4KNotice,
+          onStatus: onAnime4KStatus,
+        ),
       );
-    } else if (onAnime4KNotice != null) {
+    } else {
+      onAnime4KStatus?.call((mode: Anime4KMode.noGpu, height: null));
       video.waitUntilFirstFrameRendered.then((_) {
-        if (!native.disposed) onAnime4KNotice(Anime4KNotice.noGpu);
+        if (!native.disposed) onAnime4KNotice?.call(Anime4KNotice.noGpu);
       }).ignore();
     }
   }

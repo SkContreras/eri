@@ -55,6 +55,7 @@ import 'package:jiruhub/services/media/episode_web_session.dart';
 import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
+import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'package:jiruhub/services/media/torrent_lease.dart';
@@ -514,8 +515,12 @@ class VideoPlayerController extends GetxController {
       await openBrowserPlayback();
     }
   }
+  final anime4KStatus = Rx<Anime4KStatus>(anime4KOff);
   late final videoController = createEpisodeVideoController(
     player,
+    onAnime4KStatus: (status) {
+      if (!_closing && playbackLease.isActive) anime4KStatus.value = status;
+    },
     onAnime4KNotice: (notice) {
       if (_closing || !playbackLease.isActive) return;
       final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';

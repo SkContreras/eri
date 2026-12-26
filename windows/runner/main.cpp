@@ -25,10 +25,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::SetEnvironmentVariableW(L"SAMEERI_MSIX", packaged ? L"1" : nullptr);
 
   flutter::DartProject project(L"data");
-  // media_kit_video replaces DXGI shared textures when the output changes
-  // size. Use Skia for the Windows compositor to avoid stale frames and
-  // engine aborts during that handoff. mpv still uses the selected GPU path.
-  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+  // Keep Flutter's default compositor on a physical GPU. The video plugin
+  // owns the lifetime of its DXGI textures independently of the UI backend.
+  if (!SameeriHasHardwareVideoAdapter()) {
+    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+  }
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

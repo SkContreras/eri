@@ -682,10 +682,10 @@ class _SettingsPageState extends State<SettingsPage> {
             title: 'Anime4K',
             buildSubtitle: () => _t(
               'Mejora los contornos al abrir el reproductor interno con GPU. '
-              'Escala hasta 2× según la pantalla. Si no hay margen suficiente, solo restaura los contornos. '
+              'Escala hasta 2× según la pantalla. En 1080p sin reescalado, Alta calidad añade nitidez a los contornos. '
               'Si la reproducción pierde fluidez, Eri vuelve al vídeo original.',
               'Enhance lines when opening the built-in player with GPU rendering. '
-              'Scales up to 2× to fit the display, or only restores lines if there is too little room. '
+              'Scales up to 2× to fit the display. At native 1080p, High quality also sharpens lines. '
               'Playback issues switch the player back to the original video.',
             ),
             itemNameValue: {

@@ -41,7 +41,7 @@ ASSET_TYPES = {
 ANIME4K_SHADERS = {
     'data/flutter_assets/assets/anime4k/Anime4K_' + name + '.glsl'
     for name in ('Restore_CNN_S', 'Restore_CNN_M', 'Upscale_CNN_x2_S', 'Upscale_CNN_x2_M')
-}
+} | {'data/flutter_assets/assets/anime4k/Sameeri_Detail.glsl'}
 
 
 def package_version(version):

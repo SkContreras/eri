@@ -1,4 +1,5 @@
 import 'server_choice_panel.dart';
+import 'anime4k_badge.dart';
 import 'package:flutter/material.dart' as material;
 import 'dart:async';
 import 'package:jiruhub/services/media/episode_engines.dart';
@@ -377,6 +378,13 @@ class _HeaderState extends State<_Header> {
                     ),
                   ],
                 ),
+              ),
+            ),
+            Flexible(
+              fit: FlexFit.loose,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Obx(() => Anime4KBadge(status: widget.controller.anime4KStatus.value)),
               ),
             ),
             if (widget.controller.episodeDiscussion != null)
