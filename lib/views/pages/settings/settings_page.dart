@@ -681,18 +681,19 @@ class _SettingsPageState extends State<SettingsPage> {
             key: const ValueKey('settings-episode-anime4k'),
             title: 'Anime4K',
             buildSubtitle: () => _t(
-              'Mejora los contornos al abrir el reproductor interno con GPU. '
-              'Escala hasta 2× según la pantalla. Si no hay margen suficiente, solo restaura los contornos. '
-              'Si la reproducción pierde fluidez, Eri vuelve al vídeo original.',
-              'Enhance lines when opening the built-in player with GPU rendering. '
-              'Scales up to 2× to fit the display, or only restores lines if there is too little room. '
-              'Playback issues switch the player back to the original video.',
+              'Al abrir un episodio, Eri mejora los contornos y degradados con la GPU. '
+              'Adapta el escalado al espacio del vídeo y reduce la carga si pierde fluidez. '
+              'Ultra requiere más potencia.',
+              'When opening an episode, Eri improves lines and gradients with the GPU. '
+              'Scaling follows the video area and quality adapts to keep playback smooth. '
+              'Ultra needs a faster GPU.',
             ),
             itemNameValue: {
               _t('Desactivado', 'Off'): EpisodeAnime4K.off.name,
               _t('Ligero · solo restaurar', 'Light · restore only'): EpisodeAnime4K.light.name,
               _t('Equilibrado · hasta 2×', 'Balanced · up to 2×'): EpisodeAnime4K.balanced.name,
               _t('Alta calidad · hasta 2×', 'High quality · up to 2×'): EpisodeAnime4K.high.name,
+              _t('Ultra · hasta 2×', 'Ultra · up to 2×'): EpisodeAnime4K.ultra.name,
             },
             buildGroupValue: () => EpisodeAnime4K.fromSetting(
               JiruHubStorage.getSetting(SettingKey.episodeAnime4K),

@@ -801,6 +801,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   StreamSubscription<String>? errors;
   Timer? saveTimer;
   final _discord = DiscordPlayback();
+  final _viewport = EpisodeViewport();
   bool loading = true, failed = false, closing = false, opened = false;
 
   @override
@@ -831,7 +832,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing || lease.shutdown.isShuttingDown) return;
       final p = player = Player(configuration:const PlayerConfiguration(
         protocolWhitelist:['file','data']));
-      video = createEpisodeVideoController(p, onAnime4KNotice: (notice) {
+      video = createEpisodeVideoController(p, viewport: _viewport, onAnime4KNotice: (notice) {
         if (!mounted || closing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(downloadsText(context, notice.es, notice.en)),
@@ -918,7 +919,10 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         style: const TextStyle(color: Colors.white)))
       : loading || p == null || video == null ? const Center(child: CircularProgressIndicator())
       : Column(children: [
-        Expanded(child: Video(controller: video!, controls: (_) => const SizedBox.shrink())),
+        Expanded(child: EpisodeVideoSurface(
+          viewport: _viewport,
+          child: Video(controller: video!, controls: (_) => const SizedBox.shrink()),
+        )),
         StreamBuilder<Duration>(stream: p.stream.position, initialData: p.state.position,
           builder: (context, snapshot) {
             final duration = p.state.duration.inMilliseconds;

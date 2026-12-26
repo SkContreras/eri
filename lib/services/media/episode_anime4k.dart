@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher, Size;
@@ -9,29 +10,16 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 
-/// The shader order matters: restore lines at the input resolution first.
-enum EpisodeAnime4K {
-  off([]),
-  light(['Anime4K_Restore_CNN_S.glsl']),
-  balanced(['Anime4K_Restore_CNN_M.glsl', 'Anime4K_Upscale_CNN_x2_S.glsl']),
-  high(['Anime4K_Restore_CNN_M.glsl', 'Anime4K_Upscale_CNN_x2_M.glsl']);
+import 'episode_anime4k_policy.dart';
+import 'episode_mpv_options.dart';
+import 'episode_video_viewport.dart';
 
-  const EpisodeAnime4K(this.shaders);
-  final List<String> shaders;
-
-  static EpisodeAnime4K fromSetting(Object? value) =>
-      values.firstWhere((preset) => preset.name == value, orElse: () => off);
-
-  bool get upscale => this == balanced || this == high;
-}
-
-typedef _Size = ({int width, int height});
-typedef _Plan = ({_Size input, _Size? output});
+export 'episode_anime4k_policy.dart' show EpisodeAnime4K;
 
 enum Anime4KNotice {
   restoreOnly(
-    'Anime4K · Solo restauración para esta pantalla',
-    'Anime4K · Restore only for this display',
+    'Anime4K · Solo restauración para este tamaño',
+    'Anime4K · Restore only at this size',
   ),
   unavailable(
     'Anime4K no disponible · Vídeo original',
@@ -40,6 +28,10 @@ enum Anime4KNotice {
   noGpu(
     'Anime4K inactivo · Sin aceleración de vídeo',
     'Anime4K inactive · No video acceleration',
+  ),
+  reduced(
+    'Anime4K · Calidad ajustada para mantener la fluidez',
+    'Anime4K · Quality adjusted for smoother playback',
   ),
   performance(
     'Anime4K desactivado para mantener la reproducción fluida',
@@ -53,12 +45,11 @@ enum Anime4KNotice {
 
 Size? _displaySize() => PlatformDispatcher.instance.implicitView?.display.size;
 
-// Display.size is in physical pixels, independent of DPI scaling and window
-// size. Both shader WHEN conditions are strictly greater than 1.200.
-_Size? _fitOutput(_Size source, VideoParams params, Size? display) {
+// Both shader WHEN conditions require strictly more than 1.200 in each axis.
+VideoSize? _fitOutput(VideoSize source, VideoParams params, Size? display) {
   if (display == null || display.isEmpty || !display.isFinite) return null;
-  final w = math.min(source.width * 2, display.width.floor());
-  final h = math.min(source.height * 2, display.height.floor());
+  final w = math.min(source.width * 2, display.width.round());
+  final h = math.min(source.height * 2, display.height.round());
   final width = math.min(w, (source.width * h / source.height).round());
   final height = math.min(h, (source.height * w / source.width).round());
   // Anamorphic sources can have a wider coded MAIN plane than their
@@ -75,7 +66,7 @@ _Size? _fitOutput(_Size source, VideoParams params, Size? display) {
 
 // Use display dimensions, preserving the source aspect ratio and rotation.
 // Avoid doubling a 1440p/4K input or allocating an oversized intermediate.
-_Size? _anime4KInput(VideoParams params) {
+VideoSize? _anime4KInput(VideoParams params) {
   final w = params.dw ?? 0, h = params.dh ?? 0;
   bool fits(int x, int y) =>
       x > 0 && y > 0 && ((x <= 1920 && y <= 1080) || (x <= 1080 && y <= 1920));
@@ -93,6 +84,7 @@ Future<void> attachEpisodeAnime4K(
   AssetBundle? assets,
   Stream<void>? checks,
   Size? Function() displaySize = _displaySize,
+  EpisodeViewport? viewport,
   void Function(Anime4KNotice)? onNotice,
 }) async {
   if (preset == EpisodeAnime4K.off || native.disposed) return;
@@ -116,6 +108,7 @@ Future<void> attachEpisodeAnime4K(
       preset,
       assets ?? rootBundle,
       displaySize,
+      viewport,
       onNotice,
     );
     native.release.add(session.dispose);
@@ -139,6 +132,7 @@ class _Session {
     this.preset,
     this.assets,
     this.displaySize,
+    this.viewport,
     this.onNotice,
   );
 
@@ -147,13 +141,24 @@ class _Session {
   final EpisodeAnime4K preset;
   final AssetBundle assets;
   final Size? Function() displaySize;
+  final EpisodeViewport? viewport;
+  late final _options = EpisodeMpvOptions(native);
+  late EpisodeAnime4K _ceiling = preset;
+  Timer? _resize;
+  VideoSize? _sampledInput;
+  double? _sourceFps;
+  bool _timingsUnavailable = false;
   final void Function(Anime4KNotice)? onNotice;
   Anime4KNotice? _lastNotice;
   final _playback = _PlaybackMonitor();
   final _separator = Platform.isWindows ? ';' : ':';
   Directory? _directory;
-  List<String>? _paths;
-  _Plan? _active;
+  final _paths = <String, String>{};
+  String? _installed;
+  Anime4KPlan? _active;
+  // A source can change during a property write and then return to the
+  // previous dimensions. Reconcile any partially installed chain as well.
+  bool _reconcile = false;
   bool _waitingForTexture = false;
   bool _closed = false;
   bool get _stopped => _closed || native.disposed;
@@ -162,9 +167,24 @@ class _Session {
   late final StreamSubscription<void> _checks;
 
   Future<void> start(Stream<void> checks) {
+    viewport?.onChanged = _viewportChanged;
     _params = native.stream.videoParams.listen((_) => _schedule());
     _checks = checks.listen((_) => _schedule(check: true));
     return _schedule();
+  }
+
+  void _viewportChanged() {
+    // Avoid reallocating native surfaces on every frame of a window drag.
+    _resize?.cancel();
+    _resize = Timer(const Duration(milliseconds: 240), () {
+      _resize = null;
+      if (!_stopped) unawaited(_schedule());
+    });
+  }
+
+  void _detachViewport() {
+    viewport?.onChanged = null;
+    _resize?.cancel();
   }
 
   Future<String> _read(String key) =>
@@ -191,139 +211,260 @@ class _Session {
     });
   }
 
-  Future<List<String>> _copyShaders() async {
-    final dir = _directory = await Directory.systemTemp.createTemp(
+  Future<String> _shaderPath(String name) async {
+    final cached = _paths[name];
+    if (cached != null) return cached;
+    final dir = _directory!;
+    final data = await assets.load('assets/anime4k/$name');
+    final file = File(p.join(dir.path, name));
+    await file.writeAsBytes(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    return _paths[name] = file.path;
+  }
+
+  Future<String> _chain(Anime4KPlan plan) async {
+    final dir = _directory ??= await Directory.systemTemp.createTemp(
       'sameeri-anime4k-',
     );
     if (dir.path.contains(_separator)) {
       throw const FormatException('Invalid shader path');
     }
-    final files = <String>[];
-    for (final name in preset.shaders) {
-      final data = await assets.load('assets/anime4k/$name');
-      final file = File(p.join(dir.path, name));
-      await file.writeAsBytes(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-      );
-      files.add(file.path);
-    }
-    return files;
+    final files = await Future.wait(anime4KShaders(plan).map(_shaderPath));
+    return files.join(_separator);
   }
+
+  Future<double?> _number(String key) async {
+    if (_stopped) return null;
+    try {
+      final value = double.tryParse(await _read(key));
+      return value != null && value.isFinite ? value : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Some libmpv builds expose no render timings at all. Stop querying
+  /// those builds and continue to use the independent real playback signals.
+  Future<double?> _gpuLoad(double? fps, PlayerState state) async {
+    if (_timingsUnavailable || fps == null || !state.playing ||
+        state.buffering || state.completed || state.position <= Duration.zero) {
+      return null;
+    }
+    // MPV_FORMAT_STRING serializes a node as JSON. Query once, as each
+    // per-pass property call would ask the VO to rebuild the entire report.
+    try {
+      final raw = await _read('vo-passes');
+      if (raw.isEmpty || raw.length > 262144) {
+        _timingsUnavailable = true;
+        return null;
+      }
+      final report = jsonDecode(raw);
+      final passes = report is Map ? report['fresh'] : null;
+      if (passes is! List || passes.length > 64) {
+        _timingsUnavailable = true;
+        return null;
+      }
+      var totalNs = 0.0;
+      for (final pass in passes) {
+        final avg = pass is Map ? pass['avg'] : null;
+        if (avg is! num || !avg.isFinite || avg < 0) return null;
+        totalNs += avg;
+      }
+      return totalNs > 0 ? totalNs * fps * state.rate / 1e9 : null;
+    } catch (_) {
+      _timingsUnavailable = true;
+      return null;
+    }
+  }
+
+  VideoTrack _track(VideoParams params) {
+    final current = native.state.track.video;
+    if (current.id != 'auto') return current;
+    final matches = native.state.tracks.video.where(
+      (t) => t.id != 'auto' && t.id != 'no' &&
+          t.w == (params.w ?? params.dw) && t.h == (params.h ?? params.dh),
+    );
+    return matches.length == 1 ? matches.first : current;
+  }
+
+  bool _stale(VideoParams params) =>
+      _stopped || native.state.videoParams != params;
 
   Future<void> _update(bool check) async {
     final params = native.state.videoParams;
-    // stop() and open() publish empty parameters. The last texture may be
-    // retiring. Do not ask Windows to resize it during this transition.
+    // stop() and open() publish empty parameters. Do not resize a surface
+    // while the preceding Windows texture is retiring.
     if ((params.dw ?? 0) <= 0 || (params.dh ?? 0) <= 0) {
+      _sampledInput = null;
       _playback.reset();
       return;
     }
     final size = _anime4KInput(params);
-    if (size == null) {
+    if (size == null || isHdr(params)) {
       await _reset();
       _notify(Anime4KNotice.unavailable);
       return;
     }
-    final output = preset.upscale
-        ? _fitOutput(size, params, displaySize())
-        : null;
-    final plan = (input: size, output: output);
-
-    // A hardware request can silently fall back to software. Require a
-    // confirmed decoder too, even on machines with a physical adapter.
+    if (viewport?.ready == false) return;
     final decoder = await _read('hwdec-current');
-    if (_stopped || native.state.videoParams != params) return;
+    if (_stale(params)) return;
     if (decoder.isEmpty || decoder == 'no' || decoder == 'none') {
-      // Once playback has started, don't toggle between two texture sizes
-      // every time a failing decoder briefly reports hardware again.
       if (_active != null) {
         return _disable('lost hardware acceleration', Anime4KNotice.noGpu);
       }
       if (check) _notify(Anime4KNotice.noGpu);
-      return; // The decoder may still be starting. Retry on a later sample.
-    }
-    if (plan == _active) {
-      if (!check) return;
-      final rect = video.rect.value;
-      if (output != null &&
-          (rect?.width != output.width || rect?.height != output.height)) {
-        // setSize completes before Flutter receives the resized texture.
-        // A periodic check can coincide with an adaptive stream switch.
-        if (_waitingForTexture) {
-          _waitingForTexture = false;
-          return;
-        }
-        return _disable('requested texture unavailable');
-      }
-      _waitingForTexture = false;
-      final count = int.tryParse(await _read('frame-drop-count'));
-      if (_stopped) return;
-      final sync = double.tryParse(await _read('avsync'));
-      if (_stopped) return;
-      final reason = _playback.sample(native.state, count, sync);
-      if (reason != null) await _disable(reason, Anime4KNotice.performance);
       return;
     }
 
-    final previous = _active;
-    if (previous == null || (previous.output == null) != (output == null)) {
-      final files = _paths ??= await _copyShaders();
-      final paths = output == null ? files.take(1) : files;
-      if (_stopped || native.state.videoParams != params) return;
-      if (previous == null && (await _read(_key)).isNotEmpty) {
-        return _disable('existing shader chain');
+    final track = _track(params);
+    if (_sampledInput != size) {
+      _sampledInput = size;
+      _sourceFps = await _number('container-fps');
+      if (_stale(params)) return;
+    }
+    final trackFps = track.fps;
+    final reported = trackFps != null && trackFps >= 1 && trackFps <= 240
+        ? trackFps
+        : _sourceFps;
+    final fps = reported != null && reported >= 1 && reported <= 240
+        ? reported
+        : null;
+    final level = _ceiling.limitFor(fps, native.state.rate);
+    final display = displaySize();
+    final bounds = viewport?.bounds(
+      Size(size.width.toDouble(), size.height.toDouble()),
+      display,
+    ) ?? display;
+    final output = level.upscale ? _fitOutput(size, params, bounds) : null;
+    final plan = planAnime4K(
+      input: size,
+      output: output,
+      params: params,
+      level: level,
+      compressed: likelyCompressed(params, track, fps),
+    );
+    // The periodic checker can run in the middle of a resize. Only use
+    // settled bounds, but never postpone a source/format transition.
+    if (_resize != null && _active?.input == size &&
+        _active?.output != plan.output && _active?.level == level) {
+      return;
+    }
+    if (plan != _active || _reconcile) return _apply(plan, params);
+    if (!check) return;
+
+    final rect = video.rect.value;
+    if (output != null &&
+        (rect?.width != output.width || rect?.height != output.height)) {
+      if (_waitingForTexture) {
+        _waitingForTexture = false;
+        return;
       }
-      if (_stopped || native.state.videoParams != params) return;
-      await native.setProperty(
-        _key,
-        paths.join(_separator),
-        waitForInitialization: false,
-      );
+      return _disable('requested texture unavailable');
+    }
+    _waitingForTexture = false;
+    final count = (await _number('frame-drop-count'))?.toInt();
+    final sync = await _number('avsync');
+    final load = await _gpuLoad(fps, native.state);
+    if (_stale(params)) return;
+    final reason = _playback.sample(native.state, count, sync, load);
+    if (reason == null) return;
+    if (level != EpisodeAnime4K.light &&
+        (reason == _PlaybackMonitor.drops || reason == _PlaybackMonitor.budget)) {
+      // A measured overload lowers the session ceiling, never the setting.
+      // Skip levels that would repeat the same CNN at this resolution.
+      _ceiling = level.lower;
+      if (_ceiling == EpisodeAnime4K.high &&
+          (plan.content == Anime4KContent.denoise ||
+              (output == null && plan.content == Anime4KContent.soft))) {
+        _ceiling = EpisodeAnime4K.balanced;
+      }
+      if (_ceiling == EpisodeAnime4K.balanced && output == null) {
+        _ceiling = EpisodeAnime4K.light;
+      }
+      logger.info('[Anime4K] $reason, limiting to ${_ceiling.name}');
+      await _update(false);
+      if (!_stopped) _notify(Anime4KNotice.reduced);
+      return;
+    }
+    await _disable(reason, Anime4KNotice.performance);
+  }
+
+  Future<void> _apply(Anime4KPlan plan, VideoParams params) async {
+    final previous = _active;
+    final output = plan.output;
+    final chain = await _chain(plan);
+    if (_stale(params)) return;
+    final current = await _read(_key);
+    if (_stale(params)) return;
+    if (current != (_installed ?? '')) {
+      return _disable('existing shader chain');
+    }
+    final refreshOptions = _reconcile ||
+        previous?.level != plan.level ||
+        previous?.content != plan.content ||
+        previous?.deband != plan.deband;
+    _reconcile = true;
+    if (chain != _installed) {
+      await native.setProperty(_key, chain, waitForInitialization: false);
       if (_stopped) return;
-      _active = plan;
-      // NativePlayer.setProperty does not return mpv's error code.
-      final loaded = await _read(_key);
-      if (!paths.every(loaded.contains) ||
-          (output == null && files.skip(1).any(loaded.contains))) {
+      _installed = chain;
+      if (await _read(_key) != chain) {
+        // The setter can silently reject a filter list and keep the old one.
+        _installed = current.isEmpty ? null : current;
         return _disable('shader list rejected');
       }
     }
-    if (_stopped || native.state.videoParams != params) return;
-    _active = plan;
-    _playback.reset();
-    _waitingForTexture = output != null;
-    if (output != null) {
-      // media_kit_video 2.0.1 sends new source dimensions to the plugin
-      // but caches our last explicit size. Invalidate that cache when a
-      // different input is capped to the same output.
-      if (previous?.output == output && previous?.input != size) {
-        await video.setSize();
-        if (_stopped || native.state.videoParams != params) return;
-      }
-      await video.setSize(width: output.width, height: output.height);
-    } else if (previous?.output != null) {
-      await video.setSize();
+    if (_stale(params)) return;
+    if (refreshOptions) {
+      await _options.apply(anime4KOptions(plan));
     }
+    if (_stale(params)) return;
+    _active = plan;
+    _reconcile = false;
+    _playback.reset();
+    if (output != previous?.output || plan.input != previous?.input) {
+      _waitingForTexture = output != null;
+      if (output != null) {
+        // media_kit_video caches our explicit size even when a source
+        // change sends the plugin new dimensions. Invalidate on collision.
+        if (previous?.output == output) {
+          await video.setSize();
+          if (_stale(params)) return;
+        }
+        await video.setSize(width: output.width, height: output.height);
+      } else if (previous?.output != null) {
+        await video.setSize();
+      }
+    }
+    if (_stale(params)) return;
     _notify(
-      preset.upscale && output == null ? Anime4KNotice.restoreOnly : null,
+      plan.level.upscale && output == null ? Anime4KNotice.restoreOnly : null,
     );
-    final target = output ?? size;
+    final target = output ?? plan.input;
     logger.info(
-      '[Anime4K] ${preset.name} for ${size.width}x${size.height} -> ${target.width}x${target.height}',
+      '[Anime4K] ${plan.level.name}/${plan.content.name} '
+      '${plan.input.width}x${plan.input.height} -> ${target.width}x${target.height}',
     );
   }
 
   Future<void> _reset() async {
-    final active = _active;
-    if (active == null || _stopped) return;
+    if (_stopped) return;
+    final previous = _active;
     _active = null;
+    _reconcile = false;
+    _sampledInput = null;
     _playback.reset();
     try {
-      await native.setProperty(_key, '', waitForInitialization: false);
+      if (_installed != null && await _read(_key) == _installed && !_stopped) {
+        await native.setProperty(_key, '', waitForInitialization: false);
+      }
     } finally {
-      if (active.output != null &&
-          !_stopped &&
-          (native.state.videoParams.dw ?? 0) > 0) {
+      _installed = null;
+      await _options.restore();
+      if (previous?.output != null && !_stopped &&
+          (native.state.videoParams.dw ?? 0) > 0 &&
+          (native.state.videoParams.dh ?? 0) > 0) {
         await video.setSize();
       }
     }
@@ -341,15 +482,18 @@ class _Session {
     }
     _notify(notice);
     _closed = true;
+    _detachViewport();
     await _checks.cancel();
     await _params.cancel();
   }
 
   Future<void> dispose() async {
     _closed = true;
+    _detachViewport();
     await _params.cancel();
     await _checks.cancel();
     await _pending;
+    if (!native.disposed) await _options.restore();
     try {
       await _directory?.delete(recursive: true);
     } on FileSystemException {
@@ -361,17 +505,19 @@ class _Session {
 /// A frozen output can leave mpv's drop counter unchanged. Sample the
 /// playback clock and A/V drift independently of the optional counter.
 class _PlaybackMonitor {
+  static const drops = 'sustained frame drops';
+  static const budget = 'render budget exceeded';
   int? _previous;
   Duration? _position;
-  int _drops = 0, _stalls = 0, _drift = 0;
+  int _drops = 0, _stalls = 0, _drift = 0, _overBudget = 0;
 
   void reset() {
     _previous = null;
     _position = null;
-    _drops = _stalls = _drift = 0;
+    _drops = _stalls = _drift = _overBudget = 0;
   }
 
-  String? sample(PlayerState state, int? count, double? sync) {
+  String? sample(PlayerState state, int? count, double? sync, double? load) {
     if (!state.playing ||
         state.buffering ||
         state.completed ||
@@ -387,7 +533,7 @@ class _PlaybackMonitor {
     if (last == null) return null;
     final elapsed = (state.position - last).inMilliseconds;
     if (elapsed < 0 || elapsed > 3000 * state.rate) {
-      _drops = _stalls = _drift = 0;
+      _drops = _stalls = _drift = _overBudget = 0;
       return null;
     }
     // Require two consecutive two-second intervals of the same symptom.
@@ -400,9 +546,13 @@ class _PlaybackMonitor {
             elapsed >= 1000 * state.rate
         ? _drops + 1
         : 0;
+    _overBudget = load != null && load > .70 && elapsed >= 1000 * state.rate
+        ? _overBudget + 1
+        : 0;
     if (_stalls >= 2) return 'playback clock stalled';
     if (_drift >= 2) return 'sustained audio/video desync';
-    if (_drops >= 2) return 'sustained frame drops';
+    if (_drops >= 2) return drops;
+    if (_overBudget >= 2) return budget;
     return null;
   }
 }

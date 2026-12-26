@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:jiruhub/views/pages/watch/video/episode_web_panel.dart';
 
 import 'package:flutter/material.dart';
+import 'package:jiruhub/services/media/episode_video_viewport.dart';
 import 'package:get/get.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
@@ -35,7 +36,7 @@ class VideoPlayerConten extends StatelessWidget {
           ]),
         ));
       }
-      return Video(
+      final video = Video(
         controller: c.videoController,
         fit: c.viewer.value.fit,
         subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
@@ -43,6 +44,8 @@ class VideoPlayerConten extends StatelessWidget {
             ? VideoPlayerMobileControls(controller: c)
             : VideoPlayerDesktopControls(controller: c),
       );
+      if (!Platform.isWindows && !Platform.isLinux) return video;
+      return EpisodeVideoSurface(viewport: c.episodeViewport, child: video);
     });
   }
 }

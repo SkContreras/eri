@@ -9,6 +9,10 @@ import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'episode_video_viewport.dart';
+
+export 'episode_video_viewport.dart';
+
 // Probe at most once per Dart isolate, even if Hardware was explicitly chosen.
 final _windowsHasHardware = _detectWindowsHardware();
 
@@ -27,6 +31,7 @@ bool _detectWindowsHardware() {
 
 VideoController createEpisodeVideoController(
   Player player, {
+  EpisodeViewport? viewport,
   void Function(Anime4KNotice)? onAnime4KNotice,
 }) {
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
@@ -66,7 +71,13 @@ VideoController createEpisodeVideoController(
         (!Platform.isLinux ||
             Platform.environment['LIBGL_ALWAYS_SOFTWARE'] != '1')) {
       unawaited(
-        attachEpisodeAnime4K(native, video, preset, onNotice: onAnime4KNotice),
+        attachEpisodeAnime4K(
+          native,
+          video,
+          preset,
+          viewport: viewport,
+          onNotice: onAnime4KNotice,
+        ),
       );
     } else if (onAnime4KNotice != null) {
       video.waitUntilFirstFrameRendered.then((_) {

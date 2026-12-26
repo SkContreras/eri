@@ -40,7 +40,11 @@ ASSET_TYPES = {
 # Keep older Store archives valid without admitting arbitrary shader files.
 ANIME4K_SHADERS = {
     'data/flutter_assets/assets/anime4k/Anime4K_' + name + '.glsl'
-    for name in ('Restore_CNN_S', 'Restore_CNN_M', 'Upscale_CNN_x2_S', 'Upscale_CNN_x2_M')
+    for name in (
+        'Clamp_Highlights', 'Restore_CNN_S', 'Restore_CNN_M', 'Restore_CNN_L',
+        'Restore_CNN_Soft_M', 'Upscale_CNN_x2_S', 'Upscale_CNN_x2_M',
+        'Upscale_CNN_x2_L', 'Upscale_Denoise_CNN_x2_S', 'Upscale_Denoise_CNN_x2_M',
+    )
 }
 
 
