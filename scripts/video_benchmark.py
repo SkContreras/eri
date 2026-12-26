@@ -40,9 +40,14 @@ def fixture(folder, opts, width, height):
         source = ['-i', str(opts.reference.resolve())]
     ffmpeg(folder, *source, '-vf', f'scale={width}:{height}:flags=lanczos,setsar=1',
            '-frames:v', '1', '-threads', '1', 'target.png')
-    ffmpeg(folder, '-loop', '1', '-framerate', '24', '-i', 'target.png',
+    feed = ['-loop', '1', '-framerate', '24', '-i', 'target.png']
+    if opts.motion:
+        feed = (['-stream_loop', '-1', *source] if opts.reference else
+                ['-f', 'lavfi', '-i', f'testsrc2=size={width}x{height}:rate=24'])
+    ffmpeg(folder, *feed,
            '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', str(opts.seconds + 8),
-           '-vf', f'scale={opts.width}:{opts.height}:flags=area,format=yuv420p',
+           '-map', '0:v:0', '-map', '1:a:0',
+           '-vf', f'fps=24,scale={opts.width}:{opts.height}:flags=area,setsar=1,format=yuv420p',
            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16',
            '-c:a', 'aac', 'test.mkv')
 
@@ -57,7 +62,14 @@ def scores(folder, vmaf):
         value = re.search(pattern, log)[1]
         values[metric] = float(value) if value != 'inf' else 'infinite'
     values.update(vmaf=None, cambi=None)
-    if vmaf:
+    if shutil.which('vmaf'):
+        for name in ('target', 'result'):
+            ffmpeg(folder, '-i', name + '.png', '-pix_fmt', 'yuv420p', name + '.y4m')
+        run(['vmaf', '-r', 'target.y4m', '-d', 'result.y4m', '--feature', 'cambi',
+             '--json', '-o', 'scores.json'], folder)
+        metrics = json.loads((folder / 'scores.json').read_text())['frames'][0]['metrics']
+        values.update(vmaf=metrics['vmaf'], cambi=metrics['cambi'])
+    elif vmaf:
         for extra in [':feature=name=cambi', '']:
             try:
                 ffmpeg(folder, *args, '-filter_complex', prefix.replace('444', '420') +
@@ -82,7 +94,8 @@ def render(folder, opts, w, h, shaders):
         cmd += OPTIONS + ['--glsl-shaders=' + os.pathsep.join(paths),
                           '--dscale=' + ('mitchell' if 'SSIM_Downscale' in shaders else 'catmull_rom')]
     log = run(cmd + ['test.mkv'], folder, opts.seconds + 60,
-              dict(os.environ, ERI_BENCH_SECONDS=str(opts.seconds)))
+              dict(os.environ, ERI_BENCH_SECONDS=str(opts.seconds),
+                   ERI_BENCH_VRAM='1' if opts.vram else '0'))
     if not (folder / 'passes.json').exists() or not (folder / 'result.png').exists():
         raise RuntimeError('mpv capture failed\n' + log[:3800])
     stats = ffmpeg(folder, '-i', 'result.png', '-vf', 'signalstats,metadata=print',
@@ -100,25 +113,31 @@ def render(folder, opts, w, h, shaders):
     samples = sorted(report.pop('render_ms', []))
     report.update(render_ms_median=statistics.median(samples) if samples else None,
                   render_ms_p95=samples[math.ceil(.95 * len(samples))-1] if samples else None,
-                  render_samples=len(samples), vram_mib=None)
+                  render_samples=len(samples))
+    for key in ('vram_mib', 'drops', 'avsync_max_s'):
+        report.setdefault(key, None)
     return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--width', type=int, default=160)
-    parser.add_argument('--height', type=int, default=96)
+    parser.add_argument('--width', type=int, default=224)
+    parser.add_argument('--height', type=int, default=128)
     parser.add_argument('--seconds', type=int, default=2)
     parser.add_argument('--reference', type=Path, help='Optional local still or video (first frame)')
     parser.add_argument('--hwdec', choices=['no', 'auto', 'auto-copy'], default='no')
+    parser.add_argument('--vram', action='store_true', help='Sample process dedicated memory after timing')
+    parser.add_argument('--motion', action='store_true', help='Measure moving video without still-image metrics')
     parser.add_argument('--output', type=Path, default=Path('video-results'))
     opts = parser.parse_args()
     if opts.seconds < 1 or any(v <= 0 or v % 4 for v in (opts.width, opts.height)):
         parser.error('Use positive sizes divisible by four and at least one second')
+    if not opts.motion and shutil.which('vmaf') and max(opts.width, opts.height) < 214:
+        parser.error('CAMBI needs at least one output dimension of 320 pixels')
     opts.output.mkdir(parents=True, exist_ok=True)
     vmaf = 'libvmaf ' in ffmpeg(opts.output, '-filters')
     result = dict(mpv=run(['mpv', '--version'], opts.output).splitlines()[0],
-                  input=[opts.width, opts.height], fps=24, rows=[])
+                  input=[opts.width, opts.height], fps=24, motion=opts.motion, rows=[])
     for ratio in [1.5, 2]:
         w, h = int(opts.width * ratio), int(opts.height * ratio)
         finish = 'SSIM_Downscale' if ratio < 2 else 'CAS'
@@ -130,9 +149,11 @@ def main():
                                    (finish, BASE + [finish]), ('detalle', CFL + BASE + [finish]),
                                    ('artcnn', ['ArtCNN_C4F16'])]:
                 row = render(folder, opts, w, h, shaders)
-                row.update(scores(folder, vmaf), name=label, shaders=shaders)
+                if not opts.motion:
+                    row.update(scores(folder, vmaf))
+                row.update(name=label, shaders=shaders)
                 print(w, label, {k: row.get(k) for k in ['ssim', 'psnr_db', 'vmaf', 'cambi',
-                      'render_ms_median', 'render_ms_p95', 'drops', 'avsync_max_s']}, flush=True)
+                      'render_ms_median', 'render_ms_p95', 'drops', 'avsync_max_s', 'vram_mib']}, flush=True)
                 shutil.copyfile(folder / 'result.png', opts.output / f'{w}-{label}.png')
                 result['rows'].append(row)
     (opts.output / 'metrics.json').write_text(json.dumps(result, indent=2), encoding='utf8')
