@@ -45,6 +45,9 @@ ANIME4K_SHADERS = {
         'Restore_CNN_Soft_M', 'Upscale_CNN_x2_S', 'Upscale_CNN_x2_M',
         'Upscale_CNN_x2_L', 'Upscale_Denoise_CNN_x2_S', 'Upscale_Denoise_CNN_x2_M',
     )
+} | {
+    'data/flutter_assets/assets/anime4k/' + name + '.glsl'
+    for name in ('CfL_Lite', 'SSIM_Downscale', 'CAS', 'ArtCNN_C4F16')
 }
 
 

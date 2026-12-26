@@ -14,7 +14,7 @@ import 'episode_anime4k_policy.dart';
 import 'episode_mpv_options.dart';
 import 'episode_video_viewport.dart';
 
-export 'episode_anime4k_policy.dart' show EpisodeAnime4K;
+export 'episode_anime4k_policy.dart' show EpisodeAnime4K, EpisodeVideoDetail;
 
 enum Anime4KNotice {
   restoreOnly(
@@ -81,6 +81,7 @@ Future<void> attachEpisodeAnime4K(
   NativePlayer native,
   VideoController video,
   EpisodeAnime4K preset, {
+  EpisodeVideoDetail detail = EpisodeVideoDetail.standard,
   AssetBundle? assets,
   Stream<void>? checks,
   Size? Function() displaySize = _displaySize,
@@ -106,6 +107,7 @@ Future<void> attachEpisodeAnime4K(
       native,
       video,
       preset,
+      detail,
       assets ?? rootBundle,
       displaySize,
       viewport,
@@ -130,6 +132,7 @@ class _Session {
     this.native,
     this.video,
     this.preset,
+    this.detail,
     this.assets,
     this.displaySize,
     this.viewport,
@@ -139,6 +142,9 @@ class _Session {
   final NativePlayer native;
   final VideoController video;
   final EpisodeAnime4K preset;
+  final EpisodeVideoDetail detail;
+  bool _detailBlocked = false;
+  int _missingPasses = 0;
   final AssetBundle assets;
   final Size? Function() displaySize;
   final EpisodeViewport? viewport;
@@ -246,9 +252,14 @@ class _Session {
 
   /// Some libmpv builds expose no render timings at all. Stop querying
   /// those builds and continue to use the independent real playback signals.
-  Future<double?> _gpuLoad(double? fps, PlayerState state) async {
+  Future<double?> _gpuLoad(
+    double? fps,
+    PlayerState state,
+    Anime4KPlan plan,
+  ) async {
     if (_timingsUnavailable || fps == null || !state.playing ||
         state.buffering || state.completed || state.position <= Duration.zero) {
+      _missingPasses = 0;
       return null;
     }
     // MPV_FORMAT_STRING serializes a node as JSON. Query once, as each
@@ -264,6 +275,13 @@ class _Session {
       if (passes is! List || passes.length > 64) {
         _timingsUnavailable = true;
         return null;
+      }
+      if (plan.enhanced) {
+        final names = passes.whereType<Map>().map((p) => p['desc']).whereType<String>();
+        // Some drivers only expose timings, without names. Ignore those.
+        _missingPasses = names.isNotEmpty && !plan.matchesPasses(names.join(' '))
+            ? _missingPasses + 1
+            : 0;
       }
       var totalNs = 0.0;
       for (final pass in passes) {
@@ -343,6 +361,8 @@ class _Session {
       params: params,
       level: level,
       compressed: likelyCompressed(params, track, fps),
+      detail: _detailBlocked ? EpisodeVideoDetail.standard : detail,
+      effectiveFps: fps == null ? null : fps * native.state.rate,
     );
     // The periodic checker can run in the middle of a resize. Only use
     // settled bounds, but never postpone a source/format transition.
@@ -365,12 +385,20 @@ class _Session {
     _waitingForTexture = false;
     final count = (await _number('frame-drop-count'))?.toInt();
     final sync = await _number('avsync');
-    final load = await _gpuLoad(fps, native.state);
+    final load = await _gpuLoad(fps, native.state, plan);
     if (_stale(params)) return;
     final reason = _playback.sample(native.state, count, sync, load);
-    if (reason == null) return;
+    if (reason == null) {
+      if (_missingPasses >= 2) return _withoutDetail('missing render pass');
+      return;
+    }
     if (level != EpisodeAnime4K.light &&
         (reason == _PlaybackMonitor.drops || reason == _PlaybackMonitor.budget)) {
+      if (plan.enhanced) {
+        // Avoid swapping one large CNN for another after a measured overload.
+        if (plan.artCnn) _ceiling = EpisodeAnime4K.balanced;
+        return _withoutDetail(reason);
+      }
       // A measured overload lowers the session ceiling, never the setting.
       // Skip levels that would repeat the same CNN at this resolution.
       _ceiling = level.lower;
@@ -390,10 +418,24 @@ class _Session {
     await _disable(reason, Anime4KNotice.performance);
   }
 
+  Future<void> _withoutDetail(String reason) async {
+    _detailBlocked = true;
+    _missingPasses = 0;
+    logger.info('[Anime4K] $reason, dropping optional filters');
+    await _update(false);
+    if (!_stopped) _notify(Anime4KNotice.reduced);
+  }
+
   Future<void> _apply(Anime4KPlan plan, VideoParams params) async {
     final previous = _active;
     final output = plan.output;
-    final chain = await _chain(plan);
+    final String chain;
+    try {
+      chain = await _chain(plan);
+    } catch (_) {
+      if (!plan.enhanced || _stopped) rethrow;
+      return _withoutDetail('optional shader unavailable');
+    }
     if (_stale(params)) return;
     final current = await _read(_key);
     if (_stale(params)) return;
@@ -403,15 +445,22 @@ class _Session {
     final refreshOptions = _reconcile ||
         previous?.level != plan.level ||
         previous?.content != plan.content ||
-        previous?.deband != plan.deband;
+        previous?.deband != plan.deband ||
+        previous?.finish != plan.finish;
     _reconcile = true;
     if (chain != _installed) {
-      await native.setProperty(_key, chain, waitForInitialization: false);
+      try {
+        await native.setProperty(_key, chain, waitForInitialization: false);
+      } catch (_) {
+        if (!plan.enhanced || _stopped) rethrow;
+        return _withoutDetail('shader list unavailable');
+      }
       if (_stopped) return;
       _installed = chain;
       if (await _read(_key) != chain) {
         // The setter can silently reject a filter list and keep the old one.
         _installed = current.isEmpty ? null : current;
+        if (plan.enhanced) return _withoutDetail('shader list rejected');
         return _disable('shader list rejected');
       }
     }
@@ -420,6 +469,7 @@ class _Session {
       await _options.apply(anime4KOptions(plan));
     }
     if (_stale(params)) return;
+    _missingPasses = 0;
     _active = plan;
     _reconcile = false;
     _playback.reset();
@@ -443,7 +493,8 @@ class _Session {
     );
     final target = output ?? plan.input;
     logger.info(
-      '[Anime4K] ${plan.level.name}/${plan.content.name} '
+      '[Anime4K] ${plan.level.name}/${plan.artCnn ? 'ArtCNN' : plan.content.name} '
+      'cfl=${plan.cfl} finish=${plan.finish.name} '
       '${plan.input.width}x${plan.input.height} -> ${target.width}x${target.height}',
     );
   }
@@ -452,6 +503,7 @@ class _Session {
     if (_stopped) return;
     final previous = _active;
     _active = null;
+    _missingPasses = 0;
     _reconcile = false;
     _sampledInput = null;
     _playback.reset();

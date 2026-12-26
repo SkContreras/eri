@@ -171,6 +171,7 @@ void main() {
       expect(find.text(target.value), findsOneWidget);
       if (target.key == 'engine' && (Platform.isWindows || Platform.isLinux)) {
         expect(_key('episode-anime4k'), findsOneWidget);
+        expect(_key('episode-video-detail'), findsOneWidget);
         expect(find.text('Anime4K'), findsOneWidget);
       }
       await _open(tester, 'parent');
