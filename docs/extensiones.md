@@ -8,8 +8,9 @@ Las opciones de repositorios para Microsoft Store requieren una versión de Eri 
 
 | ¿Qué tienes? | Qué hacer |
 | --- | --- |
-| Una tarjeta en la tienda web | Pulsa **Añadir a Eri**, permite abrir la aplicación de Microsoft Store, comprueba la fuente y pulsa **Instalar**. |
+| Una tarjeta en la [tienda para Microsoft Store](https://eri-watch-party.vercel.app/tienda) | Pulsa **Añadir a Eri**, permite abrir la aplicación de Microsoft Store, comprueba la fuente y pulsa **Instalar**. |
 | Un repositorio | Pulsa **Añadir repositorio** en la web o pega su URL en **Extensiones → Repositorios**. Selecciona una o varias extensiones y pulsa **Revisar**. |
+| Una ficha del [catálogo web](https://eri-watch-party.vercel.app/extensiones) | En la edición de escritorio compatible, pulsa **Instalar en Eri** y confirma en la aplicación. Si tu versión no reconoce la extensión, guarda el archivo con la flecha y sigue los pasos para archivos locales. |
 | Una tarjeta de extensión en un mensaje | Comprueba el remitente. Si confías en la fuente, pulsa **Instalar**. En los adjuntos puedes pulsar **Revisar código** antes. |
 | La dirección de un catálogo público | En **Extensiones → Agregar fuente**, pega la URL del directorio de series, elige un nombre opcional y pulsa **Agregar fuente**. |
 | Un vídeo MP4 o una lista HLS `.m3u8` | Usa **Agregar fuente** con la URL directa. Eri crea una entrada para ese vídeo. |

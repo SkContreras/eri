@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -100,6 +101,67 @@ void main() {
     await Hive.close();
     await temp.delete(recursive: true);
   });
+
+  testWidgets(
+    'live appearance preview follows density, palette, accent and reset',
+    (tester) async {
+      Appearance.shared.restore();
+      await _show(tester);
+      await _open(tester, 'nav-appearance');
+      expect(find.text('Vista previa'), findsOneWidget);
+      final cover = find.byKey(const ValueKey('sample-cover-0'));
+      final normal = tester.getSize(cover);
+      Future<void> choose(String key) async {
+        final target = find.byKey(ValueKey(key));
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          if (key == 'appearance-reset') {
+            tester.widget<TextButton>(target).onPressed!();
+          } else {
+            tester.widget<ChoiceChip>(target).onSelected!(true);
+          }
+          await prefs.flush();
+        });
+        await tester.pumpAndSettle();
+      }
+
+      await choose('columns-4');
+      expect(tester.getSize(cover).width, greaterThan(normal.width));
+      await choose('columns-8');
+      expect(tester.getSize(cover).width, lessThan(normal.width));
+      expect(
+        tester.getTopLeft(cover).dy,
+        tester.getTopLeft(find.byKey(const ValueKey('sample-cover-7'))).dy,
+      );
+      await choose('palette-amber');
+      expect(
+        tester
+            .widget<ColoredBox>(find.byKey(const ValueKey('catalog-preview')))
+            .color,
+        const Color(0xff19130f),
+      );
+      await tester.runAsync(() async {
+        tester
+            .widget<InkWell>(
+              find
+                  .descendant(
+                    of: find.byTooltip('#81EAD7'),
+                    matching: find.byType(InkWell),
+                  )
+                  .first,
+            )
+            .onTap!();
+        await prefs.flush();
+      });
+      await tester.pumpAndSettle();
+      expect(Appearance.shared.values.value['accent'], '#81EAD7');
+      await choose('appearance-reset');
+      expect(Appearance.shared.values.value, Appearance.defaults);
+      expect(tester.getSize(cover), normal);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('daily preferences keep technical controls in Advanced', (
     tester,

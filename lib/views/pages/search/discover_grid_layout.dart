@@ -26,7 +26,7 @@ class DiscoverGridLayout {
   static const panelPadding = EdgeInsets.fromLTRB(8, 4, 12, 12);
 
   factory DiscoverGridLayout.resolve(double panelWidth,
-      {TextScaler textScaler = TextScaler.noScaling}) {
+      {TextScaler textScaler = TextScaler.noScaling, int? preferredColumns}) {
     final available = panelWidth.isFinite ? math.max(1.0, panelWidth) : 1.0;
     final compact = available < 700;
     final wide = available >= 1200;
@@ -44,7 +44,7 @@ class DiscoverGridLayout {
     // On ultrawide layouts add columns only when nine would be oversized.
     final ceiling = ((width + gap) / (200 + gap)).floor()
         .clamp(desktopColumns, 18).toInt();
-    final columns = fitting.clamp(1, ceiling).toInt();
+    final columns = fitting.clamp(1, const {4,6,8}.contains(preferredColumns) ? preferredColumns! : ceiling).toInt();
     final cardWidth = (width - (columns - 1) * gap) / columns;
     final extraTextHeight = (textScaler.scale(14) - 14).clamp(0.0, 40.0) * 3;
     return DiscoverGridLayout._(

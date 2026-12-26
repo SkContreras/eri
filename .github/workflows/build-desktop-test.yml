@@ -1,10 +1,13 @@
 name: Compilar y verificar Sameeri para escritorio
 
 on:
-  # Build both installable packages before merging a version bump.
+  # Verify desktop packages for releases, video and account sync changes.
   pull_request:
     paths:
       - 'pubspec.yaml'
+      - 'lib/services/accounts/**'
+      - 'lib/services/profiles/**'
+      - 'test/account_*_test.dart'
       - 'assets/anime4k/**'
       - 'lib/services/media/episode_anime4k*.dart'
       - 'lib/services/media/episode_video_viewport.dart'

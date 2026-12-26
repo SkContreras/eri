@@ -10,11 +10,12 @@ import 'vault.dart';
 /// Allow-list only catalog records and episode progress. Never export a Hive
 /// settings box, Isar file, screenshots, headers, downloads or player sources.
 class EriReplica implements ProfileReplica {
-  EriReplica(this.book);
+  EriReplica(this.book, {this.checkSession});
+  final void Function()? checkSession;
   final ProfileBook book;
   Isar get _db => JiruHubStorage.database;
   static final _private = RegExp(
-    r'file:|data:|[?&](access_token|api_key|token|sig|signature|authorization|cookie|key|x-amz-signature)=|\.(mp4|m3u8|mkv|webm)([?#"]|$)|https?://[^/\s]*@',
+    r'(?:^|")(?:(?:[A-Za-z]:)?\\\\|/(?:home|Users|storage|mnt|data|sdcard|tmp|var)/)|file:|content:|data:|[?&](access_token|api_key|token|sig|signature|authorization|cookie|key|x-amz-signature)=|\.(mp4|m3u8|mkv|webm)([?#"]|$)|https?://[^/\s]*@',
     caseSensitive: false,
   );
   static bool _portable(String value) =>
@@ -183,6 +184,7 @@ class EriReplica implements ProfileReplica {
 
   @override
   Future<bool> apply(Library expected, Library changes) async {
+    checkSession?.call();
     validate(changes);
     bool clean = true;
     bool unchanged(String key, LibraryRow? now) {
@@ -199,6 +201,7 @@ class EriReplica implements ProfileReplica {
     final items = changesById.entries.where((e) => e.value[0] != 'p').toList();
     if (items.isNotEmpty) {
       await _db.writeTxn(() async {
+        checkSession?.call();
         for (final item in items) {
           final row = changes[item.key]!, v = row.fields;
           final kind = item.value[0],
@@ -268,6 +271,7 @@ class EriReplica implements ProfileReplica {
             }
           }
         }
+        checkSession?.call();
       });
     }
     final progress = changesById.entries
@@ -275,6 +279,7 @@ class EriReplica implements ProfileReplica {
         .toList();
     if (progress.isNotEmpty) {
       await EpisodeProgressStore.applySynced((all) {
+        checkSession?.call();
         final touched = <String, Map<Object?, Object?>>{};
         for (final e in progress) {
           final title = e.value[1], ep = e.value[2];
@@ -309,6 +314,7 @@ class EriReplica implements ProfileReplica {
         return touched.isNotEmpty;
       });
     }
+    checkSession?.call();
     final meta = changes['profile'];
     if (meta != null && unchanged('profile', _profile())) {
       await book.edit(

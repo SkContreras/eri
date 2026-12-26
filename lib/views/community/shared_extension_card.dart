@@ -18,6 +18,39 @@ import 'package:jiruhub/views/widgets/extension/source_icon.dart';
 import 'forum_actions.dart' show forumError;
 import 'profile_art.dart';
 
+/// OS links only select a digest in the bundled official catalog. The shared
+/// card verifies those bytes and asks for confirmation before installing.
+Future<void> openCatalogExtension(
+  BuildContext context,
+  String reference, {
+  required bool es,
+}) async {
+  final wire = await ExtensionShare.catalogWire(reference);
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(es ? 'Extensiones de Eri' : 'Eri extensions'),
+      content: SizedBox(
+        width: 352,
+        child: wire == null
+            ? Text(
+                es
+                    ? 'Esta versión no está en el catálogo de tu aplicación. Actualiza Eri o importa el archivo descargado.'
+                    : 'This version is missing from your catalog. Update Eri or import the downloaded file.',
+              )
+            : SharedExtensionCard(wire: wire, es: es, mine: false),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: Text(es ? 'Cerrar' : 'Close'),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<void> shareExtension(
   BuildContext context,
   String package, {

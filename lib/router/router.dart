@@ -136,7 +136,10 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/settings',
-          pageBuilder: (context, state) => desktopTabPage(state, const SettingsPage()),
+          pageBuilder: (context, state) => desktopTabPage(state, SettingsPage(
+            key: ValueKey(state.uri.toString()),
+            account: state.uri.queryParameters['section'] == 'account',
+          )),
         ),
         GoRoute(
           path: '/settings/anilist',

@@ -73,6 +73,36 @@ class AnimeThemesSync extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Only the session issued by AnimeThemes can be linked. Passwords never
+  /// leave the existing sign-in request. A locked store is not a deletion.
+  Future<({String key, int id})?> linkedSession() async {
+    if (busy) throw StateError('Busy');
+    final id = _library.accountId;
+    if (id == null) return null;
+    final session = _session ?? await _storage.read(key: sessionKey);
+    if (busy) throw StateError('Busy');
+    return session == null ? null : (key: session, id: id);
+  }
+
+  Future<void> restoreLinkedSession(String? key, int? id) async {
+    if (busy) throw StateError('Busy');
+    _begin();
+    try {
+      if (key == null) {
+        await _storage.delete(key: sessionKey);
+      } else {
+        await _storage.write(key: sessionKey, value: key);
+        if (await _storage.read(key: sessionKey) != key) throw StateError('Keyring');
+        await _library.link(id!);
+      }
+      account = null;
+      _session = key;
+      _syncAgain = key != null;
+    } finally {
+      _finish();
+    }
+  }
+
   Future<void> disconnect() async {
     if (busy) return;
     final request = _begin();

@@ -10,6 +10,8 @@ const out = fileURLToPath(new URL('../../build/eri-web/', import.meta.url));
 const config = JSON.parse(await readFile(join(out, 'vercel.json')));
 const port = Number(process.env.PORT || 4318);
 const types = {
+  '.txt': 'text/plain',
+  '.json': 'application/json',
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.html': 'text/html',
