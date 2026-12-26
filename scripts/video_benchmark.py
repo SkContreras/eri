@@ -73,7 +73,7 @@ def scores(folder, vmaf):
 def render(folder, opts, w, h, shaders):
     for file in ['result.png', 'passes.json']:
         (folder / file).unlink(missing_ok=True)
-    cmd = ['mpv', '--no-config', '--load-scripts=no', '--no-osc', '--no-border',
+    cmd = ['mpv', '--no-config', '--load-scripts=no', '--no-osc', '--no-border', '--title=SameeriVideoProbe',
            '--no-sub', '--msg-level=statusline=no', '--osd-level=0', '--ao=null', '--vo=gpu', '--gpu-api=opengl',
            '--gpu-sw=yes', '--hwdec=' + opts.hwdec, f'--geometry={w}x{h}', '--hidpi-window-scale=no',
            '--script=' + str(HERE / 'video_probe.lua')]
@@ -85,6 +85,10 @@ def render(folder, opts, w, h, shaders):
               dict(os.environ, ERI_BENCH_SECONDS=str(opts.seconds)))
     if not (folder / 'passes.json').exists() or not (folder / 'result.png').exists():
         raise RuntimeError('mpv capture failed\n' + log[:3800])
+    stats = ffmpeg(folder, '-i', 'result.png', '-vf', 'signalstats,metadata=print',
+                   '-f', 'null', '-')
+    if int(re.search(r'YMAX=(\d+)', stats)[1]) <= 16:
+        raise RuntimeError('Empty frame captured. Check your mpv window and GL driver.')
     report = json.loads((folder / 'passes.json').read_text())
     if (report['width'], report['height']) != (w, h):
         raise RuntimeError(f'Expected {w}x{h}. Check the desktop size and DPI. {report}')

@@ -1234,7 +1234,7 @@ vec4 hook() {
 //!BIND conv2d_6_0
 //!WIDTH LUMA.w 2.0 *
 //!HEIGHT LUMA.h 2.0 *
-//!COMPONENTS 4
+//!COMPONENTS 1
 //!WHEN OUTPUT.w LUMA.w / 1.3 > OUTPUT.h LUMA.h / 1.3 > *
 
 vec4 hook() {

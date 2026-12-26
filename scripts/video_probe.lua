@@ -35,6 +35,17 @@ mp.add_periodic_timer(0.1, function()
     })
     out:write(assert(payload))
     out:close()
-    mp.commandv("screenshot-to-file", "result.png", "window")
+    if os.getenv("ERI_BENCH_XVFB") == "1" then
+        -- Under Xvfb mpv can read an empty back buffer after the GL swap.
+        -- Capture only our own test window on the isolated CI display.
+        local result = utils.subprocess({args = {"xwininfo", "-name", "SameeriVideoProbe"}})
+        local id = assert(result.stdout:match("Window id: (0x%x+)"))
+        local grab = utils.subprocess({args = {"ffmpeg", "-v", "error", "-nostdin",
+            "-f", "x11grab", "-draw_mouse", "0", "-window_id", id, "-i",
+            os.getenv("DISPLAY"), "-frames:v", "1", "-threads", "1", "result.png"}})
+        assert(grab.status == 0)
+    else
+        mp.commandv("screenshot-to-file", "result.png", "window")
+    end
     mp.commandv("quit")
 end)
