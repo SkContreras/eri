@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
+import 'package:flutter/painting.dart' show BoxFit;
+import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
+import 'package:jiruhub/services/media/episode_video_viewport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:media_kit/media_kit.dart';
@@ -37,12 +40,18 @@ class _Player extends Fake implements NativePlayer {
   String drops = '0';
   String sync = '';
   bool reject = false;
+  final props = <String, String>{};
+  final writes = <String>[];
+  final reads = <String>[];
+  final rejected = <String>{};
 
   @override
   Future<String> getProperty(
     String key, {
     bool waitForInitialization = true,
   }) async {
+    reads.add(key);
+    if (props.containsKey(key)) return props[key]!;
     return switch (key) {
       'glsl-shaders' => shaders,
       'hwdec-current' => decoder,
@@ -58,8 +67,12 @@ class _Player extends Fake implements NativePlayer {
     String value, {
     bool waitForInitialization = true,
   }) async {
-    expect(key, 'glsl-shaders');
-    if (!reject) shaders = value;
+    writes.add(key);
+    if (key == 'glsl-shaders') {
+      if (!reject) shaders = value;
+    } else if (!rejected.contains(key)) {
+      props[key] = value;
+    }
   }
 }
 
@@ -109,12 +122,17 @@ void main() {
     await checks.close();
     video.rect.dispose();
   });
-  Future<void> apply(EpisodeAnime4K mode, {AssetBundle? assets}) =>
+  Future<void> apply(
+    EpisodeAnime4K mode, {
+    AssetBundle? assets,
+    EpisodeViewport? viewport,
+  }) =>
       attachEpisodeAnime4K(
         player,
         video,
         mode,
         assets: assets,
+        viewport: viewport,
         checks: checks.stream,
         displaySize: () => display,
         onNotice: notices.add,
@@ -137,9 +155,28 @@ void main() {
   }
 
   test('the Flutter bundle contains the expected mpv shaders', () async {
-    for (final file in EpisodeAnime4K.values.expand((e) => e.shaders).toSet()) {
+    final names = <String>{};
+    for (final level in EpisodeAnime4K.values) {
+      for (final params in [hd, fullHD]) {
+        for (final compressed in [true, false]) {
+          names.addAll(anime4KShaders(planAnime4K(
+            input: (width: params.dw!, height: params.dh!),
+            output: level.upscale ? (width: 3840, height: 2160) : null,
+            level: level,
+            params: params,
+            compressed: compressed,
+          )));
+        }
+      }
+    }
+    expect(names, hasLength(10));
+    for (final file in names) {
       final source = await rootBundle.loadString('assets/anime4k/$file');
       expect(source, contains('//!HOOK MAIN'));
+      expect(source, contains('MIT License'));
+      if (file.contains('Clamp')) {
+        expect(source, contains('//!HOOK PREKERNEL'));
+      }
       if (file.contains('Upscale')) {
         expect(
           source,
@@ -260,7 +297,9 @@ void main() {
       expect(video.sizes, isEmpty);
       expect(notices, [Anime4KNotice.restoreOnly]);
       display = const Size(2320, 1305);
+      final enlarged = video.changes.stream.first;
       await sample(6, 0);
+      await enlarged.timeout(const Duration(seconds: 3));
       expect(video.sizes, [(2320, 1305)]);
       expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
     },
@@ -285,7 +324,7 @@ void main() {
       display = const Size(1920, 1080);
       player.data.change(const VideoParams(dw: 1280, dh: 720, w: 1600, h: 720));
       await apply(EpisodeAnime4K.high);
-      expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
+      expect(player.shaders, endsWith('Restore_CNN_Soft_M.glsl'));
       expect(video.sizes, isEmpty);
       expect(notices, [Anime4KNotice.restoreOnly]);
     },
@@ -316,7 +355,7 @@ void main() {
           .split(Platform.isWindows ? ';' : ':')
           .map(File.new)
           .toList();
-      expect(files, hasLength(2));
+      expect(files, hasLength(3));
       for (final file in files) {
         final source = await rootBundle.load(
           'assets/anime4k/${p.basename(file.path)}',
@@ -441,7 +480,7 @@ void main() {
   });
 
   test(
-    'only sustained output drops disable the preset for this player',
+    'only sustained drops reduce the preset, then recover native output',
     () async {
       await apply(EpisodeAnime4K.balanced);
       await sample(2, 80);
@@ -462,13 +501,20 @@ void main() {
       await sample(52, 0); // counter reset
       await sample(54, 4);
       expect(player.shaders, isNotEmpty);
+      final lighter = video.changes.stream.first;
       await sample(56, 8);
+      expect(await lighter.timeout(const Duration(seconds: 3)), (null, null));
+      expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
+      expect(notices, [Anime4KNotice.reduced]);
+      await sample(58, 12);
+      await sample(60, 16);
+      await sample(62, 20);
       expect(player.shaders, isEmpty);
       expect(video.sizes.last, (null, null));
       expect(checks.hasListener, isFalse);
       expect(player.data.watchingVideo, isFalse);
       player.data.change(hd);
-      await sample(58, 8);
+      await sample(64, 20);
       expect(video.sizes, hasLength(2));
     },
   );
@@ -480,7 +526,11 @@ void main() {
       await apply(EpisodeAnime4K.balanced);
       expect(
         player.shaders.split(Platform.isWindows ? ';' : ':').map(p.basename),
-        ['Anime4K_Restore_CNN_M.glsl', 'Anime4K_Upscale_CNN_x2_S.glsl'],
+        [
+          'Anime4K_Clamp_Highlights.glsl',
+          'Anime4K_Restore_CNN_M.glsl',
+          'Anime4K_Upscale_CNN_x2_S.glsl',
+        ],
       );
       expect(video.sizes, [(3840, 2160)]);
       Future<void> change(VideoParams params, (int?, int?) expected) async {
@@ -520,5 +570,156 @@ void main() {
     player.reject = true;
     await apply(EpisodeAnime4K.balanced);
     expect(video.sizes.where((size) => size.$1 != null), isEmpty);
+  });
+
+  test('viewport respects DPI, contain, cropped cover and physical screen', () {
+    const input = Size(1280, 720);
+    final view = EpisodeViewport();
+    view.report(const Size(960, 720), 2, BoxFit.contain);
+    expect(view.bounds(input, display), const Size(1920, 1080));
+    view.report(const Size(960, 720), 2, BoxFit.cover);
+    expect(view.bounds(input, display), const Size(2560, 1440));
+    view.report(const Size(1920, 1080), 2, BoxFit.fill,
+        screen: const Size(1920, 1080));
+    expect(view.bounds(input, display), const Size(1920, 1080));
+  });
+
+  test('resize bursts never produce intermediate textures or resize after close',
+      () async {
+    final view = EpisodeViewport();
+    player.data.change(hd);
+    await apply(EpisodeAnime4K.high, viewport: view);
+    expect(video.sizes, isEmpty);
+    final sized = video.changes.stream.first;
+    view.report(const Size(1760, 990), 1, BoxFit.contain);
+    view.report(const Size(2000, 1125), 1, BoxFit.contain);
+    view.report(const Size(1280, 720), 1.5, BoxFit.contain);
+    expect(await sized.timeout(const Duration(seconds: 3)), (1920, 1080));
+    expect(video.sizes, hasLength(1));
+    expect(player.shaders, contains('Restore_CNN_Soft_M.glsl'));
+    view.report(const Size(800, 450), 1, BoxFit.contain);
+    await player.release.single();
+    expect(view.onChanged, isNull);
+    expect(video.sizes, hasLength(1));
+  });
+
+  test('restores mpv filter values, ignores rejected and externally changed options',
+      () async {
+    final originals = {
+      'dscale': 'mitchell',
+      'scale': 'spline36',
+      'correct-downscaling': 'no',
+      'sigmoid-upscaling': 'no',
+      'cscale': 'bilinear',
+      'dither': 'no',
+      'dither-depth': '8',
+      'temporal-dither': 'yes',
+      'deband': 'no',
+      'deband-iterations': '2',
+      'deband-threshold': '48',
+      'deband-grain': '32',
+      'deband-range': '16',
+    };
+    player.props.addAll(originals);
+    player.rejected.add('sigmoid-upscaling');
+    await apply(EpisodeAnime4K.high);
+    expect(player.props['dither'], 'fruit');
+    expect(player.props['dither-depth'], 'auto');
+    expect(player.props['scale'], 'ewa_lanczossharp');
+    expect(player.props['dscale'], 'catmull_rom');
+    expect(player.props['deband'], 'yes');
+    expect(player.props['sigmoid-upscaling'], 'no');
+    final count = player.writes.length;
+    await sample(2, 0);
+    await sample(4, 0);
+    expect(player.writes, hasLength(count));
+    player.props['cscale'] = 'lanczos';
+    player.decoder = 'no';
+    await sample(6, 0);
+    expect(player.props, {...originals, 'cscale': 'lanczos'});
+    expect(player.shaders, isEmpty);
+    expect(video.sizes.last, (null, null));
+  });
+
+  test('HDR bypasses SDR filters, ten-bit SDR skips debanding', () async {
+    player.props.addAll({'deband': 'no', 'dither': 'no'});
+    player.data.change(const VideoParams(
+      dw: 1920, dh: 1080, pixelformat: 'd3d11', hwPixelformat: 'p010le',
+    ));
+    await apply(EpisodeAnime4K.high);
+    expect(player.props, {'deband': 'no', 'dither': 'fruit'});
+    player.data.change(const VideoParams(dw: 1920, dh: 1080, gamma: 'pq'));
+    await sample(2, 0);
+    expect(player.props, {'deband': 'no', 'dither': 'no'});
+    expect(player.shaders, isEmpty);
+    expect(video.sizes.last, (null, null));
+  });
+
+  test('the selected low-rate track uses one fused denoiser, never two CNNs',
+      () async {
+    player.data.change(hd);
+    player.data.state = player.state.copyWith(
+      track: const Track(video: VideoTrack('3', null, null,
+        w: 1280, h: 720, fps: 24, bitrate: 450000, codec: 'h264')),
+    );
+    await apply(EpisodeAnime4K.high);
+    expect(player.shaders, contains('Clamp_Highlights'));
+    expect(player.shaders, isNot(contains('Restore')));
+    expect(player.shaders, endsWith('Upscale_Denoise_CNN_x2_M.glsl'));
+    expect(likelyCompressed(fullHD, player.state.track.video, 24), isFalse);
+    final native = video.changes.stream.first;
+    display = const Size(1280, 720);
+    await sample(2, 0);
+    await native.timeout(const Duration(seconds: 3));
+    expect(player.shaders, endsWith('Restore_CNN_Soft_M.glsl'));
+  });
+
+  test('render budget uses nanoseconds, frame rate and two steady intervals',
+      () async {
+    player.props.addAll({
+      'container-fps': '24',
+      'vo-passes/fresh/count': '2',
+      'vo-passes/fresh/0/avg': '19000000',
+      'vo-passes/fresh/1/avg': '13000000',
+      'dither': 'no',
+    });
+    await apply(EpisodeAnime4K.balanced);
+    await sample(2, 0);
+    await sample(4, 0);
+    await sample(6, 0, buffering: true);
+    await sample(8, 0);
+    await sample(10, 0);
+    expect(video.sizes, hasLength(1));
+    final lighter = video.changes.stream.first;
+    await sample(12, 0);
+    await lighter.timeout(const Duration(seconds: 3));
+    expect(player.props['dither'], 'ordered');
+    expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
+    expect(video.sizes, [(3840, 2160), (null, null)]);
+    expect(notices, [Anime4KNotice.reduced]);
+  });
+
+  test('60 fps caps Ultra and unavailable timing data is not polled forever',
+      () async {
+    player.props['container-fps'] = '60';
+    await apply(EpisodeAnime4K.ultra);
+    expect(player.shaders, endsWith('Upscale_CNN_x2_S.glsl'));
+    await sample(2, 0);
+    await sample(4, 0);
+    await sample(6, 0);
+    expect(player.reads.where((k) => k == 'vo-passes/fresh/count'), hasLength(1));
+    expect(video.sizes, hasLength(1));
+  });
+
+  test('external shader ownership survives a plan change', () async {
+    await apply(EpisodeAnime4K.ultra);
+    expect(player.shaders, contains('Restore_CNN_L.glsl'));
+    expect(player.shaders, endsWith('Upscale_CNN_x2_L.glsl'));
+    player.shaders = 'custom.glsl';
+    display = const Size(1920, 1080);
+    await sample(2, 0);
+    expect(player.shaders, 'custom.glsl');
+    expect(video.sizes.last, (null, null));
+    expect(checks.hasListener, isFalse);
   });
 }
