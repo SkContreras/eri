@@ -1,13 +1,15 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-// Initialized only for Windows Automatic playback, once per Dart isolate.
+// Probe at most once per Dart isolate, even if Hardware was explicitly chosen.
 final _windowsHasHardware = _detectWindowsHardware();
 
 bool _detectWindowsHardware() {
@@ -43,11 +45,24 @@ VideoController createEpisodeVideoController(Player player) {
     'hwdec=${hwdec ?? 'auto'} '
     'windowsPhysicalAdapter=${windowsHasHardware ?? 'unchecked'}',
   );
-  return VideoController(
+  final video = VideoController(
     player,
     configuration: VideoControllerConfiguration(
       enableHardwareAcceleration: hardware,
       hwdec: hwdec,
     ),
   );
+  final native = player.platform;
+  if (hardware && native is NativePlayer) {
+    final preset = EpisodeAnime4K.fromSetting(
+      JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
+    );
+    if (preset != EpisodeAnime4K.off &&
+        (!Platform.isWindows || _windowsHasHardware) &&
+        (!Platform.isLinux ||
+            Platform.environment['LIBGL_ALWAYS_SOFTWARE'] != '1')) {
+      unawaited(attachEpisodeAnime4K(native, video, preset));
+    }
+  }
+  return video;
 }

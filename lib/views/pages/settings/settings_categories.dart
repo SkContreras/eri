@@ -203,7 +203,7 @@ extension _SettingsNavigation on _SettingsPageState {
               'BT server, video selection and quality measurements',
             ),
             keywords:
-                'aceleración hardware software decodificación manifest comparar manifiestos análisis rendimiento local estadísticas calidad render torrents bitrate',
+                'anime4k 4k reescalado escalado upscaling gpu aceleración hardware software decodificación manifest comparar manifiestos análisis rendimiento local estadísticas calidad render torrents bitrate',
           ),
           SettingsCategory(
             'integrations',

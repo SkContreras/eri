@@ -17,6 +17,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'package:jiruhub/data/providers/imdb_rating_provider.dart';
@@ -674,6 +675,29 @@ class _SettingsPageState extends State<SettingsPage> {
               JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
             ).name,
             applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeRenderMode, value),
+          ),
+        if (Platform.isLinux || Platform.isWindows)
+          SettingsRadiosTile<String>(
+            key: const ValueKey('settings-episode-anime4k'),
+            title: 'Anime4K',
+            buildSubtitle: () => _t(
+              'Mejora los contornos al abrir el reproductor interno con GPU. '
+              'El modo 2× convierte 720p en 1440p y 1080p en 4K. '
+              'Si se pierden cuadros de forma continua, Eri vuelve al vídeo original.',
+              'Enhance lines when opening the built-in player with GPU rendering. '
+              '2× turns 720p into 1440p and 1080p into 4K. '
+              'Sustained frame drops switch playback back to the original video.',
+            ),
+            itemNameValue: {
+              _t('Desactivado', 'Off'): EpisodeAnime4K.off.name,
+              _t('Ligero · solo restaurar', 'Light · restore only'): EpisodeAnime4K.light.name,
+              _t('Equilibrado · 2×', 'Balanced · 2×'): EpisodeAnime4K.balanced.name,
+              _t('Alta calidad · 2×', 'High quality · 2×'): EpisodeAnime4K.high.name,
+            },
+            buildGroupValue: () => EpisodeAnime4K.fromSetting(
+              JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
+            ).name,
+            applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeAnime4K, value),
           ),
         SettingsTile(
           title: 'settings.bt-server'.i18n,

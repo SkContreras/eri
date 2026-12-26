@@ -37,6 +37,11 @@ ASSET_TYPES = {
     '.json', '.js', '.css', '.html', '.bin', '.Z', '.otf', '.ttf', '.frag',
     '.png', '.webp', '.jpg',
 }
+# Keep older Store archives valid without admitting arbitrary shader files.
+ANIME4K_SHADERS = {
+    'data/flutter_assets/assets/anime4k/Anime4K_' + name + '.glsl'
+    for name in ('Restore_CNN_S', 'Restore_CNN_M', 'Upscale_CNN_x2_S', 'Upscale_CNN_x2_M')
+}
 
 
 def package_version(version):
@@ -106,7 +111,8 @@ def checked_name(entry, seen):
             raise ValueError('Directorio inesperado.')
         return None
     if not entry.file_size or not (
-        name in REQUIRED or re.fullmatch(r'[\w.-]+\.dll', name, re.ASCII) or
+        name in REQUIRED or name in ANIME4K_SHADERS or
+        re.fullmatch(r'[\w.-]+\.dll', name, re.ASCII) or
         (name.startswith('data/flutter_assets/') and Path(name).suffix in ASSET_TYPES)
     ):
         raise ValueError(f'Componente inesperado o vacío en el paquete de Windows: {name}')

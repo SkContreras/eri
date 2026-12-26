@@ -92,6 +92,21 @@ class DesktopPackageTest(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as folder, self.assertRaises(ValueError):
                     desktop.unpack(self.zip, Path(folder), **self.build)
 
+    def test_only_bundled_anime4k_shaders_are_allowed(self):
+        shaders = {
+            'data/flutter_assets/assets/anime4k/' + shader.name: shader.read_bytes()
+            for shader in (Path(__file__).resolve().parents[1] / 'assets/anime4k').glob('*.glsl')
+        }
+        self.assertEqual(shaders.keys(), desktop.ANIME4K_SHADERS)
+        self.body.update(shaders)
+        self.write()
+        self.unpack()
+        for path in ('assets/anime4k/extra.glsl', 'assets/Anime4K_Restore_CNN_M.glsl'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                member = zipfile.ZipInfo('data/flutter_assets/' + path)
+                member.file_size = 128
+                desktop.checked_name(member, set())
+
     def test_reject_unsafe_members(self):
         for path in ('../payload.dll', 'C:/root.dll', 'data/flutter_assets/../x.js',
                      'data/flutter_assets/COM1.png', 'data/flutter_assets/app.pfx',
