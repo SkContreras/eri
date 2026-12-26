@@ -831,7 +831,13 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing || lease.shutdown.isShuttingDown) return;
       final p = player = Player(configuration:const PlayerConfiguration(
         protocolWhitelist:['file','data']));
-      video = createEpisodeVideoController(p);
+      video = createEpisodeVideoController(p, onAnime4KNotice: (notice) {
+        if (!mounted || closing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(downloadsText(context, notice.es, notice.en)),
+          duration: const Duration(seconds: 3),
+        ));
+      });
       errors = p.stream.error.listen((_) {
         unawaited(_discord.close());
         if (mounted && !closing) setState(() => failed = true);

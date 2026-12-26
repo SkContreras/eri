@@ -514,7 +514,15 @@ class VideoPlayerController extends GetxController {
       await openBrowserPlayback();
     }
   }
-  late final videoController = createEpisodeVideoController(player);
+  late final videoController = createEpisodeVideoController(
+    player,
+    onAnime4KNotice: (notice) {
+      if (_closing || !playbackLease.isActive) return;
+      final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
+      sendMessage(Message(Text(es ? notice.es : notice.en),
+          time: const Duration(seconds: 3)));
+    },
+  );
 
   final showSidebar = false.obs;
   final isOpenSidebar = false.obs;

@@ -91,7 +91,11 @@ void main() {
   late _Player player;
   late _Video video;
   late StreamController<void> checks;
+  late Size? display;
+  late List<Anime4KNotice> notices;
   setUp(() {
+    display = const Size(3840, 2160);
+    notices = [];
     checks = StreamController<void>.broadcast();
     player = _Player();
     video = _Video();
@@ -112,6 +116,8 @@ void main() {
         mode,
         assets: assets,
         checks: checks.stream,
+        displaySize: () => display,
+        onNotice: notices.add,
       );
 
   Future<void> sample(
@@ -198,6 +204,108 @@ void main() {
     await apply(EpisodeAnime4K.light);
     expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
     expect(video.sizes, isEmpty);
+    expect(notices, isEmpty);
+  });
+
+  test(
+    'a 1080p display restores 1080p without resizing or repeating notices',
+    () async {
+      display = const Size(1920, 1080);
+      await apply(EpisodeAnime4K.high);
+      await sample(2, 0);
+      await sample(4, 0);
+      expect(video.sizes, isEmpty);
+      expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
+      expect(notices, [Anime4KNotice.restoreOnly]);
+      final next = video.changes.stream.first;
+      player.data.change(hd);
+      expect(await next.timeout(const Duration(seconds: 2)), (1920, 1080));
+      expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+    },
+  );
+
+  test(
+    'changing monitors preserves aspect ratio, caps at 2x and falls back to Restore',
+    () async {
+      display = const Size(3440, 1440);
+      await apply(EpisodeAnime4K.balanced);
+      expect(video.sizes, [(2560, 1440)]);
+      expect(player.shaders, endsWith('Upscale_CNN_x2_S.glsl'));
+      display = const Size(7680, 4320);
+      await sample(2, 0);
+      expect(video.sizes.last, (3840, 2160));
+      display = const Size(1920, 1080);
+      await sample(4, 0);
+      expect(video.sizes.last, (null, null));
+      expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
+      await sample(6, 0);
+      expect(notices, [Anime4KNotice.restoreOnly]);
+      display = const Size(2560, 1600);
+      await sample(8, 0);
+      expect(video.sizes.last, (2560, 1440));
+      expect(player.shaders, endsWith('Upscale_CNN_x2_S.glsl'));
+    },
+  );
+
+  test(
+    'unknown display and exactly 1.2x on either axis never load Upscale',
+    () async {
+      display = null;
+      await apply(EpisodeAnime4K.high);
+      expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
+      display = const Size(2304, 2160);
+      await sample(2, 0);
+      display = const Size(3840, 1296);
+      await sample(4, 0);
+      expect(video.sizes, isEmpty);
+      expect(notices, [Anime4KNotice.restoreOnly]);
+      display = const Size(2320, 1305);
+      await sample(6, 0);
+      expect(video.sizes, [(2320, 1305)]);
+      expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+    },
+  );
+
+  test(
+    'adaptive sources capped to the same output reapply the cached size',
+    () async {
+      display = const Size(1920, 1080);
+      player.data.change(hd);
+      await apply(EpisodeAnime4K.balanced);
+      player.data.change(const VideoParams(dw: 960, dh: 540));
+      await sample(2, 0);
+      expect(video.sizes, [(1920, 1080), (null, null), (1920, 1080)]);
+      expect(notices, isEmpty);
+    },
+  );
+
+  test(
+    'Restore is used when the coded plane fails the shader threshold',
+    () async {
+      display = const Size(1920, 1080);
+      player.data.change(const VideoParams(dw: 1280, dh: 720, w: 1600, h: 720));
+      await apply(EpisodeAnime4K.high);
+      expect(player.shaders, endsWith('Restore_CNN_M.glsl'));
+      expect(video.sizes, isEmpty);
+      expect(notices, [Anime4KNotice.restoreOnly]);
+    },
+  );
+
+  test('stop and reopen do not resize a retiring texture', () async {
+    await apply(EpisodeAnime4K.high);
+    final shaders = player.shaders;
+    player.data.change(const VideoParams());
+    await sample(0, 0, playing: false);
+    expect(video.sizes, [(3840, 2160)]);
+    expect(player.shaders, shaders);
+    player.data.change(fullHD);
+    await sample(2, 0);
+    expect(video.sizes, [(3840, 2160)]);
+    expect(notices, isEmpty);
+    player.data.change(const VideoParams());
+    await sample(0, 0, playing: false);
+    await player.release.single();
+    expect(video.sizes, hasLength(1));
   });
 
   test(
@@ -238,6 +346,7 @@ void main() {
       await sample(4, 0);
       expect(player.shaders, isEmpty);
       expect(video.sizes.last, (null, null));
+      expect(notices, [Anime4KNotice.noGpu]);
       player.decoder = 'd3d11va-copy';
       await sample(6, 0);
       expect(checks.hasListener, isFalse);
@@ -253,6 +362,7 @@ void main() {
     await sample(4, 0);
     expect(player.shaders, isEmpty);
     expect(video.sizes.last, (null, null));
+    expect(notices, [Anime4KNotice.unavailable]);
     expect(checks.hasListener, isFalse);
   });
 
@@ -265,6 +375,7 @@ void main() {
       expect(player.shaders, isNotEmpty);
       await sample(2, null);
       expect(player.shaders, isEmpty);
+      expect(notices, [Anime4KNotice.performance]);
       expect(video.sizes, [(3840, 2160), (null, null)]);
       expect(checks.hasListener, isFalse);
       expect(player.data.watchingVideo, isFalse);
@@ -365,6 +476,7 @@ void main() {
   test(
     'Balanced restores first and tracks adaptive resolution and rotation',
     () async {
+      display = const Size(3840, 3840);
       await apply(EpisodeAnime4K.balanced);
       expect(
         player.shaders.split(Platform.isWindows ? ';' : ':').map(p.basename),

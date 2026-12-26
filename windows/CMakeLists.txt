@@ -57,6 +57,8 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+include(media_kit_video.cmake)
+
 # Release desktop_multi_window 0.2.1's main channel before engine teardown.
 get_target_property(MULTI_WINDOW_DIR desktop_multi_window_plugin SOURCE_DIR)
 target_sources(desktop_multi_window_plugin PRIVATE

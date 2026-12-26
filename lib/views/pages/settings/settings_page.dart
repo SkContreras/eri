@@ -682,17 +682,17 @@ class _SettingsPageState extends State<SettingsPage> {
             title: 'Anime4K',
             buildSubtitle: () => _t(
               'Mejora los contornos al abrir el reproductor interno con GPU. '
-              'El modo 2× convierte 720p en 1440p y 1080p en 4K. '
-              'Si se pierden cuadros de forma continua, Eri vuelve al vídeo original.',
+              'Escala hasta 2× según la pantalla. Si no hay margen suficiente, solo restaura los contornos. '
+              'Si la reproducción pierde fluidez, Eri vuelve al vídeo original.',
               'Enhance lines when opening the built-in player with GPU rendering. '
-              '2× turns 720p into 1440p and 1080p into 4K. '
-              'Sustained frame drops switch playback back to the original video.',
+              'Scales up to 2× to fit the display, or only restores lines if there is too little room. '
+              'Playback issues switch the player back to the original video.',
             ),
             itemNameValue: {
               _t('Desactivado', 'Off'): EpisodeAnime4K.off.name,
               _t('Ligero · solo restaurar', 'Light · restore only'): EpisodeAnime4K.light.name,
-              _t('Equilibrado · 2×', 'Balanced · 2×'): EpisodeAnime4K.balanced.name,
-              _t('Alta calidad · 2×', 'High quality · 2×'): EpisodeAnime4K.high.name,
+              _t('Equilibrado · hasta 2×', 'Balanced · up to 2×'): EpisodeAnime4K.balanced.name,
+              _t('Alta calidad · hasta 2×', 'High quality · up to 2×'): EpisodeAnime4K.high.name,
             },
             buildGroupValue: () => EpisodeAnime4K.fromSetting(
               JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
