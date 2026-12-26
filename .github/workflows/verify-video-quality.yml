@@ -1,0 +1,33 @@
+name: Verificar filtros de vídeo
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'assets/anime4k/**'
+      - 'scripts/video_benchmark.py'
+      - 'scripts/video_probe.lua'
+      - '.github/workflows/verify-video-quality.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  shaders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mpv ffmpeg xvfb xauth libgl1-mesa-dri
+      - name: Comparar salidas de mpv con Mesa
+        run: xvfb-run -a python3 scripts/video_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-video-mesa
+          path: video-results/
+          if-no-files-found: error
