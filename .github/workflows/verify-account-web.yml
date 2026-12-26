@@ -90,6 +90,7 @@ jobs:
           mkdir "$RUNNER_TEMP/eri-db"
           cd "$RUNNER_TEMP/eri-db"
           supabase init
+          mkdir -p supabase/migrations
           cp "$GITHUB_WORKSPACE"/supabase/migrations/20261220{050217_account_preferences,051959_portable_display_settings,055809_account_library}.sql supabase/migrations/
           supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,postgres-meta,supavisor > /dev/null
           trap 'supabase stop --no-backup' EXIT
