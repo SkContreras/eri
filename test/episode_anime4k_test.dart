@@ -845,7 +845,7 @@ void main() {
   });
 
   test('SSIM corrects a reduction and CAS only sharpens exact 2x', () {
-    final partial = detailPlan();
+    final partial = detailPlan(detail: EpisodeVideoDetail.perceptual);
     expect(anime4KShaders(partial).last, 'SSIM_Downscale.glsl');
     expect(anime4KShaders(partial), isNot(contains('CAS.glsl')));
     expect(anime4KOptions(partial)['dscale'], 'mitchell');
@@ -857,6 +857,18 @@ void main() {
     expect(anime4KShaders(exact).last, 'CAS.glsl');
     expect(anime4KShaders(exact), isNot(contains('SSIM_Downscale.glsl')));
     expect(anime4KOptions(exact)['dscale'], 'catmull_rom');
+  });
+
+  test('adaptive keeps only CfL at 1.5x and adds CAS at 2x', () {
+    final partial = detailPlan();
+    expect(partial.cfl, isTrue);
+    expect(partial.finish, VideoFinish.none);
+    expect(anime4KOptions(partial)['dscale'], 'catmull_rom');
+    final exact = detailPlan(output: (width: 2560, height: 1440));
+    expect(exact.cfl, isTrue);
+    expect(exact.finish, VideoFinish.cas);
+    expect(exact.matchesPasses('EriCAS'), isFalse);
+    expect(exact.matchesPasses('EriCfL (Upscaling Chroma) EriCAS'), isTrue);
   });
 
   test('ArtCNN is exclusive and needs strictly more than 1.3x on each axis', () {
@@ -895,10 +907,9 @@ void main() {
     player.props.addAll({
       'container-fps': '24',
       'dscale': 'bilinear',
-      'vo-passes': '{"fresh":[{"desc":"EriCfL (Upscaling Chroma)","avg":18000000},'
-          '{"desc":"EriSSIM (contrast)","avg":14000000}]}',
+      'vo-passes': '{"fresh":[{"desc":"EriSSIM (contrast)","avg":32000000}]}',
     });
-    await apply(EpisodeAnime4K.high, detail: EpisodeVideoDetail.adaptive);
+    await apply(EpisodeAnime4K.high, detail: EpisodeVideoDetail.perceptual);
     expect(player.shaders, endsWith('SSIM_Downscale.glsl'));
     expect(player.props['dscale'], 'mitchell');
     await sample(2, 0);

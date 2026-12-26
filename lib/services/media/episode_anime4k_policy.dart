@@ -150,7 +150,9 @@ Anime4KPlan planAnime4K({
         final dy = 2 * input.height - output.height;
         if (dx == 0 && dy == 0) {
           finish = VideoFinish.cas;
-        } else if (dx > 0 && dy > 0) {
+        } else if (detail == EpisodeVideoDetail.perceptual && dx > 0 && dy > 0) {
+          // At 1.5x the separate contrast pass cost more and scored below
+          // CfL alone in the reference comparison. Keep it opt-in.
           finish = VideoFinish.ssim;
         }
       }

@@ -716,7 +716,7 @@ class _SettingsPageState extends State<SettingsPage> {
               _t('Estándar', 'Standard'): EpisodeVideoDetail.standard.name,
               _t('Color · CfL', 'Color · CfL'): EpisodeVideoDetail.chroma.name,
               _t('Acabado · SSIM o CAS', 'Finish · SSIM or CAS'): EpisodeVideoDetail.perceptual.name,
-              _t('Adaptativo · color y acabado', 'Adaptive · color and finish'): EpisodeVideoDetail.adaptive.name,
+              _t('Adaptativo · CfL y CAS solo a 2×', 'Adaptive · CfL with CAS only at 2×'): EpisodeVideoDetail.adaptive.name,
               'ArtCNN C4F16 · experimental': EpisodeVideoDetail.artCnn.name,
             },
             buildGroupValue: () => EpisodeVideoDetail.fromSetting(

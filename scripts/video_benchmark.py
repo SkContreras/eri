@@ -52,10 +52,6 @@ def fixture(folder, opts, width, height):
            '-c:a', 'aac', 'test.mkv')
 
 
-class IncompleteFrame(RuntimeError):
-    """The virtual display did not present the entire known test pattern."""
-
-
 def scores(folder, vmaf):
     args = ['-i', 'result.png', '-i', 'target.png']
     prefix = '[0:v]format=yuv444p[a];[1:v]format=yuv444p[b];[a][b]'
@@ -90,7 +86,7 @@ def render(folder, opts, w, h, shaders):
     for file in ['result.png', 'passes.json']:
         (folder / file).unlink(missing_ok=True)
     cmd = ['mpv', '--no-config', '--load-scripts=no', '--no-osc', '--no-border', '--title=SameeriVideoProbe',
-           '--no-sub', '--msg-level=statusline=no', '--osd-level=0', '--ao=null', '--vo=gpu', '--gpu-api=opengl',
+           '--no-sub', '--msg-level=statusline=no', '--osd-level=0', '--ao=null', '--vo=' + opts.vo, '--gpu-api=opengl',
            '--gpu-sw=yes', '--hwdec=' + opts.hwdec, f'--geometry={w}x{h}', '--hidpi-window-scale=no',
            '--script=' + str(HERE / 'video_probe.lua')]
     if os.getenv('ERI_BENCH_XVFB') == '1':
@@ -107,7 +103,7 @@ def render(folder, opts, w, h, shaders):
     stats = ffmpeg(folder, '-i', 'result.png', '-vf', 'signalstats,metadata=print',
                    '-f', 'null', '-')
     if int(re.search(r'YMAX=(\d+)', stats)[1]) <= 16:
-        raise IncompleteFrame('Empty frame captured. Check your mpv window and GL driver.')
+        raise RuntimeError('Empty frame captured. Check your mpv window and GL driver.')
     report = json.loads((folder / 'passes.json').read_text())
     if (report['width'], report['height']) != (w, h):
         raise RuntimeError(f'Expected {w}x{h}. Check the desktop size and DPI. {report}')
@@ -117,6 +113,10 @@ def render(folder, opts, w, h, shaders):
         if marker not in passes or re.search('compil.*fail|shader.*error|failed to parse', log, re.I):
             raise RuntimeError(f'Unverified {marker}\n{passes}\n{log[-1500:]}')
     samples = sorted(report.pop('render_ms', []))
+    # Some software GL timer queries return absolute timestamps, not durations.
+    # They cannot be used as a GPU budget or compared to hardware.
+    if os.getenv('LIBGL_ALWAYS_SOFTWARE') == '1':
+        samples = []
     report.update(render_ms_median=statistics.median(samples) if samples else None,
                   render_ms_p95=samples[math.ceil(.95 * len(samples))-1] if samples else None,
                   render_samples=len(samples))
@@ -131,6 +131,7 @@ def main():
     parser.add_argument('--height', type=int, default=128)
     parser.add_argument('--seconds', type=int, default=2)
     parser.add_argument('--reference', type=Path, help='Optional local still or video (first frame)')
+    parser.add_argument('--vo', choices=['gpu', 'gpu-next'], default='gpu')
     parser.add_argument('--hwdec', choices=['no', 'auto', 'auto-copy'], default='no')
     parser.add_argument('--vram', action='store_true', help='Sample process dedicated memory after timing')
     parser.add_argument('--motion', action='store_true', help='Measure moving video without still-image metrics')
@@ -143,7 +144,8 @@ def main():
     opts.output.mkdir(parents=True, exist_ok=True)
     vmaf = 'libvmaf ' in ffmpeg(opts.output, '-filters')
     result = dict(mpv=run(['mpv', '--version'], opts.output).splitlines()[0],
-                  input=[opts.width, opts.height], fps=24, motion=opts.motion, rows=[])
+                  input=[opts.width, opts.height], fps=24, motion=opts.motion, vo=opts.vo,
+                  software_gl=os.getenv('LIBGL_ALWAYS_SOFTWARE') == '1', rows=[])
     for ratio in [1.5, 2]:
         w, h = int(opts.width * ratio), int(opts.height * ratio)
         finish = 'SSIM_Downscale' if ratio < 2 else 'CAS'
@@ -154,23 +156,12 @@ def main():
             for label, shaders in [('original', []), ('alta', BASE), ('cfl', CFL + BASE),
                                    (finish, BASE + [finish]), ('detalle', CFL + BASE + [finish]),
                                    ('artcnn', ['ArtCNN_C4F16'])]:
-                # Mesa under Xvfb may present an incomplete first surface. Keep
-                # retries visible. Never retry shader faults or select a best score.
-                attempts = 3 if os.getenv('ERI_BENCH_XVFB') == '1' and not opts.reference else 1
-                for attempt in range(1, attempts + 1):
-                    try:
-                        row = render(folder, opts, w, h, shaders)
-                        if not opts.motion:
-                            row.update(scores(folder, vmaf))
-                            if not opts.reference and row['ssim'] < .75:
-                                raise IncompleteFrame(f'{label}: incomplete test pattern or '
-                                                      f'image regression, SSIM={row["ssim"]}')
-                        row['capture_attempts'] = attempt
-                        break
-                    except IncompleteFrame as exc:
-                        if attempt == attempts:
-                            raise
-                        print(f'{w} {label} capture {attempt} rejected: {exc}', flush=True)
+                row = render(folder, opts, w, h, shaders)
+                if not opts.motion:
+                    row.update(scores(folder, vmaf))
+                    if not opts.reference and row['ssim'] < .75:
+                        raise RuntimeError(f'{label}: incomplete test pattern or image regression, '
+                                           f'SSIM={row["ssim"]}')
                 row.update(name=label, shaders=shaders)
                 print(w, label, {k: row.get(k) for k in ['ssim', 'psnr_db', 'vmaf', 'cambi',
                       'render_ms_median', 'render_ms_p95', 'drops', 'avsync_max_s', 'vram_mib']}, flush=True)
