@@ -108,9 +108,11 @@ void main() {
   late StreamController<void> checks;
   late Size? display;
   late List<Anime4KNotice> notices;
+  late Completer<void> qualityReduced;
   setUp(() {
     display = const Size(3840, 2160);
     notices = [];
+    qualityReduced = Completer<void>();
     checks = StreamController<void>.broadcast();
     player = _Player();
     video = _Video();
@@ -137,7 +139,12 @@ void main() {
         viewport: viewport,
         checks: checks.stream,
         displaySize: () => display,
-        onNotice: notices.add,
+        onNotice: (notice) {
+          notices.add(notice);
+          if (notice == Anime4KNotice.reduced && !qualityReduced.isCompleted) {
+            qualityReduced.complete();
+          }
+        },
       );
 
   Future<void> sample(
@@ -506,6 +513,8 @@ void main() {
       final lighter = video.changes.stream.first;
       await sample(56, 8);
       expect(await lighter.timeout(const Duration(seconds: 3)), (null, null));
+      // setSize emits before the session finishes switching profiles.
+      await qualityReduced.future.timeout(const Duration(seconds: 3));
       expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
       expect(notices, [Anime4KNotice.reduced]);
       await sample(58, 12);
@@ -693,6 +702,7 @@ void main() {
     final lighter = video.changes.stream.first;
     await sample(12, 0);
     await lighter.timeout(const Duration(seconds: 3));
+    await qualityReduced.future.timeout(const Duration(seconds: 3));
     expect(player.reads.where((key) => key == 'vo-passes'), hasLength(5));
     expect(player.props['dither'], 'ordered');
     expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
@@ -768,17 +778,10 @@ void main() {
 
   test('Ultra drops to High without replacing an unchanged texture', () async {
     await apply(EpisodeAnime4K.ultra);
-    final reduced = Completer<void>();
-    player.onShaderWrite = () {
-      if (player.shaders.endsWith('Upscale_CNN_x2_M.glsl') && !reduced.isCompleted) {
-        reduced.complete();
-      }
-    };
     await sample(2, 0);
     await sample(4, 5);
     await sample(6, 10);
-    await reduced.future.timeout(const Duration(seconds: 3));
-    await pumpEventQueue();
+    await qualityReduced.future.timeout(const Duration(seconds: 3));
     expect(video.sizes, [(3840, 2160)]);
     expect(notices, [Anime4KNotice.reduced]);
     await sample(8, 10);
