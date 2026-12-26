@@ -27,8 +27,9 @@ def measure(pair):
         if not (folder/(key+'.png')).is_file(): continue
         out=b.ffmpeg(folder,'-i',key+'.png','-i','target.png','-filter_complex','[0:v]scale=336:192,format=yuv444p[a];[1:v]format=yuv444p[b];[a][b]ssim','-f','null','-')
         print(kind,key,out.split('All:')[-1][:8],flush=True)
-cases={'raw':[], 'ffv':[], 'intra':[], 'h264':['--vd-lavc-threads=1'], 'baseline':[]}
+cases={'plain':[],'next':['--vo=gpu-next'],'vector':['--opengl-glfinish=yes'],'gpu':['--opengl-glfinish=yes','--glsl-shaders='+os.pathsep.join(str(b.ASSETS/(n+'.glsl')) for n in b.CFL+b.BASE+['SSIM_Downscale'])]}
 for kind,flags in cases.items():
-    for i in range(4):
+    os.environ['LP_NATIVE_VECTOR_WIDTH']='128' if kind=='vector' else '256'
+    for i in range(3):
         try: measure((kind+'-'+str(i),flags))
-        except Exception as e: print(kind,str(e)[:240],flush=True)
+        except Exception as e: print(kind,str(e)[:400],flush=True)
