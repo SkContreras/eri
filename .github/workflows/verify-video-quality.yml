@@ -13,29 +13,38 @@ permissions:
 
 jobs:
   shaders:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ['debian:bookworm-slim', 'debian:trixie-slim', 'ubuntu:24.04']
     runs-on: ubuntu-24.04
-    container: ${{ matrix.os }}
-    timeout-minutes: 10
+    # Keep the classic libmpv GPU path on a reproducible Mesa stack.
+    container: debian:bookworm-slim
+    timeout-minutes: 12
     env:
       DEBIAN_FRONTEND: noninteractive
       ERI_BENCH_XVFB: '1'
       LP_NUM_THREADS: '1'
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
+      - name: Preparar herramientas de comparación
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates git python3 build-essential mpv ffmpeg xvfb xauth x11-utils libgl1-mesa-dri meson ninja-build nasm xxd
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: |
-          apt-get update -qq
-          apt-get install -y --no-install-recommends python3 mpv ffmpeg xvfb xauth x11-utils libgl1-mesa-dri
-      - name: Comparar decodificadores
-        run: python3 scripts/video_diag.py
+      - uses: actions/checkout@v6
+        with:
+          repository: Netflix/vmaf
+          ref: 17a67b238ce0539bdeafdc95961abac64fa16ea8 # v3.0.0
+          path: vmaf-src
+          persist-credentials: false
+      - name: Preparar VMAF y CAMBI
+        run: |
+          meson setup vmaf-build vmaf-src/libvmaf --buildtype release -Denable_tests=false
+          ninja -C vmaf-build
+          echo "$PWD/vmaf-build/tools" >> "$GITHUB_PATH"
+      - name: Comparar salidas de mpv con Mesa
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py
       - uses: actions/upload-artifact@v7
         with:
-          name: sameeri-video-mesa-${{ strategy.job-index }}
+          name: sameeri-video-mesa
           path: video-results/
           if-no-files-found: error

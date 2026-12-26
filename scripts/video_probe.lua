@@ -71,9 +71,6 @@ mp.add_periodic_timer(0.1, function()
     out:write(assert(payload))
     out:close()
     started = nil
-    print("state", mp.get_property("time-pos"), mp.get_property("duration"), mp.get_property("frame-drop-count"), mp.get_property("hwdec-current"),mp.get_property("vo-configured"))
-    mp.commandv("screenshot-to-file", "video.png", "video")
-    mp.commandv("screenshot-to-file", "window.png", "window")
     mp.set_property_native("pause", true)
     mp.add_timeout(0.4, function()
         if os.getenv("ERI_BENCH_XVFB") == "1" then
