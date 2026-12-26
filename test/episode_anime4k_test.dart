@@ -35,6 +35,7 @@ class _Player extends Fake implements NativePlayer {
   String shaders = '';
   String decoder = 'd3d11va-copy';
   String drops = '0';
+  String sync = '';
   bool reject = false;
 
   @override
@@ -46,6 +47,7 @@ class _Player extends Fake implements NativePlayer {
       'glsl-shaders' => shaders,
       'hwdec-current' => decoder,
       'frame-drop-count' => drops,
+      'avsync' => sync,
       _ => throw ArgumentError(key),
     };
   }
@@ -68,6 +70,8 @@ class _MissingAssets extends Fake implements AssetBundle {}
 class _Video extends Fake implements VideoController {
   @override
   final platform = Completer<PlatformVideoController>()..complete(_Platform());
+  @override
+  Future<void> waitUntilFirstFrameRendered = Future<void>.value();
   @override
   final rect = ValueNotifier<Rect?>(null);
   final sizes = <(int?, int?)>[];
@@ -158,6 +162,38 @@ void main() {
     },
   );
 
+  test(
+    'does not replace a texture before the first frame is registered',
+    () async {
+      final ready = Completer<void>();
+      video.waitUntilFirstFrameRendered = ready.future;
+      final attaching = apply(EpisodeAnime4K.high);
+      await pumpEventQueue();
+      expect(player.shaders, isEmpty);
+      expect(video.sizes, isEmpty);
+      player.data.change(hd);
+      ready.complete();
+      await attaching;
+      expect(video.sizes, [(2560, 1440)]);
+    },
+  );
+
+  test(
+    'closing before the first frame never installs a shader or timer',
+    () async {
+      final ready = Completer<void>();
+      video.waitUntilFirstFrameRendered = ready.future;
+      final attaching = apply(EpisodeAnime4K.high);
+      await pumpEventQueue();
+      player.disposed = true;
+      ready.complete();
+      await attaching;
+      expect(video.sizes, isEmpty);
+      expect(player.release, isEmpty);
+      expect(checks.hasListener, isFalse);
+    },
+  );
+
   test('Light restores without changing the texture size', () async {
     await apply(EpisodeAnime4K.light);
     expect(player.shaders, endsWith('Restore_CNN_S.glsl'));
@@ -202,6 +238,10 @@ void main() {
       await sample(4, 0);
       expect(player.shaders, isEmpty);
       expect(video.sizes.last, (null, null));
+      player.decoder = 'd3d11va-copy';
+      await sample(6, 0);
+      expect(checks.hasListener, isFalse);
+      expect(video.sizes, hasLength(2));
     },
   );
 
@@ -215,6 +255,64 @@ void main() {
     expect(video.sizes.last, (null, null));
     expect(checks.hasListener, isFalse);
   });
+
+  test(
+    'a frozen playback clock restores native output even without drop counts',
+    () async {
+      await apply(EpisodeAnime4K.high);
+      await sample(2, null);
+      await sample(2, null);
+      expect(player.shaders, isNotEmpty);
+      await sample(2, null);
+      expect(player.shaders, isEmpty);
+      expect(video.sizes, [(3840, 2160), (null, null)]);
+      expect(checks.hasListener, isFalse);
+      expect(player.data.watchingVideo, isFalse);
+    },
+  );
+
+  test(
+    'startup, pauses, buffering and seeks interrupt stall detection',
+    () async {
+      await apply(EpisodeAnime4K.high);
+      for (var i = 0; i < 4; i++) {
+        await sample(0, 0);
+      }
+      await sample(6, 0);
+      await sample(6, 0);
+      await sample(6, 0, playing: false);
+      await sample(6, 0);
+      await sample(6, 0);
+      await sample(6, 0, buffering: true);
+      await sample(6, 0);
+      await sample(6, 0);
+      await sample(24, 0);
+      await sample(24, 0);
+      await sample(18, 0);
+      await sample(20, 0);
+      expect(player.shaders, isNotEmpty);
+      expect(video.sizes, [(3840, 2160)]);
+    },
+  );
+
+  test(
+    'sustained A/V drift falls back when playback time still advances',
+    () async {
+      await apply(EpisodeAnime4K.high);
+      await sample(2, 0);
+      player.sync = '0.70';
+      await sample(4, 0);
+      player.sync = 'nan';
+      await sample(6, 0);
+      player.sync = '-0.85';
+      await sample(8, 0);
+      expect(player.shaders, isNotEmpty);
+      await sample(10, 0);
+      expect(player.shaders, isEmpty);
+      expect(video.sizes.last, (null, null));
+      expect(checks.hasListener, isFalse);
+    },
+  );
 
   test('waits for the new texture after a quality change', () async {
     await apply(EpisodeAnime4K.balanced);

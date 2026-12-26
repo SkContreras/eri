@@ -47,8 +47,12 @@ Future<void> attachEpisodeAnime4K(
 }) async {
   if (preset == EpisodeAnime4K.off || native.disposed) return;
   try {
-    // Register after media_kit_video installs its own source-size listener.
+    // Wait for media_kit_video to publish the first non-empty texture ID.
+    // Requesting 2x during registration can retire a surface still in use.
+    // This runs independently of player.open and must not delay startup.
     await video.platform.future;
+    if (native.disposed) return;
+    await video.waitUntilFirstFrameRendered;
     if (native.disposed) return;
     final existing = await native.getProperty(_key);
     if (native.disposed || existing.isNotEmpty) return;
@@ -73,7 +77,7 @@ class _Session {
   final VideoController video;
   final EpisodeAnime4K preset;
   final AssetBundle assets;
-  final _drops = _FrameDrops();
+  final _playback = _PlaybackMonitor();
   final _separator = Platform.isWindows ? ';' : ':';
   Directory? _directory;
   List<String>? _paths;
@@ -138,7 +142,9 @@ class _Session {
     final decoder = await _read('hwdec-current');
     if (_stopped) return;
     if (decoder.isEmpty || decoder == 'no' || decoder == 'none') {
-      if (_active != null) await _reset();
+      // Once playback has started, don't toggle between two texture sizes
+      // every time a failing decoder briefly reports hardware again.
+      if (_active != null) return _disable('lost hardware acceleration');
       return; // The decoder may still be starting. Retry on a later sample.
     }
     if (size == _active) {
@@ -155,15 +161,18 @@ class _Session {
       }
       _waitingForTexture = false;
       final count = int.tryParse(await _read('frame-drop-count'));
-      if (!_stopped && _drops.overloaded(native.state, count)) {
-        await _disable('sustained frame drops');
-      }
+      if (_stopped) return;
+      final sync = double.tryParse(await _read('avsync'));
+      if (_stopped) return;
+      final reason = _playback.sample(native.state, count, sync);
+      if (reason != null) await _disable(reason);
       return;
     }
 
     if (_active == null) {
       final paths = _paths ??= await _copyShaders();
       if (_stopped) return;
+      if (_anime4KInput(native.state.videoParams) != size) return;
       if ((await _read(_key)).isNotEmpty) {
         return _disable('existing shader chain');
       }
@@ -183,7 +192,7 @@ class _Session {
     }
     if (_stopped) return;
     _active = size;
-    _drops.reset();
+    _playback.reset();
     if (preset.upscale) {
       _waitingForTexture = true;
       await video.setSize(width: size.width * 2, height: size.height * 2);
@@ -194,7 +203,7 @@ class _Session {
   Future<void> _reset() async {
     if (_active == null || _stopped) return;
     _active = null;
-    _drops.reset();
+    _playback.reset();
     try {
       await native.setProperty(_key, '', waitForInitialization: false);
     } finally {
@@ -227,39 +236,51 @@ class _Session {
   }
 }
 
-/// Ignore startup drops, counter resets, pauses, buffering and seeks.
-/// Two consecutive 2-second intervals losing at least 4 frames each
-/// suspend the enhancement until this player is closed.
-class _FrameDrops {
+/// A frozen output can leave mpv's drop counter unchanged. Sample the
+/// playback clock and A/V drift independently of the optional counter.
+class _PlaybackMonitor {
   int? _previous;
-  Duration _position = Duration.zero;
-  int _badIntervals = 0;
+  Duration? _position;
+  int _drops = 0, _stalls = 0, _drift = 0;
 
   void reset() {
     _previous = null;
-    _badIntervals = 0;
+    _position = null;
+    _drops = _stalls = _drift = 0;
   }
 
-  bool overloaded(PlayerState state, int? count) {
-    if (count == null ||
-        count < 0 ||
-        !state.playing ||
+  String? sample(PlayerState state, int? count, double? sync) {
+    if (!state.playing ||
         state.buffering ||
-        state.completed) {
+        state.completed ||
+        state.rate <= 0 ||
+        state.position <= Duration.zero) {
       reset();
-      return false;
+      return null;
     }
     final previous = _previous;
-    final elapsed = (state.position - _position).inMilliseconds;
-    _previous = count;
+    final last = _position;
+    _previous = count != null && count >= 0 ? count : null;
     _position = state.position;
-    if (previous == null ||
-        elapsed < 1000 * state.rate ||
-        elapsed > 3000 * state.rate ||
-        count - previous < 4) {
-      _badIntervals = 0;
-      return false;
+    if (last == null) return null;
+    final elapsed = (state.position - last).inMilliseconds;
+    if (elapsed < 0 || elapsed > 3000 * state.rate) {
+      _drops = _stalls = _drift = 0;
+      return null;
     }
-    return ++_badIntervals >= 2;
+    // Require two consecutive two-second intervals of the same symptom.
+    _stalls = elapsed == 0 ? _stalls + 1 : 0;
+    _drift = sync != null && sync.isFinite && sync.abs() >= .5 ? _drift + 1 : 0;
+    _drops =
+        previous != null &&
+            count != null &&
+            count - previous >= 4 &&
+            elapsed >= 1000 * state.rate
+        ? _drops + 1
+        : 0;
+    if (_stalls >= 2) return 'playback clock stalled';
+    if (_drift >= 2) return 'sustained audio/video desync';
+    if (_drops >= 2) return 'sustained frame drops';
+    return null;
   }
 }

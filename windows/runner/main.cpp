@@ -25,11 +25,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::SetEnvironmentVariableW(L"SAMEERI_MSIX", packaged ? L"1" : nullptr);
 
   flutter::DartProject project(L"data");
-  // WARP emulates the graphics pipeline on the CPU for every video frame.
-  // Choose Skia before the engine starts, independently of mpv's decoder.
-  if (!SameeriHasHardwareVideoAdapter()) {
-    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-  }
+  // media_kit_video replaces DXGI shared textures when the output changes
+  // size. Use Skia for the Windows compositor to avoid stale frames and
+  // engine aborts during that handoff. mpv still uses the selected GPU path.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
