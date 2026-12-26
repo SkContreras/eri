@@ -89,6 +89,8 @@ def render(folder, opts, w, h, shaders):
            '--no-sub', '--msg-level=statusline=no', '--osd-level=0', '--ao=null', '--vo=gpu', '--gpu-api=opengl',
            '--gpu-sw=yes', '--hwdec=' + opts.hwdec, f'--geometry={w}x{h}', '--hidpi-window-scale=no',
            '--script=' + str(HERE / 'video_probe.lua')]
+    if os.getenv('ERI_BENCH_XVFB') == '1':
+        cmd += ['--opengl-glfinish=yes', '--gpu-context=x11']
     if shaders:
         paths = [str(ASSETS / (name + '.glsl')) for name in shaders]
         cmd += OPTIONS + ['--glsl-shaders=' + os.pathsep.join(paths),
@@ -151,6 +153,9 @@ def main():
                 row = render(folder, opts, w, h, shaders)
                 if not opts.motion:
                     row.update(scores(folder, vmaf))
+                    if not opts.reference and row['ssim'] < .75:
+                        raise RuntimeError(f'{label}: incomplete test pattern or image regression, '
+                                           f'SSIM={row["ssim"]}')
                 row.update(name=label, shaders=shaders)
                 print(w, label, {k: row.get(k) for k in ['ssim', 'psnr_db', 'vmaf', 'cambi',
                       'render_ms_median', 'render_ms_p95', 'drops', 'avsync_max_s', 'vram_mib']}, flush=True)
