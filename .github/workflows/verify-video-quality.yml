@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     env:
       ERI_BENCH_XVFB: '1'
-      LP_NUM_THREADS: '2'
+      LP_NUM_THREADS: '1'
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
       - uses: actions/checkout@v6
