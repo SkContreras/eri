@@ -18,6 +18,7 @@ Al conectarse a Internet, cada proveedor puede recibir tu dirección IP, la fech
 
 | Cuando utilizas | Datos y finalidad |
 | --- | --- |
+| Repositorios de extensiones | Al abrir un repositorio en Eri o solicitar actualizaciones, el servidor recibe tu dirección IP y la ruta del índice. Al elegir extensiones para revisión, también recibe las rutas de los archivos. Los enlaces de la tienda consultan GitHub. Guardar u olvidar la dirección se realiza en tu equipo. |
 | Fuentes y extensiones | Las fuentes consultadas reciben búsquedas, identificadores y solicitudes de fichas, imágenes, episodios o descargas. Sus servidores pueden usar cookies o sesiones. En una reproducción entre pares, otros participantes pueden ver tu dirección IP. |
 | Catálogo y recomendaciones | Para identificar obras y completar fichas, Eri puede consultar títulos e identificadores en AniList, Jikan, TMDB o Kitsu. Si faltan miniaturas, Eri puede consultar el identificador de AniList en ani.zip y cargar las imágenes del episodio desde TheTVDB. Con las recomendaciones en línea activadas, AniList puede recibir hasta veinte títulos del historial o la biblioteca, identificadores y hasta tres géneros o etiquetas derivados de tus preferencias. |
 | Seguimiento y música | Si vinculas tu cuenta de AniList, Eri puede leer tu lista y sincronizar favoritos y progreso. Al habilitar AnimeThemes se consultan los identificadores de las obras, filtros, búsquedas, canciones, imágenes y recursos de audio y vídeo que utilices. Vincular esa cuenta permite sincronizar favoritos musicales. |
@@ -32,7 +33,7 @@ La consulta de recomendaciones y la sincronización de tu cuenta son funciones i
 
 El perfil original conserva su biblioteca. Los nuevos perfiles separan los favoritos, el historial, los ajustes y el avance en este equipo. Cualquier persona con acceso a la misma sesión del sistema puede seleccionar un perfil local. Las extensiones instaladas se comparten.
 
-Al entrar en Eri 0.1.22 o posterior se combinan automáticamente el perfil local y la biblioteca de tu cuenta. Eri cifra en el dispositivo el nombre y el color, los favoritos, el historial, las posiciones y los identificadores necesarios para reconocer series y episodios. La copia puede incluir direcciones de fichas, episodios y portadas. Se excluyen los vídeos descargados, los archivos de captura, las cookies y las credenciales de otras integraciones.
+Al iniciar sesión en Eri con la sincronización activada se combinan automáticamente el perfil local y la biblioteca de tu cuenta. Eri cifra en el dispositivo el nombre y el color, los favoritos, el historial, las posiciones y los identificadores necesarios para reconocer series y episodios. La copia puede incluir direcciones de fichas, episodios y portadas. Se excluyen los vídeos descargados, los archivos de captura, las cookies y las credenciales de otras integraciones.
 
 Supabase Vault guarda por separado la clave de recuperación de la biblioteca asociada a tu cuenta. El servidor puede recuperarla y entregarla a tu aplicación o al navegador cuando valida tu sesión. El navegador mantiene la clave y los registros abiertos en memoria. Cerrar sesión en la aplicación conserva tu perfil local. Utiliza un perfil diferente por cuenta.
 
@@ -108,7 +109,7 @@ Al desactivar la función, cerrar el reproductor o finalizar el episodio, Eri so
 
 ## Contacto y cambios
 
-Para consultas sobre Eri o solicitudes de acceso, corrección o eliminación de datos, escribe a [sky.contrerasd@gmail.com](mailto:sky.contrerasd@gmail.com).
+Para consultas sobre Eri o solicitudes de acceso, corrección o eliminación de datos, utiliza el [correo de contacto publicado en el sitio oficial de Eri](https://skcontreras.github.io/eri/privacidad/#contacto-y-cambios).
 
 Si escribes, el proyecto recibe tu dirección y lo que incluyas en el mensaje para atender tu consulta. Los [informes en GitHub](https://github.com/SkContreras/eri/issues) son públicos. Utiliza el correo para solicitudes que incluyan datos personales.
 

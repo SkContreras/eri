@@ -4,7 +4,7 @@ La biblioteca que ya tenías sigue en el perfil original. Puedes usar Eri sin co
 
 ## Con tu cuenta de Eri
 
-Desde 0.1.22 basta con iniciar sesión en **Ajustes → Cuentas vinculadas**. La misma cuenta abre tu biblioteca en otros equipos y en [Mis listas](https://eri-watch-party.vercel.app/listas). Tu perfil, favoritos, historial y progreso se combinan con los datos locales. Las descargas y las rutas de tus archivos quedan en el equipo. [Consulta los ajustes y los servicios vinculados](cuentas-vinculadas.md).
+En las versiones con sincronización automática basta con iniciar sesión en **Ajustes → Cuentas vinculadas**. La misma cuenta abre tu biblioteca en otros equipos y en [Mis listas](https://eri-watch-party.vercel.app/listas). Tu perfil, favoritos, historial y progreso se combinan con los datos locales. Las descargas y las rutas de tus archivos quedan en el equipo. [Consulta los ajustes y los servicios vinculados](cuentas-vinculadas.md).
 
 La app agrupa cambios durante dos segundos. Mientras está en primer plano comprueba si hay novedades cada 45 segundos y al recuperar el foco. Cerrar sesión mantiene la biblioteca en el perfil local y detiene el intercambio. Para evitar mezclar datos, usa un perfil distinto para cada cuenta.
 

@@ -20,6 +20,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'package:jiruhub/data/providers/imdb_rating_provider.dart';
@@ -678,6 +679,54 @@ class _SettingsPageState extends State<SettingsPage> {
               JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
             ).name,
             applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeRenderMode, value),
+          ),
+        if (Platform.isLinux || Platform.isWindows)
+          SettingsRadiosTile<String>(
+            key: const ValueKey('settings-episode-anime4k'),
+            title: 'Anime4K',
+            buildSubtitle: () => _t(
+              'Al abrir un episodio, Eri mejora los contornos y degradados con la GPU. '
+              'Adapta el escalado al espacio del vídeo y reduce la carga si pierde fluidez. '
+              'Ultra requiere más potencia.',
+              'When opening an episode, Eri improves lines and gradients with the GPU. '
+              'Scaling follows the video area and quality adapts to keep playback smooth. '
+              'Ultra needs a faster GPU.',
+            ),
+            itemNameValue: {
+              _t('Desactivado', 'Off'): EpisodeAnime4K.off.name,
+              _t('Ligero · solo restaurar', 'Light · restore only'): EpisodeAnime4K.light.name,
+              _t('Equilibrado · hasta 2×', 'Balanced · up to 2×'): EpisodeAnime4K.balanced.name,
+              _t('Alta calidad · hasta 2×', 'High quality · up to 2×'): EpisodeAnime4K.high.name,
+              _t('Ultra · hasta 2×', 'Ultra · up to 2×'): EpisodeAnime4K.ultra.name,
+            },
+            buildGroupValue: () => EpisodeAnime4K.fromSetting(
+              JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
+            ).name,
+            applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeAnime4K, value),
+          ),
+        if (Platform.isLinux || Platform.isWindows)
+          SettingsRadiosTile<String>(
+            key: const ValueKey('settings-episode-video-detail'),
+            title: _t('Detalle de vídeo', 'Video detail'),
+            buildSubtitle: () => _t(
+              'Para Alta calidad y Ultra, hasta 1440p a 30 fps. CfL mejora los bordes de color. '
+              'El acabado usa SSIM al reducir o CAS a 2×. ArtCNN sustituye a Anime4K al ampliar '
+              'más de 1,3×. Se aplica al abrir el reproductor.',
+              'For High quality and Ultra, up to 1440p at 30 fps. CfL refines color edges. '
+              'Finishing uses SSIM on reduction or CAS at 2×. ArtCNN replaces Anime4K '
+              'above 1.3×. Applies when opening the player.',
+            ),
+            itemNameValue: {
+              _t('Estándar', 'Standard'): EpisodeVideoDetail.standard.name,
+              _t('Color · CfL', 'Color · CfL'): EpisodeVideoDetail.chroma.name,
+              _t('Acabado · SSIM o CAS', 'Finish · SSIM or CAS'): EpisodeVideoDetail.perceptual.name,
+              _t('Adaptativo · CfL y CAS solo a 2×', 'Adaptive · CfL with CAS only at 2×'): EpisodeVideoDetail.adaptive.name,
+              'ArtCNN C4F16 · experimental': EpisodeVideoDetail.artCnn.name,
+            },
+            buildGroupValue: () => EpisodeVideoDetail.fromSetting(
+              JiruHubStorage.getSetting(SettingKey.episodeVideoDetail),
+            ).name,
+            applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeVideoDetail, value),
           ),
         SettingsTile(
           title: 'settings.bt-server'.i18n,

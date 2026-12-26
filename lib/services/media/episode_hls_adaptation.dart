@@ -111,6 +111,7 @@ class EpisodeHlsAdaptation {
   int? _current, _previous;
   Duration _switchPosition = Duration.zero, _lastProgress = Duration.zero;
   int _waiting = 0;
+  double? _stallReserve;
   int _fullSamples = 0;
   bool _coasting = false;
   bool _disabled = false;
@@ -150,6 +151,7 @@ class EpisodeHlsAdaptation {
     _lastSample = null;
     _previous = null;
     _waiting = 0;
+    _stallReserve = null;
     _fullSamples = 0;
     _coasting = false;
   }
@@ -283,6 +285,26 @@ class EpisodeHlsAdaptation {
     _switchPosition = _lastProgress = position;
   }
 
+  // mpv can fill the new program before its playback clock restarts.
+  // Check only a pending downshift. Limit the grace period to two samples
+  // so a decoder that accepts packets but never plays still rolls back.
+  Future<bool> _downshiftRefilling(double? ahead) async {
+    if (_waiting < 2 || _waiting >= 5) return false;
+    final last = _stallReserve;
+    _stallReserve = null;
+    if (ahead == null) {
+      // Normal bandwidth sampling skips the cache while buffering.
+      try {
+        ahead = double.tryParse(await _read('demuxer-cache-duration'));
+      } catch (_) {
+        return false;
+      }
+    }
+    if (ahead == null || !ahead.isFinite || ahead < 0) return false;
+    _stallReserve = ahead;
+    return last != null && ahead - last >= .05;
+  }
+
   Future<void> sample(
     PlayerState state, {
     required double? bytesPerSecond,
@@ -328,7 +350,11 @@ class EpisodeHlsAdaptation {
           if (state.position > _lastProgress) {
             _lastProgress = state.position;
             _waiting = 0;
-          } else if (++_waiting >= 3 && active()) {
+            _stallReserve = null;
+          } else {
+            _waiting++;
+            if (_current! < old && await _downshiftRefilling(ahead)) return;
+            if (_waiting < 3 || !active() || _previous != old) return;
             // A selected track may still have unusable segments. Return to
             // the last working pair once, before normal server failover.
             _disabled = true;

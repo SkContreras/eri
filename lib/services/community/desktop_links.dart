@@ -5,16 +5,21 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../repository_link.dart';
 import '../watch_party/protocol.dart';
 import 'links.dart';
 
-/// A second launch from the browser forwards only a validated invitation.
+/// A second launch from the browser forwards only a validated action.
 /// Bind to loopback, authenticate both processes with a per-launch nonce in
 /// the user cache, and never put the room fragment or login token on disk.
 class DesktopLinks {
   static final shared = DesktopLinks();
   final _links = StreamController<EriLink>();
   late final Stream<EriLink> links = _links.stream.asBroadcastStream();
+  // Keep installation requests separate from chat and public share links.
+  final _repositories = StreamController<RepositoryLink>();
+  late final Stream<RepositoryLink> repositories =
+      _repositories.stream.asBroadcastStream();
   ServerSocket? _listener;
   File? _endpoint;
   String? _ticket;
@@ -34,7 +39,8 @@ class DesktopLinks {
     if (!Platform.isLinux && !Platform.isWindows) return false;
     final raw = args.where((s) => s.startsWith('sameeri://')).firstOrNull;
     final intent = raw == null ? null : EriLink.parse(raw);
-    if (raw != null && intent == null) return true;
+    final repo = raw == null ? null : RepositoryLink.parse(raw);
+    if (raw != null && intent == null && repo == null) return true;
     RandomAccessFile? lock;
     try {
       final dir = directory ?? await getApplicationCacheDirectory();
@@ -67,6 +73,7 @@ class DesktopLinks {
       await lock?.close();
     }
     if (intent != null) _links.add(intent);
+    if (repo != null) _repositories.add(repo);
     return false;
   }
 
@@ -126,8 +133,14 @@ class DesktopLinks {
         return;
       }
       final link = EriLink.parse(parts.last);
-      if (link == null || _links.isClosed) return;
-      _links.add(link);
+      if (_links.isClosed) return;
+      if (link != null) {
+        _links.add(link);
+      } else {
+        final repo = RepositoryLink.parse(parts.last);
+        if (repo == null) return;
+        _repositories.add(repo);
+      }
       socket.writeln('ok');
       await socket.flush();
     } catch (_) {
@@ -147,5 +160,6 @@ class DesktopLinks {
       } catch (_) {}
     }
     unawaited(_links.close());
+    unawaited(_repositories.close());
   }
 }

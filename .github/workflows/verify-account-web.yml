@@ -1,0 +1,99 @@
+name: Verificar cuentas, biblioteca y extensiones
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-account-web.yml'
+      - 'lib/services/accounts/**'
+      - 'lib/services/profiles/vault.dart'
+      - 'tools/watch_party/**'
+      - 'tools/community/*_test.sql'
+      - 'tools/community/library_fixture.dart'
+      - 'supabase/migrations/*account*.sql'
+      - 'supabase/migrations/*portable_display_settings.sql'
+      - 'index.json'
+      - 'extensions/**'
+      - 'icons/extensions/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: account-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar el intercambio entre Dart y Chromium
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" pub get
+          npm install --prefix tools/watch_party --no-save --ignore-scripts playwright-core@1.56.1
+          echo "ERI_CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          if ! command -v magick; then
+            if ! command -v convert; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends imagemagick
+            fi
+            ln -s "$(command -v convert)" "$RUNNER_TEMP/magick"
+            echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          fi
+      - name: Generar los dos sitios y probar invitaciones y enlaces
+        run: |
+          node tools/watch_party/build_pages.mjs
+          node --test tools/watch_party/test_invite.mjs tools/watch_party/test_share.mjs
+      - name: Probar catálogo, tienda y biblioteca con identidades ficticias
+        run: |
+          mkdir build/preview
+          ln -s ../eri-pages build/preview/eri
+          python3 -m http.server 4320 --bind 127.0.0.1 --directory build/preview &
+          pages=$!
+          node tools/watch_party/serve_web.mjs &
+          web=$!
+          trap 'kill "$pages" "$web"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4318/ -o /dev/null
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4320/eri/ -o /dev/null
+          node tools/watch_party/test_catalog_browser.mjs
+          for root in http://127.0.0.1:4318/ http://127.0.0.1:4320/eri/; do
+            export ERI_WEB_URL="$root"
+            export ERI_EXTENSIONS_URL="${root}extensiones"
+            if [[ "$root" == */eri/ ]]; then ERI_EXTENSIONS_URL+=/; fi
+            node tools/watch_party/test_extensions_browser.mjs
+            node tools/watch_party/test_store_browser.mjs
+            node tools/watch_party/test_library_browser.mjs
+          done
+
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Probar aislamiento, revocación y conflictos en una base desechable
+        run: |
+          mkdir "$RUNNER_TEMP/eri-db"
+          cd "$RUNNER_TEMP/eri-db"
+          supabase init
+          cp "$GITHUB_WORKSPACE"/supabase/migrations/20261220{050217_account_preferences,051959_portable_display_settings,055809_account_library}.sql supabase/migrations/
+          supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,postgres-meta,supavisor > /dev/null
+          trap 'supabase stop --no-backup' EXIT
+          for suite in account library; do
+            psql -X -v ON_ERROR_STOP=1 postgres://postgres:postgres@127.0.0.1:54322/postgres \
+              -f "$GITHUB_WORKSPACE/tools/community/${suite}_test.sql"
+          done

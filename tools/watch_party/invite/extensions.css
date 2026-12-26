@@ -24,6 +24,7 @@ button,.actions a{justify-content:center;gap:8px;font-size:14px;font-weight:700;
 .banner{isolation:isolate;position:relative;overflow:hidden;border-radius:24px;margin:28px 0 22px;background:#382125;box-shadow:inset 0 0 0 1px var(--edge)}
 .banner img,.banner:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover;object-position:50% 56%}
 .banner:after{content:"";z-index:-1;background:linear-gradient(90deg,#201515fc 0%,#271719ed 19%,#341c20a8 38%,transparent 72%)}
+.store-link{display:inline-block;margin:0 12px 8px 0;font-size:14px;text-decoration:underline;text-underline-offset:3px}
 .banner>div{padding:38px 4.1%}
 h1{font-size:clamp(36px,4.3vw,62px);line-height:1.15;letter-spacing:-.055em;font-weight:800}
 .banner p{margin:11px 0 24px;color:#fff0e7;font-size:clamp(14px,1.3vw,17px)}

@@ -271,6 +271,33 @@ void main() {
       }
     });
 
+    test('a refilling native downshift gets time to restart its clock', () async {
+      await tick();
+      await tick();
+      final pausedClock = playing.copyWith(buffering: true);
+      for (final reserve in ['0', '0', '0.117']) {
+        native.properties['demuxer-cache-duration'] = reserve;
+        await tick(pausedClock);
+      }
+      expect(native.properties['vid'], '2');
+      expect(native.properties['aid'], '9');
+      native.properties['demuxer-cache-duration'] = '2.602';
+      await tick(playing.copyWith(position: const Duration(seconds: 13)));
+      expect(native.writes, isNot(contains('file-local-options/vid=3')));
+    });
+
+    test('refilling cannot postpone recovery from a frozen decoder indefinitely', () async {
+      await tick();
+      await tick();
+      for (var i = 0; i < 5; i++) {
+        native.properties['demuxer-cache-duration'] = '$i';
+        await tick(playing.copyWith(buffering: true));
+        expect(native.properties['vid'], i < 4 ? '2' : '3');
+      }
+      expect(native.properties['aid'], '6');
+      expect(native.writes.where((e) => e.endsWith('/vid=3')), hasLength(1));
+    });
+
     test('restores a selected but frozen variant before server failover', () async {
       for (var i = 0; i < 8; i++) {
         await tick();

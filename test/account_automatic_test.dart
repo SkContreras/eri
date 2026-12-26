@@ -19,6 +19,7 @@ final secrets = <String, dynamic>{
   'animethemes': {'key': 'mocksession', 'id': '234'},
 };
 int revision = 1;
+Future<void> Function()? beforeSaveReply;
 
 class Headers extends Fake implements HttpHeaders {
   final values = <String, Object>{};
@@ -61,6 +62,9 @@ class Request extends Fake implements HttpClientRequest {
       secrets.addAll(patch['links'] as Json);
       secrets.removeWhere((k, v) => v == null);
       revision++;
+      final onSaved = beforeSaveReply;
+      beforeSaveReply = null;
+      if (onSaved != null) await onSaved();
     }
     return Reply({
       'status': 'ok',
@@ -156,6 +160,16 @@ void main() {
         expect(box.get('AniListToken'), 'synthetic.viewer.token');
         expect((await AnimeThemesSync.shared.linkedSession())?.id, 234);
         expect(secrets['tmdb']['key'], 'eri:tmdb');
+        // Change the preference again while the first upload is in flight.
+        // Even reverting to the old value must trigger a second upload.
+        beforeSaveReply = () => box.put('ListMode', 'list');
+        await box.put('ListMode', 'grid');
+        await nextExchange();
+        expect(state['ListMode'], 'grid');
+        expect(box.get('ListMode'), 'list');
+        await nextExchange();
+        expect(state['ListMode'], 'list');
+        expect(box.get('ListMode'), 'list');
         await box.put('ListMode', 'grid');
         await nextExchange();
         expect(state['ListMode'], 'grid');

@@ -1,11 +1,13 @@
 # Eri para Microsoft Store
 
-La edición de Microsoft Store mantiene el catálogo de AniList, la biblioteca, la comunidad, el reproductor, la selección automática de servidores y HLS adaptativo. Las fuentes de reproducción las configura cada usuario. La aplicación no incluye un directorio de extensiones, accesos rápidos a proveedores ni reglas de reproducción vinculadas a su dominio. El perfil de Store se mantiene separado del de escritorio.
+La edición de Microsoft Store mantiene el catálogo de AniList, la biblioteca, la comunidad, el reproductor, la selección automática de servidores y HLS adaptativo. Las fuentes de reproducción las configura cada usuario. La aplicación empieza sin repositorios guardados ni fuentes de reproducción preinstaladas. El usuario puede abrir un repositorio desde la web o introducir la dirección en Eri. El perfil de Store se mantiene separado del de escritorio.
 
 ## Añadir extensiones
 
 La [guía de extensiones](extensiones.md) incluye un ejemplo para probar la búsqueda, las temporadas y la reproducción de MP4 y HLS.
 
+- En la tienda web, **Añadir a Eri** abre la revisión de un archivo. **Añadir repositorio** abre la lista sin instalar nada. La aplicación comprueba que el paquete y la huella SHA-256 coincidan con el índice antes de pedir confirmación.
+- **Extensiones → Repositorios** admite un enlace público de GitHub o un índice HTTPS compatible. **Guardar** conserva el enlace. Para aplicar cambios, selecciona extensiones, pulsa **Revisar** y después **Instalar**. Las actualizaciones requieren una confirmación adicional.
 - **Agregar fuente** usa el lector local. La edición Store ya no consulta un catálogo fijo de GitHub para instalar extensiones.
 - **Importar archivo JavaScript** permite elegir un archivo local o pegar la URL HTTPS directa del script. Revisa el código y el dominio antes de pulsar **Instalar**.
 - **Instalar** autoriza la instalación de un adjunto de una amistad aceptada. Eri comprueba los metadatos y la huella antes de guardarlo. **Revisar código** permite inspeccionarlo previamente. Consulta [cómo compartir extensiones](extension-engine.md#compartir-extensiones).
@@ -18,6 +20,7 @@ La [guía de extensiones](extensiones.md) incluye un ejemplo para probar la bús
 3. Comprueba el catálogo de AniList sin añadir fuentes. En **Extensiones → Agregar fuente**, pega la URL de un catálogo público autorizado. Eri identifica tarjetas HTML, microdatos o listas JSON-LD y comprueba una muestra de fichas antes de guardar la fuente. También admite enlaces directos MP4 y HLS. Las páginas que requieren iniciar sesión, ejecutar código remoto para obtener el listado o superar una verificación de acceso pueden ser incompatibles.
 4. Prueba **Crear fuente** para editar el lector de una fuente propia. La aplicación conserva la revisión de scripts importados. La edición Store bloquea las extensiones marcadas para adultos. La detección automática de formatos no certifica el contenido ni los permisos de un servicio externo.
 5. Verifica una reproducción autorizada con HLS y varios servidores. La calidad y la elección de servidor dependen de las opciones ofrecidas y del rendimiento observado. Las salas no abren por invitación direcciones de catálogos externos arbitrarios.
+6. En el ZIP de prueba utiliza **Extensiones → Repositorios**. Con el MSIX instalado prueba también **Añadir a Eri** desde la web, primero con Eri cerrada y luego abierta. Cancela una revisión y comprueba que no haya cambios. Guarda un repositorio, revisa dos paquetes de prueba y confirma su instalación. Vuelve a abrirlo para comprobar las actualizaciones.
 
 ## Preparar y verificar el MSIX
 

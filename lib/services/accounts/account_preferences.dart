@@ -383,9 +383,11 @@ class AccountPreferences extends ChangeNotifier with WidgetsBindingObserver {
     final current = _prefs();
     final apply = <String, dynamic>{};
     for (final k in prefs.keys) {
+      // Acknowledge the server value even when a newer local edit is
+      // waiting. The next exchange must compare that edit to this revision.
+      base[k] = AccountFields.stamp(prefs[k]);
       if (current[k] != initial[k]) continue;
       if (prefs[k] != initial[k]) apply[k] = prefs[k];
-      base[k] = AccountFields.stamp(prefs[k]);
     }
     if (apply.isNotEmpty) await _box.putAll(apply);
     check();

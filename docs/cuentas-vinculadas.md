@@ -10,7 +10,7 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 | TMDB mediante Eri | Cuando el servicio está disponible, **Usar Eri** comprueba la conexión y la activa. Eri y TMDB reciben los títulos buscados, los identificadores, el idioma y los filtros. | Desactivar. Los permisos de catálogo e imágenes se mantienen independientes. |
 | TMDB personal | En **Ajustes → Avanzado → Integraciones**, guarda una clave v3 o un token de lectura v4 para conectar directamente con TMDB. | Desactivar antes de cambiar al servicio compartido. |
 
-## Guardado automático desde Eri 0.1.22
+## Guardado automático de la cuenta
 
 1. Entra con la misma cuenta de Google o Discord en cada equipo. La app combina tus favoritos, historial y progreso con la biblioteca de la cuenta. Si otra persona usa el equipo, crea un perfil separado para su cuenta.
 2. Vincula AniList, TMDB o AnimeThemes en la app. Para TMDB se guarda la elección de servicio o la credencial de lectura que ya admite Eri. Si un proveedor caduca tu sesión, vuelve a autorizarla.

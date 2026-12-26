@@ -1,13 +1,19 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-// Initialized only for Windows Automatic playback, once per Dart isolate.
+import 'episode_video_viewport.dart';
+
+export 'episode_video_viewport.dart';
+
+// Probe at most once per Dart isolate, even if Hardware was explicitly chosen.
 final _windowsHasHardware = _detectWindowsHardware();
 
 bool _detectWindowsHardware() {
@@ -23,7 +29,11 @@ bool _detectWindowsHardware() {
   }
 }
 
-VideoController createEpisodeVideoController(Player player) {
+VideoController createEpisodeVideoController(
+  Player player, {
+  EpisodeViewport? viewport,
+  void Function(Anime4KNotice)? onAnime4KNotice,
+}) {
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
   final mode = resolveEpisodeRenderMode(
     saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
@@ -43,11 +53,40 @@ VideoController createEpisodeVideoController(Player player) {
     'hwdec=${hwdec ?? 'auto'} '
     'windowsPhysicalAdapter=${windowsHasHardware ?? 'unchecked'}',
   );
-  return VideoController(
+  final video = VideoController(
     player,
     configuration: VideoControllerConfiguration(
       enableHardwareAcceleration: hardware,
       hwdec: hwdec,
     ),
   );
+  final native = player.platform;
+  if (native is NativePlayer) {
+    final preset = EpisodeAnime4K.fromSetting(
+      JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
+    );
+    if (preset == EpisodeAnime4K.off) return video;
+    if (hardware &&
+        (!Platform.isWindows || _windowsHasHardware) &&
+        (!Platform.isLinux ||
+            Platform.environment['LIBGL_ALWAYS_SOFTWARE'] != '1')) {
+      unawaited(
+        attachEpisodeAnime4K(
+          native,
+          video,
+          preset,
+          detail: EpisodeVideoDetail.fromSetting(
+            JiruHubStorage.getSetting(SettingKey.episodeVideoDetail),
+          ),
+          viewport: viewport,
+          onNotice: onAnime4KNotice,
+        ),
+      );
+    } else if (onAnime4KNotice != null) {
+      video.waitUntilFirstFrameRendered.then((_) {
+        if (!native.disposed) onAnime4KNotice(Anime4KNotice.noGpu);
+      }).ignore();
+    }
+  }
+  return video;
 }

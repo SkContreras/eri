@@ -5,6 +5,7 @@ Entra en [eri-watch-party.vercel.app](https://eri-watch-party.vercel.app/) desde
 | Página | Función |
 | --- | --- |
 | [Explorar](https://eri-watch-party.vercel.app/) | Busca un título, filtra por género o recorre tendencias, populares, emisiones, películas y la selección de Eri. Abre una ficha para ver la sinopsis, el año y los episodios disponibles en el catálogo. El botón de escritorio busca el título en tus fuentes de Eri. |
+| [Microsoft Store](https://eri-watch-party.vercel.app/tienda) | En `/tienda`, busca por nombre o autor y filtra por categoría. **Añadir a Eri** abre la revisión en Microsoft Store. **Añadir repositorio** abre el índice para elegir varias. Si no se abre, copia la URL del índice o del archivo. |
 | [Extensiones](https://eri-watch-party.vercel.app/extensiones) | Busca por nombre, autor o dominio y filtra por idioma o tipo. Instala desde la app o descarga el archivo sin registrarte. Inicia sesión para consultar **Instaladas** y **Mi cuenta**. |
 | [Mis listas](https://eri-watch-party.vercel.app/listas) | Inicia sesión para ver **Favoritos**, **Historial** y **Progreso**. Al entrar se incorporan los guardados del navegador. El marcador de una portada añade o quita el favorito. Puedes consultar listas públicas de AniList por nombre y estado. |
 | Enlaces compartidos | Las rutas `/anime/<id>?q=<título>`, `/anime/<id>/<episodio>?q=<título>` y `/post/<id>` abren una página intermedia. Pulsa **Abrir en Eri** para continuar en la aplicación. |
@@ -15,7 +16,7 @@ Los títulos y portadas del catálogo provienen de AniList. Algunas sinopsis est
 
 ## Cuenta y extensiones
 
-Entra con Google o Discord en el [catálogo](https://eri-watch-party.vercel.app/extensiones) o en [GitHub Pages](https://skcontreras.github.io/eri/extensiones/). En Eri 0.1.22 o posterior entra con la misma cuenta en **Ajustes → Cuentas vinculadas**. La web muestra las versiones reconocidas por el último informe de cada equipo. Para instalar, Eri coteja el identificador y la huella SHA-256 con su catálogo local y pide confirmación. Si tienes una versión anterior, sigue la [guía para importar el archivo](extensiones.md).
+Entra con Google o Discord en el [catálogo](https://eri-watch-party.vercel.app/extensiones) o en [GitHub Pages](https://skcontreras.github.io/eri/extensiones/). En la versión de Eri con sincronización automática entra con la misma cuenta en **Ajustes → Cuentas vinculadas**. La web muestra las versiones reconocidas por el último informe de cada equipo. Para instalar, Eri coteja el identificador y la huella SHA-256 con su catálogo local y pide confirmación. Si tienes una versión anterior, sigue la [guía para importar el archivo](extensiones.md).
 
 **Mi cuenta** permite editar preferencias, ver los servicios asociados y desvincularlos. Para autorizar un servicio nuevo se abre la aplicación. El acceso a la cuenta de Eri dura la sesión de la pestaña. Los archivos descargados se quedan en cada equipo.
 
@@ -29,14 +30,22 @@ La web lee los ajustes de `localStorage` antes del primer renderizado y los actu
 
 - Un perfil tiene la ruta `/u/alias`. El servidor prepara las etiquetas Open Graph con el alias validado y arte de Eri. La existencia de la cuenta, sus fotos y sus contactos se consultan en la aplicación con acceso a Comunidad.
 - Una sala por Internet utiliza `/sala#ERI2.…`. El navegador extrae el fragmento, lo retira de la barra de direcciones y prepara el enlace de escritorio. El sitio acepta también el formato anterior `/#ERI2.…`. La tarjeta pública es común a las salas para que las vistas previas no divulguen el código ni el episodio.
-- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas admitidas incluyen `u`, `amigos`, `sala`, `anime`, `extension` y `accounts`. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
+- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas incluyen `u`, `amigos`, `sala`, `anime`, `post`, `music`, `accounts`, `extension` y `extensiones`. Los enlaces de extensiones se procesan fuera del chat. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
 - La edición portátil puede utilizar las opciones de pegado en la aplicación. En Linux la migración automática de accesos directos conserva cualquier lanzador modificado a mano.
+
+## Tienda de extensiones
+
+Al compilar, [build_extensions.mjs](../tools/watch_party/build_extensions.mjs) crea las tarjetas desde `index.json`, copia los iconos locales y comprueba cada SHA-256 contra el archivo del repositorio. Omite las entradas para adultos y el proveedor interno. Si cambia un script, actualiza también el índice y vuelve a publicar la web. Las tarjetas no ejecutan esos archivos.
+
+- `sameeri://extensiones/ORG/REPO` consulta el índice de la rama `main` en GitHub. **Guardar** recuerda la URL en el equipo.
+- `sameeri://extensiones/ORG/REPO/PAQUETE/SHA256` solo permite revisar la versión que coincide con la huella de la tarjeta. Si una publicación quedó desactualizada, el usuario debe actualizar la web o revisar el repositorio completo.
+- El paquete de Microsoft Store necesita el receptor nuevo. Si Windows abrió la otra edición, selecciona la aplicación de Store para el protocolo `sameeri` o usa la URL. La ayuda de la web conserva la importación individual para ediciones anteriores.
 
 ## Publicación en GitHub Pages
 
 La [web del repositorio](https://skcontreras.github.io/eri/) incluye el catálogo, Extensiones, Mis listas, Amigos y Unirse a sala. Los guardados locales pertenecen al navegador y al sitio donde se crearon. Para compartir perfiles, salas, títulos, episodios y publicaciones, la aplicación conserva los enlaces de Vercel.
 
-Para actualizar la web del repositorio con los mismos recursos, ejecuta `node tools/watch_party/build_pages.mjs` desde la raíz. El resultado queda en `build/eri-pages`. Copia su contenido sobre la raíz de la rama `gh-pages` sin borrar los directorios `privacidad`, `condiciones` y `legal` ni los recursos de esos documentos. Comprueba las rutas bajo `/eri/` antes de publicar. Las funciones de servidor se despliegan por separado en Vercel.
+Ejecuta `node tools/watch_party/build_pages.mjs` para generar el sitio en `build/eri-pages`. Conserva las páginas de privacidad y condiciones al actualizar `gh-pages`. Comprueba el catálogo con cuenta en `/eri/extensiones/`, el acceso a Microsoft Store en `/eri/tienda/` y las huellas de `packages/index.json` antes de publicar.
 
 ## Desarrollo y publicación en Vercel
 
@@ -49,6 +58,8 @@ node tools/watch_party/serve_web.mjs
 ```
 
 La vista local está en `http://127.0.0.1:4318`. Para la comprobación de extremo a extremo, instala `playwright-core` en el entorno de pruebas y establece `ERI_CHROMIUM` con el ejecutable de Chromium antes de ejecutar `node tools/watch_party/verify_web.mjs` en otra terminal. Para verificar la web publicada, define `ERI_WEB_URL=https://eri-watch-party.vercel.app`. La prueba usa una lista pública simulada y un código aleatorio sin una sala asociada.
+
+Comprueba también la tienda con `node tools/watch_party/test_store_browser.mjs`. La prueba acepta `ERI_WEB_URL` con el prefijo de proyecto `/eri/` para verificar Pages.
 
 Con el mismo servidor local, ejecuta `node tools/watch_party/test_catalog_browser.mjs` para comprobar los guardados simultáneos en dos pestañas, la paginación, el historial, la recuperación tras un error y las tres rutas compartidas. Esta prueba usa un contexto de navegador temporal y respuestas simuladas de AniList.
 

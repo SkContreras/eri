@@ -86,6 +86,9 @@ abstract final class PublicSourcePage {
   static Future<String> readScript(String address) =>
       _read(address, script: true);
 
+  static Future<String> readIndex(String address) =>
+      _read(address, script: true, index: true);
+
   static Future<String> read(String address, {String? referer,
       DiscoverCancellation? cancellation, Duration timeout = const Duration(seconds: 8),
       bool allowLoopbackForTests = false,
@@ -95,6 +98,7 @@ abstract final class PublicSourcePage {
           lookupForTests: lookupForTests);
 
   static Future<String> _read(String address, {String? referer, bool script = false,
+      bool index = false,
       DiscoverCancellation? cancellation, Duration timeout = const Duration(seconds: 8),
       bool allowLoopbackForTests = false,
       Future<List<InternetAddress>> Function(String)? lookupForTests}) async {
@@ -124,7 +128,9 @@ abstract final class PublicSourcePage {
         check();
         final request = await client.getUrl(current);
         request.followRedirects = false;
-        request.headers.set(HttpHeaders.acceptHeader, script
+        request.headers.set(HttpHeaders.acceptHeader, index
+            ? 'application/json,text/plain'
+            : script
             ? 'application/javascript,text/javascript,text/plain'
             : 'text/html,application/xhtml+xml');
         request.headers.set(HttpHeaders.userAgentHeader, 'Sameeri-Source/1.0');
@@ -156,7 +162,9 @@ abstract final class PublicSourcePage {
           }
           if (response.statusCode != HttpStatus.ok) throw const SourcePageException('network');
           final mime = response.headers.contentType?.mimeType;
-          final allowed = script
+          final allowed = index
+              ? const {'application/json', 'text/plain'}
+              : script
               ? const {'application/javascript', 'text/javascript', 'text/plain'}
               : const {'text/html', 'application/xhtml+xml'};
           if (mime != null && !allowed.contains(mime)) {
@@ -171,7 +179,13 @@ abstract final class PublicSourcePage {
             }
             bytes.add(reader.current);
           }
-          return utf8.decode(bytes.takeBytes(), allowMalformed: !script);
+          final data = bytes.takeBytes();
+          // Do not silently remove a script BOM before checking a repository hash.
+          if (script && !index && data.length >= 3 &&
+              data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf) {
+            return '\ufeff${utf8.decode(data)}';
+          }
+          return utf8.decode(data, allowMalformed: !script);
         } finally { await reader.cancel(); }
       }
       throw const SourcePageException('unsupported');

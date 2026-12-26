@@ -13,7 +13,7 @@ El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene s
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
-## Tu cuenta y la apariencia en 0.1.22
+## Tu cuenta y la apariencia
 
 Inicia sesión con Google o Discord en la app y en [Mis listas](https://eri-watch-party.vercel.app/listas). Eri recupera tu biblioteca, favoritos, historial y progreso automáticamente. Las descargas quedan en el equipo. Si otra persona usa el dispositivo, crea un perfil separado.
 
