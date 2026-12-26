@@ -1,5 +1,5 @@
 -- Benchmark only. Never loaded by the episode player.
-local mp = require 'mp'
+
 local utils = require 'mp.utils'
 local warmup, duration = 0.75, tonumber(os.getenv("ERI_BENCH_SECONDS"))
 local started, first, last, samples, worst = nil, nil, nil, {}, nil
@@ -26,13 +26,14 @@ mp.add_periodic_timer(0.1, function()
     if #names > 0 then last = names end
     if elapsed < duration then return end
     local out = assert(io.open("passes.json", "w"))
-    out:write(utils.format_json({
+    local payload = utils.format_json({
         passes = last, render_ms = samples, avsync_max_s = worst,
         drops = drops and first and (drops - first), elapsed_s = elapsed,
         width = mp.get_property_number('osd-width'),
         height = mp.get_property_number('osd-height'),
         decoder = mp.get_property("hwdec-current"),
-    }))
+    })
+    out:write(assert(payload))
     out:close()
     mp.commandv("screenshot-to-file", "result.png", "window")
     mp.commandv("quit")

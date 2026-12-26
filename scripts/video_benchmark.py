@@ -74,7 +74,7 @@ def render(folder, opts, w, h, shaders):
     for file in ['result.png', 'passes.json']:
         (folder / file).unlink(missing_ok=True)
     cmd = ['mpv', '--no-config', '--load-scripts=no', '--no-osc', '--no-border',
-           '--no-sub', '--osd-level=0', '--ao=null', '--vo=gpu', '--gpu-api=opengl',
+           '--no-sub', '--msg-level=statusline=no', '--osd-level=0', '--ao=null', '--vo=gpu', '--gpu-api=opengl',
            '--gpu-sw=yes', '--hwdec=' + opts.hwdec, f'--geometry={w}x{h}', '--hidpi-window-scale=no',
            '--script=' + str(HERE / 'video_probe.lua')]
     if shaders:
@@ -84,7 +84,7 @@ def render(folder, opts, w, h, shaders):
     log = run(cmd + ['test.mkv'], folder, opts.seconds + 60,
               dict(os.environ, ERI_BENCH_SECONDS=str(opts.seconds)))
     if not (folder / 'passes.json').exists() or not (folder / 'result.png').exists():
-        raise RuntimeError('mpv capture failed\n' + log[-1800:])
+        raise RuntimeError('mpv capture failed\n' + log[:3800])
     report = json.loads((folder / 'passes.json').read_text())
     if (report['width'], report['height']) != (w, h):
         raise RuntimeError(f'Expected {w}x{h}. Check the desktop size and DPI. {report}')
