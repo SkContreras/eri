@@ -3,7 +3,7 @@
 # silently applying the same assumptions to a different wrapper is unsafe.
 function(eri_verify_terminal_shutdown_engine)
   include("${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake")
-  set(expected_engine "4d35714800b9266b6693a58e1225ecd7e9e45ed7")
+  set(expected_engine "9cd60c2018612c4602571f959abc20236181c996")
   foreach(tool_environment_entry IN LISTS FLUTTER_TOOL_ENVIRONMENT)
     if(tool_environment_entry MATCHES "^(LOCAL_ENGINE|LOCAL_ENGINE_HOST|FLUTTER_ENGINE)=.+")
       message(FATAL_ERROR
@@ -32,7 +32,7 @@ function(eri_verify_terminal_shutdown_engine)
     message(FATAL_ERROR
       "ERI terminal shutdown was audited for Flutter engine ${expected_engine}, "
       "but this SDK declares ${actual_engine} and selects ${actual_engine_stamp}. "
-      "Use the pinned Flutter 3.50.1 SDK or "
+      "Use the pinned Flutter 3.50.4 SDK or "
       "re-audit the wrapper and run tools/linux_shutdown/run_fixture.sh before "
       "updating linux/terminal_shutdown.cmake.")
   endif()

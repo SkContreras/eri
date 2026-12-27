@@ -7,6 +7,7 @@ on:
     paths:
       - '.fvmrc'
       - '.github/actions/flutter-desktop/**'
+      - '.github/workflows/windows-graphics.yml'
       - 'assets/**'
       - 'docs/pruebas/cadencia-60fps/cadence-24.mp4'
       - 'lib/**'
@@ -92,9 +93,16 @@ jobs:
             git diff --exit-code -- pubspec.lock
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-      - name: Comprobar el arranque del ejecutable
+      - name: Verificar, extraer y ejecutar el ZIP de Sameeri
         run: |
-          $exe = (Resolve-Path build/windows/x64/runner/Release/sameeri.exe).Path
+          $archive = 'build/windows/sameeri-windows-x86_64.zip'
+          $expected = ((Get-Content "$archive.sha256" -Raw).Trim() -split ' +')[0]
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'El SHA-256 del ZIP no coincide' }
+          $extract = Join-Path $env:RUNNER_TEMP 'Sameeri Windows'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract
+          $exe = (Resolve-Path "$extract/sameeri.exe").Path
+          $watch = [Diagnostics.Stopwatch]::StartNew()
           $app = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(60)
@@ -106,16 +114,19 @@ jobs:
               if (!$ready) { Start-Sleep -Milliseconds 500 }
             } until ($ready -or [DateTime]::UtcNow -gt $deadline)
             if (!$ready) { throw 'No se confirmó la ventana de Sameeri' }
+            $readyMs = $watch.ElapsedMilliseconds
             Start-Sleep -Seconds 3
             $app.Refresh()
             if ($app.HasExited -or !$app.Responding) { throw 'La ventana dejó de responder' }
           } finally {
             if (!$app.HasExited) {
+              $watch.Restart()
               $null = $app.CloseMainWindow()
               if (!$app.WaitForExit(20000)) { $app.Kill(); throw 'Tiempo de cierre agotado' }
             }
           }
           if ($app.ExitCode -ne 0) { throw "Salida con error $($app.ExitCode)" }
+          Write-Host "Sameeri ZIP sha256=$actual readyMs=$readyMs closeMs=$($watch.ElapsedMilliseconds)"
       - name: Pruebas de reproducción, imágenes y cierre
         run: |
           flutter test --no-pub --reporter expanded --concurrency=2 test/windows_vanguard_test.dart test/windows_poll_test.dart test/windows_comparison_test.dart test/windows_timings_test.dart test/artwork_preload_test.dart test/discover_rendering_test.dart test/windows_recovery_test.dart test/preview_error_recovery_test.dart test/artwork_palette_test.dart test/hero_artwork_test.dart test/featured_carousel_controller_test.dart test/home_performance_profile_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/media_owners_shutdown_test.dart test/playback_shutdown_test.dart test/application_exit_test.dart

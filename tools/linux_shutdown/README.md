@@ -3,7 +3,7 @@
 Este cambio hace que los motores Flutter que aún viven al terminar
 `g_application_run` ejecuten su cierre síncrono antes de que `main` retorne y
 empiece la limpieza global de las bibliotecas del proceso. Usa el SDK publicado
-de Flutter 3.50.1; no necesita reconstruir el motor ni accede a su handle privado.
+de Flutter 3.50.4. No necesita reconstruir el motor ni accede a su handle privado.
 
 ## Problema que corrige
 
@@ -75,7 +75,15 @@ el callback de su contexto de vídeo informó un fallo.
 ## Revisión del SDK y plugins
 
 El contrato se comprobó en el engine
-`4d35714800b9266b6693a58e1225ecd7e9e45ed7`, incluido en Flutter 3.50.1.
+`9cd60c2018612c4602571f959abc20236181c996`, incluido en Flutter 3.50.4.
+
+Al pasar de 3.50.1 a 3.50.4 se compararon los cinco archivos de Flutter enlazados
+más abajo y los de `Shell`, `ThreadHost`, `EmbedderThreadHost`, el registrador de
+texturas y el canal binario de Linux. Su contenido es idéntico en ambos motores.
+Se conservan el orden de `Shutdown`, la retirada de vistas y la espera de los
+hilos. El [ensayo de salida en X11](https://github.com/SkContreras/eri/actions/runs/52092179698/job/161073302866)
+ejecutó el motor candidato antes de actualizar la revisión aceptada en el proyecto.
+
 `linux/terminal_shutdown.cmake` comprueba `bin/internal/engine.version` y el
 `bin/cache/engine.stamp` que selecciona los artefactos. Rechaza también
 `--local-engine` y overrides de `FLUTTER_PREBUILT_ENGINE_VERSION` que no
@@ -99,11 +107,11 @@ El fixture básico no sustituye una prueba de salida de ERI con esos plugins.
 
 Fuentes primarias de la revisión:
 
-- [FlPlatformHandler: desasociación de ventanas y quit](https://github.com/flutter/flutter/blob/4d35714800b9266b6693a58e1225ecd7e9e45ed7/engine/src/flutter/shell/platform/linux/fl_platform_handler.cc#L98-L148).
-- [FlEngine: orden de dispose](https://github.com/flutter/flutter/blob/4d35714800b9266b6693a58e1225ecd7e9e45ed7/engine/src/flutter/shell/platform/linux/fl_engine.cc#L592-L639).
-- [FlView: retirada de la vista en dispose](https://github.com/flutter/flutter/blob/4d35714800b9266b6693a58e1225ecd7e9e45ed7/engine/src/flutter/shell/platform/linux/fl_view.cc#L556-L593).
-- [FlutterEngineDeinitialize/Shutdown](https://github.com/flutter/flutter/blob/4d35714800b9266b6693a58e1225ecd7e9e45ed7/engine/src/flutter/shell/platform/embedder/embedder.cc#L2695-L2726).
-- [Destrucción de shell y thread host](https://github.com/flutter/flutter/blob/4d35714800b9266b6693a58e1225ecd7e9e45ed7/engine/src/flutter/shell/platform/embedder/embedder_engine.cc#L63-L105).
+- [FlPlatformHandler: desasociación de ventanas y quit](https://github.com/flutter/flutter/blob/9cd60c2018612c4602571f959abc20236181c996/engine/src/flutter/shell/platform/linux/fl_platform_handler.cc#L98-L148).
+- [FlEngine: orden de dispose](https://github.com/flutter/flutter/blob/9cd60c2018612c4602571f959abc20236181c996/engine/src/flutter/shell/platform/linux/fl_engine.cc#L592-L639).
+- [FlView: retirada de la vista en dispose](https://github.com/flutter/flutter/blob/9cd60c2018612c4602571f959abc20236181c996/engine/src/flutter/shell/platform/linux/fl_view.cc#L556-L593).
+- [FlutterEngineDeinitialize/Shutdown](https://github.com/flutter/flutter/blob/9cd60c2018612c4602571f959abc20236181c996/engine/src/flutter/shell/platform/embedder/embedder.cc#L2695-L2726).
+- [Destrucción de shell y thread host](https://github.com/flutter/flutter/blob/9cd60c2018612c4602571f959abc20236181c996/engine/src/flutter/shell/platform/embedder/embedder_engine.cc#L63-L105).
 - [GObject: `g_object_run_dispose`](https://docs.gtk.org/gobject/method.Object.run_dispose.html).
 
 ## Pruebas del registro
@@ -132,7 +140,7 @@ el SDK elegido, copia los mismos fuentes nativos que usa ERI y la compila en
 release. No modifica el build de la aplicación principal.
 
 ```bash
-FLUTTER_BIN=/ruta/flutter-3.50.1/bin/flutter \
+FLUTTER_BIN=/ruta/flutter-3.50.4/bin/flutter \
   tools/linux_shutdown/run_fixture.sh /tmp/eri-shutdown-fixture
 ```
 
@@ -159,7 +167,7 @@ El script elimina `NO_AT_BRIDGE` del entorno del fixture y mantiene
 `atk_socket_embed` emite un error crítico antes de que empiece el ensayo de
 cierre. La sesión D-Bus y `at-spi2-core` permiten activar el bridge, sin ocultar
 ese error ni reducir las comprobaciones del motor. Fuentes:
-[construcción de FlView](https://github.com/flutter/flutter/blob/4d35714800b9266b6693a58e1225ecd7e9e45ed7/engine/src/flutter/shell/platform/linux/fl_view.cc#L681-L687),
+[construcción de FlView](https://github.com/flutter/flutter/blob/9cd60c2018612c4602571f959abc20236181c996/engine/src/flutter/shell/platform/linux/fl_view.cc#L681-L687),
 [NO_AT_BRIDGE y su comprobación](https://github.com/GNOME/at-spi2-core/blob/AT_SPI2_CORE_2_52_0/atk-adaptor/bridge.c#L970-L985),
 [contrato de atk_plug_get_id](https://github.com/GNOME/at-spi2-core/blob/AT_SPI2_CORE_2_52_0/atk/atkplug.c#L162-L191).
 

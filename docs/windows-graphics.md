@@ -24,6 +24,14 @@ La matriz de [Windows](../.github/workflows/windows-graphics.yml) comprueba las 
 - El carrusel espera 650 ms en Windows antes de precargar la portada siguiente. Agrupa cambios rápidos de selección y evita dos precargas simultáneas. Con la protección activa omite esa precarga y la extracción de nuevos colores de las portadas. Conserva los colores ya calculados o usa la paleta basada en el título. Los resultados obsoletos se descartan.
 - Si el registro local ya está habilitado, las entradas `[WindowsTiming]` en `jiruhub.log` permiten separar la duración de la consulta (`servicePoll`), la ida y vuelta al trabajador (`pollRoundTrip`), el cierre de cada propietario y la espera de destrucciones nativas (`nativeDisposals`). Las cifras están en microsegundos. Una marca `pendingUs` indica que el cierre seguía pendiente a los dos segundos. No se liberan recursos antes de recibir la confirmación. Las entradas nuevas no contienen títulos de medios ni direcciones.
 
+La [copia de media_kit](../third_party/media_kit/ERI_PATCH.md) programa la destrucción de mpv cinco segundos después de liberar el reproductor. Si se sale de inmediato, la métrica `nativeDisposals` puede incluir prácticamente esos cinco segundos. Una espera de esa duración durante la salida es compatible con el diseño actual. No explica por sí sola un bloqueo en plena navegación.
+
+## Primera medición de referencia
+
+En el [ensayo de Windows](https://github.com/SkContreras/eri/actions/runs/52091656389/job/161074080129), el comparador interrumpió la prueba real al confirmar que faltaba `vgk`. Las seis ejecuciones simuladas completaron la misma carga bajo Skia, sin precargas ni extracciones de color. Las 30 consultas periódicas tardaron en promedio unos 0,32 ms y la más lenta 0,42 ms. El cierre del reproductor local tardó entre 5,4 y 6,2 ms. La espera nativa adicional fue de 5,002 a 5,004 segundos.
+
+Estas cifras describen una máquina virtual sin Vanguard. El control también terminó correctamente, por lo que esta muestra no permite atribuir el fallo a un motor o afirmar que la actualización lo haya resuelto en un equipo afectado.
+
 ## Comparación en un equipo afectado
 
 1. Extrae el artefacto `sameeri-comparar-vanguard-windows-x64` completo en una carpeta con permiso de escritura.
