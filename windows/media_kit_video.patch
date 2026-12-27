@@ -231,7 +231,7 @@ index 9c02ffa..baaa896 100644
               0) {
      auto arguments = std::get<flutter::EncodableMap>(*method_call.arguments());
 diff --git a/video_output.cc b/video_output.cc
-index 1153ce0..5e4dfc9 100644
+index 1153ce0..20fdc4a 100644
 --- a/video_output.cc
 +++ b/video_output.cc
 @@ -9,6 +9,7 @@
@@ -403,7 +403,7 @@ index 1153ce0..5e4dfc9 100644
      // H/W
      if (surface_manager_ != nullptr) {
        surface_manager_->Draw([&]() {
-@@ -170,14 +196,18 @@ void VideoOutput::Render() {
+@@ -170,16 +196,21 @@ void VideoOutput::Render() {
              {MPV_RENDER_PARAM_OPENGL_FBO, &fbo},
              {MPV_RENDER_PARAM_INVALID, nullptr},
          };
@@ -423,9 +423,13 @@ index 1153ce0..5e4dfc9 100644
 +          static_cast<int32_t>(pixel_buffer_texture_->width),
 +          static_cast<int32_t>(pixel_buffer_texture_->height),
        };
-       auto pitch = 4 * size[0];
+-      auto pitch = 4 * size[0];
++      // libmpv reads a size_t, including on 64-bit Windows.
++      size_t pitch = 4 * static_cast<size_t>(size[0]);
        mpv_render_param params[]{
-@@ -187,7 +217,13 @@ void VideoOutput::Render() {
+           {MPV_RENDER_PARAM_SW_SIZE, size},
+           {MPV_RENDER_PARAM_SW_FORMAT, "rgb0"},
+@@ -187,7 +218,13 @@ void VideoOutput::Render() {
            {MPV_RENDER_PARAM_SW_POINTER, pixel_buffer_.get()},
            {MPV_RENDER_PARAM_INVALID, nullptr},
        };
@@ -440,7 +444,7 @@ index 1153ce0..5e4dfc9 100644
      }
      try {
        // Notify Flutter that a new frame is available.
-@@ -200,47 +236,28 @@ void VideoOutput::Render() {
+@@ -200,47 +237,28 @@ void VideoOutput::Render() {
 
  void VideoOutput::SetTextureUpdateCallback(
      std::function<void(int64_t, int64_t, int64_t)> callback) {
@@ -501,7 +505,7 @@ index 1153ce0..5e4dfc9 100644
    if (required_width < 1 || required_height < 1) {
      // Invalid.
      return;
-@@ -251,8 +268,9 @@ void VideoOutput::CheckAndResize() {
+@@ -251,8 +269,9 @@ void VideoOutput::CheckAndResize() {
      current_height = surface_manager_->height();
    }
    if (pixel_buffer_ != nullptr) {
@@ -513,7 +517,7 @@ index 1153ce0..5e4dfc9 100644
    }
    // Currently rendered video output dimensions.
    // Either H/W or S/W rendered.
-@@ -266,162 +284,66 @@ void VideoOutput::CheckAndResize() {
+@@ -266,162 +285,66 @@ void VideoOutput::CheckAndResize() {
  }
 
  void VideoOutput::Resize(int64_t required_width, int64_t required_height) {
@@ -720,7 +724,7 @@ index 1153ce0..5e4dfc9 100644
    mpv_get_property(handle_, "video-out-params", MPV_FORMAT_NODE, &params);
 
    int64_t dw = 0, dh = 0, rotate = 0;
-@@ -444,19 +366,7 @@ int64_t VideoOutput::GetVideoHeight() {
+@@ -444,19 +367,7 @@ int64_t VideoOutput::GetVideoHeight() {
      mpv_free_node_contents(&params);
    }
 
