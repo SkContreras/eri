@@ -77,10 +77,11 @@ jobs:
           git show ac497a6:extensions/animeyt.cc.js > "$previous/animeyt.cc.js"
           git show c2f4f69:assets/js/url_source_adapter.js > "$previous/template.js"
           echo "SAMEERI_PREVIOUS_SOURCES=$previous" >> "$GITHUB_ENV"
-      - name: Preparar Flutter 3.50.1
+      - name: Preparar Flutter fijado por el proyecto
         shell: bash
         run: |
-          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - name: Preparar QuickJS nativo en Linux

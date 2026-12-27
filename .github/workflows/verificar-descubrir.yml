@@ -13,9 +13,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Preparar Flutter 3.50.1
+      - name: Preparar Flutter fijado por el proyecto
         run: |
-          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')
+          git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - name: Analizar los cambios de la experiencia de streaming
