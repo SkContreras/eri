@@ -1,7 +1,8 @@
 Comparación local de Sameeri en Windows x64
 
 1. Extrae el ZIP completo en una carpeta donde puedas guardar archivos.
-2. Deja Vanguard activo como de costumbre. No hace falta abrir un juego.
+2. Haz la prueba cuando Vanguard esté activo como de costumbre. Si utilizas
+   el modo bajo demanda, tenerlo instalado no garantiza que esté en ejecución.
 3. Abre Comparar.exe en la carpeta principal. No requiere permisos de administrador.
 4. Deja visibles las ventanas hasta que se cierren. Se prueban tres versiones
    de Flutter dos veces, en orden inverso en la segunda ronda.

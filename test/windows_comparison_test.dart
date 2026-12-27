@@ -1,12 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tools/windows_graphics/compare.dart' as launcher;
+import '../tools/windows_graphics/revision.dart';
 
 void main() {
   Map<String, dynamic> report({required bool simulated}) => {
     'schema': 1,
     'channel': 'estable',
-    'commit': launcher.source,
+    'commit': source,
     'mode': simulated ? 'simulated' : 'live',
     'status': 'passed',
     'stage': 'finish',
@@ -34,6 +35,25 @@ void main() {
         op: {'count': 1, 'failed': 0},
     },
   };
+
+  test('the launcher rejects mixing builds and exits on missing vgk', () {
+    final missing = report(simulated: false)
+      ..['status'] = 'unconfirmed'
+      ..['stage'] = 'preflight'
+      ..['driverRunningAtChecks'] = false
+      ..['services'] = [
+        {'stage': 'preflight', 'vgk': 'absent', 'vgc': 'absent'},
+      ];
+    expect(
+      launcher.verdict(missing, 'estable', simulated: false),
+      'unconfirmed',
+    );
+    missing['commit'] = 'another build';
+    expect(
+      launcher.verdict(missing, 'estable', simulated: false),
+      'wrong-version',
+    );
+  });
 
   test('a simulation cannot be counted as a Vanguard run', () {
     final sample = report(simulated: true);

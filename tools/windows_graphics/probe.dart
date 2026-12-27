@@ -17,9 +17,10 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'revision.dart';
+
 const channel = String.fromEnvironment('GRAPHICS_CHANNEL');
 const sdk = String.fromEnvironment('GRAPHICS_SDK');
-const revision = String.fromEnvironment('GRAPHICS_COMMIT');
 const covers = 30;
 
 Future<void> main(List<String> args) async {
@@ -86,7 +87,7 @@ class _Trial {
         'schema': 1,
         'channel': channel,
         'flutter': sdk,
-        'commit': revision,
+        'commit': source,
         'mode': simulated ? 'simulated' : 'live',
         'status': result,
         'stage': stage,
@@ -260,7 +261,7 @@ class _Trial {
     try {
       final controller = createEpisodeVideoController(
         player,
-        requireSoftware: true,
+        requireSoftware: simulated,
       );
       display.value = Video(
         controller: controller,
@@ -275,6 +276,9 @@ class _Trial {
       if (config.enableHardwareAcceleration || config.hwdec != 'no') {
         throw StateError('hardware');
       }
+      // Keep the same audio path even on a VM without an output device.
+      final native = player.platform as NativePlayer;
+      await native.setProperty('ao', 'null');
       await player.open(Media(clip.uri.toString()), play: false);
       await player.play();
       await controller.waitUntilFirstFrameRendered.timeout(
@@ -286,7 +290,6 @@ class _Trial {
             .firstWhere((p) => p.inMilliseconds >= 1500)
             .timeout(const Duration(seconds: 10));
       }
-      final native = player.platform as NativePlayer;
       final decoder = await native.getProperty('hwdec');
       final current = await native.getProperty('hwdec-current');
       details['videoMs'] = player.state.position.inMilliseconds;

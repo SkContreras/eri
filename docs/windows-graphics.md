@@ -1,0 +1,38 @@
+# Cierres de Sameeri en Windows con Vanguard
+
+## Qué se está comprobando
+
+El síntoma investigado es un bloqueo o cierre de Sameeri mientras Windows y el juego siguen funcionando. No se ha establecido que Riot cierre el proceso. Hay dos problemas distintos que se pueden probar por separado.
+
+- Flutter documentó [una carrera al decodificar imágenes mientras se presenta la ventana](https://github.com/flutter/flutter/issues/196618). El motor de la interfaz y la decodificación de un episodio son independientes. Usar la CPU para el video no elimina por sí solo el trabajo de la ventana en Direct3D.
+- En equipos de prueba sin `vgc` ni `vgk`, Sameeri mostró el estado desconocido. La primera resolución de `GetLastError` podía alterar el error de `OpenServiceW`. Se prepara la llamada antes de abrir el servicio y se comprueba el resultado contra `sc.exe query`. Un servicio ausente se distingue de un error de permisos. [Microsoft explica cuándo capturar el error](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) y [win32 documenta el caso de Dart FFI](https://win32.pub/docs/core/functions).
+
+## Variantes del ensayo
+
+| Variante | Flutter | Qué cambia en el motor |
+| --- | --- | --- |
+| Control | 3.50.1 | Motor utilizado por Sameeri 0.1.27. El código de la aplicación en la comparación es el de la rama de prueba. |
+| Estable | 3.50.4 | [Protección multihilo de D3D11](https://github.com/flutter/flutter/pull/196991). Es la versión fijada en `.fvmrc`. |
+| Experimental | 3.52.0-0.2.pre | [Cambio de ANGLE que corrige la carrera EGL/GL](https://github.com/flutter/flutter/pull/198072). Solo se usa en el ensayo. |
+
+La matriz de [Windows](../.github/workflows/windows-graphics.yml) comprueba las revisiones completas del SDK y de ANGLE. La beta cambia también otros componentes de Flutter. Requiere adaptar el nuevo valor `ResizeImagePolicy.cover` en una copia temporal de `extended_image_library` y resolver su versión de `test_api`. El script no edita la caché global ni el archivo de dependencias bloqueadas de la versión estable. Un resultado diferente en la beta no aísla por sí solo el efecto de ANGLE.
+
+## Comportamiento de Sameeri
+
+- Solo se consultan los estados de los servicios `vgc` y `vgk`. Si uno está activo, en transición o su estado es desconocido, se mantienen las restricciones de compatibilidad. No se modifica la configuración ni el arranque de los servicios.
+- Cada dos segundos se intenta una consulta en un trabajador separado. Se permite una sola en curso. Transcurrido un segundo sin una lectura válida se aplica la protección. Las comprobaciones de inicio, reanudación y admisión siguen siendo inmediatas. Una respuesta tardía no revierte una decisión más reciente.
+- El carrusel espera 650 ms en Windows antes de precargar la portada siguiente. Agrupa cambios rápidos de selección y evita dos precargas simultáneas. Con la protección activa omite esa precarga y la extracción de nuevos colores de las portadas. Conserva los colores ya calculados o usa la paleta basada en el título. Los resultados obsoletos se descartan.
+- Si el registro local ya está habilitado, las entradas `[WindowsTiming]` en `jiruhub.log` permiten separar la duración de la consulta (`servicePoll`), la ida y vuelta al trabajador (`pollRoundTrip`), el cierre de cada propietario y la espera de destrucciones nativas (`nativeDisposals`). Las cifras están en microsegundos. Una marca `pendingUs` indica que el cierre seguía pendiente a los dos segundos. No se liberan recursos antes de recibir la confirmación. Las entradas nuevas no contienen títulos de medios ni direcciones.
+
+## Comparación en un equipo afectado
+
+1. Extrae el artefacto `sameeri-comparar-vanguard-windows-x64` completo en una carpeta con permiso de escritura.
+2. Deja Vanguard en su estado habitual y abre `Comparar.exe` cuando esté activo. En [modo bajo demanda](https://www.riotgames.com/en/news/vanguard-on-demand) puede estar instalado y permanecer detenido. No cambies la configuración de seguridad.
+3. Mantén visibles las ventanas. Se ejecutan dos rondas, la segunda en orden inverso. Cada prueba decodifica 30 portadas locales mientras se dibuja y se cambia el tamaño de la ventana. A continuación se reproduce un clip H.264 sintético local, se verifica la decodificación por software y se espera el cierre del reproductor y de las tareas nativas.
+4. Consulta `resultados-vanguard-*/resumen.csv` y el `report.json` de cada ejecución. La herramienta no envía los resultados. Si se congela una prueba, el comparador espera hasta 90 segundos y cierra exclusivamente el proceso de diagnóstico que inició.
+
+El modo normal exige que el controlador `vgk` esté ejecutándose en los puntos de control y que la política siga activa. El muestreo no garantiza que el estado se mantuviera entre lecturas. Si no se confirma el estado se registra `unconfirmed` y se detiene la comparación. Un resultado `passed` indica que terminó esa carga concreta. Los bloqueos intermitentes pueden tardar en aparecer.
+
+En GitHub se usa `--simulate` para aplicar las restricciones de Sameeri sin instalar ni iniciar Vanguard. El informe mantiene por separado los estados reales consultados. Esta simulación sirve para probar el software y medir el trabajo del proceso. No reproduce la interacción con el controlador de Riot ni la GPU del equipo afectado.
+
+El comparador usa un punto de entrada independiente y funciona sin perfil, credenciales, descargas ni permisos de administrador. Para probar la aplicación habitual, elige el artefacto **estable** y extrae también el ZIP interior. Los paquetes de la rama son de prueba y no se distribuyen por el actualizador.

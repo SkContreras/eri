@@ -4,18 +4,19 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'revision.dart';
+
 const candidates = ['control', 'estable', 'experimental'];
-const source = String.fromEnvironment('GRAPHICS_COMMIT');
 const deadline = Duration(seconds: 90);
 typedef Report = Map<String, dynamic>;
 
 String verdict(Report report, String channel, {required bool simulated}) {
   if (report['schema'] != 1 ||
       report['channel'] != channel ||
-      report['commit'] != source ||
       report['mode'] != (simulated ? 'simulated' : 'live')) {
     return 'invalid';
   }
+  if (report['commit'] != source) return 'wrong-version';
   if (report['status'] == 'unconfirmed') return 'unconfirmed';
   if (report['status'] != 'passed') return 'failed';
   final raw = report['services'];
@@ -171,6 +172,16 @@ Future<int> compare(Directory root, {required bool simulated}) async {
       rows.add(row);
       save(output, rows);
       stdout.writeln(jsonEncode(row));
+      if (const {
+        'wrong-version',
+        'invalid',
+        'launch-error',
+      }.contains(row['result'])) {
+        stdout.writeln(
+          'No se pudo validar el paquete. Extrae juntos los archivos de una misma descarga.',
+        );
+        return 1;
+      }
       if (row['result'] == 'unconfirmed') {
         stdout.writeln(
           'No se pudo confirmar vgk activo durante toda la prueba. Comparacion pendiente.',
@@ -191,7 +202,11 @@ Future<int> compare(Directory root, {required bool simulated}) async {
 Future<void> main(List<String> args) async {
   final simulated = args.contains('--simulate');
   try {
-    if (!Platform.isWindows || source.isEmpty) {
+    if (args.contains('--revision')) {
+      stdout.writeln(source);
+      return;
+    }
+    if (!Platform.isWindows || source == 'development') {
       throw StateError('Windows build required');
     }
     exitCode = await compare(

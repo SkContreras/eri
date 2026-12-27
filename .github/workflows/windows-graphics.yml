@@ -123,12 +123,17 @@ jobs:
         run: |
           $release = 'build/windows/x64/runner/Release'
           $before = (Get-FileHash "$release/data/app.so").Hash
-          flutter build windows --release --no-pub --target=tools/windows_graphics/probe.dart --dart-define=GRAPHICS_CHANNEL=${{ matrix.channel }} --dart-define=GRAPHICS_SDK=${{ matrix.flutter }} --dart-define=GRAPHICS_COMMIT=$env:GITHUB_SHA
+          if ($env:GITHUB_SHA -notmatch '^[a-f0-9]{40}$') { throw 'Revisión no válida' }
+          Set-Content tools/windows_graphics/revision.dart "const source = '$env:GITHUB_SHA';" -Encoding utf8
+          flutter build windows --release --no-pub --target=tools/windows_graphics/probe.dart --dart-define=GRAPHICS_CHANNEL=${{ matrix.channel }} --dart-define=GRAPHICS_SDK=${{ matrix.flutter }}
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ((Get-FileHash "$release/data/app.so").Hash -eq $before) { throw 'El punto de entrada de la prueba no cambió' }
           if ('${{ matrix.channel }}' -eq 'estable') {
-            dart compile exe -DGRAPHICS_COMMIT=$env:GITHUB_SHA tools/windows_graphics/compare.dart -o "$release/Comparar.exe"
+            dart compile exe tools/windows_graphics/compare.dart -o "$release/Comparar.exe"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((& "$release/Comparar.exe" --revision) -ne $env:GITHUB_SHA) {
+              throw 'No se pudo verificar la revisión del comparador'
+            }
           }
       - uses: actions/upload-artifact@v4
         with:
@@ -177,6 +182,7 @@ jobs:
           }
           exit 0
       - name: Comparar dos rondas con la política de compatibilidad simulada
+        if: success() || failure()
         run: |
           ./kit/Comparar.exe --batch --simulate
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

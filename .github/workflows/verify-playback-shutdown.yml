@@ -3,7 +3,7 @@ name: Verificar cierre de reproducción
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'fix/bugs-and-stability']
+    branches: [main, 'fix/bugs-and-stability', 'fix/windows-vanguard-rendering']
     paths:
       - '.github/workflows/verify-playback-shutdown.yml'
       - '.github/actions/flutter-desktop/**'

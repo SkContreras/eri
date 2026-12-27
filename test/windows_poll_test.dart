@@ -86,6 +86,26 @@ void main() {
     });
   });
 
+  test('an invalidated worker that stays stuck cannot disable monitoring', () {
+    fakeAsync((time) {
+      final pending = Completer<ServiceSample>();
+      final guard = VanguardGuard(
+        () => VanguardState.inactive,
+        backgroundPoll: () => pending.future,
+      )..start();
+      time.elapse(poll);
+      guard.refresh();
+      time.elapse(const Duration(seconds: 1));
+      expect(guard.protected, isFalse);
+      time.elapse(const Duration(seconds: 1));
+      expect(guard.state, VanguardState.unknown);
+      pending.complete(inactive);
+      time.flushMicrotasks();
+      expect(guard.protected, isTrue);
+      guard.dispose();
+    });
+  });
+
   test('worker errors fail closed and late replies after stop are ignored', () {
     fakeAsync((time) {
       var calls = 0;

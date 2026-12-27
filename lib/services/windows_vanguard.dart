@@ -158,7 +158,14 @@ class VanguardGuard extends ChangeNotifier {
       _apply(_read(WindowsOperation.servicePoll));
       return;
     }
-    if (_busy) return;
+    if (_busy) {
+      // A foreground check can invalidate an earlier result, but must not
+      // leave the guard open if that worker never returns for a new poll.
+      if (!protected && _deadline?.isActive != true) {
+        _apply(VanguardState.unknown);
+      }
+      return;
+    }
     _busy = true;
     final version = ++_readVersion;
     final clock = Stopwatch()..start();
@@ -166,14 +173,14 @@ class VanguardGuard extends ChangeNotifier {
     // Keep the slot occupied until the native call really returns. Never
     // accumulate isolates if the Windows service manager stops responding.
     _deadline = Timer(const Duration(seconds: 1), () {
-      if (_timer == null || version != _readVersion) return;
+      if (_timer == null) return;
       expired = true;
       _timings.record(
         WindowsOperation.pollTimeout,
         clock.elapsedMicroseconds,
         failed: true,
       );
-      _apply(VanguardState.unknown);
+      if (version == _readVersion) _apply(VanguardState.unknown);
     });
     ServiceSample? sample;
     try {
