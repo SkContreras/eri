@@ -62,6 +62,12 @@ En Windows usa `flutter run -d windows --release` y en Linux `flutter run -d lin
 
 Los diez shaders GLSL de [Anime4K de bloc97](https://github.com/bloc97/Anime4K/tree/7684e9586f8dcc738af08a1cdceb024cc184f426/glsl) conservan sus licencias MIT. Se empaquetan con la aplicación y se copian a una carpeta temporal bajo demanda una sola vez por sesión. Consulta también el [manual de mpv](https://mpv.io/manual/stable/#options-glsl-shaders).
 
+## Comparar durante el episodio
+
+En Windows y Linux, el reproductor integrado muestra **Anime4K** junto a la resolución o **4K** en ventanas estrechas. Pausa una escena y pulsa el botón para alternar sin recargar el episodio. El interruptor azul indica que se aplicó la cadena. Pasa el cursor por encima para distinguir restauración de reescalado. El círculo de espera indica que la textura aún no está confirmada. Una × indica que el filtro no está disponible y el mensaje explica el motivo.
+
+El cambio solo afecta a ese reproductor. Al abrir uno nuevo se usa la preferencia guardada. Si estaba desactivada, la primera pulsación prueba el nivel Equilibrado. Al comparar se retiran los filtros y se restauran las opciones de mpv conservando el tamaño de salida confirmado mientras no cambien la fuente ni el espacio disponible. Así se puede comparar el mismo cuadro en pausa. La protección de Vanguard, la ausencia de aceleración y los límites de rendimiento siguen teniendo prioridad.
+
 ## Detalle de vídeo en Windows y Linux
 
 En la misma sección de ajustes, **Detalle de vídeo** guarda la elección por perfil. Se aplica al volver a abrir el reproductor. Empieza por **Alta calidad → Color · CfL** para comparar contornos de color. Deja **Estándar** si el equipo ya pierde fotogramas.

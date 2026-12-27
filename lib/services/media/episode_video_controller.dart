@@ -13,6 +13,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'episode_video_viewport.dart';
 
 export 'episode_video_viewport.dart';
+export 'episode_anime4k.dart' show Anime4KControl;
 
 // Probe at most once per Dart isolate, even if Hardware was explicitly chosen.
 final _windowsHasHardware = _detectWindowsHardware();
@@ -35,6 +36,7 @@ VideoController createEpisodeVideoController(
   EpisodeViewport? viewport,
   // Isolated diagnostics can require software even on a host without Vanguard.
   bool requireSoftware = false,
+  Anime4KControl? anime4K,
   void Function(Anime4KNotice)? onAnime4KNotice,
 }) {
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
@@ -69,6 +71,7 @@ VideoController createEpisodeVideoController(
   );
   // Explain the temporary block without initializing shaders or GPU probes.
   if (protected) {
+    anime4K?.unavailable(Anime4KNotice.vanguard);
     if (onAnime4KNotice != null &&
         EpisodeAnime4K.fromSetting(
           JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
@@ -87,7 +90,7 @@ VideoController createEpisodeVideoController(
     final preset = EpisodeAnime4K.fromSetting(
       JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
     );
-    if (preset == EpisodeAnime4K.off) return video;
+    if (preset == EpisodeAnime4K.off && anime4K == null) return video;
     if (hardware &&
         (!Platform.isWindows || _windowsHasHardware) &&
         (!Platform.isLinux ||
@@ -97,6 +100,7 @@ VideoController createEpisodeVideoController(
           native,
           video,
           preset,
+          control: anime4K,
           detail: EpisodeVideoDetail.fromSetting(
             JiruHubStorage.getSetting(SettingKey.episodeVideoDetail),
           ),
@@ -104,11 +108,15 @@ VideoController createEpisodeVideoController(
           onNotice: onAnime4KNotice,
         ),
       );
-    } else if (onAnime4KNotice != null) {
+    } else {
+      anime4K?.unavailable(Anime4KNotice.noGpu);
+      if (preset == EpisodeAnime4K.off || onAnime4KNotice == null) return video;
       video.waitUntilFirstFrameRendered.then((_) {
         if (!native.disposed) onAnime4KNotice(Anime4KNotice.noGpu);
       }).ignore();
     }
+  } else {
+    anime4K?.unavailable(Anime4KNotice.unavailable);
   }
   return video;
 }

@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'anime4k_button.dart';
 import 'server_choice_panel.dart';
 import 'package:flutter/material.dart' as material;
 import 'dart:async';
@@ -446,6 +449,8 @@ class _Footer extends StatelessWidget {
                     IconButton(onPressed: controller.playOrPause,
                       icon: Icon(controller.player.state.playing ? FluentIcons.pause : FluentIcons.play))),
                   Obx(() => IconButton(onPressed: controller.chooseNext, icon: const Icon(FluentIcons.next))),
+                  if (Platform.isWindows || Platform.isLinux)
+                    Flexible(child: Anime4KButton(control: controller.anime4K, compact: true)),
                   if (constraints.maxWidth > 365) _Track(controller: controller),
                   IconButton(onPressed: controller.toggleFullscreen, icon: const Icon(FluentIcons.full_screen)),
                   IconButton(onPressed: controller.showSidebar.toggle, icon: const Icon(FluentIcons.settings)),
@@ -477,6 +482,16 @@ class _Footer extends StatelessWidget {
                               child: _Quality(controller: controller),
                             );
                           }),
+                          if (Platform.isWindows || Platform.isLinux)
+                            Flexible(
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Anime4KButton(
+                                  control: controller.anime4K,
+                                  compact: constraints.maxWidth < 800,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),

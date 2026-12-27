@@ -519,9 +519,11 @@ class VideoPlayerController extends GetxController {
     }
   }
   final episodeViewport = EpisodeViewport();
+  final anime4K = Anime4KControl(blocked: () => VanguardGuard.shared.blockNow);
   late final videoController = createEpisodeVideoController(
     player,
     viewport: episodeViewport,
+    anime4K: anime4K,
     onAnime4KNotice: (notice) {
       if (_closing || !playbackLease.isActive) return;
       final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
@@ -2614,6 +2616,7 @@ class VideoPlayerController extends GetxController {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
+    anime4K.dispose();
     _sourceRequest?.cancel('Player closed');
     _sourceRequest = null;
     cues.dispose();
