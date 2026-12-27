@@ -66,6 +66,10 @@ jobs:
             # The beta SDK pins a newer test_api. Record every solver change.
             flutter pub get
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python tools/windows_graphics/prepare_beta.py "$env:PUB_CACHE"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            flutter pub get
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
             git diff -- pubspec.lock
           }
       - name: Compilar Sameeri y comprobar el bloqueo de versiones
