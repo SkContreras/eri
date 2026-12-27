@@ -925,9 +925,6 @@ async function stringify(callback) {
       switch (extension.type) {
         case ExtensionType.bangumi:
           final result = ExtensionBangumiWatch.fromJson(data);
-          if (forDownload && EpisodePlaybackOptions.alternateMp4(result.url)) {
-            return null;
-          }
           if (publicOnly) ImportedExtension.validatePlayback(result);
           if (!forDownload && result.type == ExtensionWatchBangumiType.browser) {
             final resolved = await PublicVideoResolver.resolve(
@@ -945,12 +942,15 @@ async function stringify(callback) {
           }
           if (forDownload) {
             // Default cookies belong to the provider origin, not the media CDN.
-            final defaults = <String, String>{
-              'User-Agent': JiruHubStorage.getUASetting().toString(),
-            };
-            result.headers ??= Map.of(defaults);
-            for (final alternative in result.downloadAlternatives) {
-              alternative.headers ??= Map.of(defaults);
+            // A playback-only primary can still advertise independent servers.
+            // The transport rejects its port even for redirects and playlists.
+            final agent = JiruHubStorage.getUASetting()?.trim();
+            for (final item in [result, ...result.downloadAlternatives]) {
+              final headers = item.headers ?? const <String, String>{};
+              if (agent != null && agent.isNotEmpty &&
+                  !headers.keys.any((name) => name.toLowerCase() == 'user-agent')) {
+                item.headers = {...headers, 'User-Agent': agent};
+              }
             }
           } else {
             // A runtime may only fall back to the episode the user opened.

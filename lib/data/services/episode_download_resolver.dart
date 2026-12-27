@@ -8,6 +8,7 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/data/services/public_video_resolver.dart';
@@ -63,8 +64,23 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
         cancellation.cancel();
       }
     }
+    Future<Object?> initialSource() async {
+      try {
+        return await resolve(candidate.episodeUrl);
+      } catch (error) {
+        // Only repeat a transient lookup when there is no compatible fallback.
+        // Refusals, HTTP errors and malformed responses are never retried here.
+        if (request.candidates.length != 1 || !allowed() ||
+            (error is! TimeoutException && error is! SocketException)) {
+          rethrow;
+        }
+        logger.info('[EpisodeDownload] transient lookup failure, retrying once');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        return resolve(candidate.episodeUrl);
+      }
+    }
     try {
-      final value = await resolve(candidate.episodeUrl);
+      final value = await initialSource();
       token.check();
       if (!allowed() || value is! ExtensionBangumiWatch) continue;
       await for (final source in episodeDownloadSources(value,
@@ -82,8 +98,9 @@ Stream<DownloadMedia> resolveEpisodeDownloads(EpisodeDownloadRequest request,
           yield media;
         }
       }
-    } catch (_) {
+    } catch (error) {
       token.check();
+      logger.warning('[EpisodeDownload] lookup failed type=${error.runtimeType}');
       resolutionFailed = true;
       // Try the next verified, compatible source without exposing credentials.
     }

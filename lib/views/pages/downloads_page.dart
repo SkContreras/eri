@@ -9,6 +9,8 @@ import 'package:jiruhub/views/widgets/compatible_video.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
+import 'package:jiruhub/views/pages/watch/video/anime4k_button.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as paths;
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -804,6 +806,9 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Timer? saveTimer;
   final _discord = DiscordPlayback();
   final _viewport = EpisodeViewport();
+  final _anime4K = Platform.isWindows || Platform.isLinux
+      ? Anime4KControl(blocked: () => VanguardGuard.shared.blockNow)
+      : null;
   bool loading = true, failed = false, closing = false, opened = false;
 
   @override
@@ -834,7 +839,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing || lease.shutdown.isShuttingDown) return;
       final p = player = Player(configuration:const PlayerConfiguration(
         protocolWhitelist:['file','data']));
-      video = createEpisodeVideoController(p, viewport: _viewport, onAnime4KNotice: (notice) {
+      video = createEpisodeVideoController(p, viewport: _viewport, anime4K: _anime4K, onAnime4KNotice: (notice) {
         if (!mounted || closing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(downloadsText(context, notice.es, notice.en)),
@@ -901,6 +906,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
 
   @override
   void dispose() {
+    _anime4K?.dispose();
     final registration = _shutdownRegistration;
     if (registration != null) {
       unawaited(registration.close().catchError((Object error, StackTrace stack) {
@@ -916,7 +922,14 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Widget build(BuildContext context) {
     final p = player;
     return Scaffold(backgroundColor: Colors.black, appBar: AppBar(
-      title: Text(widget.entry.title + ' · ' + widget.entry.episode)),
+      title: Text(widget.entry.title + ' · ' + widget.entry.episode),
+      actions: [
+        if (!loading && !failed && _anime4K != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Anime4KButton(control: _anime4K, compact: true),
+          ),
+      ]),
       body: failed ? Center(child: Text(downloadsText(context, 'No se pudo reproducir el archivo local.', 'Could not play the local file.'),
         style: const TextStyle(color: Colors.white)))
       : loading || p == null || video == null ? const Center(child: CircularProgressIndicator())

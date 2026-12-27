@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:jiruhub/data/services/download_host_queue.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
+import 'package:jiruhub/utils/log.dart';
 
 part 'hls_resume.dart';
 
@@ -165,7 +166,7 @@ class EpisodeDownloadTransport {
   }
 
   static bool validUri(Uri uri) => HlsSourceManifest.httpUri(uri) &&
-    !uri.hasFragment && uri.host.toLowerCase() != 'localhost' &&
+    uri.port != 183 && !uri.hasFragment && uri.host.toLowerCase() != 'localhost' &&
     !uri.host.toLowerCase().endsWith('.local');
 
   /// Shared by episode downloads and same-origin HLS playback. The caller
@@ -281,6 +282,10 @@ class EpisodeDownloadTransport {
       request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
       if (rangeStart != null) request.headers.set('range', 'bytes=' + rangeStart.toString() + '-');
       final response = await request.close().timeout(_timeout);
+      if (response.statusCode >= 400) {
+        logger.warning('[EpisodeDownload] HTTP ${response.statusCode} '
+            'kind=${media.hls ? "hls" : "file"} resume=${rangeStart != null}');
+      }
       if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
         final location = response.headers.value(HttpHeaders.locationHeader);
         // Never retain a redirect body; close its connection.
