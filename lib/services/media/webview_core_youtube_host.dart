@@ -8,6 +8,7 @@ import 'package:webview_core/webview_core.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/models/trailer_asset.dart' show TrailerSource;
 import 'package:jiruhub/models/trailer_error.dart';
 import 'preview_player.dart';
 import 'preview_native_health.dart';

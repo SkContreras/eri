@@ -69,6 +69,7 @@ sameeri_preview_health("${wv_dir}/webview_core_plugin.cpp" preview_source)
 list(REMOVE_ITEM wv_src "webview_core_plugin.cpp")
 list(APPEND wv_src "${preview_source}")
 set_property(TARGET webview_core_plugin PROPERTY SOURCES "${wv_src}")
+target_include_directories(webview_core_plugin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Release desktop_multi_window 0.2.1's main channel before engine teardown.
 get_target_property(MULTI_WINDOW_DIR desktop_multi_window_plugin SOURCE_DIR)

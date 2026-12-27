@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -59,7 +58,8 @@ class PreviewNativeHealth {
       NativeStage.webkitExited => TrailerErrorKind.infrastructure,
       _ => TrailerErrorKind.graphics,
     };
-    target._fail(stage, TrailerError(kind, code: 'nativeCreation'), args['status'] as int);
+    final code = _processStage(stage) ? 'processExited' : 'nativeCreation';
+    target._fail(stage, TrailerError(kind, code: code), args['status'] as int);
   }
 
   void timeout(NativeStage stage) {
@@ -80,11 +80,18 @@ class PreviewNativeHealth {
     onFailure(error);
   }
 
+  static bool _processStage(NativeStage stage) => const {
+    NativeStage.gpuExited, NativeStage.rendererExited,
+    NativeStage.browserExited, NativeStage.webkitExited,
+  }.contains(stage);
+
   void _report(NativeStage stage, int? status) {
     logger.warning('[Preview] ${jsonEncode(<String, Object>{
       'event': 'nativeFailure', 'stage': stage.name, 'controller': id,
       if (status == null) 'timeout': true,
-      if (status != null) 'status': '0x${status.toUnsigned(32).toRadixString(16).padLeft(8, '0')}',
+      if (status != null && _processStage(stage)) 'processReason': status,
+      if (status != null && !_processStage(stage))
+        'hresult': '0x${status.toUnsigned(32).toRadixString(16).padLeft(8, '0')}',
     })}');
   }
 }
