@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -39,12 +38,14 @@ void main() {
           'visiblePosition': {'x': 0.0, 'y': 0.0},
           'size': {'width': 1920.0, 'height': 1080.0},
         };
-        if (call.method == 'getAllDisplays')
+        if (call.method == 'getAllDisplays') {
           return {
             'displays': [d],
           };
-        if (call.method == 'getCursorScreenPoint')
+        }
+        if (call.method == 'getCursorScreenPoint') {
           return {'x': 20.0, 'y': 20.0};
+        }
         return d;
       });
       addTearDown(() {
