@@ -7,6 +7,10 @@
 
 namespace {
 
+constexpr UINT_PTR kResizeTimer = 0x455249;
+constexpr ULONGLONG kSlowResizeMs = 100;  // Flutter 3.50 resize deadline.
+
+
 /// Window attribute that enables dark mode window decorations.
 ///
 /// Redefined in case the developer's machine has a Windows SDK older than
@@ -197,18 +201,24 @@ Win32Window::MessageHandler(HWND hwnd,
 
       return 0;
     }
-    case WM_SIZE: {
-      RECT rect = GetClientArea();
-      if (child_content_ != nullptr) {
-        // Size and position the child window.
-        MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
+    case WM_SIZE:
+      if (wparam != SIZE_MINIMIZED && child_content_ && !resize_queued_) {
+        // Never nest MoveWindow inside Flutter's synchronous resize pump.
+        // One timer per burst, not a debounce that starves live dragging.
+        resize_queued_ = SetTimer(hwnd, kResizeTimer, 16, nullptr) != 0;
+        if (!resize_queued_ && !resizing_) ResizeChild();
       }
       return 0;
-    }
+    case WM_TIMER:
+      if (wparam != kResizeTimer) break;
+      if (resizing_ || GetTickCount64() < resume_resize_) return 0;
+      KillTimer(hwnd, kResizeTimer);
+      resize_queued_ = false;
+      ResizeChild();
+      return 0;
 
     case WM_ACTIVATE:
-      if (child_content_ != nullptr) {
+      if (LOWORD(wparam) != WA_INACTIVE && child_content_ != nullptr) {
         SetFocus(child_content_);
       }
       return 0;
@@ -219,6 +229,25 @@ Win32Window::MessageHandler(HWND hwnd,
   }
 
   return DefWindowProc(window_handle_, message, wparam, lparam);
+}
+
+void Win32Window::ResizeChild() {
+  if (!child_content_ || !window_handle_ || IsIconic(window_handle_)) return;
+  const RECT target = GetClientArea();
+  RECT child{};
+  if (IsRectEmpty(&target) || !GetClientRect(child_content_, &child) ||
+      EqualRect(&child, &target)) return;
+  resizing_ = true;
+  const auto start = GetTickCount64();
+  MoveWindow(child_content_, 0, 0, target.right, target.bottom, TRUE);
+  resizing_ = false;
+  const auto now = GetTickCount64();
+  // If Flutter timed out, give the outstanding size a chance to present.
+  // In particular don't immediately reverse the resize to the old surface.
+  if (now - start >= kSlowResizeMs) {
+    resume_resize_ = now + 250;
+    OutputDebugStringW(L"[Window] Slow Flutter surface resize\n");
+  }
 }
 
 void Win32Window::Destroy() {

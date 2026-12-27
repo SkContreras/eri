@@ -248,6 +248,25 @@ void main() {
     },
   );
 
+  test('first completed Full HD frame keeps High at 4K across steady checks', () async {
+    final ready = Completer<void>();
+    video.waitUntilFirstFrameRendered = ready.future;
+    final attaching = apply(EpisodeAnime4K.high);
+    await pumpEventQueue();
+    expect(video.sizes, isEmpty);
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    ready.complete();
+    await attaching;
+    final shaders = player.shaders;
+    expect(shaders, isNotEmpty);
+    for (final second in [2, 4, 6, 8]) {
+      await sample(second, 0);
+    }
+    expect(video.sizes, [(3840, 2160)]);
+    expect(player.shaders, shaders);
+    expect(notices, isEmpty);
+  });
+
   test('Light restores without changing the texture size', () async {
     await apply(EpisodeAnime4K.light);
     expect(player.shaders, endsWith('Restore_CNN_S.glsl'));

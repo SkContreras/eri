@@ -10,12 +10,12 @@ import 'preview_circuit_breaker.dart';
 enum NativeStage {
   graphicsInit, registerTexture, environment, capture, controller,
   deviceLost, frame, sharedTexture, resize, gpuExited, rendererExited,
-  browserExited, webkitExited, nativeWait, htmlLoad, bridgeWait, acknowledge,
+  rendererUnresponsive, browserExited, webkitExited, playbackProgress, nativeWait, htmlLoad, bridgeWait, acknowledge,
 }
 
 class PreviewNativeHealth {
   PreviewNativeHealth(this.id, this.onReady, this.onFailure,
-      {PreviewCircuitBreaker? circuit})
+      {PreviewCircuitBreaker? circuit, this.probeRenderer})
       : _circuit = circuit ?? PreviewCircuitBreaker.shared;
 
   static const _channel = MethodChannel('sameeri/preview_health');
@@ -24,6 +24,8 @@ class PreviewNativeHealth {
   final void Function() onReady;
   final void Function(TrailerError) onFailure;
   final PreviewCircuitBreaker _circuit;
+  final Future<bool> Function()? probeRenderer;
+  bool _probing = false;
   bool _ready = false;
   bool _failed = false;
 
@@ -52,6 +54,23 @@ class PreviewNativeHealth {
     if (call.method != 'failure' || args['status'] is! int) return;
     final stage = NativeStage.values.asNameMap()[args['stage']];
     if (stage == null) return;
+    if (stage == NativeStage.rendererUnresponsive) {
+      if (target._probing) return;
+      target._probing = true;
+      var responsive = false;
+      try {
+        responsive = await target.probeRenderer?.call()
+            .timeout(const Duration(seconds: 3)) ?? false;
+      } catch (_) {
+        // A closed or unresponsive renderer cannot answer the liveness probe.
+      } finally {
+        target._probing = false;
+      }
+      if (responsive || target._failed || !identical(_instances[target.id], target)) return;
+      target._fail(stage, const TrailerError(TrailerErrorKind.infrastructure,
+        code: 'nativeTimeout'), args['status'] as int);
+      return;
+    }
     final kind = switch (stage) {
       NativeStage.environment || NativeStage.controller ||
       NativeStage.rendererExited || NativeStage.browserExited ||
@@ -63,7 +82,7 @@ class PreviewNativeHealth {
   }
 
   void timeout(NativeStage stage) {
-    if (stage == NativeStage.nativeWait) {
+    if (stage == NativeStage.nativeWait || stage == NativeStage.playbackProgress) {
       _fail(stage, const TrailerError(TrailerErrorKind.infrastructure, code: 'nativeTimeout'), null);
     } else {
       _report(stage, null);
@@ -82,7 +101,7 @@ class PreviewNativeHealth {
 
   static bool _processStage(NativeStage stage) => const {
     NativeStage.gpuExited, NativeStage.rendererExited,
-    NativeStage.browserExited, NativeStage.webkitExited,
+    NativeStage.browserExited, NativeStage.webkitExited, NativeStage.rendererUnresponsive,
   }.contains(stage);
 
   void _report(NativeStage stage, int? status) {

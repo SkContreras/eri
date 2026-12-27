@@ -12,6 +12,7 @@ import 'package:jiruhub/models/trailer_asset.dart' show TrailerSource;
 import 'package:jiruhub/models/trailer_error.dart';
 import 'preview_player.dart';
 import 'preview_native_health.dart';
+import 'preview_progress_watch.dart';
 import 'preview_circuit_breaker.dart';
 import 'preview_recovery.dart';
 import 'desktop_release_webview_events.dart';
@@ -28,7 +29,10 @@ class _PreviewWebViewController extends WebViewController {
   late final PreviewNativeHealth health;
 
   void bind(void Function(TrailerError) failure) {
-    health = PreviewNativeHealth(controllerId, _ready, failure)..attach();
+    health = PreviewNativeHealth(controllerId, _ready, failure,
+      probeRenderer: () async => !isDisposed && nativeCreated.isCompleted &&
+          await evaluateJavaScript('true') == 'true',
+    )..attach();
   }
 
   void _ready() {
@@ -63,6 +67,10 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   final String _nonce;
   final bool _music;
   final _events = StreamController<PreviewEvent>.broadcast();
+  late final _progress = PreviewProgressWatch(() {
+    if (_disposed || !_visible || _active == null) return;
+    _controller.health.timeout(NativeStage.playbackProgress);
+  });
   final _timeline = StreamController<YouTubeTimeline>.broadcast();
   @override
   Stream<YouTubeTimeline> get timeline => _timeline.stream;
@@ -342,9 +350,21 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       return;
     }
     if (msg.generation != _active) return;
+    if (msg.type == 'ended' || msg.type == 'stopped' ||
+        msg.type == 'error' || msg.type == 'autoplayBlocked' ||
+        (msg.type == 'stateChanged' && (msg.value == 2 || msg.value == 3))) {
+      _progress.stop();
+    }
     switch (msg.type) {
       case 'timeline':
-        if (_music && _ready && _visible) _timeline.add(msg.value as YouTubeTimeline);
+        if (_ready && _visible) {
+          final time = msg.value as YouTubeTimeline;
+          if (_music) {
+            _timeline.add(time);
+          } else {
+            _progress.progress(time.position);
+          }
+        }
         break;
       case 'loading':
         _emit(const PreviewEvent(PreviewEventType.loading));
@@ -360,6 +380,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
               (!_music && !_playRequested && !_started && !_waitingForInteraction)) return;
           _started = true;
           _waitingForInteraction = false;
+          if (!_music) _progress.playing();
           _emit(const PreviewEvent(PreviewEventType.playing));
         } else if (msg.value == 2 && (_started || _music)) {
           _playRequested = false;
@@ -463,6 +484,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   Future<void> setVisible(bool visible) {
     PreviewDiagnostics.trace(PreviewTraceStage.hostVisibility, visible: visible, generation: _active);
     _visible = visible;
+    if (!visible) _progress.stop();
     final generation = _active;
     // Flutter can report visibility while the bridge handshake is still
     // running. Remember it, but do not send commands before load is accepted.
@@ -527,6 +549,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       return Future.error(const TrailerError(TrailerErrorKind.unavailable));
     }
     final generation = _generation;
+    _progress.stop();
     _expectedVideoId = null;
     _active = null;
     _ready = false;
@@ -560,6 +583,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   @override
   Future<void> stop() {
     final generation = _active;
+    _progress.stop();
     _expectedVideoId = null;
     _active = null; // Synchronous invalidation before asynchronous teardown.
     _visible = false;
@@ -592,6 +616,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _audioGeneration = null;
     final stopAck = _stopAck;
     if (stopAck != null && !stopAck.isCompleted) stopAck.complete();
+    _progress.stop();
     _expectedVideoId = null;
     _active = null;
     _visible = false;

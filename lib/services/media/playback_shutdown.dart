@@ -1,5 +1,11 @@
 import 'dart:async';
 
+/// Preview commands stopped waiting. Only the real native acknowledgement
+/// can release the playback lease. Exit must keep the recovery marker.
+class PreviewReleaseTimeout implements Exception {
+  const PreviewReleaseTimeout();
+}
+
 /// Coordinates application-owned playback cleanup before a cancelable exit.
 /// Completion describes the registered Dart operations, not native thread exit.
 class PlaybackShutdown {
@@ -101,6 +107,11 @@ class PlaybackShutdownException implements Exception {
     : failures = List.unmodifiable(failures);
 
   final List<PlaybackShutdownFailure> failures;
+
+  bool get onlyPreviewTimeouts => failures.isNotEmpty && failures.every(
+    (failure) => failure.owner == 'featured-preview' &&
+        failure.error is PreviewReleaseTimeout,
+  );
 
   @override
   String toString() =>

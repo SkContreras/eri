@@ -1,14 +1,16 @@
+diff --git a/webview_core_plugin.cpp b/webview_core_plugin.cpp
+index cf66e87..4543751 100644
 --- a/webview_core_plugin.cpp
 +++ b/webview_core_plugin.cpp
 @@ -16,6 +16,7 @@
- 
+
  #pragma warning(push, 3)
  #include <DispatcherQueue.h>
 +#include "preview_device_watch.h"
  #include <WebView2.h>
  #include <windows.foundation.h>
  #include <windows.graphics.capture.h>
-@@ -355,6 +356,8 @@
+@@ -355,6 +356,8 @@ constexpr const wchar_t kUiTaskWindowClassName[] =
  struct UiTaskQueue {
    std::mutex mutex;
    std::vector<std::function<void()>> tasks;
@@ -17,11 +19,10 @@
    HWND hwnd = nullptr;
    bool closed = false;
  };
-@@ -370,6 +373,20 @@
-                           reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+@@ -371,6 +374,20 @@ LRESULT CALLBACK UiTaskRunnerWndProc(HWND hwnd,
      }
      return TRUE;
-+  }
+   }
 +  if (msg == WM_TIMER) {
 +    auto* queue = reinterpret_cast<UiTaskQueue*>(
 +        ::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
@@ -35,13 +36,14 @@
 +      }
 +    }
 +    return 0;
-   }
++  }
    if (msg == kWmDrainUiTasks) {
      auto* queue = reinterpret_cast<UiTaskQueue*>(
-@@ -438,6 +455,42 @@
+         ::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+@@ -438,6 +455,42 @@ class CompositionGraphicsRuntime {
      }
    }
- 
+
 +  HRESULT last_error() const { return last_error_; }
 +
 +  void Invalidate(HRESULT error) {
@@ -81,10 +83,10 @@
    bool EnsureInitialized() {
      if (initialized_) {
        return valid_;
-@@ -451,25 +504,31 @@
+@@ -451,25 +504,31 @@ class CompositionGraphicsRuntime {
        return false;
      }
- 
+
 -    RoInitialize(RO_INIT_SINGLETHREADED);
 -
 -    // Ensure a thread DispatcherQueue exists for Windows.UI.Composition.
@@ -101,9 +103,6 @@
 -        opts.threadType = DQTYPE_THREAD_CURRENT;
 -        opts.apartmentType = DQTAT_COM_STA;
 -        create_dq(opts, &dispatcher_queue_controller_);
--      }
--    }
--
 +    if (!apartment_.initialized) {
 +      const HRESULT apartment = RoInitialize(RO_INIT_SINGLETHREADED);
 +      if (FAILED(apartment)) {
@@ -127,12 +126,13 @@
 +          opts.apartmentType = DQTAT_COM_STA;
 +          create_dq(opts, &dispatcher_queue_controller_);
 +        }
-+      }
-+    }
+       }
+     }
+-
      HSTRING comp_class = nullptr;
      HSTRING_HEADER comp_header{};
      HRESULT hr = WindowsCreateStringReference(
-@@ -478,15 +537,18 @@
+@@ -478,15 +537,18 @@ class CompositionGraphicsRuntime {
              wcslen(RuntimeClass_Windows_UI_Composition_Compositor)),
          &comp_header, &comp_class);
      if (FAILED(hr)) {
@@ -150,22 +150,22 @@
 +      Invalidate(hr);
        return false;
      }
- 
-@@ -509,32 +571,38 @@
+
+@@ -509,32 +571,38 @@ class CompositionGraphicsRuntime {
                               &d3d_context_);
      }
      if (FAILED(hr) || !d3d_device_ || !d3d_context_) {
 +      Invalidate(hr);
        return false;
      }
- 
+
      ComPtr<IDXGIDevice> dxgi_device;
      hr = d3d_device_.As(&dxgi_device);
      if (FAILED(hr) || !dxgi_device) {
 +      Invalidate(hr);
        return false;
      }
- 
+
      HMODULE d3d11_mod = GetModuleHandleW(L"d3d11.dll");
      if (d3d11_mod == nullptr) {
 +      Invalidate(hr);
@@ -189,8 +189,8 @@
 +      Invalidate(hr);
        return false;
      }
- 
-@@ -571,26 +639,19 @@
+
+@@ -571,26 +639,19 @@ class CompositionGraphicsRuntime {
    // deferral dispatch works even when another plugin already owns the thread's
    // WinRT DispatcherQueue.
    bool PostToUiThread(std::function<void()> fn) {
@@ -229,10 +229,10 @@
 +    queue->tasks.pop_back();
      return false;
    }
- 
-@@ -606,6 +667,15 @@
+
+@@ -606,6 +667,15 @@ class CompositionGraphicsRuntime {
    }
- 
+
   private:
 +  HRESULT last_error_ = E_FAIL;
 +  struct Apartment {
@@ -246,8 +246,8 @@
    bool initialized_ = false;
    bool valid_ = false;
    bool supports_dxgi_shared_ = false;
-@@ -930,6 +1000,10 @@
- 
+@@ -930,6 +1000,10 @@ struct TextureFrameState {
+
    std::mutex mutex;
    HANDLE front_gpu_handle = nullptr;
 +  ComPtr<ID3D11Texture2D> front_texture;
@@ -257,11 +257,10 @@
    size_t gpu_width = 0;
    size_t gpu_height = 0;
    FlutterDesktopGpuSurfaceDescriptor gpu_surface{};
-@@ -939,16 +1013,6 @@
-   size_t front_height = 0;
+@@ -940,16 +1014,6 @@ struct TextureFrameState {
    FlutterDesktopPixelBuffer pixel_buffer{};
  };
--
+
 -// Shared D3D textures replaced by a resize. The engine imports them by legacy
 -// shared handle on its own thread/device, so they must outlive the last frame
 -// that referenced them.
@@ -271,12 +270,13 @@
 -};
 -
 -constexpr ULONGLONG kRetiredTextureLifetimeMs = 3000;
- 
+-
  class WindowsWebViewInstance
      : public std::enable_shared_from_this<WindowsWebViewInstance> {
-@@ -966,6 +1030,15 @@
+  public:
+@@ -966,6 +1030,15 @@ class WindowsWebViewInstance
    ~WindowsWebViewInstance() { Dispose(); }
- 
+
    int64_t RegisterFlutterTexture() {
 +    // Only the UI thread may promote this weak pointer to a live instance.
 +    std::weak_ptr<WindowsWebViewInstance> weak = shared_from_this();
@@ -290,7 +290,7 @@
      use_gpu_surface_ = gfx_ != nullptr && gfx_->supports_dxgi_shared();
      if (use_gpu_surface_) {
        texture_variant_ = std::make_unique<flutter::TextureVariant>(
-@@ -978,6 +1051,14 @@
+@@ -978,6 +1051,14 @@ class WindowsWebViewInstance
                      state->gpu_width == 0 || state->gpu_height == 0) {
                    return nullptr;
                  }
@@ -305,7 +305,7 @@
                  state->gpu_surface.handle = state->front_gpu_handle;
                  state->gpu_surface.width = state->gpu_width;
                  state->gpu_surface.height = state->gpu_height;
-@@ -992,11 +1073,15 @@
+@@ -992,11 +1073,15 @@ class WindowsWebViewInstance
                                       size_t /*height*/)
                    -> const FlutterDesktopPixelBuffer* {
                  std::lock_guard<std::mutex> lock(state->mutex);
@@ -323,17 +323,17 @@
                  state->pixel_buffer.width = state->front_width;
                  state->pixel_buffer.height = state->front_height;
                  return &state->pixel_buffer;
-@@ -1016,7 +1101,8 @@
+@@ -1016,7 +1101,8 @@ class WindowsWebViewInstance
        std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
- 
+
    void CancelPendingOps();
 -  void Dispose();
 +  void Dispose(std::function<void()> done = {});
 +  void Fail(const char* stage, HRESULT status, bool graphics = true);
- 
+
   private:
    void ApplyBackgroundColor(uint32_t argb);
-@@ -1040,10 +1126,15 @@
+@@ -1040,10 +1126,15 @@ class WindowsWebViewInstance
    void ReplayCustomRequest(const std::string& url);
    void EnqueueOrRun(std::function<void()> op,
                      std::function<void()> on_cancel = nullptr);
@@ -349,18 +349,21 @@
 +  sameeri::PreviewDeviceWatch device_watch_;
 +  bool watching_device_ = false;
 +  ULONGLONG next_device_check_ = 0;
- 
+
    int64_t controller_id_ = 0;
    WebviewCorePlugin* plugin_ = nullptr;
-@@ -1064,7 +1155,6 @@
+@@ -1064,9 +1155,9 @@ class WindowsWebViewInstance
    UINT shared_tex_width_ = 0;
    UINT shared_tex_height_ = 0;
    size_t shared_write_idx_ = 0;
 -  std::vector<RetiredSharedTextures> retired_textures_;
- 
+
    ComPtr<ID3D11Texture2D> staging_texture_;
++  bool staging_pending_ = false;
    UINT staging_width_ = 0;
-@@ -1148,6 +1238,9 @@
+   UINT staging_height_ = 0;
+
+@@ -1148,6 +1239,9 @@ class WebviewCorePlugin : public flutter::Plugin {
        flutter::PluginRegistrarWindows* registrar,
        std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel)
        : registrar_(registrar), channel_(std::move(channel)) {
@@ -370,19 +373,18 @@
      channel_->SetMethodCallHandler(
          [this](const auto& call, auto result) {
            HandleMethodCall(call, std::move(result));
-@@ -1156,12 +1249,26 @@
- 
+@@ -1156,6 +1250,7 @@ class WebviewCorePlugin : public flutter::Plugin {
+
    ~WebviewCorePlugin() override {
      disposed_ = true;
 +    lifetime_.reset();
      for (auto& kv : instances_) {
        if (kv.second) {
          kv.second->Dispose();
-       }
-     }
+@@ -1164,6 +1259,19 @@ class WebviewCorePlugin : public flutter::Plugin {
      instances_.clear();
-+  }
-+
+   }
+
 +  void Health(int64_t id, const char* stage, HRESULT status) {
 +    if (disposed_) return;
 +    flutter::EncodableMap event;
@@ -394,10 +396,12 @@
 +    }
 +    health_->InvokeMethod(stage ? "failure" : "ready",
 +        std::make_unique<flutter::EncodableValue>(std::move(event)));
-   }
- 
++  }
++
    void SendEvent(const std::string& method, flutter::EncodableMap args) {
-@@ -1237,10 +1344,13 @@
+     if (disposed_ || !channel_) {
+       return;
+@@ -1237,10 +1345,13 @@ class WebviewCorePlugin : public flutter::Plugin {
      const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
          nullptr, user_data.c_str(), nullptr,
          Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
@@ -413,7 +417,7 @@
                }
                std::vector<std::function<void(ICoreWebView2Environment3*)>>
                    waiters;
-@@ -1253,6 +1363,7 @@
+@@ -1253,6 +1364,7 @@ class WebviewCorePlugin : public flutter::Plugin {
              .Get());
      if (FAILED(hr)) {
        creating_env_ = false;
@@ -421,10 +425,10 @@
        std::vector<std::function<void(ICoreWebView2Environment3*)>> waiters;
        waiters.swap(env_waiters_);
        for (auto& fn : waiters) {
-@@ -1303,7 +1414,10 @@
+@@ -1303,7 +1415,10 @@ class WebviewCorePlugin : public flutter::Plugin {
          instances_.erase(old_it);
        }
- 
+
 +      if (instances_.empty()) gfx_.ResetIfInvalid();
        if (!gfx_.EnsureInitialized()) {
 +        Health(controller_id, "graphicsInit", gfx_.last_error());
@@ -432,7 +436,7 @@
          result->Success(flutter::EncodableValue(static_cast<int64_t>(-1)));
          return;
        }
-@@ -1311,6 +1425,11 @@
+@@ -1311,6 +1426,11 @@ class WebviewCorePlugin : public flutter::Plugin {
        auto inst = std::make_shared<WindowsWebViewInstance>(
            controller_id, this, registrar_->texture_registrar(), &gfx_);
        const int64_t tex_id = inst->RegisterFlutterTexture();
@@ -444,8 +448,8 @@
        instances_[controller_id] = inst;
        if (!pending_cookies_.empty()) {
          std::vector<flutter::EncodableMap> cookies;
-@@ -1330,13 +1449,13 @@
- 
+@@ -1330,13 +1450,13 @@ class WebviewCorePlugin : public flutter::Plugin {
+
        flutter::EncodableMap copied_args = *args;
        std::weak_ptr<WindowsWebViewInstance> weak_inst = inst;
 -      EnsureEnvironment([weak_inst, hwnd,
@@ -460,7 +464,7 @@
            }
          }
        });
-@@ -1349,7 +1468,12 @@
+@@ -1349,7 +1469,12 @@ class WebviewCorePlugin : public flutter::Plugin {
        auto it = instances_.find(controller_id);
        if (it != instances_.end()) {
          if (it->second) {
@@ -474,7 +478,7 @@
          }
          instances_.erase(it);
        }
-@@ -1368,6 +1492,9 @@
+@@ -1368,6 +1493,9 @@ class WebviewCorePlugin : public flutter::Plugin {
    flutter::PluginRegistrarWindows* registrar_ = nullptr;
    std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
    CompositionGraphicsRuntime gfx_;
@@ -484,10 +488,10 @@
    ComPtr<ICoreWebView2Environment3> env3_;
    bool creating_env_ = false;
    std::vector<std::function<void(ICoreWebView2Environment3*)>> env_waiters_;
-@@ -1379,25 +1506,26 @@
+@@ -1379,25 +1507,26 @@ class WebviewCorePlugin : public flutter::Plugin {
    bool disposed_ = false;
  };
- 
+
 -bool WindowsWebViewInstance::SetupCapturePipeline() {
 +HRESULT WindowsWebViewInstance::SetupCapturePipeline() {
    if (gfx_ == nullptr || gfx_->compositor() == nullptr ||
@@ -506,7 +510,7 @@
 -    return false;
 +    return FAILED(hr) ? hr : E_POINTER;
    }
- 
+
    ABI::Windows::Foundation::Numerics::Vector2 visual_size{};
    visual_size.X = static_cast<float>(width_ > 0 ? width_ : 1);
    visual_size.Y = static_cast<float>(height_ > 0 ? height_ : 1);
@@ -514,9 +518,9 @@
 +  hr = root_visual_->put_Size(visual_size);
 +  if (FAILED(hr)) return hr;
    root_visual_->put_IsVisible(visible_ ? TRUE : FALSE);
- 
+
    HSTRING cap_class = nullptr;
-@@ -1408,17 +1536,17 @@
+@@ -1408,17 +1537,17 @@ bool WindowsWebViewInstance::SetupCapturePipeline() {
            wcslen(RuntimeClass_Windows_Graphics_Capture_GraphicsCaptureItem)),
        &cap_header, &cap_class);
    if (FAILED(hr)) {
@@ -535,9 +539,9 @@
 -    return false;
 +    return FAILED(hr) ? hr : E_POINTER;
    }
- 
+
    HSTRING pool_class = nullptr;
-@@ -1429,13 +1557,13 @@
+@@ -1429,13 +1558,13 @@ bool WindowsWebViewInstance::SetupCapturePipeline() {
            RuntimeClass_Windows_Graphics_Capture_Direct3D11CaptureFramePool)),
        &pool_header, &pool_class);
    if (FAILED(hr)) {
@@ -551,18 +555,18 @@
 -    return false;
 +    return FAILED(hr) ? hr : E_POINTER;
    }
- 
+
    ABI::Windows::Graphics::SizeInt32 pool_size{};
-@@ -1446,7 +1574,7 @@
+@@ -1446,7 +1575,7 @@ bool WindowsWebViewInstance::SetupCapturePipeline() {
        ABI::Windows::Graphics::DirectX::DirectXPixelFormat_B8G8R8A8UIntNormalized,
        2, pool_size, &frame_pool_);
    if (FAILED(hr) || !frame_pool_) {
 -    return false;
 +    return FAILED(hr) ? hr : E_POINTER;
    }
- 
+
    std::weak_ptr<WindowsWebViewInstance> weak_self = shared_from_this();
-@@ -1464,14 +1592,13 @@
+@@ -1464,14 +1593,13 @@ bool WindowsWebViewInstance::SetupCapturePipeline() {
            })
            .Get(),
        &frame_arrived_token_);
@@ -571,22 +575,23 @@
 -  }
 +  if (FAILED(hr)) return hr;
 +  has_frame_token_ = true;
- 
+
    hr = frame_pool_->CreateCaptureSession(capture_item_.Get(),
                                           &capture_session_);
    if (FAILED(hr) || !capture_session_) {
 -    return false;
 +    return FAILED(hr) ? hr : E_POINTER;
    }
- 
+
    ComPtr<ABI::Windows::Graphics::Capture::IGraphicsCaptureSession2> session2;
-@@ -1484,54 +1611,60 @@
+@@ -1484,54 +1612,60 @@ bool WindowsWebViewInstance::SetupCapturePipeline() {
    }
- 
+
    hr = capture_session_->StartCapture();
 -  return SUCCEEDED(hr);
--}
--
++  return hr;
+ }
+
 -void WindowsWebViewInstance::RetireSharedTextures() {
 -  if (!shared_textures_[0] && !shared_textures_[1]) {
 -    return;
@@ -603,18 +608,6 @@
 -void WindowsWebViewInstance::PruneRetiredTextures() {
 -  if (retired_textures_.empty()) {
 -    return;
--  }
--  const ULONGLONG now = GetTickCount64();
--  retired_textures_.erase(
--      std::remove_if(retired_textures_.begin(), retired_textures_.end(),
--                     [now](const RetiredSharedTextures& r) {
--                       return now - r.retired_at_ms >
--                              kRetiredTextureLifetimeMs;
--                     }),
--      retired_textures_.end());
-+  return hr;
-+}
-+
 +void WindowsWebViewInstance::Fail(const char* stage, HRESULT status,
 +                                   bool graphics) {
 +  if (failed_ || disposed_) return;
@@ -628,11 +621,19 @@
 +      }
 +    }
 +    gfx_->Invalidate(status);
-+  }
+   }
+-  const ULONGLONG now = GetTickCount64();
+-  retired_textures_.erase(
+-      std::remove_if(retired_textures_.begin(), retired_textures_.end(),
+-                     [now](const RetiredSharedTextures& r) {
+-                       return now - r.retired_at_ms >
+-                              kRetiredTextureLifetimeMs;
+-                     }),
+-      retired_textures_.end());
 +  CancelPendingOps();
 +  if (plugin_) plugin_->Health(controller_id_, stage, status);
  }
- 
+
  void WindowsWebViewInstance::OnCaptureFrameArrived() {
 -  if (disposed_ || !frame_pool_ || gfx_ == nullptr) {
 +  if (disposed_ || failed_ || !frame_pool_ || gfx_ == nullptr) {
@@ -654,7 +655,7 @@
    if (FAILED(hr) || !frame) {
      return;
    }
- 
+
    ComPtr<ABI::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface> surface;
    hr = frame->get_Surface(&surface);
 +  if (FAILED(hr)) Fail("frame", hr);
@@ -673,7 +674,7 @@
          D3D11_TEXTURE2D_DESC desc{};
          src_tex->GetDesc(&desc);
          if (desc.Width > 0 && desc.Height > 0 &&
-@@ -1543,8 +1676,9 @@
+@@ -1543,8 +1677,9 @@ void WindowsWebViewInstance::OnCaptureFrameArrived() {
                {
                  std::lock_guard<std::mutex> lock(frame_state_->mutex);
                  frame_state_->front_gpu_handle = nullptr;
@@ -683,9 +684,9 @@
 +              for (auto& texture : shared_textures_) texture.Reset();
                shared_handles_[0] = nullptr;
                shared_handles_[1] = nullptr;
- 
-@@ -1560,15 +1694,18 @@
- 
+
+@@ -1560,15 +1695,18 @@ void WindowsWebViewInstance::OnCaptureFrameArrived() {
+
                bool ok = true;
                for (int i = 0; i < 2; ++i) {
 -                if (FAILED(gfx_->d3d_device()->CreateTexture2D(
@@ -707,7 +708,7 @@
                      shared_handles_[i] == nullptr) {
                    ok = false;
                    break;
-@@ -1578,7 +1715,8 @@
+@@ -1578,7 +1716,8 @@ void WindowsWebViewInstance::OnCaptureFrameArrived() {
                  shared_tex_width_ = desc.Width;
                  shared_tex_height_ = desc.Height;
                } else {
@@ -717,7 +718,7 @@
                  shared_handles_[0] = nullptr;
                  shared_handles_[1] = nullptr;
                }
-@@ -1591,12 +1729,12 @@
+@@ -1591,12 +1730,12 @@ void WindowsWebViewInstance::OnCaptureFrameArrived() {
                gfx_->d3d_context()->Flush();
                {
                  std::lock_guard<std::mutex> lock(frame_state_->mutex);
@@ -731,7 +732,14 @@
                if (texture_registrar_ != nullptr && texture_id_ >= 0) {
                  texture_registrar_->MarkTextureFrameAvailable(texture_id_);
                }
-@@ -1610,8 +1748,10 @@
+@@ -1604,24 +1743,38 @@ void WindowsWebViewInstance::OnCaptureFrameArrived() {
+           } else {
+             if (!staging_texture_ || staging_width_ != desc.Width ||
+                 staging_height_ != desc.Height) {
++              staging_pending_ = false;
+               staging_texture_.Reset();
+               D3D11_TEXTURE2D_DESC st_desc = desc;
+               st_desc.Usage = D3D11_USAGE_STAGING;
                st_desc.BindFlags = 0;
                st_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
                st_desc.MiscFlags = 0;
@@ -744,20 +752,32 @@
                  staging_width_ = desc.Width;
                  staging_height_ = desc.Height;
                }
-@@ -1620,8 +1760,10 @@
-               gfx_->d3d_context()->CopyResource(staging_texture_.Get(),
-                                                 src_tex.Get());
+             }
+             if (staging_texture_) {
+-              gfx_->d3d_context()->CopyResource(staging_texture_.Get(),
+-                                                src_tex.Get());
++              // Never wait for the GPU in a platform-thread capture callback.
++              // Revisit an outstanding copy instead of overwriting it on every tick.
++              if (!staging_pending_) {
++                gfx_->d3d_context()->CopyResource(staging_texture_.Get(), src_tex.Get());
++                staging_pending_ = true;
++              }
                D3D11_MAPPED_SUBRESOURCE mapped{};
 -              if (SUCCEEDED(gfx_->d3d_context()->Map(
 -                      staging_texture_.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
 +              hr = gfx_->d3d_context()->Map(staging_texture_.Get(), 0,
-+                                             D3D11_MAP_READ, 0, &mapped);
-+              if (FAILED(hr)) Fail("frame", hr);
++                  D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
++              if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
++                gfx_->d3d_context()->Flush();
++              } else {
++                staging_pending_ = false;
++                if (FAILED(hr)) Fail("frame", hr);
++              }
 +              if (SUCCEEDED(hr)) {
                  {
                    std::lock_guard<std::mutex> lock(frame_state_->mutex);
                    const size_t w = static_cast<size_t>(desc.Width);
-@@ -1640,6 +1782,7 @@
+@@ -1640,6 +1793,7 @@ void WindowsWebViewInstance::OnCaptureFrameArrived() {
                                       ((px & 0x000000FFu) << 16);
                      }
                    }
@@ -765,10 +785,10 @@
                    frame_state_->front_width = w;
                    frame_state_->front_height = h;
                  }
-@@ -1715,15 +1858,16 @@
+@@ -1715,15 +1869,16 @@ void WindowsWebViewInstance::Initialize(
      }
    }
- 
+
 -  if (!SetupCapturePipeline()) {
 -    CancelPendingOps();
 +  HRESULT setup = SetupCapturePipeline();
@@ -776,7 +796,7 @@
 +    Fail("capture", setup);
      return;
    }
- 
+
    const HWND composition_parent =
        host_hwnd_ != nullptr ? host_hwnd_ : parent_hwnd_;
    std::weak_ptr<WindowsWebViewInstance> weak_self = shared_from_this();
@@ -785,7 +805,7 @@
        composition_parent,
        Callback<ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler>(
            [weak_self, creation_args](
-@@ -1733,21 +1877,45 @@
+@@ -1733,21 +1888,53 @@ void WindowsWebViewInstance::Initialize(
              if (!self) {
                return S_OK;
              }
@@ -823,6 +843,14 @@
 +                        case COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED:
 +                          view->Fail("browserExited", static_cast<HRESULT>(kind), false);
 +                          break;
++                        case COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE:
++                          // A hung renderer may recover. Dart verifies liveness outside
++                          // this event handler and deduplicates repeated notifications.
++                          if (!view->disposed_ && !view->failed_ && view->plugin_) {
++                            view->plugin_->Health(view->controller_id_, "rendererUnresponsive",
++                                                  static_cast<HRESULT>(kind));
++                          }
++                          break;
 +                        case COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED:
 +                        case COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED:
 +                          view->Fail("rendererExited", static_cast<HRESULT>(kind), false);
@@ -836,12 +864,12 @@
                return S_OK;
              }
 +            self->process_subscribed_ = true;
- 
+
              const HWND scan_parent = self->host_hwnd_ != nullptr
                                           ? self->host_hwnd_
-@@ -1784,8 +1952,12 @@
+@@ -1784,8 +1971,12 @@ void WindowsWebViewInstance::Initialize(
              }
- 
+
              if (self->container_visual_) {
 -              self->comp_controller_->put_RootVisualTarget(
 +              init = self->comp_controller_->put_RootVisualTarget(
@@ -851,17 +879,17 @@
 +                return S_OK;
 +              }
              }
- 
+
              ComPtr<ICoreWebView2Settings> settings;
-@@ -2143,6 +2315,7 @@
+@@ -2143,6 +2334,7 @@ void WindowsWebViewInstance::Initialize(
                    LookupMap(creation_args, "initialBody"));
              }
- 
+
 +            if (self->failed_ || self->disposed_) return S_OK;
              self->ready_ = true;
              std::vector<PendingOp> ops;
              ops.swap(self->pending_ops_);
-@@ -2160,18 +2333,27 @@
+@@ -2160,18 +2352,27 @@ void WindowsWebViewInstance::Initialize(
                flutter::EncodableMap ready_ev;
                ready_ev[flutter::EncodableValue("controllerId")] =
                    flutter::EncodableValue(self->controller_id_);
@@ -871,12 +899,10 @@
              return S_OK;
            })
            .Get());
--}
--
--void WindowsWebViewInstance::Dispose() {
 +  if (FAILED(creation)) Fail("controller", creation, false);
-+}
-+
+ }
+
+-void WindowsWebViewInstance::Dispose() {
 +void WindowsWebViewInstance::Dispose(std::function<void()> done) {
    if (disposed_) {
 +    if (done) done();
@@ -891,8 +917,23 @@
 +  }
    CancelActiveContextMenu();
    CancelPendingOps();
- 
-@@ -2248,25 +2430,21 @@
+
+@@ -2202,12 +2403,13 @@ void WindowsWebViewInstance::Dispose() {
+     comp_controller_->put_RootVisualTarget(nullptr);
+     comp_controller_.Reset();
+   }
++  bool playback_closed = true;
+   if (controller_) {
+     if (has_move_focus_token_) {
+       controller_->remove_MoveFocusRequested(move_focus_token_);
+       has_move_focus_token_ = false;
+     }
+-    controller_->Close();
++    playback_closed = SUCCEEDED(controller_->Close());
+     controller_.Reset();
+   }
+   if (host_hwnd_ != nullptr) {
+@@ -2248,25 +2450,40 @@ void WindowsWebViewInstance::Dispose() {
      texture_id_ = -1;
      std::shared_ptr<flutter::TextureVariant> keep_alive(
          std::move(texture_variant_));
@@ -917,17 +958,36 @@
 -    shared_handles_[1] = nullptr;
 -    texture_registrar_->UnregisterTexture(
 -        id_to_remove, [keep_alive, keep_textures, keep_state]() {});
++    // WebView2 and capture are closed. Keep the descriptor alive until
++    // Flutter retires the texture even if the platform stops waiting for it.
++    // Never dereference the plugin from the raster thread.
++    auto reply = std::make_shared<std::function<void()>>(std::move(done));
++    const auto key = reinterpret_cast<UINT_PTR>(reply.get());
++    auto finish = [reply]() {
++      auto once = std::exchange(*reply, nullptr);
++      if (once) once();
++    };
++    if (*reply && playback_closed && queue && queue->hwnd &&
++        ::SetTimer(queue->hwnd, key, 3000, nullptr)) {
++      queue->pending_sizes[key] = [finish]() {
++        ::OutputDebugStringW(L"[Preview] Delayed texture retirement\n");
++        finish();
++      };
++    }
 +    texture_registrar_->UnregisterTexture(id_to_remove,
-+        [keep_alive, queue, done = std::move(done)]() mutable {
++        [keep_alive, queue, key, finish]() mutable {
 +          keep_alive.reset();
-+          if (done && !CompositionGraphicsRuntime::Post(queue, done)) done();
++          CompositionGraphicsRuntime::Post(queue, [queue, key, finish]() {
++            if (queue->pending_sizes.erase(key)) ::KillTimer(queue->hwnd, key);
++            finish();
++          });
 +        });
 +  } else if (done) {
 +    done();
    }
  }
- 
-@@ -2365,6 +2543,8 @@
+
+@@ -2365,6 +2582,8 @@ void WindowsWebViewInstance::ApplyBackgroundColor(uint32_t argb) {
  void WindowsWebViewInstance::SetSizeInternal(int width,
                                               int height,
                                               double scale_factor) {
@@ -936,19 +996,18 @@
    width_ = width > 0 ? width : 1;
    height_ = height > 0 ? height : 1;
    scale_factor_ = scale_factor > 0.0 ? scale_factor : 1.0;
-@@ -2373,17 +2553,25 @@
+@@ -2373,17 +2592,25 @@ void WindowsWebViewInstance::SetSizeInternal(int width,
      ABI::Windows::Foundation::Numerics::Vector2 sz{};
      sz.X = static_cast<float>(width_);
      sz.Y = static_cast<float>(height_);
 -    root_visual_->put_Size(sz);
--  }
--  if (frame_pool_ && gfx_ != nullptr && gfx_->winrt_d3d_device() != nullptr) {
 +    HRESULT visual = root_visual_->put_Size(sz);
 +    if (FAILED(visual)) {
 +      Fail("resize", visual);
 +      return;
 +    }
-+  }
+   }
+-  if (frame_pool_ && gfx_ != nullptr && gfx_->winrt_d3d_device() != nullptr) {
 +  if (changed && frame_pool_ && gfx_ != nullptr && gfx_->winrt_d3d_device() != nullptr) {
      ABI::Windows::Graphics::SizeInt32 pool_sz{};
      pool_sz.Width = width_;
@@ -966,7 +1025,7 @@
    }
    if (controller_) {
      ComPtr<ICoreWebView2Controller3> ctrl3;
-@@ -2395,7 +2583,8 @@
+@@ -2395,7 +2622,8 @@ void WindowsWebViewInstance::SetSizeInternal(int width,
      bounds.top = 0;
      bounds.right = static_cast<LONG>(width_);
      bounds.bottom = static_cast<LONG>(height_);
@@ -975,8 +1034,8 @@
 +    if (FAILED(bounds_result)) Fail("controller", bounds_result, false);
    }
  }
- 
-@@ -2858,7 +3047,24 @@
+
+@@ -2858,7 +3086,24 @@ void WindowsWebViewInstance::HandleCall(
      GetIntArg(args, "width", &w);
      GetIntArg(args, "height", &h);
      const double scale = GetDoubleArg(args, "scaleFactor", 1.0);

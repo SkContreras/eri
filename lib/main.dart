@@ -27,6 +27,7 @@ import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/utils/startup_options.dart';
+import 'package:jiruhub/utils/windows_startup.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/volume_space.dart';
 import 'package:jiruhub/utils/request.dart';
@@ -150,7 +151,19 @@ void main(List<String> args) async {
     stderr.writeln('サメeri: initializing media');
     MediaKit.ensureInitialized();
 
-    if (!Platform.isAndroid) {
+    if (Platform.isWindows) {
+      final renderer = Platform.environment['SAMEERI_WINDOWS_RENDERER'];
+      logger.info('[Window] renderer=$renderer configuring');
+      try {
+        await configureWindowsWindow(
+          StartupOptions.windowSize(JiruHubStorage.getSetting(SettingKey.windowSize)),
+          StartupOptions.windowPosition(JiruHubStorage.getSetting(SettingKey.windowPosition)),
+        );
+      } catch (error, stack) {
+        logger.warning('[Window] Could not restore geometry', error, stack);
+      }
+      logger.info('[Window] Starting interface');
+    } else if (!Platform.isAndroid) {
       final size = StartupOptions.windowSize(
         JiruHubStorage.getSetting(SettingKey.windowSize),
       );
@@ -190,6 +203,7 @@ void main(List<String> args) async {
     runApp(MainApp(budget: budget));
     // Let the interactive shell build before starting optional maintenance.
     await WidgetsBinding.instance.endOfFrame;
+    if (Platform.isWindows) logger.info('[Window] First interface frame submitted');
     AnimeThemesSync.shared.start();
     unawaited(Community.shared.start().then((_) {
       AccountLibrary.shared.start();
@@ -245,10 +259,17 @@ class _MainAppState extends State<MainApp> {
 
   Future<AppExitResponse> _prepareExit() async {
     logger.info('Application exit: closing playback and checkpointing downloads');
+    var previewIncomplete = false;
     try {
       // shutdown() closes playback admission synchronously, before any await.
       await Future.wait<void>([
-        PlaybackShutdown.shared.shutdown(),
+        PlaybackShutdown.shared.shutdown().catchError((Object error) {
+          if (error is! PlaybackShutdownException || !error.onlyPreviewTimeouts) {
+            throw error;
+          }
+          previewIncomplete = true;
+          logger.warning('[Preview] Exit with pending disposal. Keeping recovery marker.');
+        }),
         if(DesktopRoom.shared.enabled)DesktopRoom.shared.session.leave(),
         episodeDownloads.pauseForExit(),
       ]);
@@ -270,7 +291,7 @@ class _MainAppState extends State<MainApp> {
     await DesktopLinks.shared.close();
     await MiruRequest.flushCookies();
     try {
-      await PreviewRecovery.shared.cleanExit();
+      if (!previewIncomplete) await PreviewRecovery.shared.cleanExit();
     } on FileSystemException {
       logger.warning('[Preview] Recovery marker could not be cleared');
     }

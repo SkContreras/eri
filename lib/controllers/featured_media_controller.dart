@@ -521,12 +521,15 @@ class FeaturedMediaController extends ChangeNotifier {
           // Keep the exclusive lease until native teardown has completed.
           // No second player can be allocated if disposal fails.
           try {
-            await session?.player.dispose();
+            if (session == null) {
+              lease.release();
+            } else {
+              await _disposeWithLease(session.player, lease);
+            }
           } catch (error, stack) {
             _releaseFailure ??= (error: error, stack: stack);
             rethrow;
           }
-          lease.release();
           if (_current(generation)) suspend();
           return;
         }
@@ -761,6 +764,20 @@ class FeaturedMediaController extends ChangeNotifier {
     }
   }
 
+  Future<void> _disposeWithLease(PreviewPlayer player, PreviewPlaybackLease? lease) async {
+    // A delayed teardown may stop the queue, but must never authorize a
+    // second native player. A real late acknowledgement still releases it.
+    final disposed = player.dispose().then((_) {
+      lease?.release();
+      if (_releaseFailure?.error is PreviewReleaseTimeout) _releaseFailure = null;
+    });
+    await disposed.timeout(const Duration(seconds: 8), onTimeout: () {
+      _circuit.failure(TrailerSource.youtube,
+        const TrailerError(TrailerErrorKind.infrastructure, code: 'nativeTimeout'));
+      throw const PreviewReleaseTimeout();
+    });
+  }
+
   void _release({bool failureAlreadyCounted = false}) {
     final releasedSource = _surfaceSource;
     final releasedGeneration = _generation;
@@ -785,12 +802,9 @@ class FeaturedMediaController extends ChangeNotifier {
     if (player == null && lease == null) return;
     _isolation.previewCommands.enqueue(() async {
       if (player == null) { lease?.release(); return; }
-      try { await player.stop(); } catch (_) {}
+      try { await player.stop().timeout(const Duration(seconds: 4)); } catch (_) {}
       try {
-        // Disposal owns the queue slot until its actual Future settles. A UI
-        // timeout must never stand in for the release acknowledgement.
-        await player.dispose();
-        lease?.release();
+        await _disposeWithLease(player, lease);
         PreviewDiagnostics.record(PreviewDiagnosticEvent.released, generation:releasedGeneration, source:releasedSource);
       } catch (error, stack) {
         _releaseFailure ??= (error: error, stack: stack);
