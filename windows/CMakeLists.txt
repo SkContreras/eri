@@ -59,6 +59,17 @@ include(flutter/generated_plugins.cmake)
 
 include(media_kit_video.cmake)
 
+include(../desktop/preview_health.cmake)
+get_target_property(wv_dir webview_core_plugin SOURCE_DIR)
+get_target_property(wv_src webview_core_plugin SOURCES)
+if(NOT "webview_core_plugin.cpp" IN_LIST wv_src)
+  message(FATAL_ERROR "Unexpected webview_core Windows sources")
+endif()
+sameeri_preview_health("${wv_dir}/webview_core_plugin.cpp" preview_source)
+list(REMOVE_ITEM wv_src "webview_core_plugin.cpp")
+list(APPEND wv_src "${preview_source}")
+set_property(TARGET webview_core_plugin PROPERTY SOURCES "${wv_src}")
+
 # Release desktop_multi_window 0.2.1's main channel before engine teardown.
 get_target_property(MULTI_WINDOW_DIR desktop_multi_window_plugin SOURCE_DIR)
 target_sources(desktop_multi_window_plugin PRIVATE

@@ -1,0 +1,116 @@
+--- a/webview_core_plugin.cc
++++ b/webview_core_plugin.cc
+@@ -525,6 +525,7 @@
+ struct PluginState {
+   FlPluginRegistrar* registrar = nullptr;
+   FlMethodChannel* channel = nullptr;
++  FlMethodChannel* health = nullptr;
+   GtkOverlay* overlay = nullptr;
+   GtkWidget* flutter_event_box = nullptr;
+   GtkWidget* tracked_fl_view = nullptr;
+@@ -605,6 +606,8 @@
+   std::string default_user_agent;
+   std::map<std::string, gulong> channel_signal_ids;
+   std::vector<std::unique_ptr<ChannelCallbackData>> channel_datas;
++  gulong terminated_id = 0;
++  bool geometry_applied = false;
+   gulong load_changed_id = 0;
+   gulong load_failed_id = 0;
+   gulong notify_uri_id = 0;
+@@ -641,6 +644,10 @@
+       g_clear_object(&ucm);
+     }
+     if (webview != nullptr) {
++      if (terminated_id != 0) {
++        g_signal_handler_disconnect(webview, terminated_id);
++        terminated_id = 0;
++      }
+       if (load_changed_id != 0) {
+         g_signal_handler_disconnect(webview, load_changed_id);
+         load_changed_id = 0;
+@@ -705,10 +712,26 @@
+   }
+ };
+ 
++void OnWebProcessTerminated(WebKitWebView*, WebKitWebProcessTerminationReason reason,
++                            gpointer data) {
++  auto* view = static_cast<LinuxWebViewInstance*>(data);
++  if (!view || view->destroyed || !view->state || !view->state->health) return;
++  g_autoptr(FlValue) args = fl_value_new_map();
++  fl_value_set_string_take(args, "controllerId", fl_value_new_int(view->controller_id));
++  fl_value_set_string_take(args, "stage", fl_value_new_string("webkitExited"));
++  fl_value_set_string_take(args, "status", fl_value_new_int(static_cast<int>(reason)));
++  fl_method_channel_invoke_method(view->state->health, "failure", args,
++                                  nullptr, nullptr, nullptr);
++}
++
+ void OnWebViewDestroyed(GtkWidget* /*widget*/, gpointer user_data) {
+   LinuxWebViewInstance* inst = static_cast<LinuxWebViewInstance*>(user_data);
+   if (inst == nullptr) {
+     return;
++  }
++  if (inst->terminated_id && inst->webview) {
++    g_signal_handler_disconnect(inst->webview, inst->terminated_id);
++    inst->terminated_id = 0;
+   }
+   inst->load_changed_id = 0;
+   inst->load_failed_id = 0;
+@@ -1768,6 +1791,8 @@
+   inst->key_press_id = g_signal_connect(
+       inst->webview, "key-press-event", G_CALLBACK(OnWebViewKeyPress),
+       inst.get());
++  inst->terminated_id = g_signal_connect(inst->webview, "web-process-terminated",
++      G_CALLBACK(OnWebProcessTerminated), inst.get());
+   inst->webview_destroy_id = g_signal_connect(
+       inst->webview, "destroy", G_CALLBACK(OnWebViewDestroyed), inst.get());
+   inst->clip_destroy_id =
+@@ -1910,6 +1935,19 @@
+     GetIntArg(args, "fullWidth", &full_w);
+     GetIntArg(args, "fullHeight", &full_h);
+ 
++    // A reparented overlay must still be installed even if bounds match.
++    const bool showing = visible && w > 0 && h > 0;
++    if (inst->geometry_applied && state->overlay &&
++        gtk_widget_get_parent(inst->clip_container) == GTK_WIDGET(state->overlay) &&
++        inst->x == x && inst->y == y && inst->width == w && inst->height == h &&
++        inst->full_x == full_x && inst->full_y == full_y &&
++        inst->full_width == (full_w > 0 ? full_w : w) &&
++        inst->full_height == (full_h > 0 ? full_h : h) &&
++        inst->visible == showing && inst->pass_through == (!showing || pass_through)) {
++      fl_method_call_respond_success(call, nullptr, nullptr);
++      return;
++    }
++    inst->geometry_applied = true;
+     inst->x = static_cast<int>(x);
+     inst->y = static_cast<int>(y);
+     inst->width = static_cast<int>(w);
+@@ -1946,7 +1984,10 @@
+       const int offset_y = inst->full_y - inst->y;
+       UpdateWebviewClipBoxChildLayout(inst->clip_container, offset_x, offset_y,
+                                       target_w, target_h);
+-      gtk_widget_set_size_request(inst->webview, target_w, target_h);
++      gint requested_w = -1, requested_h = -1;
++      gtk_widget_get_size_request(inst->webview, &requested_w, &requested_h);
++      if (requested_w != target_w || requested_h != target_h)
++        gtk_widget_set_size_request(inst->webview, target_w, target_h);
+       SetWebviewClipBoxPassThrough(overlay, inst->clip_container,
+                                    inst->pass_through);
+       gtk_widget_queue_allocate(inst->clip_container);
+@@ -2215,6 +2256,7 @@
+                                  WebviewCorePlugin);
+   if (self->state != nullptr) {
+     self->state->instances.clear();
++    g_clear_object(&self->state->health);
+     if (self->state->tracked_fl_view != nullptr) {
+       if (self->state->fl_view_press_id != 0) {
+         g_signal_handler_disconnect(self->state->tracked_fl_view,
+@@ -2292,6 +2334,9 @@
+ 
+   plugin->state->registrar = FL_PLUGIN_REGISTRAR(g_object_ref(registrar));
+   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
++  plugin->state->health = fl_method_channel_new(
++      fl_plugin_registrar_get_messenger(registrar),
++      "sameeri/preview_health", FL_METHOD_CODEC(codec));
+   plugin->state->channel = fl_method_channel_new(
+       fl_plugin_registrar_get_messenger(registrar),
+       "com.infradise.webview_core", FL_METHOD_CODEC(codec));

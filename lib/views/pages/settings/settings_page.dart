@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/edition.dart';
 import 'appearance_settings.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -1302,6 +1303,10 @@ class _SettingsPageState extends State<SettingsPage> {
       fullPreview:_setting(SettingKey.homeFullPreview,false));
     return SettingsSection(icon:Icons.ondemand_video,title:_t('Avances de vídeo','Video previews'),
       content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if (PreviewRecovery.shared.safeMode)
+          Padding(padding: const EdgeInsets.all(12), child: Text(_t(
+            'Modo seguro. YouTube integrado está pausado durante esta sesión. Cierra Sameeri normalmente y vuelve a abrirlo para recuperar tus ajustes.',
+            'Safe mode. Embedded YouTube is paused for this session. Close Sameeri normally and reopen it to restore your settings.'))),
         SettingsSwitchTile(title:_t('Reproducción automática en Inicio','Autoplay on Home'),
           enabled:prefs.profile.autoplay,buildValue:()=>JiruHubStorage.homeAutoplay,
           buildSubtitle:()=>prefs.profile.autoplay?_t('Inicia los avances de YouTube al mostrar una recomendación. Si el navegador bloquea el sonido, el avance empieza silenciado.',
@@ -1322,7 +1327,10 @@ class _SettingsPageState extends State<SettingsPage> {
             'Applies to Home and anime details. The player remembers your volume.'),
           onChanged:JiruHubStorage.setTrailerSound),
         SettingsSwitchTile(title:_t('Reproductor integrado de YouTube','Embedded YouTube player'),
-          buildSubtitle:()=>embeddedYouTubeAvailable?_t('Permitir conexiones con YouTube para avances integrados.','Allow YouTube connections for embedded previews.'):
+          enabled: !PreviewRecovery.shared.safeMode,
+          buildSubtitle:()=>PreviewRecovery.shared.safeMode
+            ? _t('Pausado temporalmente.', 'Temporarily paused.')
+            : embeddedYouTubeAvailable?_t('Permitir conexiones con YouTube para avances integrados.','Allow YouTube connections for embedded previews.'):
             _t('El permiso se guarda, pero la integración nativa no está disponible en esta configuración.','Permission is saved, but native integration is unavailable in this configuration.'),
           buildValue:()=>_setting(SettingKey.homeYouTubePreview,false),
           onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeYouTubePreview,v)),

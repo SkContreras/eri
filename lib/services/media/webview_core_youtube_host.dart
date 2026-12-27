@@ -10,30 +10,42 @@ import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/models/trailer_error.dart';
 import 'preview_player.dart';
+import 'preview_native_health.dart';
+import 'preview_circuit_breaker.dart';
+import 'preview_recovery.dart';
 import 'desktop_release_webview_events.dart';
 import 'preview_diagnostics.dart';
 import 'youtube_preview_player.dart';
 import 'youtube_bridge_protocol.dart';
 
-/// The upstream 1.1.0 controller invokes this only after native creation.
+/// Windows requires an explicit composition-controller acknowledgement.
 class _PreviewWebViewController extends WebViewController {
   _PreviewWebViewController() {
     DesktopReleaseWebViewEvents.register(this);
   }
   final nativeCreated = Completer<void>();
+  late final PreviewNativeHealth health;
+
+  void bind(void Function(TrailerError) failure) {
+    health = PreviewNativeHealth(controllerId, _ready, failure)..attach();
+  }
+
+  void _ready() {
+    if (isDisposed || nativeCreated.isCompleted) return;
+    super.handleViewCreated(controllerId);
+    nativeCreated.complete();
+  }
 
   @override
   Future<void> dispose() async {
+    health.detach();
     DesktopReleaseWebViewEvents.unregister(controllerId);
     await super.dispose();
   }
 
   @override
   void handleViewCreated(int id) {
-    super.handleViewCreated(id);
-    if (id == controllerId && !isDisposed && !nativeCreated.isCompleted) {
-      nativeCreated.complete();
-    }
+    if (!Platform.isWindows && id == controllerId) _ready();
   }
 }
 
@@ -100,6 +112,10 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         profile.previewLimit > const Duration(seconds: 30)))) {
       throw const TrailerError(TrailerErrorKind.unsupported);
     }
+    if (PreviewRecovery.shared.safeMode ||
+        !PreviewCircuitBreaker.shared.allows(TrailerSource.youtube)) {
+      throw const TrailerError(TrailerErrorKind.circuitOpen);
+    }
     PreviewDiagnostics.trace(PreviewTraceStage.nativePrepare);
     final random = Random.secure();
     final nonce = List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
@@ -113,6 +129,10 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     final controller = _PreviewWebViewController();
     final host = WebViewCoreYouTubeHost._(controller, origin,
       profile.previewLimit.inMilliseconds, nonce, html, music);
+    controller.bind((error) {
+      host._nativeFailure = error;
+      host._rejectDocument(error: error);
+    });
     final policy = YouTubePreviewNavigation(origin);
     try {
       await controller.setNavigationDelegate(NavigationDelegate(
@@ -158,10 +178,15 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   Widget get surface => WebViewWidget(
     key: ValueKey<int>(_controller.controllerId), controller: _controller);
 
+  TrailerError? _nativeFailure;
+  NativeStage? _waitingFor;
+
   Future<void> _connectBridge() async {
     if (_handshakeConfirmed) return;
     PreviewDiagnostics.trace(PreviewTraceStage.nativeWait);
-    await _controller.nativeCreated.future.timeout(const Duration(seconds: 3));
+    _waitingFor = NativeStage.nativeWait;
+    // Includes the real WebView2 cold start. Bound the whole setup separately.
+    await _controller.nativeCreated.future.timeout(const Duration(seconds: 7));
     if (_disposed || !_trustedDocument) {
       throw const TrailerError(TrailerErrorKind.infrastructure);
     }
@@ -169,17 +194,20 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     if (!_htmlRequested) {
       _htmlRequested = true;
       PreviewDiagnostics.trace(PreviewTraceStage.htmlLoadStart);
+      _waitingFor = NativeStage.htmlLoad;
       await _controller.loadHtmlString(_html, baseUrl: '$origin/')
           .timeout(const Duration(seconds: 2));
       PreviewDiagnostics.trace(PreviewTraceStage.htmlLoadReturned);
     }
     PreviewDiagnostics.trace(PreviewTraceStage.bridgeWait, generation: _active, ready: _bridgeReady);
     if (PreviewDiagnostics.terminalEnabled) unawaited(_probeDocument());
+    _waitingFor = NativeStage.bridgeWait;
     await _bridge.future.timeout(const Duration(seconds: 5));
     if (_disposed || !_trustedDocument || !_bridgeReady) {
       throw const TrailerError(TrailerErrorKind.infrastructure);
     }
     // The nonce is generated locally, never sourced from a bridge message.
+    _waitingFor = NativeStage.acknowledge;
     final result = await _controller.evaluateJavaScript(
       "window.SameeriPreviewBridge.acknowledge('$_nonce')")
         .timeout(const Duration(seconds: 2));
@@ -402,6 +430,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _playRequested = false;
     try {
       await _connectBridge();
+      _waitingFor = null;
       PreviewDiagnostics.trace(PreviewTraceStage.bridgeConnected, generation: generation, ready: _bridgeReady);
       await _enqueue(() async {
         if (_active != generation || _disposed) return;
@@ -412,11 +441,14 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         }
       });
     } on TimeoutException {
+      final stage = _waitingFor;
+      if (stage != null && !_disposed) _controller.health.timeout(stage);
       PreviewDiagnostics.trace(PreviewTraceStage.bridgeTimeout, generation: generation, ready: _bridgeReady);
       if (_active == generation) await stop();
-      throw TrailerError(_bridgeReady ? TrailerErrorKind.loadTimeout : TrailerErrorKind.infrastructure);
+      throw _nativeFailure ?? TrailerError(_bridgeReady ? TrailerErrorKind.loadTimeout : TrailerErrorKind.infrastructure);
     } on TrailerError {
       if (_active == generation) await stop();
+      if (_nativeFailure != null) throw _nativeFailure!;
       rethrow;
     } catch (_) {
       if (_active == generation) await stop();
