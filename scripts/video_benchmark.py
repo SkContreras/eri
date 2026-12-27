@@ -192,6 +192,15 @@ def main():
                 if not opts.motion:
                     row.update(scores(folder, vmaf))
                     if not opts.reference and row['ssim'] < .75:
+                        # An ASCII luminance thumbnail lets a headless test distinguish
+                        # a blank buffer, a crop and a damaged reference in its log.
+                        for image in ('target.png', 'result.png'):
+                            raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', image,
+                                  '-vf', 'scale=48:16:flags=area,format=gray', '-threads', '1',
+                                  '-f', 'rawvideo', '-'], cwd=folder)
+                            print(image, flush=True)
+                            for start in range(0, len(raw), 48):
+                                print(''.join(' .:-=+*#%@'[p * 9 // 255] for p in raw[start:start+48]))
                         raise RuntimeError(f'{label}: incomplete test pattern or image regression, '
                                            f'SSIM={row["ssim"]}')
                 row.update(name=label, shaders=shaders)

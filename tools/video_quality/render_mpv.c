@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
     check(eglBindAPI(EGL_OPENGL_API), "select desktop OpenGL");
     const EGLint attributes[] = {
         EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
     EGLConfig config;
     EGLint count;
     check(eglChooseConfig(display, attributes, &config, 1, &count) && count == 1, "EGL config");
@@ -77,8 +77,8 @@ int main(int argc, char **argv) {
     mpv_opengl_fbo fbo = {.fbo = 0, .w = w, .h = h};
     mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {0, NULL}};
     time_t deadline = time(NULL) + 45;
-    int ready = 0;
-    while (!ready) {
+    int ready = 0, frame = 0;
+    while (!ready || !frame) {
         check(time(NULL) < deadline, "first video frame timeout");
         mpv_event *event = mpv_wait_event(mpv, 0.02);
         if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
@@ -87,12 +87,21 @@ int main(int argc, char **argv) {
             check(log->log_level > MPV_LOG_LEVEL_ERROR, "libmpv error");
         }
         check(event->event_id != MPV_EVENT_END_FILE, "decoder");
-        ready = event->event_id == MPV_EVENT_PLAYBACK_RESTART;
-        if (ready || (mpv_render_context_update(render) & MPV_RENDER_UPDATE_FRAME)) {
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) ready = 1;
+        if (mpv_render_context_update(render) & MPV_RENDER_UPDATE_FRAME) {
+            mpv_render_frame_info info = {0};
+            mpv_render_param next = {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info};
+            check(mpv_render_context_get_info(render, next) == 0, "get frame info");
+            if (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) frame = 1;
             check(mpv_render_context_render(render, params) == 0, "render frame");
         }
     }
+    // A playback-restart event and the first texture update are delivered
+    // independently. Redraw the paused frame only after observing both.
+    check(mpv_render_context_render(render, params) == 0, "redraw paused frame");
     glFinish();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     const size_t bytes = (size_t)w * h * 3;
     unsigned char *rgb = malloc(bytes);
