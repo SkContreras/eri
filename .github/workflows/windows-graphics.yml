@@ -106,7 +106,7 @@ jobs:
           if ($app.ExitCode -ne 0) { throw "Salida con error $($app.ExitCode)" }
       - name: Pruebas de reproducción, imágenes y cierre
         run: |
-          flutter test --no-pub --reporter expanded --concurrency=2 test/windows_vanguard_test.dart test/windows_recovery_test.dart test/preview_error_recovery_test.dart test/artwork_palette_test.dart test/hero_artwork_test.dart test/featured_carousel_controller_test.dart test/home_performance_profile_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/media_owners_shutdown_test.dart test/playback_shutdown_test.dart test/application_exit_test.dart
+          flutter test --no-pub --reporter expanded --concurrency=2 test/windows_vanguard_test.dart test/windows_poll_test.dart test/windows_timings_test.dart test/artwork_preload_test.dart test/discover_rendering_test.dart test/windows_recovery_test.dart test/preview_error_recovery_test.dart test/artwork_palette_test.dart test/hero_artwork_test.dart test/featured_carousel_controller_test.dart test/home_performance_profile_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/media_owners_shutdown_test.dart test/playback_shutdown_test.dart test/application_exit_test.dart
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Guardar copia de prueba sin publicar una versión
         if: matrix.channel != 'control'

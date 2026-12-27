@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:jiruhub/services/windows_timings.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -627,14 +628,18 @@ class MusicController extends ChangeNotifier {
     _lease = null;
     if (player != null) {
       try {
-        await player.stop();
+        await WindowsTimings.shared.measure<void>(
+          WindowsOperation.musicStop, player.stop,
+        );
       } catch (_) {
         // stop failure does not excuse releasing the native player.
       }
       // Fail closed if disposal fails. A second native player must not be
       // created while this one might still own audio resources.
       try {
-        await player.dispose();
+        await WindowsTimings.shared.measure<void>(
+          WindowsOperation.musicRelease, player.dispose,
+        );
       } catch (error, stack) {
         // UI commands report a playback issue, but application shutdown must
         // also retain the failed native release instead of accepting exit.

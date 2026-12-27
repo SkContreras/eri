@@ -716,7 +716,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final image = current == null ? const SizedBox.expand() : HeroArtwork(
       key: ValueKey(identity), gapless: true,
       provider: _provider(current.source),
-      onDecoded: !_visible ? null : (frame) {
+      onDecoded: !_visible || VanguardGuard.shared.protected ||
+          widget.profile == HomePerformanceProfile.economy ? null : (frame) {
         if (!mounted || !_visible || identity != widget.item.identity ||
             imageIndex != _imageIndex || imageIndex >= _images.length ||
             _images[imageIndex].source != current.source) return;

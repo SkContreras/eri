@@ -6,6 +6,8 @@ import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/controllers/featured_carousel_controller.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
+import 'package:jiruhub/services/media/artwork_preload.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'featured_feedback_controls.dart';
 import 'featured_hero.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -41,6 +43,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     with WidgetsBindingObserver {
   late FeaturedCarouselController _controller;
   final _mediaController = FeaturedMediaController();
+  late final ArtworkPreload _nextCover;
   bool _routeVisible = true;
   int _lastGeneration = 0;
 
@@ -52,6 +55,13 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     _controller.beforeSelectionChange = _mediaController.suspend;
     _controller.mediaWatchdog = widget.fullPreview ? null : widget.profile.previewWatchdog;
     _controller.onManualSkip = (item) => widget.onManualSkip?.call(item);
+    _nextCover = ArtworkPreload(
+      guard: VanguardGuard.shared,
+      delay: Platform.isWindows ? const Duration(milliseconds: 650) : Duration.zero,
+      eligible: () => mounted && _controller.active && !_controller.scrollPaused &&
+          _controller.count > 1 && widget.profile.preloadCount > 0,
+      load: _preload,
+    );
     _controller.addListener(_changed);
   }
 
@@ -63,16 +73,11 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
       if (item != null) widget.onSelectionChanged?.call(item);
     }
     setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_controller.active) return;
-      _preload();
-    });
+    _nextCover.request();
   }
 
-  bool _preloading = false;
   String? _lastPreload;
   Future<void> _preload() async {
-    if (widget.items.length < 2 || widget.profile.preloadCount == 0 || _preloading || !_controller.active || _controller.scrollPaused) return;
     final next = _controller.items[(_controller.index + 1) % _controller.count];
     final source = next.backdrop.isNotEmpty ? next.backdrop : next.cover;
     final uri = Uri.tryParse(source ?? '');
@@ -83,21 +88,10 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
       final key = '${widget.profile.name}|$requestKey';
       if (_lastPreload == key) return;
       _lastPreload = key;
-      _preloading = true;
-      final generation = _controller.generation;
-      final profile = widget.profile;
-      try {
-        await precacheImage(ResizeImage(ExtendedNetworkImageProvider(source!,
-          headers: headers, cache: true, cacheKey: ImageDiskCache.requested(requestKey)),
-          width: widget.profile.imageWidth, allowUpscaling: false),
-          context, onError: (_, __) { _lastPreload = null; });
-      } finally {
-        _preloading = false;
-        if (mounted && _controller.active &&
-            (generation != _controller.generation || profile != widget.profile)) {
-          _preload();
-        }
-      }
+      await precacheImage(ResizeImage(ExtendedNetworkImageProvider(source!,
+        headers: headers, cache: true, cacheKey: ImageDiskCache.requested(requestKey)),
+        width: widget.profile.imageWidth, allowUpscaling: false),
+        context, onError: (_, __) { _lastPreload = null; });
     }
   }
 
@@ -106,9 +100,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     super.didChangeDependencies();
     _routeVisible = (ModalRoute.isCurrentOf(context) ?? true) && TickerMode.of(context);
     _syncActive(WidgetsBinding.instance.lifecycleState);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _controller.active) _preload();
-    });
+    _nextCover.request();
   }
 
   void _syncActive(AppLifecycleState? state) {
@@ -135,14 +127,15 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
     }
     _controller.mediaWatchdog = widget.fullPreview ? null : widget.profile.previewWatchdog;
     _controller.configure(rotation: widget.rotation, interval: widget.interval);
-    if (oldWidget.profile != widget.profile) {
-      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _preload(); });
+    if (oldWidget.profile != widget.profile || oldWidget.items != widget.items) {
+      _nextCover.request();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _nextCover.dispose();
     _controller.removeListener(_changed);
     _controller.dispose();
     _mediaController.dispose();
@@ -187,7 +180,10 @@ class _FeaturedCarouselState extends State<FeaturedCarousel>
             youtubeAllowed: widget.youtubeAllowed, previewSeconds: widget.previewSeconds, fullPreview: widget.fullPreview,
             autoplay: widget.autoplay,
             onView: () => widget.onView(item),
-            onScrollPauseChanged: _controller.setScrollPaused,
+            onScrollPauseChanged: (paused) {
+              _controller.setScrollPaused(paused);
+              _nextCover.request();
+            },
             onMediaState: (state) => _controller.setMediaBusy(selection,
               state.holdsCarousel),
           )),

@@ -1,5 +1,6 @@
 import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
+import 'package:jiruhub/services/windows_timings.dart';
 import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:jiruhub/services/accounts/account_library.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
@@ -122,6 +123,7 @@ void main(List<String> args) async {
       await JiruHubStorage.ensureInitialized(beforeDatabase: () async {
         // The profile's logging preference is known now, before native Isar.
         MiruLog.enableFileLogging();
+        if (Platform.isWindows) VanguardGuard.shared.reportState();
         logger.info('Opening local database');
         stderr.writeln('サメeri: opening local database');
         await MiruLog.flush();
@@ -265,7 +267,9 @@ class _MainAppState extends State<MainApp> {
     try {
       // shutdown() closes playback admission synchronously, before any await.
       await Future.wait<void>([
-        PlaybackShutdown.shared.shutdown().catchError((Object error) {
+        WindowsTimings.shared.measure<void>(
+          WindowsOperation.playbackShutdown, PlaybackShutdown.shared.shutdown,
+        ).catchError((Object error) {
           if (error is! PlaybackShutdownException || !error.onlyPreviewTimeouts) {
             throw error;
           }
@@ -277,7 +281,9 @@ class _MainAppState extends State<MainApp> {
       ]);
       // Player.dispose returns before upstream's scheduled mpv destruction.
       // Wait for the real native operation, not an arbitrary exit delay.
-      await MediaKit.waitForPendingDisposals();
+      await WindowsTimings.shared.measure<void>(
+        WindowsOperation.nativeDisposals, MediaKit.waitForPendingDisposals,
+      );
     } catch (error, stack) {
       logger.severe('Application exit cancelled: cleanup failed', error, stack);
       if (error is PlaybackShutdownException) {

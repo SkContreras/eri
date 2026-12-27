@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 
 typedef DiscoverLight = ({Color accent, Color alternate});
 typedef DiscoverLightExtractor = Future<DiscoverLight?> Function(ui.Image);
@@ -61,7 +62,7 @@ abstract final class DiscoverArtworkColors {
     return (accent: _accent(main), alternate: _accent(secondary));
   }
 
-  static Future<DiscoverLight?> extract(ui.Image image) async {
+  static Future<DiscoverLight?> extract(ui.Image image, {bool Function()? cancelled}) async {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.drawImageRect(image,
@@ -72,6 +73,8 @@ abstract final class DiscoverArtworkColors {
     ui.Image? sample;
     try {
       sample = await picture.toImage(sampleWidth, sampleHeight);
+      // Picture creation may finish after the policy or selection changes.
+      if (cancelled?.call() ?? false) return null;
       final data = await sample.toByteData(format: ui.ImageByteFormat.rawRgba);
       return data == null ? null : fromPixels(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
     } finally {
@@ -98,10 +101,11 @@ class DiscoverPaletteCache {
   final bool shareArtwork;
 
   DiscoverPaletteCache({DiscoverLightExtractor? extractor, this.shareArtwork = false,
+    VanguardGuard? guard,
     int capacity = 96, int maxPending = 32})
     : assert(capacity >= 0), assert(maxPending >= 0),
       _capacity = capacity, _maxPending = maxPending,
-      _extract = extractor ?? DiscoverArtworkColors.extract;
+      _guard = guard ?? VanguardGuard.shared, _extract = extractor;
 
   int _capacity, _maxPending;
   int get capacity => _capacity;
@@ -118,7 +122,8 @@ class DiscoverPaletteCache {
     _maxPending = maxPending;
     while (_colors.length > _capacity) { _colors.remove(_colors.keys.first); }
   }
-  final DiscoverLightExtractor _extract;
+  final VanguardGuard _guard;
+  final DiscoverLightExtractor? _extract;
   final _colors = LinkedHashMap<String, DiscoverLight?>();
   final _pending = <String, _PaletteJob>{};
   final _queue = Queue<_PaletteJob>();
@@ -148,6 +153,9 @@ class DiscoverPaletteCache {
     if (_closed || capacity == 0 || maxPending == 0) return Future.value(null);
     final hit = lookup(key);
     if (hit != null || _colors.containsKey(key)) return Future.value(hit);
+    // Cached colors and title-based fallbacks stay available, but never
+    // clone a frame or start a GPU readback during Windows compatibility.
+    if (_guard.protected) return Future.value(null);
     final pending = _pending[key];
     if (pending != null) return pending.result.future;
     if (pendingCount >= maxPending) return Future.value(null);
@@ -156,6 +164,7 @@ class DiscoverPaletteCache {
     _queue.addLast(job);
     if (!_running) {
       _running = true;
+      _guard.addListener(cancelPending);
       scheduleMicrotask(() => unawaited(_drain()));
     }
     return job.result.future;
@@ -169,7 +178,10 @@ class DiscoverPaletteCache {
         final epoch = _epoch;
         DiscoverLight? light;
         try {
-          light = await _extract(job.image);
+          final extract = _extract;
+          light = await (extract != null ? extract(job.image)
+              : DiscoverArtworkColors.extract(job.image,
+                  cancelled: () => _closed || _epoch != epoch || _guard.protected));
         } catch (_) {
           // Missing or unusable colors never interrupt image rendering.
         } finally {
@@ -191,6 +203,7 @@ class DiscoverPaletteCache {
         if (!job.result.isCompleted) job.result.complete(light);
       }
     } finally {
+      _guard.removeListener(cancelPending);
       _running = false;
     }
   }

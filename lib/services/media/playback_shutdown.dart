@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:jiruhub/services/windows_timings.dart';
+
 /// Preview commands stopped waiting. Only the real native acknowledgement
 /// can release the playback lease. Exit must keep the recovery marker.
 class PreviewReleaseTimeout implements Exception {
@@ -9,6 +11,10 @@ class PreviewReleaseTimeout implements Exception {
 /// Coordinates application-owned playback cleanup before a cancelable exit.
 /// Completion describes the registered Dart operations, not native thread exit.
 class PlaybackShutdown {
+  PlaybackShutdown({WindowsTimings? timings})
+    : _timings = timings ?? WindowsTimings.shared;
+  final WindowsTimings _timings;
+
   static final shared = PlaybackShutdown();
 
   final _registrations = <PlaybackShutdownRegistration>{};
@@ -81,16 +87,27 @@ class PlaybackShutdownRegistration {
     final done = Completer<void>();
     _closing = done.future;
     _closeRequested.complete();
-    Future<void>.sync(_close).then(
-      (_) {
-        _owner._registrations.remove(this);
-        done.complete();
-      },
-      onError: (Object error, StackTrace stack) {
-        // A later application exit must observe an earlier cleanup failure.
-        done.completeError(error, stack);
-      },
-    );
+    // Keep identifiers fixed even if a future owner has a per-title name.
+    final operation = switch (name) {
+      'featured-preview' => WindowsOperation.previewClose,
+      'music' => WindowsOperation.musicClose,
+      'Online episode' => WindowsOperation.episodeClose,
+      'Local episode' => WindowsOperation.offlineClose,
+      'extension-web' => WindowsOperation.webClose,
+      _ => WindowsOperation.otherClose,
+    };
+    _owner._timings
+        .measure<void>(operation, _close)
+        .then(
+          (_) {
+            _owner._registrations.remove(this);
+            done.complete();
+          },
+          onError: (Object error, StackTrace stack) {
+            // A later application exit must observe an earlier cleanup failure.
+            done.completeError(error, stack);
+          },
+        );
     return done.future;
   }
 }
@@ -108,10 +125,13 @@ class PlaybackShutdownException implements Exception {
 
   final List<PlaybackShutdownFailure> failures;
 
-  bool get onlyPreviewTimeouts => failures.isNotEmpty && failures.every(
-    (failure) => failure.owner == 'featured-preview' &&
-        failure.error is PreviewReleaseTimeout,
-  );
+  bool get onlyPreviewTimeouts =>
+      failures.isNotEmpty &&
+      failures.every(
+        (failure) =>
+            failure.owner == 'featured-preview' &&
+            failure.error is PreviewReleaseTimeout,
+      );
 
   @override
   String toString() =>
