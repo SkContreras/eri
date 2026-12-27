@@ -1,0 +1,36 @@
+Comparación local de Sameeri en Windows x64
+
+1. Extrae el ZIP completo en una carpeta donde puedas guardar archivos.
+2. Deja Vanguard activo como de costumbre. No hace falta abrir un juego.
+3. Abre Comparar.exe en la carpeta principal. No requiere permisos de administrador.
+4. Deja visibles las ventanas hasta que se cierren. Se prueban tres versiones
+   de Flutter dos veces, en orden inverso en la segunda ronda.
+5. Los archivos quedan en la carpeta resultados-vanguard-* junto a Comparar.exe.
+   resumen.csv contiene una fila por ejecución. Cada subcarpeta incluye report.json
+   con el último paso registrado. La herramienta no envía estos archivos.
+
+Si no se confirma que el controlador vgk está en ejecución, la comparación
+se detiene con "unconfirmed". No cambies la configuración de seguridad. Si
+Windows impide abrir el ejecutable, no desactives sus protecciones.
+
+Qué se prueba
+- 30 imágenes locales, movimiento en la interfaz y cambios de tamaño.
+- El reproductor de episodios con un video sintético local y silenciado.
+- Tiempo hasta el primer fotograma, consultas de servicio y cierre de mpv.
+- El cierre de cada proceso. Al superar 90 segundos se cierra únicamente la
+  instancia de diagnóstico iniciada por el comparador.
+
+Qué significan los resultados
+- passed indica que se completó la carga prevista. Un fallo intermitente
+  puede tardar más en aparecer.
+- timeout indica que la prueba agotó el tiempo de espera.
+- failed, unexpected-exit, incomplete o no-report indican un fallo o una
+  prueba incompleta. Consulta la columna phase para localizarlo.
+- Los campos terminados en Us están en microsegundos y los de Ms en milisegundos.
+  frameP95Us es el percentil 95 de la duración de los fotogramas que Flutter
+  notificó. No equivale al tiempo de presentación física de la pantalla.
+
+Este paquete es de diagnóstico. Los ejecutables de las subcarpetas no son
+la aplicación normal. Las pruebas no abren el perfil, no consultan un juego
+ni cambian servicios. El modo simulado usado en GitHub se etiqueta aparte
+y no demuestra que Vanguard estuviera activo.

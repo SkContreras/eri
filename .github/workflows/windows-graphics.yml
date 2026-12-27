@@ -106,7 +106,7 @@ jobs:
           if ($app.ExitCode -ne 0) { throw "Salida con error $($app.ExitCode)" }
       - name: Pruebas de reproducción, imágenes y cierre
         run: |
-          flutter test --no-pub --reporter expanded --concurrency=2 test/windows_vanguard_test.dart test/windows_poll_test.dart test/windows_timings_test.dart test/artwork_preload_test.dart test/discover_rendering_test.dart test/windows_recovery_test.dart test/preview_error_recovery_test.dart test/artwork_palette_test.dart test/hero_artwork_test.dart test/featured_carousel_controller_test.dart test/home_performance_profile_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/media_owners_shutdown_test.dart test/playback_shutdown_test.dart test/application_exit_test.dart
+          flutter test --no-pub --reporter expanded --concurrency=2 test/windows_vanguard_test.dart test/windows_poll_test.dart test/windows_comparison_test.dart test/windows_timings_test.dart test/artwork_preload_test.dart test/discover_rendering_test.dart test/windows_recovery_test.dart test/preview_error_recovery_test.dart test/artwork_palette_test.dart test/hero_artwork_test.dart test/featured_carousel_controller_test.dart test/home_performance_profile_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/media_owners_shutdown_test.dart test/playback_shutdown_test.dart test/application_exit_test.dart
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Guardar copia de prueba sin publicar una versión
         if: matrix.channel != 'control'
@@ -119,3 +119,86 @@ jobs:
             pubspec.lock
           if-no-files-found: error
           compression-level: 0
+      - name: Compilar la prueba aislada sin tocar el ZIP de la aplicación
+        run: |
+          $release = 'build/windows/x64/runner/Release'
+          $before = (Get-FileHash "$release/data/app.so").Hash
+          flutter build windows --release --no-pub --target=tools/windows_graphics/probe.dart --dart-define=GRAPHICS_CHANNEL=${{ matrix.channel }} --dart-define=GRAPHICS_SDK=${{ matrix.flutter }} --dart-define=GRAPHICS_COMMIT=$env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash "$release/data/app.so").Hash -eq $before) { throw 'El punto de entrada de la prueba no cambió' }
+          if ('${{ matrix.channel }}' -eq 'estable') {
+            dart compile exe -DGRAPHICS_COMMIT=$env:GITHUB_SHA tools/windows_graphics/compare.dart -o "$release/Comparar.exe"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.channel }}
+          path: build/windows/x64/runner/Release/
+          retention-days: 1
+          if-no-files-found: error
+
+  comparison:
+    name: Comparación en un único equipo Windows
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/windows_graphics
+            docs/pruebas/cadencia-60fps
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: probe-*
+          path: kit
+      - name: Preparar un paquete portátil y comprobar el rechazo sin controlador
+        run: |
+          foreach ($channel in @('control', 'estable', 'experimental')) {
+            Rename-Item "kit/probe-$channel" $channel
+          }
+          Move-Item kit/estable/Comparar.exe kit/
+          Copy-Item docs/pruebas/cadencia-60fps/cadence-24.mp4 kit/
+          Copy-Item tools/windows_graphics/LEEME.txt kit/
+          # The hosted worker normally has neither service. Never fabricate a
+          # successful hardware test when the kernel driver is unavailable.
+          $null = & "$env:SystemRoot/System32/sc.exe" query vgk
+          if ($LASTEXITCODE -eq 1060) {
+            ./kit/Comparar.exe --batch
+            if ($LASTEXITCODE -ne 2) { throw 'La prueba real debe detenerse si falta vgk' }
+            $control = Get-Content kit/resultados-vanguard-*/1-control/report.json -Raw | ConvertFrom-Json
+            if ($control.status -ne 'unconfirmed' -or $control.services[0].vgk -ne 'absent') {
+              throw 'La lectura de vgk no coincide con la del sistema'
+            }
+          }
+          exit 0
+      - name: Comparar dos rondas con la política de compatibilidad simulada
+        run: |
+          ./kit/Comparar.exe --batch --simulate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Inspeccionar las fases y separar las mediciones del paquete
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Path measurements | Out-Null
+          Get-ChildItem -Path kit -Directory -Filter 'resultados-*' | Move-Item -Destination measurements
+          Get-ChildItem -Path measurements -Recurse -Filter resumen.csv | Get-Content
+          Get-ChildItem -Path measurements -Recurse -Filter report.json | ForEach-Object {
+            Get-Content $_ -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 6 -Compress
+          }
+      - name: Conservar mediciones por separado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediciones-windows-simulacion
+          path: measurements/
+          if-no-files-found: warn
+      - name: Conservar el comparador sin resultados previos
+        uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-comparar-vanguard-windows-x64
+          path: kit/
+          if-no-files-found: error

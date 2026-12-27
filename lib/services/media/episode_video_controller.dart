@@ -33,13 +33,17 @@ bool _detectWindowsHardware() {
 VideoController createEpisodeVideoController(
   Player player, {
   EpisodeViewport? viewport,
+  // Isolated diagnostics can require software even on a host without Vanguard.
+  bool requireSoftware = false,
   void Function(Anime4KNotice)? onAnime4KNotice,
 }) {
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
-  final protected = VanguardGuard.shared.blockNow;
+  final protected = VanguardGuard.shared.blockNow || requireSoftware;
   final mode = resolveEpisodeRenderMode(
     requireSoftware: protected,
-    saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
+    saved: protected
+        ? null
+        : JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
     environment: Platform.environment,
   );
   final windowsHasHardware =
