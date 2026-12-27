@@ -146,6 +146,7 @@ void main() {
     AssetBundle? assets,
     EpisodeViewport? viewport,
     Duration? timeout,
+    Anime4KControl? control,
   }) =>
       attachEpisodeAnime4K(
         player,
@@ -155,6 +156,7 @@ void main() {
         assets: assets,
         viewport: viewport,
         checks: checks.stream,
+        control: control,
         textureClock: clock,
         textureTimeout: timeout ?? const Duration(seconds: 8),
         displaySize: () => display,
@@ -232,6 +234,153 @@ void main() {
       expect(player.release, isEmpty);
     },
   );
+
+  test('quick comparison preserves pause, time, options and preset', () async {
+    final logs = <String>[];
+    final sub = logger.onRecord.listen((e) => logs.add(e.message));
+    addTearDown(sub.cancel);
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    player.props['scale'] = 'bilinear';
+    player.data.state = player.state.copyWith(
+      position: const Duration(seconds: 10),
+      playing: false,
+    );
+    player.data.change(hd);
+    display = const Size(1920, 1080);
+    await apply(EpisodeAnime4K.ultra, control: control);
+    final original = player.shaders;
+    expect(original, contains('Anime4K_Upscale_CNN_x2_L.glsl'));
+    expect(control.state, Anime4KState.upscale);
+    expect(logs, contains(contains('actual=1920.0x1080.0 elapsedMs=0 state=ready')));
+    await Future.wait([control.toggle(), control.toggle()]);
+    expect(control.state, Anime4KState.off);
+    expect(player.shaders, isEmpty);
+    expect(player.props['scale'], 'bilinear');
+    expect(video.sizes, [(1920, 1080)]);
+    await control.toggle();
+    expect(control.state, Anime4KState.upscale);
+    expect(player.shaders, original);
+    await control.toggle();
+    expect(video.sizes, [(1920, 1080)]);
+    final reads = player.reads.length;
+    checks.add(null);
+    player.data.change(fullHD);
+    await pumpEventQueue();
+    expect(video.sizes.last, (null, null));
+    expect(player.reads, hasLength(reads));
+    expect(player.shaders, isEmpty);
+    await control.toggle();
+    expect(control.state, Anime4KState.restore);
+    await control.toggle();
+    player.data.change(hd);
+    await control.toggle();
+    expect(player.shaders, original);
+    expect(player.state.playing, isFalse);
+    expect(player.state.position, const Duration(seconds: 10));
+    expect(player.release, hasLength(1));
+    expect(video.sizes, [(1920, 1080), (null, null), (1920, 1080)]);
+    expect(player.writes, isNot(contains('pause')));
+    expect(player.writes, isNot(contains('time-pos')));
+  });
+
+  test('off is lazy and the first click uses one balanced session', () async {
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.off, control: control);
+    expect(control.state, Anime4KState.off);
+    expect(player.reads, isEmpty);
+    expect(player.release, isEmpty);
+    expect(checks.hasListener, isFalse);
+    await control.toggle();
+    expect(player.shaders, contains('Anime4K_Upscale_CNN_x2_S.glsl'));
+    expect(control.active, isTrue);
+    await control.toggle();
+    expect(player.shaders, isEmpty);
+    await control.toggle();
+    expect(player.release, hasLength(1));
+    expect(control.active, isTrue);
+  });
+
+  test('comparison cannot override protection or foreign shaders', () async {
+    final blocked = Anime4KControl(blocked: () => true);
+    addTearDown(blocked.dispose);
+    await apply(EpisodeAnime4K.off, control: blocked);
+    await blocked.toggle();
+    expect(blocked.canToggle, isFalse);
+    expect(blocked.reason, Anime4KNotice.vanguard);
+    expect(player.reads, isEmpty);
+    final other = Anime4KControl();
+    addTearDown(other.dispose);
+    player.shaders = 'custom.glsl';
+    await apply(EpisodeAnime4K.off, control: other);
+    await other.toggle();
+    expect(player.shaders, 'custom.glsl');
+    expect(other.state, Anime4KState.unavailable);
+    expect(other.canToggle, isFalse);
+    expect(player.writes, isEmpty);
+  });
+
+  test('button follows the actual texture and locks on fallback', () async {
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, control: control);
+    video.rect.value = null;
+    expect(control.state, Anime4KState.waiting);
+    expect(control.active, isFalse);
+    video.rect.value = const Rect.fromLTWH(0, 0, 3840, 2160);
+    expect(control.state, Anime4KState.upscale);
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    await sample(2, 0);
+    clock.elapsed = const Duration(seconds: 8);
+    await sample(4, 0);
+    expect(control.state, Anime4KState.unavailable);
+    expect(control.canToggle, isFalse);
+    expect(checks.hasListener, isFalse);
+    await control.toggle();
+    expect(player.shaders, isEmpty);
+  });
+
+  test('a rejected shader removal never shows the original as confirmed', () async {
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, control: control);
+    player.reject = true;
+    await control.toggle();
+    expect(control.state, Anime4KState.unavailable);
+    expect(control.canToggle, isFalse);
+    expect(checks.hasListener, isFalse);
+  });
+
+  test('a guard change while comparing prevents re-enabling the filter', () async {
+    var blocked = false;
+    final control = Anime4KControl(blocked: () => blocked);
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, control: control);
+    await control.toggle();
+    blocked = true;
+    await control.toggle();
+    expect(control.reason, Anime4KNotice.vanguard);
+    expect(control.canToggle, isFalse);
+    expect(player.shaders, isEmpty);
+  });
+
+  test('cancel a pending upscale without a delayed fallback', () async {
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, control: control);
+    video.rect.value = null;
+    await control.toggle();
+    clock.elapsed = const Duration(seconds: 10);
+    await sample(4, 0);
+    expect(control.state, Anime4KState.off);
+    expect(notices, isEmpty);
+    await control.toggle();
+    expect(control.active, isTrue);
+    expect(clock.elapsed, Duration.zero);
+    await player.release.single();
+    expect(control.canToggle, isFalse);
+  });
 
   test(
     'does not replace a texture before the first frame is registered',

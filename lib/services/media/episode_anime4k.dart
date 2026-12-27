@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher, Size;
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
@@ -45,6 +46,62 @@ enum Anime4KNotice {
   const Anime4KNotice(this.es, this.en);
   final String es;
   final String en;
+}
+
+enum Anime4KState { off, preparing, waiting, restore, upscale, unavailable }
+
+/// One comparison per player. Never writes the saved preset or opens media.
+class Anime4KControl extends ChangeNotifier {
+  Anime4KControl({this.blocked});
+
+  final bool Function()? blocked;
+  Anime4KState _state = Anime4KState.preparing;
+  Anime4KState get state => _state;
+  Anime4KNotice? _reason;
+  Anime4KNotice? get reason => _reason;
+  Future<void> Function()? _switch;
+  bool _busy = false;
+  bool _disposed = false;
+  bool get canToggle =>
+      !_disposed && !_busy && _switch != null &&
+      _state != Anime4KState.unavailable && _state != Anime4KState.preparing;
+  bool get active => state == Anime4KState.upscale || state == Anime4KState.restore;
+
+  void _show(Anime4KState next, [Anime4KNotice? reason]) {
+    if (_disposed || (_state == next && _reason == reason)) return;
+    _state = next;
+    _reason = reason;
+    notifyListeners();
+  }
+
+  void unavailable(Anime4KNotice reason) {
+    _switch = null;
+    _show(Anime4KState.unavailable, reason);
+  }
+
+  Future<void> toggle() async {
+    if (!canToggle) return;
+    if (_state == Anime4KState.off && blocked?.call() == true) {
+      unavailable(Anime4KNotice.vanguard);
+      return;
+    }
+    final change = _switch!;
+    _busy = true;
+    _show(Anime4KState.preparing);
+    try {
+      await change();
+    } finally {
+      _busy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _switch = null;
+    super.dispose();
+  }
 }
 
 Size? _displaySize() => PlatformDispatcher.instance.implicitView?.display.size;
@@ -90,11 +147,32 @@ Future<void> attachEpisodeAnime4K(
   Stream<void>? checks,
   Duration textureTimeout = const Duration(seconds: 8),
   Stopwatch? textureClock,
+  Anime4KControl? control,
   Size? Function() displaySize = _displaySize,
   EpisodeViewport? viewport,
   void Function(Anime4KNotice)? onNotice,
 }) async {
-  if (preset == EpisodeAnime4K.off || native.disposed) return;
+  if (native.disposed || control?._disposed == true) return;
+  if (preset == EpisodeAnime4K.off) {
+    // Keep the original fast path until the viewer explicitly tries Anime4K.
+    if (control == null) return;
+    control._switch = () => attachEpisodeAnime4K(
+      native,
+      video,
+      EpisodeAnime4K.balanced,
+      detail: detail,
+      assets: assets,
+      checks: checks,
+      textureTimeout: textureTimeout,
+      textureClock: textureClock,
+      control: control,
+      displaySize: displaySize,
+      viewport: viewport,
+      onNotice: onNotice,
+    );
+    control._show(Anime4KState.off);
+    return;
+  }
   try {
     // Wait for media_kit_video to publish the first non-empty texture ID.
     // Requesting 2x during registration can retire a surface still in use.
@@ -102,10 +180,15 @@ Future<void> attachEpisodeAnime4K(
     await video.platform.future;
     if (native.disposed) return;
     await video.waitUntilFirstFrameRendered;
-    if (native.disposed) return;
+    if (native.disposed || control?._disposed == true) return;
+    if (control?.blocked?.call() == true) {
+      control?.unavailable(Anime4KNotice.vanguard);
+      return;
+    }
     final existing = await native.getProperty(_key);
     if (native.disposed) return;
     if (existing.isNotEmpty) {
+      control?.unavailable(Anime4KNotice.unavailable);
       onNotice?.call(Anime4KNotice.unavailable);
       return;
     }
@@ -120,12 +203,14 @@ Future<void> attachEpisodeAnime4K(
       onNotice,
       textureTimeout,
       textureClock ?? Stopwatch(),
+      control,
     );
     native.release.add(session.dispose);
     await session.start(
       checks ?? Stream<void>.periodic(const Duration(seconds: 2)),
     );
   } catch (error) {
+    control?.unavailable(Anime4KNotice.unavailable);
     if (!native.disposed) onNotice?.call(Anime4KNotice.unavailable);
     logger.warning(
       '[Anime4K] Unavailable (${error.runtimeType}), using original video.',
@@ -147,6 +232,7 @@ class _Session {
     this.onNotice,
     this.textureTimeout,
     this._textureWait,
+    this.control,
   );
 
   final NativePlayer native;
@@ -172,11 +258,16 @@ class _Session {
   final _paths = <String, String>{};
   String? _installed;
   Anime4KPlan? _active;
+  // A comparison changes mpv filters, not the size of a confirmed surface.
+  // This also avoids waiting for a new frame on a paused Windows player.
+  Anime4KPlan? _comparisonSurface;
   // A source can change during a property write and then return to the
   // previous dimensions. Reconcile any partially installed chain as well.
   bool _reconcile = false;
   final Duration textureTimeout;
   final Stopwatch _textureWait;
+  final Anime4KControl? control;
+  bool _enabled = true;
   bool _closed = false;
   bool get _stopped => _closed || native.disposed;
   Future<void> _pending = Future.value();
@@ -184,6 +275,10 @@ class _Session {
   late final StreamSubscription<void> _checks;
 
   Future<void> start(Stream<void> checks) {
+    if (control != null) {
+      control!._switch = () => _schedule(enable: !_enabled);
+      video.rect.addListener(_syncControl);
+    }
     viewport?.onChanged = _viewportChanged;
     _params = native.stream.videoParams.listen((_) => _schedule());
     _checks = checks.listen((_) => _schedule(check: true));
@@ -200,6 +295,10 @@ class _Session {
   }
 
   void _detachViewport() {
+    if (control != null) {
+      video.rect.removeListener(_syncControl);
+      control!._switch = null;
+    }
     viewport?.onChanged = null;
     _resize?.cancel();
   }
@@ -213,11 +312,63 @@ class _Session {
     if (value != null) onNotice?.call(value);
   }
 
-  // Serialize adaptive quality changes, sampling and player shutdown.
-  Future<void> _schedule({bool check = false}) {
+  String _textureReport(VideoSize output) {
+    final rect = video.rect.value;
+    final actual = rect == null ? 'null' : '${rect.width}x${rect.height}';
+    return '[Anime4K] texture expected=${output.width}x${output.height} '
+        'actual=$actual elapsedMs=${_textureWait.elapsed.inMilliseconds}';
+  }
+
+  void _textureReady(VideoSize output) {
+    if (!_textureWait.isRunning) return;
+    _textureWait.stop();
+    logger.info('${_textureReport(output)} state=ready');
+  }
+
+  void _syncControl() {
+    final plan = _active;
+    if (_stopped || !_enabled || control == null || plan == null) return;
+    final output = plan.output;
+    final rect = video.rect.value;
+    if (output == null) {
+      control!._show(Anime4KState.restore);
+    } else if (rect?.width == output.width && rect?.height == output.height) {
+      // A quick comparison can finish before the next periodic check.
+      _textureReady(output);
+      control!._show(Anime4KState.upscale);
+    } else {
+      control!._show(Anime4KState.waiting);
+    }
+  }
+
+  // Serialize manual changes, adaptive quality, sampling and player shutdown.
+  Future<void> _schedule({bool check = false, bool? enable}) {
     return _pending = _pending.then((_) async {
       if (_stopped) return;
       try {
+        if (enable != null) {
+          _enabled = enable;
+          if (!enable) {
+            await _reset(comparing: true);
+            _notify(null);
+            control?._show(Anime4KState.off);
+            logger.info('[Anime4K] comparison off, original video');
+            return;
+          }
+          logger.info('[Anime4K] comparison on, preset=${_ceiling.name}');
+        }
+        if (!_enabled) {
+          final held = _comparisonSurface;
+          if (!check && held != null) {
+            final params = native.state.videoParams;
+            final size = _anime4KInput(params);
+            if (size == null || size != held.input || isHdr(params) ||
+                _outputSize(size, params) != held.output) {
+              await _reset();
+            }
+          }
+          return;
+        }
         if (!check) await Future<void>.delayed(Duration.zero);
         if (!_stopped) await _update(check);
       } catch (error) {
@@ -294,7 +445,10 @@ class _Session {
         return null;
       }
       if (plan.enhanced) {
-        final names = passes.whereType<Map>().map((p) => p['desc']).whereType<String>();
+        final names = passes
+            .whereType<Map<Object?, Object?>>()
+            .map((p) => p['desc'])
+            .whereType<String>();
         // Some drivers only expose timings, without names. Ignore those.
         _missingPasses = names.isNotEmpty && !plan.matchesPasses(names.join(' '))
             ? _missingPasses + 1
@@ -326,11 +480,21 @@ class _Session {
   bool _stale(VideoParams params) =>
       _stopped || native.state.videoParams != params;
 
+  VideoSize? _outputSize(VideoSize size, VideoParams params) {
+    final display = displaySize();
+    final bounds = viewport?.bounds(
+      Size(size.width.toDouble(), size.height.toDouble()),
+      display,
+    ) ?? display;
+    return _fitOutput(size, params, bounds);
+  }
+
   Future<void> _update(bool check) async {
     final params = native.state.videoParams;
     // stop() and open() publish empty parameters. Do not resize a surface
     // while the preceding Windows texture is retiring.
     if ((params.dw ?? 0) <= 0 || (params.dh ?? 0) <= 0) {
+      control?._show(Anime4KState.preparing);
       _sampledInput = null;
       _playback.reset();
       return;
@@ -338,6 +502,7 @@ class _Session {
     final size = _anime4KInput(params);
     if (size == null || isHdr(params)) {
       await _reset();
+      control?._show(Anime4KState.unavailable, Anime4KNotice.unavailable);
       _notify(Anime4KNotice.unavailable);
       return;
     }
@@ -349,6 +514,7 @@ class _Session {
         return _disable('lost hardware acceleration', Anime4KNotice.noGpu);
       }
       if (check) _notify(Anime4KNotice.noGpu);
+      control?._show(Anime4KState.unavailable, Anime4KNotice.noGpu);
       return;
     }
 
@@ -366,12 +532,7 @@ class _Session {
         ? reported
         : null;
     final level = _ceiling.limitFor(fps, native.state.rate);
-    final display = displaySize();
-    final bounds = viewport?.bounds(
-      Size(size.width.toDouble(), size.height.toDouble()),
-      display,
-    ) ?? display;
-    final output = level.upscale ? _fitOutput(size, params, bounds) : null;
+    final output = level.upscale ? _outputSize(size, params) : null;
     final plan = planAnime4K(
       input: size,
       output: output,
@@ -388,29 +549,23 @@ class _Session {
       return;
     }
     if (plan != _active || _reconcile) return _apply(plan, params);
+    _syncControl();
     if (!check) return;
 
     if (output != null) {
       final rect = video.rect.value;
       final matches = rect?.width == output.width && rect?.height == output.height;
-      if (!matches || _textureWait.isRunning) {
+      if (!matches) {
         // A surface may also be replaced after an earlier successful check.
         if (!_textureWait.isRunning) _startTextureWait();
-        final elapsed = _textureWait.elapsed;
-        final actual = rect == null ? 'null' : '${rect.width}x${rect.height}';
-        final message = '[Anime4K] texture expected=${output.width}x${output.height} '
-            'actual=$actual elapsedMs=${elapsed.inMilliseconds}';
-        if (!matches) {
-          if (elapsed < textureTimeout) {
-            logger.info('$message state=waiting');
-            return;
-          }
-          logger.warning('$message state=timeout');
-          return _disable('requested texture unavailable');
+        if (_textureWait.elapsed < textureTimeout) {
+          logger.info('${_textureReport(output)} state=waiting');
+          return;
         }
-        logger.info('$message state=ready');
-        _textureWait.stop();
+        logger.warning('${_textureReport(output)} state=timeout');
+        return _disable('requested texture unavailable');
       }
+      _textureReady(output);
     }
     final count = (await _number('frame-drop-count'))?.toInt();
     final sync = await _number('avsync');
@@ -463,6 +618,7 @@ class _Session {
 
   Future<void> _apply(Anime4KPlan plan, VideoParams params) async {
     final previous = _active;
+    final surface = previous ?? _comparisonSurface;
     final output = plan.output;
     final String chain;
     try {
@@ -507,23 +663,26 @@ class _Session {
     if (_stale(params)) return;
     _missingPasses = 0;
     _active = plan;
+    _comparisonSurface = null;
     _reconcile = false;
     _playback.reset();
-    if (output != previous?.output || plan.input != previous?.input) {
+    if (output != surface?.output || plan.input != surface?.input) {
       _textureWait.stop();
       if (output != null) {
         // media_kit_video caches our explicit size even when a source
         // change sends the plugin new dimensions. Invalidate on collision.
-        if (previous?.output == output) {
+        if (surface?.output == output) {
           await video.setSize();
           if (_stale(params)) return;
         }
         await video.setSize(width: output.width, height: output.height);
         // Checks queued behind setSize must not consume the grace period.
         _startTextureWait();
-      } else if (previous?.output != null) {
+      } else if (surface?.output != null) {
         await video.setSize();
       }
+    } else if (previous == null && output != null) {
+      _startTextureWait();
     }
     if (_stale(params)) return;
     _notify(
@@ -535,11 +694,13 @@ class _Session {
       'cfl=${plan.cfl} finish=${plan.finish.name} '
       '${plan.input.width}x${plan.input.height} -> ${target.width}x${target.height}',
     );
+    _syncControl();
   }
 
-  Future<void> _reset() async {
+  Future<void> _reset({bool comparing = false}) async {
     if (_stopped) return;
-    final previous = _active;
+    final previous = _active ?? _comparisonSurface;
+    _comparisonSurface = null;
     _active = null;
     _textureWait.stop();
     _missingPasses = 0;
@@ -552,14 +713,24 @@ class _Session {
           _matchesShaders(await _read(_key), installed) &&
           !_stopped) {
         await native.setProperty(_key, '', waitForInitialization: false);
+        if (comparing && !_stopped && (await _read(_key)).isNotEmpty) {
+          throw StateError('Could not remove Anime4K shaders');
+        }
       }
     } finally {
       _installed = null;
       await _options.restore();
-      if (previous?.output != null && !_stopped &&
+      final output = previous?.output;
+      if (output != null && !_stopped &&
           (native.state.videoParams.dw ?? 0) > 0 &&
           (native.state.videoParams.dh ?? 0) > 0) {
-        await video.setSize();
+        final rect = video.rect.value;
+        if (comparing && rect?.width == output.width &&
+            rect?.height == output.height) {
+          _comparisonSurface = previous;
+        } else {
+          await video.setSize();
+        }
       }
     }
   }
@@ -575,6 +746,7 @@ class _Session {
       // The player may be closing while a texture message is in flight.
     }
     _notify(notice);
+    control?.unavailable(notice);
     _closed = true;
     _detachViewport();
     await _checks.cancel();
